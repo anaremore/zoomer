@@ -32,6 +32,7 @@ mod audio;
 mod awake;
 mod beach;
 mod badge;
+mod bass;
 mod bests;
 mod bikes;
 mod boards;
@@ -774,7 +775,7 @@ fn main() -> AppExit {
             art::plugin,
             audio::plugin,
             (scene::plugin, skids::plugin, shade::plugin, flame::plugin, rain::plugin),
-            cargo::plugin,
+            (cargo::plugin, bass::plugin),
             mirror::plugin,
             (hud::plugin, badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
             (people::plugin, podium::plugin),

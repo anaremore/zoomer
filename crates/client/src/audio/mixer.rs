@@ -5,7 +5,7 @@ use rtrb::Consumer;
 
 use super::{
     ambience::Ambience,
-    dsp::{BLOCK, DcBlock, Limiter, Smooth, Svf, finite, lerp},
+    dsp::{BLOCK, DcBlock, Limiter, Smooth, Svf, finite, lerp, pan},
     engine::Engine,
     green::{Green, Greens},
     horn::{Horns, Siren},
@@ -71,6 +71,8 @@ pub struct State {
     pub muffled: bool,
     /// All of Putt Palace, and nothing anywhere else.
     pub green: Green,
+    /// How loud a car full of speakers is from here, and where, from -1 on the left to 1.
+    pub bass: (f32, f32),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -92,6 +94,10 @@ const MUSIC_ALONE: f32 = 1.1;
 const SIREN_INSIDE: f32 = 0.18;
 
 const TALK_DUCK: f32 = 0.45;
+
+/// What a trunk full of speakers makes of the music: only what is below this, and this much more of it.
+const DEEP: f32 = 85.0;
+const DEEPER: f32 = 4.5;
 
 pub struct Mixer {
     state: State,
@@ -125,6 +131,8 @@ pub struct Mixer {
     muffle_low: [Svf; 2],
     music: MusicTap,
     music_room: Smooth,
+    bass: [Smooth; 2],
+    bass_low: Svf,
     block_dc: [DcBlock; 2],
     limiter: Limiter,
 }
@@ -161,6 +169,8 @@ impl Mixer {
             muffle_low: std::array::from_fn(|_| Svf::new(620.0, 0.6, rate)),
             music: MusicTap::new(rate),
             music_room: Smooth::new(MUSIC_ALONE, 0.6, rate),
+            bass: std::array::from_fn(|_| Smooth::new(0.0, 0.08, rate)),
+            bass_low: Svf::new(DEEP, 0.9, rate),
             block_dc: std::array::from_fn(|_| DcBlock::new(18.0, rate)),
             limiter: Limiter::new(rate),
         }
@@ -251,6 +261,11 @@ impl Mixer {
         let voices = self.voices.tick();
         let green = self.greens.tick();
         let shore = self.greens.sea();
+        // A speaker that is driven too hard: it gives in softly.
+        let (loud, side) = self.state.bass;
+        let deep = (self.bass_low.tick((song[0] + song[1]) * 0.5).low * DEEPER).tanh();
+        let sides = pan(finite(side));
+        let bass: [f32; 2] = std::array::from_fn(|i| deep * self.bass[i].tick(finite(loud).clamp(0.0, 1.0) * sides[i]));
 
         let mut out = [0.0; 2];
         for i in 0..2 {
@@ -263,6 +278,7 @@ impl Mixer {
                 + around.sea[i] * shore[i] * sea * sfx * room
                 + (ui[i] + tried * 0.7) * sfx
                 + voices[i] * voice_level
+                + bass[i] * music_level * room * world
                 + song;
             out[i] = self.block_dc[i].tick(mix);
         }

@@ -9,6 +9,7 @@ use std::f32::consts::{PI, TAU};
 use crate::{
     Game,
     art::{Ink, Rgb, Shape, Surface},
+    bass::Bass,
     clips::Cast,
     garage,
     input::Controls,
@@ -42,7 +43,7 @@ pub struct Hop {
     pub now: Transform,
 }
 
-pub fn own(game: Res<Game>, signals: Res<Signals>, time: Res<Time<Real>>, mut hop: ResMut<Hop>) {
+pub fn own(game: Res<Game>, signals: Res<Signals>, time: Res<Time<Real>>, bass: Res<Bass>, mut hop: ResMut<Hop>) {
     let w = &game.world;
     if !hops(w.car.kind) {
         *hop = Hop::default();
@@ -51,7 +52,7 @@ pub fn own(game: Res<Game>, signals: Res<Signals>, time: Res<Time<Real>>, mut ho
     let slow = w.car.speed.abs() < 1.0 && w.crashed <= 0.0 && !w.disabled();
     let want = if signals.horn { 1.0 } else if slow && w.clock <= 0.0 { 0.6 } else { 0.0 };
     hop.hard += (want - hop.hard) * (time.delta_secs().min(0.05) * 5.0).min(1.0);
-    hop.now = self::hop(time.elapsed_secs(), if hop.hard < 0.02 { 0.0 } else { hop.hard });
+    hop.now = bass.shake(time.elapsed_secs()) * self::hop(time.elapsed_secs(), if hop.hard < 0.02 { 0.0 } else { hop.hard });
 }
 
 /// The same for the one in traffic, which is drawn in two parts while its driver is in it.

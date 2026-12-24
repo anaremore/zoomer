@@ -158,6 +158,7 @@ pub enum Id {
     Motion,
     Units,
     SwapPedals,
+    BigBass,
     /// Whose buttons are on the page.
     BindDevice,
     /// The first or second button for something.
@@ -1512,6 +1513,7 @@ impl Ctx<'_> {
                 self.menu.news.clear();
             }
             Id::SwapPedals => self.settings.swap_pedals ^= true,
+            Id::BigBass => self.settings.big_bass ^= true,
             Id::View => self.settings.view = self.settings.view.step(by),
             Id::Manual => self.settings.manual ^= true,
             Id::Handling => {

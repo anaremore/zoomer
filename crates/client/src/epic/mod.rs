@@ -128,7 +128,7 @@ impl Default for Groove {
 
 fn keep_time(time: Res<Time<Real>>, ears: Res<Ears>, mut groove: ResMut<Groove>) {
     let dt = time.delta_secs().min(0.1);
-    let heard = ears.beat.lock().ok().and_then(|b| *b);
+    let heard = ears.beat.beat();
     // A picture is always taken at the same moment of a dance.
     groove.period = heard.map_or(0.5, |b| b.period);
     groove.beat += dt / groove.period;

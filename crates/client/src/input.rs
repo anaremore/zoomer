@@ -611,6 +611,7 @@ pub fn feedback(
     settings: Res<Settings>,
     c: Res<Controls>,
     time: Res<Time<Real>>,
+    bass: Res<crate::bass::Bass>,
     mut punch: Local<Punch>,
     mut felt: Local<Felt>,
 ) {
@@ -619,7 +620,7 @@ pub fn feedback(
     let Some(link) = &c.link else { return };
     link.send(Command {
         // Nobody is holding the wheel while a gamepad steers.
-        effect: if c.pad_steers.is_some() { Effect::Off } else { felt.smooth(effect(&game, &c.raw, &settings), time.delta_secs()) },
+        effect: if c.pad_steers.is_some() { Effect::Off } else { felt.smooth(effect(&game, &c.raw, &settings, bass.felt()), time.delta_secs()) },
         // Only in the hands of whoever plays with it, and never behind a menu, except to
         // try the setting.
         rumble: if c.device == Device::Gamepad && (changing || !(game.paused || game.hands_off || game.bot)) {
@@ -631,7 +632,7 @@ pub fn feedback(
             let w = &game.world;
             let drives = !game.hands_off && w.phase != Phase::Done && w.foot.is_none() && w.crashed <= 0.0;
             let [low, high] = if drives { hum(&w.car, w.road, game.scraping) } else { [0.0; 2] };
-            [low.max(0.6 * punched), high.max(0.3 * punched)]
+            [low.max(0.6 * punched).max(0.7 * bass.felt()), high.max(0.3 * punched)]
         },
         strength: settings.wheel_strength,
         invert: true,
@@ -707,7 +708,7 @@ fn aligning(car: &sim::Car, input: &Input, weather: sim::Weather, range: f32) ->
     (rests.clamp(-FURTHEST, FURTHEST), stiffness * past)
 }
 
-fn effect(game: &Game, input: &Input, settings: &Settings) -> Effect {
+fn effect(game: &Game, input: &Input, settings: &Settings, bass: f32) -> Effect {
     let w = &game.world;
     // A menu, a pause, the bot or another window in front always means no force.
     if game.paused || game.hands_off || game.bot || w.phase == Phase::Done || w.foot.is_some() {
@@ -732,7 +733,7 @@ fn effect(game: &Game, input: &Input, settings: &Settings) -> Effect {
             // to be: how hard it may pull is up to the limiter, as always.
             center: (way * (rests + w.car.damage.tug(w.harm) * TUG)).clamp(-FURTHEST, FURTHEST),
             middle: settings.wheel_centering * (1.0 - slides) * (0.15 + 0.85 * down),
-            vibration: (0.05 * (w.car.speed.abs() / 70.0).min(1.0) + flapping(w)) * down + game.scraping * 0.8,
+            vibration: (0.05 * (w.car.speed.abs() / 70.0).min(1.0) + flapping(w)) * down + game.scraping * 0.8 + 0.10 * bass,
         }
     }
 }

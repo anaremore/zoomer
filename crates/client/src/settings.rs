@@ -201,6 +201,8 @@ pub struct Settings {
     pub voice_volume: f32,
     /// What voices sound like from afar, in a tunnel and so on.
     pub voice_effects: VoiceEffects,
+    /// Cars full of speakers can be heard and felt.
+    pub big_bass: bool,
     pub effects: Effects,
     /// Added to the camera's field of view, in degrees.
     pub fov_offset: f32,
@@ -287,6 +289,7 @@ impl Default for Settings {
             mic_volume: 1.0,
             voice_volume: 0.9,
             voice_effects: VoiceEffects::default(),
+            big_bass: true,
             effects: Effects::Full,
             fov_offset: 0.0,
             units: Units::Standard,
@@ -573,7 +576,7 @@ impl Settings {
              bought = \"{}\"\nwearing = \"{}\"\nemotes = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\ncut_up_best = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
-             mic_volume = {:.3}\nvoice_volume = {:.3}\nvoice_effects = \"{}\"\n\
+             mic_volume = {:.3}\nvoice_volume = {:.3}\nvoice_effects = \"{}\"\nbig_bass = {}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\nlighter_picture = {}\nquick_response = {}\n\
              wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
@@ -609,6 +612,7 @@ impl Settings {
             self.mic_volume,
             self.voice_volume,
             self.voice_effects.name().to_lowercase(),
+            self.big_bass,
             self.effects.name(),
             self.fov_offset,
             self.units.key(),
@@ -752,6 +756,7 @@ impl Settings {
                 "wheel_range" => set(&mut s.wheel_range, number),
                 "vibration" => set(&mut s.vibration, number),
                 "swap_pedals" => set(&mut s.swap_pedals, switch),
+                "big_bass" => set(&mut s.big_bass, switch),
                 "view" => set(
                     &mut s.view,
                     unquote(value).and_then(|v| View::ALL.into_iter().find(|w| w.key() == v)),
@@ -1012,6 +1017,7 @@ mod tests {
             mic_volume: 2.5,
             voice_volume: 0.25,
             voice_effects: VoiceEffects::Off,
+            big_bass: false,
             effects: Effects::Reduced,
             fov_offset: 12.0,
             units: Units::Metric,

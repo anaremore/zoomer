@@ -8,6 +8,7 @@ use std::{collections::HashMap, f32::consts::PI};
 use crate::{
     Game,
     art::{Rgb, Shape},
+    bass::{self, Bass},
     bikes,
     bodywork::grounded,
     clips::Cast,
@@ -117,11 +118,17 @@ struct Shade(Option<Model>);
 #[derive(Component)]
 pub struct Of(pub Kind, pub u32, pub Wear);
 
-/// The light under a car: its colors, and half the size of the car. It goes where the patch goes.
+/// The light under a car: its colors, half the size of the car, and whether it goes with the bass. It lies where
+/// the patch does.
 #[derive(Component, Clone, Copy, Default, PartialEq)]
-pub struct Glow(Option<(&'static [Rgb], (f32, f32))>);
+pub struct Glow(Option<(&'static [Rgb], (f32, f32))>, bool);
 
 impl Glow {
+    /// Whether it is full of speakers.
+    pub fn has_bass(&self) -> bool {
+        self.1
+    }
+
     /// What was bought goes before what a car comes with.
     pub fn of(car: CarKind, wear: Wear) -> Self {
         let own = match car {
@@ -131,7 +138,7 @@ impl Glow {
         };
         let spec = car.spec();
         let bought = trim::underglow(wear).map(|colors| (colors, (spec.half_width, spec.half_length)));
-        Self(bought.or(own.map(|l| (&l.colors[..1], l.half))))
+        Self(bought.or(own.map(|l| (&l.colors[..1], l.half))), bass::has(car))
     }
 }
 
@@ -146,7 +153,7 @@ const GLOWS: f32 = 160.0;
 /// shader only how large a lamp is, so that says which way the car looks and how large the car is.
 fn glow(
     mut commands: Commands,
-    time: Res<Time<Virtual>>,
+    (time, bass): (Res<Time<Virtual>>, Res<Bass>),
     glows: Query<(Entity, &Glow, &GlobalTransform, &InheritedVisibility, Option<&Children>, Option<&RenderLayers>)>,
     mut lamps: Query<(&mut PointLight, &mut Visibility), With<Under>>,
     eyes: Query<&GlobalTransform, With<Eye>>,
@@ -181,7 +188,7 @@ fn glow(
         light.color = Color::srgb_u8((color >> 16) as u8, (color >> 8) as u8, color as u8);
         // Roads are violet, and gold on that is brown unless there is more of it.
         let warm = 1.0 + 0.7 * (1.0 - (color & 0xFF) as f32 / 255.0);
-        light.intensity = 4.0 * PI * share * warm;
+        light.intensity = 4.0 * PI * share * warm * if it.1 { 1.0 + 0.9 * bass.hit } else { 1.0 };
         // It shines less far than that, but the engine sorts lamps into tiles of the picture, and loses any that is
         // smaller than a tile.
         light.range = (l + 1.6).max(9.0).max(far * 0.14);

@@ -218,7 +218,7 @@ fn describe(
     menu: Res<crate::menu::Menu>,
     temper: Res<crate::rough::crew::Temper>,
     venue: Res<Venue>,
-    voice: Res<Voice>,
+    (voice, bass): (Res<Voice>, Res<crate::bass::Bass>),
     eye: Query<&Transform, With<crate::scene::Eye>>,
     time: Res<Time<Real>>,
     mut sound: ResMut<Sound>,
@@ -308,6 +308,7 @@ fn describe(
         tried: menu.tried_horn(),
         muffled: game.paused || (!playing && !matches!(folder, Folder::Menu | Folder::Party | Folder::PartyWinner)),
         green: sound.green,
+        bass: bass.loud,
     };
     tape.hear(&state);
     if let Some(link) = link {

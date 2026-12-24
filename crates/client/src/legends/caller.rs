@@ -129,6 +129,18 @@ fn body(paint: Rgb) -> Shape {
 /// How large the speakers behind the seats are, and where. The other side has the same.
 const SPEAKERS: [(f32, Vec3); 2] = [(0.140, Vec3::new(0.47, 1.112, 1.712)), (0.062, Vec3::new(0.19, 1.165, 1.712))];
 
+/// What moves of them, for both sides, as it is without any music.
+pub fn cones() -> Shape {
+    let mut m = Shape::new();
+    for (r, place) in SPEAKERS {
+        let mut it = Shape::new();
+        it.lathe(Vec3::ZERO, &[(r * 0.71, r * 0.03), (r * 0.30, -r * 0.17), (r * 0.26, -r * 0.07), (0.0, r * 0.05)], 18, |i| [0x5B4C7C, GOLD, GOLD][i]);
+        m.add(&it, Transform::from_translation(place).with_rotation(Quat::from_rotation_x(PI / 2.0 - 0.030)));
+    }
+    m.mirrored();
+    m
+}
+
 fn cone(r: f32) -> Shape {
     let mut m = Shape::new();
     m.lathe(Vec3::ZERO, &[(r, 0.0), (r * 0.93, r * 0.17), (r * 0.80, r * 0.13), (r * 0.72, r * 0.02)], 18, |i| if i < 2 { GOLD } else { RUBBER });
