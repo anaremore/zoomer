@@ -195,6 +195,7 @@ fn show(
         let want = match own {
             Some((Emote::Gesture(i), t)) => stand(Gesture::ALL[usize::from(i) % Gesture::ALL.len()], t),
             Some((Emote::Dance(i), _)) => rig::dance(i, danced),
+            Some((Emote::Car(_), t)) => rig::idle(t),
             None if star.1 == 0 => rig::celebrate(&star.2, danced),
             None if star.1 + 1 == last && last > 2 => stand(Gesture::Facepalm, t + 0.7),
             None if star.1 == 1 => rig::slow_clap(t),

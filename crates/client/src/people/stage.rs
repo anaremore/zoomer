@@ -158,6 +158,7 @@ fn show(
                 let start = *dance.get_or_insert(groove.beat.round());
                 rig::dance(i, ((groove.beat - start) * 0.5).max(0.0))
             }
+            protocol::Emote::Car(_) => rig::idle(*since),
         }
     } else if menu.celebrating() {
         // In time with the music in the menus.

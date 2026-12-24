@@ -8,6 +8,7 @@ use bevy::{
 };
 use protocol::Emote;
 
+use super::cars::Trick;
 use crate::people::{
     gestures::Gesture,
     rig::{ARMS, Joint, LEGS, Pose},
@@ -25,6 +26,7 @@ const TEAL: [f32; 3] = [0.18, 0.75, 0.69];
 pub struct Pictures {
     gestures: Vec<Handle<Image>>,
     dances: Vec<Handle<Image>>,
+    cars: Vec<Handle<Image>>,
 }
 
 impl FromWorld for Pictures {
@@ -33,7 +35,8 @@ impl FromWorld for Pictures {
         let mut add = |strokes: Vec<Stroke>| images.add(image(&strokes));
         let gestures = Gesture::ALL.map(|g| add(gesture(g))).to_vec();
         let dances = (0..protocol::DANCES).map(|i| add(dancer(i))).collect();
-        Self { gestures, dances }
+        let cars = Trick::ALL.iter().map(|t| add(car(*t))).collect();
+        Self { gestures, dances, cars }
     }
 }
 
@@ -42,6 +45,7 @@ impl Pictures {
         let (list, i) = match emote {
             Emote::Gesture(i) => (&self.gestures, i),
             Emote::Dance(i) => (&self.dances, i),
+            Emote::Car(i) => (&self.cars, i),
         };
         list.get(usize::from(i)).cloned().unwrap_or_default()
     }
@@ -126,6 +130,61 @@ fn image(strokes: &[Stroke]) -> Image {
 fn fist(x: f32, y: f32) -> Vec<Stroke> {
     let mut all = vec![stroke((x, y - 0.75), (x, y - 0.3), 0.2, TEAL)];
     all.extend(over(vec![stroke((x - 0.14, y - 0.06), (x + 0.14, y - 0.06), 0.27, LIGHT), stroke((x - 0.16, y + 0.12), (x + 0.16, y + 0.12), 0.22, LIGHT)]));
+    all
+}
+
+/// A long open car from the side, with what it does.
+fn car(it: Trick) -> Vec<Stroke> {
+    let (tilt, up) = if it == Trick::Hop { (0.26_f32, 0.16) } else { (0.0, 0.0) };
+    // Tipped back over its rear wheel, which is on the right.
+    let p = |x: f32, y: f32| {
+        let at = Vec2::from_angle(-tilt).rotate(Vec2::new(x - 0.5, y)) + Vec2::new(0.5, up);
+        (at.x, at.y)
+    };
+    let mut all = Vec::new();
+    match it {
+        Trick::Hop => {
+            for x in [-0.72, -0.42] {
+                all.extend(path(&[(x - 0.12, -0.62), (x, -0.48), (x + 0.12, -0.62)], 0.05, AMBER));
+            }
+        }
+        Trick::Glow => {
+            for (i, color) in [AMBER, TEAL, AMBER, TEAL, AMBER].into_iter().enumerate() {
+                let x = (i as f32 - 2.0) * 0.32;
+                all.push(stroke((x, -0.50), (x * 1.25, -0.78), 0.06, color));
+            }
+        }
+        Trick::Trunk => all.push(stroke((0.40, 0.10), (0.66, 0.66), 0.085, TEAL)),
+        Trick::Flames => {
+            all.push(stroke((0.80, -0.16), (0.94, -0.06), 0.05, LIGHT));
+            all.extend([stroke((0.72, -0.18), (0.94, -0.30), 0.10, AMBER), stroke((0.70, -0.14), (0.92, 0.10), 0.06, AMBER)]);
+        }
+        Trick::Chute => {
+            for y in [0.0, 0.32, 0.64] {
+                all.push(stroke((0.40, 0.02), (0.84, y), 0.025, LIGHT));
+            }
+            all.extend(arc((0.62, 0.32), 0.34, (-80.0, 80.0), 0.09, AMBER));
+        }
+        Trick::Picnic => {
+            all.extend(over(vec![stroke((0.22, 0.22), (0.22, 0.44), 0.09, LIGHT), stroke((0.22, 0.52), (0.22, 0.60), 0.045, LIGHT)]));
+            all.extend(over(vec![dot((0.40, 0.84), 0.05, AMBER)]));
+            all.extend(over(vec![stroke((0.44, 0.18), (0.66, 0.18), 0.13, AMBER)]));
+        }
+        Trick::Surf => {
+            all.extend(arc((-0.44, 0.10), 0.56, (20.0, 190.0), 0.09, TEAL));
+            all.extend(arc((-0.10, 0.22), 0.20, (0.0, 200.0), 0.07, LIGHT));
+        }
+    }
+    let mut body = vec![stroke(p(-0.74, -0.10), p(0.76, -0.06), 0.15, TEAL), stroke(p(-0.12, 0.04), p(-0.26, 0.34), 0.05, LIGHT)];
+    if it == Trick::Trunk {
+        // What was in there comes out as noise.
+        body.extend(arc((0.62, 0.16), 0.24, (20.0, 80.0), 0.045, AMBER));
+        body.extend(arc((0.62, 0.16), 0.42, (24.0, 72.0), 0.045, AMBER));
+    }
+    all.extend(over(body));
+    for x in [-0.48, 0.50] {
+        all.extend(over(vec![dot(p(x, -0.28), 0.17, DARK), dot(p(x, -0.28), 0.09, LIGHT)]));
+    }
     all
 }
 

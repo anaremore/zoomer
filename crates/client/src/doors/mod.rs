@@ -302,13 +302,37 @@ pub fn bonnet(kind: CarKind) -> Option<((f32, f32), f32, f32)> {
     })
 }
 
+/// The same for a boot.
+fn boot_of(kind: CarKind) -> Option<((f32, f32), f32, f32)> {
+    (kind == CarKind::ShotCaller).then_some(((1.84, 2.60), 0.70, 0.70))
+}
+
+pub fn has_boot(kind: CarKind) -> bool {
+    boot_of(kind).is_some()
+}
+
 /// Cuts the hood off a car. It leaves dents, paint and stripes on it.
 pub fn hood(whole: &Shape, kind: CarKind) -> Option<Hood> {
-    let ((front, back), wide, low) = bonnet(kind)?;
+    Some(lift_off(whole, bonnet(kind)?, None))
+}
+
+/// The same with the lid of its boot, and with what they keep in there.
+pub fn boot(whole: &Shape, kind: CarKind) -> Option<Hood> {
+    Some(lift_off(whole, boot_of(kind)?, Some(crate::legends::caller::load)))
+}
+
+/// Where the lid of a boot is that is open this far.
+pub fn boot_lid(hinge: Vec3, share: f32) -> Transform {
+    Transform::from_translation(hinge).with_rotation(Quat::from_rotation_x(-1.05 * share))
+}
+
+/// `load` draws what is in a boot, from its floor, half its width and where it begins and ends. A hood has an
+/// engine under it, and its hinge at the back.
+fn lift_off(whole: &Shape, ((front, back), wide, low): ((f32, f32), f32, f32), load: Option<fn(&mut Shape, f32, f32, (f32, f32))>) -> Hood {
     let mut rest = whole.clone();
     let near = rest.take(|f| f.at.iter().any(|p| p.y > low) && f.at.iter().any(|p| p.z < back) && f.at.iter().any(|p| p.z > front));
     // Surfboards on the roof reach over it, and stay where they are.
-    let planes = [(Vec3::X, -wide), (Vec3::NEG_X, -wide), (Vec3::Y, low), (Vec3::NEG_Y, -low - 0.45), (Vec3::Z, front), (Vec3::NEG_Z, -back)];
+    let planes = [(Vec3::X, -wide), (Vec3::NEG_X, -wide), (Vec3::Y, low), (Vec3::NEG_Y, -low - if load.is_some() { 0.8 } else { 0.45 }), (Vec3::Z, front), (Vec3::NEG_Z, -back)];
     let mut skin: Vec<Facet> = Vec::new();
     for facet in near {
         let mut left = vec![facet];
@@ -331,7 +355,8 @@ pub fn hood(whole: &Shape, kind: CarKind) -> Option<Hood> {
         skin.append(&mut left);
     }
     let level = |z: f32| skin.iter().flat_map(|f| f.at).filter(|p| (p.z - z).abs() < 0.02 && p.x.abs() > wide * 0.5).fold(low + 0.02, |y, p| y.max(p.y));
-    let (hinge, lip) = (Vec3::new(0.0, level(back), back), Vec3::new(0.0, level(front), front));
+    let ends = [back, front].map(|z| Vec3::new(0.0, level(z), z));
+    let [hinge, lip] = if load.is_some() { [ends[1], ends[0]] } else { ends };
     let mut m = Shape::new();
     skin.iter().for_each(|f| m.put(f));
     m.indoors();
@@ -345,13 +370,17 @@ pub fn hood(whole: &Shape, kind: CarKind) -> Option<Hood> {
     let mut bay = Shape::new();
     bay.indoors();
     let (x, floor, v) = (wide, low - 0.22, Vec3::new);
-    let edge = |z: f32| if z == front { lip.y } else { hinge.y } - 0.03;
+    let edge = |z: f32| ends[usize::from(z == front)].y - 0.03;
     bay.quad(v(-x, floor, back), v(x, floor, back), v(x, floor, front), v(-x, floor, front), FLOOR);
     bay.quad(v(-x, floor, front), v(x, floor, front), v(x, edge(front), front), v(-x, edge(front), front), LINING);
     bay.quad(v(x, floor, back), v(-x, floor, back), v(-x, edge(back), back), v(x, edge(back), back), LINING);
     for s in [-1.0, 1.0] {
         let (a, b, c, d) = (v(s * x, floor, back), v(s * x, floor, front), v(s * x, edge(front), front), v(s * x, edge(back), back));
         if s < 0.0 { bay.quad(a, b, c, d, LINING) } else { bay.quad(b, a, d, c, LINING) };
+    }
+    if let Some(load) = load {
+        load(&mut bay, floor, x, (front, back));
+        return Hood { rest, lid, bay, hinge, lip: lip - hinge };
     }
     // The engine, and what else one points at with a serious face.
     let (middle, long) = ((front + back) / 2.0, back - front);
@@ -360,5 +389,5 @@ pub fn hood(whole: &Shape, kind: CarKind) -> Option<Hood> {
     bay.cube(v(0.0, floor + 0.175, middle), v(0.22, 0.036, long * 0.46), CHROME);
     bay.cube(v(-x * 0.72, floor + 0.075, middle + long * 0.2), v(0.2, 0.14, 0.26), LEATHER);
     bay.cube(v(x * 0.72, floor + 0.075, middle - long * 0.1), v(0.18, 0.14, 0.34), CHROME);
-    Some(Hood { rest, lid, bay, hinge, lip: lip - hinge })
+    Hood { rest, lid, bay, hinge, lip: lip - hinge }
 }

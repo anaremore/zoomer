@@ -366,8 +366,8 @@ fn recipe(w: &World, look: &Look, vehicle: u32, side: f32, remote: bool) -> Opti
 pub struct Stand {
     pub kind: Kind,
     pub club: Option<u32>,
-    color: u32,
-    wear: Wear,
+    pub color: u32,
+    pub wear: Wear,
 }
 
 impl Stand {

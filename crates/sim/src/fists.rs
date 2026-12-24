@@ -277,7 +277,11 @@ mod tests {
 
     /// Somebody on foot in the middle of an empty road.
     fn walker(mode: Mode) -> World {
-        let mut w = World::with_mode(1, 100_000.0, mode);
+        out_of(World::with_mode(1, 100_000.0, mode))
+    }
+
+    /// The same world, once its player has tried to get out.
+    fn out_of(mut w: World) -> World {
         while w.phase != Phase::Playing {
             w.step(Input::default(), &mut Vec::new());
         }
@@ -317,6 +321,30 @@ mod tests {
             }
             assert!(matches!(w.foes[0].walker.act, Act::Tumbling(_)), "{:?}", w.foes[0]);
             assert_eq!(w.foes[0].mood, if down == 1 { Mood::Angry } else { Mood::Scared });
+        }
+    }
+
+    #[test]
+    fn every_course_lets_people_out_and_use_their_fists_or_does_not() {
+        for road in Road::ALL.into_iter().chain([Road::PuttPalace, Road::CutUp, Road::Downhill]) {
+            for (mode, chase) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Race, true)] {
+                let (walks, fights) = match road {
+                    Road::CutUp | Road::Downhill if mode == Mode::Race && !chase => (false, false),
+                    Road::PuttPalace if mode == Mode::Golf => (true, false),
+                    // There is no such round.
+                    Road::CutUp | Road::Downhill | Road::PuttPalace => continue,
+                    _ => (true, true),
+                };
+                let w = World::with_mode(1, 100_000.0, mode).with_road(road);
+                let mut w = out_of(if chase { w.with_chase(0) } else { w });
+                assert_eq!(w.foot.is_some(), walks, "{road:?} {mode:?} {chase}");
+                let mut events = Vec::new();
+                w.step(Input { punch: true, ..Input::default() }, &mut events);
+                for _ in 0..TICK_RATE / 2 {
+                    w.step(Input::default(), &mut events);
+                }
+                assert_eq!(events.iter().any(|e| matches!(e, Event::Punched(_))), fights, "{road:?} {mode:?} {chase}");
+            }
         }
     }
 

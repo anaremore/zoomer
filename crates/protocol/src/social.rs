@@ -36,6 +36,8 @@ impl Say {
 /// Gestures that everybody has, and all dances there are, whoever owns them.
 pub const GESTURES: u8 = 8;
 pub const DANCES: u8 = 19;
+/// What some cars can show off with. There is room for more than there are, and a game shows nothing for one it doesn't know.
+pub const CAR_TRICKS: u8 = 32;
 
 /// What somebody shows with their body. It changes nothing in the round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +45,8 @@ pub enum Emote {
     Gesture(u8),
     /// As they are numbered in a look.
     Dance(u8),
+    /// Something that their car does.
+    Car(u8),
 }
 
 impl Emote {
@@ -51,6 +55,7 @@ impl Emote {
         match self {
             Emote::Gesture(i) => i < GESTURES,
             Emote::Dance(i) => i < DANCES,
+            Emote::Car(i) => i < CAR_TRICKS,
         }
     }
 }

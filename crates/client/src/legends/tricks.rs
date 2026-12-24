@@ -9,8 +9,10 @@ use std::f32::consts::{PI, TAU};
 use crate::{
     Game,
     art::{Ink, Rgb, Shape, Surface},
+    audio::{Play, shots},
     bass::Bass,
     clips::Cast,
+    emotes::{Emotes, cars::Trick},
     garage,
     input::Controls,
     scene::{self, Look, PAINT, PlayerCar, TrafficBody},
@@ -23,9 +25,12 @@ pub fn hops(kind: CarKind) -> bool {
     kind == CarKind::ShotCaller
 }
 
+/// Seconds for each hop, and for all four of them.
+const BEAT: f32 = 0.52;
+pub const ROUND: f32 = BEAT * 4.0;
+
 /// How far the body is off its wheels at a moment: nose, tail, nose, and all four at once.
 pub fn hop(t: f32, hard: f32) -> Transform {
-    const BEAT: f32 = 0.52;
     let beat = (t / BEAT).floor();
     let up = ((t / BEAT).fract() * PI).sin() * hard;
     let (lift, pitch) = match beat.rem_euclid(4.0) as i32 {
@@ -43,10 +48,24 @@ pub struct Hop {
     pub now: Transform,
 }
 
-pub fn own(game: Res<Game>, signals: Res<Signals>, time: Res<Time<Real>>, bass: Res<Bass>, mut hop: ResMut<Hop>) {
+pub fn own(game: Res<Game>, signals: Res<Signals>, time: Res<Time<Real>>, bass: Res<Bass>, emotes: Res<Emotes>, mut play: MessageWriter<Play>, mut hop: ResMut<Hop>) {
     let w = &game.world;
+    if let Some(t) = emotes.me.filter(|m| w.foot.is_none() && m.trick() == Some(Trick::Surf)).map(|m| m.time()) {
+        hop.now = crate::emotes::cars::swell(t);
+        return;
+    }
     if !hops(w.car.kind) {
         *hop = Hop::default();
+        return;
+    }
+    // Shown off on purpose, it begins with the first one, and with the pumps.
+    if let Some(t) = emotes.me.filter(|m| w.foot.is_none() && m.trick() == Some(Trick::Hop)).map(|m| m.time()) {
+        let dt = time.delta_secs().min(0.1);
+        if (t / BEAT).floor() != ((t - dt) / BEAT).floor() {
+            play.write(Play(shots::pump()));
+        }
+        hop.hard = 1.0;
+        hop.now = bass.shake(time.elapsed_secs()) * self::hop(t, 1.0);
         return;
     }
     let slow = w.car.speed.abs() < 1.0 && w.crashed <= 0.0 && !w.disabled();
@@ -107,7 +126,7 @@ impl Hopper {
 #[derive(Component)]
 pub struct Chute(bool, f32);
 
-fn chute() -> Shape {
+pub fn chute() -> Shape {
     const PANELS: usize = 14;
     const COLORS: [Rgb; 2] = [0x2450C8, PAINT];
     let mut m = Shape::new();
@@ -146,6 +165,15 @@ pub fn pack(mut commands: Commands, look: Res<Look>, mut meshes: ResMut<Assets<M
     }
 }
 
+/// Where it is behind the car, open this far.
+pub fn billow(open: f32, time: f32) -> Transform {
+    let sway = Quat::from_rotation_x((time * 9.0).sin() * 0.05) * Quat::from_rotation_y((time * 7.0).cos() * 0.06);
+    let size = Vec3::new(0.25 + 0.75 * open, 0.25 + 0.75 * open, 1.0) * open.max(0.05).sqrt();
+    Transform::from_xyz(0.0, 0.46, 4.55)
+        * Transform::from_rotation(sway)
+        * Transform::from_xyz(0.0, 0.30 * open, 2.0 * size.z).with_scale(size)
+}
+
 /// Opens it for hard braking at speed, and lets it go again.
 pub fn brake(
     game: Res<Game>,
@@ -179,17 +207,13 @@ pub fn brake(
         };
         chute.1 = (chute.1 + if open { dt * 5.0 } else { -dt * 3.0 }).clamp(0.0, 1.0);
         visible.set_if_neq(if chute.1 > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
-        let sway = Quat::from_rotation_x((w.time * 9.0).sin() * 0.05) * Quat::from_rotation_y((w.time * 7.0).cos() * 0.06);
-        let size = Vec3::new(0.25 + 0.75 * chute.1, 0.25 + 0.75 * chute.1, 1.0) * chute.1.max(0.05).sqrt();
-        *t = car * Transform::from_xyz(0.0, 0.46, 4.55)
-            * Transform::from_rotation(sway)
-            * Transform::from_xyz(0.0, 0.30 * chute.1, 2.0 * size.z).with_scale(size);
+        *t = car * billow(chute.1, w.time);
     }
 }
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Hop>()
         .add_systems(PostStartup, pack)
-        .add_systems(Update, own.after(crate::signals::read).before(scene::Draw).in_set(Cast))
+        .add_systems(Update, own.after(crate::signals::read).after(crate::emotes::cars::watch).before(scene::Draw).in_set(Cast))
         .add_systems(Update, brake.after(scene::Draw).in_set(Cast));
 }

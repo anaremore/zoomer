@@ -112,7 +112,7 @@ fn body(paint: Rgb) -> Shape {
     spare.lathe(Vec3::ZERO, &[(0.0, -0.07), (0.29, -0.07), (0.30, 0.03), (0.24, 0.08), (0.10, 0.09), (0.0, 0.10)], 20, |i| {
         [CREAM, CREAM, GOLD, paint, GOLD][i.min(4)]
     });
-    m.add(&spare, Transform::from_xyz(0.0, 0.94, 2.50).with_rotation(Quat::from_rotation_x(1.15)));
+    m.add(&spare, Transform::from_xyz(0.0, 1.17, 2.34).with_rotation(Quat::from_rotation_x(1.15)));
     // Two golf balls where others hang dice.
     for (x, y) in [(-0.05, 1.05), (0.06, 1.01)] {
         m.rod(v(0.0, 1.23, -0.29), v(x, y, -0.27), 0.005, 3, PAINT);
@@ -139,6 +139,37 @@ pub fn cones() -> Shape {
     }
     m.mirrored();
     m
+}
+
+/// What is in the boot: more speakers, the pumps that it hops on, and light.
+pub fn load(m: &mut Shape, floor: f32, wide: f32, (front, back): (f32, f32)) {
+    let middle = (front + back) / 2.0;
+    m.lit();
+    // A board at the front, leaning back, so that whoever is behind sees all of it.
+    let board = Transform::from_xyz(0.0, floor + 0.20, front + 0.20).with_rotation(Quat::from_rotation_x(-0.42));
+    let mut it = Shape::new();
+    it.cube(Vec3::ZERO, v(wide * 1.9, 0.34, 0.05), DARK);
+    for x in [-1.0, 1.0] {
+        it.add(&cone(0.150), Transform::from_xyz(x * wide * 0.56, 0.0, 0.03).with_rotation(Quat::from_rotation_x(PI / 2.0)));
+    }
+    it.cube(v(0.0, 0.0, 0.035), v(0.24, 0.20, 0.03), CHROME);
+    for i in 0..5 {
+        it.cube(v(0.0, -0.07 + i as f32 * 0.035, 0.055), v(0.20, 0.014, 0.012), GOLD);
+    }
+    m.add(&it, board);
+    // Two pumps and their batteries.
+    for x in [-1.0, 1.0] {
+        let z = middle + 0.17;
+        m.rod(v(x * 0.10, floor + 0.09, z), v(x * 0.36, floor + 0.09, z), 0.07, 9, CHROME);
+        m.rod(v(x * 0.36, floor + 0.09, z), v(x * 0.40, floor + 0.09, z), 0.08, 9, GOLD);
+        m.cube(v(x * 0.56, floor + 0.08, z), v(0.17, 0.14, 0.20), CREAM);
+        m.cube(v(x * 0.56, floor + 0.155, z), v(0.15, 0.012, 0.18), EMERALD);
+    }
+    m.glowing();
+    for x in [-1.0, 1.0] {
+        m.rod(v(x * (wide - 0.03), floor + 0.17, front + 0.05), v(x * (wide - 0.03), floor + 0.17, back - 0.05), 0.012, 4, GLOW);
+    }
+    m.rod(v(-wide + 0.03, floor + 0.17, back - 0.03), v(wide - 0.03, floor + 0.17, back - 0.03), 0.012, 4, GLOW);
 }
 
 fn cone(r: f32) -> Shape {

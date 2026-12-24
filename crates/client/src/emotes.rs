@@ -5,6 +5,7 @@
 //! short tap does the last one again, or ends a dance. All of it is only for show: the rules
 //! know nothing of it. The poses are in `people::gestures` and `people::moves`.
 
+pub mod cars;
 mod pictures;
 mod rehearsal;
 
@@ -27,6 +28,7 @@ use crate::{
     shop,
     voice::{self, Voice},
 };
+use cars::Trick;
 pub use pictures::Pictures;
 
 /// Places on the wheel, from the top and clockwise.
@@ -48,6 +50,7 @@ pub fn plugin(app: &mut App) {
         // The button is read before, and the view moves after it.
         .add_systems(Update, (pick.after(input::read).before(input::look_around), run.after(pick).before(Draw).before(crate::clips::begin)))
         .add_systems(Update, (wheel, signs).after(Draw).in_set(Told));
+    cars::plugin(app);
     rehearsal::plugin(app);
 }
 
@@ -61,6 +64,8 @@ pub enum Choice {
     Mine,
     /// One of those they own.
     Dance(u8),
+    /// Something the car can do. It gets onto the wheel by itself.
+    Car(Trick),
 }
 
 /// What the wheel holds as long as nobody has changed it.
@@ -91,6 +96,7 @@ impl Choice {
     pub fn emote(self, settings: &Settings) -> Emote {
         match self {
             Choice::Gesture(g) => Emote::Gesture(g as u8),
+            Choice::Car(t) => Emote::Car(t as u8),
             Choice::Dance(d) if owns(settings, d) => Emote::Dance(d),
             _ => Emote::Dance(settings.driver.pick(Slot::Celebration).part),
         }
@@ -100,6 +106,7 @@ impl Choice {
         match self {
             Choice::Mine => "My dance",
             Choice::Gesture(g) => g.name(),
+            Choice::Car(t) => t.name(),
             Choice::Dance(d) if owns(settings, d) => Slot::Celebration.parts()[usize::from(d)].name,
             Choice::Dance(_) => "My dance",
         }
@@ -109,6 +116,7 @@ impl Choice {
         match self {
             Choice::Mine => "mine".into(),
             Choice::Gesture(g) => g.key().into(),
+            Choice::Car(t) => t.key().into(),
             Choice::Dance(d) => format!("dance:{}", Slot::Celebration.parts().get(usize::from(d)).map_or("", |p| p.key)),
         }
     }
@@ -116,6 +124,9 @@ impl Choice {
     pub fn from_text(text: &str) -> Option<Self> {
         if let Some(key) = text.strip_prefix("dance:") {
             return Slot::Celebration.parts().iter().position(|p| p.key == key).map(|i| Choice::Dance(i as u8));
+        }
+        if let Some(trick) = Trick::ALL.iter().copied().find(|t| t.key() == text) {
+            return Some(Choice::Car(trick));
         }
         if text == "mine" {
             return Some(Choice::Mine);
@@ -162,6 +173,11 @@ impl Shown {
         if let Emote::Gesture(i) = self.emote { Gesture::ALL.get(usize::from(i)).copied() } else { None }
     }
 
+    /// What their car does.
+    pub fn trick(&self) -> Option<Trick> {
+        Trick::of(self.emote)
+    }
+
     /// At the wheel of a car.
     pub fn act(&self) -> (seat::Act, f32) {
         (self.gesture().map_or(seat::Act::Groove, seat::Act::Gesture), self.t)
@@ -174,12 +190,15 @@ impl Shown {
         if groove.beat < self.start - 1.0 {
             self.start = groove.beat.round();
         }
-        self.t = if self.gesture().is_some() { self.age } else { ((groove.beat - self.start) * 0.5).max(0.0) };
+        self.t = if self.gesture().is_some() || self.trick().is_some() { self.age } else { ((groove.beat - self.start) * 0.5).max(0.0) };
         if self.age < GRACE {
             self.walks = foot.is_some();
         }
         if self.walks != foot.is_some() || foot.is_some_and(|f| f.act != sim::Act::Free) {
             return false;
+        }
+        if let Some(trick) = self.trick() {
+            return foot.is_none() && self.age < trick.length();
         }
         match (self.gesture(), foot) {
             (Some(gesture), _) => self.age < gesture.length(),
@@ -345,6 +364,7 @@ fn pick(
         c.picking = false;
         return;
     };
+    let places = cars::places(&settings, &game);
     // The same button may be the one to talk with. Then only the stick opens the wheel.
     let talks = c.holds(Action::Talk) && voice::pushes(&settings, &session);
     let mut use_it = |emote: Emote, p: &mut Picker, emotes: &mut Emotes| {
@@ -354,17 +374,18 @@ fn pick(
     };
     if !c.holds(Action::Emote) {
         if let Some(place) = p.choice.filter(|_| !p.used) {
-            let choice = settings.emotes[place];
+            let choice = places[place];
             emotes.last = Some(choice);
             use_it(choice.emote(&settings), p, &mut emotes);
         } else if held < TAP && !p.used && !talks {
-            if emotes.me.is_some_and(|m| m.gesture().is_none()) {
+            if emotes.me.is_some_and(|m| matches!(m.emote, Emote::Dance(_))) {
                 emotes.me = None;
                 if online {
                     requests.write(Request::Emote(None));
                 }
             } else {
-                let last = emotes.last.unwrap_or(settings.emotes[1]);
+                // In another car, or on foot, there may be no such thing.
+                let last = emotes.last.filter(|l| !matches!(l, Choice::Car(_)) || places.contains(l)).unwrap_or(places[1]);
                 use_it(last.emote(&settings), p, &mut emotes);
             }
         }
@@ -386,7 +407,7 @@ fn pick(
         [Digit8, Numpad8],
     ];
     if let Some(place) = NUMBERS.iter().position(|k| keys.any_just_pressed(*k)).filter(|_| held > 0.0) {
-        let choice = settings.emotes[place];
+        let choice = places[place];
         (p.used, p.choice, emotes.last) = (true, None, Some(choice));
         use_it(choice.emote(&settings), p, &mut emotes);
     }
@@ -529,7 +550,7 @@ fn show(visible: &mut Mut<Visibility>, on: bool) {
 }
 
 fn wheel(
-    (picker, pictures, settings, controls): (Res<Picker>, Res<Pictures>, Res<Settings>, Res<Controls>),
+    (picker, pictures, settings, controls, game): (Res<Picker>, Res<Pictures>, Res<Settings>, Res<Controls>, Res<Game>),
     screen: Res<State<Screen>>,
     mut wheel: Single<&mut Visibility, (With<Wheel>, Without<Done>, Without<PlaceNumber>)>,
     mut done: Single<&mut Visibility, (With<Done>, Without<PlaceNumber>)>,
@@ -552,13 +573,14 @@ fn wheel(
     if !picker.is_open() {
         return;
     }
+    let choices = cars::places(&settings, &game);
     for (place, mut fill, mut edge) in &mut places {
         let it = picker.choice == Some(place.0);
         fill.set_if_neq(BackgroundColor(if it { ACCENT } else { PANEL }));
         edge.set_if_neq(BorderColor::all(if it { CREAM } else { DIM }));
     }
     for (place, mut image) in &mut images {
-        let want = pictures.of(settings.emotes[place.0].emote(&settings));
+        let want = pictures.of(choices[place.0].emote(&settings));
         if image.image != want {
             image.image = want;
         }
@@ -566,7 +588,7 @@ fn wheel(
     for mut number in &mut numbers {
         show(&mut number, controls.device == Device::Keyboard);
     }
-    let name = picker.choice.map_or("", |i| settings.emotes[i].name(&settings));
+    let name = picker.choice.map_or("", |i| choices[i].name(&settings));
     if chosen.0 != name {
         chosen.0 = name.into();
     }

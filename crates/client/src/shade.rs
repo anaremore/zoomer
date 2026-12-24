@@ -12,6 +12,7 @@ use crate::{
     bikes,
     bodywork::grounded,
     clips::Cast,
+    emotes::cars::{Shows, Trick},
     epic::entrance,
     foot, legends,
     net::{Session, view},
@@ -129,6 +130,10 @@ impl Glow {
         self.1
     }
 
+    pub fn is_lit(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// What was bought goes before what a car comes with.
     pub fn of(car: CarKind, wear: Wear) -> Self {
         let own = match car {
@@ -149,16 +154,21 @@ struct Under;
 /// Nobody sees it from further away, and the engine sorts lamps for every part of the picture.
 const GLOWS: f32 = 160.0;
 
+/// What it goes through in a light show: a flash of each, in this order. Never more than three in a second,
+/// which some people can't stand.
+const FLASHES: f32 = 2.5;
+const SHOW: [Rgb; 6] = [0xFFC23C, 0xFF5A3C, 0xFF3CA0, 0x9A5CFF, 0x2FB8FF, 0x3CFF9A];
+
 /// Lights what is under and beside a car. Its shape is made by `from_below` in `living.wesl`: the engine tells the
 /// shader only how large a lamp is, so that says which way the car looks and how large the car is.
 fn glow(
     mut commands: Commands,
-    (time, bass): (Res<Time<Virtual>>, Res<Bass>),
-    glows: Query<(Entity, &Glow, &GlobalTransform, &InheritedVisibility, Option<&Children>, Option<&RenderLayers>)>,
+    (time, bass, shows): (Res<Time<Virtual>>, Res<Bass>, Res<Shows>),
+    glows: Query<(Entity, &ChildOf, &Glow, &GlobalTransform, &InheritedVisibility, Option<&Children>, Option<&RenderLayers>)>,
     mut lamps: Query<(&mut PointLight, &mut Visibility), With<Under>>,
     eyes: Query<&GlobalTransform, With<Eye>>,
 ) {
-    for (patch, it, place, shown, children, layers) in &glows {
+    for (patch, car, it, place, shown, children, layers) in &glows {
         let old = children.and_then(|all| all.iter().find(|c| lamps.contains(*c)));
         // On a stage there is no such eye, and it is close.
         let far = if layers.is_some() { 0.0 } else { eyes.iter().map(|eye| eye.translation().distance(place.translation())).fold(f32::MAX, f32::min) };
@@ -179,7 +189,11 @@ fn glow(
         let Ok((mut light, mut visible)) = lamps.get_mut(lamp) else { continue };
         visible.set_if_neq(Visibility::Inherited);
         // Those with more than one take turns.
-        let color = colors[(time.elapsed_secs() * 1.6) as usize % colors.len()];
+        let show = shows.of(car.parent(), Trick::Glow);
+        let color = match show {
+            Some(t) => SHOW[(t * FLASHES) as usize % SHOW.len()],
+            None => colors[(time.elapsed_secs() * 1.6) as usize % colors.len()],
+        };
         let ahead = place.forward();
         let yaw = (ahead.x.atan2(ahead.z) / PI).rem_euclid(1.0);
         let step = |v: f32, from: f32, by: f32, most: f32| ((v - from) / by).round().clamp(0.0, most);
@@ -188,7 +202,9 @@ fn glow(
         light.color = Color::srgb_u8((color >> 16) as u8, (color >> 8) as u8, color as u8);
         // Roads are violet, and gold on that is brown unless there is more of it.
         let warm = 1.0 + 0.7 * (1.0 - (color & 0xFF) as f32 / 255.0);
-        light.intensity = 4.0 * PI * share * warm * if it.1 { 1.0 + 0.9 * bass.hit } else { 1.0 };
+        light.intensity = 4.0 * PI * share * warm * if it.1 { 1.0 + 0.9 * bass.hit } else { 1.0 }
+            // Bright when it changes, and then a little less.
+            * show.map_or(1.0, |t| 2.4 - 1.2 * (t * FLASHES).fract());
         // It shines less far than that, but the engine sorts lamps into tiles of the picture, and loses any that is
         // smaller than a tile.
         light.range = (l + 1.6).max(9.0).max(far * 0.14);

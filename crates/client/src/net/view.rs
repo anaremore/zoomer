@@ -101,7 +101,7 @@ pub struct Car(pub usize);
 pub struct Remotes;
 /// A wheel of a remote car: which player, and which one of `garage::turning`.
 #[derive(Component)]
-struct Wheel(usize, usize);
+pub struct Wheel(usize, usize);
 /// The ball of another player, as an index into `World::guests`.
 #[derive(Component)]
 pub struct Ball(pub usize);
@@ -164,7 +164,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Dressed>()
         .add_systems(Startup, setup)
         .add_systems(Update, (paint_own, dress).chain().before(Draw).in_set(Cast))
-        .add_systems(Update, (cars.in_set(Remotes), drivers, wheels, lamps, balls.in_set(Remotes), trails).after(Draw).in_set(Cast))
+        .add_systems(Update, (cars.in_set(Remotes), drivers, wheels.in_set(Remotes), lamps, balls.in_set(Remotes), trails).after(Draw).in_set(Cast))
         // They stay where the photo of the game has them.
         .add_systems(Update, tags.after(Draw).in_set(Told).run_if(not(clips::is_drawing)));
 }

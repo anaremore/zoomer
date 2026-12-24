@@ -7,6 +7,7 @@ use crate::{
     Game,
     art::{Rgb, Shape, scatter},
     clips::Cast,
+    emotes::cars::{self, Shows, Trick},
     garage,
     net::Session,
     scene::Draw,
@@ -73,19 +74,19 @@ fn jet() -> Shape {
 }
 
 fn burn(
-    (game, session, settings, time): (Res<Game>, Res<Session>, Res<Settings>, Res<Time>),
-    mut flames: Query<(&mut Flame, &mut Transform)>,
+    (game, session, settings, time, shows): (Res<Game>, Res<Session>, Res<Settings>, Res<Time>, Res<Shows>),
+    mut flames: Query<(&mut Flame, &mut Transform, &ChildOf)>,
 ) {
     let (w, dt) = (&game.world, time.delta_secs());
     let usual = if w.twist == Some(Twist::FullTank) { ENDLESS } else { USUAL };
     let calm = settings.effects.strength();
-    for (mut flame, mut t) in &mut flames {
+    for (mut flame, mut t, on) in &mut flames {
         let (kind, boosting) = match flame.whose {
             None => (w.car.kind, w.car.boosting),
             Some(i) => session.remotes.get(i).map_or((CarKind::Coupe, false), |r| (r.kind, r.boosting)),
         };
         // What comes out of a bottle of soda is no fire, and bikes have one exhaust.
-        let boosting = boosting && !w.road.coasts();
+        let boosting = boosting && !w.road.coasts() || shows.of(on.parent(), Trick::Flames).is_some_and(cars::spits);
         if !boosting && flame.lit == 0.0 || kind.is_bike() && flame.side < 0.0 {
             t.set_if_neq(Transform::from_scale(Vec3::ZERO));
             continue;
