@@ -8,8 +8,8 @@ use std::f32::consts::{PI, TAU};
 
 use crate::{
     Game,
-    art::{Ink, Rgb, Shape, Surface, scatter},
-    courses::{Less, Piece},
+    art::{Ink, Palette, Rgb, Shape, Surface, scatter, tone},
+    courses::{CourseLook, Less, Piece},
     crowd::{Holds, Seat, Way, beside},
     lettering::{Face, letters_in},
     signs::{self, Ad, Corner, Icon},
@@ -62,6 +62,34 @@ fn rand(a: i32, b: i32) -> f32 {
 
 fn any<T: Copy>(from: &[T], r: f32) -> T {
     from[((r * from.len() as f32) as usize).min(from.len() - 1)]
+}
+
+/// The same coast as on the long drive, but early in the day: a low sun in a sky that is blue again.
+pub fn morning() -> CourseLook {
+    let evening = CourseLook::sunset();
+    let palette = Palette {
+        haze: tone(0xD9EBE4, 1200.0),
+        haze_sun: tone(0xFFF0C9, 0.45),
+        light: Vec4::new(1.05, 1.02, 0.94, 0.0),
+        shade: Vec4::new(0.42, 0.48, 0.74, 0.0),
+        deep: Vec4::new(0.010, 0.016, 0.050, 0.0),
+        bounce: Vec4::new(1.15, 1.0, 0.85, 0.0),
+        leaf_shade: Vec4::new(0.36, 0.52, 0.62, 0.0),
+        leaf_deep: Vec4::new(0.006, 0.018, 0.030, 0.0),
+        leaf_glow: tone(0xD9D95C, 0.7),
+        rim: tone(0xFFF3CF, 0.6),
+        shine: tone(0xFFF8E2, 0.0),
+        gloss: tone(0x4C9AD0, 0.0),
+        foam: tone(0xD8F2EC, 0.0),
+        glitter: tone(0xFFF4CE, 0.7),
+        bands: [tone(0xFFEBBB, 0.0), tone(0xD9EBD0, 0.07), tone(0x9FDBE0, 0.17), tone(0x66BCE2, 0.32), tone(0x4394D3, 0.54)],
+        rings: [tone(0xFFF0C4, 0.45), tone(0xFFF5D6, 0.65), tone(0xFFFDF0, 1.0)],
+        cloud: tone(0xFFFDF4, 0.95),
+        cloud_under: tone(0xAFCBE6, 0.0),
+        hills: [tone(0x9CC7D3, 0.9), tone(0x74A9B4, 0.9), tone(0x4F8B92, 0.9)],
+        ..evening.palette
+    };
+    CourseLook { palette, water: 0x2C94A8, ..evening }
 }
 
 /// How much of the special shape of the land there is: none where it meets the rest.

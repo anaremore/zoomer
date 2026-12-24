@@ -153,6 +153,7 @@ pub fn stage(road: Road) -> Stage {
             ..Stage::plain()
         },
         Road::CoastBends => Stage {
+            look: place::morning(),
             own: place::FROM..place::TO,
             build: place::build,
             liven: place::liven,
