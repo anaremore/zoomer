@@ -48,6 +48,9 @@ const EARLY_TICKS: u32 = TICK_RATE / 2;
 const PUSHED: u32 = (sim::SHELTER * TICK_RATE as f32) as u32 + TICK_RATE / 2;
 /// Impossible positions in one match before the player is thrown out.
 const MAX_STRIKES: u32 = 40;
+/// How far back and ahead anything gets, in centimeters. Whoever stands at the very end is pushed a little past
+/// it by rounding and by others, and is no cheat for that.
+const ROAD: std::ops::RangeInclusive<i32> = -265_00..=3501_00;
 
 // Limits in cm and cm/s, a little above what the game can do.
 const SPARE_SPEED: i64 = 4_00;
@@ -2442,7 +2445,7 @@ impl Seat {
             && new.tick >= GO_TICK
             && on_course(road, to.x, to.s)
             && (lowest(road, -3_00)..=30_00).contains(&to.y)
-            && (-265_00..=3500_00).contains(&to.s)
+            && ROAD.contains(&to.s)
             && to.pace() <= limit
             && lead <= 12_00;
         if fine {
@@ -2590,7 +2593,7 @@ fn plausible(last: &State, new: &State, now: u32, top_speed: i64, road: sim::Roa
     let put_back = pulled_out || again;
     let fine = on_course(road, to.x, to.s)
         && (to.speed as i64).abs() <= top_speed
-        && (-265_00..=3500_00).contains(&to.s)
+        && ROAD.contains(&to.s)
         && (ahead <= most || put_back);
     fine.then_some(if new.tick < GO_TICK || put_back { 0 } else { ahead })
 }
