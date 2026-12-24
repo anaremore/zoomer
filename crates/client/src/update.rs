@@ -20,9 +20,11 @@ use update::{Kind, Lock, Manifest, Memory, Place, Staged, Start, Version, fetch:
 
 use crate::{menu::Menu, net::{Session, Status}, settings::{Screen, Settings}};
 
-/// Not while everything is still loading.
-const LOOK_AFTER: f32 = if update::TRIAL { 1.0 } else { 8.0 };
+/// Soon, as some only open the game for a moment. It happens beside everything else.
+const LOOK_AFTER: f32 = 1.0;
 const LOOK_AGAIN: f32 = 6.0 * 60.0 * 60.0;
+/// After each try in a row that didn't get through. Computers often start faster than their network.
+const RETRY: [f32; 4] = [15.0, 60.0, 5.0 * 60.0, 30.0 * 60.0];
 /// A new version that has come this far works.
 const PROVEN: f32 = 5.0;
 /// To see that before the window closes.
@@ -76,6 +78,8 @@ pub struct Updates {
     /// Somebody waits for what comes of looking. Otherwise trouble is nobody's business.
     waited: bool,
     next_look: f32,
+    /// How often in a row looking didn't work.
+    missed: usize,
     ready_for: f32,
     ran: f32,
 }
@@ -138,6 +142,7 @@ impl Updates {
             after: after.into(),
             waited: false,
             next_look: LOOK_AFTER,
+            missed: 0,
             ready_for: 0.0,
             ran: 0.0,
         }
@@ -257,6 +262,8 @@ fn find(new: Manifest, now: Version, place: Option<Place>, memory: Option<Memory
         Some("It didn't start on this computer, so you have the version from before again. You can still try it by hand.")
     } else if file.is_none() {
         Some("There is no download of it for this kind of computer.")
+    } else if place.is_none() && Place::is_strayed() {
+        Some("macOS runs Zoomer from a copy that can't be changed until you move it. Close the game, drag Zoomer into Applications in the Finder, and open it there. Then it updates by itself.")
     } else if place.is_none_or(|p| !p.is_open()) {
         Some("The game can't change anything in the folder it is in, so please put the new one there by hand.")
     } else {
@@ -323,6 +330,10 @@ fn run(
     let news = u.news.get_mut().unwrap().as_ref().and_then(|n| n.try_recv().ok());
     match news {
         Some(News::Found(found)) => {
+            u.missed = 0;
+            if let Some((_, offer)) = &found {
+                println!("Updates: {} is out. {}", offer.version, offer.by_hand.unwrap_or_default());
+            }
             u.step = found.as_ref().map_or(Step::Nothing, |f| Step::Out(f.1.clone()));
             u.found = found;
         }
@@ -336,6 +347,13 @@ fn run(
             if trouble != Trouble::Missing {
                 eprintln!("Updates: {}", trouble.text());
             }
+            let soon = RETRY[u.missed.min(RETRY.len() - 1)];
+            u.missed += 1;
+            u.next_look = match &trouble {
+                Trouble::Missing => LOOK_AGAIN,
+                Trouble::Later(wait) => wait.as_secs_f32().max(soon),
+                _ => soon,
+            };
             u.step = if quiet { Step::Nothing } else { Step::Failed(trouble.text()) };
         }
         None => {}

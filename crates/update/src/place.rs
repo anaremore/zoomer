@@ -89,6 +89,10 @@ fn step() -> io::Result<()> {
     Ok(())
 }
 
+fn strayed(program: &Path) -> bool {
+    program.components().any(|c| c.as_os_str() == "AppTranslocation")
+}
+
 impl Place {
     /// Ask before anything is moved, as some systems name the program by where it is now.
     /// None if it can't be replaced from inside.
@@ -102,9 +106,7 @@ impl Place {
     fn at(kind: Kind, program: PathBuf) -> Option<Self> {
         let thing = if cfg!(target_os = "macos") && kind == Kind::Game {
             let app = program.ancestors().nth(3)?;
-            // macOS runs apps that were never moved from a copy that nobody can write to.
-            let strayed = program.components().any(|c| c.as_os_str() == "AppTranslocation");
-            if strayed || app.extension() != Some(OsStr::new("app")) {
+            if strayed(&program) || app.extension() != Some(OsStr::new("app")) {
                 return None;
             }
             app.to_owned()
@@ -113,6 +115,11 @@ impl Place {
         };
         let work = thing.with_file_name(format!("{}-update", thing.file_stem()?.to_str()?));
         Some(Self { kind, program, thing, work })
+    }
+
+    /// Whether macOS runs this from a copy that nobody can write to, as it does with apps that were never moved.
+    pub fn is_strayed() -> bool {
+        cfg!(target_os = "macos") && std::env::current_exe().is_ok_and(|p| strayed(&p))
     }
 
     /// Whoever finds no program after a power cut on an old kind of disk, may start the one in
