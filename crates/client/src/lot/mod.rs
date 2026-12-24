@@ -386,6 +386,12 @@ enum How {
     Pass { over: f32, speed: f32, phase: f32 },
     /// Turns on the spot, this fast.
     Turn { home: Transform, speed: f32 },
+    /// A little taller and a little less tall.
+    Breathe { home: Transform },
+    /// There for a second and gone for a second.
+    Blink { odd: bool },
+    /// Across the desert behind the street, with the wind.
+    Roll,
     Dance { step: fn(f32) -> rig::Pose, phase: f32 },
 }
 
@@ -447,6 +453,17 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
                 *place = stand(x, 0.0, from - 14.0 - over, if speed > 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 });
             }
             How::Turn { ref home, speed } => *place = *home * Transform::from_rotation(Quat::from_rotation_y(now * speed)),
+            How::Breathe { ref home } => {
+                let (a, b) = ((now * 5.0).sin() * 0.04, (now * 8.2).sin() * 0.02);
+                *place = home.with_scale(Vec3::new(1.0 - a * 0.5, 1.0 + a + b, 1.0 - a * 0.5));
+            }
+            How::Blink { odd } => place.scale = Vec3::splat(if (now as i32 % 2 == 1) == odd { 1.0 } else { 0.0 }),
+            How::Roll => {
+                const FAR: f32 = 120.0;
+                let x = (now * 2.4).rem_euclid(FAR * 2.0) - FAR;
+                let hop = (now * 2.1).sin().abs() * 0.45;
+                *place = stand(x, 0.45 + hop, sim::casino::FROM - 23.0 + (x * 0.11).sin() * 1.5, 0.0) * Transform::from_rotation(Quat::from_rotation_z(-x * 1.7) * Quat::from_rotation_x((x * 0.3).sin() * 0.4));
+            }
             How::Dance { step, phase } => {
                 if let Some(mut person) = person {
                     person.pose = step(now + phase);

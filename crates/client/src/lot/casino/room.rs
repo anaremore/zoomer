@@ -65,6 +65,8 @@ pub fn build() -> Shape {
     cage(&mut m);
     tables(&mut m);
     decor::room(&mut m);
+    details::room(&mut m);
+    details::rods(&mut m);
     lounge(&mut m);
     walls(&mut m);
     lamplight(&m)

@@ -138,10 +138,26 @@ pub fn hazard(m: &mut Shape, at: Vec3, (w, h): (f32, f32), (dark, bright): (Rgb,
 
 /// Bulbs along the edge of a board, about `apart` from each other. They glow in turn in these colors.
 pub fn bulbs(m: &mut Shape, at: Vec3, (w, h): (f32, f32), apart: f32, size: f32, colors: &[Rgb]) {
+    around(at, (w, h), apart, |k, p| lamp(m, p, size, colors[k % colors.len()]));
+    m.lit();
+}
+
+/// Only every other one of them, to shine over the rest for a moment.
+pub fn every_other(m: &mut Shape, at: Vec3, size: (f32, f32), apart: f32, bulb: f32, color: Rgb, odd: bool) {
+    around(at, size, apart, |k, p| {
+        if (k % 2 == 1) == odd {
+            lamp(m, p, bulb, color);
+        }
+    });
+    m.lit();
+}
+
+/// Where the bulbs along an edge are.
+fn around(at: Vec3, (w, h): (f32, f32), apart: f32, mut each: impl FnMut(usize, Vec3)) {
     let (across, up) = ((w / apart).round().max(1.0) as i32, (h / apart).round().max(1.0) as i32);
     let mut k = 0;
     let mut bulb = |x: f32, y: f32| {
-        lamp(m, on(at, Vec2::new(x, y)), size, colors[k % colors.len()]);
+        each(k, on(at, Vec2::new(x, y)));
         k += 1;
     };
     for i in 0..across {
@@ -156,7 +172,6 @@ pub fn bulbs(m: &mut Shape, at: Vec3, (w, h): (f32, f32), apart: f32, size: f32,
     for i in 0..up {
         bulb(-w / 2.0, h / 2.0 - i as f32 * h / up as f32);
     }
-    m.lit();
 }
 
 /// One bulb, with as few faces as it takes to look round.

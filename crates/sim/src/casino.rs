@@ -122,6 +122,9 @@ pub const SCREEN: Solid = solid(-20.7, -97.8, 2.1, 0.2, 2.5);
 pub const ENDS: [Solid; 2] = [solid(16.6, -99.6, 0.95, 0.5, 2.7), solid(16.6, -82.4, 0.95, 0.5, 2.7)];
 pub const PIERS: [Solid; 2] = [solid(-6.9, -106.8, 0.6, 0.35, 4.6), solid(6.9, -106.8, 0.6, 0.35, 4.6)];
 
+/// The cabinet with everything that anybody has ever won.
+pub const CUPS: Solid = solid(-23.62, -88.6, 0.26, 1.5, 2.2);
+
 pub const BAR: Solid = solid(-14.0, -75.6, 8.0, 0.65, 1.15);
 pub const CAGE: Solid = solid(7.0, -73.2, 4.5, 1.2, 4.0);
 /// Columns around the middle of the room, and palms beside the way in.
@@ -165,7 +168,7 @@ pub(crate) fn solids() -> impl Iterator<Item = Solid> {
     let stools = [STOOLS, POKER_STOOLS].concat().into_iter().map(|(x, s)| solid(x, s, 0.2, 0.2, 0.75));
     let parked = PARKED.map(|(kind, side, s)| solid(side * ROW, s, kind.spec().half_length, kind.spec().half_width, 1.4));
     let open = OPEN.map(|(kind, x, s, _)| solid(x, s, kind.spec().half_width, kind.spec().half_length, 1.4));
-    let more = BEDS.into_iter().chain(POLES).chain(ARCH).chain(PORTS).chain(rails()).chain(BENCHES).chain([COFFEE, SCREEN]).chain(ENDS).chain(PIERS).chain(open);
+    let more = BEDS.into_iter().chain(POLES).chain(ARCH).chain(PORTS).chain(rails()).chain(BENCHES).chain([COFFEE, SCREEN, CUPS]).chain(ENDS).chain(PIERS).chain(open);
     EDGES.into_iter().chain(PILLARS).chain([FOUNTAIN, PYLON, VALET, TABLE, POKER, BAR, CAGE, PRIZE]).chain(SOFAS).chain(PALMS).chain(SLOTS).chain(COLUMNS).chain(TUBS).chain(stools).chain(parked).chain(more)
 }
 

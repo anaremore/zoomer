@@ -11,6 +11,7 @@ use crate::{
 
 mod characters;
 mod decor;
+mod details;
 mod holdem;
 mod reels;
 mod room;
@@ -64,6 +65,7 @@ pub fn build() -> Vec<Piece> {
     let mut stands = Shape::new();
     stands_about(&mut stands);
     decor::lot(&mut stands);
+    details::lot(&mut stands);
     vec![ground.into(), house.into(), stands.into(), around().into(), room::build().into()]
 }
 
@@ -264,13 +266,13 @@ fn canopy(m: &mut Shape) {
         m.glowing().sphere(v(x, y + 0.7, (near + far) / 2.0), Vec3::splat(0.24), (6, 10), |_, _| LIGHT).lit();
     }
     // The name, on two legs above the edge towards the street.
-    let place = v(0.0, y + 5.3, near - 1.6);
+    let place = marquee();
     let (outer, mut sign, at) = (m, Shape::new(), Vec3::ZERO);
     let m = &mut sign;
     for x in [-6.0, 6.0] {
         m.rod(v(x, -3.4, -0.2), v(x, -1.0, -0.2), 0.14, 8, BRASS);
     }
-    let size = (18.0, 4.8);
+    let size = MARQUEE;
     signs::board(m, at, size, Corner::Notch(1.1), (0.4, 0.2), BRASS, NIGHT);
     signs::bulbs(m, at + Vec3::Z * 0.03, (size.0 - 0.55, size.1 - 0.55), 0.62, 0.09, &[0xFFF3CF, GOLD]);
     neon(m, Face::Script, "The Lucky Lie", at + v(0.0, 0.55, 0.05), 3.3, 13.6, GOLD);
@@ -279,7 +281,14 @@ fn canopy(m: &mut Shape) {
     for side in [-1.0, 1.0] {
         signs::icon(m, if side < 0.0 { Icon::Flag } else { Icon::Coin }, at + v(side * 7.7, 0.3, 0.05), 1.1, (GOLD, NIGHT));
     }
-    outer.add(&sign, Transform::from_translation(place).with_scale(Vec3::splat(1.4)));
+    outer.add(&sign, place);
+}
+
+/// How big the name over the roof is, and where: larger than life.
+const MARQUEE: (f32, f32) = (18.0, 4.8);
+
+fn marquee() -> Transform {
+    Transform::from_xyz(0.0, casino::CANOPY.3 + 5.3, -casino::CANOPY.1 - 1.0).with_scale(Vec3::splat(1.4))
 }
 
 /// The fountain, the big sign, palms, and the desk where one could leave the keys.
@@ -291,14 +300,6 @@ fn stands_about(m: &mut Shape) {
     m.lathe(foot + Vec3::Y * 0.6, &[(r - 0.4, 0.0), (0.0, 0.01)], 24, |_| 0x4FBFC0);
     m.lathe(foot + Vec3::Y * 0.6, &[(0.6, 0.0), (0.35, 0.5), (0.3, 1.1), (1.5, 1.5), (1.55, 1.62), (0.0, 1.62)], 18, |i| if i == 3 { BRASS } else { STONE });
     m.lathe(foot + Vec3::Y * 2.2, &[(0.3, 0.0), (0.16, 0.2), (0.16, 0.6), (0.5, 0.95), (0.0, 0.95)], 14, |_| BRASS);
-    // Water that falls from the bowl.
-    for i in 0..14 {
-        let a = i as f32 / 14.0 * TAU;
-        let out = |r: f32, y: f32| foot + v(a.cos() * r, y, a.sin() * r);
-        for (p, q) in [((1.5, 2.2), (1.9, 1.95)), ((1.9, 1.95), (2.15, 1.4)), ((2.15, 1.4), (2.25, 0.62))] {
-            m.rod(out(p.0, p.1), out(q.0, q.1), 0.05, 4, 0xB9ECE6);
-        }
-    }
     // The sign for those who come by on the highway. Both sides say the same.
     let it = casino::PYLON;
     let foot = v(it.x, 0.0, -it.s);
@@ -579,6 +580,9 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let spot = commands.spawn((tag.clone(), room::dealer(), Visibility::default())).id();
     let person = rig::spawn(commands, meshes, ink, &who, spot, 0, None, false);
     commands.entity(person).insert(Moves(How::Dance { step: deals, phase: 0.0 }));
+    for (shape, home, how) in details::moving() {
+        commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), home, Moves(how)));
+    }
     let (cart, home) = room::prize();
     commands.spawn((tag.clone(), Mesh3d(meshes.add(cart.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Turn { home, speed: 0.3 })));
     for lever in [false, true] {
