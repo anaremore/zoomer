@@ -2,7 +2,7 @@
 //! everything solid is, `city` is what one sees over the wall, `house` the one with the elevators and the coffee, and `tee`
 //! is where golf balls leave the building.
 
-use sim::rooftop::{BOARD, LAMPS as MASTS, MATS, MATS_AT, POSTS, RAMP, RING, SCOPES, TEES_FROM, TEES_HALF, TUBS, WALL};
+use sim::rooftop::{BOARD, ISLANDS, LAMPS as MASTS, MATS, MATS_AT, POSTS, PYLONS, RAMP, RING, SCOPES, TEES_FROM, TEES_HALF, TUBS, WALL};
 
 use super::*;
 use crate::signs::{self, Corner, write};
@@ -66,6 +66,7 @@ pub fn build() -> Vec<Piece> {
     ramp(&mut stands);
     tees(&mut stands);
     masts_and_tubs(&mut stands);
+    about(&mut stands);
     let mut all: Vec<Piece> = vec![ground.into(), stands.into(), house::build().into(), city::numbers().into()];
     all.extend(city::build().into_iter().map(Piece::from));
     all
@@ -140,6 +141,26 @@ fn ground() -> Shape {
         let x = (i as f32 - 3.5) * 0.95;
         flat(&mut m, (x - 0.28, x + 0.28), (-123.0, -114.0), 0.013, CHALK);
     }
+    // The way in: a lane from the ramp's side to the ring.
+    let (lane, first, last) = (3.7, -214.0, -183.0);
+    for side in [-1.0f32, 1.0] {
+        for (off, wide, color) in [(7.2f32, 0.6f32, AMBER), (6.4, 0.3, TEAL)] {
+            let x = lane + side * off;
+            flat(&mut m, (x - wide / 2.0, x + wide / 2.0), (first, last), 0.011, color);
+        }
+    }
+    for s in [-212.0f32, -207.6, -203.2] {
+        for side in [-1.0f32, 1.0] {
+            let p = |x: f32, along: f32| v(lane + side * x, 0.011, -s - along);
+            let (a, b, c, d) = (p(4.4, 0.0), p(0.0, 2.6), p(0.0, 3.9), p(4.4, 1.3));
+            if side > 0.0 { m.quad(b, a, d, c, CHALK) } else { m.quad(a, b, c, d, CHALK) };
+        }
+    }
+    painted(&mut m, "LEVEL 12", (lane, -193.4), 2.4, 11.0, AMBER);
+    painted(&mut m, "NO ELEVATOR FOR CARS", (lane, -197.4), 0.95, 11.0, CHALK);
+    for x in [-41.0f32, 41.0] {
+        painted(&mut m, "DRIFT AT OWN PAR", (x, -172.0), 0.9, 7.6, CHALK);
+    }
     // Room for cars along both walls.
     let line = 0.012;
     for side in [-1.0f32, 1.0] {
@@ -147,6 +168,9 @@ fn ground() -> Shape {
             let s = -218.0 + i as f32 * meet::SPACE;
             let (a, b) = (side * (half - 7.6), side * (half - 0.7));
             flat(&mut m, (a.min(b), a.max(b)), (s - 0.07, s + 0.07), line, CHALK);
+            if i < 26 {
+                m.cube(v(side * (half - 1.3), 0.07, -(s + meet::SPACE / 2.0)), v(0.24, 0.14, 2.0), AMBER);
+            }
             if i < 26 && i % 2 == 0 {
                 let mut it = Shape::new();
                 write(&mut it, Face::Road, &format!("{}{:02}", if side < 0.0 { "W" } else { "E" }, i + 1), Vec3::ZERO, 0.7, 1.8, signs::fade(CHALK, DECK[0], 0.25));
@@ -173,7 +197,7 @@ fn ground() -> Shape {
     // The compass, which knows where north is, and whose needle is a club.
     let (x, s, wide) = RING;
     let c = (x, s);
-    arc(&mut m, c, (0.0, wide), (0.0, TAU), 0.008, signs::fade(DECK[0], CHALK, 0.22));
+    arc(&mut m, c, (0.0, wide), (0.0, TAU), 0.008, 0x919CA7);
     arc(&mut m, c, (wide - 0.5, wide), (0.0, TAU), line, AMBER);
     arc(&mut m, c, (wide - 1.5, wide - 1.2), (0.0, TAU), line, CHALK);
     for i in 0..48 {
@@ -203,8 +227,8 @@ fn ground() -> Shape {
         }
     }
     painted(&mut m, "LOW HANDICAP ONLY", (-35.0, -112.6), 0.8, 9.0, CHALK);
-    painted(&mut m, "LEVEL 12", (44.0, -212.8), 1.6, 9.0, AMBER);
-    painted(&mut m, "THERE IS NO 13", (44.0, -216.0), 0.9, 9.0, CHALK);
+    painted(&mut m, "WAY DOWN", (44.0, -212.8), 1.6, 9.0, AMBER);
+    painted(&mut m, "NOT TODAY", (44.0, -216.0), 0.9, 9.0, CHALK);
     // Nobody stops in front of the gate or the elevators.
     let stripes = |m: &mut Shape, x: (f32, f32), s: (f32, f32)| {
         let count = ((x.1 - x.0) / 1.6) as i32;
@@ -239,34 +263,55 @@ fn ground() -> Shape {
 /// The wall around the deck: panels with ribs, and a rail on top. Outside it goes down to the street.
 fn walls(m: &mut Shape) {
     const LOW: f32 = 1.1;
-    let mut run = |a: Vec3, b: Vec3| {
+    let mut run = |a: Vec3, b: Vec3, low: f32| {
         let (long, way) = ((b - a).length(), (b - a).normalize());
         let mut it = Shape::new();
         // The inside is at z = 0 and looks at +z.
-        it.cube(v(long / 2.0, LOW / 2.0, -0.3), v(long + 1.2, LOW, 0.6), PRECAST);
-        it.cube(v(long / 2.0, LOW + 0.05, -0.3), v(long + 1.4, 0.14, 0.8), RIB);
+        let more = if low < LOW { 0.0 } else { 1.2 };
+        it.cube(v(long / 2.0, low / 2.0, -0.3), v(long + more, low, 0.6), PRECAST);
+        it.cube(v(long / 2.0, low + 0.05, -0.3), v(long + more, 0.14, 0.8), RIB);
+        if low == LOW {
+            it.cube(v(long / 2.0, 0.87, 0.07), v(long, 0.18, 0.14), TEAL).cube(v(long / 2.0, 0.74, 0.07), v(long, 0.06, 0.14), AMBER);
+        }
         it.cube(v(long / 2.0, 0.09, 0.05), v(long, 0.18, 0.12), RIB);
         let count = (long / 4.0).round() as i32;
         let wide = long / count as f32;
         for i in 0..=count {
             let x = i as f32 * wide;
-            it.cube(v(x, 0.5, 0.05), v(0.34, 1.0, 0.14), RIB);
-            it.rod(v(x, LOW, -0.3), v(x, WALL, -0.3), 0.045, 6, TEAL);
+            it.cube(v(x, low * 0.46, 0.05), v(0.34, low * 0.92, 0.14), RIB);
+            it.rod(v(x, low, -0.3), v(x, WALL, -0.3), 0.045, 6, TEAL);
             if i < count {
                 for k in 1..6 {
                     let x = x + k as f32 * wide / 6.0;
-                    it.cube(v(x, 0.53, 0.02), v(0.10, 0.66, 0.06), RIB);
+                    if low < LOW {
+                        it.rod(v(x, low, -0.3), v(x, WALL, -0.3), 0.022, 5, TEAL);
+                    } else {
+                        it.cube(v(x, 0.43, 0.02), v(0.10, 0.46, 0.06), RIB);
+                    }
                 }
             }
         }
         it.rod(v(0.0, WALL, -0.3), v(long, WALL, -0.3), 0.06, 8, TEAL);
-        it.rod(v(0.0, (LOW + WALL) / 2.0 + 0.03, -0.3), v(long, (LOW + WALL) / 2.0 + 0.03, -0.3), 0.03, 6, TEAL);
+        if low == LOW {
+            it.rod(v(0.0, 1.38, -0.3), v(long, 1.38, -0.3), 0.03, 6, TEAL);
+        }
         m.add(&it, Transform::from_translation(a).with_rotation(Quat::from_rotation_arc(Vec3::X, way)));
     };
     let (half, near, far) = (meet::HALF, -FROM, -TO);
-    run(v(-half, 0.0, far), v(half, 0.0, far));
-    run(v(half, 0.0, far), v(half, 0.0, near));
-    run(v(-half, 0.0, near), v(-half, 0.0, far));
+    // Low where golfers stand, or nobody would see how far down it goes.
+    run(v(-half, 0.0, far), v(-TEES_HALF, 0.0, far), LOW);
+    run(v(-TEES_HALF, 0.0, far), v(TEES_HALF, 0.0, far), 0.5);
+    run(v(TEES_HALF, 0.0, far), v(half, 0.0, far), LOW);
+    run(v(half, 0.0, far), v(half, 0.0, near), LOW);
+    run(v(-half, 0.0, near), v(-half, 0.0, far), LOW);
+    for i in 0..5 {
+        for side in [-1.0f32, 1.0] {
+            let mut plate = Shape::new();
+            signs::board(&mut plate, v(0.0, 0.66, 0.17), (1.5, 0.76), Corner::Round(0.1), (0.05, 0.05), CHALK, SLATE);
+            write(&mut plate, Face::Slab, &format!("{}{}", if side < 0.0 { "W" } else { "E" }, i + 1), v(0.0, 0.66, 0.19), 0.56, 1.2, GOLD);
+            m.add(&plate, Transform::from_xyz(side * half, 0.0, 120.0 + i as f32 * 24.0).with_rotation(Quat::from_rotation_y(-side * FRAC_PI_2)));
+        }
+    }
     // The back one looks the other way.
     let mut back = Shape::new();
     for (from, to) in [(-20.0f32, 23.0f32)] {
@@ -299,8 +344,8 @@ fn walls(m: &mut Shape) {
     signs::board(&mut sign, v(0.0, 0.62, 0.06), (3.4, 0.74), Corner::Round(0.12), (0.06, 0.04), AMBER, SLATE);
     write(&mut sign, Face::Slab, "CAUTION: 12 FLOORS DOWN", v(0.0, 0.76, 0.08), 0.24, 3.0, GOLD);
     write(&mut sign, Face::Road, "DO NOT DROP KEYS, CLUBS, OR CAR", v(0.0, 0.46, 0.08), 0.2, 3.0, CHALK);
-    for x in [-19.6f32, 19.6] {
-        m.add(&sign, stand(x, 0.0, TO - 0.1, 0.0));
+    for x in [-26.6f32, 26.6] {
+        m.add(&sign, stand(x, 0.0, TO - 0.12, 0.0));
     }
 }
 
@@ -377,8 +422,12 @@ fn tees(m: &mut Shape) {
             m.rod(p(k), p(k + 1), 0.028, 5, BRASS);
         }
     }
-    // Baskets with balls on a stand.
-    for x in MATS {
+    // Baskets with balls on a stand, and which mat it is.
+    for (i, x) in MATS.into_iter().enumerate() {
+        let mut plate = Shape::new();
+        signs::board(&mut plate, v(0.0, 0.34, 0.3), (0.5, 0.42), Corner::Round(0.08), (0.04, 0.035), BRASS, SLATE);
+        write(&mut plate, Face::Slab, &(i + 1).to_string(), v(0.0, 0.34, 0.32), 0.36, 0.4, GOLD);
+        m.add(&plate, Transform::from_xyz(x + 1.7, 0.0, -MATS_AT));
         let foot = v(x + 1.7, 0.03, -MATS_AT);
         m.rod(foot, foot + Vec3::Y * 0.5, 0.05, 6, IRON).lathe(foot, &[(0.24, 0.0), (0.24, 0.05), (0.0, 0.07)], 10, |_| IRON);
         m.lathe(foot + Vec3::Y * 0.5, &[(0.16, 0.0), (0.27, 0.26), (0.24, 0.26), (0.0, 0.2)], 10, |i| if i < 2 { TEAL } else { IRON });
@@ -404,15 +453,16 @@ fn tees(m: &mut Shape) {
     write(&mut back, Face::Road, "IS ALSO A PARKING SPACE", v(0.0, 2.1, 0.12), 0.24, 2.7, CHALK);
     m.add(&back, stand(BOARD.x, 0.0, BOARD.s, PI));
     // An arch over the way onto the lawn.
-    for x in [-2.75f32, 2.75] {
-        m.rod(v(x, 0.0, -TEES_FROM - 0.7), v(x, 3.4, -TEES_FROM - 0.7), 0.09, 8, TEAL);
+    for x in [-5.5f32, 5.5] {
+        m.rod(v(x, 0.8, -TEES_FROM), v(x, 6.2, -TEES_FROM), 0.13, 8, TEAL).sphere(v(x, 6.3, -TEES_FROM), Vec3::splat(0.24), (6, 8), |_, _| 0xFFFFFF);
+        m.rod(v(x, 3.6, -TEES_FROM), v(x * 0.78, 4.4, -TEES_FROM), 0.06, 6, TEAL);
     }
     for turn in [0.0, PI] {
         let mut sign = Shape::new();
-        signs::board(&mut sign, v(0.0, 3.9, 0.08), (7.4, 1.5), Corner::Notch(0.18), (0.08, 0.1), BRASS, 0x27584F);
-        write(&mut sign, Face::Deco, "THE 19TH FLOOR TEE", v(0.0, 4.14, 0.1), 0.66, 6.6, GOLD);
-        write(&mut sign, Face::Road, if turn == 0.0 { "KEEP YOUR HEAD DOWN.  THEY DO, OVER THERE." } else { "PLEASE REPLACE YOUR DIVOTS" }, v(0.0, 3.46, 0.1), 0.3, 6.6, CHALK);
-        m.add(&sign, Transform::from_xyz(0.0, 0.0, -TEES_FROM - 0.7).with_rotation(Quat::from_rotation_y(turn)));
+        signs::board(&mut sign, v(0.0, 5.2, 0.15), (10.2, 1.9), Corner::Notch(0.22), (0.08, 0.1), BRASS, 0x27584F);
+        write(&mut sign, Face::Deco, "THE 19TH FLOOR TEE", v(0.0, 5.52, 0.18), 0.92, 9.2, GOLD);
+        write(&mut sign, Face::Road, if turn == 0.0 { "MIND THE DROP.  THEY DO DOWNSTAIRS." } else { "PLEASE REPLACE YOUR DIVOTS" }, v(0.0, 4.66, 0.18), 0.46, 9.2, CHALK);
+        m.add(&sign, Transform::from_xyz(0.0, 0.0, -TEES_FROM).with_rotation(Quat::from_rotation_y(turn)));
     }
 }
 
@@ -458,6 +508,54 @@ fn masts_and_tubs(m: &mut Shape) {
         write(&mut tag, Face::Slab, "VIEWS: 25 CENTS", v(0.0, 0.66, 0.08), 0.18, 1.7, GOLD);
         write(&mut tag, Face::Road, "FREE. THE SLOT IS JAMMED.", v(0.0, 0.42, 0.08), 0.14, 1.7, CHALK);
         m.add(&tag, Transform::from_xyz(-meet::HALF + 0.1, 0.0, -it.s - 2.0).with_rotation(Quat::from_rotation_y(FRAC_PI_2)));
+    }
+}
+
+/// What measures the wind in the corners, and shade in the open for those who only came to look.
+fn about(m: &mut Shape) {
+    for (k, it) in PYLONS.into_iter().enumerate() {
+        let foot = v(it.x, 0.0, -it.s);
+        m.cube(foot + Vec3::Y * 0.2, v(0.9, 0.4, 0.9), AMBER);
+        let top = 7.4;
+        for (x, z) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            m.rod(foot + v(x * 0.3, 0.3, z * 0.3), foot + v(x * 0.12, top, z * 0.12), 0.045, 6, TEAL);
+        }
+        for i in 0..8 {
+            let (y, wide) = (0.7 + i as f32 * 0.84, 0.29 - i as f32 * 0.02);
+            let flip = if i % 2 == 0 { 1.0 } else { -1.0 };
+            m.rod(foot + v(-flip * wide, y, wide), foot + v(flip * wide, y + 0.8, wide), 0.025, 5, TEAL);
+            m.rod(foot + v(-flip * wide, y, -wide), foot + v(flip * wide, y + 0.8, -wide), 0.025, 5, TEAL);
+        }
+        m.glowing().sphere(foot + Vec3::Y * 7.72, Vec3::splat(0.16), (6, 8), |_, _| AMBER).lit();
+        let words = [("12F", "138 FT. ABOVE PAR"), ("WIND", "MOSTLY YOUR FAULT")][k];
+        let mut sign = Shape::new();
+        signs::board(&mut sign, v(0.0, 4.6, 0.32), (2.5, 1.4), Corner::Round(0.2), (0.08, 0.08), AMBER, SLATE);
+        write(&mut sign, Face::Slab, words.0, v(0.0, 4.82, 0.34), 0.72, 2.1, GOLD);
+        write(&mut sign, Face::Road, words.1, v(0.0, 4.22, 0.34), 0.25, 2.2, CHALK);
+        m.add(&sign, Transform::from_translation(foot).with_rotation(Quat::from_rotation_y(if k == 0 { 0.5 } else { -0.5 })));
+    }
+    for (k, it) in ISLANDS.into_iter().enumerate() {
+        let foot = v(it.x, 0.0, -it.s);
+        let color = [AMBER, TEAL][k];
+        m.cube(foot + Vec3::Y * 0.16, v(2.4, 0.32, 1.4), PRECAST).cube(foot + Vec3::Y * 0.34, v(2.5, 0.06, 1.5), RIB);
+        for z in [-0.48f32, 0.48] {
+            m.cube(foot + v(0.0, 0.62, z), v(2.2, 0.08, 0.4), 0xB98A5C);
+            for x in [-0.8f32, 0.8] {
+                m.cube(foot + v(x, 0.47, z), v(0.1, 0.24, 0.3), IRON);
+            }
+        }
+        m.rod(foot + Vec3::Y * 0.3, foot + Vec3::Y * 3.1, 0.05, 6, CHALK);
+        for i in 0..12 {
+            let p = |i: i32, r: f32, y: f32| foot + v((i as f32 / 12.0 * TAU).cos() * r, y, (i as f32 / 12.0 * TAU).sin() * r);
+            let c = if i % 2 == 0 { color } else { CREAM };
+            m.tri(foot + Vec3::Y * 3.06, p(i + 1, 1.75, 2.5), p(i, 1.75, 2.5), c).tri(foot + Vec3::Y * 3.02, p(i, 1.75, 2.46), p(i + 1, 1.75, 2.46), signs::fade(c, SLATE, 0.25));
+            m.quad(p(i, 1.75, 2.3), p(i, 1.75, 2.5), p(i + 1, 1.75, 2.5), p(i + 1, 1.75, 2.3), c).quad(p(i + 1, 1.75, 2.3), p(i + 1, 1.75, 2.5), p(i, 1.75, 2.5), p(i, 1.75, 2.3), c);
+        }
+        // Cones that somebody has collected.
+        for i in 0..3 {
+            let at = foot + v(1.75 + i as f32 * 0.5, 0.0, if k == 0 { 0.4 } else { -0.4 } + i as f32 * 0.16);
+            m.cube(at + Vec3::Y * 0.02, v(0.36, 0.04, 0.36), IRON).lathe(at, &[(0.14, 0.03), (0.09, 0.26), (0.075, 0.36), (0.03, 0.58), (0.0, 0.58)], 8, |i| if i == 1 { CHALK } else { AMBER });
+        }
     }
 }
 
@@ -519,6 +617,21 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         commands.spawn((tag.clone(), Mesh3d(meshes.add(garage::with_front_wheels(kind, paint(kind, i)).build())), MeshMaterial3d(ink.clone()), home, Moves(how)));
     }
     let mut things: Vec<(Shape, Transform, How)> = house::moving();
+    for (i, at) in city::beacons().into_iter().enumerate() {
+        let mut lamp = Shape::new();
+        lamp.glowing().sphere(at, Vec3::splat(1.5), (6, 8), |_, _| AMBER);
+        things.push((lamp, Transform::default(), How::Blink { odd: i % 2 == 0 }));
+    }
+    for it in PYLONS {
+        let mut cups = Shape::new();
+        for i in 0..3 {
+            let a = i as f32 / 3.0 * TAU;
+            let at = v(a.cos() * 0.62, 0.0, a.sin() * 0.62);
+            cups.rod(Vec3::ZERO, at, 0.025, 5, IRON).sphere(at, Vec3::splat(0.15), (4, 6), |_, _| CHALK);
+        }
+        let home = Transform::from_xyz(it.x, 7.36, -it.s);
+        things.push((cups, home, How::Turn { home, speed: 2.4 }));
+    }
     things.extend(city::traffic().into_iter().map(|(car, from, to, phase)| (car, Transform::from_translation(from), How::Drive { from, to, phase })));
     for (shape, home, how) in things {
         commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), home, Moves(how)));

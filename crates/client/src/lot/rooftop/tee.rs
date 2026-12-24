@@ -476,7 +476,7 @@ fn needed() -> [f32; 5] {
         let aim = to.x.atan2(-to.z);
         let good: Vec<f32> = (0..=100).map(|k| k as f32 / 100.0).filter(|p| {
             // The one that moves is where it is in the middle of its way.
-            let (_, what, _) = lands(from, aim, *p, 0.0);
+            let (_, what, _) = lands(from, aim, *p, -3.7);
             what == What::Target(i)
         }).collect();
         if good.is_empty() { 1.0 } else { good.iter().sum::<f32>() / good.len() as f32 }
@@ -582,13 +582,20 @@ fn numbers(lines: &[(String, Score, Rgb)], windows: u32) -> Shape {
         for (x, wide) in [(-0.72f32, 1.42f32), (0.42, 0.72), (1.17, 0.54)] {
             m.quad(v(x - wide / 2.0, y - 0.18, z), v(x + wide / 2.0, y - 0.18, z), v(x + wide / 2.0, y + 0.18, z), v(x - wide / 2.0, y + 0.18, z), 0x1D272F);
         }
-        let Some((name, score, color)) = lines.get(i) else { continue };
+        let Some((name, score, color)) = lines.get(i) else {
+            // Those who have been here before anybody.
+            const HOUSE: [&str; 4] = ["PAR", "BOGEY", "SHANK", "NOBODY"];
+            write(&mut m, Face::Road, HOUSE[i], v(-0.72, y, z + 0.01), 0.24, 1.3, 0x5F6E7A);
+            write(&mut m, Face::Slab, "0", v(0.42, y, z + 0.01), 0.26, 0.66, 0x5F6E7A);
+            write(&mut m, Face::Slab, "0", v(1.17, y, z + 0.01), 0.26, 0.48, 0x5F6E7A);
+            continue;
+        };
         write(&mut m, Face::Road, name, v(-0.72, y, z + 0.01), 0.24, 1.3, *color);
         write(&mut m, Face::Slab, &score.points.to_string(), v(0.42, y, z + 0.01), 0.26, 0.66, CHALK);
         write(&mut m, Face::Slab, &score.streak.to_string(), v(1.17, y, z + 0.01), 0.26, 0.48, GOLD);
     }
     write(&mut m, Face::Road, &format!("BALLS IN THE STREET: {windows}"), v(0.0, 1.50, z), 0.19, 2.8, CHALK);
-    write(&mut m, Face::Road, "WINDOWS BROKEN: 0 (OFFICIALLY)", v(0.0, 1.22, z), 0.16, 2.8, GOLD);
+    write(&mut m, Face::Road, "WINDOWS BROKEN: 0 (OFFICIALLY)", v(0.0, 1.20, z), 0.24, 2.9, GOLD);
     m
 }
 

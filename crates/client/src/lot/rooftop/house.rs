@@ -49,7 +49,8 @@ fn walls(m: &mut Shape) {
     write(&mut it, Face::Road, "MAX. 8 GOLFERS OR 1 EGO", v(0.0, 4.44, 0.19), 0.34, 6.4, CHALK);
     // A door for those who take the stairs, and pipes.
     it.cube(v(7.6, 1.2, 0.04), v(1.9, 2.4, 0.16), TRIM).cube(v(7.6, 1.15, 0.1), v(1.5, 2.2, 0.12), TEAL).cube(v(7.1, 1.1, 0.2), v(0.08, 0.26, 0.1), BRASS);
-    write(&mut it, Face::Road, "STAIRS (REALLY?)", v(7.6, 2.75, 0.16), 0.26, 2.6, CHALK);
+    signs::board(&mut it, v(7.6, 2.86, 0.2), (3.0, 0.62), Corner::Round(0.1), (0.1, 0.05), BRASS, SLATE);
+    write(&mut it, Face::Road, "STAIRS (REALLY?)", v(7.6, 2.86, 0.22), 0.36, 2.6, CHALK);
     it.rod(v(-7.6, 0.5, 0.16), v(-7.6, HOUSE.high, 0.16), 0.12, 8, TEAL).rod(v(-8.2, 0.5, 0.14), v(-8.2, HOUSE.high, 0.14), 0.07, 6, IRON);
     m.add(&it, side);
     // Grilles where the machines breathe, on the side towards the deck.
@@ -74,6 +75,7 @@ fn roof(m: &mut Shape) {
     for y in [0.5f32, 4.2] {
         sign.rod(v(-10.4, y, -0.3), v(10.4, y, -0.3), 0.08, 6, TEAL);
     }
+    signs::board(&mut sign, v(0.0, 2.72, -0.2), (22.0, 3.9), Corner::Step(0.4), (0.14, 0.13), BRASS, SLATE);
     let mut x = -10.1;
     // Each letter has its own box, and the O is where a ball would go.
     for (letter, wide) in [("T", 2.6f32), ("H", 2.8), ("E", 2.5), ("", 0.8), ("L", 2.4), ("O", 3.0), ("F", 2.5), ("T", 2.6)] {
@@ -99,7 +101,7 @@ fn roof(m: &mut Shape) {
     write(&mut sign, Face::Deco, "LEVEL 12   DOWNTOWN PARKING", v(0.0, 0.52, 0.09), 0.5, 12.4, GOLD);
     m.add(&sign, Transform::from_xyz(HOUSE.x + 2.0, top + 3.4, -HOUSE.s - HOUSE.half_length + 0.9).with_rotation(Quat::from_rotation_y(PI)));
     // A tank as on every old house, with the name of the building.
-    let foot = c + v(-9.6, 0.0, 4.6);
+    let foot = c + v(-14.0, 0.0, 6.4);
     for (x, z) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
         m.rod(foot + v(x * 2.2, 0.0, z * 2.2), foot + v(x * 1.8, 3.4, z * 1.8), 0.16, 6, TEAL);
         m.rod(foot + v(x * 2.2, 0.2, z * 2.2), foot + v(-x * 1.8, 3.2, z * 1.8), 0.06, 5, TEAL);
@@ -183,7 +185,19 @@ fn coffee(m: &mut Shape) {
         let a = i as f32 / 5.0 * TAU;
         bar.blob(v(1.2 + a.cos() * 0.24, top + 0.13, a.sin() * 0.24), v(0.15, 0.08, 0.10), 0.15, i, 0xD99A4E);
     }
-    bar.rod(v(1.2, top, 0.0), v(1.2, top + 0.42, 0.0), 0.02, 5, BRASS).lathe(v(1.2, top + 0.4, 0.0), &[(0.42, 0.0), (0.42, 0.03), (0.1, 0.12), (0.05, 0.2), (0.0, 0.2)], 16, |_| CHROME);
+    bar.lathe(v(1.2, top + 0.02, 0.0), &[(0.47, 0.0), (0.49, 0.03), (0.0, 0.03)], 16, |_| CHROME);
+    // A lid of glass, of which one sees the edge and the light on it.
+    for i in 0..7 {
+        let p = |k: i32| (k as f32 / 14.0 * PI).sin() * 0.46;
+        let y = |k: i32| (k as f32 / 14.0 * PI).cos() * 0.44;
+        for a in [0.0f32, FRAC_PI_2] {
+            let way = v(a.cos(), 0.0, a.sin());
+            for side in [-1.0f32, 1.0] {
+                bar.rod(v(1.2, top + y(i), 0.0) + way * side * p(i), v(1.2, top + y(i + 1), 0.0) + way * side * p(i + 1), 0.012, 4, 0xD8EEF2);
+            }
+        }
+    }
+    bar.sphere(v(1.2, top + 0.47, 0.0), Vec3::splat(0.05), (4, 6), |_, _| BRASS);
     bar.lathe(v(2.6, top, 0.1), &[(0.13, 0.0), (0.13, 0.3), (0.1, 0.34), (0.0, 0.34)], 10, |i| if i == 0 { 0xBFDDE0 } else { BRASS });
     let mut tips = Shape::new();
     signs::board(&mut tips, v(3.5, top + 0.24, 0.2), (1.1, 0.46), Corner::Round(0.06), (0.03, 0.03), BRASS, SLATE);
@@ -192,13 +206,13 @@ fn coffee(m: &mut Shape) {
     bar.add(&tips, Transform::IDENTITY);
     m.add(&bar, place(COUNTER.x, COUNTER.s));
     let mut menu = Shape::new();
-    signs::board(&mut menu, v(0.0, 2.95, 0.12), (7.8, 2.1), Corner::Round(0.12), (0.1, 0.09), 0xB98A5C, SLATE);
+    signs::board(&mut menu, v(0.0, 3.16, 0.12), (7.8, 2.3), Corner::Round(0.12), (0.1, 0.09), 0xB98A5C, SLATE);
     for (i, (what, price)) in [("DRIP   STRAIGHT DOWN THE MIDDLE", "40"), ("ESPRESSO   THE DOUBLE EAGLE", "60"), ("COLD BREW   FROM THE ROUGH", "70"), ("CROISSANT   SLIGHTLY SLICED", "55")].into_iter().enumerate() {
-        let y = 3.62 - i as f32 * 0.37;
+        let y = 3.44 - i as f32 * 0.37;
         write(&mut menu, Face::Road, what, v(-0.7, y, 0.14), 0.26, 5.6, CHALK);
         write(&mut menu, Face::Slab, price, v(3.2, y, 0.14), 0.27, 0.8, GOLD);
     }
-    write(&mut menu, Face::Road, "NO REVVING IN LINE", v(0.0, 2.12, 0.14), 0.24, 5.0, MINT);
+    write(&mut menu, Face::Road, "NO REVVING IN LINE", v(0.0, 3.96, 0.14), 0.36, 6.6, MINT);
     // Shelves on both sides of it.
     for side in [-1.0f32, 1.0] {
         for k in 0..3 {
@@ -254,12 +268,12 @@ pub fn crowd() -> Vec<Seat> {
     let who = |i: i32| Character::random(i as u32 * 53 + 12_011);
     let mut out = Vec::new();
     // Toby and Fran, who bought the same jacket on different days.
-    for (i, (x, turn, way)) in [(-0.8f32, -FRAC_PI_2, Way::Call), (0.8, FRAC_PI_2, Way::Nod)].into_iter().enumerate() {
+    for (i, (x, turn, way)) in [(-0.8f32, -FRAC_PI_2, Way::Nod), (0.8, FRAC_PI_2, Way::Nod)].into_iter().enumerate() {
         let text = ["body=tall; skin=plain:peach; hair=short:blond; face=shades:ink; top=jacket:cream/amber; bottoms=chinos:navy/navy; shoes=golf:cream/ink", "body=regular; skin=plain:umber; hair=curls:ink; face=shades:ink; top=jacket:cream/amber; bottoms=chinos:stone/stone; shoes=golf:cream/ink"][i];
         out.push(Seat::new(Character::from_text(text), stand(TABLES[1].x + x, 0.01, TABLES[1].s, turn), way).with(Holds::Cup));
     }
     for (i, (x, s, turn)) in [(-40.3f32, -220.7f32, -1.4f32), (-38.6, -221.2, 1.1), (-29.5, -220.4, -1.6), (-36.6, -223.6, PI), (-31.0, -223.8, PI - 0.3), (-30.0, -222.9, 2.7)].into_iter().enumerate() {
-        let way = [Way::Any, Way::Nod, Way::Call, Way::Any, Way::Call, Way::Nod][i];
+        let way = [Way::Nod, Way::Nod, Way::Lean, Way::Nod, Way::Nod, Way::Nod][i];
         out.push(Seat::new(who(i as i32), stand(x, 0.01, s, turn), way).with(if i < 3 { Holds::Cup } else { Holds::Nothing }));
     }
     out

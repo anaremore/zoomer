@@ -35,6 +35,9 @@ pub const BOARD: Solid = solid(-26.5, -103.4, 1.6, 0.45, 4.4);
 
 pub const TUBS: [Solid; 4] = [solid(-43.0, -104.5, 1.4, 1.4, 1.0), solid(43.0, -104.5, 1.4, 1.4, 1.0), solid(-13.0, -246.0, 1.4, 1.4, 1.0), solid(13.0, -246.0, 1.4, 1.4, 1.0)];
 pub const SCOPES: [Solid; 2] = [solid(-54.6, -146.0, 0.28, 0.28, 1.5), solid(-54.6, -174.0, 0.28, 0.28, 1.5)];
+/// Where somebody measures the wind, and two benches with an umbrella out in the open.
+pub const PYLONS: [Solid; 2] = [solid(-51.5, -103.5, 0.35, 0.35, 7.8), solid(51.5, -103.5, 0.35, 0.35, 7.8)];
+pub const ISLANDS: [Solid; 2] = [solid(-40.0, -194.0, 1.2, 0.7, 2.9), solid(40.0, -194.0, 1.2, 0.7, 2.9)];
 pub const LAMPS: [f32; 5] = [-214.0, -188.0, -160.0, -132.0, -108.0];
 
 pub(crate) const EDGES: [Solid; 6] = [
@@ -67,7 +70,7 @@ pub(crate) fn solids() -> impl Iterator<Item = Solid> {
     let buckets = MATS.map(|x| solid(x + 1.7, MATS_AT, 0.25, 0.25, 0.85));
     let lamps = LAMPS.into_iter().flat_map(|s| [-54.8, 54.8].map(|x| solid(x, s, 0.2, 0.2, 8.5)));
     let posts = POSTS.map(|x| solid(x, TEES_FROM, 0.25, 0.25, 0.9));
-    EDGES.into_iter().chain([COUNTER, TICKETS, BOARD]).chain(COLUMNS).chain(TABLES).chain(TUBS).chain(SCOPES).chain(buckets).chain(posts).chain(lamps).chain(parked).chain(open)
+    EDGES.into_iter().chain([COUNTER, TICKETS, BOARD]).chain(COLUMNS).chain(TABLES).chain(TUBS).chain(SCOPES).chain(PYLONS).chain(ISLANDS).chain(buckets).chain(posts).chain(lamps).chain(parked).chain(open)
 }
 
 /// How high somebody's view can be here without going through a ceiling.

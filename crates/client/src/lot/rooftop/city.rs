@@ -30,8 +30,11 @@ const NEAR: [Block; 16] = [
 ];
 
 /// Those, and the rest of downtown behind them: as many as there are, where no ball has to go through.
+/// The tall ones that one finds one's way by.
+const HIGH: [Block; 3] = [block(84.0, -220.0, (17.0, 17.0), 50.0), block(-136.0, -160.0, (15.0, 14.0), 78.0), block(-196.0, 20.0, (14.0, 12.0), 66.0)];
+
 pub static NEIGHBORS: LazyLock<Vec<Block>> = LazyLock::new(|| {
-    let mut all = NEAR.to_vec();
+    let mut all = [&NEAR[..], &HIGH[..]].concat();
     for (ring, (far, count)) in [(235.0f32, 22), (330.0, 28), (440.0, 34)].into_iter().enumerate() {
         for i in 0..count {
             let r = |k: i32| rand(i + 3100 + ring as i32 * 60, k);
@@ -189,16 +192,17 @@ pub fn build() -> Vec<Shape> {
     targets(&mut near);
     annex(&mut near, &NEAR[9]);
     let mut far = Shape::new();
-    for (i, b) in NEIGHBORS.iter().enumerate().skip(NEAR.len()) {
+    landmarks(&mut far);
+    for (i, b) in NEIGHBORS.iter().enumerate().skip(NEAR.len() + HIGH.len()) {
         let r = |k: i32| rand(i as i32 + 3700, k);
         let away = (b.x.hypot(b.z - 175.0) - 220.0) / 260.0;
         // The air between here and there.
         let kind = KINDS[(r(1) * 6.0) as usize % 6].map(|c| signs::fade(c, 0xB4CCDD, 0.12 + away.clamp(0.0, 1.0) * 0.3));
-        house(&mut far, b, kind, if away < 0.35 { 4.8 } else { 6.4 }, false);
+        house(&mut far, b, kind, if away < 0.35 { 4.8 } else { 6.4 }, i % 3 == 0);
         if b.roof > 30.0 {
             let up = Block { half: (b.half.0 * 0.66, b.half.1 * 0.66), roof: b.roof + 12.0 + r(2) * 8.0, ..*b };
             m_top(&mut far, b, &up, kind);
-        } else if r(3) < 0.5 {
+        } else if r(3) < 0.12 {
             tank(&mut far, v(b.x + b.half.0 * 0.4, b.roof, b.z), 2.4, signs::fade(0x9A6B4C, 0xB4CCDD, 0.25), signs::fade(0x6E5A50, 0xB4CCDD, 0.25));
         } else {
             far.cube(v(b.x - 2.0, b.roof + 1.8, b.z), v(b.half.0 * 0.9, 3.6, b.half.1 * 0.7), kind[0]).cube(v(b.x - 2.0, b.roof + 3.7, b.z), v(b.half.0, 0.4, b.half.1 * 0.8), kind[2]);
@@ -220,6 +224,48 @@ pub fn build() -> Vec<Shape> {
     }
     bridge(&mut far);
     vec![near, far]
+}
+
+/// Three towers that are not like the others, and the first of them higher than all.
+fn landmarks(m: &mut Shape) {
+    const LIME: Rgb = 0xE4DAC6;
+    const BRONZE: Rgb = 0xCF9A3E;
+    let b = &HIGH[0];
+    let mut from = STREET;
+    for (k, (half, top)) in [(17.0f32, 50.0f32), (12.5, 80.0), (8.5, 104.0)].into_iter().enumerate() {
+        m.cube(v(b.x, (from + top) / 2.0, b.z), v(half * 2.0, top - from, half * 2.0), 0x5A7C94);
+        // Stone and bronze from the ground to the top, so that it looks even taller.
+        let count = [9, 7, 5][k];
+        for i in 0..count {
+            let off = mix(-half + 0.9, half - 0.9, i as f32 / (count - 1) as f32);
+            let color = if i % 2 == 0 { LIME } else { BRONZE };
+            let (wide, y, high) = (if i % 2 == 0 { half * 0.17 } else { 0.7 }, (from + top) / 2.0 + 0.8, top - from + 1.6);
+            for side in [-1.0f32, 1.0] {
+                m.cube(v(b.x + off, y, b.z + side * (half + 0.2)), v(wide, high, 0.9), color).cube(v(b.x + side * (half + 0.2), y, b.z + off), v(0.9, high, wide), color);
+            }
+        }
+        m.cube(v(b.x, top - 1.6, b.z), v(half * 2.0 + 1.6, 2.4, half * 2.0 + 1.6), LIME).cube(v(b.x, top + 0.2, b.z), v(half * 2.0 + 0.8, 0.8, half * 2.0 + 0.8), BRONZE);
+        from = top;
+    }
+    m.lathe(v(b.x, 104.0, b.z), &[(7.4, 0.0), (6.4, 4.0), (4.6, 5.0), (3.6, 9.0), (1.6, 10.0), (0.5, 24.0), (0.0, 27.0)], 8, |i| if i % 2 == 0 { LIME } else { BRONZE });
+    let b = &HIGH[1];
+    house(m, b, [0x4F7B8E, 0x86B2C2, 0xDCE8EC, 0x7E939C], 200.0, false);
+    for i in 0..9 {
+        for side in [-1.0f32, 1.0] {
+            let y = (STREET + b.roof) / 2.0 + 2.0;
+            m.cube(v(mix(b.x - 14.4, b.x + 14.4, i as f32 / 8.0), y, b.z + side * 14.4), v(1.5, b.roof - STREET + 4.0, 1.0), 0x4F7B8E);
+            m.cube(v(b.x + side * 15.4, y, mix(b.z - 13.4, b.z + 13.4, i as f32 / 8.0)), v(1.0, b.roof - STREET + 4.0, 1.5), 0x4F7B8E);
+        }
+    }
+    m.rod(v(b.x, b.roof, b.z), v(b.x, b.roof + 20.0, b.z), 0.5, 6, 0xDCE8EC);
+    let b = &HIGH[2];
+    house(m, b, [0xB86B52, 0x4B6A7E, 0xF0DDC0, 0x8E7A70], 5.2, true);
+    m_top(m, b, &Block { half: (9.0, 7.5), roof: b.roof + 12.0, ..*b }, [0xB86B52, 0x4B6A7E, 0xF0DDC0, 0x8E7A70]);
+}
+
+/// Lamps on top of the tallest, for whoever flies. They come and go slowly.
+pub fn beacons() -> Vec<Vec3> {
+    vec![v(HIGH[0].x, 132.0, HIGH[0].z), v(HIGH[1].x, HIGH[1].roof + 20.6, HIGH[1].z)]
 }
 
 /// The upper part of a tower, with a point on it.
@@ -354,6 +400,12 @@ fn annex(m: &mut Shape, b: &Block) {
         let p = |i: i32| c + v((i as f32 / 24.0 * TAU).cos() * 6.4, 0.10, (i as f32 / 24.0 * TAU).sin() * 7.6);
         m.tri(c + Vec3::Y * 0.10, p(i + 1), p(i), 0x7CC07A);
     }
+    m.lathe(c + v(-9.4, 0.06, 6.6), &[(2.6, 0.0), (2.4, 0.12), (0.0, 0.06)], 12, |_| 0xF0E4C8);
+    let mut words = Shape::new();
+    write(&mut words, Face::Road, "MEMBERS ONLY", Vec3::ZERO, 2.4, 24.0, CHALK);
+    write(&mut words, Face::Road, "(BY HELICOPTER)", v(0.0, -2.6, 0.0), 1.7, 24.0, CHALK);
+    // To be read from our wall.
+    m.add(&words, Transform::from_xyz(b.x + 16.6, y + 0.06, b.z - 18.0).with_rotation(Quat::from_rotation_y(FRAC_PI_2) * Quat::from_rotation_x(-FRAC_PI_2)));
     m.rod(c, c + Vec3::Y * 5.6, 0.1, 6, CHALK);
     m.tri(c + v(0.0, 5.5, 0.0), c + v(0.0, 3.9, 0.0), c + v(0.0, 4.7, 2.6), 0xC8583A).tri(c + v(0.0, 5.5, 0.0), c + v(0.0, 4.7, 2.6), c + v(0.0, 3.9, 0.0), 0xC8583A);
     m.add(&garage::with_front_wheels(CarKind::GolfCart, garage::paint(CarKind::GolfCart)), Transform::from_translation(c + v(8.0, 0.06, -5.0)).with_rotation(Quat::from_rotation_y(0.7)));
@@ -361,17 +413,18 @@ fn annex(m: &mut Shape, b: &Block) {
 
 /// The harbor with its bridge, far off on the right.
 fn bridge(m: &mut Shape) {
-    const FAR: Rgb = 0x8FB0C2;
+    const FAR: Rgb = 0xC9C6B4;
+    const STEEL: Rgb = 0x4E7E8C;
     let z = -520.0;
     m.floor((180.0, 1300.0), (-1150.0, -380.0), STREET + 0.4, 0xB4D6E6);
     m.cube(v(560.0, -14.0, z), v(900.0, 3.0, 9.0), FAR);
     let towers = [360.0f32, 700.0];
     for x in towers {
         for side in [-1.0f32, 1.0] {
-            m.cube(v(x, 10.0, z + side * 7.0), v(7.0, 104.0, 4.0), 0x7FA2B4);
+            m.cube(v(x, 10.0, z + side * 7.0), v(7.0, 104.0, 4.0), STEEL);
         }
         for y in [8.0f32, 34.0, 60.0] {
-            m.cube(v(x, y, z), v(6.0, 4.0, 14.0), 0x7FA2B4);
+            m.cube(v(x, y, z), v(6.0, 4.0, 14.0), STEEL);
         }
     }
     let hang = |x: f32| {
@@ -381,7 +434,7 @@ fn bridge(m: &mut Shape) {
     };
     for i in 0..56 {
         let (a, b) = (190.0 + i as f32 * 12.0, 202.0 + i as f32 * 12.0);
-        m.rod(v(a, hang(a), z + 7.0), v(b, hang(b), z + 7.0), 1.0, 5, 0x7FA2B4);
+        m.rod(v(a, hang(a), z + 7.0), v(b, hang(b), z + 7.0), 1.0, 5, STEEL);
         if i % 2 == 0 {
             m.rod(v(a, hang(a), z + 7.0), v(a, -14.0, z + 7.0), 0.4, 4, FAR);
         }
