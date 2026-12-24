@@ -387,7 +387,8 @@ fn text(
     let online = session.status == Status::Playing;
     let names = Names::new(&controls, &settings, &key_names);
     let confirm = names.confirm();
-    let best = settings.bests.get(Kind::of(w, game.density)).map(bests::seconds);
+    let best = game.daily.map_or_else(|| settings.bests.get(Kind::of(w, game.density)), |d| settings.daily.best(d.day));
+    let best = best.map(bests::seconds);
     let race = w.mode == Mode::Race;
     *has_sprinted |= w.foot.is_some_and(|f| f.act == sim::Act::Free && f.vx.hypot(f.vs) > sim::JOG * 1.2);
     let advice = crate::foot::prompt(&game, names, *has_sprinted).filter(|_| !game.is_watching() && !controls.sits);
@@ -480,7 +481,7 @@ fn text(
             ),
             Label::Message => match w.phase {
                 _ if game.paused => "PAUSED".into(),
-                Phase::Ready(_) if game.intro().is_some() => w.road.name().to_uppercase(),
+                Phase::Ready(_) if game.intro().is_some() => game.daily.map_or(w.road.name(), |d| d.card.name).to_uppercase(),
                 Phase::Ready(left) => format!("{:.0}", left.ceil()),
                 Phase::Done if race => "FINISH!".into(),
                 Phase::Done => "IN THE HOLE!".into(),
@@ -497,6 +498,12 @@ fn text(
                 _ if game.paused => "Click the window to keep playing".into(),
                 // Said again right before it starts, when everybody looks.
                 Phase::Ready(_) if game.intro().is_none() && let Some(silly) = game.silly => silly.rule.text().into(),
+                Phase::Ready(_) if game.intro().is_some() && let Some(d) = game.daily => {
+                    let what = if race { "Race".into() } else { format!("Golf   par {}", w.road.par()) };
+                    let counts = if game.week.is_some() && settings.shown != identity::boards::Shown::Off { "for this week's leaderboards" } else { "just for fun" };
+                    let (road, length, car) = (w.road.name(), units.course(COURSE_LENGTH), w.car.kind.spec().name);
+                    format!("{road}   {what}   {length}   {car}\n{}\nToday's drive, {counts}\n{confirm} to skip", d.card.line)
+                }
                 Phase::Ready(_) if game.intro().is_some() && w.is_cut_up() => {
                     let steps = if game.evening == protocol::Evening::Part { protocol::PARTY_CUT_UP } else { protocol::CUT_UP };
                     format!("{part}Cut Up   {} minutes   {}", steps / 60 / sim::TICK_RATE, w.car.kind.spec().name)
@@ -690,6 +697,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let bike = game.world.car.kind.is_bike();
     let shown = |a: &Action| match a.group() {
         _ if *a == Action::Card => putts,
+        _ if game.daily.is_some() && crate::ANOTHER.contains(a) => false,
         _ if matches!(a, Action::Trick | Action::LeanBack | Action::LeanAhead) => bike && !putts,
         // Bikes have neither, and tricks are on the same buttons.
         _ if matches!(a, Action::GearDown | Action::GearUp | Action::Siren) && bike => false,

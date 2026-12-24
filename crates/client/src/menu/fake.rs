@@ -144,7 +144,7 @@ fn records(mut boards: ResMut<Boards>, mut game: ResMut<Game>, mut next: ResMut<
             number: i.into(),
             name: name.into(),
             tag: if name.is_empty() { [0; 4] } else { [i as u8 * 7, 0xc4, 0, 0] },
-            car: (i % 5) as u8,
+            car: query.car.unwrap_or((i % 5) as u8),
             ticks: 14_000 + 311 * i,
             strokes: if query.board.mode == protocol::Mode::Golf { 6 } else { 0 },
             style_strokes: 0,

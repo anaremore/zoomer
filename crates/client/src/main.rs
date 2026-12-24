@@ -50,6 +50,7 @@ mod country;
 mod courses;
 mod crowd;
 mod cup;
+mod daily;
 mod diagram;
 mod film;
 #[cfg(test)]
@@ -150,6 +151,8 @@ pub const SPACINGS: [(f32, &str); 4] = [
     (sim::SPACINGS[2], "heavy"),
     (sim::SPACINGS[3], "none"),
 ];
+/// These make another round of it, so they do nothing in the drive of the day.
+pub const ANOTHER: [Action; 5] = [Action::NewTraffic, Action::Traffic, Action::Mode, Action::Course, Action::Car];
 /// Index of the empty road.
 pub const NO_TRAFFIC: usize = sim::NO_TRAFFIC as usize;
 
@@ -253,6 +256,8 @@ pub struct Game {
     filed: Option<sim::Recording>,
     /// The traffic is that of this week's leaderboards.
     pub week: Option<identity::boards::Week>,
+    /// The drive of a day that is on. It stays that of its day, also past midnight.
+    pub daily: Option<daily::Daily>,
     /// Everyone on the leaderboards starts in the same world, however long they watched the
     /// introduction. So it is made anew as soon as that is over.
     fixed_start: bool,
@@ -335,6 +340,7 @@ impl Game {
             recording: None,
             filed: None,
             week: None,
+            daily: None,
             fixed_start: false,
             watching: None,
             seen: false,
@@ -362,6 +368,7 @@ impl Game {
     /// The car is only ever changed here, never in the middle of a round.
     /// On the putting course that may be the golf cart, whatever was chosen.
     fn restart(&mut self, car: CarKind) {
+        let car = self.daily.map_or(car, |d| d.card.car);
         (self.spectates, self.spectated, self.onlooker) = (None, None, false);
         if let Some(week) = self.week {
             self.seed = week.seed(self.road, self.mode, self.density as u8);
@@ -467,6 +474,16 @@ impl Game {
         self.start(MatchSetup { seed, ..setup }, Some(week), car, bot);
     }
 
+    /// The drive of the day: with the traffic of its week, or that from the date if nobody could tell us.
+    pub fn begin_daily(&mut self, d: daily::Daily, week: Option<identity::boards::Week>, bot: bool) {
+        let set = d.setup();
+        let seed = week.unwrap_or(d.made_up()).seed(set.road, set.mode, set.density as u8);
+        self.start(MatchSetup { seed, ..set }, week, d.card.car, bot);
+        self.daily = (!bot).then_some(d);
+        // Also with the traffic from the date: everybody starts in the same world.
+        self.fixed_start = self.intro().is_some();
+    }
+
     /// Shows a round that somebody else drove.
     pub fn watch(&mut self, round: &sim::Recording, who: String) {
         let s = round.setup;
@@ -503,7 +520,7 @@ impl Game {
         (self.carts, self.chase, self.evening, self.silly) = (setup.carts, setup.chase, setup.evening, setup.silly);
         self.seed = setup.seed;
         self.density = density;
-        self.week = week;
+        (self.week, self.daily) = (week, None);
         (self.seen, self.encore) = (false, false);
         self.bot = bot;
         self.backdrop = bot;
@@ -931,7 +948,12 @@ fn menu_keys(
         let putts = game.world.putt.is_some();
         // Nor is there anything of that at a meet, and starting over would put them back into their car.
         let fixed = endless || game.world.is_meet();
-        if controls.newly(Action::NewTraffic) && !putts && !fixed {
+        let free = game.daily.is_none();
+        let newly = |a: Action| free && controls.newly(a);
+        if !free && ANOTHER.into_iter().any(|a| controls.newly(a)) {
+            game.say("SAME FOR EVERYBODY TODAY", 1.5);
+        }
+        if newly(Action::NewTraffic) && !putts && !fixed {
             game.seed = game.seed.wrapping_add(1);
             if game.week.take().is_some() {
                 // The seed of the week is nobody's to try others next to.
@@ -939,17 +961,17 @@ fn menu_keys(
             }
             game.restart(settings.drives());
         }
-        if controls.newly(Action::Traffic) && !putts && !fixed {
+        if newly(Action::Traffic) && !putts && !fixed {
             game.density = (game.density + 1) % SPACINGS.len();
             game.restart(settings.drives());
         }
-        if controls.newly(Action::Mode) && putts {
+        if newly(Action::Mode) && putts {
             game.say("ALWAYS GOLF HERE", 1.2);
-        } else if controls.newly(Action::Mode) && !fixed {
+        } else if newly(Action::Mode) && !fixed {
             game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
             game.restart(settings.drives());
         }
-        if controls.newly(Action::Course) && !endless {
+        if newly(Action::Course) && !endless {
             game.road = results::next_course(game.road);
             game.restart(settings.drives());
             let name = game.road.name();
@@ -959,9 +981,9 @@ fn menu_keys(
             game.world.drop_ball(70.0);
             (game.recorder, game.dropped) = (None, true);
         }
-        if controls.newly(Action::Car) && putts && game.carts {
+        if newly(Action::Car) && putts && game.carts {
             game.say("ONLY GOLF CARTS HERE", 1.5);
-        } else if controls.newly(Action::Car) && !game.world.is_meet() {
+        } else if newly(Action::Car) && !game.world.is_meet() {
             settings.car = settings.next_car(1).unwrap_or(settings.car);
             game.restart(settings.car);
             game.say(settings.car.spec().name, 1.5);
@@ -1343,8 +1365,16 @@ fn advance(
                     game.tip = feats::mention(&mut settings, game.world.road);
                     if shared.is_none() {
                         let (kind, ticks) = (bests::Kind::of(&game.world, game.density), bests::ticks(&game.world));
-                        game.mark = Some(results::Mark { before: settings.bests.get(kind) });
-                        settings.bests.note(kind, ticks);
+                        if let Some(d) = game.daily {
+                            // A best of its own: the others know neither car nor weather.
+                            game.mark = Some(results::Mark { before: settings.daily.best(d.day) });
+                            if settings.daily.finish(d.day, ticks) {
+                                game.purse.today();
+                            }
+                        } else {
+                            game.mark = Some(results::Mark { before: settings.bests.get(kind) });
+                            settings.bests.note(kind, ticks);
+                        }
                     }
                 }
                 let own = !game.helped && !game.bot && game.watching.is_none();

@@ -77,6 +77,11 @@ impl Purse {
         }
     }
 
+    /// The first finish of today's drive.
+    pub fn today(&mut self) {
+        self.add("today's drive", crate::daily::BONUS);
+    }
+
     fn pays(&mut self, what: &'static str, points: f32) -> Said {
         self.add(what, points);
         Some((format!("{}  +{points:.0}", what.to_uppercase()), 1.2))

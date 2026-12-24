@@ -13,8 +13,9 @@ use super::{
 use crate::{
     SPACINGS,
     binds::{Action, Names},
-    boards::Boards,
+    boards::{Boards, few},
     card,
+    daily::{BONUS, next_in},
     emotes::PLACES,
     friends::{Entry, Friends, Contact, Group, book::Bond},
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
@@ -69,6 +70,7 @@ pub fn build(v: &View) -> El {
     let content = match v.page {
         Page::Main => main_menu(v, rows),
         Page::Setup => setup(v, rows),
+        Page::Today => today(v, rows),
         Page::Driver => driver(v.settings, v.menu.before, rows, &v.names.confirm()),
         Page::Emotes => emotes(v, rows),
         Page::Shop => goods::page(v, rows),
@@ -145,6 +147,7 @@ fn main_menu(v: &View, rows: Rows) -> Vec<El> {
         El { logo: true, ..El::new(crate::logo::node()) },
         panel(470.0).kids([
             rows.button(Id::Solo, "Play solo", 41.0),
+            today_button(v, rows),
             rows.button(Id::Multiplayer, "Multiplayer", 41.0),
             friends_button(v, rows, 41.0),
             rows.button(Id::OpenBoards, "Leaderboards", 41.0),
@@ -155,6 +158,16 @@ fn main_menu(v: &View, rows: Rows) -> Vec<El> {
         ])
         .kids(v.updates.short().map(|text| rows.button(Id::OpenUpdate, &text, 25.0))),
     ]
+}
+
+/// Leads to the drive of the day, and says which it is. Nothing about it is ever missed, so it only says what is done.
+fn today_button(v: &View, rows: Rows) -> El {
+    let id = Id::Today;
+    let d = v.menu.today;
+    let dim = rows.ink(id, DIM);
+    rows.row(id, 82.0)
+        .kids([column(0.0).kids([bold("Today's drive", 41.0, rows.ink(id, CREAM)), medium(d.card.name, 20.0, dim)]), spring()])
+        .kids(v.settings.daily.best(d.day).map(|_| medium("done", 24.0, dim)))
 }
 
 /// Leads to the shop, and says if something was earned that nobody has looked at yet.
@@ -291,7 +304,11 @@ pub fn low(mut row: El) -> El {
 
 /// How the round is played, apart from what and where. Another rule is one more row.
 pub fn house_rules(rules: impl IntoIterator<Item = El>) -> El {
-    let mut all = column(0.0).kids([medium("House rules", 18.0, DIM).inset()]).kids(rules.into_iter().map(low));
+    rules_box("House rules", rules)
+}
+
+fn rules_box(caption: &str, rules: impl IntoIterator<Item = El>) -> El {
+    let mut all = column(0.0).kids([medium(caption, 18.0, DIM).inset()]).kids(rules.into_iter().map(low));
     all.node.padding = UiRect::vertical(px(4));
     all.node.flex_shrink = 0.0;
     all.fill(EMPTY.with_alpha(0.45))
@@ -359,6 +376,84 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let mut both = line(22.0).kids([round, car]);
     both.node.align_items = AlignItems::Stretch;
     vec![heading("PLAY SOLO"), both]
+}
+
+/// The drive of the day, where nothing can be changed.
+fn today(v: &View, rows: Rows) -> Vec<El> {
+    let (d, now) = (v.menu.today, v.boards.now());
+    let s = &d.setup();
+    let round = panel(780.0).kids([
+        course_picture(s, 210.0, v.menu.laying_out),
+        bold(d.card.name, 44.0, CREAM).inset(),
+        medium(d.card.line, 22.0, CREAM).wrap(700.0).inset(),
+        rules_box("The same for everybody", [
+            fact("Course", d.road.name().into()),
+            fact("Mode", mode_name(d.road, s.kind()).into()),
+            fact("Traffic", density_name(s).into()),
+            fact("Weather", s.weather.name().into()),
+            fact("Damage", s.harm.name().into()),
+        ]),
+        medium(mode_rule(s), 20.0, DIM).inset(),
+        medium(format!("The next one comes {}.", next_in(now)), 20.0, DIM).inset(),
+    ]);
+    let done = v.settings.daily;
+    let pays = match done.best(d.day) {
+        _ if done.paid != d.day => Some(format!("The first finish today pays {BONUS:.0} style points")),
+        Some(best) => Some(format!("Your best today: {:.1}", crate::bests::seconds(best))),
+        None => None,
+    };
+    let (word, ink) = match v.boards.today(&d, v.settings, v.menu.bot) {
+        Ok(yes) => (yes, ACCENT),
+        Err(no) => (no, CREAM),
+    };
+    let car = d.card.car;
+    let lent = (!v.settings.owns(car)).then(|| medium("Lent for the day. It goes back after.", 18.0, DIM).inset());
+    let side = panel(620.0)
+        .kids([car_picture(130.0), fact("Car", car.spec().name.into())])
+        .kids(lent)
+        .kids(week_so_far(v))
+        .kids(pays.map(|text| medium(text, 20.0, CREAM).inset()))
+        .kids([
+            spring(),
+            medium(word, 20.0, ink).wrap(560.0).inset(),
+            rows.button(Id::StartToday, "Start", 46.0),
+        ])
+        .kids((!v.settings.server.is_empty()).then(|| rows.button(Id::TodayBoard, "Leaderboard", 30.0)))
+        .kids([rows.button(Id::Back, "Back", 30.0)]);
+    let mut both = line(22.0).kids([round, side]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("TODAY'S DRIVE"), both]
+}
+
+/// The best few with the car of the day. None if nobody can tell, as the page says why already.
+fn week_so_far(v: &View) -> Option<El> {
+    let listing = v.boards.listing.as_ref();
+    if v.settings.server.is_empty() || listing.is_none() && v.boards.problem.is_some() {
+        return None;
+    }
+    let (d, friends) = (v.menu.today, v.friends.codes().into_iter().map(|c| Code(c).tag()).collect::<Vec<_>>());
+    let blocked: Vec<_> = v.friends.blocked().iter().map(|e| e.code.tag()).collect();
+    let row = |el: El| {
+        let mut row = line(12.0).kids([el]);
+        (row.node.height, row.node.padding) = (px(30), UiRect::axes(px(16), px(0)));
+        row
+    };
+    let one = |r: &Row| {
+        let ink = if r.you { ACCENT } else if friends.contains(&r.tag) { CREAM } else { DIM };
+        let rank = El::new(Node { width: px(44), flex_shrink: 0.0, ..default() }).kids([bold(r.rank.to_string(), 20.0, ink)]);
+        // The widest names there are take less.
+        let name = El::new(Node { width: px(360), flex_shrink: 0.0, overflow: Overflow::clip(), ..default() }).kids([medium(shown_name(r), 20.0, ink)]);
+        row(rank).kids([name, spring(), bold(format!("{:.2}", score(r, d.road, d.card.mode)), 20.0, ink)])
+    };
+    let all: Vec<El> = match listing.map(|l| few(l, &friends, &blocked)) {
+        None => vec![row(medium("Looking...", 20.0, DIM))],
+        Some(rows) if rows.is_empty() => vec![row(medium("Nobody yet. First place is free.", 20.0, DIM))],
+        Some(rows) => rows.into_iter().map(one).collect(),
+    };
+    let mut list = column(0.0).kids([medium("This week, same course and car", 18.0, DIM).inset()]).kids(all);
+    // As high as it gets, so that nothing moves when the answer comes.
+    (list.node.height, list.node.flex_shrink) = (px(174), 0.0);
+    Some(list.fill(EMPTY.with_alpha(0.45)))
 }
 
 /// How long Cut Up goes on in a lobby.
@@ -576,6 +671,21 @@ fn emotes(v: &View, rows: Rows) -> Vec<El> {
     vec![heading("EMOTES"), both]
 }
 
+fn shown_name(r: &Row) -> &str {
+    match &*r.name {
+        "" if r.you => "You, name hidden",
+        "" => "Name hidden",
+        name => name,
+    }
+}
+
+/// In seconds, with the strokes in golf.
+fn score(r: &Row, road: sim::Road, mode: Mode) -> f32 {
+    let finish = protocol::Finish { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes, helped: false };
+    let score = protocol::Score { finish, holed: true, won: None, points: 0 };
+    if mode == Mode::Golf { score.total(road) } else { score.seconds() }
+}
+
 /// The best rounds, and which of them to look at.
 fn records(v: &View, rows: Rows) -> Vec<El> {
     let (b, c) = (v.boards, v.boards.choice);
@@ -591,15 +701,9 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         .kids([el])
     };
     let strip = |r: &Row, ink: Color, dim: Color| {
-        let name = match &*r.name {
-            "" if r.you => "You, name hidden",
-            "" => "Name hidden",
-            name => name,
-        };
+        let name = shown_name(r);
         let tag = if r.name.is_empty() { String::new() } else { format!("#{:02x}{:02x}", r.tag[0], r.tag[1]) };
-        let finish = protocol::Finish { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes, helped: false };
-        let score = protocol::Score { finish, holed: true, won: None, points: 0 };
-        let score = if golf { score.total(c.road) } else { score.seconds() };
+        let score = score(r, c.road, c.mode);
         let name = if r.name.is_empty() { medium(name, 25.0, dim) } else { bold(name, if name.chars().count() > 12 { 21.0 } else { 25.0 }, ink) };
         let mut all = vec![
             cell(54.0, true, bold(r.rank.to_string(), 25.0, ink)),

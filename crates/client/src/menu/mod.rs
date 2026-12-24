@@ -34,6 +34,7 @@ use crate::{
     binds::{Action, Labels, Names, OPTIONS_BUTTON, Press},
     boards::Boards,
     chat::Chat,
+    daily::{Daily, day_of},
     emotes::Choice,
     friends::{Entry, Friends},
     input::{Controls, Device, pad},
@@ -58,6 +59,10 @@ use ui::{El, Fonts, Live, Spot};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Id {
     Solo,
+    /// Leads to the drive of the day, begins it, and shows its board.
+    Today,
+    StartToday,
+    TodayBoard,
     Multiplayer,
     OpenFriends,
     OpenBoards,
@@ -366,6 +371,8 @@ impl Knob {
 pub enum Page {
     Main,
     Setup,
+    /// The drive of the day.
+    Today,
     Driver,
     Emotes,
     Shop,
@@ -416,6 +423,7 @@ impl Page {
         match self {
             Page::Main => menu.came_from,
             Page::Setup => Id::Start,
+            Page::Today => Id::StartToday,
             Page::Records => menu.record.unwrap_or(Id::Kind),
             Page::Driver => Id::Preset,
             Page::Emotes => Id::Emote(0),
@@ -535,6 +543,12 @@ pub struct Menu {
     pub automated: bool,
     /// Somebody chose to. `clips` takes it from here.
     pub saves_clip: bool,
+    /// The drive of today, always the current one: see `drive`.
+    today: Daily,
+    /// In place of the page for a round of one's own.
+    on_today: bool,
+    /// Start was pressed there, and the traffic of the week may still come.
+    eager: bool,
     /// Everybody is in a golf cart in what is set up here.
     pub cart: bool,
     /// What was chosen before mini golf or Cut Up, where much of it has no meaning.
@@ -633,6 +647,10 @@ impl Menu {
         Self {
             open: !bot,
             automated,
+            // Some day. `drive` puts in the right one before anybody sees it.
+            today: Daily::on(20_812),
+            on_today: false,
+            eager: false,
             overlay: None,
             finish: false,
             layers: Vec::new(),
@@ -726,6 +744,9 @@ impl Menu {
 
     /// The car on the turntable, and whether it is still locked.
     pub fn car(&self, settings: &Settings) -> (CarKind, bool) {
+        if self.on_today {
+            return (self.today.card.car, false);
+        }
         if self.cart {
             return (CarKind::GolfCart, false);
         }
@@ -783,6 +804,11 @@ impl Menu {
     /// The main menu is on the screen.
     pub fn is_home(&self) -> bool {
         self.drawn == Some(Page::Main)
+    }
+
+    /// The drive of the day is on the screen.
+    pub fn shows_today(&self) -> bool {
+        self.drawn == Some(Page::Today)
     }
 
     /// Any key or button at all was pressed just now.
@@ -849,6 +875,7 @@ impl Menu {
             (Screen::Playing, Some(Overlay::Shop)) => Page::Shop,
             (Screen::Playing, Some(Overlay::Settings)) | (Screen::Settings, _) => Page::Settings,
             (Screen::MainMenu, _) => Page::Main,
+            (Screen::Setup, _) if self.on_today => Page::Today,
             (Screen::Setup, _) => Page::Setup,
             (Screen::Driver, _) if self.stranger => Page::Hello,
             (Screen::Driver, _) => Page::Driver,
@@ -1035,7 +1062,8 @@ impl Ctx<'_> {
 
     /// The round these menus are about: the room's, or the one set up for playing solo.
     fn chosen(&self) -> MatchSetup {
-        self.lobby().map_or(self.settings.solo, |r| r.setup)
+        let alone = if self.menu.on_today { self.menu.today.setup() } else { self.settings.solo };
+        self.lobby().map_or(alone, |r| r.setup)
     }
 
     /// The room, while it is about the next match.
@@ -1046,7 +1074,7 @@ impl Ctx<'_> {
 
     /// Pages on which the next round is chosen.
     fn choosing(&self) -> bool {
-        matches!(self.page(), Some(Page::Setup | Page::Room | Page::Events | Page::Rules))
+        matches!(self.page(), Some(Page::Setup | Page::Today | Page::Room | Page::Events | Page::Rules))
     }
 
     fn go(&mut self, screen: Screen) {
@@ -1059,6 +1087,11 @@ impl Ctx<'_> {
         self.menu.layers.clear();
         // Or it is drawn once more, and takes the focus with it.
         self.menu.finish = false;
+        self.menu.eager = false;
+        // On the way to another screen the page stays as it is for one more frame: see `keep_today`.
+        if screen == Screen::Setup {
+            self.menu.on_today = false;
+        }
         self.door(Door::List);
         // Whatever was tried on goes back.
         self.settings.trial = None;
@@ -1160,6 +1193,22 @@ impl Ctx<'_> {
                     self.requests.write(Request::SetCar(self.settings.car));
                 }
                 self.menu.focus = None;
+            }
+        }
+    }
+
+    /// The drive of today, also at midnight, and its start once there is an answer about the traffic.
+    fn keep_today(&mut self) {
+        if *self.screen.get() != Screen::Setup {
+            (self.menu.on_today, self.menu.eager) = (false, false);
+        }
+        let day = day_of(self.boards.now());
+        if self.menu.today.day != day {
+            self.menu.today = Daily::on(day);
+            if self.menu.on_today {
+                self.boards.open_today(&self.menu.today);
+                // A press that was meant for the old one doesn't start the new one.
+                (self.menu.deaf, self.menu.eager) = (0.6, false);
             }
         }
     }
@@ -1601,6 +1650,17 @@ impl Ctx<'_> {
         }
         match id {
             Id::Solo => self.go(Screen::Setup),
+            Id::Today => {
+                self.go(Screen::Setup);
+                self.menu.on_today = true;
+                self.boards.open_today(&self.menu.today);
+            }
+            Id::StartToday if self.boards.looking(&self.menu.today, &self.settings) => self.menu.eager = true,
+            Id::StartToday => self.start_today(),
+            Id::TodayBoard => {
+                self.menu.record = None;
+                self.go(Screen::Records);
+            }
             Id::Multiplayer => self.go(Screen::Lobby),
             Id::OpenFriends => self.open_layer(Layer::Friends),
             Id::AddFriend => {
@@ -1697,7 +1757,10 @@ impl Ctx<'_> {
             Id::Start => self.start(),
             Id::NextCourse => self.next_course(),
             Id::ThisBoard => {
-                self.boards.open_on(&self.game.world, self.game.density);
+                match &self.game.daily {
+                    Some(d) => self.boards.open_today(d),
+                    None => self.boards.open_on(&self.game.world, self.game.density),
+                }
                 self.menu.record = None;
                 self.menu.came_from = Id::OpenBoards;
                 self.go(Screen::Records);
@@ -1886,6 +1949,13 @@ impl Ctx<'_> {
         self.go(Screen::Playing);
     }
 
+    /// The drive of the day. What the player has set up and drives stays as it is.
+    fn start_today(&mut self) {
+        let (d, bot) = (self.menu.today, self.menu.bot);
+        self.game.begin_daily(d, self.boards.layout_of(d.week), bot);
+        self.go(Screen::Playing);
+    }
+
     /// From the end of a round straight on to the course after it, with all else as it was.
     fn next_course(&mut self) {
         let (road, mode, density) = (self.game.road, self.game.mode, self.game.density);
@@ -2041,7 +2111,7 @@ impl Ctx<'_> {
                 (self.menu.asking, self.menu.ride, self.menu.scroll) = (None, None, 0);
                 self.overlay(Some(Overlay::Pause), Some(Id::Shop));
             }
-            Page::Setup | Page::Driver | Page::Shop | Page::Records | Page::Door | Page::Settings => self.go(Screen::MainMenu),
+            Page::Setup | Page::Today | Page::Driver | Page::Shop | Page::Records | Page::Door | Page::Settings => self.go(Screen::MainMenu),
             Page::Host if self.settings.server.is_empty() => self.go(Screen::MainMenu),
             Page::Host => {
                 self.door(Door::List);
@@ -2210,6 +2280,10 @@ pub fn drive(
 ) {
     ctx.follow_session();
     ctx.follow_night();
+    ctx.keep_today();
+    if ctx.menu.eager && !ctx.boards.looking(&ctx.menu.today, &ctx.settings) {
+        return ctx.start_today();
+    }
     let over = *ctx.screen.get() == Screen::Playing && results::is_up(&ctx.game, &ctx.session);
     if ctx.menu.finish != over {
         // Whatever had focus before the round means nothing now.

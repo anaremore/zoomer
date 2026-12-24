@@ -23,6 +23,7 @@ use sim::{COUNTDOWN_TICKS, CarKind, Harm, Mode, RULES, Recording, Road, Weather}
 use crate::{
     Game,
     badge::Honor,
+    daily::{Daily, PATIENCE},
     friends::Friends,
     menu::Menu,
     net::{Job, News, Office, Online, Session, Status, known_as},
@@ -132,8 +133,27 @@ fn places(week: Place, always: Place) -> String {
     all.join(", ")
 }
 
-fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+/// How many `few` shows.
+const FEW: usize = 5;
+
+/// The rows for a small list: the best, the player's own and their friends, and then the next
+/// from the top. Whoever is blocked is left out, so a rank may be missing.
+pub fn few<'a>(listing: &'a Listing, friends: &[[u8; 4]], blocked: &[[u8; 4]]) -> Vec<&'a Row> {
+    // Those who hide their name have no tag.
+    let among = |r: &Row, tags: &[[u8; 4]]| r.tag != [0; 4] && tags.contains(&r.tag);
+    let mut all: Vec<&Row> = listing.rows.iter().filter(|r| r.you || !among(r, blocked)).collect();
+    if !all.iter().any(|r| r.you) {
+        // Further down than the server lists.
+        all.extend(listing.you.iter());
+    }
+    let first = all.first().map(|r| r.rank);
+    all.sort_by_key(|r| {
+        let turn = if r.you { 0 } else if Some(r.rank) == first { 1 } else if among(r, friends) { 2 } else { 3 };
+        (turn, r.rank)
+    });
+    all.truncate(FEW);
+    all.sort_by_key(|r| r.rank);
+    all
 }
 
 struct Ranked {
@@ -180,6 +200,8 @@ pub struct Boards {
     /// The board that it is for, and once that is known, who is right above us there: the place,
     /// the name and the result in steps.
     near: Option<(Query, Option<(u32, String, u32)>)>,
+    /// Our place there and how many there are, if it is only about one car: see `finished`.
+    pub among: Option<(u32, u32)>,
     /// The scores of rounds that are being handed in, by the name of their file.
     sent: HashMap<String, u32>,
     /// The seat that we proved is ours, and whether the server agreed.
@@ -194,6 +216,8 @@ pub struct Boards {
     carding: Option<(u64, Shown, String)>,
     /// So that two cards never have the same time.
     last_at: u64,
+    /// Seconds since 1970 instead of the system's, so that pictures don't depend on the date.
+    pub clock: Option<u64>,
 }
 
 impl Boards {
@@ -205,9 +229,19 @@ impl Boards {
         self.player.as_ref().map(|p| p.id().0)
     }
 
+    /// Seconds since 1970.
+    pub fn now(&self) -> u64 {
+        self.clock.unwrap_or_else(|| SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()))
+    }
+
     /// The traffic of the week, if rounds with it can still be handed in.
     pub fn layout(&self) -> Option<Week> {
-        self.week.filter(|w| w.number + WEEKS >= week_of(now()))
+        self.week.filter(|w| w.number + WEEKS >= week_of(self.now()))
+    }
+
+    /// The traffic of exactly this week.
+    pub fn layout_of(&self, week: u32) -> Option<Week> {
+        self.week.filter(|w| w.number == week)
     }
 
     /// Whether a solo round counts if it starts now, or why not.
@@ -223,14 +257,39 @@ impl Boards {
             None if closed || self.problem.is_some() => Err("Just for fun: there is no word from the leaderboards, so no traffic of the week"),
             None => Err("Looking for this week's traffic..."),
             _ if self.player.is_none() => Err("Just for fun: the key that signs your rounds is missing"),
-            Some(w) if w.number < week_of(now()) => Ok("Counts for the leaderboards, with the last traffic we know"),
+            Some(w) if w.number < week_of(self.now()) => Ok("Counts for the leaderboards, with the last traffic we know"),
             Some(_) => Ok("Counts for this week's leaderboards"),
         }
     }
 
+    /// Whether today's drive counts if it starts now, or why not.
+    pub fn today(&self, d: &Daily, settings: &Settings, bot: bool) -> Result<&'static str, &'static str> {
+        match self.desk {
+            _ if settings.server.is_empty() => Err("Just for fun: the leaderboards are on a server, and you have none yet"),
+            _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards, in Settings, Player"),
+            _ if bot => Err("Just for fun: the computer drives"),
+            _ if self.player.is_none() => Err("Just for fun: the key that signs your rounds is missing"),
+            _ if self.layout_of(d.week).is_some() => Ok("Counts for this week's leaderboards"),
+            Some(desk) if desk.open && desk.week != d.week => Err("Just for fun: your PC and the server don't agree on the date"),
+            _ if self.looking(d, settings) => Err("Looking for this week's traffic..."),
+            _ => Err("Just for fun: no word from the leaderboards, so the traffic comes from the date"),
+        }
+    }
+
+    /// The traffic for today's drive may still come, so a start had better wait.
+    pub fn looking(&self, d: &Daily, settings: &Settings) -> bool {
+        !settings.server.is_empty()
+            && settings.shown != Shown::Off
+            && self.player.is_some()
+            && self.problem.is_none()
+            && self.layout_of(d.week).is_none()
+            && self.desk.is_none_or(|desk| desk.open && desk.week == d.week)
+            && self.settled < PATIENCE
+    }
+
     /// The number of the week as the server counts.
     fn this_week(&self) -> u32 {
-        self.desk.map_or_else(|| week_of(now()), |d| d.week)
+        self.desk.map_or_else(|| week_of(self.now()), |d| d.week)
     }
 
     pub fn query(&self) -> Query {
@@ -268,6 +327,24 @@ impl Boards {
     pub fn open_on(&mut self, w: &sim::World, density: usize) {
         self.choice = Choice { road: w.road, mode: w.mode, density, harm: w.harm, weather: w.weather, ..default() };
         self.look();
+    }
+
+    /// The board of today's drive, with its car.
+    pub fn open_today(&mut self, d: &Daily) {
+        // What it said before the week changed says nothing about the date.
+        self.desk = self.desk.filter(|desk| desk.week >= week_of(self.now()));
+        self.choice = Choice {
+            ago: Some(self.this_week().saturating_sub(d.week)),
+            road: d.road,
+            mode: d.card.mode,
+            density: usize::from(d.card.density),
+            harm: Harm::Normal,
+            weather: if d.card.rain { Weather::Rain } else { Weather::Clear },
+            car: Some(d.card.car),
+            ..default()
+        };
+        self.look();
+        self.week_again = 0.0;
     }
 
     /// Something else was chosen.
@@ -332,7 +409,7 @@ impl Boards {
 
     /// For the pretend server: what is known of it, and whose round it should show.
     pub fn pretend(&mut self, listing: Option<Listing>) -> Option<String> {
-        let desk = Desk { open: true, matches: true, locked: false, challenge: [0; 32], week: week_of(now()) };
+        let desk = Desk { open: true, matches: true, locked: false, challenge: [0; 32], week: week_of(self.now()) };
         (self.desk, self.week, self.listing) = (Some(desk), Some(Week { number: desk.week, root: [7; 16] }), listing);
         // Nobody's key, and never kept.
         self.player = self.player.take().or_else(|| Identity::new().ok().map(Arc::new));
@@ -421,7 +498,7 @@ impl Boards {
     }
 
     fn new_card(&mut self, settings: &Settings) -> Card {
-        self.last_at = now().max(self.last_at + 1);
+        self.last_at = self.now().max(self.last_at + 1);
         // A hidden name stays at home.
         let name = if settings.shown == Shown::Name { &*settings.player_name } else { "" };
         let card = Card { at: self.last_at, shown: settings.shown, name: clean_name(name) };
@@ -446,7 +523,7 @@ impl Boards {
             _ if settings.shown == Shown::Off => Some("you left the boards"),
             Some(_) => None,
         };
-        (self.latest, self.near) = (None, None);
+        (self.latest, self.near, self.among) = (None, None, None);
         if let Some(why) = why {
             self.fate = Fate::JustForFun(why);
             return;
@@ -473,12 +550,15 @@ impl Boards {
             damage: s.harm.index(),
             weather: s.weather.index(),
         };
-        let query = Query { board, when: When::Week(week.number), car: None, me: None, friends: false };
+        // Everybody has the same car in today's drive, so the others don't matter there.
+        let car = game.daily.map(|_| s.car.index());
+        let query = Query { board, when: When::Week(week.number), car, me: None, friends: false };
         self.near = Some((query, None));
-        // One file for each result that the boards keep apart.
+        // One file for each result that the boards keep apart. A round of older rules never keeps out a new one.
         let name = format!(
-            "{:05}-{}{}{}{}{}-{:02}.round",
+            "{:05}-{:03}-{}{}{}{}{}-{:02}.round",
             week.number,
+            RULES,
             s.road.index(),
             u8::from(s.mode == Mode::Race),
             s.density,
@@ -526,7 +606,13 @@ impl Boards {
             News::Week(note, week) => {
                 self.write("week.note", &note);
                 self.week = Some(week);
-                self.problem = None;
+                // It is always that of the server's own week. A connection says that by itself only once.
+                let desk = self.desk.unwrap_or(Desk { open: true, matches: true, locked: false, challenge: [0; 32], week: week.number });
+                self.desk = Some(Desk { week: week.number, ..desk });
+                // The list failed with it, so that is worth another try too.
+                if self.problem.take().is_some() {
+                    self.asked = None;
+                }
             }
             News::Board(listing) => {
                 if let Some((query, above)) = &mut self.near
@@ -536,6 +622,9 @@ impl Boards {
                     let next = listing.rows.iter().rev().find(|r| r.rank < you.rank);
                     let score = |r: &Row| sim::Outcome { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes }.score();
                     *above = next.map(|r| (r.rank, r.name.clone(), score(r)));
+                    if query.car.is_some() {
+                        self.among = Some((you.rank, listing.total));
+                    }
                 }
                 let wanted = Query { me: None, ..self.query() };
                 if listing.query == wanted {
@@ -561,9 +650,10 @@ impl Boards {
                 }
                 if self.latest.as_ref() == Some(&name) {
                     self.fate = Fate::Said(verdict);
-                    // Now somebody may be right above us.
-                    if matches!(verdict, Verdict::Counts { week: Some((2.., _)), .. })
+                    // Now somebody may be right above us, and the place among those with one car is only in the list.
+                    if let Verdict::Counts { week, .. } = verdict
                         && let Some((query, _)) = self.near
+                        && (query.car.is_some() || matches!(week, Some((2.., _))))
                     {
                         self.ask(Job::Board(Query { me: self.me(), ..query }, vec![]));
                     }
@@ -664,13 +754,14 @@ pub fn run(
         b.finished(&mut game, &settings);
     }
     if game.world.phase != sim::Phase::Done {
-        (b.fate, b.near) = (Fate::None, None);
+        (b.fate, b.near, b.among) = (Fate::None, None, None);
     }
 
     // Only while somebody is about to play, so that a game that is just open says nothing.
     b.week_again -= dt;
-    let stale = b.week.is_none_or(|w| w.number < week_of(now()));
-    if *screen.get() == Screen::Setup && stale && settings.weekly && b.week_again <= 0.0 {
+    let today = menu.shows_today();
+    let stale = b.week.is_none_or(|w| w.number < week_of(b.now()));
+    if *screen.get() == Screen::Setup && stale && (settings.weekly || today) && b.week_again <= 0.0 {
         b.week_again = 20.0;
         b.ask(Job::Week);
     }
@@ -687,10 +778,11 @@ pub fn run(
         }
     }
 
-    if *screen.get() == Screen::Records {
+    let records = *screen.get() == Screen::Records;
+    if records || today {
         b.settled += dt;
         let query = b.query();
-        if b.asked != Some(query) && b.settled > SETTLE {
+        if (records || !settings.server.is_empty()) && b.asked != Some(query) && b.settled > SETTLE {
             b.asked = Some(query);
             b.ask(Job::Board(query, if query.friends { friends.codes() } else { vec![] }));
         }
@@ -822,19 +914,36 @@ mod tests {
 
         line.down.store(true, std::sync::atomic::Ordering::Relaxed);
         line.cut();
-        let setup = crate::MatchSetup { mode: Mode::Race, density: 0, ..default() };
-        p.game().begin_week(setup, week, CarKind::Coupe, false);
+        // As today's drive, which nothing else brings to the boards in a test.
+        static CARD: crate::daily::Card = crate::daily::Card { name: "", line: "", mode: Mode::Race, car: CarKind::Coupe, density: 0, rain: false };
+        let today = Daily { day: 20_812, week: week.number, road: Road::LongDrive, card: &CARD };
+        let setup = today.setup();
+        p.game().begin_daily(today, Some(week), false);
         p.play();
         p.until("it is kept", |p| p.boards().fate == Fate::Kept);
         assert_eq!(p.boards().waiting().len(), 1);
         let (ticks, seed) = (p.game().world.played, p.game().seed);
         assert_eq!(seed, week.seed(setup.road, setup.mode, 0));
+        let bonus = |p: &mut Player| p.game().purse.items().iter().any(|i| i.1 == crate::daily::BONUS);
+        assert!(bonus(&mut p));
+        let saved = p.0.world().resource::<Settings>().clone();
+        assert_eq!((saved.daily.best(20_812), saved.daily.paid), (Some(ticks), 20_812));
+        // Those are for the player's own cars.
+        assert_eq!(saved.bests, default());
 
         // The next day, after starting the game again.
         line.down.store(false, std::sync::atomic::Ordering::Relaxed);
         let mut p = Player::new(&folder, line.url());
         p.until("it is handed in", |p| p.boards().card.is_some());
         assert!(p.boards().waiting().is_empty());
+
+        // Once more, now with a connection. It pays once a day.
+        p.0.insert_resource(saved);
+        p.game().begin_daily(today, Some(week), false);
+        p.play();
+        assert!(!bonus(&mut p));
+        p.until("the place with this car", |p| p.boards().among == Some((1, 1)));
+        let points = p.0.world().resource::<Settings>().style_points;
         p.0.world_mut().resource_mut::<NextState<Screen>>().set(Screen::Records);
         let mut settings = p.0.world().resource::<Settings>().clone();
         settings.solo = setup;
@@ -852,7 +961,7 @@ mod tests {
         p.frame();
         assert_eq!(p.game().world.played, ticks);
         assert!(p.boards().fate == Fate::None && p.boards().waiting().is_empty());
-        assert_eq!(p.0.world().resource::<Settings>().style_points, 0);
+        assert_eq!(p.0.world().resource::<Settings>().style_points, points);
         drop((p, server));
         let _ = std::fs::remove_dir_all(folder);
     }

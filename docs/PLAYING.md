@@ -83,6 +83,20 @@ in every mode, for driving close and for doing well at what the mode is about:
   there at the arrest, for closing in from two sides and for loot that falls out.
 - **Downhill:** seconds in a slipstream, giant balls that only just missed you, and a run without touching anything.
 
+## Today's drive
+
+One card a day, in the main menu: a course, a car, the weather and the traffic, the same for everybody. If you don't own
+the car, it is lent to you and goes back after.
+
+- It changes at midnight UTC, and the page says in how many hours that is.
+- You can try as often as you like, and your best of the day stays. It has nothing to do with your bests on that course.
+- The first finish of a day pays 500 style points, in any time and at any place, also without a server.
+- With a server the round counts for this week's leaderboards. The places are those of the week with that car, so there
+  is no winner of the day.
+- The traffic is that of the week, which is known from Monday. Whoever wants to practice can.
+- A round of more than 15 minutes pays too, but is too long for the leaderboards.
+- Nobody counts the days you miss.
+
 ## On foot
 
 Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out

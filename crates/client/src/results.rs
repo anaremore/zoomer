@@ -9,7 +9,7 @@
 //! wide as they get are written smaller. The menu walk measures all of it with the longest texts.
 
 use bevy::prelude::*;
-use sim::{CarKind, Event, Mode, Phase, Road, STROKE_SECONDS};
+use sim::{COUNTDOWN_TICKS, CarKind, Event, MOST_TICKS, Mode, Phase, Road, STROKE_SECONDS};
 
 use crate::{
     Game,
@@ -154,9 +154,10 @@ fn gap(ticks: u32) -> String {
 }
 
 /// A new best and by how much, or how far from it.
-fn compare(mark: Mark, ticks: u32, race: bool) -> (bool, String) {
+fn compare(mark: Mark, ticks: u32, race: bool, today: bool) -> (bool, String) {
     let better = if race { "faster" } else { "better" };
     match mark.before {
+        None if today => (false, "Your first one today. Now beat it".into()),
         None => (false, "Your first one here. Now beat it".into()),
         Some(old) if ticks < old => (true, format!("{} s {better}", gap(old - ticks))),
         Some(old) if ticks == old => (false, "Exactly as good as your best".into()),
@@ -170,6 +171,10 @@ fn goal(game: &Game, boards: Option<&Boards>) -> Option<String> {
     if let Some((rank, name, theirs)) = boards.and_then(Boards::above) {
         let name = if name.is_empty() { String::new() } else { format!(", {name}") };
         return (ticks > theirs).then(|| format!("{} s to #{rank}{name}", gap(ticks - theirs)));
+    }
+    // One number for all cars, so it says nothing about the one of the day.
+    if game.daily.is_some() {
+        return None;
     }
     let target = w.road.par_time() + w.road.par() as f32 * STROKE_SECONDS;
     let over = ticks.saturating_sub((target * sim::TICK_RATE as f32) as u32);
@@ -200,7 +205,18 @@ fn news(game: &Game, settings: &Settings, boards: Option<&Boards>) -> Vec<Item> 
             Fate::JustForFun(_) | Fate::Said(protocol::Verdict::Refused(_)) => (About::Tip, false),
             _ => (About::Waiting, false),
         };
-        all.push(Item { about, text: fate.text(), loud });
+        let mut item = Item { about, text: fate.text(), loud };
+        // In the drive of the day everybody had this car.
+        if let Fate::Said(protocol::Verdict::Counts { best, .. }) = fate
+            && game.daily.is_some()
+            && let Some((rank, of)) = boards.and_then(|b| b.among)
+        {
+            let still = if best { "" } else { "Still " };
+            item = Item { about, text: format!("{still}#{rank} of {of} with this car this week"), loud: best && rank <= 10 };
+        }
+        all.push(item);
+    } else if boards.is_some() && game.week.is_some() && !game.helped && !game.dropped && !game.is_watching() && game.world.played > MOST_TICKS - COUNTDOWN_TICKS {
+        all.push(Item { about: About::Tip, text: "Too long for the leaderboards. They stop at 15 minutes".into(), loud: false });
     }
     if let Prize::Tip(car) = prize
         && all.iter().all(|i| !i.loud)
@@ -230,10 +246,11 @@ fn buttons(game: &Game, settings: &Settings, names: Names) -> Vec<Button> {
     if settings.trial.is_some() {
         return vec![button(Id::QuitToMenu, "Back to the shop", String::new()), button(Id::Restart, "See it again", key())];
     }
-    let mut all = vec![
-        button(Id::Restart, "Go again", key()),
-        button(Id::NextCourse, "Next course", next_course(game.world.road).name().into()),
-    ];
+    let mut all = vec![button(Id::Restart, "Go again", key())];
+    // From the drive of the day it would write into what the player has set up.
+    if game.daily.is_none() {
+        all.push(button(Id::NextCourse, "Next course", next_course(game.world.road).name().into()));
+    }
     if game.week.is_some() && !game.helped && !settings.server.is_empty() && Road::ALL.contains(&game.world.road) {
         all.push(button(Id::ThisBoard, "Leaderboard", String::new()));
     }
@@ -265,7 +282,7 @@ pub fn sheet(game: &Game, settings: &Settings, boards: Option<&Boards>, names: N
             let s = if strokes == 1 { "" } else { "s" };
             [format!("{:.1} s + {strokes} stroke{s}", w.clock), against_par(strokes, w.road.par())]
         }),
-        best: mark.map(|m| compare(m, bests::ticks(w), race)),
+        best: mark.map(|m| compare(m, bests::ticks(w), race, game.daily.is_some())),
         goal: if own && !online { goal(game, boards) } else { None },
         style: (finale.total() > 0).then(|| Style { total: finale.total(), parts, saved: finale.is_saved() }),
         news: if whose.is_none() { news(game, settings, boards) } else { vec![] },
