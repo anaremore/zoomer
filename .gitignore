@@ -4,3 +4,4 @@
 # What the songs were made from. Much larger, and nobody needs it to play.
 /music/**/*.wav
 *.stackdump
+__pycache__/
