@@ -131,6 +131,15 @@ impl Car {
         half * sin.abs() - high * (1.0 - cos)
     }
 
+    /// Whether a bike is so fast that the road drops away below it, on top of a hill.
+    pub(crate) fn lifts_off(&self, road: Road) -> bool {
+        let crest = road.crest(self.s);
+        crest < 0.0 && road.tumbles() && self.kind.is_bike() && self.fall.y >= 0.0 && {
+            let along = self.velocity_s();
+            road.gravity(self.s) + crest * along * along < 0.0
+        }
+    }
+
     /// How far below its tires the lowest part of a bike in the air is, over ground that is this steep. Never above zero.
     pub(crate) fn hangs(&self, steep: f32) -> f32 {
         let Some(b) = self.bike.filter(|b| b.flying) else { return 0.0 };

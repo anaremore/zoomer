@@ -124,15 +124,9 @@ fn jump(kind: CarKind, help: Help, (road, from, lip): (Road, f32, f32), speed: f
             (aloft, flown) = (aloft + DT, true);
             off = b.pitch;
         }
-        if std::env::var_os("SHOW").is_some() && (w.car.s * 0.5) as i32 != ((w.car.s - w.car.speed * DT) * 0.5) as i32 {
-            println!("s {:.1} y {:.2} rise {:.2} pitch {:.2} rate {:.2} turned {:.2} flying {} stunt {} speed {:.1}", w.car.s, w.car.fall.y - road.floor(w.car.x, w.car.s), w.car.fall.rise, b.pitch, b.pitching, b.turned, b.flying, b.stunt, w.car.speed);
-        }
         let (throttle, brake) = if trick { (f32::from(back), f32::from(!back)) } else { (0.0, 0.0) };
         let mut events = Vec::new();
         w.step(Input { trick, help, throttle, brake, ..Input::default() }, &mut events);
-        if std::env::var_os("SHOW").is_some() && !events.is_empty() {
-            println!("{events:?}");
-        }
         for e in &events {
             if let Event::Trick(Move::Backflip | Move::Frontflip, n, points) = e {
                 (times, paid) = (*n, *points);
@@ -177,14 +171,10 @@ fn minute(kind: CarKind, on: f32, rests: f32) -> f32 {
         let push = rider.push(b.pitch, b.pitching, stunt.tips.0 * 0.75, stunt.falls * 0.25 / stunt.lifts);
         let trick = now < on;
         let push = if trick { push } else if b.pitch > 0.0 { push.min(0.3) } else { 0.6 };
-        
         let mut events = Vec::new();
         w.step(Input { trick, throttle: push.max(0.0), brake: (-push).max(0.0), ..Input::default() }, &mut events);
         points += events.iter().map(|e| if let Event::Trick(.., p) = e { *p } else { 0.0 }).sum::<f32>();
         (w.car.x, w.car.s, w.car.yaw, w.car.speed) = (0.0, 500.0, 0.0, 32.0);
-        if std::env::var_os("SHOW").is_some() && !events.is_empty() {
-            println!("{now:.2} {events:?} combo {}", w.combo);
-        }
         if thrown(&events) {
             return f32::NAN;
         }
@@ -193,10 +183,6 @@ fn minute(kind: CarKind, on: f32, rests: f32) -> f32 {
 }
 
 fn main() {
-    if std::env::var_os("SHOW").is_some() {
-        println!("{}", minute(CarKind::DirtBike, 4.0, 2.0));
-        return;
-    }
     let words: Vec<String> = std::env::args().skip(1).collect();
     if let [trace, car, help, what] = &words[..] && trace == "trace" {
         let named = |all: &dyn std::fmt::Debug, word: &str| format!("{all:?}").to_lowercase() == word;
@@ -227,7 +213,7 @@ fn main() {
             for (name, place, speed) in [
                 ("quarry 1", (Road::QuarryDrop, 60.0, 75.0), 40.0), ("quarry 3", (Road::QuarryDrop, 1050.0, 1075.0), 48.0),
                 ("moon", (Road::MovieStudio, 780.0, 800.0), 35.0), ("ship", (Road::MovieStudio, 2205.0, 2225.0), 42.0),
-                ("downhill", (Road::Downhill, 830.0, 860.0), 35.0),
+                ("downhill", (Road::Downhill, 830.0, 860.0), 35.0), ("crest", (Road::Downhill, 640.0, 675.0), 60.0),
             ] {
                 for back in [true, false] {
                     let all: Vec<_> = (0..=30).map(|i| i as f32 * 0.1).map(|t| (t, jump(kind, help, place, speed, back, t))).collect();

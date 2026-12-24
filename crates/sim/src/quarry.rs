@@ -346,7 +346,7 @@ impl Car {
         if fall.y + hangs <= ground {
             self.touch_down(steep, input.help);
             fall = Fall { y: ground, rise: if drop < -6.0 { climb - drop * 0.12 * (1.0 - springy) } else { climb } };
-        } else if !flies && fall.y < ground + OFF && drop < 1.0 {
+        } else if !flies && fall.y < ground + OFF && drop < 1.0 && !self.lifts_off(road) {
             fall = Fall { y: ground, rise: climb };
             self.touch_down(steep, input.help);
         }
