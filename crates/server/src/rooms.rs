@@ -1609,7 +1609,7 @@ impl Party {
     fn bump(&mut self, id: u8, bump: &Bump, now: u32) -> Result<(), Refusal> {
         let road = sim::Road::from_index(self.setup.road);
         let body = |id: u8| {
-            let seat = self.seats.iter().find(|s| s.id == id && s.playing && s.result.is_none() && s.sits())?;
+            let seat = self.seats.iter().find(|s| s.id == id && s.playing && s.result.is_none() && matches!(s.last.body, Body::Driving(_) | Body::OnFoot(_)))?;
             // Not further ahead than we can guess.
             (bump.tick.saturating_sub(seat.last.tick) < TICK_RATE).then(|| seat.body(road, bump.tick)).flatten()
         };
@@ -1628,6 +1628,10 @@ impl Party {
             if let Some(seat) = self.seat(bump.with) {
                 seat.outbox.bump(Bump { with: id, ..*bump });
             }
+            return Ok(());
+        }
+        // Whoever gets run over says so themselves.
+        if on_foot(bump.with) {
             return Ok(());
         }
         match self.contact.hit(id, bump, now, &me, &them) {
