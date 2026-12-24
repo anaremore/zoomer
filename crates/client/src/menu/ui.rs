@@ -1,6 +1,8 @@
 //! A tiny way to describe menus as plain data. A page is rebuilt whenever its
 //! description changes, so nothing on screen can drift from the game's state.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use bevy::{prelude::*, text::{FontSize, LineBreak}};
 
 use super::Id;
@@ -162,6 +164,14 @@ impl El {
     }
 
     /// No letters are smaller than `least`.
+    /// All letters in it, by how large and how heavy they are.
+    pub fn letters(&self, all: &mut BTreeMap<(u32, bool), BTreeSet<char>>) {
+        if let Some(w) = &self.words {
+            all.entry((w.size.to_bits(), w.heavy)).or_default().extend(w.text.chars());
+        }
+        self.kids.iter().for_each(|kid| kid.letters(all));
+    }
+
     pub fn spawn(&self, commands: &mut Commands, fonts: &Fonts, parent: Option<Entity>, least: f32) -> Entity {
         let marked = self.words.as_ref().filter(|w| prompts::has_marks(&w.text));
         let mut node = self.node.clone();

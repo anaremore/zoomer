@@ -4,6 +4,8 @@
 //! `table` draws the card. It shows between two holes, at the end, in the results of a match, and
 //! for as long as `Action::Card` is held.
 
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
 use bevy::prelude::*;
 use sim::{
     Phase, TICK_RATE,
@@ -277,6 +279,10 @@ fn is_up(game: &Game, alone: bool, held: bool, waited: f32) -> bool {
     quiet && (held || over || round.done && round.next.is_some() && waited > covers(round.hole, alone))
 }
 
+/// How large the name of the hole and the joke are.
+const TITLE: f32 = 34.0;
+const JOKE: f32 = 20.0;
+
 /// The card with what is said over and under it, or only the first line of it.
 fn card(game: &Game, session: &Session, settings: &Settings, brief: bool) -> El {
     let Some(round) = &game.world.putt else { return El::new(default()) };
@@ -301,14 +307,14 @@ fn card(game: &Game, session: &Session, settings: &Settings, brief: bool) -> El 
     let so_far = if holes <= some.0 || !all.iter().any(|l| l.you) { String::new() } else { format!("You are {}", against_par(me, par_of(some.0..holes)).replace("even par", "at par")) };
     let mut under = line(20.0).kids([medium(so_far, 21.0, ACCENT), spring(), legend()]);
     under.node.padding = UiRect::axes(px(16), px(4));
-    let mut top = line(20.0).kids([bold(title, 34.0, CREAM), spring(), medium(more, 26.0, ACCENT)]);
+    let mut top = line(20.0).kids([bold(title, TITLE, CREAM), spring(), medium(more, 26.0, ACCENT)]);
     top.node.padding = UiRect::axes(px(16), px(0));
     sheet(some.1 - some.0)
         .kids([top, space(2.0)])
         .kids(head(some, Some(round.hole).filter(|_| !over), ""))
         .kids(all.iter().map(|l| player(some, l, CREAM).fill(EMPTY.with_alpha(if l.you { 0.9 } else { 0.4 }))))
         .kids([under])
-        .kids(round.done.then(|| medium(joke(round.hole, game.seed), 20.0, DIM).inset()))
+        .kids(round.done.then(|| medium(joke(round.hole, game.seed), JOKE, DIM).inset()))
 }
 
 /// In a match: the others, and whether they are done with this hole.
@@ -405,7 +411,42 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Up>()
         .add_systems(Update, go_on.after(crate::advance).before(crate::clips::begin))
         .add_systems(Update, spectate.after(crate::advance).before(Draw).before(crate::clips::begin))
-        .add_systems(Update, (draw, watched).after(Draw).in_set(Told));
+        .add_systems(Update, (draw, rehearse, watched).after(Draw).in_set(Told));
+}
+
+/// Letters are drawn when they are first needed, and all those of a card at once take longer than a
+/// picture may. So they are asked for at the start of a hole, out of sight and one size at a time.
+fn rehearse(
+    mut commands: Commands,
+    (game, session, settings, fonts): (Res<Game>, Res<Session>, Res<Settings>, Res<Fonts>),
+    mut hole: Local<Option<usize>>,
+    mut known: Local<HashSet<(u32, bool, char)>>,
+    mut left: Local<BTreeMap<(u32, bool), BTreeSet<char>>>,
+    mut last: Local<Option<Entity>>,
+) {
+    if let Some(old) = last.take() {
+        commands.entity(old).despawn();
+    }
+    let now = game.world.putt.as_ref().map(|round| round.hole);
+    if let Some(hole) = now.filter(|_| *hole != now) {
+        let names: String = putt::holes().iter().map(|map| map.name).collect();
+        El::new(default())
+            .kids([card(&game, &session, &settings, false), bold(names + "Next:", TITLE, CREAM), medium(joke(hole, game.seed), JOKE, DIM)])
+            .letters(&mut left);
+        left.values_mut().for_each(|letters| letters.extend('0'..='9'));
+    }
+    *hole = now;
+    while let Some(((size, heavy), letters)) = left.pop_first() {
+        let new: String = letters.into_iter().filter(|c| known.insert((size, heavy, *c))).collect();
+        if !new.is_empty() {
+            let mut el = if heavy { bold(new, f32::from_bits(size), CREAM) } else { medium(new, f32::from_bits(size), CREAM) };
+            el.node.position_type = PositionType::Absolute;
+            let entity = el.spawn(&mut commands, &fonts, None, 0.0);
+            commands.entity(entity).insert(Visibility::Hidden);
+            *last = Some(entity);
+            return;
+        }
+    }
 }
 
 fn draw(
