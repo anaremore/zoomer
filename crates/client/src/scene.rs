@@ -76,7 +76,7 @@ pub const TRAILERS: [(Rgb, Rgb); 4] =
 const CHUNK: f32 = 100.0;
 const TRAIL: usize = 16;
 const SHARDS: usize = 160;
-const BLUR_SAMPLES: u32 = 6;
+const BLUR_SAMPLES: u32 = 5;
 
 /// Where the camera is held for a picture: its place, what it looks at (across, up and
 /// along the road) and how wide it sees.
@@ -917,7 +917,7 @@ fn setup(
         Tonemapping::None,
         DebandDither::Disabled,
         ShadowFilteringMethod::Hardware2x2,
-        MotionBlur { shutter_angle: 0.7, samples: BLUR_SAMPLES },
+        MotionBlur { shutter_angle: 0.58, samples: BLUR_SAMPLES },
         // The ink lines are found in it. Motion blur does not ask for it any more, and without it there are none.
         DepthPrepass,
         // Sorts lamps into parts of the picture, and there are hardly any but the sun.
