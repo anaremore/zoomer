@@ -44,6 +44,7 @@ mod card;
 mod cargo;
 mod chat;
 mod clips;
+mod coast;
 mod country;
 mod courses;
 mod crowd;
@@ -608,7 +609,20 @@ impl Effects {
 struct Screenshots(Option<String>, Option<u32>);
 
 /// Returns an error to the shell when `--menu-shots` finds a problem.
+/// Gives memory back after a millisecond instead of ten. Making a course uses a lot for a moment, and
+/// with ten it took half as much again.
+fn tidy_memory() {
+    unsafe extern "C" {
+        fn mi_option_set(option: std::ffi::c_int, value: std::ffi::c_long);
+    }
+    // `mi_option_purge_delay` in mimalloc.h.
+    const PURGE_DELAY: std::ffi::c_int = 15;
+    // SAFETY: it only stores a number, and that is what it takes.
+    unsafe { mi_option_set(PURGE_DELAY, 1) };
+}
+
 fn main() -> AppExit {
+    tidy_memory();
     let args: Vec<String> = std::env::args().collect();
     let value = |name: &str| {
         args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())

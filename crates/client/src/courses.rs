@@ -43,7 +43,7 @@ use crate::{
     Game,
     art::{Ink, Lamp, Palette, Rgb, Shape},
     audio::Venue,
-    beach, country,
+    beach, coast, country,
     crowd::Seat,
     highway, hill, palace, place, quarry, rain, rough, scene,
     scene::Ground,
@@ -146,7 +146,12 @@ impl Stage {
 
 pub fn stage(road: Road) -> Stage {
     match road {
-        Road::LongDrive => Stage { build: country::build, crowd: country::fans, ..Stage::plain() },
+        Road::LongDrive => Stage {
+            build: country::build,
+            liven: |commands, meshes, ink, tag| coast::sails(Road::LongDrive, commands, meshes, ink, tag),
+            crowd: country::fans,
+            ..Stage::plain()
+        },
         Road::CoastBends => Stage {
             own: place::FROM..place::TO,
             build: place::build,

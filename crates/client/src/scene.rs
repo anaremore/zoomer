@@ -22,6 +22,7 @@ use crate::{
     flame::{self, Fire},
     bikes::{self, Stance},
     art::{Ink, LAMPS, Lamp, Lamps, Print, Rgb, Shape, Sky, Surface, build_all, calmly, lamplight, lit_by, scatter},
+    coast,
     courses::{self, Less, Stage},
     cup, palace, quarry, rides, studio,
     epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
@@ -29,6 +30,7 @@ use crate::{
     input::Controls,
     legends::{self, tricks},
     panels,
+    place,
     people::{Character, seat},
     plate::Plate,
     preview,
@@ -59,7 +61,6 @@ const PINE: Rgb = 0x2F5B4C;
 const PINE_LIGHT: Rgb = 0x41735A;
 const TRUNK: Rgb = 0x6B3F45;
 const ROCK: Rgb = 0xB97A62;
-const WALL: Rgb = 0xF7E3C6;
 const ROOF: Rgb = 0xC65A3A;
 pub const DARK: Rgb = 0x241D3A;
 pub const GLASS: Rgb = 0x2E2A4C;
@@ -459,12 +460,13 @@ pub fn near_pine(m: &mut Shape, base: Vec3, size: f32, seed: i32) {
     m.lit();
 }
 
-/// A white house with a tiled roof. Its front looks at whoever comes along the road, and one side at the road.
+/// A house with a tiled roof. Its front looks at whoever comes along the road, and one side at the road.
 pub fn house(m: &mut Shape, p: Vec3, (w, h, d): (f32, f32, f32), seed: i32) {
     let r = |i: i32| scatter(seed, i + 500);
     let v = Vec3::new;
     let paint = [TEAL, PINE, 0x5C8FB8, ROOF][(r(0) * 3.99) as usize];
-    m.block_at(p.x, (p.y, p.y + h), (w, p.z - d, p.z + d), (w, p.z - d, p.z + d), WALL);
+    let wall = coast::PLASTER[(r(1) * 4.99) as usize];
+    m.block_at(p.x, (p.y, p.y + h), (w, p.z - d, p.z + d), (w, p.z - d, p.z + d), wall);
     // A darker foot, and the edge that the roof lies on.
     m.block_at(p.x, (p.y, p.y + 0.9), (w + 0.12, p.z - d - 0.12, p.z + d + 0.12), (w + 0.12, p.z - d - 0.12, p.z + d + 0.12), CONCRETE);
     let (lo, hi) = (p.y + h, p.y + h + 1.7);
@@ -479,7 +481,7 @@ pub fn house(m: &mut Shape, p: Vec3, (w, h, d): (f32, f32, f32), seed: i32) {
     m.cube(v(p.x, hi + 0.04, p.z), v(0.5, 0.2, d * 2.0 + 0.9), 0xA94A32);
     // The chimney, with a lid on it.
     let c = v(p.x - w * 0.45, lo + 1.3, p.z - d * 0.4);
-    m.cube(c, v(0.8, 2.4, 0.8), WALL);
+    m.cube(c, v(0.8, 2.4, 0.8), wall);
     m.cube(c + Vec3::Y * 1.3, v(1.1, 0.22, 1.1), ROOF);
     let mut window = |at: Vec3, front: bool| {
         // Along the wall, and out of it.
@@ -552,6 +554,19 @@ fn scenery_chunk(seed: i32) -> Shape {
             let (w, h, d) = (3.2 + r(i + 330) * 2.0, 4.0 + r(i + 340) * 3.0, 4.0);
             house(&mut m, p, (w, h, d), seed * 5 + i);
         }
+    } else if seed % 5 == 0 {
+        // A club house with a bell tower.
+        for (i, (x, z, h)) in [(63.0, -36.0, 6.6), (60.0, -66.0, 4.6)].into_iter().enumerate() {
+            house(&mut m, Vec3::new(x, ground(x) - 0.4, z), (4.4, h, 5.4), seed * 5 + i as i32);
+        }
+        coast::bell_tower(&mut m, Vec3::new(57.0, ground(57.0), -51.0), seed);
+    }
+    // Olive trees in a loose row, where there are no pines.
+    for i in 0..if seed % 3 == 1 { 5 } else { 0 } {
+        let x = 27.0 + r(i + 400) * 12.0;
+        let mut olive = Shape::new();
+        place::olive(&mut olive, 1.2 + r(i + 410) * 0.5, seed * 9 + i);
+        m.add(&olive, Transform::from_xyz(x, ground(x) - 0.05, -(8.0 + i as f32 * 20.0 + r(i + 420) * 8.0)).with_rotation(Quat::from_rotation_y(r(i + 430) * 6.0)));
     }
     m
 }

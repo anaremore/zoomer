@@ -189,7 +189,7 @@ pub fn bush(m: &mut Shape, at: Vec3, size: f32, seed: i32, color: Rgb) {
 }
 
 /// A cushion of leaves with small flowers all over it.
-fn flowers(m: &mut Shape, at: Vec3, size: f32, seed: i32, color: Rgb) {
+pub fn flowers(m: &mut Shape, at: Vec3, size: f32, seed: i32, color: Rgb) {
     m.surface(Surface::Leaves);
     for k in 0..3 {
         let r = |i: i32| rand(seed * 3 + k, i);
@@ -354,7 +354,7 @@ pub fn house(m: &mut Shape, (w, d, floors): (f32, f32, usize), seed: i32) {
 }
 
 /// A striped cloth on the front of a shop, reaching out along +z.
-fn awning(m: &mut Shape, at: Vec3, wide: f32, color: Rgb) {
+pub fn awning(m: &mut Shape, at: Vec3, wide: f32, color: Rgb) {
     let strips = (wide / 0.3).round() as i32;
     for i in 0..strips {
         let x = |i: i32| at.x - wide / 2.0 + wide * i as f32 / strips as f32;
@@ -1204,7 +1204,7 @@ fn signs(plot: &mut Plot) {
 /// The town is in sight from 400 m before it, all of it at once, and most of its 700,000
 /// faces are leaves and petals. So from afar there are less of them, always by so little that
 /// nothing moves by more than about a pixel.
-const AFAR: [(f32, Less); 3] = [(110.0, Less::Merged(0.08)), (220.0, Less::Merged(0.16)), (450.0, Less::Merged(0.32))];
+pub const AFAR: [(f32, Less); 3] = [(110.0, Less::Merged(0.08)), (220.0, Less::Merged(0.16)), (450.0, Less::Merged(0.32))];
 
 /// All of the stretch that stands still, in pieces of 50 m so what is out of sight can
 /// be skipped. In world space.
@@ -1232,6 +1232,7 @@ pub fn build() -> Vec<Piece> {
         pieces.push(land.into());
     }
     pieces.retain(|piece| !piece.shape.is_empty());
+    pieces.extend(crate::coast::build(ROAD));
     pieces
 }
 
@@ -1260,6 +1261,7 @@ pub fn gull() -> Shape {
 
 /// Boats and gulls. Everything here belongs to the course, so mark it with `tag`.
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
+    crate::coast::sails(ROAD, commands, meshes, ink, tag.clone());
     let paints = [TEAL, 0xE0733C, 0x5C8FB8, ACCENT, 0x8C5F86];
     let hulls: Vec<Handle<Mesh>> = paints
         .iter()

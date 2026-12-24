@@ -11,6 +11,7 @@ use sim::{HALF_ROAD, LANE_WIDTH, LANES, lane_x};
 use super::{CHUNK, COUNT, LAP, ROAD, TUNNEL, Theme, theme};
 use crate::{
     art::{Lamp, Rgb, Shape, Surface, scatter},
+    coast,
     courses::Piece,
     lettering::{Face, letters_in},
     signs::{self, Ad, Corner, Icon},
@@ -362,6 +363,35 @@ fn land(plot: &mut Plot) {
 
 fn coast(plot: &mut Plot) {
     let clear = |plot: &Plot, s: f32| plot.inside(s) < -58.0;
+    let middle = plot.from + 46.5;
+    let village = matches!(plot.n.rem_euclid(11), 1 | 2 | 6);
+    // Without rocks or hills beside the road there is room for what people build.
+    let flat = clear(plot, plot.from) && clear(plot, plot.from + CHUNK) && (0..=5).all(|i| {
+        let s = plot.from + i as f32 * CHUNK / 5.0;
+        plot.land(24.0, s) < 0.4 && plot.land(40.0, s) < 3.0
+    });
+    let bay = plot.n.rem_euclid(7) == 2 && flat;
+    if flat && !village && matches!(plot.n.rem_euclid(5), 0 | 3) {
+        let mut m = Shape::new();
+        let seed = plot.seed(7);
+        coast::vineyard(&mut m, ROAD, |x, s| plot.land(x, s), (plot.from + 5.0, plot.from + 95.0), seed);
+        plot.m().add(&m, Transform::IDENTITY);
+    }
+    if flat && matches!(plot.n.rem_euclid(9), 3 | 4) {
+        let which = plot.n.div_euclid(9).rem_euclid(3) as usize;
+        if plot.n.rem_euclid(9) == 3 {
+            plot.put(&coast::soon(which), 18.6, plot.land(18.6, middle), middle, -0.45);
+        } else {
+            let mut stall = Shape::new();
+            coast::stall(&mut stall, which);
+            plot.put(&stall, 21.0, plot.land(21.0, middle), middle, -0.62);
+        }
+    }
+    if bay {
+        let mut it = Shape::new();
+        coast::overlook(&mut it);
+        plot.put(&it, 0.0, 0.0, middle, 0.0);
+    }
     // Trees at even distances close to the road make the speed felt.
     let mut n = 0;
     for s in plot.every(25.0, 9.0) {
@@ -380,7 +410,14 @@ fn coast(plot: &mut Plot) {
         }
         // On the other side there are few, so that the sea stays in sight.
         let s = s + 12.0;
-        if clear(plot, s) && plot.r(n, 4) < if plot.n.rem_euclid(5) == 2 { 0.95 } else { 0.22 } {
+        if bay && (s - middle).abs() < 13.0 {
+            continue;
+        }
+        if clear(plot, s) && plot.r(n, 7) < 0.18 {
+            let mut tree = Shape::new();
+            coast::wind_pine(&mut tree, 1.0 + plot.r(n, 5) * 0.4, plot.seed(n + 50));
+            plot.put(&tree, -17.2, plot.land(-17.2, s) - 0.1, s, 0.0);
+        } else if clear(plot, s) && plot.r(n, 4) < if plot.n.rem_euclid(5) == 2 { 0.95 } else { 0.22 } {
             let mut tree = Shape::new();
             place::palm(&mut tree, 0.8 + plot.r(n, 5) * 0.4, plot.seed(n + 50));
             plot.put(&tree, -16.6, plot.land(-16.6, s) - 0.1, s, plot.r(n, 6) * TAU);
@@ -391,7 +428,7 @@ fn coast(plot: &mut Plot) {
         let side = if i % 3 == 0 { -1.0 } else { 1.0 };
         let x = side * (15.0 + plot.r(i, 11) * 3.6);
         let y = plot.land(x, s);
-        if !clear(plot, s) {
+        if !clear(plot, s) || bay && side < 0.0 && (s - middle).abs() < 10.0 {
             continue;
         }
         let c = at(ROAD, x, y + 0.1, s);
@@ -420,12 +457,18 @@ fn coast(plot: &mut Plot) {
         }
     }
     // A village every now and then.
-    if matches!(plot.n.rem_euclid(11), 1 | 2 | 6) {
+    if village {
+        let tower = clear(plot, middle);
+        if tower {
+            let mut it = Shape::new();
+            coast::bell_tower(&mut it, Vec3::ZERO, plot.seed(299));
+            plot.put(&it, 63.0, plot.land(63.0, middle), middle, 0.0);
+        }
         for i in 0..7 {
             let s = plot.from + 8.0 + i as f32 * 13.0;
             for (row, x) in [36.0, 54.0, 73.0].into_iter().enumerate() {
                 let k = i * 3 + row as i32;
-                if plot.r(k, 30) < 0.3 || !clear(plot, s) {
+                if plot.r(k, 30) < 0.3 || !clear(plot, s) || tower && i == 3 && row > 0 {
                     continue;
                 }
                 let mut it = Shape::new();
@@ -450,22 +493,30 @@ fn coast(plot: &mut Plot) {
         place::sailboat(&mut boat, any(&[0xF3E3C8, 0xE0733C, 0x5C8FB8], plot.r(1, 50)));
         plot.put(&boat, -(85.0 + plot.r(1, 51) * 120.0), level(s), s, plot.r(1, 52) * TAU);
     }
+    if plot.n.rem_euclid(COUNT) == 11 {
+        let mut tower = Shape::new();
+        coast::watchtower(&mut tower, plot.seed(500));
+        plot.put(&tower, -76.0, level(middle), middle, 0.0);
+    }
     if plot.n.rem_euclid(COUNT) == 24 {
         let mut light = Shape::new();
         place::lighthouse(&mut light);
         plot.put(&light, -78.0, level(plot.from) + 0.6, plot.from + 50.0, 0.0);
     }
     if plot.n.rem_euclid(6) == 5 && clear(plot, plot.from + 60.0) {
-        const ADS: [Ad; 5] = [
+        const ADS: [Ad; 8] = [
             Ad { icon: Icon::Palm, face: Face::Script, big: "Do Nothing Beach", mid: "NEXT EXIT", small: "AND THE ONE AFTER", colors: [0x2F8F98, 0x45A6A8, PAINT, 0xF5B82E] },
             Ad { icon: Icon::Fish, face: Face::Fat, big: "Slow Food", mid: "Fast parking", small: "ON THE RIGHT", colors: [0xD96A3B, 0xF5B82E, PAINT, 0x2F6F78] },
             Ad { icon: Icon::Mirror, face: Face::Slab, big: "MIRRORS", mid: "USE THEM", small: "WE SELL THEM TOO", colors: [0x2A3A66, 0x3C5088, PAINT, 0xF5B82E] },
             Ad { icon: Icon::Sun, face: Face::Cinema, big: "Hotel Mirage", mid: "STILL 2 MINUTES AWAY", small: "ALWAYS", colors: [0xD98A3A, 0xE8A24E, PAINT, 0x2F6F78] },
             Ad { icon: Icon::Cone, face: Face::Fat, big: "Ice Cream", mid: "It melts", small: "HURRY SAFELY", colors: [0x7A5FA8, 0xF5B82E, PAINT, 0x3FA5A0] },
+            coast::ADS[0],
+            coast::ADS[1],
+            coast::ADS[2],
         ];
         let which = (plot.n.div_euclid(6)).rem_euclid(ADS.len() as i64) as usize;
         let mut sign = Shape::new();
-        billboard(&mut sign, &ADS[which], [0, 1, 2, 0, 1][which]);
+        billboard(&mut sign, &ADS[which], [0, 1, 2, 0, 1, 0, 1, 2][which]);
         let s = plot.from + 60.0;
         plot.put(&sign, 21.5, plot.land(21.5, s), s, -0.32);
     }

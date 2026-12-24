@@ -145,5 +145,7 @@ pub fn build() -> Vec<Piece> {
     cooler.cube(Vec3::new(0.0, 0.25, 0.0), Vec3::new(0.5, 0.42, 0.75), 0x4FA8DC).cube(Vec3::new(0.0, 0.50, 0.0), Vec3::new(0.54, 0.09, 0.79), BOARD);
     m.add(&cooler, stand(-15.7, PICNIC + 2.7, 0.0));
     m.add(&sign(&["DAD, WE MOVED TO", "THE OTHER SIDE"], 6.2, 0.74, Icon::Sun), stand(-17.6, PICNIC + 8.0, 0.6));
-    vec![m.into()]
+    let mut all = crate::coast::build(road);
+    all.push(m.into());
+    all
 }
