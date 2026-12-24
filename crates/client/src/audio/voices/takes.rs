@@ -33,7 +33,7 @@ impl Talker {
 #[ignore]
 fn voices_cost() {
     let mut talker = Talker::new();
-    let near = Place { right: 4.0, ahead: 60.0, moves: (0.0, -25.0), shut: 2.0, roof: 1.0, radio: true, secret: false };
+    let near = Place { right: 4.0, ahead: 60.0, moves: (0.0, -25.0), shut: 2.0, roof: 1.0, radio: true, secret: false, loud: false };
     for (name, place, effects) in [
         ("everything at once", Some(near), VoiceEffects::Headphones),
         ("speakers", Some(near), VoiceEffects::Speakers),
