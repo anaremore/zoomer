@@ -64,7 +64,7 @@ pub fn build() -> Shape {
     bar(&mut m);
     cage(&mut m);
     tables(&mut m);
-    chandelier(&mut m);
+    decor::room(&mut m);
     lounge(&mut m);
     walls(&mut m);
     lamplight(&m)
@@ -387,20 +387,6 @@ pub fn bet_place(x: f32, s: f32) -> Vec3 {
     c + way * (edge - 0.36)
 }
 
-fn chandelier(m: &mut Shape) {
-    let c = v(0.0, 6.1, -TABLE.s);
-    m.rod(c, v(c.x, ATRIUM.3, c.z), 0.05, 6, BRASS);
-    m.sphere(c, Vec3::splat(0.34), (8, 14), |_, _| BRASS);
-    for i in 0..14 {
-        let a = i as f32 * 2.4;
-        let up = ((i as f32 + 0.5) / 7.0 - 1.0) * 0.8;
-        let flat = (1.0 - up * up).sqrt();
-        let tip = c + v(a.cos() * flat, up, a.sin() * flat) * (1.5 + (i % 3) as f32 * 0.35);
-        m.rod(c, tip, 0.022, 5, BRASS);
-        m.glowing().sphere(tip, Vec3::splat(0.15), (6, 9), |_, _| LIGHT).lit();
-    }
-}
-
 /// Two round sofas, the stand of the car that can be won, and lamps wherever `LAMPS` says that there is light.
 fn lounge(m: &mut Shape) {
     for it in SOFAS {
@@ -438,7 +424,8 @@ fn lounge(m: &mut Shape) {
         m.rod(v(PRIZE.x + x, 4.9, foot.z - 0.08), v(PRIZE.x + x, HIGH, foot.z - 0.08), 0.03, 5, BRASS);
     }
     for (at, ..) in LAMPS {
-        if at.x.abs() < 1.0 {
+        // Those over the tables are in `decor`.
+        if at.x.abs() < 1.0 || at.x == POKER.x {
             continue;
         }
         m.rod(at + Vec3::Y * 0.2, v(at.x, HIGH, at.z), 0.025, 5, BRASS);

@@ -242,7 +242,7 @@ fn hops(kind: CarKind) -> bool {
 
 /// Every car of others, and where it stands. A car looks along -z.
 fn all(road: Road) -> Vec<(CarKind, Transform)> {
-    let (rows, open): (&[_], &[_]) = if road == Road::Casino { (&sim::casino::PARKED, &[]) } else { (&meet::PARKED, &meet::OPEN) };
+    let (rows, open): (&[_], &[_]) = if road == Road::Casino { (&sim::casino::PARKED, &sim::casino::OPEN) } else { (&meet::PARKED, &meet::OPEN) };
     let rows = rows.iter().map(|&(kind, side, s)| {
         // Noses to the middle.
         (kind, stand(side * meet::ROW, 0.0, s, if side < 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 }))

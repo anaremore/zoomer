@@ -364,7 +364,7 @@ pub fn palm(m: &mut Shape, height: f32, seed: i32) {
     let top = p(1.0);
     m.surface(Surface::Leaves);
     // The skirt of dead leaves nobody has ever cut.
-    m.lathe(top - Vec3::Y * 1.9, &[(0.22, 0.0), (0.62, 0.35), (0.7, 1.0), (0.4, 1.8)], 9, |_| 0x9A7A4E);
+    m.lathe(top - Vec3::Y * 1.9, &[(0.18, 0.1), (0.42, 0.0), (0.27, 0.62), (0.52, 0.55), (0.34, 1.2), (0.6, 1.12), (0.3, 1.9)], 9, |i| [0x6E5540, 0x8A6A46, 0x6E5540, 0x9A7A4E][i % 4]);
     for i in 0..15 {
         let up = 0.75 - (i % 3) as f32 * 0.55 + r(i + 5) * 0.2;
         let turn = Quat::from_rotation_y(i as f32 * 2.4 + r(i + 30) * 0.4);

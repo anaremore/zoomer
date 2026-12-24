@@ -292,6 +292,23 @@ pub fn poster(m: &mut Shape, at: Vec3, (w, h): (f32, f32), ad: &Ad, way: usize) 
     }
 }
 
+/// The same upright, as for a show: the picture above, the words under it.
+pub fn bill(m: &mut Shape, at: Vec3, (w, h): (f32, f32), ad: &Ad) {
+    let [back, light, ink, spot] = ad.colors;
+    let dark = fade(back, 0x1E1838, 0.55);
+    let p = |x: f32, y: f32, z: f32| at + Vec3::new(x * w, y * h, z);
+    m.quad(p(-0.5, -0.5, 0.0), p(0.5, -0.5, 0.0), p(0.5, 0.5, 0.0), p(-0.5, 0.5, 0.0), back);
+    let c = Vec2::new(0.0, 0.18 * h);
+    rays(m, p(0.0, 0.0, 0.012), (w * 0.94, h * 0.955), c, 16, light);
+    disk(m, on(p(0.0, 0.0, 0.024), c), w * 0.36, spot);
+    icon(m, ad.icon, on(p(0.0, 0.0, 0.036), c), w * 0.56, (ink, dark));
+    m.quad(p(-0.5, -0.5, 0.030), p(0.5, -0.5, 0.030), p(0.5, -0.13, 0.030), p(-0.5, -0.10, 0.030), dark);
+    m.quad(p(-0.5, -0.10, 0.034), p(0.5, -0.13, 0.034), p(0.5, -0.105, 0.034), p(-0.5, -0.075, 0.034), spot);
+    write(m, ad.face, ad.big, p(0.0, -0.215, 0.042), h * 0.17, w * 0.86, ink);
+    write(m, Face::Deco, ad.mid, p(0.0, -0.335, 0.042), h * 0.075, w * 0.84, spot);
+    write(m, Face::Deco, ad.small, p(0.0, -0.425, 0.042), h * 0.055, w * 0.84, ink);
+}
+
 /// A round flat piece.
 pub fn disk(m: &mut Shape, at: Vec3, radius: f32, color: Rgb) {
     let around: Vec<Vec2> = (0..20).map(|i| Vec2::from_angle(i as f32 / 20.0 * TAU) * radius).collect();

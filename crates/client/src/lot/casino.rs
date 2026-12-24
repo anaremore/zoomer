@@ -10,6 +10,7 @@ use crate::{
 };
 
 mod characters;
+mod decor;
 mod holdem;
 mod reels;
 mod room;
@@ -62,6 +63,7 @@ pub fn build() -> Vec<Piece> {
     canopy(&mut house);
     let mut stands = Shape::new();
     stands_about(&mut stands);
+    decor::lot(&mut stands);
     vec![ground.into(), house.into(), stands.into(), around().into(), room::build().into()]
 }
 
@@ -206,7 +208,7 @@ fn front(m: &mut Shape) {
                 colors: [[0x1F5E58, 0x2E7D78, CREAM, GOLD], [0xB9613F, 0xD98A63, CREAM, GOLD], [0x2A5570, 0x3E8E9E, CREAM, GOLD], [0x7A4B4B, 0x9A6458, CREAM, AQUA]][k],
             };
             m.cube(v(side * x, 2.9, z + 0.16), v(3.5, 4.5, 0.14), BRASS);
-            signs::poster(m, v(side * x, 2.9, z + 0.25), (3.2, 4.2), &ad, 1);
+            signs::bill(m, v(side * x, 2.9, z + 0.25), (3.2, 4.2), &ad);
         }
         // The jambs of the way in.
         m.cube(v(side * (DOOR + 0.1), DOOR_HIGH / 2.0, z - 0.3), v(0.5, DOOR_HIGH, 1.3), BRASS);

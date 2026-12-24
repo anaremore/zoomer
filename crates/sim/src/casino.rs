@@ -28,9 +28,20 @@ pub const FOUNTAIN: Solid = solid(0.0, -149.0, 3.0, 3.0, 1.0);
 pub const PYLON: Solid = solid(24.0, -232.0, 2.4, 0.6, 12.0);
 pub const VALET: Solid = solid(9.5, -111.6, 0.6, 0.45, 1.3);
 /// Palms in tubs.
-pub const PALMS: [Solid; 8] = [
+pub const PALMS: [Solid; 4] = [
     solid(-20.0, -122.0, 1.1, 1.1, 1.0), solid(20.0, -122.0, 1.1, 1.1, 1.0), solid(-32.0, -112.0, 1.1, 1.1, 1.0), solid(32.0, -112.0, 1.1, 1.1, 1.0),
-    solid(-22.0, -178.0, 1.1, 1.1, 1.0), solid(22.0, -178.0, 1.1, 1.1, 1.0), solid(-22.0, -214.0, 1.1, 1.1, 1.0), solid(22.0, -210.0, 1.1, 1.1, 1.0),
+];
+/// Two long beds with a piece of the desert in them, and the poles of the lamps.
+pub const BEDS: [Solid; 2] = [solid(-14.5, -205.0, 1.7, 19.0, 0.3), solid(14.5, -205.0, 1.7, 19.0, 0.3)];
+pub const POLES: [Solid; 6] = [
+    solid(-31.0, -222.0, 0.22, 0.22, 7.0), solid(33.0, -214.0, 0.22, 0.22, 7.0), solid(-31.0, -186.0, 0.22, 0.22, 7.0),
+    solid(31.0, -182.0, 0.22, 0.22, 7.0), solid(-37.5, -134.0, 0.22, 0.22, 7.0), solid(37.5, -134.0, 0.22, 0.22, 7.0),
+];
+/// The feet of the arch behind the stage, and what holds the roofs over the best places along both sides.
+pub const ARCH: [Solid; 2] = [solid(-33.4, -142.4, 0.4, 0.4, 5.4), solid(-20.6, -142.4, 0.4, 0.4, 5.4)];
+pub const PORTS: [Solid; 6] = [
+    solid(-55.4, -145.0, 0.2, 0.2, 3.9), solid(-55.4, -137.0, 0.2, 0.2, 3.9), solid(-55.4, -129.0, 0.2, 0.2, 3.9),
+    solid(55.4, -145.0, 0.2, 0.2, 3.9), solid(55.4, -137.0, 0.2, 0.2, 3.9), solid(55.4, -129.0, 0.2, 0.2, 3.9),
 ];
 /// Where one car at a time is shown to everybody: painted, with lights around it. Its middle and how wide it is.
 pub const STAGE: (f32, f32, f32) = (-27.0, -150.0, 6.5);
@@ -87,6 +98,30 @@ pub fn machine_at(x: f32, s: f32) -> Option<usize> {
     nearest(stools, (x, s), 1.0)
 }
 
+/// Around each of the tables, half as wide and half as long: railings at the corners, with room to walk in on every side.
+pub const PITS: [Solid; 2] = [solid(TABLE.x, TABLE.s, 5.6, 5.5, 0.95), solid(POKER.x, POKER.s, 5.0, 5.4, 0.95)];
+/// How long a railing is, and half as thick.
+pub const RAIL: (f32, f32) = (1.7, 0.13);
+
+/// Two railings for each corner.
+pub fn rails() -> impl Iterator<Item = Solid> {
+    let (long, thick) = RAIL;
+    PITS.into_iter().flat_map(move |p| {
+        [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].into_iter().flat_map(move |(a, b)| {
+            let (x, s) = (p.x + a * p.half_width, p.s + b * p.half_length);
+            [solid(x - a * long / 2.0, s, long / 2.0, thick, p.high), solid(x, s - b * long / 2.0, thick, long / 2.0, p.high)]
+        })
+    })
+}
+
+/// Benches on both sides of the way in, a low table between the sofas, and what stands between them and the poker.
+pub const BENCHES: [Solid; 2] = [solid(-7.7, -102.2, 0.7, 1.5, 0.95), solid(7.7, -102.2, 0.7, 1.5, 0.95)];
+pub const COFFEE: Solid = solid(-16.3, -105.0, 0.8, 0.42, 0.45);
+pub const SCREEN: Solid = solid(-20.7, -97.8, 2.1, 0.2, 2.5);
+/// The towers at both ends of the island of machines, and the piers beside the way out.
+pub const ENDS: [Solid; 2] = [solid(16.6, -99.6, 0.95, 0.5, 2.7), solid(16.6, -82.4, 0.95, 0.5, 2.7)];
+pub const PIERS: [Solid; 2] = [solid(-6.9, -106.8, 0.6, 0.35, 4.6), solid(6.9, -106.8, 0.6, 0.35, 4.6)];
+
 pub const BAR: Solid = solid(-14.0, -75.6, 8.0, 0.65, 1.15);
 pub const CAGE: Solid = solid(7.0, -73.2, 4.5, 1.2, 4.0);
 /// Columns around the middle of the room, and palms beside the way in.
@@ -108,12 +143,18 @@ pub(crate) const EDGES: [Solid; 8] = [
 pub(crate) const GATE: Solid = solid(0.0, POSTS + 5.0, DOOR + 0.2, 5.0, 14.0);
 
 /// Cars of others, as at the mall. People who go to a casino like to be seen arriving.
-pub const PARKED: [(CarKind, f32, f32); 19] = [
+pub const PARKED: [(CarKind, f32, f32); 24] = [
     (CarKind::Bogetta, -1.0, -240.0), (CarKind::Sedan, -1.0, -232.0), (CarKind::Albatross, -1.0, -228.0), (CarKind::Muscle, -1.0, -216.0),
     (CarKind::Coupe, -1.0, -208.0), (CarKind::GolfCart, -1.0, -204.0), (CarKind::ShotCaller, -1.0, -192.0), (CarKind::Taxi, -1.0, -184.0),
     (CarKind::Woodie, -1.0, -176.0), (CarKind::Dogleg, -1.0, -164.0), (CarKind::Muscle, -1.0, -156.0), (CarKind::Sedan, -1.0, -140.0),
     (CarKind::Pickup, 1.0, -240.0), (CarKind::Coupe, 1.0, -232.0), (CarKind::Bogetta, 1.0, -220.0), (CarKind::Van, 1.0, -212.0),
     (CarKind::Taxi, 1.0, -200.0), (CarKind::Albatross, 1.0, -188.0), (CarKind::Dogleg, 1.0, -180.0),
+    (CarKind::Bogetta, -1.0, -144.0), (CarKind::Coupe, -1.0, -132.0), (CarKind::Muscle, 1.0, -144.0), (CarKind::Woodie, 1.0, -136.0), (CarKind::Coupe, 1.0, -132.0),
+];
+/// Those that are on show in the open, as at the mall, and the one with which nobody has ever been driven to their room.
+pub const OPEN: [(CarKind, f32, f32, f32); 6] = [
+    (CarKind::Albatross, 27.0, -150.0, -1.0), (CarKind::Muscle, 24.5, -130.0, -1.0), (CarKind::Dogleg, 28.5, -130.0, -1.0),
+    (CarKind::Bogetta, -24.5, -130.0, -1.0), (CarKind::Woodie, -28.5, -130.0, -1.0), (CarKind::GolfCart, 15.6, -111.4, -1.0),
 ];
 
 /// The car that nobody has won so far, and two round sofas.
@@ -123,7 +164,9 @@ pub const SOFAS: [Solid; 2] = [solid(-19.0, -101.2, 1.6, 1.6, 0.9), solid(-13.6,
 pub(crate) fn solids() -> impl Iterator<Item = Solid> {
     let stools = [STOOLS, POKER_STOOLS].concat().into_iter().map(|(x, s)| solid(x, s, 0.2, 0.2, 0.75));
     let parked = PARKED.map(|(kind, side, s)| solid(side * ROW, s, kind.spec().half_length, kind.spec().half_width, 1.4));
-    EDGES.into_iter().chain(PILLARS).chain([FOUNTAIN, PYLON, VALET, TABLE, POKER, BAR, CAGE, PRIZE]).chain(SOFAS).chain(PALMS).chain(SLOTS).chain(COLUMNS).chain(TUBS).chain(stools).chain(parked)
+    let open = OPEN.map(|(kind, x, s, _)| solid(x, s, kind.spec().half_width, kind.spec().half_length, 1.4));
+    let more = BEDS.into_iter().chain(POLES).chain(ARCH).chain(PORTS).chain(rails()).chain(BENCHES).chain([COFFEE, SCREEN]).chain(ENDS).chain(PIERS).chain(open);
+    EDGES.into_iter().chain(PILLARS).chain([FOUNTAIN, PYLON, VALET, TABLE, POKER, BAR, CAGE, PRIZE]).chain(SOFAS).chain(PALMS).chain(SLOTS).chain(COLUMNS).chain(TUBS).chain(stools).chain(parked).chain(more)
 }
 
 /// How high somebody's view can be here without going through a ceiling.
