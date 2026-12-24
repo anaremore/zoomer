@@ -23,7 +23,7 @@ pub const POSTS: [f32; 4] = [14.0, 22.4, 30.8, 39.2];
 /// How far from its post the middle of a car is.
 pub const BAY: f32 = 2.1;
 /// How far from the middle a post with the number of the row stands.
-pub const NUMBERS: f32 = 9.6;
+pub const NUMBERS: f32 = 10.0;
 
 /// Openings in the rail, and half as wide.
 pub const GAPS: [f32; 5] = [-24.0, -12.0, 0.0, 12.0, 24.0];

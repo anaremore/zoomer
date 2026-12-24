@@ -847,7 +847,9 @@ fn intermission(p: &mut Pen, t: f32) {
         return card(p, [NIGHT, YELLOW, CREAM], Face::Deco, ("PLEASE TURN OFF YOUR LIGHTS.", 0.95), "WE CAN SEE YOUR ALIGNMENT.");
     }
     if t >= 27.0 {
-        return p.fill(NIGHT);
+        p.fill(NIGHT);
+        // The dot that tells the projectionist to change the reel.
+        return p.dot(7.0, 3.7, 0.24, CREAM);
     }
     let turn = t * 0.05;
     p.fill(TEAL);
