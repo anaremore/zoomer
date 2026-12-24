@@ -146,9 +146,8 @@ computer players or in a lobby.
 
 - **Cars are drawn.** Every round you get something else to roll down in, from the scooter to the bus. Nobody gets the same,
   unless everybody has to.
-- **Every round has a twist:** giant golf balls that roll faster than you do, traffic that comes up, thick fog, ice, no
-  brakes, or a shaken bottle of soda on the back. The boost button opens it, and
-  five seconds later it is empty, so save it or split it up.
+- **The first round is plain,** to get to know the hill. After that **every round has a twist:** giant golf balls that
+  roll faster than you do, traffic that comes up, thick fog, ice, no brakes and more.
 - **Speed is all you have.** Straw bales, grass and hard braking cost some of it. Close behind somebody there is less
   wind. If you are stuck, the button to get out has somebody give you a push.
 - **Points:** 2 for getting down at all, and 3, 2 or 1 more for the first three. The last round counts double.

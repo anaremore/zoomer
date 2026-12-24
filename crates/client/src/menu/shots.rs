@@ -2650,19 +2650,22 @@ fn downhill() -> Vec<Step> {
         Click(Id::Start, 0.5),
         Release,
         Wait(1.0),
-        Check("first it says what is drawn", |w| page(w) == Some(Page::Between) && matches!(stage(w), Some(protocol::Stage::Reveal { .. }))),
-        Shot("downhill-draw"),
-        Key(KeyCode::Enter),
-        Check("one press doesn't end it", |w| page(w) == Some(Page::Between)),
+        Check("the first round is on at once, without a twist", |w| page(w).is_none() && game(w).world.is_downhill()),
+        Do(|w| w.resource_mut::<Game>().world.skip_intro()),
+        Wait(1.5),
+        Shot("downhill-plain"),
+        Do(over_and_out),
+        Wait(1.0),
     ];
-    steps.extend(round("downhill-soda"));
     steps.extend([
         Check("points after a round", |w| page(w) == Some(Page::Between) && matches!(stage(w), Some(protocol::Stage::Standings { .. })) && focus(w) == Some(Id::Ready)),
         Shot("downhill-standings"),
         Wait(0.6),
         Key(KeyCode::Enter),
-        Check("then the next one is drawn", |w| matches!(stage(w), Some(protocol::Stage::Reveal { .. }))),
-        Shot("downhill-draw-second"),
+        Check("then the next one is drawn", |w| page(w) == Some(Page::Between) && matches!(stage(w), Some(protocol::Stage::Reveal { .. }))),
+        Shot("downhill-draw"),
+        Key(KeyCode::Enter),
+        Check("one press doesn't end it", |w| page(w) == Some(Page::Between)),
     ]);
     steps.extend(round("downhill-fore"));
     steps.extend([Wait(0.6), Key(KeyCode::Enter), Wait(0.3)]);

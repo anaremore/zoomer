@@ -1350,10 +1350,6 @@ impl Party {
     fn begin(&mut self, now: u64) {
         self.open_evening();
         self.robbery = self.setup.is_getaway().then(chase::Robbery::default);
-        if self.setup.is_downhill() {
-            // First everybody gets to see what they drew.
-            return self.draw(now);
-        }
         self.set_off(now);
     }
 
@@ -4275,8 +4271,10 @@ mod tests {
             while t.room().night.is_none() {
                 step(&mut t, &mut crew, &hired);
             }
-            assert!(matches!(t.room().phase, Phase::Between) && matches!(t.stage(), Stage::Reveal { .. }), "first they see what they drew");
-            t.rooms.rooms.get_mut(&code).unwrap().tonight.as_mut().unwrap().only(rule);
+            assert!(matches!(t.room().phase, Phase::Playing { .. }) && t.room().setup.silly.is_none(), "the first round is plain");
+            let party = t.rooms.rooms.get_mut(&code).unwrap();
+            party.tonight.as_mut().unwrap().only(rule);
+            party.phase = Phase::Between;
             while t.room().night.is_some_and(|n| n.event < rounds) {
                 step(&mut t, &mut crew, &hired);
                 let party = &t.rooms.rooms[&code];
@@ -4297,7 +4295,7 @@ mod tests {
                 scope.spawn(move || play(rule, [Mode::Race, Mode::Golf][i % 2], 1));
             }
             scope.spawn(move || play(Rule::Fore, Mode::Golf, 1));
-            scope.spawn(move || play(Rule::Soda, Mode::Golf, protocol::HILL_ROUNDS as u8));
+            scope.spawn(move || play(Rule::Mixed, Mode::Golf, protocol::HILL_ROUNDS as u8));
         });
     }
 

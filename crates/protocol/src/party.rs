@@ -53,9 +53,10 @@ impl Rule {
         Self::Bus, Self::Scooters, Self::Carts, Self::Ice, Self::RushHour, Self::MoonBall, Self::FullTank, Self::BumperCars,
         Self::NoBrakes, Self::Mirror, Self::IceCream, Self::Fore, Self::Oncoming, Self::Soda, Self::Mixed, Self::Fog,
     ];
-    /// What can happen down the hill.
-    pub const HILL: [Self; 10] = [
-        Self::Fore, Self::Oncoming, Self::Soda, Self::Mixed, Self::Fog, Self::Ice, Self::NoBrakes, Self::Bus, Self::Scooters, Self::Carts,
+    /// What can happen down the hill. Soda no longer does, as it is about getting down without an engine. It keeps
+    /// its number, for servers and games that still have it.
+    pub const HILL: [Self; 9] = [
+        Self::Fore, Self::Oncoming, Self::Mixed, Self::Fog, Self::Ice, Self::NoBrakes, Self::Bus, Self::Scooters, Self::Carts,
     ];
     /// What Party Night has.
     pub const ALL: [Self; 11] = [

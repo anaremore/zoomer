@@ -99,9 +99,9 @@ fn offers(setup: &Setup, house: &House, used: &[Rule]) -> [Option<Rule>; OFFERS]
     found
 }
 
-/// What happens in each round down the hill: always something else, and only once is it about what everybody
-/// drives. It doesn't begin with what makes a car hard to control, as nobody knows the road yet.
-fn twists() -> [Rule; HILL_ROUNDS] {
+/// What happens in each round down the hill after the first, which is plain, as nobody knows the road yet. Always
+/// something else, and only once is it about what everybody drives. What makes a car hard to control comes later.
+fn twists() -> [Rule; HILL_ROUNDS - 1] {
     let mut all = Rule::HILL.to_vec();
     shuffle(&mut all);
     let mut fleet = false;
@@ -149,15 +149,16 @@ impl Party {
             return;
         }
         let (plan, events) = if hill {
-            let round = |rule: Rule| rule.bend(Setup { seed: new_seed(), evening: Evening::Part, ..self.setup }, NOBODY);
+            let plain = || Setup { seed: new_seed(), evening: Evening::Part, ..self.setup };
             let rules = twists();
-            (std::array::from_fn(|i| round(rules[i.min(HILL_ROUNDS - 1)])), HILL_ROUNDS)
+            let round = |i: usize| i.checked_sub(1).map_or_else(plain, |i| rules[i.min(HILL_ROUNDS - 2)].bend(plain(), NOBODY));
+            (std::array::from_fn(round), HILL_ROUNDS)
         } else {
             (plan(&self.setup, &self.house), EVENTS)
         };
         self.tonight = Some(Tonight { base: self.setup, plan, events, event: 0, stage: Stage::Playing, used: Vec::new(), purses: Vec::new() });
         self.setup = plan[0];
-        self.seats.iter_mut().for_each(|s| s.points = [0; EVENTS]);
+        self.seats.iter_mut().for_each(|s| (s.points, s.drawn) = ([0; EVENTS], None));
     }
 
     /// Shows what the next round down the hill is going to be, and who gets what.
