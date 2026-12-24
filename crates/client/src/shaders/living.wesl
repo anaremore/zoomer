@@ -222,6 +222,8 @@ fn from_below(code: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> 
 // 1 throws spots that wander, 2 is a pool with soft steps, 3 and a bit is under a car, and 10 and more are
 // headlights.
 fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>, view_z: f32) -> vec3<f32> {
+    // Sand and snow throw back much more than a road, and would drown in it.
+    let pale = 0.20 / max(dot(base, vec3<f32>(0.21, 0.72, 0.07)), 0.20);
     var sum = vec3<f32>(0.0);
     let ranges = clustered::unpack_clusterable_object_index_ranges(clustered::view_fragment_cluster_index(pixel, view_z, false));
     for (var i = ranges.first_point_light_index_offset; i < ranges.first_spot_light_index_offset; i++) {
@@ -234,7 +236,7 @@ fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<
         let to = world - place.xyz;
         if place.w > 2.9 {
             // By day there is not much to see of it.
-            sum += tint.rgb * from_below(place.w, to, normal, pixel) * mix(0.75, 1.0, clamp(look.light.a * 2.5, 0.0, 1.0));
+            sum += tint.rgb * from_below(place.w, to, normal, pixel) * mix(0.75, 1.0, clamp(look.light.a * 2.5, 0.0, 1.0)) * pale;
             continue;
         }
         let share = dot(to, to) * tint.w;
