@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 
 use bevy::{
     camera::{ShadowLodOrigin, visibility::{NoFrustumCulling, RenderLayers, VisibilityRange}},
-    core_pipeline::{prepass::DepthPrepass, tonemapping::{DebandDither, Tonemapping}},
+    core_pipeline::{prepass::{DepthPrepass, MotionVectorPrepass}, tonemapping::{DebandDither, Tonemapping}},
     light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
     prelude::*,
@@ -227,7 +227,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate).chain(), courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate).chain(), courses::rumor).chain(), trail, burst, blurs, camera, aim_line).chain().in_set(Draw),
         )
         // Where the light changes along the way, it goes by where the camera is by now.
         .add_systems(Update, relight.after(Draw).after(crate::flyover::fly));
@@ -2099,6 +2099,16 @@ fn marker_size(w: &sim::World) -> f32 {
     if gap < if putts { 14.0 } else { 25.0 } { 0.0 } else { 0.5 + gap * 0.014 }
 }
 
+/// With effects off nothing is blurred. How far everything moved, which only the blur asks for, isn't drawn then either.
+fn blurs(mut commands: Commands, settings: Res<Settings>, eye: Single<(Entity, Has<MotionBlur>), With<Eye>>) {
+    let (eye, blurred) = *eye;
+    match (settings.effects.strength() > 0.0, blurred) {
+        (true, false) => _ = commands.entity(eye).insert(MotionBlur { shutter_angle: 0.0, samples: 0 }),
+        (false, true) => _ = commands.entity(eye).remove::<(MotionBlur, MotionVectorPrepass)>(),
+        _ => {}
+    }
+}
+
 fn camera(
     game: Res<Game>,
     settings: Res<Settings>,
@@ -2106,7 +2116,7 @@ fn camera(
     time: Res<Time<Real>>,
     (still, arrivals, doors): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>),
     mut camera: Single<
-        (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
+        (&mut Transform, &mut Projection, Option<&mut MotionBlur>, &mut Print),
         (With<Eye>, Without<SkyDome>),
     >,
     mut sky: Single<&mut Transform, (With<SkyDome>, Without<Sea>)>,
@@ -2271,12 +2281,13 @@ fn camera(
         p.near = if view.on_board() { 0.04 } else { 0.1 };
         p.fov = fov.to_radians().min(1.6);
     }
-    blur.shutter_angle = 0.7 * effects;
-    // With effects off there is nothing to look up.
-    // Nor is there when the camera is suddenly somewhere else, which would smear all of the picture.
+    // Nothing is looked up when the camera is suddenly somewhere else, which would smear all of the picture.
     let jumped = last.distance(transform.translation) > 12.0;
     *last = transform.translation;
-    blur.samples = if effects > 0.0 && !jumped { BLUR_SAMPLES } else { 0 };
+    if let Some(blur) = blur {
+        blur.shutter_angle = 0.7 * effects;
+        blur.samples = if jumped { 0 } else { BLUR_SAMPLES };
+    }
     let rush = ((car.speed - 42.0) / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 } else { 0.0 };
     // No speed lines over the slow motion.
     let rush = if game.ending().is_some() || game.film.shot().is_some() || game.world.foot.is_some() { 0.0 } else { rush };
