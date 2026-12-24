@@ -124,11 +124,12 @@ fn larch(m: &mut Shape, p: Vec3, size: f32, seed: i32) {
 fn birch(m: &mut Shape, p: Vec3, size: f32, seed: i32) {
     let r = |i: i32| rand(seed, 100 + i);
     let top = p + v((r(1) - 0.5) * 1.2, 5.2, (r(2) - 0.5) * 1.2) * size;
-    m.rod(p - Vec3::Y * 1.2, top, 0.17 * size, 6, 0xF1ECE2);
+    let low = p - Vec3::Y * 1.2;
+    m.rod(low, top, 0.17 * size, 6, 0xF1ECE2);
     for i in 0..4 {
-        let t = 0.16 + i as f32 * 0.13 + r(3 + i) * 0.05;
-        let q = p.lerp(top, t);
-        m.rod(q, q + (top - p) * 0.022, 0.176 * size, 6, 0x5A5262);
+        let t = 0.27 + i as f32 * 0.13 + r(3 + i) * 0.05;
+        let q = low.lerp(top, t);
+        m.rod(q, q + (top - low) * 0.02, 0.18 * size, 6, 0x5A5262);
     }
     for i in 0..4 {
         let a = i as f32 * 2.1 + r(10) * 6.0;
@@ -237,7 +238,7 @@ fn rocks(m: &mut Shape, seed: i32) {
 fn shrine(m: &mut Shape) {
     m.cube(v(0.0, 0.3, 0.0), v(1.5, 1.6, 1.1), STONES[1]);
     m.cube(v(0.0, 1.16, 0.0), v(1.75, 0.14, 1.35), STONES[2]);
-    m.cube(v(0.0, 2.1, -0.38), v(1.3, 1.8, 0.14), 0x3E6FA8);
+    m.cube(v(0.0, 2.07, -0.38), v(1.3, 1.74, 0.14), 0x3E6FA8);
     for x in [-0.62, 0.62] {
         m.cube(v(x, 2.1, 0.0), v(0.12, 1.8, 0.86), SNOW);
         m.quad(v(0.0, 3.75, 0.72), v(x * 1.75, 2.85, 0.72), v(x * 1.75, 2.85, -0.6), v(0.0, 3.75, -0.6), BEAM);

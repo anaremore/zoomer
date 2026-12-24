@@ -79,7 +79,7 @@ fn igloo(m: &mut Shape) {
     let rounds: Vec<(f32, f32)> = (0..=5).map(|i| (i as f32 / 5.0 * PI / 2.0).sin_cos()).map(|(sin, cos)| (cos * 3.2, sin * 2.9)).collect();
     m.lathe(Vec3::ZERO, &rounds, 14, |i| if i % 2 == 0 { WHITE } else { ICE });
     m.block((0.0, 1.9), (0.95, 0.0, 4.4), (0.75, 0.0, 4.4), ICE);
-    m.cube(v(0.0, 0.75, 4.41), v(1.15, 1.5, 0.06), DARK);
+    m.cube(v(0.0, 0.77, 4.41), v(1.15, 1.5, 0.06), DARK);
     m.column(v(-1.3, 2.0, 0.0), 1.5, (0.26, 0.26), 8, DARK).column(v(-1.3, 3.5, 0.0), 0.15, (0.38, 0.38), 8, STEEL);
     board(m, v(2.7, 1.9, 3.4), (2.6, 0.95), Corner::Round(0.12), (0.1, 0.07), BEAM, RED);
     write(m, Face::Slab, "NO VACANCY", v(2.7, 1.9, 3.43), 0.55, 2.3, CREAM);

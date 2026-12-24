@@ -20,6 +20,7 @@ use crate::{
     track::{at, facing},
 };
 
+pub mod front;
 pub mod pier;
 pub mod props;
 mod shore;

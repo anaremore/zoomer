@@ -64,7 +64,8 @@ pub fn hotel(m: &mut Shape, (name, face): (&str, Face), (wide, deep, floors): (f
         m.block(y, (w, z.0, z.1), (w, z.0, z.1), color);
     };
     slab(m, (0.0, ground), half - 0.4, (-deep, -0.8), CREAM);
-    // Shop windows under an awning.
+    // Shop windows, under an awning in one house out of three.
+    let ways = seed.rem_euclid(3);
     let bays = (wide / 4.2) as i32;
     for i in 0..bays {
         let x = -half + (i as f32 + 0.5) * wide / bays as f32;
@@ -88,13 +89,18 @@ pub fn hotel(m: &mut Shape, (name, face): (&str, Face), (wide, deep, floors): (f
                 m.cube(v(x + (k as f32 - 0.8) * glass * 0.29, 0.57 + tall / 2.0, -0.71), v(0.5, tall, 0.08), any(&BRIGHT, r(80 + i * 3 + k)));
             }
         }
-        for k in 0..4 {
+        for k in 0..if ways == 0 { 4 } else { 0 } {
             let w = (wide / bays as f32 - 0.5) / 4.0;
             let x = x + (k as f32 - 1.5) * w;
             let color = if k % 2 == 0 { trim } else { WHITE };
             m.quad(v(x - w / 2.0, 2.9, 0.9), v(x + w / 2.0, 2.9, 0.9), v(x + w / 2.0, 3.7, -0.8), v(x - w / 2.0, 3.7, -0.8), color);
             m.quad(v(x - w / 2.0, 2.6, 0.9), v(x + w / 2.0, 2.6, 0.9), v(x + w / 2.0, 2.9, 0.9), v(x - w / 2.0, 2.9, 0.9), color);
         }
+    }
+    match ways {
+        1 => front::shops(m, wide, seed / 3),
+        2 => front::terrace(m, wide, bays, trim, seed),
+        _ => {}
     }
     slab(m, (ground, high), half, (-deep, -0.6), wall);
     slab(m, (ground - 0.15, ground + 0.15), half + 0.25, (-deep - 0.1, 0.0), WHITE);
@@ -122,7 +128,11 @@ pub fn hotel(m: &mut Shape, (name, face): (&str, Face), (wide, deep, floors): (f
     }
     // Whoever comes along the road looks at this side for longer than at the front.
     let (x, middle) = (-half, (-deep - 0.6) / 2.0);
-    for f in 0..floors {
+    let painted = seed.rem_euclid(4) == 1;
+    if painted {
+        front::mural(m, x, (middle, deep - 1.6), (ground + 0.5, high - 0.4), seed);
+    }
+    for f in 0..if painted { 0 } else { floors } {
         let y = ground + f as f32 * 3.3;
         m.cube(v(x - 0.10, y + 0.38, middle), v(0.3, 0.18, deep - 0.8), WHITE);
         for k in [-1.0, 1.0] {
@@ -133,7 +143,9 @@ pub fn hotel(m: &mut Shape, (name, face): (&str, Face), (wide, deep, floors): (f
             m.cube(v(x - 0.30, y + 2.72, z), v(0.62, 0.12, 3.0), trim);
         }
     }
-    m.cube(v(x - 0.10, (ground + high) / 2.0 + 0.2, middle), v(0.4, high - ground - 0.4, 1.1), trim);
+    if !painted {
+        m.cube(v(x - 0.10, (ground + high) / 2.0 + 0.2, middle), v(0.4, high - ground - 0.4, 1.1), trim);
+    }
     m.cube(v(-half + 0.34, 2.0, middle), v(0.16, 2.5, 5.0), trim);
     // What every roof has.
     for (k, z) in [(0.55, -5.0), (-0.45, -8.5)] {
@@ -155,9 +167,30 @@ pub fn hotel(m: &mut Shape, (name, face): (&str, Face), (wide, deep, floors): (f
     for (k, long) in [1.0, 0.86, 0.7].into_iter().enumerate() {
         m.cube(v(side, y - below - k as f32 * 0.2, 0.02), v(across * long, 0.09, 0.1), if k == 1 { WHITE } else { trim });
     }
+    if let Some(which) = on_the_roof(name) {
+        let mut it = Shape::new();
+        front::landmark(&mut it, which);
+        // On the corner where the name is not, turned towards whoever is coming.
+        let x = if tower.abs() < 1.0 || tower > 0.0 { half - 3.2 } else { 3.2 - half };
+        let x = if tower.abs() < 1.0 { -x } else { x - tower.signum() * 3.4 };
+        m.add(&it, Transform::from_xyz(x, high + 0.7, -3.2).with_rotation(Quat::from_rotation_y(-0.75)).with_scale(Vec3::splat(1.4)));
+    }
     for k in [-0.4, 0.4] {
         m.cube(v(side + across * k, (high + y) / 2.0, -0.1), v(0.14, y - high, 0.14), DARK);
     }
+}
+
+/// Some have ordered something for the roof that goes with their name.
+fn on_the_roof(name: &str) -> Option<usize> {
+    Some(match name {
+        "The Flamingolf" => 0,
+        "HOTEL BOGEY" => 1,
+        "THE NINETEENTH" => 2,
+        "The Sunburn Inn" => 3,
+        "SHORE THING" => 4,
+        "Motel 18" => 5,
+        _ => return None,
+    })
 }
 
 fn hotels(plot: &mut Plot) {
@@ -331,6 +364,14 @@ fn promenade(plot: &mut Plot) {
                     }
                     plot.put(&m, Side::Sea, 4.6, 0.06, s, -PI / 2.0);
                 }
+            }
+        }
+        // Never a stretch with nothing on it.
+        for (k, on) in [5.0, 13.2].into_iter().enumerate() {
+            if on_deck(s + on) && (k == 0 || i % 2 == 0) {
+                let mut m = Shape::new();
+                front::gap(&mut m, (i * 2 + k as i32) as usize, i * 3 + k as i32);
+                plot.face(&m, Side::Sea, 4.4, 0.06, s + on);
             }
         }
         if deck(s + 9.0) > 6.9 {

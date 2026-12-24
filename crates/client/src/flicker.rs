@@ -386,6 +386,10 @@ fn nothing_flickers_beside_the_road() {
     add("overlook".into(), &|m| crate::coast::overlook(m));
     add("watchtower".into(), &|m| crate::coast::watchtower(m, 1));
     add("milestone".into(), &|m| crate::coast::milestone(m, "2.5"));
+    for which in 0..6 {
+        add(format!("landmark {which}"), &|m| crate::beach::front::landmark(m, which));
+        add(format!("gap {which}"), &|m| crate::beach::front::gap(m, which, which as i32));
+    }
     all.extend(crate::hill::verge::samples());
     all.extend(crate::quarry::benches::build().into_iter().enumerate().map(|(i, draw)| (format!("quarry {i}"), draw())));
     look_at_all(all.into_iter().map(|(name, m)| -> Job {
