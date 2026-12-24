@@ -23,6 +23,7 @@ pub mod parked;
 pub mod rooms;
 pub mod shops;
 mod street;
+pub mod strips;
 mod wall;
 
 pub use street::palm;

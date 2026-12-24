@@ -229,27 +229,31 @@ fn lamps_and_trees(m: &mut Shape) {
 fn paint(i: usize) -> Rgb {
     const PAINTS: [Rgb; 11] =
         [0xE9DFF2, 0x8E44AD, 0x7FC7B8, 0xE8963A, 0x2F7FBF, 0x9AA85A, 0xD9A92E, 0x3E9E8C, 0xE0D2B0, 0x55B06A, 0x4A4C7A];
-    match meet::PARKED[i].0 {
+    match all()[i].0 {
         kind @ (CarKind::Taxi | CarKind::IceCream | CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller) => garage::paint(kind),
         _ => PAINTS[i * 7 % PAINTS.len()],
     }
 }
 /// The one that can't sit still.
 fn hops(i: usize) -> bool {
-    meet::PARKED[i].0 == CarKind::ShotCaller
+    all()[i].0 == CarKind::ShotCaller
 }
 
-fn space(i: usize) -> Transform {
-    let (_, side, s) = meet::PARKED[i];
-    // Noses to the middle. A car looks along -z.
-    stand(side * meet::ROW, 0.0, s, if side < 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 })
+/// Every car of others, and where it stands. A car looks along -z.
+fn all() -> Vec<(CarKind, Transform)> {
+    let rows = meet::PARKED.into_iter().map(|(kind, side, s)| {
+        // Noses to the middle.
+        (kind, stand(side * meet::ROW, 0.0, s, if side < 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 }))
+    });
+    let open = meet::OPEN.into_iter().map(|(kind, x, s, way)| (kind, stand(x, 0.0, s, if way > 0.0 { 0.0 } else { PI })));
+    rows.chain(open).collect()
 }
 
 fn parked(m: &mut Shape) {
-    for (i, (kind, ..)) in meet::PARKED.into_iter().enumerate() {
-        m.add(&crate::shade::shape(Kind::Own(kind)), space(i));
+    for (i, (kind, place)) in all().into_iter().enumerate() {
+        m.add(&crate::shade::shape(Kind::Own(kind)), place);
         if !hops(i) {
-            m.add(&garage::with_front_wheels(kind, paint(i)), space(i));
+            m.add(&garage::with_front_wheels(kind, paint(i)), place);
         }
     }
 }
@@ -385,8 +389,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let mut thing = |commands: &mut Commands, shape: Shape, place: Transform, how: How| {
         commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), place, Moves(how)));
     };
-    for i in (0..meet::PARKED.len()).filter(|i| hops(*i)) {
-        let (kind, home) = (meet::PARKED[i].0, space(i));
+    for (i, (kind, home)) in all().into_iter().enumerate().filter(|(i, _)| hops(*i)) {
         thing(commands, garage::with_front_wheels(kind, paint(i)), home, How::Hop { home, axle: kind.spec().half_length * 0.6 });
     }
     for i in 0..8 {
@@ -419,6 +422,8 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
     for (Moves(how), mut place, person) in &mut things {
         match *how {
             How::Hop { ref home, axle } => {
+                // Not all of them at once.
+                let now = now + home.translation.x;
                 // Four hops, each higher than the last, and then a rest.
                 let t = now % 9.0 * 1.7;
                 let hop = t as i32;

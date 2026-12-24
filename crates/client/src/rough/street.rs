@@ -728,17 +728,7 @@ fn car_wash() -> Shape {
     m.cube(v(0.0, (door + 9.0) / 2.0, -deep / 2.0), v(half * 2.0, 9.0 - door, deep), 0x4F8F96);
     m.cube(v(0.0, 9.15, -deep / 2.0), v(half * 2.0 + 4.6, 0.35, deep + 0.6), CREAM);
     m.cube(v(0.0, door + 0.1, 0.1), v(half * 2.0 + 0.4, 0.3, 0.5), GOLD);
-    // Strips hanging in the doorway: soft enough for a car, too much for a ball.
-    let count = 46;
-    for i in 0..count {
-        let x = mix(-half + 0.3, half - 0.3, i as f32 / (count - 1) as f32);
-        let long = door - 0.35 - rand(i, 5) * 0.25;
-        let sway = (rand(i, 6) - 0.5) * 0.5;
-        let color = [0x5C8FB8, MINT, 0x5C8FB8, CREAM][i as usize % 4];
-        let (a, b) = (v(x, door, -0.1), v(x + sway * 0.3, door - long, sway));
-        let w = v(0.21, 0.0, 0.0);
-        m.quad(b - w, b + w, a + w, a - w, color).quad(a - w, a + w, b + w, b - w, color);
-    }
+    // The strips in the doorway move: see `strips`.
     // The sign, on a crown of steel above the roof.
     for x in [-11.0, -5.5, 0.0, 5.5, 11.0] {
         m.rod(v(x, 9.2, -0.8), v(x, 12.6, -0.8), 0.12, 6, STEEL);

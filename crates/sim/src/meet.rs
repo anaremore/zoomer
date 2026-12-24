@@ -49,7 +49,8 @@ const EDGES: [Solid; 4] =
 /// The ring that is painted where people turn circles: its middle and how wide it is.
 pub const RING: (f32, f32, f32) = (0.0, -141.0, 13.0);
 
-/// Cars of others, which stand in two rows with their noses to the middle. There is room for more between them.
+/// Cars of others: which, on what side, and how far along. They stand in two rows with their noses to the middle, and
+/// there is room for more between them.
 pub const PARKED: [(CarKind, f32, f32); 33] = [
     (CarKind::Dogleg, -1.0, -248.0), (CarKind::Muscle, -1.0, -244.0), (CarKind::Coupe, -1.0, -236.0), (CarKind::Woodie, -1.0, -232.0),
     (CarKind::Pickup, -1.0, -224.0), (CarKind::Muscle, -1.0, -220.0), (CarKind::Taxi, -1.0, -216.0), (CarKind::Sedan, -1.0, -208.0),
@@ -60,6 +61,12 @@ pub const PARKED: [(CarKind, f32, f32); 33] = [
     (CarKind::IceCream, 1.0, -224.0), (CarKind::GolfCart, 1.0, -216.0), (CarKind::GolfCart, 1.0, -212.0), (CarKind::Bogetta, 1.0, -204.0),
     (CarKind::Dogleg, 1.0, -200.0), (CarKind::Woodie, 1.0, -192.0), (CarKind::Muscle, 1.0, -188.0), (CarKind::Coupe, 1.0, -120.0),
     (CarKind::Van, 1.0, -116.0),
+];
+/// The same for those out in the open: how far across and along, and which way they look, 1 towards the mall.
+pub const OPEN: [(CarKind, f32, f32, f32); 9] = [
+    (CarKind::Muscle, -24.5, -216.8, 1.0), (CarKind::Dogleg, -27.5, -216.8, 1.0), (CarKind::Bogetta, -33.5, -216.8, 1.0),
+    (CarKind::Coupe, -21.5, -198.8, -1.0), (CarKind::Pickup, -30.5, -198.8, -1.0), (CarKind::Sedan, 24.5, -216.8, 1.0),
+    (CarKind::ShotCaller, 30.5, -216.8, 1.0), (CarKind::Woodie, 24.5, -198.8, -1.0), (CarKind::Dogleg, 27.5, -198.8, -1.0),
 ];
 /// How far from the middle they stand, and how much room each one has along the wall.
 pub const ROW: f32 = 51.0;
@@ -72,7 +79,11 @@ pub fn solids() -> impl Iterator<Item = Solid> {
         // They stand across.
         solid(side * ROW, s, spec.half_length, spec.half_width, 1.4)
     });
-    EDGES.into_iter().chain(PUMPS).chain([SHOP, PRICES, TRUCK, BOOTH]).chain(LAMPS).chain(TUBS).chain(parked)
+    let open = OPEN.into_iter().map(|(kind, x, s, _)| {
+        let spec = kind.spec();
+        solid(x, s, spec.half_width, spec.half_length, 1.4)
+    });
+    EDGES.into_iter().chain(PUMPS).chain([SHOP, PRICES, TRUCK, BOOTH]).chain(LAMPS).chain(TUBS).chain(parked).chain(open)
 }
 
 impl World {
