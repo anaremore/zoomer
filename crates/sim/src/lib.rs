@@ -170,7 +170,8 @@ pub struct Input {
     pub help: Help,
     /// True for the one step in which the player wants to get out or in.
     pub door: bool,
-    /// On foot: which way to go, across and along the road, at most 1 long.
+    /// On foot: which way to go, across and along the road, at most 1 long. On a bike the second one is how far the
+    /// rider leans ahead, or back below zero, which does what `trick` does.
     pub walk: (f32, f32),
     pub run: bool,
     pub jump: bool,

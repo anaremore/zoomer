@@ -569,6 +569,9 @@ impl World {
         let Some(b) = there.filter(|_| !lost && t < THROW_OUT_SECONDS + PATIENCE) else {
             self.let_be(vehicle, self.me);
             w.act = Act::Free;
+            // Whoever held on to something that got too fast is no faster than anybody else without it.
+            let share = (RUN / w.vx.long_side(w.vs).max(RUN)).min(1.0);
+            (w.vx, w.vs) = (w.vx * share, w.vs * share);
             events.push(Event::Refused);
             return None;
         };

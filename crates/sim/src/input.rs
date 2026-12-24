@@ -112,6 +112,11 @@ impl Pressed {
 }
 
 impl Input {
+    /// How far the rider of a bike leans back, or ahead below zero. The button is simpler and goes first.
+    pub(crate) fn leans(&self) -> f32 {
+        if self.trick { 0.0 } else { (-self.walk.1).clamp(-1.0, 1.0) }
+    }
+
     /// As the rules see it. Rounding twice changes nothing.
     pub fn rounded(self) -> Self {
         Pressed::of(&self).input()

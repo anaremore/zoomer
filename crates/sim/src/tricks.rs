@@ -1,7 +1,8 @@
 //! What one can show on two wheels: riding on the back one (a wheelie) or on the front one (an endo), and turning over
 //! in the air. The button only lets the rider throw their weight about. The rest is up to gas and brake, as it is for
 //! real: on the ground gas lifts the front and the brakes lift the back, and in the air gas turns the bike backwards
-//! and the brakes turn it forwards.
+//! and the brakes turn it forwards. Whoever has a stick leans with it instead, as far as they like: back for the front
+//! wheel and ahead for the back one, and the same way round in the air, where it needs no pedals.
 //!
 //! On one wheel a bike is a broom on a palm. Up to a point it falls back down, and beyond that over: `Stunt::tips`.
 //! The best place is close to that, with next to no gas, and staying there is the trick.
@@ -56,11 +57,13 @@ impl Help {
 }
 
 impl Stunt {
-    /// One step on one wheel. `lifts` is whether the rider pulls at it, and `pace` the share of its top speed.
-    pub(crate) fn balance(&self, b: &mut Balance, (gas, digs): (f32, f32), lifts: bool, pace: f32, help: Help, dt: f32) {
-        let way = if b.pitch != 0.0 { b.pitch.sign() } else if digs > gas { -1.0 } else { 1.0 };
+    /// One step on one wheel. `lifts` is whether the rider pulls at it, `leans` how far they lean back with the stick,
+    /// and `pace` the share of its top speed.
+    pub(crate) fn balance(&self, b: &mut Balance, (gas, digs): (f32, f32), (lifts, leans): (bool, f32), pace: f32, help: Help, dt: f32) {
+        let way = if b.pitch != 0.0 { b.pitch.sign() } else if leans != 0.0 { leans.sign() } else if digs > gas { -1.0 } else { 1.0 };
         let (up, mut rate) = (b.pitch.abs(), b.pitching * way);
-        let hands = if lifts { 1.0 } else { LET_GO };
+        let (with, against) = ((leans * way).max(0.0), (-leans * way).max(0.0));
+        let hands = if lifts { 1.0 } else { LET_GO + (1.0 - LET_GO) * with };
         // At speed there is less left of the engine to do it with.
         let fades = (1.2 - 0.55 * pace).clamp(0.5, 1.0);
         let (tip, lift, sinks) = if way > 0.0 {
@@ -68,6 +71,7 @@ impl Stunt {
         } else {
             (self.tips.1, self.digs * digs * hands, self.falls * gas)
         };
+        let sinks = sinks + self.falls * against;
         let weight = self.falls * (1.0 - up / tip);
         let mut turns = lift - sinks - weight;
         let slows = match help {
@@ -78,8 +82,9 @@ impl Stunt {
                 2.0
             }
             Help::Relaxed => {
-                // The gas only says how high, and never too high.
-                let to = if lift - sinks > 0.6 * self.falls { 0.85 * tip * (gas.max(digs)).min(1.0) } else { 0.0 };
+                // The gas only says how high, and never too high. Who leans says it with that as well.
+                let much = if with > 0.0 { with } else { 1.0 };
+                let to = if lift - sinks > 0.6 * self.falls { 0.85 * tip * (gas.max(digs)).min(1.0) * much } else { 0.0 };
                 turns = ((to - up) * 14.0).clamp(-0.6 * self.falls, (lift - weight).max(0.0));
                 4.0
             }
@@ -172,7 +177,7 @@ impl Car {
         }
         let Some(cycle) = self.kind.spec().cycle else { return };
         let (hard, fast) = cycle.stunt.turns;
-        let throws = if input.trick { input.throttle.clamp(0.0, 1.0) - input.brake.clamp(0.0, 1.0) } else { 0.0 };
+        let throws = if input.trick { input.throttle.clamp(0.0, 1.0) - input.brake.clamp(0.0, 1.0) } else { input.leans() };
         let throws = if throws.abs() < 0.05 { 0.0 } else { throws };
         let under = road.crest(body.s) * body.vs * body.yaw.cosine();
         let pace = self.speed.abs().max(8.0);
@@ -385,6 +390,18 @@ mod tests {
     }
 
     #[test]
+    fn leaning_with_the_stick_lifts_either_wheel() {
+        for kind in BIKES {
+            for (lean, gas) in [(-1.0, 1.0), (1.0, 0.0)] {
+                let mut w = riding(kind, Road::LongDrive, 500.0, 25.0);
+                let input = Input { walk: (0.0, lean), throttle: gas, brake: 1.0 - gas, help: Help::Relaxed, ..Input::default() };
+                assert!(!does(&mut w, input, 2.0, true).1);
+                assert!(w.car.balance().pitch * -lean > SHOWN, "{kind:?} {lean}: {}", w.car.balance().pitch);
+            }
+        }
+    }
+
+    #[test]
     fn a_wheelie_pays_once_it_is_down_and_less_every_time() {
         let mut w = riding(CarKind::DirtBike, Road::LongDrive, 500.0, 25.0);
         let up = Input { trick: true, help: Help::Relaxed, throttle: 1.0, ..Input::default() };
@@ -419,6 +436,11 @@ mod tests {
             // Not even halfway.
             assert_eq!(jumps(0.4, back), (false, true));
         }
+        // The stick does it without the pedals.
+        let mut w = riding(CarKind::DirtBike, Road::MovieStudio, 2224.0, 42.0);
+        let (_, fell) = does(&mut w, Input { walk: (0.0, -1.0), ..Input::default() }, 0.8, false);
+        let (paid, too) = does(&mut w, Input::default(), 0.8, false);
+        assert!(paid > 300.0 && !fell && !too, "{paid}");
         // And too far.
         assert_eq!(jumps(1.5, true), (false, true));
     }

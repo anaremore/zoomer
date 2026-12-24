@@ -48,14 +48,19 @@ each for a free ride first:
 
 ### Wheelies, endos and flips
 
-Hold **G**, B on a gamepad or the triangle on a wheel, and the pedals do something else. All of it can be changed in
+Lean with the stick you steer with, or with **K** (back) and **I** (ahead) on the keyboard. The mouse does it too and keeps
+your fingers on WASD: hold the left button and pull it back or push it ahead. Back with gas lifts the front wheel, and
+ahead with the brake lifts the back one. With a stick or the mouse, how far you lean says how much. Leaning the other way
+brings the wheel down again. In the air leaning alone turns the bike over, backwards or forwards.
+
+Or hold **G**, B on a gamepad or the triangle on a wheel, and the pedals do something else. The buttons can be changed in
 Settings, Buttons, like the rest.
 
 - **Wheelie:** gas lifts the front wheel, the brake brings it down again. Up to a point it falls back by itself, and
   past that it goes over. The higher it is, the less gas it takes, so ease off as it comes up and hold it there.
 - **Endo:** the same with the brakes, on the front wheel. It lasts as long as there is speed left to brake away.
-- **Flips:** off a ramp or a ledge, or over the top of a hill when you are fast enough, hold the button in the air.
-  Gas turns the bike over backwards, and the brake forwards. Let go of the button, and the rider stops the turn and
+- **Flips:** off a ramp or a ledge, or over the top of a hill when you are fast enough, lean in the air, or hold the button there:
+  gas turns the bike over backwards, and the brake forwards. Let go, and the rider stops the turn and
   gets the wheels under them.
 
 They pay style points once both wheels are down again, and nothing if you fall. People get bored of the same thing over and

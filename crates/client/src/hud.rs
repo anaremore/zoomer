@@ -672,7 +672,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let bike = game.world.car.kind.is_bike();
     let shown = |a: &Action| match a.group() {
         _ if *a == Action::Card => putts,
-        _ if *a == Action::Trick => bike && !putts,
+        _ if matches!(a, Action::Trick | Action::LeanBack | Action::LeanAhead) => bike && !putts,
         // Bikes have neither, and tricks are on the same buttons.
         _ if matches!(a, Action::GearDown | Action::GearUp | Action::Siren) && bike => false,
         _ if (putts || game.world.road.coasts() || game.world.is_cut_up() || game.world.chase.is_some()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
@@ -686,6 +686,13 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let phrases: Vec<_> = Action::ALL.into_iter().filter(|a| phrase(a) && online).filter_map(|a| names.one(a)).collect();
     if !phrases.is_empty() {
         items.push(format!("{} Quick phrases", phrases.join(" ")));
+    }
+    if bike && !putts && device == Device::Keyboard {
+        items.push(format!("{} and pull to lean", mark(Look::LeftMouse, "Left mouse button")));
+    }
+    if bike && !putts && device == Device::Gamepad {
+        let right = settings.bound(device, Action::Right).iter().flatten().any(|p| matches!(p, crate::binds::Press::Axis(2 | 3, _)));
+        items.push(format!("{} Lean back or ahead", mark(Look::Stick, if right { "Right stick" } else { "Left stick" })));
     }
     items.push(match device {
         Device::Keyboard => format!("{} Look around", mark(Look::RightMouse, "Right mouse button")),

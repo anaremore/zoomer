@@ -28,6 +28,9 @@ pub enum Action {
     GearUp,
     /// On a bike: lifts a wheel, and turns it over in the air.
     Trick,
+    /// The same for whoever rather leans: a gamepad does it with the stick.
+    LeanBack,
+    LeanAhead,
     Camera,
     LookLeft,
     LookRight,
@@ -83,8 +86,8 @@ pub enum Group {
 }
 
 impl Action {
-    pub const ALL: [Action; 43] = [
-        Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Trick, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
+    pub const ALL: [Action; 45] = [
+        Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Trick, LeanBack, LeanAhead, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
         Door, Run, Jump, Fix, Chat, Talk, Phrase(0), Phrase(1), Phrase(2), Phrase(3), Phrase(4), Phrase(5), Again, NewTraffic,
         Traffic, Mode, Course, Car, Bot, NewBall, Help, Softer, Stronger,
         Picture, Clip, Card, Emote,
@@ -96,7 +99,7 @@ impl Action {
 
     pub fn group(self) -> Group {
         match self {
-            Gas | Brake | Left | Right | Handbrake | Boost | Lob | GearDown | GearUp | Trick | Camera | LookLeft | LookRight
+            Gas | Brake | Left | Right | Handbrake | Boost | Lob | GearDown | GearUp | Trick | LeanBack | LeanAhead | Camera | LookLeft | LookRight
             | LookBack | Horn | Siren => Group::Driving,
             Door | Run | Jump | Fix => Group::Walking,
             Chat | Talk | Phrase(_) => Group::Others,
@@ -118,6 +121,8 @@ impl Action {
             GearDown => "Gear down, reverse",
             GearUp => "Gear up",
             Trick => "Bike tricks (hold)",
+            LeanBack => "Lean back on a bike",
+            LeanAhead => "Lean ahead on a bike",
             Camera => "Camera",
             LookLeft => "Look left",
             LookRight => "Look right",
@@ -163,6 +168,8 @@ impl Action {
             GearDown => "gear_down",
             GearUp => "gear_up",
             Trick => "trick",
+            LeanBack => "lean_back",
+            LeanAhead => "lean_ahead",
             Camera => "camera",
             LookLeft => "look_left",
             LookRight => "look_right",
@@ -198,6 +205,7 @@ impl Action {
     pub fn is_on(self, device: Device) -> bool {
         match device {
             Device::Keyboard => true,
+            _ if matches!(self, LeanBack | LeanAhead) => false,
             _ if matches!(self, Picture | Clip | Card | Emote) => true,
             // Without letters there is nothing to chat with.
             _ if matches!(self.group(), Group::Alone | Group::Rest) || self == Chat => false,
@@ -212,7 +220,7 @@ impl Action {
         match self {
             // These walk as well.
             Gas | Brake | Left | Right | LookLeft | LookRight | LookBack | Door | Camera => everywhere,
-            Handbrake | Boost | Lob | GearDown | GearUp | Trick | Horn | Siren => Place { walking: false, ..everywhere },
+            Handbrake | Boost | Lob | GearDown | GearUp | Trick | LeanBack | LeanAhead | Horn | Siren => Place { walking: false, ..everywhere },
             Run | Jump | Fix => Place { driving: false, ..everywhere },
             Chat | Talk | Phrase(_) => Place { alone: false, ..everywhere },
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Place { online: false, ..everywhere },
@@ -255,7 +263,10 @@ impl Action {
                 Lob => [key(ControlLeft), key(ControlRight)],
                 GearDown => [key(KeyQ), None],
                 GearUp | Fix => [key(KeyE), None],
-                Trick => [key(KeyG), key(KeyK)],
+                Trick => [key(KeyG), None],
+                // For the hand that doesn't steer, and not on the keys of the gears, which bikes may have one day.
+                LeanBack => [key(KeyK), key(Numpad5)],
+                LeanAhead => [key(KeyI), key(Numpad8)],
                 Camera => [key(Tab), None],
                 LookLeft | LookRight => none,
                 LookBack => [key(KeyZ), None],

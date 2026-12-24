@@ -125,6 +125,9 @@ pub struct Controls {
     pub pad: Pad,
     /// How far the key for the gas has got, 0..1.
     key_gas: f32,
+    /// How far the rider of a bike leans ahead by the keys, and by the mouse.
+    key_lean: f32,
+    mouse_lean: f32,
     /// The gamepad steers, and has since the wheel was at this many degrees.
     pad_steers: Option<f32>,
     /// How far round the steering wheel in the car is, in radians.
@@ -163,6 +166,8 @@ impl Controls {
             wheel: Telemetry::default(),
             pad: Pad::default(),
             key_gas: 0.0,
+            key_lean: 0.0,
+            mouse_lean: 0.0,
             pad_steers: None,
             turned: 0.0,
             glance: Vec2::ZERO,
@@ -313,8 +318,12 @@ impl Pedals {
     }
 }
 
+/// How far the mouse is pulled to lean all the way.
+const MOUSE_LEANS: f32 = 160.0;
+
 pub fn read(
     keys: Res<ButtonInput<KeyCode>>,
+    (mouse, moved): (Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>),
     time: Res<Time<Real>>,
     mut game: ResMut<Game>,
     chat: Res<Chat>,
@@ -377,6 +386,16 @@ pub fn read(
     let rate = if key > 0.0 { 4.0 } else { 7.0 };
     let step = rate * time.delta_secs();
     c.key_gas += (key - c.key_gas).clamp(-step, step);
+    // So does a whole rider.
+    let lean = c.on(Device::Keyboard, Action::LeanAhead) - c.on(Device::Keyboard, Action::LeanBack);
+    let step = if lean == 0.0 { 9.0 } else { 5.0 } * time.delta_secs();
+    c.key_lean += (lean - c.key_lean).clamp(-step, step);
+    // Both hands may be on keys that steer, but the mouse is free: hold its button and pull.
+    if mouse.pressed(MouseButton::Left) && !game.hands_off {
+        c.mouse_lean = (c.mouse_lean - moved.delta.y / MOUSE_LEANS).clamp(-1.0, 1.0);
+    } else {
+        c.mouse_lean -= c.mouse_lean.clamp(-step, step);
+    }
     let foot = c.on(Device::Wheel, Action::Gas).max(c.on(Device::Gamepad, Action::Gas));
     c.raw.throttle = foot.max(c.key_gas);
     c.raw.brake = c.amount(Action::Brake);
@@ -430,6 +449,12 @@ pub fn read(
             fix: c.holds(Action::Fix),
             ..Input::default()
         }
+    } else if game.world.car.kind.is_bike() {
+        // The stick that steers leans the rider back and ahead as well. Corners alone never do: it has to go further that
+        // way than to the side, and more than halfway.
+        let [[aside, down], _] = sticks(&c.pad, &settings);
+        let lean = ((down.abs() - aside.abs().max(0.5)) / 0.5).clamp(0.0, 1.0) * -down.signum();
+        Input { walk: (0.0, (lean + c.key_lean + c.mouse_lean).clamp(-1.0, 1.0)), ..c.raw }
     } else {
         c.raw
     };

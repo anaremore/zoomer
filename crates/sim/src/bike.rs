@@ -222,8 +222,8 @@ impl Car {
         // ------------------------------------------------------------ Lean
         let bars = bars(&input);
         // Nobody shows off on the putting course.
-        let lifts = input.trick && road != Road::PuttPalace;
-        b.stunt = lifts || b.stunt && b.pitch != 0.0;
+        let (lifts, leans) = if road == Road::PuttPalace { (false, 0.0) } else { (input.trick, input.leans()) };
+        b.stunt = lifts || leans != 0.0 || b.stunt && b.pitch != 0.0;
         // On `Relaxed` they feel what is under the wheels, and everybody else has to look.
         let feels = if input.help == Help::Relaxed { spec.grip_on(ground) * limp.front.squared() } else { 1.0 };
         let most = cycle.most(&spec, forward, &input) * feels;
@@ -296,7 +296,7 @@ impl Car {
             let gas = if drive > 0.0 || b.pitch < 0.0 { gas * boost } else { 0.0 };
             // The front tire needs something to dig into, and a bike that stands has nothing to stop.
             let digs = brake * (spec.grip_on(ground) * hold / spec.grip).min(1.0) * ((forward - 1.0) / 3.0).clamp(0.0, 1.0);
-            cycle.stunt.balance(&mut b, (gas, digs), lifts, (forward / spec.top_speed).max(0.0), input.help, dt);
+            cycle.stunt.balance(&mut b, (gas, digs), (lifts, leans), (forward / spec.top_speed).max(0.0), input.help, dt);
         } else {
         // The higher it is, the less it takes to go on.
         let tips = |force: f32, from: f32, up: f32| force - from * (1.0 - 0.45 * up);

@@ -40,6 +40,7 @@ pub enum Look {
     Arrows,
     Mouse,
     RightMouse,
+    LeftMouse,
     Green,
     Red,
     Blue,
@@ -73,13 +74,13 @@ pub enum Look {
 }
 
 /// Their numbers in the marks.
-const LOOKS: [Look; 40] = {
+const LOOKS: [Look; 41] = {
     use Look::*;
     [
         Key, Arrow(Up), Arrow(Right), Arrow(Down), Arrow(Left), Arrows, Mouse, RightMouse, Green, Red, Blue, Yellow, Cross,
         Circle, Square, Triangle, Button, LeftShoulder, RightShoulder, Trigger, DPad(Up), DPad(Right), DPad(Down),
         DPad(Left), Stick, Tilt(Up), Tilt(Right), Tilt(Down), Tilt(Left), Click, View, Lines, Plus, Minus, LeftPaddle,
-        RightPaddle, Dial, DialLeft, DialRight, DialPress,
+        RightPaddle, Dial, DialLeft, DialRight, DialPress, LeftMouse,
     ]
 };
 
@@ -465,7 +466,7 @@ impl<'a, 'w, 's> Pen<'a, 'w, 's> {
                 _ => 1.0,
             },
             Look::Arrows => 1.5,
-            Look::Mouse | Look::RightMouse => 0.72,
+            Look::Mouse | Look::RightMouse | Look::LeftMouse => 0.72,
             Look::LeftShoulder | Look::RightShoulder => 1.45,
             Look::Trigger => 1.15,
             Look::Tilt(_) | Look::Click | Look::DialLeft | Look::DialRight | Look::DialPress => 1.6,
@@ -515,10 +516,13 @@ impl<'a, 'w, 's> Pen<'a, 'w, 's> {
                     self.arrow(room, Vec2::new(x, y), 0.27, way, INK, false);
                 }
             }
-            Look::Mouse | Look::RightMouse => {
+            Look::Mouse | Look::RightMouse | Look::LeftMouse => {
                 self.shell(room, [0.34; 2], 0.0, CREAM, INK);
                 if look == Look::RightMouse {
                     let node = Node { position_type: PositionType::Absolute, right: self.px(edge), top: self.px(edge), width: self.px(0.36 - edge), height: self.px(0.42), border_radius: BorderRadius::top_right(self.px(0.28)), ..default() };
+                    self.commands.spawn((ChildOf(room), node, BackgroundColor(ACCENT)));
+                } else if look == Look::LeftMouse {
+                    let node = Node { position_type: PositionType::Absolute, left: self.px(edge), top: self.px(edge), width: self.px(0.36 - edge), height: self.px(0.42), border_radius: BorderRadius::top_left(self.px(0.28)), ..default() };
                     self.commands.spawn((ChildOf(room), node, BackgroundColor(ACCENT)));
                 }
                 self.draw(room, part(0.36, 0.24, edge, 0.42).fill(INK));
