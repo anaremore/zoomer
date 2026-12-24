@@ -41,6 +41,7 @@ pub enum Action {
     Run,
     Jump,
     Fix,
+    Punch,
     Chat,
     Talk,
     Phrase(u8),
@@ -87,9 +88,9 @@ pub enum Group {
 }
 
 impl Action {
-    pub const ALL: [Action; 45] = [
+    pub const ALL: [Action; 46] = [
         Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Trick, LeanBack, LeanAhead, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
-        Door, Run, Jump, Fix, Chat, Talk, Phrase(0), Phrase(1), Phrase(2), Phrase(3), Phrase(4), Phrase(5), Again, NewTraffic,
+        Door, Run, Jump, Fix, Punch, Chat, Talk, Phrase(0), Phrase(1), Phrase(2), Phrase(3), Phrase(4), Phrase(5), Again, NewTraffic,
         Traffic, Mode, Course, Car, Bot, NewBall, Help, Softer, Stronger,
         Picture, Clip, Card, Emote,
     ];
@@ -103,7 +104,7 @@ impl Action {
             Gas | Brake | Left | Right | Handbrake | Boost | Lob | GearDown | GearUp | Trick | Camera | LookLeft | LookRight
             | LookBack | Horn | Siren => Group::Driving,
             LeanBack | LeanAhead => Group::Riding,
-            Door | Run | Jump | Fix => Group::Walking,
+            Door | Run | Jump | Fix | Punch => Group::Walking,
             Chat | Talk | Phrase(_) => Group::Others,
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Group::Alone,
             Help | Softer | Stronger | Picture | Clip | Card | Emote => Group::Rest,
@@ -132,9 +133,11 @@ impl Action {
             Horn => "Horn",
             Siren => "Police siren",
             Door => "Get out, in or steal",
-            Run => "Run",
+            Run => "Sprint",
             Jump => "Jump",
             Fix => "Repair",
+            Punch if device == Device::Keyboard => "Punch (or left mouse)",
+            Punch => "Punch",
             Chat => "Chat",
             Talk => "Talk (voice chat)",
             Phrase(i) => ["Quick phrase 1", "Quick phrase 2", "Quick phrase 3", "Quick phrase 4", "Quick phrase 5", "Quick phrase 6"]
@@ -182,6 +185,7 @@ impl Action {
             Run => "run",
             Jump => "jump",
             Fix => "fix",
+            Punch => "punch",
             Chat => "chat",
             Talk => "talk",
             Phrase(i) => ["phrase_1", "phrase_2", "phrase_3", "phrase_4", "phrase_5", "phrase_6"][usize::from(i).min(5)],
@@ -223,7 +227,7 @@ impl Action {
             // These walk as well.
             Gas | Brake | Left | Right | LookLeft | LookRight | LookBack | Door | Camera => everywhere,
             Handbrake | Boost | Lob | GearDown | GearUp | Trick | LeanBack | LeanAhead | Horn | Siren => Place { walking: false, ..everywhere },
-            Run | Jump | Fix => Place { driving: false, ..everywhere },
+            Run | Jump | Fix | Punch => Place { driving: false, ..everywhere },
             Chat | Talk | Phrase(_) => Place { alone: false, ..everywhere },
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Place { online: false, ..everywhere },
             Help | Softer | Stronger | Picture | Clip | Card | Emote => everywhere,
@@ -276,7 +280,7 @@ impl Action {
                 Camera => [key(Tab), None],
                 LookLeft | LookRight => none,
                 LookBack => [key(KeyZ), None],
-                Horn => [key(KeyF), None],
+                Horn | Punch => [key(KeyF), None],
                 Siren => [key(KeyG), None],
                 Door => [key(KeyC), None],
                 Chat | Traffic => [key(KeyT), None],
@@ -305,7 +309,7 @@ impl Action {
                 // Fingers that have nothing else to do while the thumbs steer and pull the handbrake.
                 Boost => [button(pad::RB), None],
                 Lob => [button(pad::LB), None],
-                GearUp | Trick => [button(pad::B), None],
+                GearUp | Trick | Punch => [button(pad::B), None],
                 Run => [axis(5, true), None],
                 GearDown | Fix => [button(pad::X), None],
                 Camera => [button(pad::Y), None],
@@ -328,6 +332,7 @@ impl Action {
                 Brake => [axis(2, false), None],
                 Right => [axis(0, true), None],
                 Handbrake => [button(1), axis(3, false)],
+                Punch => [button(1), None],
                 // Cross is where the thumb is, whatever the wheel does.
                 Boost | Jump => [button(0), None],
                 Lob => [button(7), None],

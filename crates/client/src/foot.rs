@@ -68,11 +68,16 @@ struct Victim {
     flies: bool,
     /// How often they were run over after that.
     struck: u8,
+    /// The rules say what they do from now on, as it was us who took their car. Also how far they
+    /// still are from where that has them.
+    led: Option<Vec2>,
+    /// Shaking a fist, for so long.
+    shakes: f32,
 }
 
-/// Whether the driver of this one gets away on their feet. Everybody has to say the same.
+/// Whether the driver of this one gets away on their feet.
 pub fn runs(vehicle: u32) -> bool {
-    (vehicle.wrapping_mul(0x2c1b_3c6d) >> 13) % 5 < 2
+    sim::Foe::runs(vehicle)
 }
 
 /// A soft thud when somebody hits something, but not for every bounce.
@@ -146,6 +151,8 @@ fn robbed(
             held: swing::path(w, vehicle, &who, side, None).map(|path| (path, 0.0)),
             flies: false,
             struck: 0,
+            led: None,
+            shakes: 0.0,
         });
     }
     if game.paused {
@@ -183,6 +190,23 @@ fn robbed(
             }
             continue;
         }
+        let foe = w.foes.iter().find(|f| f.vehicle == v.vehicle && f.is_up());
+        if let Some(foe) = foe.filter(|_| v.led.is_some() || !v.flies && v.since > if v.runs { OUT + STUMBLES } else { ANGRY }) {
+            let off = v.led.unwrap_or(Vec2::new(p.x - foe.walker.x, p.s - foe.walker.s)) * (1.0 - 3.0 * dt).max(0.0);
+            v.led = Some(off);
+            *p = Walker { x: foe.walker.x + off.x, s: foe.walker.s + off.y, ..foe.walker };
+            // At the door of whoever sits in their car, and afterwards.
+            let shakes = p.act == Act::Free && p.pace() < 0.5 && (foe.pulls > 0.0 || foe.mood == sim::Mood::Done && v.shakes < 3.0);
+            v.shakes = if shakes || foe.mood == sim::Mood::Done { v.shakes + dt } else { 0.0 };
+            v.runs = foe.mood == sim::Mood::Scared;
+            // After this they are on their own again.
+            v.since = LEAVES;
+            if !v.said && !v.runs && off.length() < 1.0 && (p.s - w.car.s).abs() < 60.0 && !barks.busy() {
+                v.said = complain(&mut barks, w, v.vehicle);
+            }
+            continue;
+        }
+        v.led = None;
         v.since += dt;
         let key = Key::Victim(v.vehicle);
         // Also while they get up, which begins as they lay.
@@ -249,11 +273,7 @@ fn robbed(
                 let to = thief.unwrap_or((w.car.x, w.car.s));
                 p.yaw = turn(p.yaw, (to.0 - p.x).atan2(to.1 - p.s), dt);
                 if !v.said && (p.s - w.car.s).abs() < 60.0 && !barks.busy() {
-                    let who = match w.traffic.vehicles[v.vehicle as usize].kind {
-                        Kind::Legend(car) => Who::Legend(car),
-                        _ => Who::Stranger,
-                    };
-                    v.said = barks.say(who, Moment::Robbed);
+                    v.said = complain(&mut barks, w, v.vehicle);
                 }
             } else {
                 // Off to the side of the road, to wait for a lift.
@@ -272,14 +292,25 @@ fn robbed(
     falls.tidy(|f| if let Key::Victim(of) = f.key { all.0.iter().any(|v| v.vehicle == of) } else { true });
 }
 
-/// Players who fly. The rules say where they are, so their dolls stay close to that.
-fn tumble(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, mut falls: ResMut<Falls>, mut play: MessageWriter<Play>) {
+/// Says what they think of whoever took their car.
+fn complain(barks: &mut Barks, w: &sim::World, vehicle: u32) -> bool {
+    let who = match w.traffic.vehicles[vehicle as usize].kind {
+        Kind::Legend(car) => Who::Legend(car),
+        _ => Who::Stranger,
+    };
+    barks.say(who, Moment::Robbed)
+}
+
+/// Players who fly, and drivers who were knocked down. The rules say where they are, so their dolls stay close to that.
+fn tumble(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, robbed: Res<Robbed>, mut falls: ResMut<Falls>, mut play: MessageWriter<Play>) {
     let w = &game.world;
     // By the clock of the world, which is that of the film in a replay, and slower there.
     let dt = w.time - std::mem::replace(&mut falls.time, w.time);
     let playing = session.status == Status::Playing;
     let others = session.remotes.iter().filter(|_| playing).filter_map(|r| Some((Key::Player(r.id), r.foot?, r.ride, r.life)));
-    let all = w.foot.map(|foot| (Key::Me, foot, w.ride, w.life)).into_iter().chain(others);
+    let led = robbed.0.iter().filter(|v| v.led.is_some() && !game.film.is_replay());
+    let led = led.map(|v| (Key::Victim(v.vehicle), v.walker, v.vehicle, Life::Alive));
+    let all = w.foot.map(|foot| (Key::Me, foot, w.ride, w.life)).into_iter().chain(others).chain(led);
     if falls.all.is_empty() && !all.clone().any(|p| matches!(p.1.act, Act::Tumbling(_))) {
         return;
     }
@@ -312,12 +343,14 @@ fn tumble(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, mut f
             let players = session.room.iter().flat_map(|room| &room.players);
             let who = match key {
                 Key::Player(id) => players.into_iter().find(|p| p.id == id).map_or(default(), |p| p.driver),
+                Key::Victim(of) => robbed.0.iter().find(|v| v.vehicle == of).map_or(default(), |v| v.who),
                 _ => settings.worn().driver,
             };
             // The same for everybody, and again in the replay.
             let seed = ride.wrapping_mul(0x9e37_79b9) ^ 0x1f35;
             let mut doll = throw(w, &who, &walker, seed, wild(&settings));
-            doll.out_of = Some(ride);
+            // Whoever was knocked down stands nowhere near a car door.
+            doll.out_of = Some(ride).filter(|_| !matches!(key, Key::Victim(_)));
             falls.begin(key, doll, t);
         }
         let Some(fall) = falls.of(key) else { continue };
@@ -473,7 +506,10 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         all.push(Seen { free, key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, r.slot), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
     }
     for v in &robbed.0 {
-        let angry = (!v.runs && (ANGRY..LEAVES).contains(&v.since)).then_some(v.since - ANGRY);
+        let angry = match v.led {
+            Some(_) => (v.shakes > 0.0 && v.shakes < 3.0 && v.walker.act == Act::Free).then_some(v.shakes),
+            None => (!v.runs && (ANGRY..LEAVES).contains(&v.since)).then_some(v.since - ANGRY),
+        };
         let staged = v.held.as_ref().and_then(|(path, t)| {
             let (pose, place) = path.driver(*t).0;
             Some((pose, doors.car(v.vehicle)? * place))
@@ -481,7 +517,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         if v.held.is_some() && staged.is_none() {
             continue;
         }
-        let scared = v.runs.then_some(v.since - OUT);
+        let scared = (v.runs && matches!(v.walker.act, Act::Free)).then_some(v.since - OUT);
         all.push(Seen { free: false, key: Key::Victim(v.vehicle), who: v.who, walker: v.walker, robbing: false, angry, ghost: false, ride: None, staged, mends: false, scared });
     }
     all

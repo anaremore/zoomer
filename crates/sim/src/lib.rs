@@ -17,6 +17,7 @@ mod damage;
 pub mod downhill;
 pub mod exact;
 mod felt;
+mod fists;
 mod foot;
 mod garage;
 mod ghost;
@@ -46,6 +47,7 @@ pub use car::{Car, Help, LOCK, TOP_GEAR};
 pub use check::possible;
 pub use contact::{HARDEST_SHOVE, Knock, Rival, Rivals, SAME_SHOVE, SHELTER, SHOVE_REST};
 pub use damage::{Blow, Damage, Harm, LONGEST_FIX, PARTS, Part, QUICKEST_FIX, WORST};
+pub use fists::{Foe, Mood, PUNCH_EVERY, PUNCH_REACH, PUNCH_SECONDS};
 pub use hops::{Deck, Plate};
 pub use foot::{Act, ENTER_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
@@ -179,6 +181,8 @@ pub struct Input {
     pub fix: bool,
     /// Held on a bike to lift a wheel, and in the air to turn it over: see `tricks.rs`.
     pub trick: bool,
+    /// True for the one step in which a punch was asked for. Only on foot.
+    pub punch: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -819,6 +823,10 @@ pub enum Event {
     Refused,
     /// The driver of this vehicle was thrown out of it.
     Evicted(u32),
+    /// A punch, and whether it landed.
+    Punched(bool),
+    /// Somebody knocked the player down with one.
+    Floored,
     /// The player on foot was hit, with how fast that was.
     Thrown(f32),
     Jumped,
@@ -989,6 +997,10 @@ pub struct World {
     pub(crate) taken: Vec<bool>,
     /// Vehicles whose drivers were just thrown out.
     pub(crate) evicted: Vec<u32>,
+    /// The drivers that the player threw out.
+    pub foes: Vec<Foe>,
+    /// The other players who are on foot.
+    pub people: Vec<(u8, Walker)>,
     /// The round over nine holes, on the putting course. Nothing else has one.
     pub putt: Option<putt::Round>,
     /// The run on the endless road. Nothing else has one.
@@ -1034,6 +1046,8 @@ impl World {
             mended: 0,
             taken: vec![false; traffic.vehicles.len()],
             evicted: Vec::new(),
+            foes: Vec::new(),
+            people: Vec::new(),
             putt: None,
             cut: None,
             chase: None,
@@ -1567,6 +1581,10 @@ impl World {
                 self.score_tricks(events);
             }
         }
+        if let Some((x, s)) = self.rivals.punched.take() {
+            self.take_punch(x, s, events);
+        }
+        self.mind_foes(events);
         if self.role == Role::Guided {
             self.against_rivals(events);
         }

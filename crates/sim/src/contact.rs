@@ -154,6 +154,8 @@ pub struct Rivals {
     shelter: f32,
     /// How hard a hit was that we only heard of, until somebody has been told.
     surprise: f32,
+    /// Where somebody stood who punched us, until it has been dealt with.
+    pub(crate) punched: Option<(f32, f32)>,
     /// Our own hits. Whoever passes them on empties this.
     pub knocks: Vec<Knock>,
 }
@@ -224,6 +226,13 @@ impl World {
     /// The server says that this player hit us at this step, and how. It only counts for what
     /// we haven't felt ourselves.
     pub fn shoved_by(&mut self, id: u8, tick: u32, push: (f32, f32)) {
+        if let Some(w) = self.foot {
+            // Somebody else's fist.
+            if self.tick.saturating_sub(tick) < TICK_RATE {
+                self.rivals.punched = Some((w.x - push.0, w.s - push.1));
+            }
+            return;
+        }
         let mut rest = push;
         let mut noticed = false;
         if let Some(o) = self.rivals.others.iter_mut().find(|o| o.seen.id == id) {

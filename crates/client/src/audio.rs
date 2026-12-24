@@ -485,6 +485,9 @@ fn one_shots(
             // Doors are heard when they are seen to move: see `doors::swing`. The driver flies later, too.
             Event::GotOut(_) | Event::GotIn | Event::Refused | Event::Evicted(_) => {}
             Event::Thrown(speed) => play(shots::thrown(speed).vary(rng, 0.08)),
+            Event::Punched(true) => play(shots::thud(11.0).vary(rng, 0.12)),
+            Event::Punched(false) => play(shots::swing().vary(rng, 0.12)),
+            Event::Floored => play(shots::thud(17.0).vary(rng, 0.08)),
             Event::Died => play(shots::thrown(24.0).vary(rng, 0.05)),
             Event::CameBack => play(shots::door(true).vary(rng, 0.05)),
             Event::Jumped | Event::Hopped(_) => play(shots::hop().vary(rng, 0.08)),

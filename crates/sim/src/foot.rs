@@ -25,7 +25,7 @@ const THROW_OUT_SECONDS: f32 = 1.3;
 const LEAVE_SECONDS: f32 = 0.45;
 /// How long to stand at the door waiting for the server's word.
 const PATIENCE: f32 = 2.5;
-const RISE_SECONDS: f32 = 0.9;
+pub(crate) const RISE_SECONDS: f32 = 0.9;
 /// People as round posts: radius in meters, weight in tonnes.
 pub(crate) const GIRTH: f32 = 0.35;
 const WEIGHT: f32 = 0.08;
@@ -44,6 +44,8 @@ pub enum Act {
     Leaving(f32),
     /// Getting into a vehicle, seconds so far.
     Entering(u32, f32),
+    /// Throwing a punch, seconds so far.
+    Punching(f32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -156,6 +158,25 @@ impl Walker {
         (self.vx, self.vs) = (self.vx + dx * share, self.vs + ds * share);
         if x.long_side(s) > 0.1 {
             self.yaw = wrap(self.yaw + wrap(x.angle_over(s) - self.yaw) * (12.0 * DT).min(1.0));
+        }
+    }
+
+    /// One step of lying about, until they come to rest and get up.
+    pub(crate) fn roll_on(&mut self, ground: f32, gets_up: bool) {
+        let Act::Tumbling(t) = self.act else { return };
+        self.act = Act::Tumbling(t + DT);
+        if self.y <= ground && (self.y - ground > -LIP || self.y <= -HOLE_DEPTH) {
+            let pace = self.pace();
+            let keep = (1.0 - (9.0 / pace.max(0.1) + 0.7) * DT).max(0.0);
+            (self.vx, self.vs) = (self.vx * keep, self.vs * keep);
+            if pace < 1.5 && self.vy.abs() < 0.5 && t > 0.7 && gets_up {
+                (self.vx, self.vs) = (0.0, 0.0);
+                if self.y - ground < -LIP {
+                    // Climbs out, on the side that is nearer.
+                    (self.x, self.y) = ((HOLE_HALF_SIZE + 1.0).signed_like(self.x), 0.0);
+                }
+                self.act = Act::Rising(0.0);
+            }
         }
     }
 
@@ -530,7 +551,9 @@ impl World {
                     w.jump();
                     events.push(Event::Jumped);
                 }
-                if input.door && let Some(vehicle) = self.at_hand() {
+                if input.punch && !w.fixing && self.has_fists() {
+                    w.act = Act::Punching(0.0);
+                } else if input.door && let Some(vehicle) = self.at_hand() {
                     w.robbing = self.has_driver(vehicle);
                     w.act = Act::Entering(vehicle, 0.0);
                     w.fixing = false;
@@ -539,21 +562,10 @@ impl World {
                     }
                 }
             }
-            Act::Tumbling(t) => {
-                w.act = Act::Tumbling(t + DT);
-                if w.y <= ground && (w.y - ground > -LIP || w.y <= -HOLE_DEPTH) {
-                    let pace = w.pace();
-                    let keep = (1.0 - (9.0 / pace.max(0.1) + 0.7) * DT).max(0.0);
-                    (w.vx, w.vs) = (w.vx * keep, w.vs * keep);
-                    if pace < 1.5 && w.vy.abs() < 0.5 && t > 0.7 && self.life == Life::Alive {
-                        (w.vx, w.vs) = (0.0, 0.0);
-                        if w.y - ground < -LIP {
-                            // Climbs out, on the side that is nearer.
-                            (w.x, w.y) = ((HOLE_HALF_SIZE + 1.0).signed_like(w.x), 0.0);
-                        }
-                        w.act = Act::Rising(0.0);
-                    }
-                }
+            Act::Tumbling(_) => w.roll_on(ground, self.life == Life::Alive),
+            Act::Punching(t) => {
+                w.stride(Input { run: false, ..input }, ground);
+                self.punch(t, &mut w, events);
             }
             Act::Rising(t) => {
                 w.safe = w.safe.max(1.2);

@@ -19,6 +19,8 @@ enum Stage {
     /// Stands in a lane until traffic has piled up.
     Block,
     Steal,
+    /// With the driver, who wants their car back.
+    Brawl,
     Joyride,
     Bail,
     Wreck,
@@ -242,7 +244,7 @@ impl Actor {
             }
             Stage::Steal => {
                 let Some(me) = &w.foot else {
-                    self.next(w, Stage::Joyride);
+                    self.next(w, Stage::Brawl);
                     return idle;
                 };
                 if me.act != Act::Free {
@@ -250,7 +252,7 @@ impl Actor {
                 }
                 // The nearest one with somebody in it.
                 let nearest = (0..w.traffic.vehicles.len())
-                    .filter(|&i| w.loose_at(i).is_none_or(|l| l.empty.is_none()))
+                    .filter(|&i| w.loose_at(i).is_none_or(|l| l.empty.is_none()) && !sim::Foe::runs(i as u32))
                     .filter_map(|i| Some((i as u32, w.vehicle(i)?)))
                     .filter(|(_, b)| b.vx.hypot(b.vs) < 5.0)
                     .min_by(|a, b| me.gap(&a.1).total_cmp(&me.gap(&b.1)));
@@ -267,6 +269,49 @@ impl Actor {
                 };
                 let there = (x - me.x).hypot(s - me.s) < 0.6;
                 Input { walk: walk(to.0, to.1), run: me.gap(&b) > 4.0, door: there && w.at_hand() == Some(which), ..idle }
+            }
+            Stage::Brawl => {
+                let foe = w.foes.first().copied();
+                let Some(me) = w.foot else {
+                    // Looks back, and waits to be pulled out.
+                    self.orbit.x = foe.map_or(0.0, |f| (f.walker.x - w.car.x).atan2(f.walker.s - w.car.s));
+                    if foe.is_some_and(|f| f.pulls > 0.5) {
+                        self.picture("door");
+                    }
+                    if t > 14.0 {
+                        self.next(w, Stage::Joyride);
+                    }
+                    return Input { handbrake: true, ..idle };
+                };
+                let Some(foe) = foe.filter(|_| t < 40.0) else {
+                    self.next(w, Stage::Joyride);
+                    return idle;
+                };
+                let (dx, ds) = (foe.walker.x - me.x, foe.walker.s - me.s);
+                self.orbit = Vec2::new(dx.atan2(ds) + 1.1, -0.12);
+                match me.act {
+                    Act::Tumbling(t) if t > 0.15 => self.picture("pulled"),
+                    Act::Punching(t) if t > 0.12 => self.picture("punch"),
+                    _ => {}
+                }
+                if matches!(foe.walker.act, Act::Tumbling(t) if t > 0.25) {
+                    self.picture("floored");
+                }
+                if foe.mood == sim::Mood::Angry && matches!(foe.walker.act, Act::Punching(t) if t > 0.12) {
+                    self.picture("punched");
+                }
+                if foe.mood == sim::Mood::Scared && foe.walker.act == Act::Free && me.act == Act::Free {
+                    self.picture("scared");
+                    if let Some(b) = w.vehicle(w.ride as usize) {
+                        if w.at_hand() == Some(w.ride) {
+                            return Input { door: true, ..idle };
+                        }
+                        return Input { walk: walk(b.x - me.x, b.s - me.s), ..idle };
+                    }
+                }
+                let near = dx.hypot(ds) < 1.1;
+                let stands = foe.walker.act == Act::Free;
+                Input { walk: if near { (0.0, 0.0) } else { walk(dx, ds) }, punch: near && stands && me.act == Act::Free, ..idle }
             }
             Stage::Joyride => {
                 if t > 2.4 {

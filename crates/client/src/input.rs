@@ -441,7 +441,7 @@ pub fn read(
     // One press is one gear, or one way through a door: it waits here until the rules
     // have taken a step.
     let waiting = (c.drive.shift_up, c.drive.shift_down);
-    let pressed_before = (c.drive.door, c.drive.jump);
+    let pressed_before = (c.drive.door, c.drive.jump, c.drive.punch);
     c.drive = if game.hands_off {
         Input::default()
     } else if game.world.foot.is_some() {
@@ -460,6 +460,7 @@ pub fn read(
             run: c.holds(Action::Run),
             jump: c.newly(Action::Jump),
             fix: c.holds(Action::Fix),
+            punch: c.newly(Action::Punch) || mouse.just_pressed(MouseButton::Left),
             ..Input::default()
         }
     } else if game.world.car.kind.is_bike() {
@@ -476,6 +477,7 @@ pub fn read(
         c.drive.shift_down |= waiting.1;
         c.drive.door |= pressed_before.0;
         c.drive.jump |= pressed_before.1;
+        c.drive.punch |= pressed_before.2;
     }
     let turned = if game.bot {
         game.world.car.steered * 3.0

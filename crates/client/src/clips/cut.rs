@@ -49,6 +49,7 @@ pub fn judge(event: &Event, w: &World, speed: f32, hit_from: Option<(f32, f32)>,
     match *event {
         Event::Died => car(95.0, fast("Thrown out")),
         Event::Thrown(v) if v > 6.0 => car(75.0, "Should have looked both ways".into()),
+        Event::Floored => car(70.0, "Knocked down".into()),
         Event::Crash => car(88.0, fast("Crashed")),
         Event::Holed => {
             let meters = hit_from.map(|(x, s)| x.hypot(sim::COURSE_LENGTH - s));

@@ -199,6 +199,7 @@ fn play(round: Round, mut look: impl FnMut(&World)) {
                 jump: on(8, &mut dice),
                 fix: on(3, &mut dice),
                 trick: false,
+                punch: on(20, &mut dice),
             };
             if w.car.kind.is_bike() {
                 input.trick = on(3, &mut dice);

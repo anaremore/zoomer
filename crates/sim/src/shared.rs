@@ -163,7 +163,12 @@ impl World {
             self.honk(events);
         }
         self.move_vehicles(events);
-        events.extend(self.evicted.drain(..).map(Event::Evicted));
+        for vehicle in std::mem::take(&mut self.evicted) {
+            if self.keeper(vehicle) == Some(self.me) && self.role != Role::Host {
+                self.enrage(vehicle);
+            }
+            events.push(Event::Evicted(vehicle));
+        }
         if self.role != Role::Guided {
             return;
         }

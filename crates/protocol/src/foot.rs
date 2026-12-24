@@ -29,6 +29,7 @@ pub enum Act {
     Leaving,
     /// Wants to get into this vehicle. The server answers by making them its keeper.
     Entering(u16),
+    Punching,
 }
 
 /// Someone who has died and isn't back yet.
@@ -91,6 +92,7 @@ impl Foot {
             sim::Act::Rising(t) => (Act::Rising, t),
             sim::Act::Leaving(t) => (Act::Leaving, t),
             sim::Act::Entering(vehicle, t) => (Act::Entering(vehicle as u16), t),
+            sim::Act::Punching(t) => (Act::Punching, t),
         };
         Self {
             x: cm(w.x) as i16,
@@ -119,6 +121,7 @@ impl Foot {
                 Act::Rising => sim::Act::Rising(since),
                 Act::Leaving => sim::Act::Leaving(since),
                 Act::Entering(vehicle) => sim::Act::Entering(vehicle as u32, since),
+                Act::Punching => sim::Act::Punching(since),
             },
             fixing: self.act == Act::Fixing,
             ..sim::Walker::at(m(self.x), self.s as f32 / 100.0, self.yaw as f32 / 1000.0)
@@ -140,6 +143,7 @@ impl Foot {
             sim::Act::Rising(a) => sim::Act::Rising(on(a)),
             sim::Act::Leaving(a) => sim::Act::Leaving(on(a)),
             sim::Act::Entering(v, a) => sim::Act::Entering(v, on(a)),
+            sim::Act::Punching(a) => sim::Act::Punching(on(a)),
         };
         w
     }
@@ -148,7 +152,7 @@ impl Foot {
     /// they went when it began.
     pub fn limit(&self, before: i64) -> i64 {
         match self.act {
-            Act::Free | Act::Fixing | Act::Rising => 11_00,
+            Act::Free | Act::Fixing | Act::Rising | Act::Punching => 11_00,
             Act::Leaving => 15_00,
             Act::Entering(_) => 25_00,
             Act::Tumbling => before.max(38_00) + 2_00,

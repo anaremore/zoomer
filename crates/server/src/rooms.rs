@@ -149,6 +149,8 @@ struct Seat {
     delay: Delay,
     idle: u32,
     pushed: u32,
+    /// The step of their last punch.
+    punched: u32,
     /// Of Cut Up, and the traffic around them there.
     run: cutup::Run,
     around: Option<Box<Traffic>>,
@@ -1129,6 +1131,7 @@ impl Party {
             delay: Delay::default(),
             idle: 0,
             pushed: 0,
+            punched: 0,
             run: cutup::Run::default(),
             around: None,
             loot: 0,
@@ -1612,6 +1615,19 @@ impl Party {
         };
         let (Some(me), Some(them)) = (body(id), body(bump.with)) else { return Ok(()) };
         if !self.setup.contact || id == bump.with {
+            return Ok(());
+        }
+        let on_foot = |id: u8| self.seats.iter().any(|s| s.id == id && matches!(s.last.body, Body::OnFoot(_)));
+        if on_foot(id) {
+            // With a fist. Whoever sits in a car feels nothing of it.
+            let near = (me.x - them.x).hypot(me.s - them.s) < sim::PUNCH_REACH;
+            let on_time = bump.tick <= now + EARLY_TICKS && bump.tick + TOO_LATE >= now;
+            let fists = near && on_time && on_foot(bump.with) && !self.is_putt();
+            let Some(seat) = self.seat(id).filter(|s| fists && bump.tick >= s.punched + sim::PUNCH_EVERY) else { return Ok(()) };
+            seat.punched = bump.tick;
+            if let Some(seat) = self.seat(bump.with) {
+                seat.outbox.bump(Bump { with: id, ..*bump });
+            }
             return Ok(());
         }
         match self.contact.hit(id, bump, now, &me, &them) {
@@ -3095,6 +3111,25 @@ mod tests {
     fn heard(t: &Table, vehicle: u16) -> Vec<Option<protocol::Now>> {
         let about = |n: &protocol::News| n.moves.iter().rfind(|m| m.vehicle == vehicle).map(|m| m.now);
         (0..3).map(|i| t.news(i).iter().rev().find_map(about)).collect()
+    }
+
+    #[test]
+    fn a_punch_reaches_whoever_stands_there_and_not_too_often() {
+        let (mut t, ..) = around_a_car();
+        t.rooms.rooms.values_mut().next().unwrap().setup.contact = true;
+        t.now += SECOND;
+        let tick = t.last(0).tick.max(t.last(2).tick) + 100;
+        // Player 0 and 2 stand next to each other, and player 1 on the other side of the car.
+        let mut mark = 0;
+        let mut punch = |t: &mut Table, tick: u32| {
+            mark += 1;
+            let before = t.news(2).iter().map(|n| n.bumps.len()).sum::<usize>();
+            let with = t.room().players[2].id;
+            t.say(0, ToServer::Play(Play { bumps: vec![(mark, Bump { tick, with, push: (40, 0) })], ..Play::default() })).unwrap();
+            t.news(2).iter().map(|n| n.bumps.len()).sum::<usize>() - before
+        };
+        let hits = [0, 20, 100].map(|later| punch(&mut t, tick + later));
+        assert_eq!(hits, [1, 0, 1]);
     }
 
     #[test]

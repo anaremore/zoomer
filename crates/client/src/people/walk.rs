@@ -118,6 +118,21 @@ fn leave(t: f32) -> Pose {
     pose
 }
 
+/// One straight from the shoulder, with the whole body behind it.
+fn punch(t: f32) -> Pose {
+    // Back, out, and slowly home again.
+    let back = (1.0 - t / 0.07).clamp(0.0, 1.0) + ((t - 0.24) / 0.18).clamp(0.0, 1.0);
+    let out = 1.0 - back.min(1.0);
+    let mut pose = Pose::default();
+    pose.crouch(0.12 + 0.12 * out);
+    pose.arm(1.0, 0.7 + 0.95 * out, 0.12 - 0.05 * out, 2.1 * (1.0 - out));
+    pose.arm(-1.0, 1.0, 0.2, 2.0);
+    pose.turn(Joint::Torso, Quat::from_rotation_y(0.75 * out - 0.25) * Quat::from_rotation_x(-0.1 - 0.22 * out));
+    pose.turn(Joint::Head, Quat::from_rotation_y(0.2 - 0.6 * out));
+    pose.leg(-1.0, 0.45, 0.12, 0.3).leg(1.0, -0.35, 0.12, 0.35);
+    pose
+}
+
 /// Bent over the bodywork with an arm that means business.
 fn fix(t: f32) -> Pose {
     let mut pose = Pose::default();
@@ -207,6 +222,7 @@ pub fn pose(w: &Walker, frame: &Frame, phase: f32, t: f32, robbing: bool) -> (Po
             sprawl().blend(&idle(0.0), up).blend(&knees, kneel * 0.7)
         }
         Act::Leaving(t) => leave(t),
+        Act::Punching(t) => punch(t),
         Act::Entering(_, t) => {
             let (pose, moved) = enter(t, robbing);
             place.translation = moved;

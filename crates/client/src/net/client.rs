@@ -69,6 +69,8 @@ pub struct Client {
     driven: Vec<sim::Driven>,
     /// Those who repair or heave something.
     busy: Vec<sim::Walker>,
+    /// Everybody who is alive and on foot.
+    people: Vec<(u8, sim::Walker)>,
     /// Those that can be run into, and the step at which they were there.
     rivals: Vec<sim::Rival>,
     seen_at: f64,
@@ -264,6 +266,7 @@ impl Default for Client {
             bodies: Vec::new(),
             driven: Vec::new(),
             busy: Vec::new(),
+            people: Vec::new(),
             rivals: Vec::new(),
             seen_at: 0.0,
             shunned: Vec::new(),
@@ -544,6 +547,7 @@ impl Client {
         self.bodies.clear();
         self.driven.clear();
         self.busy.clear();
+        self.people.clear();
         self.rivals.clear();
         self.seen_at = 0.0;
         session.remotes.clear();
@@ -601,6 +605,9 @@ impl Client {
                     (oldest, count) = (oldest + track.age(tick), count + 1.0);
                 }
                 self.busy.extend(remote.foot.filter(|w| w.fixing));
+                if matches!(remote.life, sim::Life::Alive) {
+                    self.people.extend(remote.foot.map(|w| (p.id, w)));
+                }
                 if remote.foot.is_none() {
                     let certain = !finished && !remote.crashed && Share::is_certain(track.age(tick));
                     let car = remote.sits_in();
@@ -860,6 +867,10 @@ impl Client {
         world.cars.iter_mut().for_each(|b| b.s -= base);
         world.heavers.clear();
         world.heavers.extend(self.busy.iter().map(|w| sim::Walker { s: w.s - base, ..*w }));
+        // Nobody is punched where cars don't touch either.
+        let touch = self.room.as_ref().is_some_and(|r| r.setup.contact);
+        world.people.clear();
+        world.people.extend(self.people.iter().filter(|_| touch).map(|(id, w)| (*id, sim::Walker { s: w.s - base, ..*w })));
         world.driven.clone_from(&self.driven);
         world.driven.iter_mut().for_each(|d| d.body.s -= base);
         let mut rivals = self.rivals.clone();

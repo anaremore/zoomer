@@ -498,6 +498,11 @@ pub fn thud(speed: f32) -> Shot {
     ])
 }
 
+/// A fist that meets nothing but air.
+pub fn swing() -> Shot {
+    Shot::new([noise(0.12, 500.0, 0.9, 0.07).slide(1500.0, 0.05).attack(0.02)])
+}
+
 pub fn step(running: bool) -> Shot {
     let level = if running { 0.11 } else { 0.06 };
     Shot::new([

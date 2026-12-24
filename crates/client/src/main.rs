@@ -1257,6 +1257,11 @@ fn advance(
                 }
             }
             Event::Refused => game.say("TOO LATE", 0.9),
+            Event::Punched(true) => game.jolt(0.25),
+            Event::Floored => {
+                game.jolt(0.5);
+                game.tell(Kind::Trouble, "KNOCKED DOWN", 1.0);
+            }
             Event::Thrown(speed) => {
                 game.jolt((speed / 25.0).clamp(0.3, 1.0));
                 game.bursts.push(Burst::Thrown);
