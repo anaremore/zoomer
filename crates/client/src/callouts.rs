@@ -350,8 +350,10 @@ fn show(
             image.color = color;
         }
     }
-    if under.min_height != px(low) {
-        under.min_height = px(low);
+    // With a height of 0 the words could be squeezed to nothing.
+    let least = if low > 0.0 { px(low) } else { Val::Auto };
+    if under.min_height != least {
+        under.min_height = least;
     }
 }
 
