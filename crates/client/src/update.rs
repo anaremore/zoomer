@@ -348,11 +348,11 @@ fn run(
                 eprintln!("Updates: {}", trouble.text());
             }
             let soon = RETRY[u.missed.min(RETRY.len() - 1)];
-            u.missed += 1;
-            u.next_look = match &trouble {
-                Trouble::Missing => LOOK_AGAIN,
-                Trouble::Later(wait) => wait.as_secs_f32().max(soon),
-                _ => soon,
+            (u.missed, u.next_look) = match &trouble {
+                // We got through, and there is nothing for us.
+                Trouble::Missing => (0, LOOK_AGAIN),
+                Trouble::Later(wait) => (u.missed + 1, wait.as_secs_f32().max(soon)),
+                _ => (u.missed + 1, soon),
             };
             u.step = if quiet { Step::Nothing } else { Step::Failed(trouble.text()) };
         }
@@ -399,8 +399,8 @@ fn trial(u: &mut Updates, exit: &mut MessageWriter<AppExit>) {
             println!("Trial: failed, {why}");
             exit.write(AppExit::error());
         }
-        // Long enough to look, and to find out that this is a good version.
-        Step::Nothing if u.ran > PROVEN + 1.0 || u.next_look < LOOK_AGAIN - 8.0 && u.next_look > 10.0 => {
+        // Long enough to look, and to find out that this is a good version. Not while it tries again.
+        Step::Nothing if u.ran > PROVEN + 1.0 || u.missed == 0 && u.next_look < LOOK_AGAIN - 8.0 && u.next_look > 10.0 => {
             println!("Trial: all is well with {}", u.now());
             exit.write(AppExit::Success);
         }
