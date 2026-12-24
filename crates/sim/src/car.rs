@@ -21,6 +21,11 @@ const REVERSE: f32 = 14.0;
 const WHIP: (f32, f32) = (14.0, 24.0);
 /// Seconds without drive while changing gear.
 const SHIFT_SECONDS: f32 = 0.11;
+/// Revs, as a share of the red line, that the engine takes no harm from.
+const OVER_REV: f32 = 1.12;
+/// What more than that slows the car down by (m/s^2), and breaks of the engine in a second.
+const OVER_BRAKE: f32 = 12.0;
+const OVER_WEAR: f32 = 45.0;
 /// The front wheels turn this far, in radians.
 pub const LOCK: f32 = 0.66;
 /// How much of that a steering wheel gives in proportion. The rest comes on towards the
@@ -148,6 +153,8 @@ pub struct Car {
     pub damage: Damage,
     /// Seconds it has been going with something broken. See `Damage::limp`.
     pub(crate) ailing: f32,
+    /// What the engine has suffered from too many revs since that last showed.
+    pub(crate) strain: f32,
     /// The engine misses a beat, or the drivetrain slips, right now.
     pub misfiring: bool,
     pub slipping: bool,
@@ -183,6 +190,7 @@ impl Car {
             launch: 0.0,
             damage: Damage::default(),
             ailing: 0.0,
+            strain: 0.0,
             misfiring: false,
             slipping: false,
             bike: None,
@@ -372,9 +380,9 @@ impl Car {
                     g => (g + 1).min(limp.top_gear),
                 };
             } else if input.shift_down {
-                // Refuse gears that would wreck the engine, and reverse at speed.
+                // Any gear goes in, even one that wrecks the engine, but not reverse at speed.
                 let next = self.gear - 1;
-                if next >= -1 && (next > 0 || slow) && self.revs_in(next, forward, top) < 1.15 {
+                if next >= -1 && (next > 0 || slow) {
                     self.gear = next;
                 }
             }
@@ -522,6 +530,17 @@ impl Car {
             let punch = spec.punch.min(1.0 + forward.abs() * 0.05) * if boosting { 1.15 } else { 1.0 };
             let most = punch * self.kind.spec().grip * (1.0 - spec.front);
             drive = way * gas * (full * limp.power / reach * torque).min(most) * through;
+            if input.manual && self.gear > 0 && self.gear < limp.top_gear {
+                // Too low a gear for the speed holds it back much harder, until the back wheels
+                // lock up, and the engine doesn't take that for long.
+                let over = (revs - OVER_REV).max(0.0);
+                drive -= over * OVER_BRAKE;
+                self.strain += over * OVER_WEAR * dt;
+                if self.strain >= 1.0 {
+                    self.strain -= 1.0;
+                    self.damage.overrev(harm);
+                }
+            }
             // The engine holds the car back when you lift off.
             drive -= way * (1.0 - gas) * (0.5 + 1.8 * revs) * (3.0 / f32::from(self.gear.abs() + 2))
                 * f32::from(forward * way > 0.5);

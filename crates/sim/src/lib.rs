@@ -97,7 +97,7 @@ const CUT_ROOM: f32 = 24.0;
 /// Sliding closer to a wall than this is a wall pass, on courses that pay for it.
 const WALL_GAP: f32 = 2.2;
 const NO_WALL: (f32, f32, f32) = (0.0, 0.0, WALL_GAP);
-const RESPAWN_SPEED: f32 = 48.0;
+const RESPAWN_SPEED: f32 = 12.0;
 
 /// Past the edge line. No traffic here, but it slows cars, and slow balls end up in it.
 pub const ROUGH: f32 = 11.3;
@@ -1522,7 +1522,16 @@ impl World {
                 }
             }
             let (before, high) = (self.car.body(), self.car.fall);
-            if let Some(blow) = self.car.step(input, boosting, self.road, self.harm, self.weather, DT) {
+            let engine = self.car.damage;
+            let blow = self.car.step(input, boosting, self.road, self.harm, self.weather, DT);
+            if self.car.damage.step(Part::Engine) > engine.step(Part::Engine) {
+                // From too many revs: what a hit breaks comes below.
+                events.push(Event::Broke(Part::Engine));
+                if self.disabled() && !engine.is_stuck() {
+                    events.push(Event::Disabled);
+                }
+            }
+            if let Some(blow) = blow {
                 let lost = blow.lost;
                 self.drop_drift();
                 self.wear(blow, events);
@@ -1683,6 +1692,7 @@ impl World {
         self.boost *= 0.5;
         self.car.boosting = false;
         events.push(Event::Crash);
+        self.break_down(events);
         let way = if self.car.velocity_s() < 0.0 { -1.0 } else { 1.0 };
         if let Some(chase) = &mut self.chase {
             chase.way = way;
@@ -1711,10 +1721,7 @@ impl World {
         let lane = lanes
             .max_by(|&a, &b| self.room_ahead(a, back).order(&self.room_ahead(b, back)))
             .unwrap_or(0);
-        // Leave room for a run-up when the ball is close.
-        let away = (self.ball.pos.s - self.car.s).abs();
-        let speed = if self.mode == Mode::Golf { RESPAWN_SPEED.min(12.0 + away * 0.5) } else { RESPAWN_SPEED };
-        let speed = if self.chase.is_some() { chase::AFTER_CRASH } else { speed };
+        let speed = if self.chase.is_some() { chase::AFTER_CRASH } else { RESPAWN_SPEED };
         let speed = if self.disabled() { 0.0 } else if self.is_downhill() { downhill::AGAIN } else { speed };
         if self.traffic.hole && (self.car.s - COURSE_LENGTH).abs() < 45.0 {
             // With room to go round the hole this time.

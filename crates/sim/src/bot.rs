@@ -698,7 +698,8 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
                 } else if was_beside {
                     1.2
                 } else if lost > spec.crash_speed {
-                    5.0
+                    // After that it takes a repair, if anything breaks at all.
+                    if w.harm == Harm::Off { 5.0 } else { 11.0 }
                 } else {
                     0.8 + lost * 0.12
                 };

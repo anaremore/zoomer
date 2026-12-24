@@ -8,8 +8,12 @@
 use crate::{ghost::DEADLY_ON_FOOT, *};
 
 /// How fast people go, in m/s.
-pub const JOG: f32 = 4.4;
-pub const RUN: f32 = 7.6;
+pub const JOG: f32 = 5.0;
+pub const RUN: f32 = 8.6;
+/// Running takes this much of the boost a second. Whoever doesn't gets their breath back, up to a part of it.
+const SPRINT: f32 = 0.11;
+const BREATHE: f32 = 0.05;
+const BREATH: f32 = 0.33;
 const JUMP: f32 = 5.2;
 /// Any vehicle slower than this can be entered, and left without falling over.
 pub const SLOW_ENOUGH: f32 = 7.0;
@@ -487,6 +491,26 @@ impl World {
             })
     }
 
+    /// Whether they can run now, which takes boost: what is left of it goes along into the next car.
+    fn sprint(&mut self, input: Input, fixing: bool) -> bool {
+        if self.putt.is_some() {
+            // Every hole starts with the same boost, and that is for the ball.
+            return input.run;
+        }
+        if !input.run {
+            // Only once they let go, or they would run in tiny steps.
+            if self.boost < BREATH {
+                self.boost = (self.boost + BREATHE * DT).min(BREATH);
+            }
+            return false;
+        }
+        let runs = self.boost > 0.0;
+        if input.walk.0.long_side(input.walk.1) > 0.1 && !fixing {
+            self.boost = (self.boost - SPRINT * DT).max(0.0);
+        }
+        runs
+    }
+
     pub(crate) fn on_foot(&mut self, input: Input, events: &mut Vec<Event>) {
         let Some(mut w) = self.foot else { return };
         // How high they are above it is what matters below.
@@ -496,7 +520,8 @@ impl World {
         let mut entered = None;
         match w.act {
             Act::Free => {
-                w.stride(input, ground);
+                let run = self.sprint(input, w.fixing);
+                w.stride(Input { run, ..input }, ground);
                 let at = self.to_heave(&w).unwrap_or(self.ride);
                 if w.fixing && let Some(b) = self.vehicle(at as usize) {
                     w.yaw = (b.x - w.x).angle_over(b.s - w.s);

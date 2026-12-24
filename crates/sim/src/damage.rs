@@ -308,6 +308,13 @@ impl Damage {
         self.set(part, level);
     }
 
+    /// The engine wears a little from turning too fast.
+    pub(crate) fn overrev(&mut self, harm: Harm) {
+        if harm != Harm::Off {
+            self.add(Part::Engine, 1.0);
+        }
+    }
+
     /// What bent steering alone pulls to the right, m/s^2.
     pub(crate) fn bend(&self, harm: Harm) -> f32 {
         self.bad(Part::Steering) * if self.bent_left { -2.4 } else { 2.4 } * harm.felt()
@@ -398,6 +405,15 @@ impl World {
     /// Too badly damaged to go anywhere.
     pub fn disabled(&self) -> bool {
         self.car.damage.is_stuck()
+    }
+
+    /// After a crash the car goes nowhere until somebody repairs it, wherever they can get out for that.
+    pub(crate) fn break_down(&mut self, events: &mut Vec<Event>) {
+        let waits = self.harm != Harm::Off && self.putt.is_none() && self.chase.is_none() && !self.is_set_right();
+        if waits && !self.disabled() {
+            self.car.damage.set(Part::Engine, WORST);
+            events.push(Event::Disabled);
+        }
     }
 
     /// The car takes damage from a hit.
