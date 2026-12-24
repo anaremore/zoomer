@@ -71,8 +71,12 @@ const SETTLES: f32 = 0.55;
 const TRAVEL: f32 = 0.10;
 /// How much of the speed it comes down with it bounces up again: on its wheels, and on bare metal.
 const BOUNCE: (f32, f32) = (0.12, 0.18);
-/// Metal on the road.
-const SCRAPE: f32 = 0.72;
+/// Metal on the road. Where nothing weighs much it bites as well as anywhere, or a slide would never end there.
+const SCRAPE: f32 = 0.78;
+/// How soon a car stops going round on its bodywork: what it loses at any rate, rad/s^2, and more the faster it is, 1/s.
+const GRINDS: (f32, f32) = (1.2, 1.2);
+/// How much of what drags at a corner turns the car round. With all of it, one corner after the other would keep it going.
+const LEVERS: f32 = 0.2;
 /// More tilted than this no wheel springs or grips any more, and it is only something to lie on.
 const WHEELS: f32 = 0.45;
 /// How hard one that stands on an edge starts to go over the way it leans, rad/s^2.
@@ -467,6 +471,7 @@ impl Car {
                 touches[..count].iter_mut().filter(|c| c.came < c.climb + c.leaves).for_each(|c| c.push += push / n);
             }
         }
+        let mut rubbed = 0.0;
         for _ in 0..4 {
             for c in &mut touches[..count] {
                 let short = c.climb + c.leaves - m.lifts(c.at, c.arm);
@@ -489,7 +494,10 @@ impl Car {
                 );
                 let most = SCRAPE * push;
                 let share = (most / stops.0.long_side(stops.1).max(most).max(1e-6)).min(1.0);
+                let spin = m.spin;
                 m.push(c.at, c.arm, 0.0, (stops.0 * share, stops.1 * share), hull.heavy);
+                m.spin = spin + (m.spin - spin) * LEVERS;
+                rubbed += (stops.0 * share).long_side(stops.1 * share);
             }
         }
         t.hit = None;
@@ -503,11 +511,24 @@ impl Car {
             let from = if nose { (0.0, f.sign()) } else { (side, 0.0) };
             t.hit = Some(Blow { lost, at: ((r / b.half_width).clamp(-1.0, 1.0), (f / b.half_length).clamp(-1.0, 1.0)), from });
         }
-        t.scrapes = !metal.is_empty() || t.scrapes && up < 0.8 && carried <= 0.0 && t.high < road.floor(b.x, b.s) + rests(&spec, up) + 0.12;
+        // It trembles a little, and leans on more than one thing when it has come to rest.
+        let near = if m.side.long_side(m.forward) < 0.5 { 0.4 } else { 0.12 };
+        t.scrapes = !metal.is_empty() || t.scrapes && up < 0.8 && carried <= 0.0 && t.high < road.floor(b.x, b.s) + rests(&spec, up) + near;
         t.load = if weight > 0.01 { (1.15 * carried / weight).min(1.0) } else if carried > 0.0 { 1.0 } else { 0.0 };
 
         if !metal.is_empty() {
             (m.rolling, m.pitching) = (m.rolling * (1.0 - ROCKS * dt), m.pitching * (1.0 - ROCKS * dt));
+        }
+        if t.scrapes {
+            // The corners only get a part of the friction. The rest slows down all of the car, which doesn't trip it.
+            // Nor does it hold the middle of one that tips over a corner.
+            let high = t.high - road.floor(b.x, b.s);
+            let slides = (m.side - m.rolling * high, m.forward + m.pitching * high);
+            let rest = (SCRAPE * car::G * dt - rubbed).max(0.0);
+            let share = (rest / slides.0.long_side(slides.1).max(0.01)).min(1.0);
+            (m.side, m.forward) = (m.side - slides.0 * share, m.forward - slides.1 * share);
+            let spin = m.spin.abs();
+            m.spin = (spin - (GRINDS.0 + GRINDS.1 * spin) * dt).max(0.0) * m.spin.sign();
         }
 
         let slow = m.side.long_side(m.forward) < 0.35 && m.rolling.abs().max(m.pitching.abs()) < 0.4 && m.spin.abs() < 0.4;
@@ -517,7 +538,7 @@ impl Car {
                 m = Motion { side: 0.0, forward: 0.0, rise: 0.0, rolling: 0.0, pitching: 0.0, spin: 0.0 };
             } else {
                 // Nothing balances on an edge for long.
-                m.rolling -= off.0.sign() * t.tilt.pitch.cosine() * f32::from(off.0.abs() > 0.02) * TOPPLES * dt;
+                m.rolling -= (off.0 / 0.01).clamp(-1.0, 1.0) * t.tilt.pitch.cosine() * TOPPLES * dt;
                 m.pitching += off.1.sign() * TOPPLES * dt;
                 let (sin, cos) = t.tilt.pitch.sine_cosine();
                 if cos < 0.2 {
@@ -705,7 +726,8 @@ mod tests {
                 assert!(car.speed.abs() < 0.3 && car.fall.y.abs() < 0.8, "{kind:?} dropped at {turn}: {was:?} at {} m/s, {:?}", car.speed, car.tumble);
                 (0..TICK_RATE).for_each(|_| step(&mut car, road));
                 let off = wrap(was.3.unwrap_or(0.0) - car.tumble.map_or(0.0, |t| t.tilt.roll)).abs();
-                assert!(off < 0.02 && (was.2 - car.fall.y).abs() < 0.02, "{kind:?} dropped at {turn} still moves: {off}");
+                // One that leans against a ledge may still creep.
+                assert!(off < 0.03 && (was.2 - car.fall.y).abs() < 0.02, "{kind:?} dropped at {turn} still moves: {off}");
             }
         }
     }
@@ -723,6 +745,25 @@ mod tests {
                     assert!(car.tumble.is_none_or(|t| t.tilt.up() > 0.8 && !t.scrapes), "{kind:?} at {speed}: {:?}", car.tumble);
                 }
                 assert!(flew, "{kind:?} at {speed} never left the ground");
+            }
+        }
+    }
+
+    /// On its roof or side it slides for a while, but doesn't go round and round, not even on the moon.
+    #[test]
+    fn metal_stops_a_car() {
+        for kind in cars() {
+            for (road, s) in [(Road::MovieStudio, 600.0), (Road::MovieStudio, 880.0)] {
+                for roll in [FRAC_PI_2, PI] {
+                    let mut car = Car { x: 6.0, s, speed: 47.0, spin: 3.0, ..Car::new(kind) }.tilted(0.05, Tilt { roll, ..Tilt::default() });
+                    let (mut spins, mut slides) = (0.0, 0.0);
+                    for i in 0..15 * TICK_RATE {
+                        step(&mut car, road);
+                        spins += DT * f32::from(car.is_overturned() && car.spin.abs() > 0.4);
+                        slides = if car.speed.abs() > 0.5 { i as f32 * DT } else { slides };
+                    }
+                    assert!(spins < 2.0 && (4.0..9.0).contains(&slides), "{kind:?} at {s}, {roll}: spins {spins} s, slides {slides} s");
+                }
             }
         }
     }
