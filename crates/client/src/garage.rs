@@ -5,7 +5,7 @@ use sim::CarKind;
 
 use crate::{
     bikes, cargo, fleet, legends,
-    bodywork::{self, DOOR_MIRROR, Frame, glass_of},
+    bodywork::{self, CAB_MIRROR, DOOR_MIRROR, Frame, glass_of},
     art::{Rgb, Shape},
     people::Arms,
     rides,
@@ -355,6 +355,10 @@ pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Frame, (f32, f32))> {
         CarKind::Dogleg => (v(1.00, 0.96, -0.334), DOOR_MIRROR),
         CarKind::Police => (v(1.07, 0.95, -0.414), DOOR_MIRROR),
         CarKind::Pickup => (v(1.13, 1.22, -0.704), fleet::TRUCK_MIRROR),
+        CarKind::Sedan | CarKind::Taxi => (v(0.94, 0.98, -0.614), DOOR_MIRROR),
+        CarKind::Van => (v(1.03, 1.39, -2.034), DOOR_MIRROR),
+        CarKind::Woodie => (v(0.96, 1.13, -0.504), DOOR_MIRROR),
+        CarKind::Truck => (v(1.38, 2.2, 0.396 - kind.spec().half_length), CAB_MIRROR),
         CarKind::Bus => (v(1.41, 1.95, -4.844), fleet::BUS_MIRROR),
         _ => match legends::make(kind) {
             Some(make) => (make.mirror - Vec3::Z * 0.016, DOOR_MIRROR),

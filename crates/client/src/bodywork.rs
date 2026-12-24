@@ -454,6 +454,8 @@ pub fn mirror(m: &mut Shape, at: Vec3, paint: Rgb) {
 
 /// Half the size of a mirror from edge to edge, and how round its corners are.
 pub type Frame = (Vec2, f32);
+/// As tall as those of big trucks are.
+pub const CAB_MIRROR: Frame = (Vec2::new(0.11, 0.30), 0.05);
 pub const DOOR_MIRROR: Frame = (Vec2::new(0.10, 0.065), 0.048);
 /// How much of a mirror is glass, the rest is its rim. And how far in from the rim that lies.
 const INNER: f32 = 0.88;
@@ -843,8 +845,10 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     CAB.band(&mut cab, (0.50, 0.84), 0.10, |z| z < -0.6, CHROME);
     CAB.band(&mut cab, (1.26, 1.34), 0.014, |z| z.abs() < 0.85, stripe);
     lamp(&mut cab, v(0.86, 0.98, -1.19), 0.12, true, LAMP);
-    cab.cube(v(1.36, 2.2, -0.86), v(0.12, 0.62, 0.18), SEAL);
-    cab.rod(v(1.1, 2.5, -0.8), v(1.36, 2.45, -0.86), 0.02, 4, SEAL);
+    housing(&mut cab, v(1.38, 2.2, -0.86), CAB_MIRROR, 0.12, SEAL);
+    for y in [1.96, 2.44] {
+        cab.rod(v(1.1, y + 0.03, -0.82), v(1.34, y, -0.88), 0.018, 4, SEAL);
+    }
     cab.mirrored();
     cab.cube(v(0.0, 1.22, -1.2), v(1.3, 0.62, 0.05), RUBBER);
     for i in 0..6 {
