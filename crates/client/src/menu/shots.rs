@@ -308,6 +308,10 @@ fn spilled(w: &World) -> Vec<String> {
     let Some(mut texts) = w.try_query::<Seen>() else { return vec![] };
     let mut found = Vec::new();
     for (entity, text, laid, node, at, seen, target) in texts.iter(w) {
+        // On a key these are drawn so large that the line they stand in is higher than the key.
+        if ["`", "'", "^", "\u{B4}", "\""].contains(&text.trim()) {
+            continue;
+        }
         // What is turned on purpose, like the ribbon of a badge, is left out.
         if text.trim().is_empty() || !seen.get() || node.size.x < 1.0 || at.matrix2.x_axis.y.abs() > 1e-3 {
             continue;
