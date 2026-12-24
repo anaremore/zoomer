@@ -118,6 +118,8 @@ enum Inside {
     Arm(f32),
     Revs,
     Speed,
+    /// See `rides::front_posts`. Only there from outside, like the driver.
+    Posts,
     /// Sits where the camera goes, so it is only there from outside.
     Driver,
 }
@@ -1422,12 +1424,17 @@ fn spawn_player(
     };
     let lowrider = if taken { crew::ride(w, w.ride) } else { None };
     let low = if lowrider.is_some() { crew::LOWER } else { 0.0 };
+    let is_low = lowrider.is_some();
     let body = if let Some(lowrider) = lowrider {
         lowrider
     } else if rides::from_the_road(kind) && taken && !v.kind.is_legend() {
         rides::driven(v.kind, v.color)
     } else {
         trim::body(kind, paint, wear)
+    };
+    let (posts, body) = match rides::front_posts(kind, &body).filter(|_| !is_low) {
+        Some((posts, rest)) => (Some(posts), rest),
+        None => (None, body),
     };
     let bike = kind.is_bike();
     for e in &old {
@@ -1498,6 +1505,9 @@ fn spawn_player(
                     part,
                 ));
             };
+            if let Some(posts) = posts {
+                part(posts, Vec3::ZERO, Inside::Posts);
+            }
             let eye = fit.eye;
             if bike {
                 part(bikes::hands(kind, who.arms().hands), Vec3::ZERO, Inside::Steering);
@@ -1653,7 +1663,7 @@ fn inside(
     for (part, mut t, mut visible) in &mut parts {
         let on = match part {
             Inside::Steering | Inside::Arm(_) => view == View::Cockpit,
-            Inside::Driver => !view.on_board(),
+            Inside::Driver | Inside::Posts => !view.on_board(),
             _ => matches!(view, View::Cockpit | View::Dash),
         };
         visible.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
@@ -1676,7 +1686,7 @@ fn inside(
             Inside::Speed => {
                 t.rotation = Quat::from_rotation_z(garage::gauge_angle(car.speed.abs() / top));
             }
-            Inside::Cabin | Inside::Driver => {}
+            Inside::Cabin | Inside::Driver | Inside::Posts => {}
         }
     }
 }

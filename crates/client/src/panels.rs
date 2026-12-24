@@ -130,6 +130,63 @@ fn shade(color: Rgb, by: f32) -> Rgb {
     part(16) | part(8) | part(0)
 }
 
+/// The doors from inside, and the posts of the windshield. `up` is where the roof is.
+pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), up: f32) {
+    let it = look(kind);
+    let (shell, low, top) = (it.shell, shade(it.shell, 0.72), shade(it.shell, 1.28));
+    m.indoors();
+    // What the middle of the door is covered with, and the seams in it.
+    let (cover, seam) = match it.family {
+        Family::Twin | Family::Cab => (paint, low),
+        Family::Office => (shade(shell, 1.7), low),
+        Family::Counter | Family::Boulevard => (CREAM, shade(CREAM, 0.84)),
+        Family::Cowl => (0xB9764A, 0x8F5836),
+    };
+    for side in [-1.0f32, 1.0] {
+        let x = middle + side * w;
+        // Something on the door: how far it sticks out, from where to where up and along, and its color.
+        let face = x - side * 0.05;
+        let on = |m: &mut Shape, out: f32, y: (f32, f32), z: (f32, f32), color: Rgb| {
+            m.cube(v(face - side * (out / 2.0 - 0.01), (y.0 + y.1) / 2.0, (z.0 + z.1) / 2.0), v(out + 0.02, y.1 - y.0, z.1 - z.0), color);
+        };
+        m.block_at(x, (-0.95, -0.255), (0.05, -1.05, 1.0), (0.05, -1.05, 1.0), shell);
+        on(m, 0.012, (-0.93, -0.62), (-0.60, 0.98), low);
+        on(m, 0.022, (-0.275, -0.235), (-0.655, 1.0), top);
+        on(m, 0.010, (-0.465, -0.315), (-0.585, 0.95), cover);
+        match it.family {
+            // Stitched, as on a good sofa.
+            Family::Boulevard | Family::Cowl => {
+                for i in 0..14 {
+                    let z = -0.53 + i as f32 * 0.105;
+                    on(m, 0.016, (-0.455, -0.325), (z - 0.006, z + 0.006), seam);
+                }
+            }
+            Family::Counter => on(m, 0.014, (-0.405, -0.375), (-0.585, 0.95), paint),
+            _ => on(m, 0.015, (-0.472, -0.458), (-0.60, 0.96), if it.family == Family::Twin { it.hot } else { it.rim }),
+        }
+        // To pull it shut, and to open it again.
+        on(m, 0.066, (-0.545, -0.505), (-0.44, 0.10), top);
+        on(m, 0.012, (-0.392, -0.340), (-0.555, -0.455), INK);
+        on(m, 0.026, (-0.372, -0.358), (-0.545, -0.475), it.rim);
+        let round = |m: &mut Shape, out: f32, y: f32, z: f32, r: f32, color: Rgb| {
+            m.rod(v(face, y, z), v(face - side * out, y, z), r, 12, color);
+        };
+        if matches!(it.family, Family::Twin | Family::Boulevard) {
+            round(m, 0.018, -0.735, -0.48, 0.088, it.rim);
+            round(m, 0.024, -0.735, -0.48, 0.076, INK);
+            round(m, 0.032, -0.735, -0.48, 0.026, cover);
+        } else {
+            // No button does this here.
+            round(m, 0.030, -0.625, -0.40, 0.026, it.rim);
+            m.rod(v(face - side * 0.034, -0.625, -0.40), v(face - side * 0.034, -0.575, -0.30), 0.009, 5, it.rim);
+            round(m, 0.062, -0.575, -0.30, 0.014, INK);
+        }
+        // Posts that lean back to the roof, with an edge where the lining ends.
+        let post = shade(shell, 1.1);
+        m.block_at(x * 0.99, (-0.25, up), (0.045, -1.05, -0.95), (0.04, -0.48, -0.40), post);
+    }
+}
+
 /// The dashboard from door to door, with everything on it. `middle` is where the middle of the car is, `w` half as
 /// wide as it is, and `front` where it ends.
 pub fn build(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w, front): (f32, f32, f32)) {

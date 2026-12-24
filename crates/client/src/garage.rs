@@ -291,14 +291,7 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
     let front = hollow(kind).filter(|_| open).map_or(-1.08, |h| (h.1 - eye.z).max(-1.08));
     panels::build(&mut m, kind, paint, (middle, w, front));
     if !open {
-        for side in [-1.0, 1.0] {
-            let x = middle + side * w;
-            // Doors, and pillars leaning back to the roof.
-            m.block_at(x, (-0.95, -0.24), (0.05, -1.05, 1.0), (0.03, -1.05, 1.0), DARK);
-            m.cube(v(x - side * 0.05, -0.33, -0.2), v(0.06, 0.05, 0.7), paint);
-            let up = spec.height - 0.05 - eye.y;
-            m.block_at(x * 0.99, (-0.25, up), (0.045, -1.05, -0.95), (0.04, -0.48, -0.40), DARK);
-        }
+        panels::doors(&mut m, kind, paint, (middle, w), spec.height - 0.05 - eye.y);
         m.cube(v(middle, -0.95, -0.1), v(w * 2.0, 0.05, 2.0), DARK);
         // Mirror.
         let up = spec.height - 0.16 - eye.y;

@@ -158,6 +158,28 @@ pub fn driven(kind: Kind, color: u32) -> Shape {
     if from_the_road(kind.car()) { it.opened(room(kind.car()).1, LINING) } else { it }
 }
 
+/// Takes the posts beside the windshield off a body. They are as wide as looks right from outside, and right in
+/// front of the driver, who has slim ones in the cabin instead.
+pub fn front_posts(kind: CarKind, body: &Shape) -> Option<(Shape, Shape)> {
+    // Where the windshield begins and ends: how high, and how far ahead. Then how far out the posts are: the mirrors
+    // come right after them.
+    let (low, high, out) = match kind {
+        CarKind::Taxi | CarKind::Sedan => ((0.875, -0.92), (1.43, -0.22), 0.826),
+        CarKind::Woodie => ((1.03, -0.78), (1.70, -0.34), 0.856),
+        CarKind::Van => ((1.17, -2.52), (2.26, -2.02), 0.966),
+        CarKind::Truck => {
+            let ahead = kind.spec().half_length - 1.2;
+            ((1.73, -1.08 - ahead), (3.0, -0.66 - ahead), 1.166)
+        }
+        _ => return None,
+    };
+    Some(body.split(|p| {
+        let t = (p.y - low.0) / (high.0 - low.0);
+        let z = p.z - (low.1 + (high.1 - low.1) * t);
+        p.y > low.0 - 0.025 && p.y < high.0 - 0.045 && (-0.06..0.20).contains(&z) && p.x.abs() > 0.45 && p.x.abs() < out
+    }))
+}
+
 /// The inside of the posts and the roof.
 pub const LINING: Rgb = 0x3B3156;
 
