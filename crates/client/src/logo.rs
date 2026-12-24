@@ -12,6 +12,7 @@ use crate::{
     Effects, lettering,
     menu::{Menu, draw, ui::Fonts},
     settings::Settings,
+    warm::Warming,
 };
 
 const DRAWING: &str = include_str!("../logo/logo.svg");
@@ -345,11 +346,11 @@ impl Entrance {
     }
 }
 
-fn enter(mut entrance: ResMut<Entrance>, menu: Res<Menu>, settings: Res<Settings>, time: Res<Time<Real>>, mut pieces: Query<(&Piece, &mut UiTransform)>) {
+fn enter(mut entrance: ResMut<Entrance>, menu: Res<Menu>, warming: Res<Warming>, settings: Res<Settings>, time: Res<Time<Real>>, mut pieces: Query<(&Piece, &mut UiTransform)>) {
     if !menu.is_home() {
         return;
     }
-    if !entrance.held {
+    if !entrance.held && !warming.is_on() {
         // Frames take long while the game starts, and it would be over before anybody sees it.
         entrance.clock += time.delta_secs().min(1.0 / 30.0);
         let skipped = !SHOW || settings.effects != Effects::Full || menu.is_pressed();

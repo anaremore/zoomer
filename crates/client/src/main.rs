@@ -821,6 +821,9 @@ fn main() -> AppExit {
         .add_systems(Last, (film::put_back, glide::put_back))
         .add_systems(PreUpdate, binds::Labels::learn.after(bevy::input::InputSystems))
         .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw), keep_recording.after(advance)));
+    if !automated || flag("--page") {
+        app.add_plugins(warm::page);
+    }
     if let Some(file) = showroom {
         app.add_plugins(preview::Showroom(file, only, wear, hurt));
     }
@@ -1343,11 +1346,15 @@ fn take_screenshots(
     mut taken: Local<usize>,
     mut last: Local<f32>,
     mut late: Local<u32>,
+    warming: Res<warm::Warming>,
     mut exit: MessageWriter<AppExit>,
 ) {
     use bevy::render::view::screenshot::save_to_disk;
     const COUNT: usize = 8;
     let Some(dir) = &shots.0 else { return };
+    if warming.is_on() {
+        return;
+    }
     if let Some(count) = shots.1 {
         // With `--steady` there are 120 frames in a second.
         *late += u32::from(game.at.is_none() || time.elapsed_secs() > 3.0);
