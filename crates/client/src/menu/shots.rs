@@ -1091,6 +1091,8 @@ fn script() -> Vec<Step> {
         Wait(1.0),
         Check("but not for long", |w| w.resource::<Menu>().tried_horn() == 0),
         Shot("shop-horn"),
+        // Past the speakers.
+        RIGHT,
         RIGHT,
         Check("the dashboard has something to look at", |w| tries(w, "bobble_dog")),
         Wait(1.0),
@@ -1106,6 +1108,7 @@ fn script() -> Vec<Step> {
         RIGHT,
         Wait(1.0),
         Shot("shop-buddy"),
+        LEFT,
         LEFT,
         LEFT,
         LEFT,
