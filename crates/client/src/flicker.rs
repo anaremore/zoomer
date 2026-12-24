@@ -371,6 +371,7 @@ fn nothing_flickers_beside_the_road() {
     for which in 0..crate::rough::shops::SHOPS.len() {
         add(format!("shop {which}"), &|m| crate::rough::shops::shop(m, &crate::rough::shops::SHOPS[which], 14.0, which as i32));
     }
+    all.extend(crate::quarry::benches::build().into_iter().enumerate().map(|(i, draw)| (format!("quarry {i}"), draw())));
     look_at_all(all.into_iter().map(|(name, m)| -> Job {
         // What a shop has in its window stands anywhere, and narrow sides may meet.
         let least = if name.starts_with("building") { 300.0 } else { 20.0 };

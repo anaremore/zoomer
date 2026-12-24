@@ -29,7 +29,7 @@ const POND: [Rgb; 3] = [0x7FE3D2, 0x3CC7BC, 0x1FA7A9];
 /// Meters from one layer to the next.
 const LAYER: f32 = 12.0;
 /// Where the rock begins on both sides of the road.
-const LEFT: f32 = -HALF_ROAD - 0.6;
+pub(super) const LEFT: f32 = -HALF_ROAD - 0.6;
 const RIGHT: f32 = EDGE + 0.6;
 const FIRST: f32 = -700.0;
 /// Here the last straight reaches the rock under the third round.
@@ -319,25 +319,49 @@ impl Above {
     }
 }
 
+/// The rock on the left at a distance along the road, and how far the fields above it go.
+fn rise(above: &Above, s: f32) -> (Cut, Vec3) {
+    let foot = at(ROAD, LEFT, 0.0, s);
+    let h = heading(ROAD, s);
+    let way = v(-h.cos(), 0.0, -h.sin());
+    let met = above.meet(foot, way, s);
+    let usual = 6.0 - foot.y * 0.55;
+    let (far, top) = match met {
+        Some((far, y)) if far < usual + 40.0 => (far, y),
+        _ => (usual, 0.0),
+    };
+    let top = foot + way * far + Vec3::Y * (top - foot.y);
+    let field = foot + way * met.map_or(700.0, |m| m.0.min(700.0)).max(far) + Vec3::Y * (top.y - foot.y);
+    let over = ROAD.elevation(s) + floor(-HALF_ROAD + 0.01, s - 0.01);
+    (Cut { foot, top, over, shift: 0.0, seed: (s / 15.0).floor() as i32 }, field)
+}
+
+/// For whatever stands on the rock.
+pub(super) struct Ledges(Above);
+
+impl Ledges {
+    pub(super) fn new() -> Self {
+        Self(Above::new())
+    }
+
+    /// Those on the left there, from the lowest one up: the edge that one sees from the road, and the foot of the rock behind.
+    pub(super) fn left(&self, s: f32) -> Vec<(Vec3, Vec3)> {
+        let (cut, _) = rise(&self.0, s);
+        let line = cut.line();
+        let flat = line.windows(2).filter(|w| w[1].1 == 100 && w[0].0.y > cut.over + 2.0 && w[0].0.distance(w[1].0) > 1.0);
+        flat.map(|w| (w[0].0, w[1].0)).collect()
+    }
+}
+
 /// To the left of the road: up to the round above it, or to the fields around the quarry.
 fn outside(above: &Above, from: f32, to: f32) -> Shape {
     let mut m = Shape::new();
     let mut lines: Vec<(Cut, Vec3)> = Vec::new();
     for s in cuts(from, to) {
-        let foot = at(ROAD, LEFT, 0.0, s);
-        let h = heading(ROAD, s);
-        let way = v(-h.cos(), 0.0, -h.sin());
-        let met = above.meet(foot, way, s);
-        let usual = 6.0 - foot.y * 0.55;
-        let (far, top) = match met {
-            Some((far, y)) if far < usual + 40.0 => (far, y),
-            _ => (usual, 0.0),
-        };
-        let top = foot + way * far + Vec3::Y * (top - foot.y);
-        let field = foot + way * met.map_or(700.0, |m| m.0.min(700.0)).max(far) + Vec3::Y * (top.y - foot.y);
+        let (rock, field) = rise(above, s);
         let deep = |s: f32| ROAD.elevation(s) + floor(-HALF_ROAD + 0.01, s);
-        let cut = |over: f32| Cut { foot, top, over, shift: 0.0, seed: (s / 15.0).floor() as i32 };
-        lines.push((cut(deep(s - 0.01)), field));
+        let cut = |over: f32| Cut { over, ..rock };
+        lines.push((rock, field));
         if JUMPS.iter().any(|j| (j.lip - s).abs() < 0.05) {
             lines.push((cut(deep(s + 0.01)), field));
         }

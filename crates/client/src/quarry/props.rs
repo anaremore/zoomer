@@ -6,7 +6,7 @@ use sim::{
     quarry::{BLASTS, BLAST_REACH, Below, EDGE, JUMPS, Jump, LOADS_END, SIDE, floor},
 };
 
-use super::{CREAM, DARK, ORANGE, PAINT, RED, ROAD, machines, rand, there, v};
+use super::{CREAM, DARK, ORANGE, PAINT, RED, ROAD, benches, machines, rand, there, v};
 use crate::{
     art::{Rgb, Shape, build_all},
     courses::Piece,
@@ -297,6 +297,7 @@ pub fn build() -> Vec<Piece> {
         m.add(&portal(), there(0.0, 0.0, 3081.0));
         m
     }));
+    jobs.extend(benches::build());
     for i in 0..9 {
         let from = -300.0 + i as f32 * 200.0;
         jobs.push(Box::new(move || growth(from, from + 200.0)));

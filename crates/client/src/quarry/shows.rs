@@ -6,7 +6,7 @@ use sim::{
     quarry::{BLASTS, BLAST_EVERY, BLAST_WARNING, Below, JUMPS, floor, since_blast},
 };
 
-use super::{CREAM, ORANGE, RED, ROAD, digger, rand, there, v};
+use super::{CREAM, ORANGE, RED, ROAD, benches, digger, rand, there, v};
 use crate::{
     Game,
     art::{Ink, Shape},
@@ -44,7 +44,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     });
     let shore = [(400.0, -120.0, 2.2), (168.0, 60.0, -0.9)]
         .map(|(x, z, turn)| Transform::from_xyz(x, super::BOTTOM - 0.3, z).with_rotation(Quat::from_rotation_y(turn)));
-    for (i, place) in rim.into_iter().chain(shore).enumerate() {
+    for (i, place) in rim.into_iter().chain(shore).chain(benches::dug()).enumerate() {
         let place = place.with_scale(Vec3::splat(digger::SIZE));
         for (k, range) in [0.0..DIGGER_AFAR, DIGGER_AFAR..f32::MAX].into_iter().enumerate() {
             let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(range.start, range.end) };
@@ -66,6 +66,14 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
                 let ends = (at(ROAD, x, 0.8, j.lip + 1.0), at(ROAD, x, 0.8, j.land - 1.6));
                 spawn(one.clone(), Transform::from_translation(ends.0), Show::Stone(ends.0, ends.1, i as f32 / count as f32 + x * 0.013));
             }
+        }
+    }
+    // Over the road too.
+    for (s, ..) in benches::BRIDGES {
+        let count = 9;
+        for i in 0..count {
+            let ends = [benches::SPAN.0, benches::SPAN.1].map(|x| at(ROAD, x, benches::BELT + 0.45, s));
+            spawn(one.clone(), Transform::from_translation(ends[0]), Show::Stone(ends[0], ends[1], (i as f32 + rand(i, s as i32) * 0.5) / count as f32));
         }
     }
     let lamp = meshes.add(puff(RED, true));

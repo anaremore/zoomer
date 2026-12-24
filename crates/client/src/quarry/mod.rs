@@ -15,6 +15,7 @@ use crate::{
     track::{at, facing, on_road},
 };
 
+pub mod benches;
 pub mod digger;
 mod ground;
 pub mod machines;
