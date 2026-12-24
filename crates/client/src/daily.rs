@@ -91,7 +91,7 @@ static DECK: [[Card; 7]; 4] = [
         race("Wrong turn", "An ice cream van on a mountain at night. It has questions too.", CarKind::IceCream, MEDIUM),
         golf("Board meeting", "Straight over the boardwalk is allowed. Encouraged, even.", CarKind::Pickup, HEAVY),
         race("Company car", "The coupe goes back tonight. In one piece, please.", CarKind::Coupe, LIGHT),
-        wet(golf("Take two", "A golf cart on six film sets, and it rains on all of them.", CarKind::GolfCart, HEAVY)),
+        wet(golf("Take two", "A golf cart on six film sets, and it rains on all of them.", CarKind::GolfCart, MEDIUM)),
     ],
 ];
 
