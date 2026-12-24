@@ -38,7 +38,7 @@ pub fn build(kind: CarKind, paint: Rgb) -> Shape {
     }
     for (x, z) in seat::places(kind) {
         let (sit, shoulder, s) = seat::chair(kind);
-        chair(&mut m, (x, 0.24 * s), (room.floor, sit, shoulder), (z - 0.3 * s, z + 0.33 * s), (cover, seam));
+        chair(&mut m, (x, 0.24 * s), (room.floor, sit, shoulder - 0.012), (z - 0.3 * s, z + 0.33 * s), (cover, seam));
         if !garage::roofless(kind) {
             let back = z + 0.30 * s;
             for side in [-0.05, 0.05] {
@@ -52,7 +52,7 @@ pub fn build(kind: CarKind, paint: Rgb) -> Shape {
         // The posts, which are left out in front of the driver, and what is over their head.
         top.lining(&mut m, eye.z + 0.20, shade(shell, 1.1));
         let (w, _, back) = top.high;
-        let (front, y) = (eye.z - 0.10, top.y.1 - 0.056);
+        let (front, y) = (eye.z - 0.10, top.y.1 - 0.066);
         let p = |x: f32, z: f32| Vec3::new(x * w, y, z);
         m.quad(p(-1.0, front), p(1.0, front), p(1.0, back), p(-1.0, back), shade(shell, 1.28));
     }
@@ -95,10 +95,11 @@ fn walls(m: &mut Shape, kind: CarKind, room: &Room, eye: Vec3, (w, front, back):
     }
     // The wall behind everything, up to the windows. Where nothing can be seen through it, up to the roof.
     let high = if kind == CarKind::IceCream { room.roof } else { top.max(room.belt) };
-    m.quad(v(w, low, back - 0.02), v(-w, low, back - 0.02), v(-w, high, back - 0.02), v(w, high, back - 0.02), shell);
+    let wall = back - if kind == CarKind::IceCream { 0.035 } else { 0.02 };
+    m.quad(v(w, low, wall), v(-w, low, wall), v(-w, high, wall), v(w, high, wall), shell);
     if kind == CarKind::IceCream {
         // The way to the freezer, and what it is all about.
-        let z = back - 0.03;
+        let z = wall - 0.01;
         m.cube(v(0.30, (low + high) / 2.0 - 0.04, z), v(0.62, high - low - 0.22, 0.03), cover);
         m.cube(v(0.05, 1.22, z - 0.03), v(0.04, 0.16, 0.05), CHROME);
         m.cube(v(0.30, 1.52, z - 0.01), v(0.34, 0.40, 0.03), dark);
@@ -118,7 +119,7 @@ fn chair(m: &mut Shape, (x, w): (f32, f32), (floor, sit, top): (f32, f32, f32), 
     // Stitched, on both sides of the back and where one sits.
     for i in [-1.0, 0.0, 1.0] {
         let x = x + i * w * 0.42;
-        m.cube(Vec3::new(x, sit + 0.002, (front + back - thick - 0.07) / 2.0), Vec3::new(0.012, 0.008, back - front - thick - 0.16), seam);
+        m.cube(Vec3::new(x, sit + 0.007, (front + back - thick - 0.07) / 2.0), Vec3::new(0.012, 0.018, back - front - thick - 0.16), seam);
         m.rod(Vec3::new(x, sit + 0.01, back - thick - 0.069), Vec3::new(x, top - 0.02, back - thick * 0.8 - 0.004), 0.007, 4, seam);
     }
 }

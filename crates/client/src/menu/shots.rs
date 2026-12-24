@@ -2528,10 +2528,12 @@ fn cut_up() -> Vec<Step> {
         Key(KeyCode::ArrowRight),
         Key(KeyCode::ArrowRight),
         Key(KeyCode::ArrowRight),
-        Check("and after it, Getaway and Downhill everything is as it was", |w| {
+        Key(KeyCode::ArrowRight),
+        Check("and after it, Getaway, Downhill and the meet everything is as it was", |w| {
             let s = settings(w).solo;
             (s.mode, s.road, s.weather, s.density) == (Mode::Golf, sim::Road::RoughSide, sim::Forecast::Rain, 0)
         }),
+        Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
@@ -2588,6 +2590,7 @@ fn getaway() -> Vec<Step> {
         Click(Id::Solo, 0.5),
         Release,
         Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
+        Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
         Check("Getaway is one of the modes, on the same road", |w| {
@@ -2936,7 +2939,9 @@ fn party_night() -> Vec<Step> {
         Shot("party-rules"),
         Click(Id::Mode, 0.95),
         Release,
-        Check("the next mode after it is golf on a course", |w| w.resource::<Session>().room.as_ref().is_some_and(|r| !r.setup.is_party() && r.setup.mode == Mode::Golf)),
+        Check("the next mode after it is the meet", |w| w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.is_meet())),
+        Click(Id::Mode, 0.5),
+        Release,
         Click(Id::Mode, 0.5),
         Release,
         Click(Id::Mode, 0.5),
