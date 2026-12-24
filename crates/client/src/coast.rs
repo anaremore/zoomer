@@ -273,13 +273,13 @@ pub fn watchtower(m: &mut Shape, seed: i32) {
 /// A pine that has stood in the wind from the sea all its life.
 pub fn wind_pine(m: &mut Shape, size: f32, seed: i32) {
     let r = |i: i32| scatter(seed, i + 60);
-    let (knee, fork) = (v(0.5, 1.9, 0.0) * size, v(1.7, 4.1, 0.2) * size);
+    let (knee, fork) = (v(0.35, 1.9, 0.0) * size, v(1.2, 4.1, 0.2) * size);
     m.rod(v(0.0, -0.8, 0.0), knee, 0.27 * size, 6, TRUNK).rod(knee, fork, 0.2 * size, 6, TRUNK);
     for i in 0..3 {
-        let c = fork + v(0.6 + i as f32 * 1.5, 0.65 + i as f32 * 0.42 + r(i) * 0.3, (r(i + 5) - 0.5) * 1.8) * size;
+        let c = fork + v(0.1 + i as f32 * 1.1, 0.65 + i as f32 * 0.42 + r(i) * 0.3, (r(i + 5) - 0.5) * 1.8) * size;
         m.rod(fork - v(0.1, 0.15, 0.0) * size, c, 0.09 * size, 4, TRUNK);
         let from = m.count();
-        let wide = v(2.1 - i as f32 * 0.15, 0.62, 1.7) * size;
+        let wide = v(1.95 - i as f32 * 0.2, 0.62, 1.7) * size;
         m.surface(Surface::Leaves).sphere(c, wide, (4, 8), |row, _| PINES[usize::from(row >= 2)]);
         m.bend(from, |p| (p - c) * v(1.0, 3.0, 1.0));
         m.lit();
@@ -434,7 +434,7 @@ pub fn build(road: Road) -> Vec<Piece> {
             if r(0) < 0.75 {
                 let mut it = Shape::new();
                 wind_pine(&mut it, 1.05 + r(1) * 0.4, part * 5 + i);
-                put(&it, -17.4, s + 12.0 + r(2) * 26.0);
+                put(&it, -18.7, s + 12.0 + r(2) * 26.0);
             }
         }
         m

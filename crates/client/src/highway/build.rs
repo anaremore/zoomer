@@ -416,7 +416,7 @@ fn coast(plot: &mut Plot) {
         if clear(plot, s) && plot.r(n, 7) < 0.18 {
             let mut tree = Shape::new();
             coast::wind_pine(&mut tree, 1.0 + plot.r(n, 5) * 0.4, plot.seed(n + 50));
-            plot.put(&tree, -17.2, plot.land(-17.2, s) - 0.1, s, 0.0);
+            plot.put(&tree, -18.7, plot.land(-18.7, s) - 0.1, s, 0.0);
         } else if clear(plot, s) && plot.r(n, 4) < if plot.n.rem_euclid(5) == 2 { 0.95 } else { 0.22 } {
             let mut tree = Shape::new();
             place::palm(&mut tree, 0.8 + plot.r(n, 5) * 0.4, plot.seed(n + 50));

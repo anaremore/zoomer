@@ -371,6 +371,13 @@ fn nothing_flickers_beside_the_road() {
     for which in 0..crate::rough::shops::SHOPS.len() {
         add(format!("shop {which}"), &|m| crate::rough::shops::shop(m, &crate::rough::shops::SHOPS[which], 14.0, which as i32));
     }
+    all.extend(crate::spiral::pass::samples().into_iter().map(|(name, m)| (name.to_owned(), m)));
+    let mut add = |name: String, draw: &dyn Fn(&mut Shape)| {
+        let mut m = Shape::new();
+        draw(&mut m);
+        m.take(|f| f.way().y < -0.9);
+        all.push((name, m));
+    };
     for which in 0..3 {
         add(format!("stand {which}"), &|m| crate::coast::stall(m, which));
         add(format!("bell tower {which}"), &|m| crate::coast::bell_tower(m, Vec3::ZERO, which as i32));

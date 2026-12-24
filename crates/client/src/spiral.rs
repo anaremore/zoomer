@@ -5,6 +5,7 @@
 
 pub mod dogleg;
 mod kana;
+pub mod pass;
 
 use std::f32::consts::{PI, TAU};
 use std::ops::Range;
@@ -1171,7 +1172,7 @@ fn mountain(plot: &mut Plot) {
         // Where the land falls away one can look out over it.
         let drop = shoulder(side, s) < -2.5 && x.abs() < 60.0 && r(7) < 0.75;
         let p = at(ROAD, x, 0.0, s);
-        if village || drop || far_from_road(p.xz()) < x.abs().min(40.0) - 1.5 || s < RAMP.1 && x.abs() < 60.0 {
+        if village || drop || pass::taken(x, s) || far_from_road(p.xz()) < x.abs().min(40.0) - 1.5 || s < RAMP.1 && x.abs() < 60.0 {
             continue;
         }
         let mut tree = Shape::new();
@@ -1201,15 +1202,7 @@ fn mountain(plot: &mut Plot) {
         pagoda(&mut it);
         plot.put_scaled(&it, x, ground_at(x, s) - 0.5, s, 0.4, size);
     }
-    // A lay-by with machines, far from everything, and signs for those who look.
-    for (s, side) in [(1755.0, -1.0), (2250.0, 1.0)] {
-        for k in 0..4 {
-            let mut it = Shape::new();
-            vending_machine(&mut it, [0x4E8CFF, PAINT, 0x2F9E78, 0xFFB638][k], k as i32 + 80);
-            plot.put(&it, side * 14.95, 0.0, s + k as f32 * 1.3, inward(side));
-        }
-        plot.lamp(side * 14.0, 1.3, s + 2.0, COOL, 0.8, 7.0);
-    }
+    // Signs for those who look.
     for (s, side, icon, text, small) in [
         (1500.0, 1.0, Icon::Moon, "SLIDE KINDLY", "THE MOUNTAIN IS ASLEEP"),
         (1990.0, -1.0, Icon::Mountain, "GRAVITY HELPS", "PLEASE HELP IT BACK"),
@@ -1419,6 +1412,7 @@ pub fn build() -> Vec<Piece> {
     city(&mut plot);
     ramp(&mut plot);
     mountain(&mut plot);
+    pass::build(&mut plot);
     valley(&mut plot);
     for piece in &mut plot.pieces {
         piece.afar = &AFAR;
