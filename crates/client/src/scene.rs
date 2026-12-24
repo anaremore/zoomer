@@ -8,19 +8,20 @@ use bevy::{
     light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
     prelude::*,
+    render::storage::ShaderBuffer,
     tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 use sim::{
     wrap,
     BACKSTOP, BALL_RADIUS, BallEvent, COURSE_LENGTH, CarKind, HALF_ROAD, HOLE_HALF_SIZE, Kind, LANE_WIDTH,
-    LANES, Mode, Part, Phase, Road, Weather,
+    LANES, Mode, Part, Phase, Road,
 };
 
 use crate::{
     Burst, Game,
     flame::{self, Fire},
     bikes::{self, Stance},
-    art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, Surface, build_all, calmly, scatter},
+    art::{Ink, LAMPS, Lamp, Lamps, Print, Rgb, Shape, Sky, Surface, build_all, calmly, lamplight, lit_by, scatter},
     courses::{self, Less, Stage},
     cup, palace, quarry, rides, studio,
     epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
@@ -227,10 +228,10 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate).chain(), courses::rumor).chain(), trail, burst, blurs, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate).chain(), courses::rumor).chain(), trail, burst, blurs, camera, aim_line).chain().in_set(Draw),
         )
         // Where the light changes along the way, it goes by where the camera is by now.
-        .add_systems(Update, relight.after(Draw).after(crate::flyover::fly));
+        .add_systems(Update, (relight.after(crate::flyover::fly), lamps_on).after(Draw));
 }
 
 // ---------------------------------------------------------------- Scenery
@@ -997,34 +998,19 @@ fn relight(
     // The sky in the mirrors, which show no more of it than this.
     let haze = course.palette.haze;
     clear.0 = Color::linear_rgb(haze.x, haze.y, haze.z);
-    let _ = inks.insert(&look.ink, Ink::new(course.palette, &[]));
-    // Pieces with lamps have an ink of their own. Where evening falls during a round, they follow.
-    if matches!(now.0, Road::PuttPalace | Road::CutUp) {
-        inks.iter_mut().filter(|(_, ink)| ink.has_lamps()).for_each(|(_, ink)| ink.look = course.palette);
-    }
+    let _ = inks.insert(&look.ink, Ink::new(course.palette));
     let _ = skies.insert(&look.sky.1, Sky { look: course.palette });
     **light = Transform::from_translation(course.light_from).looking_at(Vec3::ZERO, Vec3::Y);
     *water.0 = if course.sea { Visibility::Inherited } else { Visibility::Hidden };
     water.1.0 = meshes.add(sea(course.water));
 }
 
-/// Ground with lamps around it, and the ink that knows them.
-#[derive(Component)]
-struct Lamplit(Handle<Ink>);
-
-/// Lamps show only in the dark, and the card is much quicker with things that share an `Ink`. So where evening falls
-/// during a round, their ground gets its own only then.
-fn lamps_on(game: Res<Game>, look: Res<Look>, mut ground: Query<(&Lamplit, &mut MeshMaterial3d<Ink>)>) {
-    if ground.is_empty() {
-        return;
-    }
-    // As in `lamplight` of the shader.
-    let dark = courses::look(courses::hour(&game.world)).palette.light.w > 0.02;
-    for (own, mut ink) in &mut ground {
-        let want = if dark { &own.0 } else { &look.ink };
-        if ink.0 != *want {
-            ink.0 = want.clone();
-        }
+/// Tells the graphics card about the lamps. Where evening falls during a round they are off until then.
+fn lamps_on(game: Res<Game>, lamps: Res<Lamps>, mut buffers: ResMut<Assets<ShaderBuffer>>, mut were: Local<Option<bool>>) {
+    // The second as in `lamplight` of the shader.
+    let on = game.world.road != Road::PuttPalace || courses::look(courses::hour(&game.world)).palette.light.w > 0.02;
+    if were.replace(on) != Some(on) || lamps.is_changed() {
+        let _ = buffers.insert(&Handle::default(), lamplight(if on { &lamps.0 } else { &[] }));
     }
 }
 
@@ -1148,30 +1134,23 @@ pub fn spawn_world(
     game: Res<Game>,
     look: Res<Look>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut inks: ResMut<Assets<Ink>>,
     old: Query<Entity, With<Ground>>,
     mut ahead: ResMut<Ahead>,
     mut shown: Local<Option<(Road, Mode)>>,
-    mut lit: Local<Vec<(Handle<Ink>, Vec<Lamp>)>>,
-    mut sky: Local<Option<Weather>>,
+    mut lit: ResMut<Lamps>,
     mut highway: ResMut<crate::highway::Scenery>,
 ) {
     let now @ (road, mode) = (game.world.road, game.world.mode);
-    let course = courses::look(courses::hour(&game.world));
-    // Pieces with lamps have an ink of their own, which the weather changes too.
-    let turned = sky.replace(game.world.weather) != Some(game.world.weather);
     if shown.replace(now) == Some(now) {
-        for (ink, lamps) in lit.iter().filter(|_| turned) {
-            if let Some(mut ink) = inks.get_mut(ink) {
-                *ink = Ink::new(course.palette, lamps);
-            }
-        }
         return;
     }
     for e in &old {
         commands.entity(e).despawn();
     }
-    lit.clear();
+    // The endless road brings its own as it is laid, which may have begun already.
+    if road != Road::CutUp {
+        lit.0.clear();
+    }
     let Stage { own, liven, crowd, finish, gate, .. } = courses::stage(road);
     let built = ahead.take(road, mode);
     highway.begin_with(built.highway);
@@ -1198,9 +1177,8 @@ pub fn spawn_world(
     }
     let mut pieces = built.pieces;
     for i in 0..pieces.len() {
-        let ink = if pieces[i].lamps.is_empty() {
-            look.ink.clone()
-        } else {
+        let mut list = None;
+        if !pieces[i].lamps.is_empty() {
             // Its own lamps first, then those of its neighbors.
             let around = [i, i + 1, i.wrapping_sub(1)].into_iter().filter_map(|i| pieces.get(i));
             let mut lamps: Vec<Lamp> = Vec::new();
@@ -1209,10 +1187,9 @@ pub fn spawn_world(
                     lamps.push(*lamp);
                 }
             }
-            let ink = inks.add(Ink::new(course.palette, &lamps));
-            lit.push((ink.clone(), lamps));
-            ink
-        };
+            list = Some(lit.0.len());
+            lit.0.push(lamps);
+        }
         let versions = std::mem::take(&mut pieces[i].versions);
         let piece = &pieces[i];
         let versions: Vec<Vec<_>> = versions
@@ -1224,11 +1201,11 @@ pub fn spawn_world(
             let to = piece.afar.get(i).map_or(f32::MAX, |next| next.0);
             let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
             let blunt = i > 0 && matches!(piece.afar[i - 1].1, Less::Merged(_));
-            for (k, ink) in [&look.ink, &ink].into_iter().enumerate() {
+            for k in 0..2 {
                 let Some(Some((mesh, height))) = version.get(k) else { continue };
-                let mut it = commands.spawn((Ground, Mesh3d(mesh.clone()), MeshMaterial3d(ink.clone()), Transform::default()));
-                if k == 1 && road == Road::PuttPalace {
-                    it.insert(Lamplit(ink.clone()));
+                let mut it = commands.spawn((Ground, Mesh3d(mesh.clone()), MeshMaterial3d(look.ink.clone()), Transform::default()));
+                if let (1, Some(list)) = (k, list) {
+                    it.insert(lit_by(list));
                 }
                 if !piece.afar.is_empty() {
                     it.insert(range.clone());
@@ -1239,7 +1216,7 @@ pub fn spawn_world(
                 }
                 let next = versions.get(i + 1).and_then(|v| v.get(k)?.as_ref());
                 if blunt && let Some((mesh, 1.0..)) = next {
-                    commands.spawn((Ground, Mesh3d(mesh.clone()), MeshMaterial3d(ink.clone()), Transform::default(), range.clone(), RenderLayers::layer(SHADE)));
+                    commands.spawn((Ground, Mesh3d(mesh.clone()), MeshMaterial3d(look.ink.clone()), Transform::default(), range.clone(), RenderLayers::layer(SHADE)));
                 }
             }
         }

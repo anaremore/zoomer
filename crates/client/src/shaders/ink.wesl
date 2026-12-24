@@ -71,7 +71,7 @@ fn edge(at: vec4<f32>, distance: f32) -> f32 {
 }
 }
 
-// The lamps around a piece of wet ground: x, y, z and half width, then color and how far
+// The lamps around a piece of wet ground, see `art::Lamps`: x, y, z and half width, then color and how far
 // its light falls on the ground.
 @if(!GHOST)
 struct Lamps {
@@ -79,12 +79,12 @@ struct Lamps {
     list: array<vec4<f32>, 48>,
 }
 @if(!GHOST)
-@group(constants::MATERIAL_BIND_GROUP) @binding(2) var<uniform> lamps: Lamps;
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var<storage, read> all_lamps: array<Lamps>;
 
 // Light on wet ground: a pool under each lamp with a hard edge, and its reflection, a
 // streak that reaches for whoever looks at it, broken up by ripples.
 @if(!GHOST)
-fn wet_ground(base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+fn wet_ground(mine: u32, base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     var color = base;
     let from_eye = world.xz - eye.xz;
     let away = length(from_eye);
@@ -96,9 +96,9 @@ fn wet_ground(base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32
     let band = floor(log2(max(away, 1.0)) * 13.0);
     let ripple = hash(vec2<f32>(band, 5.0)) - 0.5;
     let gap = hash(vec2<f32>(band, 9.0));
-    for (var i = 0u; i < u32(lamps.count.x); i++) {
-        let place = lamps.list[i * 2u];
-        let tint = lamps.list[i * 2u + 1u];
+    for (var i = 0u; i < u32(all_lamps[mine].count.x); i++) {
+        let place = all_lamps[mine].list[i * 2u];
+        let tint = all_lamps[mine].list[i * 2u + 1u];
         let from_lamp = distance(world, place.xyz);
         if tint.a > 0.0 {
             let d = length(world.xz - place.xz) / tint.a;
@@ -133,15 +133,15 @@ fn wet_ground(base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32
 
 // Warm pools under the lamps on felt, with a hard edge like those on wet ground. By day there are none.
 @if(!GHOST)
-fn lamplight(base: vec3<f32>, world: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+fn lamplight(mine: u32, base: vec3<f32>, world: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     let dark = smoothstep(0.02, 0.35, look.light.a);
     var sum = vec3<f32>(0.0);
     if dark <= 0.0 {
         return sum;
     }
-    for (var i = 0u; i < u32(lamps.count.x); i++) {
-        let place = lamps.list[i * 2u];
-        let tint = lamps.list[i * 2u + 1u];
+    for (var i = 0u; i < u32(all_lamps[mine].count.x); i++) {
+        let place = all_lamps[mine].list[i * 2u];
+        let tint = all_lamps[mine].list[i * 2u + 1u];
         let d = length(world.xz - place.xz) / max(tint.a, 0.01);
         if d < 1.0 {
             sum = max(sum, tint.rgb * (0.22 + 0.20 * step(d, 0.70) + 0.22 * step(d, 0.38) + 0.12 * dots(pixel, 1.0 - d)));
@@ -202,13 +202,14 @@ fn ball(base: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32>, di
     return mix(color, vec3<f32>(1.0, 0.93, 0.82), smoothstep(0.955, 0.965, shine) * 0.80 * gloss);
 }
 
-// How much of a vehicle has turned to gold, 0..64. See `epic::midas`.
+// What a thing knows about itself. The low 8 bits: how much of a vehicle has turned to gold,
+// 0..64, see `epic::midas`. The rest: which lamps are around, see `art::lit_by`.
 @if(!GHOST)
-fn golden(instance: u32) -> u32 {
+fn tag_of(instance: u32) -> u32 {
     return mesh_functions::get_tag(instance);
 }
 @if(GHOST)
-fn golden(instance: u32) -> u32 {
+fn tag_of(instance: u32) -> u32 {
     return 0u;
 }
 
@@ -249,7 +250,8 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     if is_felt {
         paint = vec4<f32>(felt(paint.rgb, world.xyz, normal, distance), 1.0);
     }
-    let gold = golden(in.instance_index);
+    let tag = tag_of(in.instance_index);
+    let gold = tag & 255u;
     if gold > 0u {
         // It spreads in dots, like everything that is printed.
         if dots(in.position.xy, f32(gold) / 48.0) > 0.5 {
@@ -359,9 +361,9 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         }
 @if(!GHOST) {
         if is_felt {
-            color += lamplight(paint.rgb, world.xyz, in.position.xy);
+            color += lamplight(tag >> 8u, paint.rgb, world.xyz, in.position.xy);
         } else if paint.a > 4.5 {
-            color = wet_ground(color, world.xyz, view_bindings::view.world_position.xyz, in.position.xy);
+            color = wet_ground(tag >> 8u, color, world.xyz, view_bindings::view.world_position.xyz, in.position.xy);
         }
 }
         color = mix(color, alive.glow, alive.share);

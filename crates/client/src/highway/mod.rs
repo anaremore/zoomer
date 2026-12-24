@@ -28,9 +28,9 @@ use sim::{Kind, Road, World as Course, cutup::LAP};
 
 use crate::{
     Game,
-    art::{Ink, LAMPS, Lamp, build_all},
+    art::{LAMPS, Lamp, Lamps, build_all, lit_by},
     audio::Venue,
-    courses::{self, CourseLook},
+    courses::CourseLook,
     epic::puffs::Puffs,
     rides,
     scene::{Draw, Ground, Look, OnRoad, TrafficBody, spawn_world},
@@ -177,7 +177,8 @@ struct Ready {
 struct Laid {
     entity: Entity,
     lamps: Vec<Lamp>,
-    ink: Handle<Ink>,
+    /// Which list of all `Lamps` is its own.
+    list: usize,
     /// Not handed over yet.
     parts: VecDeque<Part>,
     ready: Vec<Ready>,
@@ -222,6 +223,13 @@ fn make(n: i64) -> Built {
     Built { parts, lamps: whole.lamps }
 }
 
+/// As many chunks as can be there at once, each with a list of lamps.
+const LISTS: usize = (BEHIND + AHEAD + 1) as usize;
+
+fn list_of(n: i64) -> usize {
+    n.rem_euclid(LISTS as i64) as usize
+}
+
 fn lamps_now(lamps: &[Lamp], by: Vec3) -> Vec<Lamp> {
     lamps.iter().take(LAMPS).map(|l| Lamp { place: l.place + by, ..*l }).collect()
 }
@@ -233,7 +241,7 @@ fn lay(
     look: Res<Look>,
     mut scenery: ResMut<Scenery>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut inks: ResMut<Assets<Ink>>,
+    mut lit: ResMut<Lamps>,
     mut chunks: Query<(&Chunk, &mut Transform), Without<OnRoad>>,
     mut thrown: Query<&mut Transform, With<OnRoad>>,
     mut air: ResMut<Puffs>,
@@ -249,13 +257,10 @@ fn lay(
         return;
     };
     let laps = i64::from(run.laps);
-    let palette = courses::look(courses::hour(w)).palette;
+    let before = (scenery.laps, scenery.laid.keys().copied().collect::<Vec<_>>());
     if laps != scenery.laps {
         for (chunk, mut place) in &mut chunks {
             place.translation = shift(chunk.0, laps);
-        }
-        for (n, it) in &scenery.laid {
-            let _ = inks.insert(&it.ink, Ink::new(palette, &lamps_now(&it.lamps, shift(*n, laps))));
         }
         // A new run begins with nothing on the road anyway.
         if w.time >= *time {
@@ -273,7 +278,6 @@ fn lay(
         let stays = wanted.contains(n);
         if !stays {
             commands.entity(it.entity).despawn();
-            inks.remove(&it.ink);
         }
         stays
     });
@@ -281,11 +285,10 @@ fn lay(
         let ready = built.parts.into_iter().map(|part| hand_over(part, &mut meshes)).collect();
         scenery.start.insert(n, (ready, built.lamps));
     }
-    let mut spawn = |n: i64, lamps: Vec<Lamp>, commands: &mut Commands| {
+    let spawn = |n: i64, lamps: Vec<Lamp>, commands: &mut Commands| {
         let place = Transform::from_translation(shift(n, laps));
-        let ink = inks.add(Ink::new(palette, &lamps_now(&lamps, place.translation)));
         let entity = commands.spawn((Ground, Chunk(n), place, Visibility::default())).id();
-        Laid { entity, lamps, ink, parts: default(), ready: default() }
+        Laid { entity, lamps, list: list_of(n), parts: default(), ready: default() }
     };
     for (n, (ready, lamps)) in &scenery.start {
         if wanted.contains(n) && !scenery.laid.contains_key(n) {
@@ -313,6 +316,12 @@ fn lay(
     {
         scenery.task = Some((n, AsyncComputeTaskPool::get().spawn(async move { make(n) })));
     }
+    if !before.1.iter().eq(scenery.laid.keys()) || before.0 != laps || lit.0.len() != LISTS {
+        lit.0 = vec![vec![]; LISTS];
+        for (n, it) in &scenery.laid {
+            lit.0[it.list] = lamps_now(&it.lamps, shift(*n, laps));
+        }
+    }
     // One mesh a frame, the nearest chunk first.
     let next = scenery.laid.range_mut(here..).find(|(_, it)| !it.parts.is_empty()).map(|(_, it)| it);
     if let Some(it) = next
@@ -331,14 +340,16 @@ fn hand_over(part: Part, meshes: &mut Assets<Mesh>) -> Ready {
 fn put(part: &Ready, it: &Laid, look: &Look, commands: &mut Commands) {
     let from = part.version.checked_sub(1).map_or(0.0, |i| AFAR[i].0);
     let to = AFAR.get(part.version).map_or(f32::MAX, |next| next.0);
-    let ink = if part.wet { &it.ink } else { &look.ink };
     let mut new = commands.spawn((
         ChildOf(it.entity),
         Mesh3d(part.mesh.clone()),
-        MeshMaterial3d(ink.clone()),
+        MeshMaterial3d(look.ink.clone()),
         Transform::default(),
         VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) },
     ));
+    if part.wet {
+        new.insert(lit_by(it.list));
+    }
     // Flat ground has nothing under it to throw a shadow on.
     if part.flat {
         new.insert(NotShadowCaster);

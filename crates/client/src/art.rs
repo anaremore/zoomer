@@ -12,7 +12,7 @@ use bevy::{
         fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin},
     },
     ecs::{schedule::ScheduleConfigs, system::BoxedSystem},
-    mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
+    mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
     pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
     render::{
@@ -21,6 +21,7 @@ use bevy::{
         render_resource::{
             AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
         },
+        storage::ShaderBuffer,
     },
     shader::{ShaderRef, load_shader_library},
     tasks::{AsyncComputeTaskPool, ComputeTaskPool, TaskPool},
@@ -74,6 +75,8 @@ pub fn plugin(app: &mut App) {
         MaterialPlugin::<Sky>::default(),
         FullscreenMaterialPlugin::<Print>::default(),
     ));
+    app.init_resource::<Lamps>();
+    let _ = app.world_mut().resource_mut::<Assets<ShaderBuffer>>().insert(&Handle::default(), lamplight(&[]));
 }
 
 /// How a course looks: its light, haze and sky. `CourseLook` holds one for each course.
@@ -276,11 +279,29 @@ pub struct Lamp {
 /// As many lamps as a piece of ground can have.
 pub const LAMPS: usize = 24;
 
-/// The same as in `ink.wesl`.
-#[derive(Clone, Copy, ShaderType)]
-struct LampList {
-    count: Vec4,
-    list: [Vec4; LAMPS * 2],
+/// The lamps of all the ground there is, a list for each piece. What stands there says which
+/// one is its own with `lit_by`. An `Ink` for each piece would be simpler, but the engine
+/// gets everything ready once more for every material there is.
+#[derive(Resource, Default)]
+pub struct Lamps(pub Vec<Vec<Lamp>>);
+
+/// Says which of the lists in `Lamps` a piece of ground has. The low bits are taken, see `epic::midas`.
+pub fn lit_by(list: usize) -> MeshTag {
+    MeshTag::new((list as u32 + 1) << 8)
+}
+
+/// All lamps the way `ink.wesl` reads them: how many, then two for each. The first list stays
+/// empty, for everything that isn't ground. Lamps past the first `LAMPS` are left out.
+pub fn lamplight(lists: &[Vec<Lamp>]) -> ShaderBuffer {
+    let mut all = vec![[0.0f32; 4]; (lists.len() + 1) * (1 + LAMPS * 2)];
+    for (row, lamps) in all.chunks_exact_mut(1 + LAMPS * 2).skip(1).zip(lists) {
+        row[0][0] = lamps.len().min(LAMPS) as f32;
+        for (two, lamp) in row[1..].chunks_exact_mut(2).zip(lamps) {
+            two[0] = lamp.place.extend(lamp.wide).to_array();
+            two[1] = tone(lamp.color, lamp.reach).to_array();
+        }
+    }
+    all.into()
 }
 
 /// One material for the whole world. Color lives in the mesh. The menus use the default
@@ -289,30 +310,20 @@ struct LampList {
 pub struct Ink {
     #[uniform(1)]
     pub look: Palette,
-    #[uniform(2)]
-    lamps: LampList,
+    /// There is only one, under the default handle.
+    #[storage(2, read_only)]
+    lamps: Handle<ShaderBuffer>,
 }
 
 impl Ink {
-    /// Lamps past the first `LAMPS` are left out.
-    pub fn new(look: Palette, lamps: &[Lamp]) -> Self {
-        let mut list = [Vec4::ZERO; LAMPS * 2];
-        for (two, lamp) in list.chunks_exact_mut(2).zip(lamps) {
-            two[0] = lamp.place.extend(lamp.wide);
-            two[1] = tone(lamp.color, lamp.reach);
-        }
-        let count = Vec4::splat(lamps.len().min(LAMPS) as f32);
-        Self { look, lamps: LampList { count, list } }
-    }
-
-    pub fn has_lamps(&self) -> bool {
-        self.lamps.count.x > 0.0
+    pub fn new(look: Palette) -> Self {
+        Self { look, lamps: Handle::default() }
     }
 }
 
 impl Default for Ink {
     fn default() -> Self {
-        Self::new(Palette::sunset(), &[])
+        Self::new(Palette::sunset())
     }
 }
 
