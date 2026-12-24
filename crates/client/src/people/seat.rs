@@ -703,8 +703,8 @@ pub fn spawn_car<M: Material>(
         ))
         .id();
     commands.spawn((
-        shade::OnStage,
-        Mesh3d(meshes.add(shade::shape(sim::Kind::Own(kind), wear).build())),
+        (shade::OnStage, shade::Glow::of(kind, wear)),
+        Mesh3d(meshes.add(shade::shape(sim::Kind::Own(kind)).build())),
         MeshMaterial3d(ink.clone()),
         Transform::default(),
         RenderLayers::layer(layer),

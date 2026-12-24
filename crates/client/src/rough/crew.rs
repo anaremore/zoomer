@@ -465,7 +465,7 @@ pub(super) fn build(plot: &mut Plot) {
     // Parked at the curb with nothing to prove.
     for (n, (x, s)) in [(17.6, 1222.0), (-17.4, 2585.0), (17.4, 2154.0)].into_iter().enumerate() {
         let mut car = lowrider(CANDY[n + 1], n as u32 + 1);
-        car.add(&crate::shade::shape(Kind::Car, default()), Transform::IDENTITY);
+        car.add(&crate::shade::shape(Kind::Car), Transform::IDENTITY);
         plot.put(&car, x, 0.14, s, if x > 0.0 { 0.0 } else { PI });
     }
 }

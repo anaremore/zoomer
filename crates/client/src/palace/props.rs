@@ -504,7 +504,7 @@ fn shed() -> Shape {
         if k != 2 {
             let kind = sim::Kind::Own(sim::CarKind::GolfCart);
             let mut cart = rides::shape(kind, k as u32);
-            cart.add(&shade::shape(kind, default()), Transform::IDENTITY);
+            cart.add(&shade::shape(kind), Transform::IDENTITY);
             m.add(&cart, Transform::from_xyz(x + 0.2, 0.1, -0.2).with_rotation(Quat::from_rotation_y(PI)));
         }
         charger(&mut m, v(x - 1.55, 0.1, 1.9), k != 2);

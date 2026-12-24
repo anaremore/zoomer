@@ -13,7 +13,7 @@ const GOLD: Rgb = 0xE8B23A;
 const CREAM: Rgb = 0xFFF1D6;
 /// The club's cars glow lime, cyan and violet. Nobody else gets gold.
 const GLOW: Rgb = 0xFFC23C;
-pub const LIGHT: Underglow = Underglow { half: (0.96, 2.66), colors: [GLOW, 0x9A6A24, 0xFFE9A8] };
+pub const LIGHT: Underglow = Underglow { half: (0.96, 2.66), colors: [GLOW, 0xFFE9A8] };
 
 const HULL: Hull = Hull {
     half: (0.96, 2.68),

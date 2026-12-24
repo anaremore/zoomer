@@ -606,7 +606,7 @@ fn customs(m: &mut Shape) {
     for (x, paint, up) in [(-5.6, 0x8C5F86, 0.0), (5.6, 0xD9902E, 0.9)] {
         let mut car = super::crew::lowrider(paint, 2);
         if up == 0.0 {
-            car.add(&crate::shade::shape(sim::Kind::Car, default()), Transform::IDENTITY);
+            car.add(&crate::shade::shape(sim::Kind::Car), Transform::IDENTITY);
         }
         m.add(&car, Transform::from_xyz(x, up, -5.8).with_rotation(Quat::from_rotation_y(PI)));
         if up > 0.0 {

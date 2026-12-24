@@ -15,7 +15,7 @@ use std::f32::consts::{PI, TAU};
 use crate::{
     Game,
     art::{Rgb, Shape, Surface},
-    bodywork::{RUBBER, SEAL, SHADE, Top, curve, v},
+    bodywork::{RUBBER, SEAL, curve, v},
     garage::Fit,
     lettering::letters,
     net::Session,
@@ -180,28 +180,16 @@ fn upright(it: &Shape, side: f32) -> Shape {
     m
 }
 
-/// A light underneath. `half` is the size of the car, and the colors are those of the light, its edge and the
+/// A light underneath. `half` is the size of the car, and the colors are those of the light and the
 /// tubes that it comes from.
 pub struct Underglow {
     pub half: (f32, f32),
-    pub colors: [Rgb; 3],
-}
-
-/// What it does to the road: a pool with a hard edge.
-pub fn pool(m: &mut Shape, light: &Underglow) {
-    let (half, colors) = (light.half, light.colors);
-    let ring = |grow: (f32, f32), y: f32| Top::ring((half.0 + grow.0, -half.1 - grow.1, half.1 + grow.1), y, 0.45);
-    let mut it = Shape::new();
-    it.glowing();
-    it.skin(&[ring((0.18, 0.13), SHADE + 0.0045), ring((-0.14, -0.24), SHADE + 0.0045)], |_, _| Some(colors[0]));
-    it.skin(&[ring((0.27, 0.17), SHADE + 0.0045), ring((0.18, 0.13), SHADE + 0.0045)], |_, _| Some(colors[1]));
-    it.mirrored();
-    m.add(&it, Transform::IDENTITY);
+    pub colors: [Rgb; 2],
 }
 
 pub fn tubes(m: &mut Shape, light: &Underglow) {
     let mut it = Shape::new();
-    it.glowing().cube(v(light.half.0 - 0.01, 0.125, 0.0), v(0.04, 0.03, light.half.1 * 0.8), light.colors[2]);
+    it.glowing().cube(v(light.half.0 - 0.01, 0.125, 0.0), v(0.04, 0.03, light.half.1 * 0.8), light.colors[1]);
     it.mirrored();
     m.add(&it, Transform::IDENTITY);
 }

@@ -259,7 +259,7 @@ fn show(
         let ink_too = ink.clone();
         let body = if locked {
             let mut dark = garage::with_front_wheels(car, garage::paint(car));
-            dark.add(&shade::shape(sim::Kind::Own(car), default()), Transform::IDENTITY);
+            dark.add(&shade::shape(sim::Kind::Own(car)), Transform::IDENTITY);
             dark.silhouette(DARK);
             let place = (Transform::default(), layer);
             commands.spawn((Mesh3d(meshes.add(dark.build())), MeshMaterial3d(ink), place)).id()

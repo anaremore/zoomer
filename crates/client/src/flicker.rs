@@ -219,7 +219,7 @@ fn look_at_all(jobs: impl IntoIterator<Item = impl FnOnce() -> usize + Send> + S
 /// A car and what is on the ground under it.
 fn standing(kind: CarKind, paint: crate::art::Rgb, wear: Wear) -> Shape {
     let mut m = trim::whole(kind, paint, wear);
-    m.add(&crate::shade::shape(sim::Kind::Own(kind), wear), Transform::IDENTITY);
+    m.add(&crate::shade::shape(sim::Kind::Own(kind)), Transform::IDENTITY);
     m
 }
 
@@ -426,7 +426,7 @@ fn nothing_flickers_on_a_wreck() {
                 let size = (spec.half_width, spec.height, spec.half_length);
                 jobs.push(Box::new(move || {
                     let mut m = broken(&trim::whole(kind, garage::paint(kind), Wear::default()), size);
-                    m.add(&crate::shade::shape(sim::Kind::Own(kind), Wear::default()), Transform::IDENTITY);
+                    m.add(&crate::shade::shape(sim::Kind::Own(kind)), Transform::IDENTITY);
                     look(&format!("{kind:?} {panel:?} {}", hurt.step(panel)), &m, &Eyes::Around, 100.0)
                 }));
             }

@@ -11,7 +11,7 @@ import bevy_pbr::render::{
     shadows::fetch_directional_shadow,
 };
 import bevy_pbr::prepass::utils::prepass_depth;
-import zoomer::shaders::living::{Living, from_balls, headlights, living, mirror};
+import zoomer::shaders::living::{Living, dots, from_balls, headlights, living, mirror};
 import zoomer::shaders::look::{look, haze_color};
 import zoomer::shaders::ground::drawn;
 import zoomer::shaders::leaves::bunches;
@@ -33,16 +33,6 @@ fn hash(p: vec2<f32>) -> f32 {
     let q = fract(p * vec2<f32>(0.1031, 0.1030));
     let d = dot(q, q.yx + 33.33);
     return fract((q.x + d) * (q.y + d) * 17.17);
-}
-
-// Printed dots on a slanted grid: how much of this pixel is covered, for an area that
-// should be `amount` dark.
-fn dots(pixel: vec2<f32>, amount: f32) -> f32 {
-    let size = max(view_bindings::view.viewport.w / 210.0, 3.2);
-    let p = mat2x2<f32>(0.7071, 0.7071, -0.7071, 0.7071) * pixel / size;
-    let d = length(fract(p) - 0.5);
-    let r = sqrt(clamp(amount, 0.0, 1.0)) * 0.74;
-    return 1.0 - smoothstep(r - 0.12, r + 0.12, d);
 }
 
 // How strongly this pixel lies on the near side of an edge, 0..1. A flat surface has

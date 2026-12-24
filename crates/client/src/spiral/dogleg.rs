@@ -15,7 +15,7 @@ use crate::{
 };
 
 pub const PEARL: Rgb = 0xF3F1FF;
-pub const LIGHT: Underglow = Underglow { half: (0.94, 2.24), colors: [GLOW, 0x5E8A3A, 0xE4FFA0] };
+pub const LIGHT: Underglow = Underglow { half: (0.94, 2.24), colors: [GLOW, 0xE4FFA0] };
 /// Nothing else on the road is this color.
 pub const GLOW: Rgb = 0xB9F53C;
 

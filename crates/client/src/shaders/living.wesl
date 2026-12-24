@@ -186,9 +186,41 @@ fn mirror(tint: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     return mix(color, vec3<f32>(1.0, 0.97, 0.90), step(0.91, r));
 }
 
+// Printed dots on a slanted grid: how much of this pixel is covered, for an area that
+// should be `amount` dark.
+fn dots(pixel: vec2<f32>, amount: f32) -> f32 {
+    let size = max(view_bindings::view.viewport.w / 210.0, 3.2);
+    let p = mat2x2<f32>(0.7071, 0.7071, -0.7071, 0.7071) * pixel / size;
+    let d = length(fract(p) - 0.5);
+    let r = sqrt(clamp(amount, 0.0, 1.0)) * 0.74;
+    return 1.0 - smoothstep(r - 0.12, r + 0.12, d);
+}
+
+// The light from under a car: brightest along the sills, then two steps down, and dots where it ends. The
+// radius of the lamp also says which way the car looks and how large it is, see `shade::glow`.
+fn from_below(code: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 {
+    let all = floor((code - 3.0) * 1048576.0 + 0.5);
+    let yaw = floor(all / 256.0) / 4096.0 * 3.14159265;
+    let size = all % 256.0;
+    let half = vec2<f32>(0.50 + 0.10 * (size % 8.0), 0.90 + 0.16 * floor(size / 8.0));
+    let ahead = vec2<f32>(sin(yaw), cos(yaw));
+    let on = abs(vec2<f32>(to.x * ahead.y - to.z * ahead.x, dot(to.xz, ahead)));
+    let out = length(max(on - half + 0.35, vec2<f32>(0.0))) - 0.35;
+    if out > 1.45 {
+        return 0.0;
+    }
+    if normal.y < 0.6 {
+        // A little of it on the sills, and on whoever stands next to it.
+        return 0.55 * step(to.y, 0.34) * step(out, 0.7);
+    }
+    let edge = 0.42 * dots(pixel, (1.45 - out) * 1.5) * step(0.95, out);
+    return step(abs(to.y), 0.4) * (0.55 * step(out, 0.95) + 0.75 * step(out, 0.55) + 1.40 * step(out, 0.22) + edge);
+}
+
 // What the balls that shine add to something of this color. Their lights are ordinary ones of
 // the engine, which knows the few there are. The radius of a light says what kind it is:
-// 1 throws spots that wander, 2 is a pool with soft steps, and 10 and more are headlights.
+// 1 throws spots that wander, 2 is a pool with soft steps, 3 and a bit is under a car, and 10 and more are
+// headlights.
 fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>, view_z: f32) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     let ranges = clustered::unpack_clusterable_object_index_ranges(clustered::view_fragment_cluster_index(pixel, view_z, false));
@@ -200,6 +232,11 @@ fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<
         }
         let tint = view_bindings::clustered_lights.data[id].color_inverse_square_range;
         let to = world - place.xyz;
+        if place.w > 2.9 {
+            // By day there is not much to see of it.
+            sum += tint.rgb * from_below(place.w, to, normal, pixel) * mix(0.75, 1.0, clamp(look.light.a * 2.5, 0.0, 1.0));
+            continue;
+        }
         let share = dot(to, to) * tint.w;
         if share >= 1.0 {
             continue;
@@ -237,7 +274,7 @@ fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<
 // doesn't shine like others, so look through the list itself. It has at most a handful of lamps, and
 // after the first with headlights there may be old ones.
 fn headlights(world: vec3<f32>) -> f32 {
-    for (var i = 0u; i < min(arrayLength(&view_bindings::clustered_lights.data), 12u); i++) {
+    for (var i = 0u; i < min(arrayLength(&view_bindings::clustered_lights.data), 24u); i++) {
         let lamp = view_bindings::clustered_lights.data[i];
         if lamp.position_radius.w < 9.0 {
             continue;

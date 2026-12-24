@@ -1,13 +1,13 @@
 //! The soft dark patch where a vehicle meets the road, and the light that some have there. They lie on the
 //! ground and not on the vehicle: whatever leaves the ground leaves them behind, and over an edge there is none.
 
-use bevy::{light::NotShadowCaster, prelude::*};
+use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, prelude::*};
 use sim::{CarKind, Kind, Road, World, studio::PROP};
-use std::collections::HashMap;
+use std::{collections::HashMap, f32::consts::PI};
 
 use crate::{
     Game,
-    art::Shape,
+    art::{Rgb, Shape},
     bikes,
     bodywork::grounded,
     clips::Cast,
@@ -16,7 +16,7 @@ use crate::{
     net::{Session, view},
     palace, quarry, rides,
     scene::{Draw, Eye, Look, PlayerCar, TrafficBody},
-    shop::{Shelf, Wear},
+    shop::Wear,
     spiral::dogleg,
     track::{at, facing, lying, on_road},
     trim,
@@ -30,7 +30,7 @@ const FAR: f32 = 300.0;
 pub fn plugin(app: &mut App) {
     // Once nothing moves the vehicles any more.
     let done = (put, lay).chain().after(Draw).after(view::Remotes).after(foot::Figures).after(entrance::arrive);
-    app.init_resource::<Shades>().add_systems(Update, done.in_set(Cast));
+    app.init_resource::<Shades>().add_systems(Update, done.in_set(Cast)).add_systems(PostUpdate, glow.after(TransformSystems::Propagate));
 }
 
 /// Vehicles with the same have the same of it on the ground.
@@ -39,14 +39,13 @@ struct Model {
     car: CarKind,
     /// The golf carts of the film studio are a size up.
     large: bool,
-    glow: Option<&'static str>,
     /// The wheel of a bike that is off the ground: -1 the front one, 1 the back one.
     up: i8,
 }
 
 impl Model {
     /// Nothing for dump trucks, which one can look right under.
-    fn of(kind: Kind, color: u32, wear: Wear) -> Option<Self> {
+    fn of(kind: Kind, color: u32) -> Option<Self> {
         let large = kind == Kind::Car && color >= PROP && rides::style(kind, color) == PROP + 4;
         let car = match kind {
             Kind::Dumper => return None,
@@ -55,7 +54,7 @@ impl Model {
             Kind::Taxi | Kind::Own(CarKind::Taxi) | Kind::Legend(CarKind::Taxi) => CarKind::Sedan,
             _ => kind.car(),
         };
-        Some(Self { car, large, glow: wear.on(Shelf::Glow).map(|i| i.key), up: 0 })
+        Some(Self { car, large, up: 0 })
     }
 
     fn scale(self) -> f32 {
@@ -89,25 +88,17 @@ fn size(car: CarKind) -> (f32, f32) {
 }
 
 /// What lies under one that stands on the ground, for those that never move.
-pub fn shape(kind: Kind, wear: Wear) -> Shape {
-    Model::of(kind, 0, wear).map_or_else(Shape::new, |it| make(it, wear))
+pub fn shape(kind: Kind) -> Shape {
+    Model::of(kind, 0).map_or_else(Shape::new, make)
 }
 
-fn make(it: Model, wear: Wear) -> Shape {
+fn make(it: Model) -> Shape {
     let mut m = Shape::new();
     if it.car.is_bike() {
         m = bikes::shade(it.car, it.up);
     } else {
         let (w, l) = size(it.car);
         grounded(&mut m, w, l);
-    }
-    match it.car {
-        CarKind::Dogleg => legends::pool(&mut m, &dogleg::LIGHT),
-        CarKind::ShotCaller => legends::pool(&mut m, &legends::caller::LIGHT),
-        _ => {}
-    }
-    if let Some(light) = trim::underglow(it.car, wear) {
-        m.add(&light, Transform::IDENTITY);
     }
     let mut sized = Shape::new();
     sized.add(&m, Transform::from_scale(Vec3::splat(it.scale())));
@@ -126,6 +117,78 @@ struct Shade(Option<Model>);
 #[derive(Component)]
 pub struct Of(pub Kind, pub u32, pub Wear);
 
+/// The light under a car: its colors, and half the size of the car. It goes where the patch goes.
+#[derive(Component, Clone, Copy, Default, PartialEq)]
+pub struct Glow(Option<(&'static [Rgb], (f32, f32))>);
+
+impl Glow {
+    /// What was bought goes before what a car comes with.
+    pub fn of(car: CarKind, wear: Wear) -> Self {
+        let own = match car {
+            CarKind::Dogleg => Some(&dogleg::LIGHT),
+            CarKind::ShotCaller => Some(&legends::caller::LIGHT),
+            _ => None,
+        };
+        let spec = car.spec();
+        let bought = trim::underglow(wear).map(|colors| (colors, (spec.half_width, spec.half_length)));
+        Self(bought.or(own.map(|l| (&l.colors[..1], l.half))))
+    }
+}
+
+/// The lamp of a glow.
+#[derive(Component)]
+struct Under;
+
+/// Nobody sees it from further away, and the engine sorts lamps for every part of the picture.
+const GLOWS: f32 = 160.0;
+
+/// Lights what is under and beside a car. Its shape is made by `from_below` in `living.wesl`: the engine tells the
+/// shader only how large a lamp is, so that says which way the car looks and how large the car is.
+fn glow(
+    mut commands: Commands,
+    time: Res<Time<Virtual>>,
+    glows: Query<(Entity, &Glow, &GlobalTransform, &InheritedVisibility, Option<&Children>, Option<&RenderLayers>)>,
+    mut lamps: Query<(&mut PointLight, &mut Visibility), With<Under>>,
+    eyes: Query<&GlobalTransform, With<Eye>>,
+) {
+    for (patch, it, place, shown, children, layers) in &glows {
+        let old = children.and_then(|all| all.iter().find(|c| lamps.contains(*c)));
+        // On a stage there is no such eye, and it is close.
+        let far = if layers.is_some() { 0.0 } else { eyes.iter().map(|eye| eye.translation().distance(place.translation())).fold(f32::MAX, f32::min) };
+        let on = it.0.filter(|_| far < GLOWS && shown.get());
+        let Some(((colors, (w, l)), lamp)) = on.zip(old) else {
+            match old {
+                Some(old) if on.is_none() => _ = lamps.get_mut(old).map(|mut l| l.1.set_if_neq(Visibility::Hidden)),
+                None if on.is_some() => {
+                    let mut lamp = commands.spawn((Under, PointLight { intensity: 0.0, shadow_maps_enabled: false, ..default() }, ChildOf(patch)));
+                    if let Some(layers) = layers {
+                        lamp.insert(layers.clone());
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        };
+        let Ok((mut light, mut visible)) = lamps.get_mut(lamp) else { continue };
+        visible.set_if_neq(Visibility::Inherited);
+        // Those with more than one take turns.
+        let color = colors[(time.elapsed_secs() * 1.6) as usize % colors.len()];
+        let ahead = place.forward();
+        let yaw = (ahead.x.atan2(ahead.z) / PI).rem_euclid(1.0);
+        let step = |v: f32, from: f32, by: f32, most: f32| ((v - from) / by).round().clamp(0.0, most);
+        let code = (yaw * 4096.0).floor().min(4095.0) * 256.0 + step(l, 0.90, 0.16, 31.0) * 8.0 + step(w, 0.50, 0.10, 7.0);
+        let share = place.scale().x.clamp(0.0, 1.0);
+        light.color = Color::srgb_u8((color >> 16) as u8, (color >> 8) as u8, color as u8);
+        // Roads are violet, and gold on that is brown unless there is more of it.
+        let warm = 1.0 + 0.7 * (1.0 - (color & 0xFF) as f32 / 255.0);
+        light.intensity = 4.0 * PI * share * warm;
+        // It shines less far than that, but the engine sorts lamps into tiles of the picture, and loses any that is
+        // smaller than a tile.
+        light.range = (l + 1.6).max(9.0).max(far * 0.14);
+        light.radius = 3.0 + code / 1_048_576.0;
+    }
+}
+
 /// Gives one to every new vehicle.
 fn put(
     mut commands: Commands,
@@ -133,7 +196,7 @@ fn put(
     fresh: Query<(Entity, Option<&MeshMaterial3d<view::Ghost>>), Or<(Added<TrafficBody>, Added<PlayerCar>, Added<view::Car>)>>,
 ) {
     for (vehicle, ghost) in &fresh {
-        let mut it = commands.spawn((Shade::default(), Mesh3d::default(), Transform::default(), Visibility::Hidden, NotShadowCaster, ChildOf(vehicle)));
+        let mut it = commands.spawn((Shade::default(), Glow::default(), Mesh3d::default(), Transform::default(), Visibility::Hidden, NotShadowCaster, ChildOf(vehicle)));
         match ghost {
             // Thins out with the car.
             Some(skin) => it.insert(skin.clone()),
@@ -150,11 +213,11 @@ fn lay(
     mut made: ResMut<Shades>,
     eye: Single<&Transform, (With<Eye>, Without<Shade>)>,
     vehicles: Query<Vehicle, Without<Shade>>,
-    mut shades: Query<(&ChildOf, &mut Shade, &mut Mesh3d, &mut Transform, &mut Visibility)>,
+    mut shades: Query<(&ChildOf, &mut Shade, &mut Mesh3d, &mut Transform, &mut Visibility, &mut Glow)>,
 ) {
     let w = &game.world;
     let wear = |vehicle: usize| vehicle.checked_sub(w.own(0) as usize).and_then(|slot| look.wears.get(slot)).map_or(Wear::default(), |on| on.of_car());
-    for (on, mut shade, mut mesh, mut place, mut visible) in &mut shades {
+    for (on, mut shade, mut mesh, mut place, mut visible, mut glow) in &mut shades {
         let mut spot = || {
             let (vehicle, shown, traffic, remote, of) = vehicles.get(on.parent()).ok()?;
             if *shown == Visibility::Hidden || vehicle.scale.x < 0.02 || vehicle.translation.distance_squared(eye.translation) > FAR * FAR {
@@ -172,14 +235,15 @@ fn lay(
                 let of = of?;
                 ((of.0, of.1), of.2, w.car.s)
             };
-            let mut what = Model::of(what.0, what.1, wear)?;
+            let mut what = Model::of(what.0, what.1)?;
             if what.car.is_bike() {
                 what.up = wheel_up(w, vehicle, s);
             }
             if shade.0 != Some(what) {
                 shade.0 = Some(what);
-                mesh.0 = made.0.entry(what).or_insert_with(|| meshes.add(make(what, wear).build())).clone();
+                mesh.0 = made.0.entry(what).or_insert_with(|| meshes.add(make(what).build())).clone();
             }
+            glow.set_if_neq(Glow::of(what.car, wear));
             Some(stay(vehicle, spot(w, what, vehicle, s)?))
         };
         let spot = spot();

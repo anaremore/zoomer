@@ -61,12 +61,10 @@ pub fn finish(m: &mut Shape, kind: CarKind, usual: Rgb, wear: Wear) {
     painter.facets.iter().for_each(|f| m.put(f));
 }
 
-/// The light under a car, for those that have it. It lies on the road.
-pub fn underglow(kind: CarKind, wear: Wear) -> Option<Shape> {
+/// The colors of the light under a car, for those that have bought one.
+pub fn underglow(wear: Wear) -> Option<&'static [Rgb]> {
     let Some(Make::Glow(colors)) = wear.on(Shelf::Glow).map(|i| i.make) else { return None };
-    let mut m = Shape::new();
-    glow(&mut m, kind, colors);
-    Some(m)
+    Some(colors)
 }
 
 /// The handlebars of a bike, with what turns with them.
@@ -605,65 +603,6 @@ pub fn donut(r: f32, w: f32) -> Shape {
         m.add(&one, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(scatter(i as i32, 77) * PI)));
     }
     m
-}
-
-// -------------------------------------------------------------- Underglow
-
-/// Light on the road around the car: a solid edge that breaks up into printed dots.
-fn glow(m: &mut Shape, kind: CarKind, colors: &[Rgb]) {
-    // Over the light that some cars come with.
-    const Y: f32 = crate::bodywork::SHADE + 0.007;
-    let spec = kind.spec();
-    let (w, l) = (spec.half_width, spec.half_length);
-    // A round rectangle this far outside the car, walked at an even pace.
-    let path = |out: f32, pieces: usize| -> Vec<Vec3> {
-        let r = 0.35 + out;
-        let (x, z) = (w + out - r, l + out - r);
-        let corner = r * PI / 2.0;
-        let sides = [2.0 * z, corner, 2.0 * x, corner, 2.0 * z, corner, 2.0 * x, corner];
-        let all: f32 = sides.iter().sum();
-        (0..pieces)
-            .map(|i| {
-                let mut left = i as f32 / pieces as f32 * all;
-                let mut side = 0;
-                while side < 7 && left > sides[side] {
-                    left -= sides[side];
-                    side += 1;
-                }
-                // Up the right side first, then round over the nose.
-                let turn = (side / 2) as f32 * PI / 2.0;
-                let (straight, half) = if side / 2 % 2 == 0 { (z, x) } else { (x, z) };
-                let p = if side % 2 == 0 {
-                    v(half + r, Y, straight - left)
-                } else {
-                    let a = left / r;
-                    v(half + a.cos() * r, Y, -straight - a.sin() * r)
-                };
-                Quat::from_rotation_y(turn) * p
-            })
-            .collect()
-    };
-    const PIECES: usize = 96;
-    let color = |i: usize, count: usize| colors[i * colors.len() * if colors.len() > 1 { 3 } else { 1 } / count % colors.len()];
-    m.glowing();
-    let (inner, outer) = (path(-0.12, PIECES), path(0.17, PIECES));
-    for i in 0..PIECES {
-        let j = (i + 1) % PIECES;
-        m.quad(outer[i], outer[j], inner[j], inner[i], color(i, PIECES));
-    }
-    for (out, size) in [(0.29, 0.075), (0.44, 0.05), (0.57, 0.03)] {
-        let count = ((w + l) * 4.0 / 0.21) as usize;
-        let ring = path(out, count * 2);
-        let shift = usize::from(out > 0.4 && out < 0.5);
-        for i in 0..count {
-            let at = ring[i * 2 + shift];
-            let p = |k: usize| at + Quat::from_rotation_y(k as f32 / 6.0 * TAU) * Vec3::X * size;
-            for k in 1..5 {
-                m.tri(p(0), p(k), p(k + 1), color(i, count));
-            }
-        }
-    }
-    m.lit();
 }
 
 // ------------------------------------------------------------------ Plates

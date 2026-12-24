@@ -105,7 +105,7 @@ pub fn spikes() -> Shape {
 pub fn lay_by() -> Shape {
     let mut m = Shape::new();
     m.cube(Vec3::new(PARKED + 0.35, -0.78, 0.0), Vec3::new(4.5, 1.6, 9.0), 0x8E879F);
-    for it in [rides::shape(Kind::Van, 1), shade::shape(Kind::Van, default())] {
+    for it in [rides::shape(Kind::Van, 1), shade::shape(Kind::Van)] {
         m.add(&it, Transform::from_xyz(PARKED, 0.02, 0.0));
     }
     m.glowing();
