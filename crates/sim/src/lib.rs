@@ -93,6 +93,8 @@ pub const CRASH_SECONDS: f32 = 1.4;
 const PLAYER_WEIGHT: f32 = 1.4;
 /// Passing closer than this counts as a near miss.
 const NEAR_MISS_GAP: f32 = 1.3;
+/// How much of the boost comes back every second at a meet.
+const REFILL: f32 = 0.25;
 /// Between two lanes a bike has 0.6 m to spare on either side, and could stay there for good.
 /// So the middle pays it nothing, and it has to go as near to somebody as a car would.
 const NEAR_ON_A_BIKE: f32 = 0.55;
@@ -1503,6 +1505,9 @@ impl World {
 
         if self.twist == Some(Twist::FullTank) {
             self.boost = if self.is_downhill() { self.soda.unwrap_or(downhill::BOTTLE) / downhill::BOTTLE } else { 1.0 };
+        } else if self.is_meet() && !input.boost && !input.run {
+            // There is nobody to win it from: whoever lets go has it back in a few seconds.
+            self.boost = (self.boost + REFILL * DT).min(1.0);
         }
         self.keep_round(events);
         if self.phase == Phase::Done {

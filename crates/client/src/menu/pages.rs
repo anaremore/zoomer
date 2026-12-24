@@ -1652,7 +1652,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     let mut list = panel(520.0).kids([rows.button(Id::Resume, if looks_on { "Keep watching" } else { "Resume" }, 46.0)]);
     list = list.kids(looks_on.then(|| rows.button(Id::Unwatch, "Back to the lobby", 46.0)));
     if !online && !v.watching && !v.session.alone {
-        list = list.kids([rows.button(Id::Restart, "Restart", 46.0)]);
+        list = list.kids([rows.button(Id::Restart, if v.meets { "Back to the entrance" } else { "Restart" }, 46.0)]);
     }
     if v.meets && !looks_on {
         list = list.kids([rows.choice(Id::Car, "Car", v.settings.car.spec().name), rows.button(Id::Shop, "Shop", 46.0)]);

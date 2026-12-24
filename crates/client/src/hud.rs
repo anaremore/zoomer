@@ -118,7 +118,7 @@ pub fn against_par(strokes: u32, par: u32) -> String {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(Update, (text, back.after(text), bars, arrows, panels, visibility).after(Draw).in_set(Told));
+    app.add_systems(Startup, setup).add_systems(Update, (text, back.after(text), bars, arrows, panels, visibility, rest).after(Draw).in_set(Told));
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {
@@ -211,6 +211,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     commands.spawn((
         hud(),
         Speedometer,
+        UiTransform::default(),
         panel(Node { right: px(28), bottom: px(28), width: px(350), align_items: AlignItems::End, ..default() }),
         children![
             write(Label::Speed, true, 68.0, CREAM),
@@ -772,6 +773,24 @@ fn bars(
             node.left = left;
         }
     }
+}
+
+/// Seconds of standing about at a meet until the dials leave, and how long they take for it.
+const RESTED: f32 = 2.5;
+const LEAVES: f32 = 0.35;
+
+/// Whoever stands about at a meet looks at cars, not at dials: they slide out of the picture until there is something to
+/// tell again.
+fn rest(game: Res<Game>, time: Res<Time>, mut quiet: Local<f32>, mut away: Local<f32>, mut dials: Single<&mut UiTransform, With<Speedometer>>) {
+    let w = &game.world;
+    let still = w.foot.is_some() || w.car.speed.abs() < 0.5 && w.car.revs < 0.3 && !w.disabled();
+    *quiet = if w.is_meet() && still && w.boost > 0.99 { *quiet + time.delta_secs() } else { 0.0 };
+    let (to, step) = (f32::from(*quiet > RESTED), time.delta_secs() / LEAVES);
+    *away += (to - *away).clamp(-step, step);
+    let ease = *away * *away * (3.0 - 2.0 * *away);
+    // As wide as they are, with the gap beside them.
+    let place = UiTransform::from_translation(Val2::px(ease * 390.0, 0.0));
+    dials.set_if_neq(place);
 }
 
 fn visibility(
