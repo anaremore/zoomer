@@ -3,6 +3,7 @@
 //! and `rides`.
 
 mod albatross;
+mod balls;
 mod bogetta;
 pub mod caller;
 pub mod drivers;
@@ -27,7 +28,7 @@ use crate::{
 pub const DEAD: &str = "IT WON'T GO ANY FURTHER\nRepair it, or it isn't yours";
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins(tricks::plugin).add_systems(Update, claim.before(crate::clips::begin));
+    app.add_plugins((tricks::plugin, balls::plugin)).add_systems(Update, claim.before(crate::clips::begin));
 }
 
 /// In a match the server says who has won what. It says so for as long as the results

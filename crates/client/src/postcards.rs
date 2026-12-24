@@ -117,6 +117,8 @@ struct Card {
     lie: Option<[f32; 2]>,
     afoot: Option<[f32; 2]>,
     walks: Option<[f32; 6]>,
+    /// Which way the driver looks: to the right and up.
+    glance: Option<[f32; 2]>,
     drive: Option<[f32; 4]>,
     trick: Vec<[f32; 4]>,
     roll: Option<[f32; 4]>,
@@ -220,6 +222,7 @@ impl Card {
                 "lie" => c.lie = numbers(value)?,
                 "afoot" => c.afoot = numbers(value)?,
                 "walks" => c.walks = numbers(value)?,
+                "glance" => c.glance = numbers(value)?,
                 "drive" => c.drive = numbers(value)?,
                 "trick" => c.trick = list(value)?,
                 "roll" => c.roll = numbers(value)?,
@@ -567,8 +570,11 @@ fn hear(tape: Res<FilmTape>) {
 }
 
 /// Points the camera where the card says, once everything is where it is in this picture.
-fn look(rack: Res<Rack>, game: Res<Game>, session: Res<Session>, mut still: ResMut<Still>) {
+fn look(rack: Res<Rack>, game: Res<Game>, session: Res<Session>, mut still: ResMut<Still>, mut controls: ResMut<crate::input::Controls>) {
     let Some(card) = rack.cards.get(rack.now) else { return };
+    if let Some(way) = card.glance {
+        controls.glance = way.into();
+    }
     // What `take` counts is one ahead by now.
     let t = rack.frame.saturating_sub(1) as f32 / RATE as f32;
     let part = ((t - card.after) / card.clip.max(0.01)).clamp(0.0, 1.0);

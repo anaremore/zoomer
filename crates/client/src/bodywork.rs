@@ -325,23 +325,40 @@ impl Top {
             || (0..4).contains(&(side - SIDE_STEPS as i32))
     }
 
+    /// All around the windows, from the body (0) to the roof (1).
+    fn around(&self, t: f32, bow: f32) -> Vec<Vec3> {
+        let l = |a: f32, b: f32| a + (b - a) * t;
+        let ring = (l(self.low.0, self.high.0) + bow, l(self.low.1, self.high.1) - bow, l(self.low.2, self.high.2) + bow);
+        Self::ring(ring, l(self.y.0 - 0.02, self.y.1 - 0.05), 0.13)
+    }
+
+    fn rows(&self) -> [Vec<Vec3>; 4] {
+        [self.around(0.0, 0.0), self.around(0.33, 0.012), self.around(0.66, 0.012), self.around(1.0, 0.0)]
+    }
+
+    /// The inside of the posts, on the right. Only those that stand further back than `from`.
+    fn inner(&self, m: &mut Shape, from: f32, color: Rgb) {
+        let rows: Vec<Vec<Vec3>> = self.rows().iter().rev().map(|r| r.iter().map(|p| v(p.x * 0.965, p.y, p.z * 0.975)).collect()).collect();
+        m.skin(&rows, |_, j| (self.solid(j) && rows[3][j].z > from).then_some(color));
+    }
+
+    /// The same on both sides, for whoever sits in it.
+    pub fn lining(&self, m: &mut Shape, from: f32, color: Rgb) {
+        let mut half = Shape::new();
+        half.indoors();
+        self.inner(&mut half, from, color);
+        half.mirrored();
+        m.add(&half, Transform::IDENTITY);
+    }
+
     /// The posts and glass between body and roof.
     pub fn sides(&self, m: &mut Shape, paint: Rgb) {
-        let mix = |t: f32, bow: f32| {
-            let l = |a: f32, b: f32| a + (b - a) * t;
-            let ring = (l(self.low.0, self.high.0) + bow, l(self.low.1, self.high.1) - bow, l(self.low.2, self.high.2) + bow);
-            Self::ring(ring, l(self.y.0 - 0.02, self.y.1 - 0.05), 0.13)
-        };
-        let rows = [mix(0.0, 0.0), mix(0.33, 0.012), mix(0.66, 0.012), mix(1.0, 0.0)];
+        let mix = |t: f32, bow: f32| self.around(t, bow);
+        let rows = self.rows();
         m.surface(Surface::Paint).skin(&rows, |_, j| self.solid(j).then_some(paint));
         if self.open {
-            // The inside of the posts.
-            let inner: Vec<Vec<Vec3>> = rows
-                .iter()
-                .rev()
-                .map(|r| r.iter().map(|p| v(p.x * 0.965, p.y, p.z * 0.975)).collect())
-                .collect();
-            m.surface(Surface::Lit).skin(&inner, |_, j| self.solid(j).then_some(SEAL));
+            m.surface(Surface::Lit);
+            self.inner(m, f32::MIN, SEAL);
         } else {
             m.surface(Surface::Glass).skin(&rows, |_, j| (!self.solid(j)).then_some(GLASS));
         }
@@ -525,7 +542,7 @@ pub const COUPE: Hull = Hull {
     bed: None,
 };
 
-fn coupe_top() -> Top {
+pub fn coupe_top() -> Top {
     Top {
         y: (0.768, 1.28),
         low: (0.84, -0.58, 1.86),

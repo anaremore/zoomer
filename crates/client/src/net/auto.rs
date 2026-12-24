@@ -286,7 +286,7 @@ fn night(
     }
 }
 
-/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `count [off]`, `play golf|race|getaway COURSE`, `back`, `again`,
+/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `close` for a Car Meet, `count [off]`, `play golf|race|getaway COURSE`, `back`, `again`,
 /// `leave`, `out NAME` and `host NAME` to remove somebody or make them the host,
 /// `say WORDS`, `watch [off]`, `hear [nearby|off]`, `shot FILE`, `hide on|off`, `look` as on opening the friends page, `code`, and with a
 /// friend code: `ask`. With the name of somebody: `yes`, `no`, `meet` to ask a player in the
@@ -317,6 +317,7 @@ fn obey(
                 None => Request::Join(first.into()),
             })),
             ("ready", _) => drop(requests.write(Request::SetReady(true))),
+            ("close", _) => drop(requests.write(Request::CloseMeet)),
             ("start", _) => drop(requests.write(Request::Start)),
             ("back", _) => drop(requests.write(Request::Back)),
             ("again", _) => {

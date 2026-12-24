@@ -99,6 +99,11 @@ fn pipe(m: &mut Shape, at: Vec3, radius: f32, long: f32) {
     m.add(&it, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(PI / 2.0)));
 }
 
+/// The windows of every car that is not one of those from the road.
+pub fn windows(kind: CarKind) -> Option<Top> {
+    if kind == CarKind::Coupe { Some(crate::bodywork::coupe_top()) } else { top(kind) }
+}
+
 /// The windows of each car, whose posts only outside views need.
 fn top(kind: CarKind) -> Option<Top> {
     if kind == CarKind::Dogleg {

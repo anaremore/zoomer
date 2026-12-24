@@ -9,6 +9,7 @@ use sim::CarKind;
 use super::{
     Character,
     gestures::{self, Gesture},
+    rear,
     rig::{self, ARMS, Joint, Person, Pose},
 };
 use crate::{
@@ -31,16 +32,16 @@ const LEATHER: Rgb = 0xC98B5A;
 const WHEEL: f32 = 0.17;
 
 /// The room around the driver, in the car's own space.
-struct Room {
-    floor: f32,
+pub(super) struct Room {
+    pub floor: f32,
     /// Bottom of the windows.
-    belt: f32,
-    roof: f32,
+    pub belt: f32,
+    pub roof: f32,
     /// Everybody shrinks a little in a small car, or no hat would ever fit.
     scale: f32,
 }
 
-fn room(kind: CarKind) -> Room {
+pub(super) fn room(kind: CarKind) -> Room {
     let h = kind.spec().height;
     let (floor, belt, roof, scale) = match kind {
         CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => crate::rides::room(kind),
@@ -532,18 +533,17 @@ fn furnished(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> 
     }
     // Seats up to the shoulders, so the driver's head stands out from behind too.
     let s = room.scale;
-    let hips = seat.place.transform_point(Vec3::Y * 0.8);
-    let (x, z) = (hips.x, garage::fit(kind).eye.z + 0.14);
     let shoulder = seat.wheel.y + 0.045;
     let sit = shoulder - 0.44 * s;
     if kind != CarKind::GolfCart {
-        let rows = if kind == CarKind::Bus { 7 } else { 1 };
-        for row in 0..rows {
-            let z = z + row as f32 * 1.15;
-            for x in [x, -x] {
-                m.block_at(x, (sit - 0.14, sit), (0.24 * s, z - 0.3 * s, z + 0.2 * s), (0.23 * s, z - 0.3 * s, z + 0.2 * s), LEATHER);
-                m.block_at(x, (sit, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), LEATHER);
-            }
+        for (x, z) in places(kind) {
+            m.block_at(x, (sit - 0.14, sit), (0.24 * s, z - 0.3 * s, z + 0.2 * s), (0.23 * s, z - 0.3 * s, z + 0.2 * s), LEATHER);
+            m.block_at(x, (sit, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), LEATHER);
+        }
+        if let Some((w, back)) = garage::hollow(kind).and_then(|(w, _, back)| Some((w - 0.06, rear::bench(kind, garage::fit(kind).eye.z, back)?))) {
+            let (sit, top) = (room.belt - 0.16, room.belt + 0.09);
+            m.block((sit - 0.12, sit), (w, back - 0.42, back), (w * 0.98, back - 0.40, back), LEATHER);
+            m.block((sit, top), (w, back - 0.18, back - 0.05), (w * 0.94, back - 0.09, back), LEATHER);
         }
     }
     furnish(&mut m, kind);
@@ -557,8 +557,26 @@ fn furnished(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> 
     m
 }
 
+/// Where the seats are: across, and along where somebody's hips are. The bus has more than one row of them.
+pub(super) fn places(kind: CarKind) -> Vec<(f32, f32)> {
+    let eye = garage::fit(kind).eye;
+    if kind == CarKind::GolfCart || kind.is_bike() {
+        return Vec::new();
+    }
+    let across: &[f32] = if eye.x.abs() < 0.05 { &[1.0] } else { &[1.0, -1.0] };
+    let rows = if kind == CarKind::Bus { 7 } else { 1 };
+    (0..rows).flat_map(|row| across.iter().map(move |side| (side * eye.x, eye.z + 0.14 + row as f32 * 1.15))).collect()
+}
+
+/// How high one sits in them, where the shoulders are, and the size of people. For the one who looks at them from inside.
+pub(super) fn chair(kind: CarKind) -> (f32, f32, f32) {
+    let (seat, s) = (seat(kind, &Character::default()), room(kind).scale);
+    let shoulder = seat.wheel.y + 0.045;
+    (shoulder - 0.44 * s, shoulder, s)
+}
+
 /// What people keep in the back of a camper and in a sleeper cab.
-fn furnish(m: &mut Shape, kind: CarKind) {
+pub(super) fn furnish(m: &mut Shape, kind: CarKind) {
     let room = room(kind);
     let v = Vec3::new;
     match kind {

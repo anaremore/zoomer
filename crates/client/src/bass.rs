@@ -36,6 +36,10 @@ impl Rig {
         self.0 == CarKind::ShotCaller || self.1 != Some(Sound::Horns)
     }
 
+    pub fn is_caller(self) -> bool {
+        self.0 == CarKind::ShotCaller
+    }
+
     fn cones(self) -> Shape {
         if self.0 == CarKind::ShotCaller { caller::cones() } else { speakers::cones(self.0, self.1.expect("has a box")) }
     }

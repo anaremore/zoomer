@@ -129,7 +129,7 @@ pub fn with_front_wheels(kind: CarKind, paint: Rgb) -> Shape {
 }
 
 /// The back wheels: half the distance between them, z, radius and width.
-fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
+pub fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
     match kind {
         CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => legends::make(kind).map_or_else(default, |m| m.rear),
         CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => bikes::make(kind).map_or_else(default, |m| (0.0, m.rear.0, m.rear.1, m.rear.2)),
@@ -302,6 +302,7 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
         bodywork::housing(&mut m, v(middle, up, -0.52), INSIDE_MIRROR, 0.05, DARK);
         m.rod(v(middle, up + 0.02, -0.53), v(middle, up + 0.12, -0.56), 0.010, 6, DARK);
     }
+    m.add(&crate::people::rear::build(kind, paint), Transform::from_translation(-eye));
     m
 }
 

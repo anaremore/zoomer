@@ -12,6 +12,7 @@ pub mod gestures;
 pub mod glasses;
 pub mod moves;
 pub mod parts;
+pub mod rear;
 pub mod rig;
 pub mod seat;
 pub mod stage;

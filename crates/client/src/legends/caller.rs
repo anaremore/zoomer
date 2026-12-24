@@ -6,7 +6,7 @@ use crate::{
     bodywork::{Hull, lamp, mirror},
     lettering::{Face, letters_in},
     rough::crew,
-    scene::{DARK, GLASS, LAMP, PAINT, TAIL},
+    scene::{DARK, GLASS, LAMP, TAIL},
     signs,
 };
 
@@ -115,11 +115,6 @@ fn body(paint: Rgb) -> Shape {
         [CREAM, CREAM, GOLD, paint, GOLD][i.min(4)]
     });
     m.add(&spare, Transform::from_xyz(0.0, 1.17, 2.34).with_rotation(Quat::from_rotation_x(1.15)));
-    // Two golf balls where others hang dice.
-    for (x, y) in [(-0.05, 1.05), (0.06, 1.01)] {
-        m.rod(v(0.0, 1.23, -0.29), v(x, y, -0.27), 0.005, 3, PAINT);
-        m.sphere(v(x, y, -0.27), Vec3::splat(0.045), (6, 9), |i, j| if (i + j) % 2 == 0 { PAINT } else { 0xD8D2E4 });
-    }
     for side in [-1.0, 1.0] {
         m.rod(v(side * 0.80, 0.86, 2.20), v(side * 0.92, 1.75, 2.55), 0.007, 4, CHROME);
         m.sphere(v(side * 0.92, 1.75, 2.55), Vec3::splat(0.035), (5, 7), |_, _| GOLD);

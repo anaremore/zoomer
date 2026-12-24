@@ -125,25 +125,32 @@ pub fn perch(kind: CarKind) -> Vec3 {
 }
 
 /// Darker or lighter than a color.
-fn shade(color: Rgb, by: f32) -> Rgb {
+pub fn shade(color: Rgb, by: f32) -> Rgb {
     let part = |shift: u32| ((((color >> shift) & 255) as f32 * by).min(255.0) as u32) << shift;
     part(16) | part(8) | part(0)
+}
+
+/// What the inside is made of, what the middle of a door is covered with, and the seams in that.
+pub fn covers(kind: CarKind, paint: Rgb) -> (Rgb, Rgb, Rgb) {
+    let it = look(kind);
+    let low = shade(it.shell, 0.72);
+    let (cover, seam) = match it.family {
+        Family::Twin | Family::Cab => (paint, low),
+        Family::Office => (shade(it.shell, 1.7), low),
+        Family::Counter | Family::Boulevard => (CREAM, shade(CREAM, 0.84)),
+        Family::Cowl => (0xB9764A, 0x8F5836),
+    };
+    (it.shell, cover, seam)
 }
 
 /// The doors from inside, and the posts of the windshield. `up` is where the roof is, if there is one.
 pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), up: Option<f32>) {
     let it = look(kind);
-    let (shell, low, top) = (it.shell, shade(it.shell, 0.72), shade(it.shell, 1.28));
+    let (shell, cover, seam) = covers(kind, paint);
+    let (low, top) = (shade(shell, 0.72), shade(shell, 1.28));
     // Inside the edge of the body, which would show through.
     let w = crate::garage::hollow(kind).map_or(w, |h| w.min(h.0 + 0.045));
     m.indoors();
-    // What the middle of the door is covered with, and the seams in it.
-    let (cover, seam) = match it.family {
-        Family::Twin | Family::Cab => (paint, low),
-        Family::Office => (shade(shell, 1.7), low),
-        Family::Counter | Family::Boulevard => (CREAM, shade(CREAM, 0.84)),
-        Family::Cowl => (0xB9764A, 0x8F5836),
-    };
     for side in [-1.0f32, 1.0] {
         let x = middle + side * w;
         // Something on the door: how far it sticks out, from where to where up and along, and its color.
