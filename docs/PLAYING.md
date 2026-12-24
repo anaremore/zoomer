@@ -87,8 +87,8 @@ in every mode, for driving close and for doing well at what the mode is about:
 
 Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out
 at any speed, back in, and into any vehicle slower than about 16 mph, whoever drives it.
-On foot: W A S D or the left stick, the mouse or the right stick to look, Shift or B to
-sprint, Space or A to jump, F or the left mouse button to punch (B on a gamepad does both), and hold E or X beside a
+On foot: W A S D or the left stick, the mouse or the right stick to look, Shift or the right
+trigger to sprint, Space or A to jump, F, the left mouse button or B to punch, and hold E or X beside a
 broken car to repair it. The pedals walk too. Tires are
 repaired at the wheel, the engine and steering at the hood, the gears at the back.
 
