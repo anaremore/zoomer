@@ -628,6 +628,15 @@ impl Shape {
         self
     }
 
+    /// All of it as if lamps shone on it at night: `much` of the way from the dark to its own colors.
+    pub fn lamplit(&mut self, much: f32) -> &mut Self {
+        let dark = linear(0x2A2350, 0.0);
+        for color in &mut self.colors {
+            *color = std::array::from_fn(|i| if i == 3 { 0.0 } else { dark[i] + (color[i] - dark[i]) * much });
+        }
+        self
+    }
+
     /// Following faces are lit from the front whatever is above them, so the inside of
     /// a car is not a black hole.
     pub fn indoors(&mut self) -> &mut Self {

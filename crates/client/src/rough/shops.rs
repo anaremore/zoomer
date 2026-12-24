@@ -14,6 +14,10 @@ const BRICK: [Rgb; 3] = [0x8C5850, 0x7C4C4A, 0x9A655A];
 const LIT: [Rgb; 4] = [0xFFD890, 0xFFE7B8, 0xF5C070, 0xBFE8E0];
 const UNLIT: Rgb = 0x2E2A4C;
 
+/// Who has been here at night, and what they had with them.
+const NAMES: [&str; 8] = ["DUFF", "YIPS", "SHANK", "BOGEY", "OOPS", "PUSH", "FAN", "HOSE"];
+const CANS: [Rgb; 5] = [CYAN, LIME, VIOLET, AMBER, MINT];
+
 /// Front of the buildings, from the middle of the road.
 const FRONT: f32 = 19.4;
 
@@ -84,10 +88,8 @@ fn shutter(m: &mut Shape, x: (f32, f32), high: f32, seed: i32) {
         m.quad(a[0], a[1], b[1], b[0], 0x8A869C).quad(b[0], b[1], c[1], c[0], 0x6E6A86);
     }
     m.cube(v(cx, high + 0.12, 0.12), v(w + 0.2, 0.34, 0.34), STEEL);
-    let text = any(&["B9", "FORE", "PAR 4", "BACK 9", "PUTT"], rand(seed, 4));
-    let mut tag = Shape::new();
-    write(&mut tag, Face::Comic, text, Vec3::ZERO, 2.0, w * 0.8, any(&[MINT, GOLD, VIOLET, CREAM], rand(seed, 5)));
-    m.add(&tag, Transform::from_xyz(cx, high * 0.52, 0.115).with_rotation(Quat::from_rotation_z(0.08)));
+    let size = Vec2::new((w * 0.62).min(high * 1.7), high * 0.46);
+    wall::throw_up(m, v(cx, high * 0.52, 0.115), size, 0.07, any(&NAMES, rand(seed, 4)), any(&CANS, rand(seed, 5)));
 }
 
 fn awning(m: &mut Shape, x: (f32, f32), y: f32, colors: (Rgb, Rgb)) {
@@ -103,7 +105,7 @@ fn awning(m: &mut Shape, x: (f32, f32), y: f32, colors: (Rgb, Rgb)) {
 }
 
 /// What stands on a flat roof: machines, pipes, a water tank, somebody's chair.
-fn on_roof(m: &mut Shape, (w, d, h): (f32, f32, f32), seed: i32) {
+pub(super) fn on_roof(m: &mut Shape, (w, d, h): (f32, f32, f32), seed: i32) {
     let r = |i: i32| rand(seed, i + 60);
     for i in 0..2 {
         let (x, z) = ((r(i) - 0.5) * w * 0.7, -d * (0.3 + 0.4 * r(i + 3)));
@@ -121,7 +123,7 @@ fn on_roof(m: &mut Shape, (w, d, h): (f32, f32, f32), seed: i32) {
 }
 
 /// Four walls with a flat roof and a parapet around it.
-fn block(m: &mut Shape, (w, d, h): (f32, f32, f32), wall: Rgb, trim: Rgb) {
+pub(super) fn block(m: &mut Shape, (w, d, h): (f32, f32, f32), wall: Rgb, trim: Rgb) {
     m.cube(v(0.0, h / 2.0 - 0.5, -d / 2.0), v(w, h + 1.0, d), wall);
     let top = h + 0.35;
     for (c, size) in [
@@ -282,140 +284,19 @@ fn parked(m: &mut Shape, x: f32, paint: Rgb, covered: bool) {
     m.add(&it, at);
 }
 
-/// A warehouse with a painting on it. See `mural`.
+/// A warehouse with a painting on it.
 fn warehouse(m: &mut Shape, w: f32, seed: i32) {
     let (d, h) = (18.0, 8.2);
     block(m, (w, d, h), any(&STUCCO, rand(seed, 1)), TRIM[1]);
     let mut art = Shape::new();
-    mural(&mut art, w - 1.6, h - 1.7, seed);
+    wall::mural(&mut art, w - 1.6, h - 1.7, seed);
+    art.lamplit(0.62);
     m.add(&art, Transform::from_xyz(0.0, 0.85 + (h - 1.7) / 2.0, 0.06));
     for x in [-w * 0.3, 0.0, w * 0.3] {
         m.rod(v(x, h + 0.2, 0.0), v(x, h + 0.7, 1.3), 0.04, 4, DARK);
         m.glowing().cube(v(x, h + 0.62, 1.35), v(0.7, 0.1, 0.25), WARM).lit();
     }
     on_roof(m, (w, d, h), seed);
-}
-
-/// Paintings the size of a building, centered on the origin and facing +z.
-pub fn mural(m: &mut Shape, w: f32, h: f32, which: i32) {
-    let (hw, hh) = (w / 2.0, h / 2.0);
-    let flat = |m: &mut Shape, x: (f32, f32), y: (f32, f32), z: f32, color: Rgb| {
-        m.quad(v(x.0, y.0, z), v(x.1, y.0, z), v(x.1, y.1, z), v(x.0, y.1, z), color);
-    };
-    // Rays that end at the edge of the wall.
-    let rays = |m: &mut Shape, c: Vec3, colors: [Rgb; 2]| {
-        let edge = |a: f32| {
-            let (x, y) = (a.cos(), a.sin());
-            let far = |from: f32, way: f32, half: f32| if way.abs() < 1e-4 { f32::MAX } else { (half.copysign(way) - from) / way };
-            let t = far(c.x, x, hw).min(far(c.y, y, hh));
-            v(c.x + x * t, c.y + y * t, c.z)
-        };
-        for i in 0..64 {
-            let (a, b) = (i as f32 / 64.0 * TAU, (i + 1) as f32 / 64.0 * TAU);
-            m.tri(c, edge(a), edge(b), colors[(i / 2) % 2]);
-        }
-    };
-    match which.rem_euclid(4) {
-        0 => {
-            // The holy ball: rays, wings and a banner.
-            flat(m, (-hw, hw), (-hh, hh), 0.0, 0x3E6E70);
-            rays(m, v(0.0, hh * 0.15, 0.01), [0x3E6E70, 0x4F8F8C]);
-            let c = v(0.0, hh * 0.18, 0.03);
-            let r = hh * 0.52;
-            for side in [-1.0_f32, 1.0] {
-                for k in 0..6 {
-                    let a = 0.95 - k as f32 * 0.24;
-                    let long = r * (3.0 - k as f32 * 0.3);
-                    // One feather over the other, all of them behind the ball.
-                    let c = c + Vec3::Z * (k as f32 * 0.003 - 0.01);
-                    let tip = c + v(side * a.cos() * long, a.sin() * long * 0.75, 0.0);
-                    let wide = v(0.0, r * 0.2, 0.0);
-                    let q = [c - wide, tip - wide * 0.4, tip + wide * 0.4, c + wide];
-                    let color = if k % 2 == 0 { CREAM } else { MINT };
-                    if side > 0.0 { m.quad(q[0], q[1], q[2], q[3], color) } else { m.quad(q[3], q[2], q[1], q[0], color) };
-                }
-            }
-            m.disc(c + Vec3::Z * 0.01, r * 1.12, GOLD).disc(c + Vec3::Z * 0.02, r, CREAM);
-            for i in 0..19 {
-                let a = i as f32 * 2.4;
-                m.disc(c + v(a.cos(), a.sin(), 0.0) * r * 0.2 * (i as f32).sqrt() + Vec3::Z * 0.03, r * 0.07, 0xD8C4BE);
-            }
-            flat(m, (-hw * 0.82, hw * 0.82), (-hh * 0.88, -hh * 0.45), 0.07, DARK);
-            write(m, Face::West, "IN PAR WE TRUST", v(0.0, -hh * 0.66, 0.08), hh * 0.44, hw * 1.5, GOLD);
-        }
-        1 => {
-            // The boss, four times life size, in shades with the course in them.
-            flat(m, (-hw, hw), (-hh, hh), 0.0, 0x6E4E88);
-            rays(m, v(-hw * 0.35, -hh * 0.1, 0.01), [0x6E4E88, 0x8563A0]);
-            let c = v(-hw * 0.35, hh * 0.08, 0.02);
-            let r = hh * 0.5;
-            let p = |x: f32, y: f32, z: f32| c + v(x * r, y * r, z);
-            // Shoulders in argyle.
-            m.quad(p(-1.8, -2.1, 0.0), p(1.8, -2.1, 0.0), p(0.9, -0.95, 0.0), p(-0.9, -0.95, 0.0), MINT);
-            for i in 0..5 {
-                let (x, y) = (-1.0 + i as f32 * 0.5, -1.6);
-                m.quad(p(x - 0.22, y, 0.01), p(x, y - 0.38, 0.01), p(x + 0.22, y, 0.01), p(x, y + 0.38, 0.01), if i % 2 == 0 { CREAM } else { GOLD });
-            }
-            m.quad(p(-0.35, -1.2, 0.015), p(0.35, -1.2, 0.015), p(0.35, -0.6, 0.015), p(-0.35, -0.6, 0.015), 0x7A4A3A);
-            m.disc(p(0.0, 0.0, 0.02), r * 0.95, 0x94593F);
-            // Visor, shades and an unimpressed mouth.
-            m.quad(p(-0.98, 0.28, 0.03), p(0.98, 0.28, 0.03), p(0.86, 0.72, 0.03), p(-0.86, 0.72, 0.03), CREAM);
-            m.quad(p(-1.25, 0.16, 0.035), p(1.25, 0.16, 0.035), p(1.0, 0.36, 0.035), p(-1.0, 0.36, 0.035), GOLD);
-            for side in [-1.0, 1.0] {
-                let x = side * 0.42;
-                m.quad(p(x - 0.36, -0.22, 0.04), p(x + 0.36, -0.22, 0.04), p(x + 0.4, 0.12, 0.04), p(x - 0.4, 0.12, 0.04), DARK);
-                m.quad(p(x - 0.3, -0.18, 0.045), p(x - 0.1, -0.18, 0.045), p(x + 0.12, 0.08, 0.045), p(x - 0.08, 0.08, 0.045), CYAN);
-            }
-            m.quad(p(-0.3, -0.58, 0.03), p(0.3, -0.52, 0.03), p(0.3, -0.45, 0.03), p(-0.3, -0.5, 0.03), 0x4A2C28);
-            write(m, Face::Fat, "BIG", v(hw * 0.42, hh * 0.48, 0.03), hh * 0.8, hw * 0.95, GOLD);
-            write(m, Face::Fat, "BIRDIE", v(hw * 0.42, -hh * 0.12, 0.03), hh * 0.8, hw * 1.0, CREAM);
-            write(m, Face::Deco, "MAYOR OF THE BACK NINE", v(hw * 0.42, -hh * 0.6, 0.03), hh * 0.26, hw * 1.0, MINT);
-        }
-        2 => {
-            // A lowrider under a very large moon.
-            flat(m, (-hw, hw), (-hh, hh), 0.0, 0x34417A);
-            for (r, color) in [(0.86, 0x44528C), (0.7, 0x5C6AA6), (0.55, CREAM)] {
-                m.disc(v(hw * 0.3, hh * 0.1, 0.01 + (1.0 - r) * 0.02), hh * r, color);
-            }
-            for i in 0..5 {
-                let (x, tall) = (-hw * 0.85 + i as f32 * hw * 0.3, hh * (0.9 + rand(i, which) * 0.5));
-                m.quad(v(x, -hh, 0.03), v(x + 0.14, -hh, 0.03), v(x + 0.1, tall - hh * 0.4, 0.03), v(x + 0.04, tall - hh * 0.4, 0.03), 0x1E2A4C);
-                for k in 0..7 {
-                    let a = k as f32 * PI / 6.0;
-                    let c = v(x + 0.07, tall - hh * 0.4, 0.03);
-                    let (d, e) = (v(a.cos(), a.sin() * 0.7, 0.0) * hh * 0.35, v(-a.sin(), a.cos(), 0.0) * 0.1);
-                    m.tri(c - e, c + d, c + e, 0x1E2A4C).tri(c + e, c + d, c - e, 0x1E2A4C);
-                }
-            }
-            flat(m, (-hw, hw), (-hh, -hh * 0.62), 0.04, 0x232B55);
-            let l = hw * 0.55;
-            let p = |x: f32, y: f32| v(hw * 0.12 + x * l, -hh * 0.55 + (y + 0.12 * x) * hh, 0.05);
-            m.quad(p(-1.0, 0.0), p(1.0, 0.0), p(1.0, 0.3), p(-1.0, 0.3), 0x17A398);
-            m.quad(p(-0.45, 0.3), p(0.6, 0.3), p(0.42, 0.56), p(-0.2, 0.56), 0x17A398);
-            let glass = |x: f32, y: f32| p(x, y) + Vec3::Z * 0.004;
-            m.quad(glass(-0.32, 0.31), glass(0.5, 0.31), glass(0.37, 0.51), glass(-0.16, 0.51), DARK);
-            for x in [-0.62, 0.62] {
-                let c = p(x, -0.02) + Vec3::Z * 0.01;
-                m.disc(c, hh * 0.17, DARK).disc(c + Vec3::Z * 0.01, hh * 0.12, CREAM).disc(c + Vec3::Z * 0.02, hh * 0.08, GOLD);
-            }
-            write(m, Face::Fat, "Low and slow, except on greens", v(0.0, -hh * 0.83, 0.06), hh * 0.26, w * 0.9, AMBER);
-        }
-        _ => {
-            // Argyle from end to end, and the name of the block.
-            flat(m, (-hw, hw), (-hh, hh), 0.0, 0x2F6B55);
-            let (nx, ny) = ((w / 1.9) as i32, 2);
-            for i in 0..nx {
-                for j in 0..ny {
-                    let c = v(mix(-hw, hw, (i as f32 + 0.5) / nx as f32), mix(-hh, hh, (j as f32 + 0.5) / ny as f32), 0.01);
-                    let (a, b) = (hw / nx as f32, hh / ny as f32);
-                    m.quad(c - Vec3::X * a, c - Vec3::Y * b, c + Vec3::X * a, c + Vec3::Y * b, [MINT, 0x4F9478][((i + j) % 2) as usize]);
-                }
-            }
-            flat(m, (-hw * 0.88, hw * 0.88), (-hh * 0.5, hh * 0.5), 0.03, DARK);
-            write(m, Face::Slab, "THE BACK NINE", v(0.0, hh * 0.1, 0.04), hh * 0.72, hw * 1.65, CREAM);
-            write(m, Face::Deco, "CAR CLUB   EST. LAST TUESDAY", v(0.0, -hh * 0.3, 0.04), hh * 0.25, hw * 1.6, GOLD);
-        }
-    }
 }
 
 // -------------------------------------------------------------- One of each kind
@@ -820,6 +701,10 @@ fn lot(m: &mut Shape, w: f32, seed: i32) {
         board.glowing().cube(v(x, 4.7, 1.0), v(0.9, 0.14, 0.24), WARM).lit();
         board.rod(v(x, 4.8, 0.0), v(x, 4.7, 1.0), 0.04, 4, DARK);
     }
+    // Some climb for their fame.
+    if seed % 2 == 0 {
+        wall::throw_up(&mut board, v(1.6, 6.1, 0.29), Vec2::new(5.4, 1.9), 0.06, any(&NAMES, rand(seed, 44)), any(&CANS, rand(seed, 45)));
+    }
     m.add(&board, Transform::from_xyz(0.0, 0.0, -7.0));
 }
 
@@ -854,9 +739,10 @@ fn chain_link(m: &mut Shape, w: f32, h: f32) {
 
 /// What stands where. Everything that has a place of its own: side, middle, width.
 type Make = fn(&mut Shape);
-const PLACES: [(f32, f32, f32, Make); 9] = [
+const PLACES: [(f32, f32, f32, Make); 10] = [
     (1.0, 175.0, 20.0, liquor),
     (-1.0, 330.0, 16.0, donuts),
+    (-1.0, wall::WHERE, wall::WIDE, wall::build),
     (1.0, 700.0, 17.0, pawn),
     (-1.0, 1060.0, 50.0, motel),
     (1.0, 1058.0, 14.0, |m| taco_truck(m)),
@@ -892,6 +778,8 @@ pub(super) fn build(plot: &mut Plot) {
     for side in [-1.0_f32, 1.0] {
         let mut s = -300.0;
         let mut last = usize::MAX;
+        // Whether the wall that looks up the road has nothing in front of it.
+        let mut bare = false;
         while s < 3440.0 {
             n += 1;
             let r = |k: i32| rand(n + 100, k);
@@ -913,6 +801,7 @@ pub(super) fn build(plot: &mut Plot) {
                 .find(|b| clash(b.0, b.1));
             if let Some((_, end)) = blocked {
                 s = end + 0.1;
+                bare = CROSSINGS.iter().any(|c| (c + CROSSING + 2.0 - end).abs() < 0.1);
                 continue;
             }
             let mut it = Shape::new();
@@ -931,6 +820,13 @@ pub(super) fn build(plot: &mut Plot) {
                 3 => warehouse(&mut it, w, n),
                 _ => lot(&mut it, w, n),
             }
+            if bare && matches!(kind, 0 | 1 | 3) && r(7) < 0.4 {
+                let at = Transform::from_xyz(side * (w / 2.0 + 0.03), 2.3, -5.2).with_rotation(Quat::from_rotation_y(side * FRAC_PI_2));
+                let mut name = Shape::new();
+                wall::throw_up(&mut name, Vec3::ZERO, Vec2::new(6.4, 2.5), 0.05, any(&NAMES, r(8)), any(&CANS, r(9)));
+                it.add(&name, at);
+            }
+            bare = kind == 4;
             plot.face(&it, side * FRONT, 0.05, s + long / 2.0);
             // Behind the front row, roofs and windows of the next street.
             if bend <= 0.0 && kind != 1 {

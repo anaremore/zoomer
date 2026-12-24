@@ -20,6 +20,7 @@ use crate::{
 pub mod crew;
 mod shops;
 mod street;
+mod wall;
 
 pub use street::palm;
 

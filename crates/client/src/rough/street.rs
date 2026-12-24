@@ -299,6 +299,10 @@ fn poles(plot: &mut Plot) {
                 last = None;
                 continue;
             }
+            // The wires go on past it.
+            if wall::hides(side, s) {
+                continue;
+            }
             let s = if to_crossing(s) < CROSSING + 1.0 { s + CROSSING * 2.0 } else { s };
             let here = stand(side * 18.2, 0.1, s, 0.0);
             plot.at(s).add(&pole, here);
@@ -385,7 +389,7 @@ fn palms(plot: &mut Plot) {
         let r = |k: i32| rand(i + 3000, k);
         let side = if i % 2 == 0 { 1.0 } else { -1.0 };
         let s = -260.0 + i as f32 * 29.0 + r(1) * 8.0;
-        if to_crossing(s) < CROSSING + 2.0 || under_deck(s, 16.0) || (WASH - 8.0..WASH + 40.0).contains(&s) {
+        if to_crossing(s) < CROSSING + 2.0 || under_deck(s, 16.0) || (WASH - 8.0..WASH + 40.0).contains(&s) || wall::hides(side, s) {
             continue;
         }
         let mut tree = Shape::new();
