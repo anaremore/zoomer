@@ -535,7 +535,8 @@ impl Car {
                 // lock up, and the engine doesn't take that for long.
                 let over = (revs - OVER_REV).max(0.0);
                 drive -= over * OVER_BRAKE;
-                self.strain += over * OVER_WEAR * dt;
+                // By how fast the car goes: wheels that lock up don't save the engine.
+                self.strain += (forward / reach - OVER_REV).max(0.0) * OVER_WEAR * dt;
                 if self.strain >= 1.0 {
                     self.strain -= 1.0;
                     self.damage.overrev(harm);
@@ -707,5 +708,28 @@ impl Car {
         }
         let (sin, cos) = wall.sine_cosine();
         Some(Blow::on(&body, lost, at, (self.x.sign() * cos, -self.x.sign() * sin)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_low_gear_brakes_and_one_too_low_costs_the_engine() {
+        // How fast it still goes two seconds after changing down so many times, and what that broke.
+        let after = |downs: u32| {
+            let mut car = Car { speed: 70.0, gear: 6, ..Car::new(CarKind::Coupe) };
+            car.s = 500.0;
+            for i in 0..2 * TICK_RATE {
+                let shift_down = i % 30 == 0 && i / 30 < downs;
+                let input = Input { manual: true, shift_down, ..Input::default() };
+                car.step(input, false, Road::LongDrive, Harm::Normal, Weather::Clear, DT);
+            }
+            (car.speed, car.damage.level(Part::Engine))
+        };
+        let all: Vec<_> = (0..6).map(after).collect();
+        assert!(all[2].0 < all[0].0 - 3.0, "{all:?}");
+        assert!(all[1].1 == 0 && all[2].1 < 30 && all[5].1 >= 70, "{all:?}");
     }
 }
