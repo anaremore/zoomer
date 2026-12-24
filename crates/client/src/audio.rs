@@ -135,6 +135,8 @@ struct Sound {
     coasting: f32,
     /// All that goes on for longer at Putt Palace: see `caddie`.
     green: green::Green,
+    /// Seconds until one of the regulars in the casino pulls a lever.
+    regulars: f32,
 }
 
 pub fn plugin(app: &mut App) {
@@ -176,6 +178,7 @@ pub fn plugin(app: &mut App) {
             boosting: false,
             coasting: 0.0,
             green: default(),
+            regulars: 0.0,
         })
         .add_systems(PostUpdate, (attend, describe, one_shots).chain());
 }
@@ -193,6 +196,17 @@ fn attend(
     mut caddie: Local<caddie::Caddie>,
 ) {
     let w = &game.world;
+    if w.is_meet() && *screen.get() == Screen::Playing && !game.paused {
+        let right = eye.iter().next().map_or(Vec3::X, |t| t.right().as_vec3());
+        let ear = w.foot.map_or((w.car.x, w.car.s), |f| (f.x, f.s));
+        let Sound { rng, green, regulars, .. } = &mut *sound;
+        let (murmur, shot) = casino::around(w.road, ear, (right.x, -right.z), regulars, time.delta_secs().min(0.05), rng);
+        *green = green::Green { murmur, ..default() };
+        play.write_batch(shot.into_iter().map(Play));
+        events.clear();
+        wonders.clear();
+        return;
+    }
     if w.putt.is_none() || *screen.get() != Screen::Playing {
         events.clear();
         wonders.clear();

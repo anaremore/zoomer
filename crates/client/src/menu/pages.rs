@@ -2088,6 +2088,8 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             knob(Knob::Effects, "Hits and effects"),
             rows.choice(Id::BigBass, "Big bass from speakers", on_off(s.big_bass)),
             device(rows, Id::Speakers, "Play sound on", device_name(&v.voice.speakers, &s.speakers)),
+            rows.choice(Id::DriversTalk, "Captions: drivers", on_off(s.drivers_talk)),
+            rows.choice(Id::Commentator, "Captions: commentator", on_off(s.commentator)),
         ],
         Tab::Voice => voice(v, rows, knob),
         Tab::Video => vec![
@@ -2113,8 +2115,6 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             rows.field(Id::Name, "Name", &s.player_name, "Player", 340.0),
             rows.field(Id::Plate, "License plate", &v.menu.plate, "", 240.0),
             rows.field(Id::Server, "Server address", &s.server, "none yet", 560.0),
-            rows.choice(Id::DriversTalk, "Captions: drivers", on_off(s.drivers_talk)),
-            rows.choice(Id::Commentator, "Captions: commentator", on_off(s.commentator)),
             rows.choice(Id::Cards, "Card games in the casino", on_off(s.cards)),
             rows.choice(
                 Id::Shown,

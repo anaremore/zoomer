@@ -1,6 +1,38 @@
 //! What the tables and machines of the casino sound like. Coins and the till are in `shows`.
 
-use super::shots::{Shot, noise, tone, warm};
+use sim::{Road, casino::{BAR, FRONT, TAKEN, machine}, meet};
+
+use super::{dsp::Noise, shots::{Shot, noise, tone, warm}};
+
+/// What a meet sounds like from `ear` with nobody of us doing anything: how many talk around there, and now and then
+/// somebody of the house at a machine. `right` is where that is, seen from there.
+pub fn around(road: Road, ear: (f32, f32), right: (f32, f32), wait: &mut f32, dt: f32, rng: &mut Noise) -> (f32, Vec<Shot>) {
+    let far = |x: f32, s: f32| ((x - ear.0).powi(2) + (s - ear.1).powi(2)).sqrt();
+    let near = |away: f32, half: f32| 1.0 / (1.0 + (away / half).powi(2));
+    if road != Road::Casino {
+        // They stand in front of the mall.
+        return (0.45 * near((meet::TO - ear.1).max(0.0), 14.0), Vec::new());
+    }
+    let inside = near((FRONT - ear.1).max(0.0), 7.0);
+    let murmur = inside * (0.35 + 0.35 * near(far(BAR.x, BAR.s), 9.0));
+    *wait -= dt;
+    if *wait > 0.0 {
+        return (murmur, Vec::new());
+    }
+    *wait = rng.range(1.6, 4.2);
+    let (x, s, _) = machine(TAKEN[(rng.range(0.0, TAKEN.len() as f32) as usize).min(TAKEN.len() - 1)]);
+    let away = far(x, s);
+    let loud = 0.30 * inside * near(away, 9.0);
+    if loud < 0.02 {
+        return (murmur, Vec::new());
+    }
+    let side = (((x - ear.0) * right.0 + (s - ear.1) * right.1) / (away + 4.0) * 0.8).clamp(-0.8, 0.8);
+    let mut all = vec![pull(), stop(0).later(1.0), stop(1).later(1.35), stop(2).later(1.7)];
+    if rng.range(0.0, 1.0) < 0.12 {
+        all.push(golden().later(2.0));
+    }
+    (murmur, all.into_iter().map(|shot| shot.vary(rng, 0.03).placed(side, loud).aside()).collect())
+}
 
 /// A gear lever that is thrown over and comes back, and reels that begin to run.
 pub fn pull() -> Shot {
