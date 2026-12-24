@@ -20,6 +20,7 @@ mod ground;
 mod props;
 pub mod straw;
 pub mod shows;
+pub mod verge;
 
 pub use shows::liven;
 
@@ -56,6 +57,7 @@ fn there(x: f32, y: f32, s: f32) -> Transform {
 pub fn build() -> Vec<Piece> {
     let mut all = ground::build();
     all.extend(props::build());
+    all.extend(verge::build());
     all
 }
 

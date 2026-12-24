@@ -590,7 +590,7 @@ pub fn coupe(paint: Rgb) -> Shape {
     m.add(&badge, Transform::from_xyz(0.0, 0.70, 2.178));
     // Fins under the bumper, between the exhausts.
     for i in 0..5 {
-        m.cube(v((i as f32 - 2.0) * 0.125, 0.245, 2.215), v(0.022, 0.135, 0.12), 0x77739A);
+        m.cube(v((i as f32 - 2.0) * 0.125, 0.275, 2.215), v(0.026, 0.10, 0.12), 0x55506E);
     }
     plate(&mut m, v(0.0, 0.50, 2.235), "");
     m.cube(v(0.0, 0.60, -2.15), v(0.62, 0.11, 0.05), RUBBER);
@@ -920,16 +920,17 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
         m.rod(v(side * 0.86, 0.72, -l + 3.0), v(side * 0.86, 0.72, -l + 4.2), 0.26, 12, CHROME);
         m.rod(v(side * 1.02, 0.9, -l + 2.55), v(side * 1.02, 3.75, -l + 2.55), 0.07, 8, CHROME);
     }
-    // The back doors, with bars, a warning and the name again.
+    // The back doors, with bars, and over them boards with a warning and the name again.
     m.cube(v(0.0, 2.42, l + 0.01), v(w * 1.9, 2.5, 0.03), body);
     m.cube(v(0.0, 2.42, l + 0.025), v(0.03, 2.49, 0.02), SEAL);
-    m.cube(v(0.0, 2.72, l + 0.04), v(w * 1.8, 0.80, 0.02), stripe);
+    m.cube(v(0.0, 2.72, l + 0.07), v(w * 1.8, 0.80, 0.06), stripe);
+    m.cube(v(0.0, 1.62, l + 0.07), v(1.9, 0.30, 0.06), PAINT);
     let mut words = Shape::new();
     letters(&mut words, hauler(style).0, 0.40, body);
-    m.add(&words, Transform::from_xyz(0.0, 2.72, l + 0.058));
+    m.add(&words, Transform::from_xyz(0.0, 2.72, l + 0.112));
     let mut words = Shape::new();
     letters(&mut words, ["PLAYING THROUGH", "HONK IF PAR", "CADDIE ON BOARD"][style as usize % 3], 0.17, DARK);
-    m.add(&words, Transform::from_xyz(0.0, 1.62, l + 0.03));
+    m.add(&words, Transform::from_xyz(0.0, 1.62, l + 0.112));
     for x in [-0.72, -0.3, 0.3, 0.72] {
         m.rod(v(x, 1.2, l + 0.06), v(x, 3.62, l + 0.06), 0.022, 5, CHROME);
     }

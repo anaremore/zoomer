@@ -371,7 +371,7 @@ fn nothing_flickers_beside_the_road() {
     for which in 0..crate::rough::shops::SHOPS.len() {
         add(format!("shop {which}"), &|m| crate::rough::shops::shop(m, &crate::rough::shops::SHOPS[which], 14.0, which as i32));
     }
-    all.extend(crate::studio::lunar::samples().into_iter().chain(crate::spiral::pass::samples()).map(|(name, m)| (name.to_owned(), m)));
+    all.extend(crate::studio::lunar::samples().into_iter().chain(crate::studio::alpine::samples()).chain(crate::spiral::pass::samples()).map(|(name, m)| (name.to_owned(), m)));
     let mut add = |name: String, draw: &dyn Fn(&mut Shape)| {
         let mut m = Shape::new();
         draw(&mut m);
@@ -386,6 +386,7 @@ fn nothing_flickers_beside_the_road() {
     add("overlook".into(), &|m| crate::coast::overlook(m));
     add("watchtower".into(), &|m| crate::coast::watchtower(m, 1));
     add("milestone".into(), &|m| crate::coast::milestone(m, "2.5"));
+    all.extend(crate::hill::verge::samples());
     all.extend(crate::quarry::benches::build().into_iter().enumerate().map(|(i, draw)| (format!("quarry {i}"), draw())));
     look_at_all(all.into_iter().map(|(name, m)| -> Job {
         // What a shop has in its window stands anywhere, and narrow sides may meet.

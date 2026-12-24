@@ -704,6 +704,15 @@ fn city(part: i32) -> Shape {
 
 // ------------------------------------------------------------------- Snow
 
+const INNS: [(&str, Face, Rgb, Rgb); 6] = [
+    ("Apres Putt", Face::Script, 0x8A3F4A, CREAM),
+    ("SKI & TEE HIRE", Face::Slab, 0x3F78B5, CREAM),
+    ("HOT CADDIE", Face::Fat, 0xF3C04A, 0x5B3A28),
+    ("FROZEN ASSETS", Face::Deco, 0x2F5F6E, 0xBFE6F2),
+    ("The Cold Snack", Face::Script, 0xCF4F40, CREAM),
+    ("ICE CUP INN", Face::West, 0xF4E6C6, 0x8A3F4A),
+];
+
 fn cottage(i: i32) -> Shape {
     let r = |k: i32| rand(i + 1200, k);
     let (w, h) = (9.0 + r(1) * 3.0, 4.6 + r(2) * 1.6);
@@ -726,6 +735,20 @@ fn cottage(i: i32) -> Shape {
     }
     window(&mut m, 0.0, h + 0.7, (1.2, 1.2), CREAM, 0xFFD27A, true);
     door(&mut m, 0.0, (1.7, 2.7), CREAM, 0x5B3A28);
+    if i % 3 == 0 {
+        // Somebody lives off the tourists.
+        let (name, face, color, ink) = INNS[(i / 3) as usize % INNS.len()];
+        let c = v(0.0, 3.75, 0.5);
+        signs::board(&mut m, c, (w * 0.62, 1.05), Corner::Round(0.2), (0.16, 0.1), 0x5B3A28, color);
+        write(&mut m, face, name, c + Vec3::Z * 0.03, 0.72, w * 0.55, ink);
+        m.cube(c + v(0.0, 0.66, -0.1), v(w * 0.66, 0.2, 0.5), 0xFFFFFF);
+    } else if i % 3 == 1 {
+        // Beams across the wall, as in older houses.
+        for x in [-0.47, -0.16, 0.16, 0.47] {
+            m.cube(v(x * w, h * 0.5, 0.16), v(0.24, h, 0.12), 0x5B3A28);
+        }
+        m.cube(v(0.0, h, 0.17), v(w, 0.26, 0.14), 0x5B3A28);
+    }
     m.blob(v(0.0, 0.1, 0.9), v(w * 0.55, 0.5, 0.9), 0.1, i, 0xFFFFFF);
     for x in [-w * 0.3, w * 0.3] {
         brace(&mut m, x, h);
@@ -752,7 +775,7 @@ fn snowman(size: f32) -> Shape {
 }
 
 fn snow(part: i32) -> Shape {
-    let mut m = Shape::new();
+    let mut m = super::alpine::build(part);
     let from = 1640.0 + part as f32 * 150.0;
     for i in 0..9 {
         for (n, side) in [-1.0f32, 1.0].into_iter().enumerate() {

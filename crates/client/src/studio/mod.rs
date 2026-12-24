@@ -16,6 +16,7 @@ use crate::{
     track::{at, facing, on_road},
 };
 
+pub mod alpine;
 mod cast;
 pub mod credits;
 mod ground;

@@ -235,7 +235,7 @@ fn holiday() -> Shape {
     // What everybody behind it gets to read.
     m.cube(Vec3::new(-0.44, 0.42, 2.235), Vec3::new(0.44, 0.10, 0.03), TEAL);
     let mut words = Shape::new();
-    letters(&mut words, "HONK IF PAR", 0.062, PAINT);
+    letters(&mut words, "OUT OF OFFICE", 0.062, PAINT);
     m.add(&words, Transform::from_xyz(-0.44, 0.42, 2.253));
     m
 }

@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use bevy::prelude::*;
 use sim::{COURSE_LENGTH, HALF_ROAD, downhill::RAMPS, studio::{SIDES, floor}};
 
-use super::{AMBER, BEAM, BLUE, CREAM, ORANGE, PAINT, ROAD, SNOW, STRAW, TWINE, WOOD, rand, there, v};
+use super::{AMBER, BEAM, BLUE, CREAM, ORANGE, PAINT, ROAD, SNOW, STRAW, TWINE, rand, there, v};
 use crate::{
     art::{Rgb, Shape, build_all},
     courses::{Less, Piece},
@@ -338,7 +338,7 @@ pub fn bale(m: &mut Shape, c: Vec3, (w, h, l): (f32, f32, f32)) {
     }
 }
 
-/// Straw around the bends, and a fence where nobody should need more than that.
+/// Straw around the bends, and a fence or a wall where nobody should need more than that.
 fn barriers(from: f32, to: f32) -> Shape {
     let mut m = Shape::new();
     let mut s = from;
@@ -361,10 +361,7 @@ fn barriers(from: f32, to: f32) -> Shape {
                     it.cube(v(0.04, 0.5, 0.0), v(0.06, 0.66, 4.6), [BLUE, ORANGE, AMBER][(k / 3).rem_euclid(3) as usize]);
                 }
             } else {
-                for y in [0.55, 1.05] {
-                    it.cube(v(0.25, y, 0.0), v(0.12, 0.2, 5.1), if y < 1.0 { CREAM } else { 0xF7E7C4 });
-                }
-                it.cube(v(0.25, 0.45, 2.3), v(0.24, 1.7, 0.24), WOOD);
+                super::verge::fence(&mut it, side, s);
             }
             // It lies on the slope like the road.
             let place = Transform::from_translation(at(ROAD, side * HALF_ROAD, 0.0, mid)).with_rotation(crate::track::lying(ROAD, mid, 0.0));
@@ -384,12 +381,12 @@ fn meadow(from: f32) -> Shape {
         let side = if r(1) < 0.5 { -1.0f32 } else { 1.0 };
         let (x, s) = (side * (17.0 + r(2) * r(2) * 38.0), from + r(3) * 100.0);
         let tight = ROAD.curvature(s) * side;
-        if tight > 0.0 && x.abs() > 0.6 / tight || super::props::is_taken(x, s) {
+        if tight > 0.0 && x.abs() > 0.6 / tight || super::props::is_taken(x, s) || super::verge::is_near(x, s) {
             continue;
         }
         let place = at(ROAD, x, beside(x, s), s);
         match (r(4) * 10.0) as i32 {
-            0..=4 if x.abs() > 20.0 => pine(&mut m, place, 1.3 + r(5) * 1.2, k * 61 + i),
+            0..=4 if x.abs() > 20.0 => super::verge::tree(&mut m, place, 1.3 + r(5) * 1.2, k * 61 + i),
             5 => _ = m.blob(place + Vec3::Y * 0.2, v(0.9 + r(5), 0.7 + r(6) * 0.5, 0.9 + r(7) * 0.7), 0.3, i, ROCK[0]),
             _ => {
                 let color = [0xF7D65A, 0xFFFFFF, 0xE88BC4, 0x7E9BEA][(r(8) * 3.99) as usize];
