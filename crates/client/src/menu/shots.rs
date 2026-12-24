@@ -118,6 +118,29 @@ fn logo() -> Vec<Step> {
         steps.extend([Shot(name), Do(|w| w.resource_mut::<crate::logo::Entrance>().step(0.05))]);
     }
     steps.extend([Wait(0.5), Shot("main")]);
+    // It has to be readable over every sky, and may not cover what goes on there.
+    fn over(w: &mut World, road: sim::Road) {
+        w.resource_mut::<Settings>().solo = crate::MatchSetup { road, ..default() };
+        w.resource_mut::<Game>().begin(crate::MatchSetup { road, ..default() }, CarKind::from_index(0), true);
+    }
+    steps.extend([
+        Do(|w| over(w, sim::Road::MidnightSpiral)),
+        Wait(5.0),
+        Shot("over-spiral"),
+        Do(|w| over(w, sim::Road::CoastBends)),
+        Wait(5.0),
+        Shot("over-bends"),
+        Do(|w| over(w, sim::Road::BeachBoulevard)),
+        Wait(5.0),
+        Shot("over-beach"),
+        Do(|w| over(w, sim::Road::QuarryDrop)),
+        Wait(5.0),
+        Shot("over-quarry"),
+        Do(|w| update(w, offer(None))),
+        Do(|w| fake::invites(w, fake::MIKA, "Tuesday drives")),
+        Wait(0.5),
+        Shot("with-notices"),
+    ]);
     steps
 }
 

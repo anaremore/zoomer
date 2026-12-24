@@ -188,7 +188,8 @@ top of `logo.py` says. What the icon has besides the Z is in `icon.svg` there. A
     python crates/client/logo/logo.py docs/pictures/logo.png
     scripts/pictures.sh banner
 
-`cargo run -- --menu-shots DIR --menu-part logo` takes pictures of how it comes in when the game starts.
+The tag line in the menu is `TAG` at the top of `src/logo.rs`, and `SHOW` there turns off how the name comes in.
+`cargo run -- --menu-shots DIR --menu-part logo` takes pictures of that, and of the menu over several courses.
 
 ## Pictures for the README
 

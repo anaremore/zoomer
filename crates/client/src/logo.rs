@@ -9,17 +9,22 @@ use bevy::{
 };
 
 use crate::{
-    Effects,
+    Effects, lettering,
     menu::{Menu, draw, ui::Fonts},
     settings::Settings,
 };
 
 const DRAWING: &str = include_str!("../logo/logo.svg");
+/// What stands below it in the main menu, and nowhere else. A long one gets smaller letters.
+const TAG: &str = "Drive like nobody’s putting.";
+const INK: &str = "#241a38";
+/// Whether it comes in with a show when the menu opens for the first time, or is just there.
+const SHOW: bool = true;
 /// The shard, six letters and the ball, from back to front.
 const PIECES: usize = 8;
 const BALL: usize = PIECES - 1;
 /// How wide it is in the main menu, in the units of its layout.
-const WIDTH: f32 = 620.0;
+const WIDTH: f32 = 800.0;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Entrance>()
@@ -33,7 +38,12 @@ struct Paint {
     color: Vec3,
     /// Where one lies within another there is a hole. Otherwise they add up.
     holes: bool,
-    areas: Vec<Vec<Vec2>>,
+    edges: Vec<(Vec2, Vec2)>,
+}
+
+/// The lines around some areas.
+fn around(areas: impl IntoIterator<Item = Vec<Vec2>>) -> Vec<(Vec2, Vec2)> {
+    areas.into_iter().flat_map(|a| (0..a.len()).map(move |i| (a[i], a[(i + 1) % a.len()])).collect::<Vec<_>>()).collect()
 }
 
 struct Drawing {
@@ -89,11 +99,11 @@ fn read(svg: &str) -> Drawing {
         let Some(piece) = drawing.pieces.last_mut() else { continue };
         let stroke = attribute(it, "stroke").map(|c| {
             let (half, sharp) = (number(it, "stroke-width") / 2.0, attribute(it, "stroke-miterlimit").is_some());
-            let areas = lines.iter().flat_map(|(points, closed)| edge(points, *closed, half, sharp)).collect();
-            Paint { color: color(c), holes: false, areas }
+            let edges = around(lines.iter().flat_map(|(points, closed)| edge(points, *closed, half, sharp)));
+            Paint { color: color(c), holes: false, edges }
         });
         if let Some(c) = attribute(it, "fill").filter(|c| *c != "none") {
-            piece.push(Paint { color: color(c), holes: true, areas: lines.into_iter().map(|l| l.0).collect() });
+            piece.push(Paint { color: color(c), holes: true, edges: around(lines.into_iter().map(|l| l.0)) });
         }
         piece.extend(stroke);
     }
@@ -145,22 +155,19 @@ struct Canvas {
 fn paint(piece: &[Paint], from: Vec2, scale: f32) -> (UVec2, Canvas) {
     /// Lines looked at in each row of pixels.
     const FINE: usize = 6;
-    let points = || piece.iter().flat_map(|p| p.areas.iter().flatten()).map(|p| (*p - from) * scale);
+    let points = || piece.iter().flat_map(|p| p.edges.iter()).map(|e| (e.0 - from) * scale);
     let low = points().fold(Vec2::MAX, Vec2::min).floor().max(Vec2::ZERO);
     let high = points().fold(Vec2::ZERO, Vec2::max).ceil().max(low + 1.0);
     let size = (high - low).as_uvec2();
     let wide = size.x as usize;
     // What can't be seen has the color of the edge, which shows when a letter is drawn larger.
-    let ink = piece.last().map_or(Vec3::ZERO, |p| p.color);
+    let ink = color(INK);
     let mut canvas = Canvas { size, pixels: vec![ink.extend(0.0); wide * size.y as usize] };
     let mut covered = vec![0.0_f32; wide];
     let mut cuts: Vec<(f32, i32)> = vec![];
     for paint in piece {
-        let mut lines = vec![];
-        for area in &paint.areas {
-            let at = |i: usize| (area[i % area.len()] - from) * scale - low;
-            lines.extend((0..area.len()).map(|i| (at(i), at(i + 1))).filter(|(a, b)| a.y != b.y));
-        }
+        let at = |p: Vec2| (p - from) * scale - low;
+        let lines: Vec<_> = paint.edges.iter().map(|(a, b)| (at(*a), at(*b))).filter(|(a, b)| a.y != b.y).collect();
         let top = lines.iter().map(|(a, b)| a.y.min(b.y)).fold(f32::MAX, f32::min).max(0.0) as usize;
         let end = (lines.iter().map(|(a, b)| a.y.max(b.y)).fold(0.0, f32::max).ceil() as usize).min(size.y as usize);
         for row in top..end {
@@ -198,6 +205,30 @@ fn pixel_over(under: &mut Vec4, color: Vec3, share: f32) {
     *under = ((under.truncate() * left + color * share) / all).extend(all);
 }
 
+/// The strip below the name with what is written on it, slanted as the letters are and rising like the shard.
+fn tag(text: &str) -> Vec<Paint> {
+    const MIDDLE: Vec2 = Vec2::new(802.0, 616.0);
+    const HIGH: f32 = 60.0;
+    const MOST: f32 = 550.0;
+    const LEAN: f32 = 0.2;
+    let (letters, wide) = lettering::outline(text);
+    let size = (MOST / wide).min(1.6);
+    let half = Vec2::new(wide * size / 2.0 + 30.0, HIGH / 2.0);
+    let up = Vec2::from_angle(-0.087);
+    // From the middle of the strip, with y going up.
+    let at = |x: f32, y: f32| MIDDLE + up.rotate(Vec2::new(x, -y));
+    let strip = |from: f32, to: f32| vec![at(from - LEAN * half.y, -half.y), at(to - LEAN * half.y, -half.y), at(to + LEAN * half.y, half.y), at(from + LEAN * half.y, half.y)];
+    // As high above the middle as capitals reach below their tops.
+    let low = -11.5 * size;
+    let place = |p: Vec2| at((p.x - wide / 2.0) * size + 4.0, p.y * size + low);
+    let words = letters.into_iter().flatten().map(|(a, b)| (place(a), place(b))).collect();
+    vec![
+        Paint { color: color(INK), holes: false, edges: around([strip(-half.x, half.x)]) },
+        Paint { color: color("#ffac2b"), holes: false, edges: around([strip(-half.x, 10.0 - half.x)]) },
+        Paint { color: color("#fff3df"), holes: false, edges: words },
+    ]
+}
+
 /// All of it for something that isn't on the screen, this many pixels wide:
 /// its size, and the pixels from 0 to 1 with how solid they are.
 pub fn whole(wide: usize) -> ((usize, usize), Vec<[f32; 4]>) {
@@ -231,7 +262,8 @@ pub struct Piece(usize);
 
 /// Room for it in the layout of the main menu.
 pub fn node() -> Node {
-    Node { width: px(WIDTH), height: px(228), flex_shrink: 0.0, ..default() }
+    // In the open sky, away from the car and the road, whatever the shape of the window.
+    Node { position_type: PositionType::Absolute, right: px(28), top: px(20), width: px(WIDTH), height: px(376), ..default() }
 }
 
 impl Logo {
@@ -261,16 +293,16 @@ fn fit(
     if logo.scale == scale || !logo.pieces.is_empty() && !calm {
         return;
     }
-    let drawing = read(DRAWING);
-    let mut pieces = Vec::with_capacity(PIECES);
+    let mut drawing = read(DRAWING);
+    drawing.pieces.push(tag(TAG));
+    let mut pieces = Vec::with_capacity(PIECES + 1);
     for (i, piece) in drawing.pieces.iter().enumerate() {
         let (at, canvas) = paint(piece, drawing.from, scale);
         let data = canvas.pixels.iter().flat_map(|p| (p.truncate() / 255.0).extend(p.w).to_array()).map(|v| (v * 255.0).round() as u8).collect();
         let size = Extent3d { width: canvas.size.x, height: canvas.size.y, depth_or_array_layers: 1 };
         let image = Image::new(size, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
-        // Whole pixels, so that each of the picture is one of the screen. It is a little higher than its room,
-        // and the Z stands where the panel below it begins.
-        let corner = (Vec2::new(-20.0, -14.0) * pixels).round() + at.as_vec2();
+        // Whole pixels, so that each of the picture is one of the screen.
+        let corner = at.as_vec2();
         let node = Node {
             position_type: PositionType::Absolute,
             left: px(corner.x / pixels),
@@ -289,7 +321,8 @@ fn fit(
     *logo = Logo { pieces, scale };
 }
 
-/// The letters slam in one after the other, the shard shoots through behind them, and the ball bounces to its place.
+/// The letters slam in one after the other, the shard shoots through behind them, the ball bounces to its
+/// place, and the strip with the tag line comes last.
 /// Only once, when the menu opens for the first time.
 #[derive(Resource, Default)]
 pub struct Entrance {
@@ -300,7 +333,7 @@ pub struct Entrance {
 }
 
 impl Entrance {
-    const LONG: f32 = 0.82;
+    const LONG: f32 = 0.9;
 
     /// Stops at this moment of it.
     pub fn hold(&mut self, at: f32) {
@@ -319,7 +352,7 @@ fn enter(mut entrance: ResMut<Entrance>, menu: Res<Menu>, settings: Res<Settings
     if !entrance.held {
         // Frames take long while the game starts, and it would be over before anybody sees it.
         entrance.clock += time.delta_secs().min(1.0 / 30.0);
-        let skipped = settings.effects != Effects::Full || menu.is_pressed();
+        let skipped = !SHOW || settings.effects != Effects::Full || menu.is_pressed();
         entrance.over = skipped || entrance.clock >= Entrance::LONG;
     }
     for (piece, mut to) in &mut pieces {
@@ -342,7 +375,7 @@ fn place(piece: usize, now: f32) -> UiTransform {
             UiTransform { translation: Val2::px(-900.0 * left, 260.0 * left), scale: Vec2::new(1.0 + 0.8 * left, 1.0 - 0.45 * left), ..default() }
         }
         BALL => {
-            let t = from(0.44, Entrance::LONG - 0.44);
+            let t = from(0.44, 0.38);
             if t <= 0.0 {
                 return gone;
             }
@@ -357,6 +390,14 @@ fn place(piece: usize, now: f32) -> UiTransform {
             };
             let flat = 0.35 * (1.0 - (t - HIT).abs() / 0.09).max(0.0);
             UiTransform { translation: Val2::px(x, y), scale: Vec2::new(1.0 + flat, 1.0 - flat), ..default() }
+        }
+        PIECES => {
+            let t = from(0.7, 0.2);
+            if t <= 0.0 {
+                return gone;
+            }
+            let left = (1.0 - t).powi(3);
+            UiTransform { translation: Val2::px(700.0 * left, -61.0 * left), scale: Vec2::new(1.0 + 0.5 * left, 1.0), ..default() }
         }
         letter => {
             let start = (letter - 1) as f32 * 0.065;
@@ -380,6 +421,6 @@ mod tests {
     fn every_piece_is_there() {
         let drawing = super::read(super::DRAWING);
         assert_eq!(drawing.pieces.len(), super::PIECES);
-        assert!(drawing.pieces.iter().all(|p| p.iter().all(|p| p.areas.iter().all(|a| a.len() > 2))));
+        assert!(drawing.pieces.iter().all(|p| !p.is_empty() && p.iter().all(|p| p.edges.len() > 2)));
     }
 }

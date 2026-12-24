@@ -17,7 +17,7 @@ const DETAIL: f32 = 44.0;
 const ROUND: f32 = 0.12;
 
 /// Straight pieces round everything that is ink, with y going up from the baseline, and how wide the line is.
-fn outline(text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
+pub fn outline(text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
     let font = FONT.as_scaled(DETAIL);
     let scale = DETAIL / FONT.height_unscaled();
     let (mut x, mut last, mut all) = (0.0, None, Vec::new());
