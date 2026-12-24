@@ -4,13 +4,13 @@ use bevy::prelude::*;
 use sim::CarKind;
 
 use crate::{
-    bikes, cargo, fleet, legends,
+    bikes, cargo, fleet, legends, panels,
     bodywork::{self, CAB_MIRROR, DOOR_MIRROR, Frame, glass_of},
     art::{Rgb, Shape},
     people::Arms,
     rides,
     spiral::dogleg,
-    scene::{ACCENT, CHROME, DARK, PAINT, TAIL, TEAL},
+    scene::{ACCENT, CHROME, DARK, PAINT, TEAL},
 };
 
 pub const TAN: Rgb = 0xC98B5A;
@@ -272,8 +272,6 @@ pub fn roofless(kind: CarKind) -> bool {
     kind == CarKind::GolfCart || kind.is_bike() || legends::make(kind).is_some_and(|m| m.open)
 }
 
-/// Where the gauges are, measured from the driver's eyes: revs, then speed.
-pub const GAUGES: [Vec3; 2] = [Vec3::new(-0.095, -0.185, -0.70), Vec3::new(0.095, -0.185, -0.70)];
 /// The middle of the steering wheel, also from the eyes. Its rim stays below the gauges.
 pub fn steering(kind: CarKind) -> Vec3 {
     v(0.0, -0.155 - wheel_radius(kind), -0.46)
@@ -282,7 +280,6 @@ pub fn steering(kind: CarKind) -> Vec3 {
 /// The inside of the car as the driver sees it, without anything that moves.
 /// Measured from the driver's eyes, like everything else in here.
 pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
-    const TOP: Rgb = 0x3B3156;
     let eye = fit(kind).eye;
     let spec = kind.spec();
     let open = roofless(kind);
@@ -290,28 +287,9 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
     m.indoors();
     // The dashboard runs from door to door, wherever the driver sits.
     let (w, middle) = (spec.half_width * if open { 0.8 } else { 0.9 }, -eye.x);
-    m.block_at(middle, (-0.62, -0.27), (w, -1.02, -0.70), (w, -1.06, -0.66), DARK);
     // Where there is no windshield frame to hide it, it ends where the hood does.
     let front = hollow(kind).filter(|_| open).map_or(-1.08, |h| (h.1 - eye.z).max(-1.08));
-    m.block_at(middle, (-0.27, -0.25), (w, front, -0.65), (w, front, -0.67), TOP);
-    m.cube(v(middle, -0.33, -0.655), v(w * 1.96, 0.025, 0.02), paint);
-    // Hooded gauges.
-    m.block((-0.26, -0.095), (0.21, -0.98, -0.71), (0.19, -0.92, -0.69), TOP);
-    for at in GAUGES {
-        m.glowing().disc(at + Vec3::Z * 0.012, 0.078, CHROME).indoors();
-        m.glowing().disc(at + Vec3::Z * 0.014, 0.071, 0x1B1530).indoors();
-        m.glowing();
-        for i in 0..9 {
-            let a = gauge_angle(i as f32 / 8.0);
-            let out = v(-a.sin(), a.cos(), 0.0);
-            let color = if at.x < 0.0 && i >= 7 { TAIL } else { PAINT };
-            m.cube(at + out * 0.058 + Vec3::Z * 0.016, v(0.009, 0.009, 0.002), color);
-        }
-        m.indoors();
-    }
-    // Radio and vents.
-    m.cube(v(middle, -0.40, -0.69), v(0.34, 0.10, 0.03), TOP);
-    m.glowing().cube(v(middle, -0.39, -0.672), v(0.22, 0.035, 0.005), ACCENT).indoors();
+    panels::build(&mut m, kind, paint, (middle, w, front));
     if !open {
         for side in [-1.0, 1.0] {
             let x = middle + side * w;

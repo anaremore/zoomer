@@ -85,6 +85,7 @@ mod mirror;
 mod net;
 mod offscreen;
 mod palace;
+mod panels;
 mod parts;
 mod people;
 mod photo;

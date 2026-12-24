@@ -28,6 +28,7 @@ use crate::{
     garage,
     input::Controls,
     legends::{self, tricks},
+    panels,
     people::{Character, seat},
     plate::Plate,
     preview,
@@ -1492,10 +1493,12 @@ fn spawn_player(
             for side in [-1.0, 1.0] {
                 part(garage::arm(who.arms()), eye, Inside::Arm(side));
             }
-            for (gauge, which) in garage::GAUGES.into_iter().zip([Inside::Revs, Inside::Speed]).filter(|_| !bike) {
+            for (gauge, which) in panels::gauges(kind).into_iter().zip([Inside::Revs, Inside::Speed]).filter(|_| !bike) {
                 let mut needle = Shape::new();
-                needle.glowing().cube(Vec3::Y * 0.024, Vec3::new(0.006, 0.066, 0.002), ACCENT);
-                part(needle, eye + gauge + Vec3::Z * 0.02, which);
+                let s = gauge.size;
+                needle.glowing().cube(Vec3::Y * 0.021 * s, Vec3::new(0.007 * s, 0.062 * s, 0.002), gauge.needle);
+                needle.disc(Vec3::Z * 0.0015, 0.009 * s, gauge.needle);
+                part(needle, eye + gauge.at + Vec3::Z * 0.017, which);
             }
         })
         .id();

@@ -438,7 +438,7 @@ pub const SHADE: f32 = 0.027;
 /// The soft dark patch where a car meets the road.
 pub fn grounded(m: &mut Shape, w: f32, l: f32) {
     let mut patch = Shape::new();
-    let half = [Top::ring((w, -l, l), SHADE, 0.4), Top::ring((0.01, -l * 0.5, l * 0.5), SHADE, 0.01)];
+    let half = [Top::ring((w, -l, l), SHADE, 0.4), Top::ring((w * 0.01, -l * 0.5, l * 0.5), SHADE, 0.01)];
     patch.glowing().skin(&half, |_, _| Some(0x251C3C));
     patch.mirrored();
     m.add(&patch, Transform::IDENTITY);

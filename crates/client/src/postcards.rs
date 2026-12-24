@@ -290,6 +290,8 @@ struct Rack {
     /// Which one is being taken, and how many frames it has had.
     now: usize,
     frame: u32,
+    /// Whether the first one has been taken before.
+    warm: bool,
     /// Told when it changes, to find the second at which a clip should begin.
     life: Life,
     /// So many frames nothing is asked for, until the menus have seen that a made up match is over.
@@ -349,7 +351,7 @@ pub fn plugin(app: &mut App, list: &str, folder: String, only: &str, films: bool
     if let Err(e) = std::fs::create_dir_all(&folder) {
         eprintln!("Could not create {folder}: {e}");
     }
-    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, life: Life::Alive, rests: 0, rival: None, films, film: None, writers: Vec::new(), last: Instant::now() })
+    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, warm: false, life: Life::Alive, rests: 0, rival: None, films, film: None, writers: Vec::new(), last: Instant::now() })
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE))
         .add_systems(First, take)
         .add_systems(Update, people)
@@ -596,7 +598,7 @@ fn take(
     (time, tape, groove): (Res<Time<Real>>, Res<FilmTape>, Res<Groove>),
     (mut pace, mut emotes, session): (ResMut<TimeUpdateStrategy>, ResMut<Emotes>, Res<Session>),
     mut requests: MessageWriter<Request>,
-    mut exit: MessageWriter<AppExit>,
+    (mut exit, warming): (MessageWriter<AppExit>, Res<crate::warm::Warming>),
     mut events: MessageWriter<GameEvent>,
 ) {
     let rack = &mut *rack;
@@ -825,7 +827,9 @@ fn take(
     }
     // One more, as the HUD is only cleared for the card of this frame.
     if frame > ends {
-        (rack.now, rack.frame) = (rack.now + 1, 0);
+        // The first one is taken again until the graphics card is ready.
+        let again = (!std::mem::replace(&mut rack.warm, true) || warming.is_on()) && !film;
+        (rack.now, rack.frame) = (rack.now + usize::from(!again), 0);
     }
 }
 

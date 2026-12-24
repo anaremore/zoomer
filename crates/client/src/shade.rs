@@ -284,8 +284,9 @@ fn wheel_up(w: &World, bike: &Transform, s: f32) -> i8 {
         let (x, s) = on_road(w.road, p, s);
         p.y - w.road.elevation(s) - w.road.floor(x, s)
     };
+    // Enough to see the road under the tire.
     let rises = gap(0.7) - gap(-0.7);
-    if w.road == Road::PuttPalace || rises.abs() < HIGH.0 { 0 } else if rises > 0.0 { -1 } else { 1 }
+    if w.road == Road::PuttPalace || rises.abs() < 0.08 { 0 } else if rises > 0.0 { -1 } else { 1 }
 }
 
 /// Wrecks that roll over have none. Bikes lean a lot before that.

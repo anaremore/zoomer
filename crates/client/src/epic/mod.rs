@@ -379,7 +379,7 @@ pub fn dash(kind: CarKind, inside: bool) -> Transform {
         return spot.1;
     }
     let (at, size, turn) = if inside {
-        (garage::fit(kind).eye + Vec3::new(0.40, -0.25, -0.80), 1.0, -0.42)
+        (garage::fit(kind).eye + crate::panels::perch(kind), 1.15, -0.42)
     } else {
         // A golf cart has its dashboard much lower than its windscreen.
         let low = if kind == CarKind::GolfCart { Vec3::new(0.0, -0.24, 0.20) } else { Vec3::ZERO };
