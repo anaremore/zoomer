@@ -21,6 +21,8 @@
 //! - `slide=0.6`: the car goes sideways, by that much
 //! - `hole=6`: on the putting course, which hole. `stand=X,S,YAW` holds the car there, `lie=X,S` the ball:
 //!   across, and along from the beginning of the hole. `afoot=X,S` has the player jog there, on the spot
+//! - `walks=X,S,ACROSS,ALONG,RUN,SHOES`: the player is on foot from the start, that far right of the middle of the
+//!   road and ahead of the car, and goes that way, 1 is all of it, in these shoes
 //! - `drive=X,S,YAW,SPEED` and `roll=X,S,ACROSS,ALONG`: sends the car or the ball off from there as the clip
 //!   begins. Nobody is at the wheel then. On a hilly road that is along from the start of the road, and the bot
 //!   takes over again once the car has come down and slowed down
@@ -67,7 +69,7 @@ use crate::{
     hud::Hud,
     net::{Player, Remote, Request, Room, Session, Status},
     offscreen::Canvas,
-    people::cast,
+    people::{Slot, cast},
     scene::Still,
     settings::{Settings, View},
     shop,
@@ -114,6 +116,7 @@ struct Card {
     stand: Option<[f32; 3]>,
     lie: Option<[f32; 2]>,
     afoot: Option<[f32; 2]>,
+    walks: Option<[f32; 6]>,
     drive: Option<[f32; 4]>,
     trick: Vec<[f32; 4]>,
     roll: Option<[f32; 4]>,
@@ -216,6 +219,7 @@ impl Card {
                 "stand" => c.stand = numbers(value)?,
                 "lie" => c.lie = numbers(value)?,
                 "afoot" => c.afoot = numbers(value)?,
+                "walks" => c.walks = numbers(value)?,
                 "drive" => c.drive = numbers(value)?,
                 "trick" => c.trick = list(value)?,
                 "roll" => c.roll = numbers(value)?,
@@ -690,6 +694,13 @@ fn take(
             "stroll" => Some(Actor::default()),
             _ => None,
         };
+        if let Some([x, s, .., shoes]) = card.walks {
+            settings.driver.wear_part(Slot::Shoes, shoes as u8);
+            game.world.phase = sim::Phase::Playing;
+            game.world.car.speed = 0.0;
+            let s = game.world.car.s + s;
+            game.world.foot = Some(sim::Walker { y: game.world.ground(x, s), ..sim::Walker::at(x, s, 0.0) });
+        }
         if card.act == "intro" {
             game.world.show_intro();
         }
@@ -726,6 +737,10 @@ fn take(
         (game.bot, game.adrift) = (true, false);
     }
     game.script = (!card.trick.is_empty() && !card.rival && frame >= begins).then(|| card.stunt((frame - begins) as f32 / RATE as f32));
+    if let Some([_, _, across, along, run, _]) = card.walks {
+        game.world.boost = 1.0;
+        game.script = Some(sim::Input { walk: (across, along), run: run > 0.0, ..sim::Input::default() });
+    }
     let t = frame as f32 / RATE as f32;
     if game.world.life != rack.life {
         rack.life = game.world.life;

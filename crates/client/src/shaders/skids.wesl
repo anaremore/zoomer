@@ -30,6 +30,8 @@ struct Mark {
     @location(4) @interpolate(flat) skin: u32,
     /// Seconds since it was made.
     @location(5) age: f32,
+    /// Of which shoe it is a print, from 1, and less than 0 for a left one. 0 for tires.
+    @location(6) @interpolate(flat) shoe: f32,
 }
 
 @vertex
@@ -47,6 +49,7 @@ fn vertex(in: Corner) -> Mark {
     out.way = in.way.xy;
     out.skin = u32(in.kind.x + 0.5);
     out.age = now.z - in.kind.y;
+    out.shoe = in.way.w;
     return out;
 }
 
@@ -56,8 +59,117 @@ fn hash(p: vec2<f32>) -> f32 {
     return fract((q.x + d) * (q.y + d) * 17.17);
 }
 
+/// How far a point is from an ellipse, less than 0 inside. Close enough for something round.
+fn oval(p: vec2<f32>, middle: vec2<f32>, half: vec2<f32>) -> f32 {
+    return (length((p - middle) / half) - 1.0) * min(half.x, half.y);
+}
+
+/// How far a point is from a line with round ends.
+fn line(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let t = clamp(dot(p - a, b - a) / dot(b - a, b - a), 0.0, 1.0);
+    return length(p - mix(a, b, t));
+}
+
+/// The sole of a right shoe, in centimeters from its middle, toes up: how far it is to its edge, and
+/// how deep the tread is there, 0..1.
+fn sole(shoe: i32, p: vec2<f32>) -> vec2<f32> {
+    let ball = oval(p, vec2<f32>(0.0, 5.6), vec2<f32>(5.3, 8.6));
+    let heel = oval(p, vec2<f32>(0.4, -9.3), vec2<f32>(4.2, 5.0));
+    let arch = line(p, vec2<f32>(0.9, -8.0), vec2<f32>(0.9, 3.0)) - 3.3;
+    let whole = min(min(ball, heel), arch);
+    switch shoe {
+        // Golf shoes: a smooth sole with spikes.
+        case 1: {
+            let cell = (fract((p + vec2<f32>(1.2, 0.0)) / vec2<f32>(3.2, 3.6)) - 0.5) * vec2<f32>(3.2, 3.6);
+            return vec2<f32>(whole, mix(0.45, 1.0, step(length(cell), 0.85)));
+        }
+        // Sandals: one flat piece without an arch.
+        case 2: {
+            let flat = min(oval(p, vec2<f32>(0.2, 5.0), vec2<f32>(5.2, 9.2)), oval(p, vec2<f32>(0.2, -6.0), vec2<f32>(4.5, 8.2)));
+            return vec2<f32>(flat, mix(0.6, 0.9, step(0.5, fract(p.y / 1.7))));
+        }
+        // Trainers: zigzags.
+        case 3: {
+            let zigzag = fract((p.y + abs(fract(p.x / 3.6) - 0.5) * 3.6) / 2.6);
+            return vec2<f32>(whole, mix(0.35, 1.0, step(0.42, zigzag)));
+        }
+        // Boots: heavy bars, and a heel of its own.
+        case 4: {
+            let front = max(ball - 0.5, -(p.y + 2.4));
+            let back = max(heel - 0.6, p.y + 5.4);
+            let bars = select(step(0.36, fract(p.y / 3.1)), 1.0, abs(p.x) < 1.0);
+            return vec2<f32>(min(front, back), mix(0.3, 1.0, bars));
+        }
+        // Flippers: a fan with ribs.
+        case 5: {
+            let far = clamp((p.y + 25.0) / 50.0, 0.0, 1.0);
+            let wide = mix(4.0, 11.5, smoothstep(0.1, 0.9, far));
+            let fan = max(abs(p.x) - wide, abs(p.y) - 24.5 + abs(sin(p.x * 0.42)) * 1.6);
+            let rib = abs(fract(p.x / wide * 1.5 + 0.5) - 0.5) * wide / 1.5;
+            return vec2<f32>(fan, mix(0.45, 1.0, step(rib, 0.8)));
+        }
+        // Slippers: soft all over.
+        default: {
+            return vec2<f32>(oval(p, vec2<f32>(0.0, 0.0), vec2<f32>(7.0, 14.5)), 0.6);
+        }
+    }
+}
+
+/// A footprint. `u` is across, -1 to 1, and `v` along, from the heel to the toes.
+fn print(in: Mark) -> vec4<f32> {
+    let size = vec2<f32>(in.shape.z, in.shape.y * 0.5) * 100.0;
+    let p = vec2<f32>(in.on.x * sign(in.shoe), in.on.y * 2.0 - 1.0) * size;
+    let pixel = max(max(fwidth(p.x), fwidth(p.y)), 0.02);
+    let fine = 1.0 - smoothstep(0.6, 1.6, pixel);
+    let it = sole(i32(abs(in.shoe) + 0.5), p);
+    let inside = smoothstep(pixel * 0.6, -pixel * 0.6, it.x);
+    let tread = mix(0.75, it.y, fine);
+    if in.skin == 11u {
+        // It dries from the edge.
+        let left = (1.0 - smoothstep(3.0, 13.0, in.age)) * in.shape.x;
+        let shrinks = smoothstep(pixel, -pixel, it.x + (1.0 - left) * 2.0);
+        return vec4<f32>(mix(vec3<f32>(1.0), vec3<f32>(0.62, 0.65, 0.74), tread), shrinks * smoothstep(0.0, 0.35, left));
+    }
+    if in.skin == 1u {
+        let stays = 1.0 - smoothstep(0.4, 2.6, in.age);
+        return vec4<f32>(vec3<f32>(1.22, 1.25, 1.30), inside * tread * stays);
+    }
+    var trough = vec3<f32>(0.72, 0.60, 0.54);
+    var rim = vec3<f32>(1.12, 1.11, 1.08);
+    var clear = 1.0;
+    if in.skin == 6u {
+        trough = vec3<f32>(0.54, 0.68, 0.88);
+        rim = vec3<f32>(1.16, 1.13, 1.09);
+    } else if in.skin == 7u {
+        trough = vec3<f32>(0.76, 0.68, 0.62);
+        clear = 0.6;
+    } else if in.skin == 3u {
+        clear = 0.6;
+    }
+    // The edge on the side of the sun throws its shadow in, and the other one is lit.
+    let sun = view_bindings::lights.directional_lights[0].direction_to_light;
+    let across = in.way;
+    let ahead = vec2<f32>(across.y, -across.x);
+    let to_sun = normalize(vec2<f32>(dot(across, sun.xz) * sign(in.shoe), dot(ahead, sun.xz)) + 0.0001);
+    let shaded = 1.0 - smoothstep(-pixel, pixel, sole(i32(abs(in.shoe) + 0.5), p + to_sun * 1.3).x * -1.0);
+    var tone = mix(vec3<f32>(1.0), trough, tread);
+    tone *= mix(1.0, 0.80, shaded * fine);
+    let heap = smoothstep(1.5 + pixel, 1.5 - pixel, it.x) * (1.0 - inside) * fine;
+    tone = mix(rim, tone, inside);
+    return vec4<f32>(tone, max(inside, heap * 0.8) * clear);
+}
+
+fn far(world: vec3<f32>) -> f32 {
+    return 1.0 - smoothstep(70.0, 210.0, length(view_bindings::view.world_position.xyz - world));
+}
+
 @fragment
 fn fragment(in: Mark) -> @location(0) vec4<f32> {
+    if in.shoe != 0.0 {
+        let foot = print(in);
+        let cover = foot.a * clamp(in.shape.x * 4.0, 0.0, 1.0) * far(in.world);
+        return vec4<f32>(mix(vec3<f32>(1.0), foot.rgb, clamp(cover, 0.0, 1.0)) * 0.5, 1.0);
+    }
     let u = in.on.x;
     let away = abs(u);
     let along = in.on.y;
@@ -176,7 +288,6 @@ fn fragment(in: Mark) -> @location(0) vec4<f32> {
         }
     }
     // The haze takes them before the ground.
-    let distance = length(view_bindings::view.world_position.xyz - in.world);
-    cover *= 1.0 - smoothstep(70.0, 210.0, distance);
+    cover *= far(in.world);
     return vec4<f32>(mix(vec3<f32>(1.0), tone, clamp(cover, 0.0, 1.0)) * 0.5, 1.0);
 }

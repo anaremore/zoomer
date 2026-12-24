@@ -22,22 +22,47 @@ use crate::{
         self, Character, Dice, Slot,
         barks::{Barks, Moment, Who},
         gestures,
+        parts::SOLES,
         rig::{self, Person, Pose},
         seat, walk,
     },
     scene::{Draw, Look},
     settings::Settings,
+    skids,
     track::{at, facing, lying},
     wear,
 };
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Robbed>().init_resource::<Falls>().add_systems(Update, (robbed, tumble, figures.in_set(Figures)).chain().after(Draw).in_set(Cast));
+    app.init_resource::<Robbed>().init_resource::<Falls>().init_resource::<Steps>().add_systems(Update, (robbed, tumble, figures.in_set(Figures)).chain().after(Draw).in_set(Cast));
 }
+
+/// How far, in a stride, the limbs of somebody who runs are behind.
+const LAG: f32 = 0.8;
 
 /// Everybody stands where they should.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Figures;
+
+/// A shoe that just came down.
+pub struct Step {
+    /// The middle of the sole, on the ground, and which way it points.
+    pub at: Vec3,
+    pub way: Vec3,
+    pub s: f32,
+    /// Which shoes they are, and whether it is the right one.
+    pub shoe: usize,
+    pub right: bool,
+    /// How wet it is, 0..1.
+    pub wet: f32,
+}
+
+/// Those of the last picture, for whoever draws footprints.
+#[derive(Resource, Default)]
+pub struct Steps(pub Vec<Step>);
+
+/// Wet shoes leave this many prints until they are dry.
+const DRIPS: f32 = 16.0;
 
 // ---------------------------------------------------------------- Robbed
 
@@ -463,6 +488,9 @@ struct Figure {
     unseen: bool,
     /// They stand beside the place where the rules have them, until they walk on.
     aside: bool,
+    /// The foot that they stand on, and how wet their shoes are, 1..0.
+    right: bool,
+    wet: f32,
 }
 
 fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbed, doors: &Doors, repairs: &Repairs) -> Vec<Seen> {
@@ -529,7 +557,7 @@ fn figures(
     session: Res<Session>,
     settings: Res<Settings>,
     (robbed, falls, emotes, doors, repairs): (Res<Robbed>, Res<Falls>, Res<Emotes>, Res<Doors>, Res<Repairs>),
-    mut dancers: ResMut<Dancers>,
+    (mut dancers, mut steps): (ResMut<Dancers>, ResMut<Steps>),
     // Missing when only the menus are tried, without a network.
     (look, haze): (Res<Look>, Option<Res<Haze>>),
     time: Res<Time<Real>>,
@@ -549,6 +577,7 @@ fn figures(
         stays
     });
     dancers.0.clear();
+    steps.0.clear();
     for mut seen in all {
         let w = &seen.walker;
         let ground = match seen.ride {
@@ -565,7 +594,7 @@ fn figures(
                 rig::spawn(&mut commands, &mut meshes, &look.ink, &seen.who, spot, 0, None, false)
             };
             let place = Transform::IDENTITY;
-            Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true, before: None, mends: false, unseen: false, aside: false }
+            Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true, before: None, mends: false, unseen: false, aside: false, right: false, wet: 0.0 }
         });
         let fallen = falls.drawn(seen.key, road).filter(|_| seen.ride.is_none());
         // They only exist from the next frame on. Whoever goes through a door must not be seen anywhere else.
@@ -672,15 +701,40 @@ fn figures(
         }
         figure.before = None;
         figure.fresh = false;
-        let pose: Pose = person.pose.blend(&want, share);
-        person.pose = pose;
+        person.pose = person.pose.blend(&want, share);
         // From beside the door to where they are, as they walk, and not by sliding.
-        let steps = if figure.aside && w.act == Act::Free && !w.fixing { (dt * w.pace() * 1.4).min(1.0) } else { share };
-        let level = Vec3::new(steps, share, steps);
+        let walks = if figure.aside && w.act == Act::Free && !w.fixing { (dt * w.pace() * 1.4).min(1.0) } else { share };
+        let level = Vec3::new(walks, share, walks);
         figure.place.translation += (place.translation - figure.place.translation) * level;
         figure.aside &= figure.place.translation.xz().distance(place.translation.xz()) > 0.02;
         figure.place.rotation = figure.place.rotation.slerp(place.rotation, share);
         figure.place.scale = figure.place.scale.lerp(place.scale, share);
+        let stands = matches!(w.act, Act::Free | Act::Punching(_) | Act::Leaving(_)) && above.y < 0.05;
+        if stands && seen.ride.is_none() && dance.is_none() && shown.is_none() {
+            // Limbs lag a little behind, each in its own way, so only now it is known how low the feet are.
+            let shoe = seen.who.pick(Slot::Shoes).part as usize % SOLES.len();
+            let whole = ground * figure.place;
+            let middle = skids::ground(road, ground.translation, w.s).0;
+            let feet = walk::soles(&person.pose, &person.frame, &SOLES[shoe]).map(|(sole, way)| {
+                let spot = whole.transform_point(sole);
+                let floor = ground.translation.y + skids::ground(road, spot, w.s).0 - middle;
+                (spot, whole.rotation * way, spot.y - floor)
+            });
+            let right = feet[1].2 < feet[0].2;
+            let low = feet[usize::from(right)];
+            person.pose.hips.y += (walk::bounce(figure.phase - LAG, pace) - low.2).clamp(-0.3, 0.3);
+            // Both are down for a moment, which is not another step.
+            if right != figure.right && (feet[0].2 - feet[1].2).abs() > 0.004 {
+                figure.right = right;
+                if pace > 0.4 && w.act == Act::Free && !seen.ghost {
+                    if skids::wets(&game.world, w.x, w.s) {
+                        figure.wet = 1.0;
+                    }
+                    steps.0.push(Step { at: low.0.with_y(low.0.y - low.2), way: low.1, s: w.s, shoe, right, wet: figure.wet });
+                    figure.wet = (figure.wet - 1.0 / DRIPS).max(0.0);
+                }
+            }
+        }
         if let Ok(mut t) = places.get_mut(figure.ground) {
             *t = ground;
         }

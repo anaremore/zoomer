@@ -7,7 +7,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use bevy::prelude::*;
 use sim::{Act, Walker};
 
-use super::rig::{ANKLE, Frame, Joint, Pose, idle};
+use super::{parts::Sole, rig::{ANKLE, Frame, Joint, Pose, idle}};
 
 /// How far one step takes somebody who goes this fast, in meters.
 pub fn step_length(pace: f32) -> f32 {
@@ -36,7 +36,7 @@ fn stride(phase: f32, pace: f32) -> Pose {
     pose.turn(Joint::Torso, Quat::from_rotation_y(twist) * lean);
     pose.turn(Joint::Head, Quat::from_rotation_y(-twist) * Quat::from_rotation_x(0.12 * run * go));
     // Both feet leave the ground in a run.
-    pose.hips.y = phase.cos().abs() * 0.07 * run * go;
+    pose.hips.y = bounce(phase, pace);
     pose
 }
 
@@ -177,6 +177,22 @@ fn stand(pose: &mut Pose, frame: &Frame) {
     let places = pose.places(frame);
     let foot = |j: Joint| places[j as usize].translation.y;
     pose.hips.y -= foot(Joint::FootL).min(foot(Joint::FootR)) - ANKLE - pose.hips.y.max(0.0);
+}
+
+/// The middle of both soles, left and right, at the height of whichever end is lower, and which way they
+/// point. All of it is measured from between the feet.
+pub fn soles(pose: &Pose, frame: &Frame, shoe: &Sole) -> [(Vec3, Vec3); 2] {
+    let places = pose.places(frame);
+    [(Joint::FootL, -1.0), (Joint::FootR, 1.0)].map(|(joint, side)| {
+        let foot = places[joint as usize];
+        let [heel, toe] = [shoe.heel, shoe.toe].map(|z| foot.transform_point(Vec3::new(side * shoe.out, -shoe.deep, z)));
+        ((heel.midpoint(toe)).with_y(heel.y.min(toe.y)), foot.rotation * Vec3::NEG_Z)
+    })
+}
+
+/// How high both feet are off the ground at the best of a run.
+pub fn bounce(phase: f32, pace: f32) -> f32 {
+    phase.cos().abs() * 0.07 * ((pace - 2.5) / 4.0).clamp(0.0, 1.0)
 }
 
 /// What somebody looks like right now, with `w.y` counted from the ground under them.

@@ -160,6 +160,15 @@ impl Actor {
         if self.stage == Stage::Doom && w.phase == Phase::Playing {
             return self.meet_doom(w);
         }
+        if self.stage == Stage::Brawl
+            && self.since > 12 * sim::TICK_RATE
+            && let (Some(me), Some(foe)) = (&mut w.foot, w.foes.first())
+            && (me.act, foe.walker.act) == (Act::Free, Act::Free)
+            && (me.x - foe.walker.x).hypot(me.s - foe.walker.s) > 6.0
+        {
+            // Not round every car in between.
+            (me.x, me.s) = (foe.walker.x - 2.5, foe.walker.s);
+        }
         self.act(w)
     }
 
@@ -272,6 +281,9 @@ impl Actor {
             }
             Stage::Brawl => {
                 let foe = w.foes.first().copied();
+                if self.since % 240 == 1 && let Some(f) = foe {
+                    self.log.push(format!("stroll: {t:.0} s, {:?} {:?} {:.1} m away, down {:?}", f.mood, f.walker.act, (f.walker.x - w.car.x).hypot(f.walker.s - w.car.s), w.foot.map(|m| m.act)));
+                }
                 let Some(me) = w.foot else {
                     // Looks back, and waits to be pulled out.
                     self.orbit.x = foe.map_or(0.0, |f| (f.walker.x - w.car.x).atan2(f.walker.s - w.car.s));

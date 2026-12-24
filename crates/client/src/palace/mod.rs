@@ -418,6 +418,10 @@ fn in_cup(hole: &Hole, x: f32, s: f32, more: f32) -> bool {
 }
 
 /// Whether tires leave marks here: only where there is dry felt to leave them on.
+pub fn in_water(w: &World, x: f32, s: f32) -> bool {
+    putt::hole_at(s).water.is_some() && tide(w).is_some_and(|top| floor(x, s) < top)
+}
+
 pub fn is_dry(w: &World, x: f32, s: f32) -> bool {
     let hole = putt::hole_at(s);
     let ground = floor(x, s);

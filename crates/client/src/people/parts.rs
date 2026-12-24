@@ -621,6 +621,30 @@ static BOTTOMS: [Part; 5] = [
     }),
 ];
 
+/// The bottom of a shoe, measured from the ankle: how far down it is, where the heel and the toe end,
+/// half its width, and how far out from the leg its middle is.
+pub struct Sole {
+    pub deep: f32,
+    pub heel: f32,
+    pub toe: f32,
+    pub half: f32,
+    pub out: f32,
+}
+
+const fn sole(deep: f32, heel: f32, toe: f32, half: f32, out: f32) -> Sole {
+    Sole { deep, heel, toe, half, out }
+}
+
+/// In the order of `SHOES`, which is also that of the footprints in `skids.wesl`.
+pub static SOLES: [Sole; 6] = [
+    sole(0.080, 0.072, -0.205, 0.052, 0.0),
+    sole(0.080, 0.072, -0.205, 0.052, 0.0),
+    sole(0.090, 0.075, -0.215, 0.056, 0.0),
+    sole(0.084, 0.080, -0.210, 0.060, 0.0),
+    sole(0.080, 0.072, -0.440, 0.120, 0.03),
+    sole(0.085, 0.080, -0.220, 0.072, 0.0),
+];
+
 static SHOES: [Part; 6] = [
     part("golf", "Golf shoes", ["cream", "brown"], |kit, color, saddle| {
         for (_, _, foot, _) in LEGS {

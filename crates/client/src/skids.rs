@@ -24,9 +24,12 @@ use sim::{CarKind, Ground, Road, Weather, World, studio};
 use crate::{
     Game, clips,
     epic::crowd::{self, Crowd, One},
+    foot::{Figures, Step, Steps},
     garage,
     net::MAX_PLAYERS,
-    palace, rain,
+    palace,
+    people::parts::SOLES,
+    rain,
     scene::{self, Draw, OnRoad},
     track::{at, on_road},
 };
@@ -37,6 +40,8 @@ const SHEETS: usize = 8;
 const PIECES: usize = SHEET * SHEETS;
 /// Seconds after which a mark in the wet is gone, and the share of all pieces that never thins out: see `skids.wesl`.
 const DRY: f32 = 3.3;
+/// The same for prints of wet shoes on dry ground.
+const DRY_PRINT: f32 = 14.0;
 const FULL: f32 = 0.75;
 /// Meters from one corner to the next. Closer where the ground is uneven.
 const STEP: f32 = 0.7;
@@ -50,6 +55,8 @@ const OVER: f32 = scene::MARK;
 const OVER_RAMP: f32 = 0.05;
 /// Nobody slides further than this between two pictures.
 const JUMP: f32 = 8.0;
+/// How much bigger the piece for a footprint is than the shoe.
+const PRINT: f32 = 1.35;
 /// Others further off than this leave none.
 const SIGHT: f32 = 220.0;
 
@@ -70,6 +77,8 @@ pub enum Skin {
     Boards,
     /// Dark varnish, where only pale scuffs show.
     Varnish,
+    /// Dry ground that somebody with wet shoes stepped on.
+    Damp,
 }
 
 impl Skin {
@@ -134,8 +143,19 @@ pub fn skin(w: &World, x: f32, s: f32) -> Option<(Skin, bool)> {
     }
 }
 
+/// Whether shoes get wet there. Snow melts on them.
+pub fn wets(w: &World, x: f32, s: f32) -> bool {
+    match w.road {
+        Road::PuttPalace => return palace::in_water(w, x, s),
+        Road::QuarryDrop if sim::quarry::is_wet(x, s) => return true,
+        Road::MovieStudio if studio::is_wet(x, s) => return true,
+        _ => {}
+    }
+    matches!(skin(w, x, s), Some((Skin::Wet | Skin::Snow, _))) || w.weather == Weather::Rain && !rain::is_covered(w.road, s)
+}
+
 /// How high the ground is drawn at a place in the world, and where along the road that is.
-fn ground(road: Road, place: Vec3, s: f32) -> (f32, f32, f32) {
+pub fn ground(road: Road, place: Vec3, s: f32) -> (f32, f32, f32) {
     if road == Road::PuttPalace {
         return (palace::drawn(place.x, -place.z), place.x, -place.z);
     }
@@ -183,7 +203,7 @@ struct Corner {
     on: [f32; 2],
     /// Which skin, and when it was made.
     kind: [f32; 2],
-    /// Which way is across, and the number of the piece.
+    /// Which way is across, the number of the piece, and which shoe it is of, if any.
     way: [f32; 4],
 }
 
@@ -195,8 +215,8 @@ struct Skids {
     changed: [bool; SHEETS],
     wheels: [[Wheel; 4]; MAX_PLAYERS],
     time: f32,
-    /// When the last mark in the wet was made. The others don't age.
-    wet: f32,
+    /// When the last mark that dries is gone. The others don't age.
+    dry: f32,
     /// What the shader was told last.
     told: Vec4,
     road: Road,
@@ -210,7 +230,7 @@ impl Default for Skids {
             changed: [false; SHEETS],
             wheels: default(),
             time: 0.0,
-            wet: 0.0,
+            dry: 0.0,
             told: default(),
             road: default(),
         }
@@ -225,7 +245,7 @@ impl Skids {
             self.changed = std::array::from_fn(|i| i * SHEET < self.count);
         }
         self.count = 0;
-        self.wet = 0.0;
+        self.dry = 0.0;
         self.wheels = default();
     }
 
@@ -242,7 +262,7 @@ impl Skids {
         }
         let Some(skin) = a.skin else { return };
         if skin == Skin::Wet {
-            self.wet = w.time;
+            self.dry = self.dry.max(w.time + DRY);
         }
         let uneven = is_uneven(w.road);
         let over = if w.road.hilly() { OVER_RAMP } else { OVER };
@@ -348,6 +368,44 @@ impl Skids {
         self.wheels[who][which] = Wheel { last: (!over).then_some(now), grows: None };
     }
 
+    /// The print of a shoe, if the ground there takes any.
+    fn print(&mut self, w: &World, step: &Step, back: Vec3) {
+        let (height, x, s) = ground(w.road, step.at, step.s);
+        let (skin, much) = match skin(w, x, s) {
+            Some((skin @ (Skin::Sand | Skin::Snow | Skin::Dirt | Skin::Gravel | Skin::Grass), false)) => (skin, 1.0),
+            Some((Skin::Wet, _)) => (Skin::Wet, 1.0),
+            Some((Skin::Rubber | Skin::Boards | Skin::Varnish | Skin::Felt | Skin::Dirt, _)) if step.wet > 0.0 => (Skin::Damp, step.wet),
+            _ => return,
+        };
+        if skin == Skin::Wet || skin == Skin::Damp {
+            self.dry = self.dry.max(w.time + if skin == Skin::Wet { DRY } else { DRY_PRINT });
+        }
+        let sole = &SOLES[step.shoe];
+        let ahead = step.way.with_y(0.0).normalize_or(Vec3::NEG_Z);
+        let across = ahead.cross(Vec3::Y);
+        // With room for what is pushed up around it.
+        let (half, long) = (sole.half * PRINT, (sole.heel - sole.toe) * PRINT);
+        let number = self.new_piece();
+        let first = number % PIECES * 4;
+        let over = if w.road.hilly() { OVER_RAMP } else { OVER };
+        for (i, (side, end)) in [(-1.0, 0.0), (1.0, 0.0), (1.0, 1.0), (-1.0, 1.0)].into_iter().enumerate() {
+            let mut place = step.at.with_y(height) + across * side * half + ahead * (end - 0.5) * long;
+            if is_uneven(w.road) {
+                place.y = ground(w.road, place, s).0;
+            }
+            place.y += over;
+            self.corners[first + i] = Corner {
+                place: (place - back).to_array(),
+                shape: [much, long, half],
+                on: [side, end],
+                kind: [skin as u8 as f32, w.time],
+                // Left shoes are right ones in a mirror.
+                way: [across.x, across.z, number as f32, (step.shoe as f32 + 1.0) * if step.right { 1.0 } else { -1.0 }],
+            };
+        }
+        self.changed[number % PIECES / SHEET] = true;
+    }
+
     fn sheet(&self, which: usize) -> Mesh {
         let corners = &self.corners[which * SHEET * 4..][..SHEET * 4];
         let indices = (0..SHEET as u32).flat_map(|i| [0, 1, 2, 0, 2, 3].map(|k| i * 4 + k)).collect();
@@ -391,7 +449,7 @@ fn slides(w: &World, one: &One) -> [f32; 2] {
 
 fn slide(
     game: Res<Game>,
-    crowd: Res<Crowd>,
+    (crowd, steps): (Res<Crowd>, Res<Steps>),
     warming: Res<crate::warm::Warming>,
     mut skids: ResMut<Skids>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -451,13 +509,18 @@ fn slide(
             skids.follow((who, i), w, now, (much, rise), back);
         }
     }
+    for step in &steps.0 {
+        if (step.s - w.car.s).abs() < SIGHT {
+            skids.print(w, step, back);
+        }
+    }
     for (wheels, _) in skids.wheels.iter_mut().zip(here).filter(|(_, here)| !here) {
         *wheels = default();
     }
     // A changed material is dear for the engine. So its clock stops once the last wet mark is gone, and it only
     // counts, a few at a time, when the oldest pieces begin to thin out.
     let count = if (skids.count as f32) < PIECES as f32 * FULL { 0 } else { skids.count.next_multiple_of(8) };
-    let now = Vec4::new(count as f32, PIECES as f32, w.time.min(skids.wet + DRY), 0.0);
+    let now = Vec4::new(count as f32, PIECES as f32, w.time.min(skids.dry), 0.0);
     if let Some((.., ink, _, _)) = sheets.iter().next()
         && skids.count > 0
         && skids.told != now
@@ -558,7 +621,7 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Streaks>::default())
         .init_resource::<Skids>()
         .add_systems(Startup, setup)
-        .add_systems(Update, slide.after(Draw).after(crowd::gather).in_set(clips::Cast));
+        .add_systems(Update, slide.after(Draw).after(crowd::gather).after(Figures).in_set(clips::Cast));
 }
 
 #[cfg(test)]
