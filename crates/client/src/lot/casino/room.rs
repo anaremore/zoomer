@@ -378,7 +378,7 @@ fn tables(m: &mut Shape) {
     for (x, s) in STOOLS {
         stool(m, v(x, 0.0, -s), 0.70);
     }
-    // The other one, with a cord around it until somebody deals.
+    // The other one, for poker.
     let mut it = Shape::new();
     let round = |out: f32| outline(POKER.half_width + out, 0.0, POKER.half_length + out, true);
     slab(&mut it, &round(0.06), (0.74, 0.86), (WOOD, WOOD));
@@ -388,15 +388,14 @@ fn tables(m: &mut Shape) {
     let mut words = Shape::new();
     write(&mut words, Face::Script, "Scratch Room", Vec3::ZERO, 0.5, 2.2, 0x3C9490);
     it.add(&words, Transform::from_xyz(0.0, 0.943, 0.0).with_rotation(Quat::from_rotation_x(-FRAC_PI_2)));
-    for i in 0..6 {
-        let a = i as f32 / 6.0 * TAU + 0.52;
-        stool(&mut it, v(a.cos() * 2.5, 0.0, a.sin() * 1.75), 0.66);
-    }
     m.add(&it, stand(POKER.x, 0.0, POKER.s, 0.0));
+    for (x, s) in sim::casino::POKER_STOOLS {
+        stool(m, v(x, 0.0, -s), 0.66);
+    }
     let mut sign = Shape::new();
     signs::board(&mut sign, v(0.0, 0.0, 0.0), (5.6, 1.5), Corner::Cut(0.25), (0.2, 0.1), BRASS, NIGHT);
     neon(&mut sign, Face::Deco, "THE SCRATCH ROOM", v(0.0, 0.24, 0.04), 0.7, 5.0, AQUA);
-    write(&mut sign, Face::Road, "HANDICAP 0 ONLY   OPENING SOON", v(0.0, -0.45, 0.04), 0.28, 5.0, CREAM);
+    write(&mut sign, Face::Road, "NO LIMIT   BLINDS 25 AND 50", v(0.0, -0.45, 0.04), 0.28, 5.0, CREAM);
     m.add(&sign, stand(-ROOM + 0.3, 4.9, POKER.s, FRAC_PI_2));
 }
 

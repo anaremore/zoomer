@@ -286,7 +286,7 @@ fn night(
     }
 }
 
-/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `close` for a Car Meet, `cards sit|bet|hit|stand|double|split|rise [N]` in the casino, `count [off]`, `play golf|race|getaway COURSE`, `back`, `again`,
+/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `close` for a Car Meet, `cards sit|bet|hit|stand|double|split|rise [N]` and `poker sit|call|fold|half|pot|all|rise [N]` in the casino, `count [off]`, `play golf|race|getaway COURSE`, `back`, `again`,
 /// `leave`, `out NAME` and `host NAME` to remove somebody or make them the host,
 /// `say WORDS`, `watch [off]`, `hear [nearby|off]`, `shot FILE`, `hide on|off`, `look` as on opening the friends page, `code`, and with a
 /// friend code: `ask`. With the name of somebody: `yes`, `no`, `meet` to ask a player in the
@@ -318,6 +318,20 @@ fn obey(
             })),
             ("ready", _) => drop(requests.write(Request::SetReady(true))),
             ("close", _) => drop(requests.write(Request::CloseMeet)),
+            ("poker", _) => {
+                use protocol::poker::Wish;
+                let wish = match first {
+                    "sit" => Wish::Sit(second.and_then(|n| n.parse().ok()).unwrap_or(0), protocol::poker::BRINGS),
+                    "fold" => Wish::Fold,
+                    "half" => Wish::Half,
+                    "pot" => Wish::Pot,
+                    "all" => Wish::AllIn,
+                    "rise" => Wish::Rise,
+                    _ => Wish::Call,
+                };
+                requests.write(Request::Poker(wish));
+                println!("net: {} points, poker {:?}", settings.style_points, session.room.as_ref().and_then(|r| r.poker.as_ref()));
+            }
             ("cards", _) => {
                 use protocol::cards::Wish;
                 let number = second.and_then(|n| n.parse::<u16>().ok()).unwrap_or(0);

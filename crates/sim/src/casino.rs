@@ -43,6 +43,8 @@ pub const STOOLS: [(f32, f32); 4] = [(-2.0, -89.35), (-0.9, -90.3), (0.9, -90.3)
 pub const DEALER: (f32, f32) = (0.0, -87.45);
 /// The other table, for which there is nobody to deal yet.
 pub const POKER: Solid = solid(-14.5, -90.0, 1.9, 1.15, 0.9);
+/// Where one sits at it, in the order of play.
+pub const POKER_STOOLS: [(f32, f32); 4] = [(-15.6, -91.75), (-15.6, -88.25), (-13.4, -88.25), (-13.4, -91.75)];
 /// Machines: against the wall on the right, and back to back in front of it.
 pub const SLOTS: [Solid; 2] = [solid(23.4, -91.0, 0.6, 12.0, 2.3), solid(16.6, -91.0, 0.9, 8.0, 2.3)];
 pub const BAR: Solid = solid(-14.0, -75.6, 8.0, 0.65, 1.15);
@@ -79,7 +81,7 @@ pub const PRIZE: Solid = solid(12.2, -91.0, 1.9, 1.9, 0.5);
 pub const SOFAS: [Solid; 2] = [solid(-19.0, -101.2, 1.6, 1.6, 0.9), solid(-13.6, -102.4, 1.6, 1.6, 0.9)];
 
 pub(crate) fn solids() -> impl Iterator<Item = Solid> {
-    let stools = STOOLS.map(|(x, s)| solid(x, s, 0.2, 0.2, 0.75));
+    let stools = [STOOLS, POKER_STOOLS].concat().into_iter().map(|(x, s)| solid(x, s, 0.2, 0.2, 0.75));
     let parked = PARKED.map(|(kind, side, s)| solid(side * ROW, s, kind.spec().half_length, kind.spec().half_width, 1.4));
     EDGES.into_iter().chain(PILLARS).chain([FOUNTAIN, PYLON, VALET, TABLE, POKER, BAR, CAGE, PRIZE]).chain(SOFAS).chain(PALMS).chain(SLOTS).chain(COLUMNS).chain(TUBS).chain(stools).chain(parked)
 }
@@ -100,9 +102,10 @@ pub fn ceiling(x: f32, s: f32) -> f32 {
     }
 }
 
-/// The stool that somebody on foot is nearest to, if they can reach any.
+/// The stool that somebody on foot is nearest to, if they can reach any. Those of poker come after the others.
 pub fn stool(x: f32, s: f32) -> Option<usize> {
-    let far = |i: usize| (STOOLS[i].0 - x).powi(2) + (STOOLS[i].1 - s).powi(2);
-    let near = (0..STOOLS.len()).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
+    let all = [STOOLS, POKER_STOOLS].concat();
+    let far = |i: usize| (all[i].0 - x).powi(2) + (all[i].1 - s).powi(2);
+    let near = (0..all.len()).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
     (far(near) < 1.7 * 1.7).then_some(near)
 }

@@ -589,11 +589,11 @@ fn figures(
         };
         // At the table everybody has a stool.
         let stool = match seen.key {
-            Key::Me => table::seat_of(&game, &session, None),
-            Key::Player(id) => table::seat_of(&game, &session, Some(id)),
+            Key::Me => table::seat_of(&game, &session, &playing, None),
+            Key::Player(id) => table::seat_of(&game, &session, &playing, Some(id)),
             Key::Victim(_) => None,
         };
-        let ground = stool.unwrap_or(ground);
+        let ground = stool.map_or(ground, |s| s.0);
         let figure = drawn.entry(seen.key).or_insert_with(|| {
             let spot = commands.spawn((ground, Visibility::default())).id();
             let person = if let Some(haze) = haze.as_ref().filter(|_| seen.ghost) {
@@ -645,8 +645,8 @@ fn figures(
             Key::Victim(_) => None,
         };
         let shown = shown.filter(|_| w.act == Act::Free);
-        if stool.is_some() {
-            (want, place) = (table::sitting(&person.frame, figure.clock), Transform::IDENTITY);
+        if let Some((_, high)) = stool {
+            (want, place) = (table::sitting(&person.frame, figure.clock, high), Transform::IDENTITY);
         }
         // The part of a dance that they are at, and which one.
         let mut dance = None;

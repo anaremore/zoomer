@@ -6,6 +6,7 @@ mod chase;
 mod cutup;
 mod lot;
 mod night;
+mod poker;
 mod putt;
 
 use std::{
@@ -234,6 +235,7 @@ struct Party {
     /// The match of Getaway.
     robbery: Option<chase::Robbery>,
     pit: Option<cards::Pit>,
+    parlor: Option<poker::Parlor>,
     /// When all nine holes were done, if they are.
     signed: Option<u32>,
     next_id: u8,
@@ -454,6 +456,7 @@ impl Rooms {
             green: None,
             robbery: None,
             pit: None,
+            parlor: None,
             signed: None,
             next_id: 0,
             touched: now,
@@ -806,6 +809,7 @@ impl Rooms {
                 if is_host { party.close_meet() } else { Some(Notice::HostOnly) }
             }
             ToServer::Table(wish) => party.at_the_table(key.player, wish),
+            ToServer::Poker(wish) => party.at_poker(key.player, wish),
             ToServer::Countdown(on) => {
                 if !is_host {
                     Some(Notice::HostOnly)
@@ -990,7 +994,7 @@ impl Rooms {
             let missed = party.look_around(now, &config) | party.keep_evening(now);
             let moved = if party.preset.is_some() { party.run_itself(now, &config, &mut agency) } else { party.go_at_zero(now) };
             let staffed = party.staff(&mut agency);
-            let dealt = party.keep_table();
+            let dealt = party.keep_table() | party.keep_poker();
             if dealt || !expired.is_empty() || ended || missed || moved || staffed {
                 party.announce();
             }
@@ -1215,6 +1219,8 @@ impl Party {
             heist: self.robbery.as_ref().map(|r| r.heist),
             night: self.tonight.as_ref().map(night::Tonight::view),
             table: self.pit.as_ref().map(|p| p.table.clone()),
+            poker: self.parlor.as_ref().map(|p| p.table.clone()),
+            hole: None,
         }
     }
 
@@ -1297,7 +1303,9 @@ impl Party {
         }
         self.told = Some((view.clone(), here));
         for seat in self.seats.iter().filter(|s| !s.gone && s.lost.is_none()) {
-            seat.outbox.room(view.clone());
+            // Nobody else hears what somebody holds.
+            let hole = self.parlor.as_ref().and_then(|p| p.hole(seat.id));
+            seat.outbox.room(Room { hole, ..view.clone() });
         }
     }
 

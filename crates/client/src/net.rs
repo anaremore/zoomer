@@ -137,6 +137,9 @@ pub struct Room {
     pub heist: Option<protocol::Heist>,
     /// The one in the casino.
     pub table: Option<protocol::cards::Table>,
+    pub poker: Option<protocol::poker::Table>,
+    /// What we hold there.
+    pub hole: Option<[protocol::cards::Card; 2]>,
 }
 
 /// The lobby we were in last, for as long as the game runs.
@@ -412,6 +415,7 @@ pub enum Request {
     CloseMeet,
     /// At the table in the casino.
     Table(protocol::cards::Wish),
+    Poker(protocol::poker::Wish),
     /// Done with this hole of mini golf, and no need to wait for bots.
     GoOn(u8),
     /// One of the rules on offer for the next event of Party Night, by its place.

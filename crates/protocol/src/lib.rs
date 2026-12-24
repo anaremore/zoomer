@@ -8,6 +8,7 @@
 
 mod boards;
 pub mod cards;
+pub mod poker;
 mod chase;
 mod damage;
 mod foot;
@@ -236,6 +237,7 @@ pub enum ToServer {
     CloseMeet,
     /// At the table in the casino.
     Table(cards::Wish),
+    Poker(poker::Wish),
 }
 
 /// Somebody who is blocked, so that only a server that meets them can tell who that is: it learns
@@ -515,6 +517,10 @@ pub struct Room {
     pub night: Option<Night>,
     /// In the casino, once somebody has sat down.
     pub table: Option<cards::Table>,
+    /// The other one there.
+    pub poker: Option<poker::Table>,
+    /// What the player this is sent to holds at it. Nobody else is told.
+    pub hole: Option<[cards::Card; 2]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1119,6 +1125,7 @@ impl Room {
             && self.green.is_none_or(|g| usize::from(g.hole) < sim::putt::HOLES)
             && self.night.is_none_or(|n| n.is_sane())
             && self.table.as_ref().is_none_or(cards::Table::is_sane)
+            && self.poker.as_ref().is_none_or(poker::Table::is_sane)
             && self.players.iter().all(|p| p.card.is_sane() && p.suggests.is_none_or(|e| e.is_valid()))
             && self.players.iter().all(|p| p.color < COLORS && (p.slot as usize) < MAX_PLAYERS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
@@ -1319,6 +1326,28 @@ mod tests {
             starts: Some(u64::MAX),
             green: Some(Green { hole: 8, since: u32::MAX, until: u32::MAX }),
             heist: Some(Heist { round: 7, of: 8, robber: 3 }),
+            hole: Some([cards::Card(51); 2]),
+            poker: Some(poker::Table {
+                round: u32::MAX,
+                stage: poker::Stage::Bets { turn: Some(3) },
+                until: u32::MAX,
+                board: vec![cards::Card(51); 5],
+                dead: poker::TOP,
+                button: 3,
+                raises: 3,
+                step: poker::TOP,
+                seats: [Some(poker::Seat {
+                    player: 255,
+                    bot: true,
+                    stack: poker::TOP,
+                    bet: poker::TOP,
+                    put: poker::TOP,
+                    plays: true,
+                    did: poker::Did::AllIn,
+                    shown: Some([cards::Card(51); 2]),
+                    paid: i32::try_from(poker::TOP).unwrap(),
+                }); 4],
+            }),
             table: Some(cards::Table {
                 round: u32::MAX,
                 stage: cards::Stage::Turn { chair: 3, hand: 1 },

@@ -9,6 +9,7 @@ use crate::{
     signs::{self, Corner, Icon, neon, write},
 };
 
+mod holdem;
 mod room;
 pub mod table;
 

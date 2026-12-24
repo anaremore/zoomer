@@ -474,6 +474,8 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             counts: false,
             heist: None,
             table: None,
+            poker: None,
+            hole: None,
         });
     }
     if card.table > 0 {
