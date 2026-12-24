@@ -33,22 +33,18 @@ pub fn mall(m: &mut Shape, lamps: &mut Vec<Lamp>) {
     let mut it = Shape::new();
     facade(&mut it);
     m.add(&it, stand(0.0, 0.0, front, 0.0));
-    let mut sign = |x: f32, y: f32, s: f32, color: Rgb, wide: f32| {
-        // Darker than the sign, so that the lines and the cars stay easy to see.
-        lamps.push(lamp((x, y, s), signs::fade(color, 0x3C3064, 0.42), wide, 0.0));
-    };
-    for (x, color) in [(-5.6, CYAN), (0.0, WARM), (5.6, CYAN)] {
-        sign(x, 9.6, front, color, 2.0);
-    }
-    sign(-35.0, 6.2, front, AMBER, 1.6);
-    sign(35.0, 6.2, front, VIOLET, 1.8);
+    // What falls out of the doors and windows onto the ground.
+    let mut spill = |x: f32, s: f32, color: Rgb, reach: f32| lamps.push(lamp((x, 2.0, s), color, 1.0, reach));
+    spill(0.0, front - 5.0, 0xFFD9A0, 13.0);
+    spill(-35.0, front - 4.0, 0xF5C070, 9.0);
+    spill(35.0, front - 4.0, VIOLET, 9.0);
     for (i, shop) in SHOPS.iter().enumerate() {
         let s = meet::TO - 12.0 - i as f32 * UNIT;
         let mut one = Shape::new();
         unit(&mut one, shop, i as i32);
         let x = -meet::HALF - WIDE;
         m.add(&one, stand(x, 0.0, s, FRAC_PI_2));
-        sign(x, 4.6, s, shop.color, 1.0);
+        spill(x + WIDE, s, signs::fade(shop.color, 0xFFD890, 0.5), 7.5);
     }
 }
 
@@ -202,11 +198,9 @@ pub fn stands(m: &mut Shape, lamps: &mut Vec<Lamp>) {
     let mut it = Shape::new();
     booth(&mut it);
     m.add(&it, stand(meet::BOOTH.x, 0.0, meet::BOOTH.s, 0.0));
-    let (truck, booth, prices) = (meet::TRUCK, meet::BOOTH, meet::PRICES);
-    lamps.push(lamp((truck.x, 2.0, truck.s - truck.half_length), 0xC9AE8C, 1.2, 7.0));
+    let (truck, booth) = (meet::TRUCK, meet::BOOTH);
+    lamps.push(lamp((truck.x, 2.0, truck.s - truck.half_length), 0xFFE2A0, 1.2, 7.0));
     lamps.push(lamp((booth.x, 2.6, booth.s - booth.half_length), VIOLET, 1.8, 9.0));
-    lamps.push(lamp((prices.x, 6.6, prices.s), signs::fade(CYAN, 0x3C3064, 0.35), 1.1, 0.0));
-    lamps.push(lamp((24.0, CANOPY + 0.5, -150.0), signs::fade(AMBER, 0x3C3064, 0.35), 1.2, 0.0));
 }
 
 fn gas_station(m: &mut Shape) {

@@ -1,4 +1,4 @@
-//! Car Meet: the parking lot of a mall after the rain, when the shops are closing and the cars come out.
+//! Car Meet: the parking lot of a mall at the end of the day, when the shops are closing and the cars come out.
 //!
 //! `sim::meet` says where everything solid is, and everything here stands exactly there. `shops` is the mall and
 //! what is sold on the lot. It all stands around the start grid, whose cars look at the front of the mall. The road is
@@ -62,7 +62,7 @@ fn stand(x: f32, y: f32, s: f32, turn: f32) -> Transform {
     Transform::from_xyz(x, y, -s).with_rotation(Quat::from_rotation_y(turn))
 }
 
-/// The end of a long evening: the last orange behind the roofs, and everything else violet and wet.
+/// The end of a long evening: the last orange behind the roofs, and everything else violet.
 pub fn look() -> CourseLook {
     let night = CourseLook::night();
     let palette = Palette {
@@ -74,7 +74,8 @@ pub fn look() -> CourseLook {
         cloud: tone(0xE08A7C, 0.85),
         cloud_under: tone(0x74427F, 0.0),
         hills: [tone(0x6B4480, 1.0), tone(0x46326F, 1.0), tone(0x2C2355, 1.0)],
-        wet: tone(0x9A6AA0, 0.55),
+        // Dry, as everywhere: nobody likes a street that is a mirror.
+        wet: Vec4::ZERO,
         ..night.palette
     };
     CourseLook { palette, ..night }

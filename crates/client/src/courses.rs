@@ -270,7 +270,9 @@ pub fn look((road, weather, hour): Hour) -> CourseLook {
         Road::Downhill => hill::look(hour),
         _ => stage(road).look,
     };
-    look.under(weather)
+    let look = look.under(weather);
+    // A lot full of lamps that are mirrored in it is hard to look at, in the rain too.
+    if road == Road::CarMeet { CourseLook { palette: Palette { wet: Vec4::ZERO, ..look.palette }, ..look } } else { look }
 }
 
 pub fn music((road, _, hour): Hour) -> Venue {

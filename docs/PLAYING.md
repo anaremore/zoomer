@@ -136,7 +136,7 @@ computer players or in a lobby. A round takes two minutes at most.
 
 ## Car Meet
 
-The parking lot of a mall after the rain, for up to four of you. There is nothing to win and no clock: show your car, turn
+The parking lot of a mall at dusk, for up to four of you. There is nothing to win and no clock: show your car, turn
 circles around the ring, honk, wave, play your music, talk. Choose it as the mode in a lobby, or alone to look around.
 
 - **Come and go:** the host can start with nobody else there, and friends who join the lobby later drive right in.
