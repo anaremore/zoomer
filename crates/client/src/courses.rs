@@ -165,7 +165,10 @@ pub fn stage(road: Road) -> Stage {
             music: Venue::Street,
             own: rough::FROM..rough::TO,
             build: rough::build,
-            liven: rough::crew::liven,
+            liven: |commands, meshes, ink, tag| {
+                rough::strips::liven(commands, meshes, ink, tag.clone());
+                rough::crew::liven(commands, meshes, ink, tag);
+            },
             crowd: rough::crew::crowd,
             finish: Some(rough::finish),
             ..Stage::plain()
