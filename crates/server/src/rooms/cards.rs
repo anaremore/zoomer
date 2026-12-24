@@ -276,8 +276,8 @@ impl Party {
     pub(super) fn at_the_table(&mut self, player: u8, wish: Wish) -> Option<Notice> {
         let (Some(now), true) = (self.step_now(), self.setup.has_table()) else { return Some(Notice::NotNow) };
         let plays = self.seats.iter().any(|s| s.id == player && s.playing);
-        // Nobody sits at both.
-        let elsewhere = self.parlor.as_ref().is_some_and(|p| p.table.seat_of(player).is_some());
+        // Nobody sits in two places.
+        let elsewhere = self.parlor.as_ref().is_some_and(|p| p.table.seat_of(player).is_some()) || self.bunker.plays.iter().any(|p| p.player == player);
         let pit = self.pit.get_or_insert_default();
         (!plays || elsewhere || !pit.wish(player, wish, now)).then_some(Notice::NotNow)
     }

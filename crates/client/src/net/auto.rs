@@ -332,6 +332,16 @@ fn obey(
                 requests.write(Request::Poker(wish));
                 println!("net: {} points, poker {:?}", settings.style_points, session.room.as_ref().and_then(|r| r.poker.as_ref()));
             }
+            ("slots", _) => {
+                use protocol::slots::Wish;
+                let wish = match first {
+                    "sit" => Wish::Sit(second.and_then(|n| n.parse().ok()).unwrap_or(0)),
+                    "rise" => Wish::Rise,
+                    _ => Wish::Pull,
+                };
+                requests.write(Request::Slots(wish));
+                println!("net: {} points, slots {:?}", settings.style_points, session.room.as_ref().map(|r| &r.slots));
+            }
             ("cards", _) => {
                 use protocol::cards::Wish;
                 let number = second.and_then(|n| n.parse::<u16>().ok()).unwrap_or(0);

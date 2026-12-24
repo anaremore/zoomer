@@ -45,7 +45,7 @@
 //! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
 //! - `packed=5`: everybody else is around the car, that many meters apart, or with `alone` nowhere to be seen
 //! - `table=1`: cards are on the table in the casino, where the player sits, and so does everybody in `with`. 1 is our
-//!   turn, 2 is the end of the round and 3 is before it
+//!   turn, 2 is the end of the round and 3 is before it. With 4 all of them play the slots
 //! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
 //!   the flames on
@@ -475,6 +475,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             heist: None,
             table: None,
             poker: None,
+            slots: Vec::new(),
             hole: None,
         });
     }
@@ -484,7 +485,13 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             r.foot = Some(sim::Walker::at(x, s, 0.0));
         }
         if let Some(room) = &mut session.room {
-            (room.you, room.table) = (0, Some(crate::lot::casino::table::sample(card.table, others)));
+            room.you = 0;
+            if card.table > 3 {
+                // Three albatrosses for the player, and nothing for whoever sits beside them.
+                room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7] }).collect();
+            } else {
+                room.table = Some(crate::lot::casino::table::sample(card.table, others));
+            }
         }
     }
 }

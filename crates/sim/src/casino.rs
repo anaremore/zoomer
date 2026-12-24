@@ -47,6 +47,34 @@ pub const POKER: Solid = solid(-14.5, -90.0, 1.9, 1.15, 0.9);
 pub const POKER_STOOLS: [(f32, f32); 4] = [(-15.6, -91.75), (-15.6, -88.25), (-13.4, -88.25), (-13.4, -91.75)];
 /// Machines: against the wall on the right, and back to back in front of it.
 pub const SLOTS: [Solid; 2] = [solid(23.4, -91.0, 0.6, 12.0, 2.3), solid(16.6, -91.0, 0.9, 8.0, 2.3)];
+/// One after the other along the wall, then on both sides of the island.
+pub const MACHINES: usize = 17 + 12 + 12;
+/// Where the regulars sit.
+pub const TAKEN: [usize; 7] = [1, 2, 5, 8, 9, 13, 15];
+
+/// Where a machine stands, and towards which side of the room it looks.
+pub fn machine(i: usize) -> (f32, f32, f32) {
+    let ([wall, island], along) = (SLOTS, |of: Solid, i: usize, count: f32| of.s - of.half_length + (i as f32 + 0.5) / count * of.half_length * 2.0);
+    match i {
+        0..17 => (wall.x - wall.half_width + 0.1, along(wall, i, 17.0), -1.0),
+        17..29 => (island.x - 0.12, along(island, i - 17, 12.0), -1.0),
+        _ => (island.x + 0.12, along(island, i - 29, 12.0), 1.0),
+    }
+}
+
+/// Its stool, this far in front of it.
+pub const SEAT: f32 = 0.62;
+
+/// The machine somebody on foot is in front of, if nobody of the house sits there.
+pub fn machine_at(x: f32, s: f32) -> Option<usize> {
+    let far = |i: usize| {
+        let (at, along, side) = machine(i);
+        (at + side * SEAT - x).powi(2) + (along - s).powi(2)
+    };
+    let near = (0..MACHINES).filter(|i| !TAKEN.contains(i)).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
+    (far(near) < 1.0).then_some(near)
+}
+
 pub const BAR: Solid = solid(-14.0, -75.6, 8.0, 0.65, 1.15);
 pub const CAGE: Solid = solid(7.0, -73.2, 4.5, 1.2, 4.0);
 /// Columns around the middle of the room, and palms beside the way in.

@@ -100,6 +100,9 @@ struct Backed {
 /// Everything that is out of the way during the introduction.
 #[derive(Component)]
 struct Dials;
+/// How fast it goes, and the boost.
+#[derive(Component)]
+struct Speedometer;
 #[derive(Component)]
 struct HelpPanel;
 #[derive(Component)]
@@ -207,6 +210,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     ));
     commands.spawn((
         hud(),
+        Speedometer,
         panel(Node { right: px(28), bottom: px(28), width: px(350), align_items: AlignItems::End, ..default() }),
         children![
             write(Label::Speed, true, 68.0, CREAM),
@@ -768,6 +772,8 @@ fn visibility(
     game: Res<Game>,
     mut hud: Single<&mut Visibility, With<Hud>>,
     mut dials: Single<&mut Visibility, (With<Dials>, Without<Hud>)>,
+    mut speed: Single<&mut Visibility, (With<Speedometer>, Without<Dials>, Without<Hud>)>,
+    playing: Res<table::Playing>,
     mut bars: Query<&mut Node, With<Letterbox>>,
     announcement: Single<(&mut Node, &mut BackgroundColor), (With<Announcement>, Without<Letterbox>)>,
     mut strips: Query<&mut Node, (With<Strip>, Without<Announcement>, Without<Letterbox>)>,
@@ -783,6 +789,9 @@ fn visibility(
     }
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     hud.set_if_neq(show(!menu.open && !game.onlooker));
+    // Nobody is in a hurry in the casino.
+    let inside = game.world.road == sim::Road::Casino && game.world.foot.is_some_and(|f| f.s > sim::casino::FRONT);
+    speed.set_if_neq(show(!inside && !playing.sits()));
     let ending = game.ending();
     dials.set_if_neq(show(game.wreck.is_none() && game.intro().is_none() && ending.is_none() && !game.film.is_rolling()));
     // Slides away in the last moments, as the camera settles behind the car.

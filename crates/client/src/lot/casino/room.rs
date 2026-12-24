@@ -1,7 +1,7 @@
 //! The inside of the casino. The sun doesn't get in here, so everything is painted as the lamps in here show it: see
 //! `lamplight`. That costs nothing while playing, and it looks the same from outside through the open front.
 
-use sim::casino::{ATRIUM, BAR, CAGE, COLUMNS, DEALER, HIGH, POKER, PRIZE, SLOTS, SOFAS, STOOLS, TABLE, TUBS};
+use sim::casino::{ATRIUM, BAR, CAGE, COLUMNS, DEALER, HIGH, MACHINES, POKER, PRIZE, SEAT, SLOTS, SOFAS, STOOLS, TABLE, TAKEN, TUBS};
 
 use super::*;
 use crate::signs::disk;
@@ -177,7 +177,7 @@ fn shell(m: &mut Shape) {
 
 /// One machine, its front at z = 0 and looking along it. What is on its reels is no win, as always.
 fn machine(m: &mut Shape, i: i32) {
-    let r = |k: i32| rand(i + 2500, k);
+    let r = |k: i32| (rand(i + 2500, k) * 20.0) as usize;
     let color = [PALM, CLAY, 0x35809A, BRASS][i.rem_euclid(4) as usize];
     let glow = [GOLD, AQUA, 0xFF9A4A, LIGHT][(i * 7).rem_euclid(4) as usize];
     m.cube(v(0.0, 0.45, -0.35), v(0.86, 0.9, 0.6), color);
@@ -194,12 +194,10 @@ fn machine(m: &mut Shape, i: i32) {
     for k in 0..3 {
         let x = -0.25 + k as f32 * 0.25;
         glass(m, (x - 0.11, x + 0.11), (1.16, 1.58), 0.01, 0xFFF6E0);
-        let what = [GOLD, CLAY, PALM, 0x35809A, 0x5E8A5C][(r(k + 1) * 5.0) as usize % 5];
-        disk(m, v(x, 1.37, tilt(1.37) + 0.03), 0.075, what);
-        for y in [1.19, 1.55] {
-            glass(m, (x - 0.06, x + 0.06), (y - 0.025, y + 0.025), 0.02, [CLAY, GOLD, PALM][(r(k + 9) * 3.0) as usize % 3]);
-        }
     }
+    let mut reels = Shape::new();
+    reels::still(&mut reels, [r(1), r(2), r(3)]);
+    m.add(&reels, reels::glass());
     m.cube(v(0.0, 1.98, -0.19), v(0.74, 0.34, 0.03), glow);
     for k in 0..4 {
         disk(m, v(-0.27 + k as f32 * 0.18, 0.99, 0.12), 0.0, glow);
@@ -216,26 +214,19 @@ fn stool(m: &mut Shape, at: Vec3, high: f32) {
 }
 
 fn slots(m: &mut Shape) {
-    let mut row = |x: f32, s: (f32, f32), turn: f32, count: i32, seed: i32| {
-        for i in 0..count {
-            let s = mix(s.0, s.1, (i as f32 + 0.5) / count as f32);
-            let mut one = Shape::new();
-            machine(&mut one, seed + i);
-            stool(&mut one, v(0.0, 0.0, 0.62), 0.62);
-            m.add(&one, stand(x, 0.0, s, turn));
-        }
-    };
-    let (wall, island) = (SLOTS[0], SLOTS[1]);
-    row(wall.x - wall.half_width + 0.1, (wall.s - wall.half_length, wall.s + wall.half_length), -FRAC_PI_2, 17, 0);
-    let ends = (island.s - island.half_length, island.s + island.half_length);
-    row(island.x - 0.12, ends, -FRAC_PI_2, 12, 40);
-    row(island.x + 0.12, ends, FRAC_PI_2, 12, 60);
+    for i in 0..MACHINES {
+        let mut one = Shape::new();
+        machine(&mut one, i as i32);
+        stool(&mut one, v(0.0, 0.0, SEAT), 0.62);
+        m.add(&one, reels::place(i));
+    }
+    let island = SLOTS[1];
     // What the corner is called.
     for turn in [-FRAC_PI_2, FRAC_PI_2] {
         let mut sign = Shape::new();
         signs::board(&mut sign, v(0.0, 0.0, 0.25), (8.4, 1.5), Corner::Step(0.22), (0.24, 0.1), BRASS, NIGHT);
         neon(&mut sign, Face::Deco, "THE BUNKER", v(0.0, 0.24, 0.29), 0.86, 7.4, GOLD);
-        write(&mut sign, Face::Road, "ONE PULL, THREE SAND TRAPS   OPENING SOON", v(0.0, -0.45, 0.29), 0.3, 7.4, CREAM);
+        write(&mut sign, Face::Road, "ONE PULL, THREE SAND TRAPS", v(0.0, -0.45, 0.29), 0.3, 7.4, CREAM);
         m.add(&sign, stand(island.x, 3.75, island.s, turn));
     }
     for s in [-3.6, 3.6] {
@@ -526,10 +517,8 @@ pub fn prize() -> (Shape, Transform) {
 pub fn crowd() -> Vec<Seat> {
     let who = |i: i32| Character::random(i as u32 * 53 + 9011);
     let mut all = Vec::new();
-    let wall = SLOTS[0];
-    for (k, i) in [1, 2, 5, 8, 9, 13, 15].into_iter().enumerate() {
-        let s = mix(wall.s - wall.half_length, wall.s + wall.half_length, (i as f32 + 0.5) / 17.0);
-        all.push(Seat::new(who(k as i32), stand(wall.x - wall.half_width - 0.52, 0.62, s, -FRAC_PI_2), Way::Sit));
+    for (k, i) in TAKEN.into_iter().enumerate() {
+        all.push(Seat::new(who(k as i32), reels::place(i) * Transform::from_xyz(0.0, 0.62, SEAT), Way::Sit));
     }
     for (k, i) in [0, 3, 4, 7].into_iter().enumerate() {
         let x = BAR.x - BAR.half_width + 0.9 + i as f32 * 1.78;

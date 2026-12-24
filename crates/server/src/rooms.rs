@@ -7,6 +7,7 @@ mod cutup;
 mod lot;
 mod night;
 mod poker;
+mod slots;
 mod putt;
 
 use std::{
@@ -236,6 +237,7 @@ struct Party {
     robbery: Option<chase::Robbery>,
     pit: Option<cards::Pit>,
     parlor: Option<poker::Parlor>,
+    bunker: slots::Bunker,
     /// When all nine holes were done, if they are.
     signed: Option<u32>,
     next_id: u8,
@@ -457,6 +459,7 @@ impl Rooms {
             robbery: None,
             pit: None,
             parlor: None,
+            bunker: slots::Bunker::default(),
             signed: None,
             next_id: 0,
             touched: now,
@@ -810,6 +813,7 @@ impl Rooms {
             }
             ToServer::Table(wish) => party.at_the_table(key.player, wish),
             ToServer::Poker(wish) => party.at_poker(key.player, wish),
+            ToServer::Slots(wish) => party.at_the_slots(key.player, wish),
             ToServer::Countdown(on) => {
                 if !is_host {
                     Some(Notice::HostOnly)
@@ -994,7 +998,7 @@ impl Rooms {
             let missed = party.look_around(now, &config) | party.keep_evening(now);
             let moved = if party.preset.is_some() { party.run_itself(now, &config, &mut agency) } else { party.go_at_zero(now) };
             let staffed = party.staff(&mut agency);
-            let dealt = party.keep_table() | party.keep_poker();
+            let dealt = party.keep_table() | party.keep_poker() | party.keep_slots();
             if dealt || !expired.is_empty() || ended || missed || moved || staffed {
                 party.announce();
             }
@@ -1221,6 +1225,7 @@ impl Party {
             table: self.pit.as_ref().map(|p| p.table.clone()),
             poker: self.parlor.as_ref().map(|p| p.table.clone()),
             hole: None,
+            slots: self.bunker.plays.clone(),
         }
     }
 

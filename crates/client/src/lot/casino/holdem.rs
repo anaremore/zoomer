@@ -137,7 +137,11 @@ pub fn title(t: &Table, at: usize, hole: Option<[Card; 2]>, session: &Session, l
         Stage::Over => {
             let Some(best) = t.seats.iter().flatten().max_by_key(|s| s.paid) else { return String::new() };
             let who = if !best.bot && best.player == mine.player && !mine.bot { "You win".into() } else { format!("{} wins", called(best, session)) };
-            let with = best.shown.map(|h| format!(" with {}", name(worth(&[&h[..], &t.board].concat())).to_lowercase()));
+            let with = best.shown.map(|h| {
+                let hand = name(worth(&[&h[..], &t.board].concat()));
+                let one = if matches!(hand, "Two pair" | "Three of a kind" | "Four of a kind") { "" } else { "a " };
+                format!(" with {one}{}", hand.to_lowercase())
+            });
             format!("{who} {}{}", thousands(best.paid.max(0) as u32), with.unwrap_or_default())
         }
         Stage::Bets { .. } if !mine.plays => "You're in on the next hand".into(),

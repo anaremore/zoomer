@@ -10,6 +10,7 @@ use crate::{
 };
 
 mod holdem;
+mod reels;
 mod room;
 pub mod table;
 

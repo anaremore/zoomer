@@ -4,10 +4,10 @@
 use std::{collections::HashMap, time::{SystemTime, UNIX_EPOCH}};
 
 use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster};
-use protocol::{cards::{CHAIRS, Card, LEAST, MOST, STEP, Stage, Table, Wish, natural, total}, poker};
+use protocol::{cards::{CHAIRS, Card, LEAST, MOST, STEP, Stage, Table, Wish, natural, total}, poker, slots};
 use sim::{Act, Phase, TICK_RATE, casino::{POKER_STOOLS, STOOLS, TABLE}};
 
-use super::{holdem, room::{self, HEIGHT}, *};
+use super::{holdem, reels, room::{self, HEIGHT}, *};
 use crate::{
     audio::UiSound,
     binds::{Action, Labels, Names, Press},
@@ -27,6 +27,9 @@ const EVENING: u64 = 12 * 3600;
 /// For whoever has nothing left, once in so many seconds.
 const GIFT: u32 = 300;
 const AGAIN: u64 = 20 * 3600;
+
+/// Where the machines begin, after the stools of both tables.
+const MACHINES: usize = CHAIRS + poker::SEATS;
 
 /// What the game remembers about the player's evening. It is kept in the settings, like the points themselves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -90,6 +93,9 @@ fn gift(settings: &mut Settings, now: u64) -> bool {
     gives
 }
 
+/// Seconds from one pull to the next. The server counts from when it hears of one, so a little is left over.
+const PULL: f32 = slots::TURN as f32 / TICK_RATE as f32 + 0.05;
+
 /// What the player is doing at the table.
 #[derive(Resource, Default)]
 pub struct Playing {
@@ -105,6 +111,11 @@ pub struct Playing {
     /// The round that has been paid, and what lies on the table in this one.
     paid: [Option<u32>; 2],
     open: Option<i32>,
+    /// The last pull at the machine, how long ago it was, and what it brings once the reels have stopped.
+    pull: Option<u32>,
+    spun: f32,
+    due: Option<u32>,
+    won: Option<u32>,
     /// What the dealer said, and how long ago.
     said: String,
     age: f32,
@@ -122,7 +133,7 @@ impl Playing {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins(holdem::plugin).init_resource::<Playing>().add_systems(Update, (deal, labels, board).after(Draw).in_set(Told));
+    app.add_plugins((holdem::plugin, reels::plugin)).init_resource::<Playing>().init_resource::<reels::Won>().add_systems(Update, (deal, labels, board).after(Draw).in_set(Told));
 }
 
 /// The table, for whoever is in the casino.
@@ -138,21 +149,27 @@ pub fn free_stool(game: &Game, session: &Session, settings: &Settings) -> Option
     if w.road != Road::Casino || session.status != Status::Playing || session.watching || !settings.cards {
         return None;
     }
-    let chair = casino::stool(foot.x, foot.s)?;
-    let taken = match chair.checked_sub(CHAIRS) {
-        None => table(game, session).is_some_and(|t| t.chairs[chair].is_some()),
+    let chair = casino::stool(foot.x, foot.s).or_else(|| Some(MACHINES + casino::machine_at(foot.x, foot.s)?))?;
+    let machines = reels::plays(game, session);
+    let taken = match chair {
+        0..CHAIRS => table(game, session).is_some_and(|t| t.chairs[chair].is_some()),
+        MACHINES.. => machines.iter().any(|p| usize::from(p.machine) == chair - MACHINES),
         // Whoever plays for the house gets up for people.
-        Some(seat) => holdem::table(game, session).is_some_and(|t| t.seats[seat].is_some_and(|s| !s.bot)),
+        _ => holdem::table(game, session).is_some_and(|t| t.seats[chair - CHAIRS].is_some_and(|s| !s.bot)),
     };
     let you = session.room.as_ref()?.you;
-    let plays = table(game, session).is_some_and(|t| t.chair_of(you).is_some()) || holdem::table(game, session).is_some_and(|t| t.seat_of(you).is_some());
+    let plays = table(game, session).is_some_and(|t| t.chair_of(you).is_some()) || holdem::table(game, session).is_some_and(|t| t.seat_of(you).is_some()) || machines.iter().any(|p| p.player == you);
     (!taken && !plays).then_some(chair)
 }
 
 /// What the walker beside a free stool is told.
 pub fn prompt(game: &Game, session: &Session, settings: &Settings, names: Names) -> Option<String> {
-    let game = if free_stool(game, session, settings)? < CHAIRS { "blackjack" } else { "poker" };
-    Some(format!("{} Sit down for {game}", names.hint(Action::Door)))
+    let what = match free_stool(game, session, settings)? {
+        0..CHAIRS => "Sit down for blackjack",
+        MACHINES.. => "Play the slots",
+        _ => "Sit down for poker",
+    };
+    Some(format!("{} {what}", names.hint(Action::Door)))
 }
 
 /// What one can do about a hand.
@@ -180,7 +197,8 @@ pub fn play(
     let you = session.room.as_ref().map_or(u8::MAX, |r| r.you);
     let (table, poker) = (table(&game, &session), holdem::table(&game, &session));
     (me.wait, me.age) = ((me.wait - dt).max(0.0), me.age + dt);
-    me.chair = table.and_then(|t| t.chair_of(you)).or_else(|| Some(CHAIRS + poker?.seat_of(you)?));
+    let play = reels::plays(&game, &session).iter().find(|p| p.player == you);
+    me.chair = table.and_then(|t| t.chair_of(you)).or_else(|| Some(CHAIRS + poker?.seat_of(you)?)).or_else(|| Some(MACHINES + usize::from(play?.machine)));
     me.up &= me.chair.is_some();
     if me.up {
         me.chair = None;
@@ -194,6 +212,31 @@ pub fn play(
     let (pad_left, pad_right) = (newly(3), newly(1));
     me.held = ways;
     // Money first, whatever else is going on.
+    let was = me.spun;
+    me.spun += dt;
+    if let Some(play) = play.filter(|p| me.pull != Some(p.pull)) {
+        // The number at the machine when somebody sits down is of nobody's pull.
+        if me.pull.replace(play.pull).is_some() {
+            if let Some(due) = me.due.take() {
+                settle(&mut settings, due as i32, now);
+            }
+            settle(&mut settings, -(slots::STAKE as i32), now);
+            (me.due, me.won, me.spun) = (Some(slots::pays(play.stops) * slots::STAKE), None, 0.0);
+        }
+    }
+    if reels::clicks(was, me.spun) && me.due.is_some() {
+        sounds.write(UiSound::Move);
+    }
+    if (me.spun > reels::SEEN || play.is_none()) && let Some(due) = me.due.take() {
+        settle(&mut settings, due as i32, now);
+        me.won = Some(due);
+        if due > 0 {
+            sounds.write(UiSound::Confirm);
+        }
+    }
+    if play.is_none() {
+        (me.pull, me.won) = (None, None);
+    }
     if let Some((t, chair)) = table.and_then(|t| Some((t, t.chairs[t.chair_of(you)?].as_ref()?))) {
         if t.stage == Stage::Paid {
             if me.paid[0] != Some(t.round) && !chair.hands.is_empty() {
@@ -225,9 +268,10 @@ pub fn play(
         if c.newly(Action::Door) && me.wait == 0.0 && let Some(chair) = free_stool(&game, &session, &settings) {
             c.drive.door = false;
             let given = gift(&mut settings, now);
-            let wish = match chair.checked_sub(CHAIRS) {
-                None => Some(Request::Table(Wish::Sit(chair as u8))),
-                Some(seat) => holdem::brings(most(&settings, now)).map(|all| Request::Poker(poker::Wish::Sit(seat as u8, all))),
+            let wish = match chair {
+                0..CHAIRS => Some(Request::Table(Wish::Sit(chair as u8))),
+                MACHINES.. => Some(Request::Slots(slots::Wish::Sit((chair - MACHINES) as u8))),
+                _ => holdem::brings(most(&settings, now)).map(|all| Request::Poker(poker::Wish::Sit((chair - CHAIRS) as u8, all))),
             };
             let Some(wish) = wish else {
                 (me.said, me.age) = ("The blinds are 25 and 50, and you need 100 to sit down.".into(), 0.0);
@@ -235,6 +279,8 @@ pub fn play(
             };
             if given {
                 (me.said, me.age) = (format!("{GIFT} points from the house. Try to make them last two hands."), 0.0);
+            } else if chair >= MACHINES {
+                me.said.clear();
             } else {
                 (me.said, me.age) = ("Welcome to the table. You're in on the next deal.".into(), 0.0);
             }
@@ -250,7 +296,11 @@ pub fn play(
         me.above = !me.above;
     }
     if c.newly(Action::Door) && me.wait == 0.0 {
-        requests.write(if me.chair < Some(CHAIRS) { Request::Table(Wish::Rise) } else { Request::Poker(poker::Wish::Rise) });
+        requests.write(match me.chair {
+            Some(0..CHAIRS) => Request::Table(Wish::Rise),
+            Some(MACHINES..) => Request::Slots(slots::Wish::Rise),
+            _ => Request::Poker(poker::Wish::Rise),
+        });
         me.up = true;
         sounds.write(UiSound::Back);
         me.wait = 0.5;
@@ -261,6 +311,13 @@ pub fn play(
     let by = i32::from(right) - i32::from(left);
     // Enter opens the chat.
     let takes = c.confirm || keys.just_pressed(KeyCode::Space);
+    if me.chair >= Some(MACHINES) {
+        if takes && me.wait == 0.0 && me.due.is_none() && me.spun > PULL && most(&settings, now) >= slots::STAKE {
+            requests.write(Request::Slots(slots::Wish::Pull));
+            me.wait = 0.5;
+        }
+        return;
+    }
     if let Some((t, seat)) = poker.zip(me.chair.and_then(|c| c.checked_sub(CHAIRS))) {
         if t.turn() != Some(seat) {
             me.pick = 0;
@@ -331,15 +388,17 @@ fn inwards(chair: usize) -> (Vec3, f32) {
 
 /// Any stool: where it is, how high, and the middle of the cloth in front of it.
 fn stool(chair: usize) -> ((f32, f32), f32, Vec3) {
-    match chair.checked_sub(CHAIRS) {
-        None => (STOOLS[chair], 0.70, v(TABLE.x, HEIGHT, -TABLE.s - 0.35)),
-        Some(seat) => (POKER_STOOLS[seat], 0.66, holdem::middle()),
+    match chair {
+        0..CHAIRS => (STOOLS[chair], 0.70, v(TABLE.x, HEIGHT, -TABLE.s - 0.35)),
+        MACHINES.. => (reels::stool(chair - MACHINES), 0.62, reels::place(chair - MACHINES).translation),
+        _ => (POKER_STOOLS[chair - CHAIRS], 0.66, holdem::middle()),
     }
 }
 
 /// Where somebody sits, if they do. `None` is the player.
 pub fn seat_of(game: &Game, session: &Session, me: &Playing, who: Option<u8>) -> Option<(Transform, f32)> {
-    let there = |id: u8| table(game, session).and_then(|t| t.chair_of(id)).or_else(|| Some(CHAIRS + holdem::table(game, session)?.seat_of(id)?));
+    let there = |id: u8| table(game, session).and_then(|t| t.chair_of(id)).or_else(|| Some(CHAIRS + holdem::table(game, session)?.seat_of(id)?))
+        .or_else(|| Some(MACHINES + usize::from(reels::plays(game, session).iter().find(|p| p.player == id)?.machine)));
     let chair = match who {
         None => me.chair,
         Some(id) => there(id),
@@ -371,13 +430,18 @@ pub fn eyes(me: &Playing, behind: Transform, glance: Vec2) -> Option<Transform> 
     let ((x, s), _, middle) = stool(chair);
     let (way, _) = facing_table((x, s), middle);
     let felt = if chair < CHAIRS { v(TABLE.x, HEIGHT, -TABLE.s) } else { middle };
-    let there = if me.above {
+    let there = if chair >= MACHINES {
+        let at = reels::place(chair - MACHINES);
+        let aim = Transform::from_translation(at * v(0.0, 1.62, 1.42)).looking_at(at * v(0.0, 1.50, -0.2), Vec3::Y);
+        let look = Quat::from_rotation_y(-glance.x.clamp(-0.8, 0.8)) * aim.rotation * Quat::from_rotation_x(glance.y.clamp(-0.3, 0.3));
+        aim.with_rotation(look)
+    } else if me.above {
         // From behind the player, so that their cards are at the bottom.
         let from = if chair < CHAIRS { v(0.0, 2.35, 0.75) } else { v(0.0, 2.35, -way.z.signum() * 0.75) };
         Transform::from_translation(felt + from).looking_at(felt + v(0.0, 0.0, 0.16 * from.z), Vec3::Y)
     } else if chair >= CHAIRS {
-        let eye = v(x, 1.86, -s) - way * 0.30;
-        let aim = Transform::from_translation(eye).looking_at(felt - way * 0.25, Vec3::Y);
+        let eye = v(x, 1.98, -s) - way * 0.55;
+        let aim = Transform::from_translation(eye).looking_at(felt - way * 0.50, Vec3::Y);
         let look = Quat::from_rotation_y(-glance.x.clamp(-0.8, 0.8)) * aim.rotation * Quat::from_rotation_x(glance.y.clamp(-0.3, 0.4));
         aim.with_rotation(look)
     } else {
@@ -392,7 +456,7 @@ pub fn eyes(me: &Playing, behind: Transform, glance: Vec2) -> Option<Transform> 
 
 /// They see with their own eyes, so there is no body to look at.
 pub fn hides(me: &Playing) -> bool {
-    me.sits() && me.near > 0.45 && !me.above
+    me.sits() && me.near > 0.45 && (!me.above || me.chair >= Some(MACHINES))
 }
 
 // ------------------------------------------------------------------- Cards and chips
@@ -667,7 +731,9 @@ struct Worth(usize);
 
 /// Dealer, and two hands for everybody. Then everybody at the other table.
 const HANDS: usize = 1 + 2 * CHAIRS;
-const LABELS: usize = HANDS + poker::SEATS;
+/// And over the machines.
+const ALL: usize = HANDS + poker::SEATS;
+const LABELS: usize = ALL + protocol::MAX_PLAYERS;
 
 fn worth(cards: &[Card], split: bool) -> String {
     match total(cards) {
@@ -680,7 +746,7 @@ fn worth(cards: &[Card], split: bool) -> String {
 
 fn labels(
     mut commands: Commands,
-    (game, session, menu, me): (Res<Game>, Res<Session>, Res<Menu>, Res<Playing>),
+    (game, session, menu, me, won): (Res<Game>, Res<Session>, Res<Menu>, Res<Playing>, Res<reels::Won>),
     (fonts, scale): (Res<Fonts>, Res<UiScale>),
     camera: Single<(&Camera, &Transform), With<Eye>>,
     mut all: Query<(&Worth, &mut Node, &ComputedNode, &mut Visibility, &Children, &mut BackgroundColor)>,
@@ -690,7 +756,7 @@ fn labels(
     let shows = !menu.open && game.world.foot.is_some_and(|f| f.s > casino::FRONT);
     let table = table(&game, &session).filter(|_| shows);
     let poker = holdem::table(&game, &session).filter(|_| shows);
-    if table.is_none() && poker.is_none() && !*made {
+    if table.is_none() && poker.is_none() && won.0.is_empty() && !*made {
         return;
     }
     if !*made {
@@ -710,6 +776,8 @@ fn labels(
             let (text, on) = holdem::label(t, at, &session)?;
             Some((text, holdem::over(at), on))
         });
+        let pays = label.0.checked_sub(ALL).and_then(|i| won.0.get(i)).filter(|(p, _)| shows && me.chair != Some(MACHINES + usize::from(p.machine)));
+        let pays = pays.map(|(play, points)| (format!("+{}", crate::finale::thousands(*points)), reels::over(play), true));
         let it = table.filter(|_| seat.is_none()).and_then(|t| {
             if label.0 == 0 {
                 let shows = !t.dealer.is_empty() && t.stage != Stage::Deal;
@@ -728,8 +796,8 @@ fn labels(
             Some((text, at, t.stage == Stage::Turn { chair: chair as u8, hand: hand as u8 }))
         });
         let middle = if seat.is_some() { holdem::middle() } else { v(TABLE.x, HEIGHT, -TABLE.s) };
-        let near = eye.translation.distance(middle) < 7.0;
-        let spot = it.or(theirs).filter(|_| near).and_then(|(text, at, on)| Some((text, camera.world_to_viewport(&view, at).ok()? / scale.0, on)));
+        let near = pays.is_some() || eye.translation.distance(middle) < 7.0;
+        let spot = it.or(theirs).or(pays).filter(|_| near).and_then(|(text, at, on)| Some((text, camera.world_to_viewport(&view, at).ok()? / scale.0, on)));
         let Some((text, spot, on)) = spot else {
             visible.set_if_neq(Visibility::Hidden);
             continue;
@@ -804,9 +872,11 @@ fn board(
     let names = Names::new(&controls, &settings, &key_names);
     let bar = Bar::new(&me, &settings, names, controls.device, now);
     let seat = me.chair.and_then(|c| c.checked_sub(CHAIRS)).filter(|_| !menu.open);
-    let want = match (table, holdem::table(&game, &session).zip(seat)) {
+    let machine = me.chair.is_some_and(|c| c >= MACHINES) && !menu.open;
+    let want = match (table, holdem::table(&game, &session).zip(seat.filter(|s| *s < poker::SEATS))) {
         (Some(t), _) => Some(page(t, you, bar, game.world.tick)),
         (_, Some((t, at))) => Some(poker_page(t, at, bar, &session, game.world.tick)),
+        _ if machine => Some(machine_page(bar)),
         _ => None,
     };
     if shown.as_ref().map(|s| &s.0) == want.as_ref() {
@@ -857,7 +927,8 @@ impl<'a> Bar<'a> {
             El::new(node).fill(PANEL).kids([text])
         };
         if self.me.age < 4.5 && !self.me.said.is_empty() {
-            all = all.kids([paper(medium(format!("Dealer: {}", self.me.said), 21.0, WORDS))]);
+            let who = if self.me.chair >= Some(MACHINES) { "" } else { "Dealer: " };
+            all = all.kids([paper(medium(format!("{who}{}", self.me.said), 21.0, WORDS))]);
         }
         if !title.is_empty() {
             all = all.kids([paper(bold(title, 27.0, WORDS))]);
@@ -897,6 +968,28 @@ fn poker_page(t: &poker::Table, at: usize, bar: Bar, session: &Session, tick: u3
     bar.show(title, row, format!("{} Choose     {} Do it     {door} Stand up", bar.sides(), bar.confirm()))
 }
 
+/// Why nothing can be bet.
+fn no_more(points: u32, least: u32) -> String {
+    let why = if points < least { "No points left. The road pays better anyway" } else { "That's the limit for this evening. Go do a donut outside" };
+    why.into()
+}
+
+fn machine_page(bar: Bar) -> El {
+    let me = bar.me;
+    let door = bar.names.hint(Action::Door);
+    if me.due.is_none() && bar.most < slots::STAKE {
+        return bar.show(no_more(bar.points, slots::STAKE), Vec::new(), format!("{door} Stand up"));
+    }
+    let title = match me.won {
+        _ if me.due.is_some() => "Three reels, no brakes".into(),
+        Some(0) => format!("Straight into the sand. {} points a spin", slots::STAKE),
+        Some(points) => format!("You win {} points", crate::finale::thousands(points)),
+        None => format!("{} points a spin", slots::STAKE),
+    };
+    let ready = me.due.is_none() && me.spun > PULL;
+    bar.show(title, vec![chip("Spin".into(), ready, ready)], format!("{} Spin     {door} Stand up", bar.confirm()))
+}
+
 fn page(t: &Table, you: u8, bar: Bar, tick: u32) -> El {
     let mine = t.chair_of(you).and_then(|c| t.chairs[c].as_ref());
     let (me, most) = (bar.me, bar.most);
@@ -905,12 +998,7 @@ fn page(t: &Table, you: u8, bar: Bar, tick: u32) -> El {
     let (title, row, hint): (String, Vec<El>, String) = match t.stage {
         Stage::Bets if mine.is_some_and(|c| c.bet == 0) => {
             if most < LEAST.into() {
-                let why = if bar.points < LEAST.into() {
-                    "No points left. The road pays better anyway"
-                } else {
-                    "That's the limit for this evening. Go do a donut outside"
-                };
-                (why.into(), Vec::new(), format!("{door} Stand up"))
+                (no_more(bar.points, LEAST.into()), Vec::new(), format!("{door} Stand up"))
             } else {
                 let bet = u32::from(me.bet.max(LEAST));
                 (format!("Your bet   {seconds}"), vec![chip("-".into(), false, bet > LEAST.into()), chip(format!("{bet}"), true, true), chip("+".into(), false, bet < most.min(MOST.into()))], format!("{sides} Change it     {confirm} Play     {door} Stand up"))

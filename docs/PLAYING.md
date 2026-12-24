@@ -145,19 +145,25 @@ Lie, a casino in the desert.
 - **Back to the lobby** in the menu ends it for everybody, and only the host has it. Anybody can leave.
 - Driving around there earns no style points, and nothing of it is on a leaderboard.
 
-### Blackjack at The Lucky Lie
+### Cards and slots at The Lucky Lie
 
-Leave the car outside, walk in and sit down at the table: up to four play against the dealer, and alone it works too.
+Leave the car outside, walk in and sit down. There is a table for blackjack, one for poker, and a corner full of machines.
+All of it works alone too.
 
-- **Bet** 50 to 500 of your style points. Left and right change it, or choose what to do with your hand. The hints at the
-  bottom say which button does it.
-- **The rules:** blackjack pays 3 to 2, the dealer stands on every 17, you can double on the first two cards and split a
+- **Blackjack:** up to four play against the dealer. Bet 50 to 500 of your style points. Left and right change it, or choose
+  what to do with your hand. The hints at the bottom say which button does it.
+- **Its rules:** blackjack pays 3 to 2, the dealer stands on every 17, you can double on the first two cards and split a
   pair once. Six packs, shuffled before they run out. You have 12 seconds to decide, then you stand.
+- **Texas hold'em:** four at a table, with blinds of 25 and 50. You bring up to 1,000 points. Par Eddie, Caddy Carl and
+  Mulligan Mae play for the house wherever nobody sits, and get up when a friend wants the seat. The house keeps 5% of a pot,
+  never more than 25.
+- **Slots:** 25 points a pull. The machine says what three of a kind bring, one albatross brings 50, two bring 250 and two
+  sevens 75. Of 100 points, 94 come back in the long run.
 - **It never costs more than you want:** nobody can lose more than 2,000 points in twelve hours. Whoever can't pay for a hand
   any more gets 300 from the house, once in 20 hours.
 - **It is only ever style points.** They can't be bought, sold or turned into anything but paint and hats. If you would rather
   have no gambling at all, turn off "Card games in the casino" in the settings.
-- Whoever stands up in the middle of a hand stands on what they have. Whoever leaves the casino then loses the bet.
+- Whoever stands up in the middle of a hand of blackjack stands on what they have, and at poker they fold. Whoever leaves the casino then loses the bet.
 
 ## Party Night
 
