@@ -52,13 +52,7 @@ pub fn make() -> Make {
 fn body(paint: Rgb) -> Shape {
     let hull = &HULL;
     let mut m = hull.build(paint);
-    // Gold leaf along the sides, with diamonds in it.
-    hull.panel(&mut m, (-1.25, 1.20), (0.66, 0.80), GOLD);
-    for i in 0..9 {
-        let z = -1.10 + i as f32 * 0.28;
-        let p = |dz: f32, t: f32| hull.on_side(z + dz, t) + Vec3::X * 0.014;
-        m.quad(p(0.0, 0.67), p(-0.10, 0.73), p(0.0, 0.79), p(0.10, 0.73), if i % 2 == 0 { paint } else { CREAM });
-    }
+    sides(&mut m);
     for z in [-0.58, 0.72] {
         hull.seam(&mut m, z, (0.05, 1.0));
     }
@@ -86,10 +80,17 @@ fn body(paint: Rgb) -> Shape {
     m.rod(head, v(0.0, head.y, head.z - 0.04), 0.022, 7, CHROME);
     // The roof, folded away behind the seats, and the reason for the noise.
     m.block_at(0.0, (0.84, 0.95), (0.80, 1.42, 1.78), (0.74, 1.46, 1.74), CREAM);
-    let mut cone = Shape::new();
-    cone.lathe(Vec3::ZERO, &[(0.15, 0.0), (0.14, 0.025), (0.12, 0.02), (0.05, -0.03), (0.0, 0.0)], 16, |i| if i < 2 { GOLD } else { RUBBER });
-    m.block_at(0.44, (0.95, 1.20), (0.24, 1.46, 1.72), (0.22, 1.50, 1.70), DARK);
-    m.add(&cone, Transform::from_xyz(0.44, 1.075, 1.725).with_rotation(Quat::from_rotation_x(PI / 2.0 - 0.08)));
+    // It is upholstered towards the seats.
+    m.block_at(0.0, (0.95, 1.28), (0.80, 1.40, 1.70), (0.72, 1.53, 1.69), CREAM);
+    for i in 0..6 {
+        let x = 0.065 + i as f32 * 0.125;
+        m.rod(v(x, 0.955, 1.392), v(x * 0.91, 1.282, 1.524), 0.011, 4, GOLD);
+    }
+    let back = |x: f32, y: f32| v(x, y, 1.704 - (y - 0.95) * 0.030);
+    m.quad(back(0.0, 0.96), back(0.76, 0.96), back(0.70, 1.265), back(0.0, 1.265), DARK);
+    for (x, place) in SPEAKERS {
+        m.add(&cone(x), Transform::from_translation(place).with_rotation(Quat::from_rotation_x(PI / 2.0 - 0.030)));
+    }
     m.rod(v(0.62, 0.24, 2.52), v(0.62, 0.24, 2.80), 0.045, 9, CHROME);
     m.mirrored();
 
@@ -98,14 +99,7 @@ fn body(paint: Rgb) -> Shape {
         m.cube(v(-0.37 + i as f32 * 0.062, 0.61, -2.69), v(0.02, 0.15, 0.015), CHROME);
     }
     m.cube(v(0.0, 0.50, 2.70), v(0.56, 0.18, 0.16), SEAL);
-    // Gold leaf on the bonnet: a flag on a green.
-    for x in [-0.44, 0.30] {
-        hull.stripe(&mut m, (x, x + 0.14), (-2.45, -0.70), GOLD);
-    }
-    let lid = |x: f32, z: f32| v(x, curve(hull.belt, z) + 0.045, z);
-    m.rod(lid(0.0, -0.95), lid(0.0, -1.95), 0.014, 4, CREAM);
-    m.tri(lid(0.0, -1.95), lid(0.0, -1.55), lid(0.24, -1.75), GOLD);
-    m.tri(lid(0.24, -1.75), lid(0.0, -1.55), lid(0.0, -1.95), GOLD);
+    lids(&mut m);
     // A crown on the nose, because of course.
     for i in 0..5 {
         let a = i as f32 / 5.0 * TAU;
@@ -128,7 +122,124 @@ fn body(paint: Rgb) -> Shape {
         m.rod(v(side * 0.80, 0.86, 2.20), v(side * 0.92, 1.75, 2.55), 0.007, 4, CHROME);
         m.sphere(v(side * 0.92, 1.75, 2.55), Vec3::splat(0.035), (5, 7), |_, _| GOLD);
     }
-    on_both_sides(&mut m, "SHOT CALLER", 0.135, (0.962, 0.40, -0.05), CREAM);
     tubes(&mut m, &LIGHT);
     m
+}
+
+/// How large the speakers behind the seats are, and where. The other side has the same.
+const SPEAKERS: [(f32, Vec3); 2] = [(0.140, Vec3::new(0.47, 1.112, 1.712)), (0.062, Vec3::new(0.19, 1.165, 1.712))];
+
+fn cone(r: f32) -> Shape {
+    let mut m = Shape::new();
+    m.lathe(Vec3::ZERO, &[(r, 0.0), (r * 0.93, r * 0.17), (r * 0.80, r * 0.13), (r * 0.72, r * 0.02)], 18, |i| if i < 2 { GOLD } else { RUBBER });
+    m.lathe(Vec3::ZERO, &[(r * 0.72, r * 0.02), (r * 0.30, -r * 0.20), (r * 0.26, -r * 0.10), (0.0, r * 0.02)], 18, |i| [0x4A3D66, GOLD, GOLD][i]);
+    m
+}
+
+/// The chrome line along the side: over the front wheel, down through the door, and up over the back wheel.
+const SPEAR: &[(f32, f32)] = &[(-2.68, 0.640), (-1.72, 0.728), (0.42, 0.405), (1.52, 0.742), (2.68, 0.690)];
+/// From gold to dusk, like the sky behind the last hole.
+const FADE: [Rgb; 6] = [0xFFE08A, 0xFFC23C, 0xFF9A45, 0xF56A5C, 0xC8478A, 0x7A3C9A];
+const CANDY: Rgb = 0x0A5560;
+
+/// A place on the side by its height, `out` in front of the paint.
+fn on(z: f32, y: f32, out: f32) -> Vec3 {
+    let low = HULL.bottom(0.0, z);
+    let high = curve(HULL.belt, z);
+    HULL.on_side(z, ((y - low) / (high - low)).clamp(0.0, 1.0)) + Vec3::X * out
+}
+
+fn sides(m: &mut Shape) {
+    let zs: Vec<f32> = (0..=64).map(|i| 2.60 - i as f32 * 5.20 / 64.0).collect();
+    let mut along = |from: &dyn Fn(f32) -> f32, to: &dyn Fn(f32) -> f32, out: f32, steps: usize, color: Rgb| {
+        let rows: Vec<Vec<Vec3>> = (0..=steps)
+            .map(|k| zs.iter().map(|&z| on(z, from(z) + (to(z) - from(z)) * k as f32 / steps as f32, out + bent(z))).collect())
+            .collect();
+        m.skin(&rows, |_, _| Some(color));
+    };
+    let spear = |z: f32| curve(SPEAR, z);
+    // Darker below, the way a sunset has the ground.
+    along(&|z| HULL.bottom(0.0, z) + 0.02, &spear, 0.005, 6, CANDY);
+    along(&|z| spear(z) - 0.004, &|z| spear(z) + 0.024, 0.016, 1, GOLD);
+    along(&|z| spear(z) - 0.034, &|z| spear(z) - 0.020, 0.0135, 1, CREAM);
+    // Scales that grow out of the line, and get lost towards the back.
+    const R: f32 = 0.058;
+    for row in 0..5 {
+        for i in 0..32 {
+            let z = -2.40 + (i as f32 + if row % 2 == 0 { 0.0 } else { 0.5 }) * R * 2.0;
+            let share = (z + 2.40) / 3.35;
+            let up = 0.028 + R + row as f32 * R;
+            // More of them where there is more room.
+            let ragged = ((i * 7 + row * 5) % 4) as f32 * 0.16;
+            let most = 4.4 * (1.0 - share.min(1.0)).powf(0.55) + ragged;
+            if [-R, 0.0, R].iter().any(|d| curve(SPEAR, z + d) + up + R > curve(HULL.belt, z + d) - 0.012) || row as f32 > most - 0.7 {
+                continue;
+            }
+            let k = (share * 5.4 + row as f32 * 0.15) as usize;
+            scale(m, z, up, R, FADE[k.min(5)], FADE[(k + 1).min(5)]);
+        }
+    }
+}
+
+/// Near the wheels the side is made of larger pieces, and what is painted on it has to stay in front of them.
+fn bent(z: f32) -> f32 {
+    if HULL.arches.iter().any(|(at, r)| (z - at).abs() < r + 0.25) || z.abs() > 2.1 { 0.007 } else { 0.0 }
+}
+
+/// One scale, round on top, `up` over the line. It leaves room for those beside and below it.
+fn scale(m: &mut Shape, z: f32, up: f32, r: f32, color: Rgb, edge: Rgb) {
+    let mut around = Vec::new();
+    for i in 0..=8 {
+        let a = i as f32 / 8.0 * PI;
+        around.push((a.cos(), a.sin()));
+    }
+    for (side, up) in [(-1.0, [0.0, 0.5, 1.0]), (1.0, [1.0, 0.5, 0.0])] {
+        for (n, share) in up.into_iter().enumerate() {
+            if side > 0.0 && n == 0 {
+                continue;
+            }
+            // Around the middle of a neighbor in the row below.
+            let a: f32 = share * PI / 2.0;
+            around.push((side * (1.0 - a.sin()), -1.0 + a.cos()));
+        }
+    }
+    let at = |(dz, dy): (f32, f32), size: f32| {
+        let z = z + dz * r * size;
+        on(z, curve(SPEAR, z) + up + dy * r * size, 0.005 + bent(z))
+    };
+    let middle = at((0.0, 0.0), 1.0);
+    for i in 0..around.len() - 1 {
+        let (a, b) = (around[i], around[i + 1]);
+        if i < 8 {
+            m.quad(at(a, 0.95), at(a, 0.66), at(b, 0.66), at(b, 0.95), edge);
+            m.tri(middle, at(b, 0.66), at(a, 0.66), color);
+        } else {
+            m.tri(middle, at(b, 0.95), at(a, 0.95), color);
+        }
+    }
+}
+
+/// Painted onto the lids in front and at the back: rays of the same evening.
+fn lids(m: &mut Shape) {
+    let on = |x: f32, z: f32, out: f32| {
+        let bow = HULL.crown * (1.0 - (x / (HULL.half.0 * 0.925)).powi(2));
+        v(x, curve(HULL.belt, z) + bow + out, z)
+    };
+    // Each is a strip from `z.0` to `z.1` that gets wider, or narrower.
+    let mut ray = |z: (f32, f32), x: (f32, f32), w: (f32, f32), out: f32, color: Rgb| {
+        for side in [-1.0, 1.0] {
+            for i in 0..14 {
+                let p = |k: usize, e: f32| {
+                    let t = k as f32 / 14.0;
+                    on((x.0 + (x.1 - x.0) * t) * side + e * (w.0 + (w.1 - w.0) * t) / 2.0, z.0 + (z.1 - z.0) * t, out)
+                };
+                m.quad(p(i + 1, -1.0), p(i + 1, 1.0), p(i, 1.0), p(i, -1.0), color);
+            }
+        }
+    };
+    for (i, color) in FADE.into_iter().enumerate().take(5) {
+        let x = 0.10 + i as f32 * 0.145;
+        ray((-2.44, -0.72 - i as f32 * 0.17), (x * 0.86, x), (0.105, 0.012), 0.010, color);
+        ray((1.86, 2.60 - i as f32 * 0.05), (x * 1.04, x * 0.72), (0.120, 0.070), 0.010, color);
+    }
 }

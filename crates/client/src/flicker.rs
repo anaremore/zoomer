@@ -307,7 +307,8 @@ fn nothing_flickers_on_the_felt() {
     look_at_all(jobs.collect::<Vec<_>>());
 }
 
-/// What lies on a road, on top of each other: its paint, the marks of tires, the shadow of a car and its lights.
+/// What lies on a road, on top of each other: its paint, the shadow of a car and its lights.
+/// The marks of tires are not in it: they are blended over what is there, see `skids`.
 #[test]
 #[ignore = "by hand, after changes to what things look like"]
 fn nothing_flickers_on_the_road() {
@@ -319,7 +320,6 @@ fn nothing_flickers_on_the_road() {
         for (kind, z) in [(CarKind::Coupe, -48.0), (CarKind::Bus, -36.0)] {
             let mut car = standing(kind, garage::paint(kind), wearing(glow).wear);
             car.take(|f| f.at.iter().any(|p| p.y > scene::MARK * 2.0));
-            car.glowing().floor((-1.1, -0.8), (-6.0, 6.0), scene::MARK, 0x2C2440);
             car.add(&epic::floor::under_the_car(1), Transform::from_xyz(0.0, epic::floor::HIGH, 3.0));
             m.add(&car, Transform::from_xyz(2.0, 0.0, z));
         }

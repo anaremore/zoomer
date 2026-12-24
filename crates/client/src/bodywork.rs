@@ -95,7 +95,7 @@ impl Hull {
         path
     }
 
-    fn bottom(&self, x: f32, z: f32) -> f32 {
+    pub fn bottom(&self, x: f32, z: f32) -> f32 {
         let mut y = self.sill;
         if x > self.half.0 * 0.9 {
             for (at, r) in self.arches {
