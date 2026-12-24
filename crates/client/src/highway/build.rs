@@ -741,29 +741,77 @@ fn over_the_road(plot: &mut Plot) {
         }
         i if i % 9 == 7 => {
             // A road over ours.
-            let (tone, rim) = if night { (NIGHT_CONCRETE, NEON[(plot.n.rem_euclid(3) * 2) as usize % 6]) } else { (CONCRETE, WARM) };
-            let mut it = Shape::new();
-            it.cube(v(0.0, 8.7, 0.0), v(70.0, 1.3, 11.0), tone[0]);
-            for z in [-5.4, 5.4] {
-                it.cube(v(0.0, 9.8, z), v(70.0, 1.0, 0.35), tone[1]);
-            }
-            for x in [-16.2, 16.2] {
-                for z in [-3.2, 3.2] {
-                    it.column(v(x, -4.0, z), 12.2, (0.8, 0.8), 10, tone[1]);
-                }
-                it.cube(v(x, 7.8, 0.0), v(2.4, 0.7, 9.0), tone[1]);
-            }
-            for x in [-33.0, 33.0] {
-                it.block_at(x, (-5.0, 8.1), (4.5, -6.0, 6.0), (2.4, -5.5, 5.5), tone[1]);
-            }
-            if night {
-                it.glowing().cube(v(0.0, 8.35, 5.56), v(34.0, 0.16, 0.08), rim).surface(Surface::Lit);
-            }
+            let it = overpass(plot.n.div_euclid(9).rem_euclid(4) as usize, night.then(|| NEON[(plot.n.rem_euclid(3) * 2) as usize % 6]));
             plot.put(&it, 0.0, 0.0, s, 0.12);
         }
         i if i % 5 == 2 => gantry(plot, s),
         _ => {}
     }
+}
+
+/// Slab, girders and a parapet, and on the front a few words of no use.
+pub fn overpass(which: usize, neon: Option<Rgb>) -> Shape {
+    const WORDS: [[&str; 2]; 4] = [["LOW CLUBS ONLY", "HIGH BALLS WELCOME"], ["THIS BRIDGE", "GOES SOMEWHERE ELSE"], ["DUCK", "OR DO NOT. YOU FIT."], ["SHADE", "COURTESY OF THE CITY"]];
+    let night = neon.is_some();
+    let tone = if night { NIGHT_CONCRETE } else { CONCRETE };
+    let (steel, dark, cap) = if night { (0x4F4C80, 0x5E5C8C, 0x8E8CB8) } else { (0x2F7F86, 0xBFA08F, 0xF3E3CC) };
+    let mut it = Shape::new();
+    it.cube(v(0.0, 9.05, 0.0), v(70.0, 0.5, 11.0), tone[0]);
+    // Steel below, back from the edge, so that the slab throws a shadow on it.
+    for z in [-4.3, -1.45, 1.45, 4.3] {
+        it.cube(v(0.0, 8.42, z), v(66.0, 0.76, 0.24), steel);
+        it.cube(v(0.0, 8.08, z), v(66.0, 0.1, 0.62), steel);
+        for i in -8..=8 {
+            it.cube(v(i as f32 * 4.0, 8.46, z), v(0.14, 0.66, 0.5), steel);
+        }
+    }
+    for side in [-1.0, 1.0] {
+        // Fields between posts, under a coping that sticks out.
+        it.cube(v(0.0, 9.78, side * 5.3), v(70.0, 0.96, 0.26), dark);
+        for i in -14..=14 {
+            it.cube(v(i as f32 * 2.5, 9.78, side * 5.36), v(0.42, 0.96, 0.42), tone[1]);
+        }
+        it.cube(v(0.0, 10.36, side * 5.36), v(70.0, 0.2, 0.66), cap);
+        // Lamps for those up there.
+        for x in [-24.0, -8.0, 8.0, 24.0] {
+            it.rod(v(x, 10.4, side * 5.36), v(x, 14.2, side * 5.36), 0.09, 6, steel);
+            it.rod(v(x, 14.2, side * 5.36), v(x, 14.5, side * 3.9), 0.07, 5, steel);
+            it.cube(v(x, 14.46, side * 3.7), v(0.34, 0.14, 0.8), steel);
+            if night {
+                it.glowing().cube(v(x, 14.36, side * 3.7), v(0.26, 0.05, 0.66), WARM).lit();
+            }
+        }
+    }
+    for x in [-16.2, 16.2] {
+        for z in [-3.2, 3.2] {
+            it.column(v(x, -4.0, z), 11.4, (0.8, 0.8), 10, tone[1]);
+            it.column(v(x, 6.9, z), 0.55, (0.84, 1.15), 10, tone[0]);
+            // Paint where cars might touch it.
+            it.column(v(x, 0.3, z), 1.1, (0.86, 0.86), 10, if night { 0x6B6A96 } else { ACCENT });
+        }
+        it.block_at(x, (7.45, 8.03), (1.0, -4.3, 4.3), (1.25, -5.0, 5.0), tone[1]);
+    }
+    for x in [-33.0, 33.0] {
+        it.block_at(x, (-5.0, 8.75), (4.5, -6.0, 6.0), (2.4, -5.45, 5.45), tone[1]);
+    }
+    let [big, small] = WORDS[which % WORDS.len()];
+    let (c, size, corner) = (v(0.0, 9.75, 5.98), (15.0, 2.3), Corner::Round(0.35));
+    for x in [-5.0, 5.0] {
+        it.cube(v(x, 9.75, 5.68), v(0.3, 1.5, 0.4), steel);
+    }
+    let (back, ink) = if night { (0x201C44, neon.unwrap()) } else { (0x24717A, PAINT) };
+    signs::board(&mut it, c, size, corner, (0.16, 0.0), if night { 0x4C4A80 } else { PAINT }, back);
+    if night {
+        signs::tube(&mut it, c + Vec3::Z * 0.02, size, corner, 0.14, 0.07, ink);
+        signs::neon(&mut it, Face::Tube, big, c + v(0.0, 0.36, 0.03), 1.25, 13.4, NEON[4]);
+        signs::neon(&mut it, Face::Tube, small, c + v(0.0, -0.58, 0.03), 0.8, 13.0, ink);
+    } else {
+        signs::rim(&mut it, c + Vec3::Z * 0.02, size, corner, 0.1, 0.07, PAINT);
+        signs::write(&mut it, Face::Road, big, c + v(0.0, 0.38, 0.03), 1.5, 13.6, ink);
+        signs::write(&mut it, Face::Road, small, c + v(0.0, -0.62, 0.03), 0.92, 13.2, 0xF7D98A);
+    }
+    it.lit();
+    it
 }
 
 fn gantry(plot: &mut Plot, s: f32) {

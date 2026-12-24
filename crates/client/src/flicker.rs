@@ -382,6 +382,10 @@ fn nothing_flickers_beside_the_road() {
         add(format!("stand {which}"), &|m| crate::coast::stall(m, which));
         add(format!("bell tower {which}"), &|m| crate::coast::bell_tower(m, Vec3::ZERO, which as i32));
     }
+    for which in 0..4 {
+        add(format!("overpass {which}"), &|m| *m = crate::highway::build::overpass(which, None));
+        add(format!("overpass {which} by night"), &|m| *m = crate::highway::build::overpass(which, Some(0x35E0E8)));
+    }
     add("vineyard".into(), &|m| crate::coast::vineyard(m, sim::Road::LongDrive, |x, _| scene::ground(x), (0.0, 30.0), 3));
     add("overlook".into(), &|m| crate::coast::overlook(m));
     add("watchtower".into(), &|m| crate::coast::watchtower(m, 1));

@@ -8,6 +8,7 @@ const ASPHALT: [Rgb; 3] = [0x77738A, 0x737086, 0x7B778E];
 const WORN: Rgb = 0x6A667D;
 pub const SAND: [Rgb; 3] = [0xFBEBC6, 0xF8E6BD, 0xFDEFCF];
 const RIPPLE: Rgb = 0xEBD2A0;
+const CORAL: Rgb = 0xF08A62;
 const WET: Rgb = 0xDDBF93;
 const TILE: [Rgb; 2] = [0xF6EBDA, 0x74CFC6];
 const LAWN: [Rgb; 2] = [0x6CBF6B, 0x61B263];
@@ -104,6 +105,23 @@ fn sands(plot: &mut Plot, i: i32, s: (f32, f32)) {
     for k in 0..columns {
         let color = any(&SAND, rand(i / 2, k + 40));
         plot.ribbon((x(a, k), x(b, k)), (x(a, k + 1), x(b, k + 1)), 0.0, s, color);
+    }
+    // Painted stones, level with the sand: one may drive over them, and sees from far off where the road ends.
+    for k in 0..2 {
+        let (from, to) = (mix(s.0, s.1, k as f32 * 0.5), mix(s.0, s.1, (k + 1) as f32 * 0.5));
+        if a.min(b) > ROUGH + 1.2 {
+            plot.strip((ROUGH, ROUGH + 0.55), 0.012, (from, to), if k == 0 { CORAL } else { WHITE });
+        }
+    }
+    // Long low waves in the sand, that the wind makes.
+    for k in 0..4 {
+        let wave = |s: f32| ROUGH + 4.0 + k as f32 * 6.5 + 1.6 * (s * 0.045 + k as f32 * 1.9).sin() + 0.7 * (s * 0.13 + k as f32).sin();
+        let wide = |s: f32| 0.75 + 0.6 * (s * 0.06 + k as f32 * 2.4).sin();
+        let (p, q) = (wave(s.0), wave(s.1));
+        let (u, w) = (wide(s.0).max(0.0), wide(s.1).max(0.0));
+        if (p + u).max(q + w) < a.min(b) - 0.5 && u + w > 0.0 {
+            plot.ribbon((p, q), (p + u, q + w), 0.006, s, 0xF1DCAE);
+        }
     }
     // Ripples, and marks of the rake that cleans it in the morning.
     for k in 0..(a.min(b) - 14.0).max(0.0) as i32 / 3 {

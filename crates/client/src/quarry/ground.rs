@@ -135,7 +135,8 @@ fn road(from: f32, to: f32) -> Shape {
         let bend = ROAD.curvature(mid).abs() > 0.004;
         let color = match block.rem_euclid(2) {
             0 => CREAM,
-            _ if bend => ORANGE,
+            // And where it goes up a ramp soon.
+            _ if bend || JUMPS.iter().any(|j| (j.lip - 130.0..j.lip).contains(&mid)) => ORANGE,
             _ => 0xE9C78E,
         };
         for (x, side) in [(-HALF_ROAD - 0.05, -1.0), (EDGE + 0.05, 1.0)] {

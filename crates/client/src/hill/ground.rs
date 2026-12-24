@@ -178,20 +178,47 @@ fn valley() -> Shape {
     m
 }
 
-/// A mountain with an uneven snow line.
+/// A mountain: a summit from which ridges run down with gullies between them, and shoulders that lean on it.
 fn peak(m: &mut Shape, c: Vec3, tall: f32, wide: f32, seed: i32) {
-    let sides = 9;
-    let r = |k: usize, n: i32| 0.78 + 0.44 * rand(seed * 31 + (k % sides) as i32, n);
-    let p = |k: usize, share: f32, n: i32| {
-        let a = (k % sides) as f32 / sides as f32 * std::f32::consts::TAU;
-        c + v(a.cos(), 0.0, -a.sin()) * wide * share * r(k, n) + Vec3::Y * tall * (1.0 - share)
+    massif(m, c, tall, wide, seed, 9);
+    for side in [-1.0f32, 1.0] {
+        let r = |n: i32| rand(seed * 17 + side as i32, n);
+        let away = v(side * wide * (0.55 + 0.3 * r(1)), 0.0, (r(2) - 0.5) * wide * 0.7);
+        massif(m, c + facing(ROAD, COURSE_LENGTH, 0.0) * away, tall * (0.42 + 0.28 * r(3)), wide * (0.5 + 0.2 * r(4)), seed * 3 + side as i32 + 200, 7);
+    }
+}
+
+fn massif(m: &mut Shape, c: Vec3, tall: f32, wide: f32, seed: i32, ridges: usize) {
+    // How high each ring is, how far out its ridges and its gullies.
+    const RINGS: [(f32, f32, f32); 6] = [(-0.02, 1.25, 1.0), (0.24, 0.84, 0.60), (0.46, 0.57, 0.38), (0.66, 0.35, 0.21), (0.84, 0.17, 0.10), (1.0, 0.0, 0.0)];
+    const STONE: [Rgb; 3] = [0x8C99C0, 0x9AA7CB, 0x7F8CB4];
+    let count = ridges * 2;
+    let r = |k: usize, n: usize| rand(seed * 31 + (k % count) as i32, n as i32);
+    let p = |k: usize, ring: usize| {
+        let (up, ridge, gully) = RINGS[ring];
+        let a = (k as f32 + (r(k, 9) - 0.5) * 0.5 * (ring < 5) as i32 as f32) / count as f32 * std::f32::consts::TAU;
+        let out = if k % 2 == 0 { ridge * (0.82 + 0.4 * r(k, 1)) } else { gully * (0.85 + 0.3 * r(k, 1)) } * (0.9 + 0.2 * r(k, ring + 20));
+        // Some ridges end in a step before they drop.
+        let up = up + if ring > 0 && ring < 5 { (r(k, ring + 30) - 0.5) * if k % 2 == 0 { 0.13 } else { 0.05 } } else { 0.0 };
+        c + v(a.cos(), 0.0, -a.sin()) * wide * out + Vec3::Y * tall * up
     };
-    let top = c + Vec3::Y * tall;
-    for k in 0..sides {
-        let line = |k: usize| 0.36 + 0.16 * rand(seed * 7 + (k % sides) as i32, 4);
-        let color = [0x8FA3B8, 0x9DB0C2][k % 2];
-        m.quad(p(k, 1.0, 1), p(k + 1, 1.0, 1), p(k + 1, line(k + 1), 1), p(k, line(k), 1), color);
-        m.tri(p(k, line(k), 1), p(k + 1, line(k + 1), 1), top, if k % 2 == 0 { SNOW } else { 0xE7EEF9 });
+    for k in 0..count {
+        for ring in 0..5 {
+            let q = [p(k, ring), p(k + 1, ring), p(k + 1, ring + 1), p(k, ring + 1)];
+            // Snow lies deep in some gullies, and ridges are blown clear.
+            let snow = ring as f32 + r(k / 2, 4) * 1.5 + if k % 2 == 0 { 0.0 } else { 0.35 };
+            let color = |n: i32| {
+                if snow > 3.0 { if rand(seed + k as i32, n + ring as i32) > 0.4 { SNOW } else { 0xE4EBF8 } }
+                else if ring == 0 { [0x7FA08E, 0x89AA92][k % 2] }
+                else { STONE[(k + ring + n as usize) % 3] }
+            };
+            if ring == 4 {
+                m.tri(q[0], q[1], q[2], color(0));
+            } else {
+                m.tri(q[0], q[1], q[2], color(0));
+                m.tri(q[0], q[2], q[3], color(1));
+            }
+        }
     }
 }
 

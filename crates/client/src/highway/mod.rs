@@ -12,7 +12,7 @@
 //! changes, and whatever else could be seen to jump. Another kind of scenery needs an arm in
 //! `theme` and in `build::chunk`, and a `CourseLook`.
 
-mod build;
+pub(crate) mod build;
 mod show;
 mod watch;
 

@@ -193,14 +193,9 @@ fn ball(base: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32>, di
 }
 
 // What a thing knows about itself. The low 8 bits: how much of a vehicle has turned to gold,
-// 0..64, see `epic::midas`. The rest: which lamps are around, see `art::lit_by`.
-@if(!GHOST)
+// 0..64, see `epic::midas`, and 128 while it brakes, see `brakes`. The rest: which lamps are around, see `art::lit_by`.
 fn tag_of(instance: u32) -> u32 {
     return mesh_functions::get_tag(instance);
-}
-@if(GHOST)
-fn tag_of(instance: u32) -> u32 {
-    return 0u;
 }
 
 @fragment
@@ -241,7 +236,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         paint = vec4<f32>(felt(paint.rgb, world.xyz, normal, distance), 1.0);
     }
     let tag = tag_of(in.instance_index);
-    let gold = tag & 255u;
+    let gold = tag & 127u;
     if gold > 0u {
         // It spreads in dots, like everything that is printed.
         if dots(in.position.xy, f32(gold) / 48.0) > 0.5 {
@@ -260,6 +255,12 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         paint = vec4<f32>(drawn(paint.rgb, world.xyz, normal, eye, distance), paint.a);
     }
     var color = paint.rgb;
+    // Tail lamps, known by their red: see `scene::TAIL`. By day they are off until somebody brakes.
+    if paint.a < 0.05 && paint.r > 0.80 && paint.r < 0.94 && paint.g < 0.03 && paint.b < 0.04 {
+        let night = clamp(look.light.a * 2.5, 0.0, 1.0);
+        let off = paint.rgb * mix(0.62, 0.86, night);
+        color = select(off, vec3<f32>(1.0, 0.085, 0.055), (tag & 128u) > 0u);
+    }
 
     if look.rain.x > 0.0 && normal.y > 0.7 && (paint.a > 4.5 || abs(paint.a - 1.0) < 0.05) {
         // Everything that the rain falls on is darker, asphalt more than the lines on it.

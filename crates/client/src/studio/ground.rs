@@ -36,7 +36,8 @@ const PAINTS: [Paint; 7] = [
     Paint { lane: [0xD49C60; 2], film: [0xE0AF74; 2], dash: 0xF3D9A6, edge: 0xB97F48, verge: 0xC88D52, field: 0xE4B06C, barrier: [0x9A6238, 0x7E4E2E] },
     Paint { lane: [0x8D8CA2; 2], film: [0x9D9CB2; 2], dash: 0xD9DAE8, edge: 0xD9DAE8, verge: 0x7A798F, field: 0x85849A, barrier: [0xC9CBD9, 0xF0B93E] },
     Paint { lane: [0x43465E; 2], film: [0x50546E; 2], dash: 0xF2C744, edge: 0xF2C744, verge: 0x757890, field: 0x5C6078, barrier: [0xA9ACBE, 0xF2C744] },
-    Paint { lane: [0xCBDCEE; 2], film: [0xDCE9F6; 2], dash: 0x8FB0D6, edge: 0x8FB0D6, verge: 0xF4F9FF, field: 0xEEF5FD, barrier: [0xFFFFFF, 0xF2F7FD] },
+    // The plow has been here, or nobody would see where the road ends.
+    Paint { lane: [0x8B9DBD, 0x8698B9], film: [0x9FB1CE, 0x9AACCA], dash: CREAM, edge: 0xF2B830, verge: 0xF4F9FF, field: 0xEEF5FD, barrier: [0xFFFFFF, 0xF2F7FD] },
     Paint { lane: [0xAE7A4C, 0xA06D42], film: [0xBE8C5C, 0xB17F50], dash: 0xE9CB9A, edge: 0xE9CB9A, verge: 0x7F5538, field: 0x1C7F8C, barrier: [0x6B452E, 0x7F5538] },
     Paint { lane: [0x4A3478; 2], film: [0xF6EFE0, 0xF6EFE0], dash: 0xE9B949, edge: 0xE9B949, verge: 0x35245C, field: 0x3F2C6A, barrier: [0xE9B949, 0x35245C] },
 ];
@@ -83,7 +84,7 @@ fn road(from: f32, to: f32) -> Shape {
             on(11.0, 11.3, 0.0, paint.edge);
             on(11.3, 13.8, 0.0, paint.verge);
             // Tape along the middle, on every set: what is between belongs to the film.
-            on(3.55, 3.85, 0.0, if film == 6 { 0xE9B949 } else { CREAM });
+            on(3.55, 3.85, 0.0, match film { 4 => 0xF2B830, 6 => 0xE9B949, _ => CREAM });
             on(13.8, FIELD, if film == 5 { -1.6 } else { -0.02 }, paint.field);
             if film == 5 {
                 // The dock stands on posts in the water.
@@ -155,7 +156,7 @@ fn marks(m: &mut Shape, from: f32, to: f32) {
         }
     }
     // Tracks in the snow, and tire marks on the lot.
-    for (range, color) in [((1630.0, 2085.0), 0xB4CBE4), ((180.0, 600.0), 0xC48C54)] {
+    for (range, color) in [((1630.0, 2085.0), 0xC6D6EA), ((180.0, 600.0), 0xC48C54)] {
         let mut s = range.0;
         while s < range.1 {
             if here(s) {
@@ -276,6 +277,13 @@ fn barriers(from: f32, to: f32) -> Shape {
                     }
                     4 => {
                         it.blob(v(1.0, 0.1, 0.0), v(1.15, 0.95 + r(1) * 0.5, 3.6), 0.12, k, 0xFFFFFF);
+                        if k.rem_euclid(5) == 0 {
+                            // For the plow, which has to find the road again in the morning.
+                            for (i, y) in [-0.2, 0.6, 1.2, 1.8, 2.4].into_iter().enumerate() {
+                                let to = if i == 0 { 0.6 } else { y + 0.6 };
+                                it.rod(v(0.05, y, 0.0), v(0.05, to, 0.0), 0.085, 6, if i % 2 == 0 { 0xE5483B } else { 0xFFFFFF });
+                            }
+                        }
                     }
                     5 => {
                         it.rod(v(0.35, -1.6, 2.4), v(0.35, 1.25, 2.4), 0.24, 7, paint.barrier[0]);

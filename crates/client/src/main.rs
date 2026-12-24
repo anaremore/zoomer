@@ -38,6 +38,7 @@ mod bikes;
 mod boards;
 mod binds;
 mod bodywork;
+mod brakes;
 mod caddie;
 mod callouts;
 mod card;
@@ -793,7 +794,7 @@ fn main() -> AppExit {
         .add_plugins((
             art::plugin,
             audio::plugin,
-            (scene::plugin, skids::plugin, shade::plugin, flame::plugin, rain::plugin),
+            (scene::plugin, skids::plugin, shade::plugin, brakes::plugin, flame::plugin, rain::plugin),
             (cargo::plugin, bass::plugin),
             mirror::plugin,
             (hud::plugin, badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
