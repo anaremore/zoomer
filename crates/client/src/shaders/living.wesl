@@ -213,8 +213,8 @@ fn from_below(code: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> 
         // A little of it on the sills, and on whoever stands next to it.
         return 0.55 * step(to.y, 0.34) * step(out, 0.7);
     }
-    let edge = 0.42 * dots(pixel, (1.45 - out) * 1.5) * step(0.95, out);
-    return step(abs(to.y), 0.4) * (0.55 * step(out, 0.95) + 0.75 * step(out, 0.55) + 1.40 * step(out, 0.22) + edge);
+    let edge = 0.32 * dots(pixel, (1.45 - out) * 1.5) * step(0.95, out);
+    return step(abs(to.y), 0.4) * (0.42 * step(out, 0.95) + 0.55 * step(out, 0.55) + 0.85 * step(out, 0.22) + edge);
 }
 
 // What the balls that shine add to something of this color. Their lights are ordinary ones of
