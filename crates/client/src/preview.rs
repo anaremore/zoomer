@@ -124,7 +124,7 @@ fn show(
     groove: Res<epic::Groove>,
     mut dolls: Query<&mut Puppet, With<Rehearsing>>,
     mut booths: Query<(&mut Camera, &mut Transform, &Booth)>,
-    mut table: Query<(Entity, &mut Transform), (With<Turntable>, Without<Booth>)>,
+    mut table: Query<(Entity, &mut Transform, &mut Visibility), (With<Turntable>, Without<Booth>)>,
     mut balls: Query<&mut Transform, (With<Rolling>, Without<Booth>, Without<Turntable>)>,
     (mut shown, mut on_table): (Local<Option<Shown>>, ResMut<OnTable>),
 ) {
@@ -135,6 +135,10 @@ fn show(
         _ => {
             for (mut camera, ..) in booths.iter_mut().filter(|(c, ..)| c.is_active) {
                 camera.is_active = false;
+            }
+            // It stands where the road begins, and would throw its shadow there.
+            for (.., mut seen) in &mut table {
+                seen.set_if_neq(Visibility::Hidden);
             }
             on_table.0 = None;
             return;
@@ -165,9 +169,9 @@ fn show(
     if *shown != Some(now) {
         // The next thing on a shelf is seen from where the last one was.
         let same_place = shown.is_some_and(|s| s.shelf == shelf);
-        let turned = table.iter().next().filter(|_| same_place).map(|(_, t)| t.rotation);
+        let turned = table.iter().next().filter(|_| same_place).map(|(_, t, _)| t.rotation);
         *shown = Some(now);
-        for (old, _) in &table {
+        for (old, ..) in &table {
             commands.entity(old).despawn();
         }
         let ink = inks.add(Ink::default());
@@ -313,7 +317,8 @@ fn show(
         *eye = Transform::from_translation(middle + Vec3::new(0.0, away * 0.28, away)).looking_at(middle, Vec3::Y);
     }
     let sway = (time.elapsed_secs() * 0.7).sin();
-    for (_, mut t) in &mut table {
+    for (_, mut t, mut seen) in &mut table {
+        seen.set_if_neq(Visibility::Inherited);
         match shelf {
             // These are only on one side of the car, or best seen from there.
             Some(Shelf::Plate) => t.rotation = Quat::from_rotation_y(sway * 0.12),

@@ -698,9 +698,9 @@ static SHOES: [Part; 6] = [
             let m = kit.limb(foot);
             m.sphere(v(0.0, -0.035, -0.07), v(0.075, 0.05, 0.15), (6, 9), |_, _| fur);
             for side in [-1.0, 1.0] {
-                // Ears lie back, eyes look ahead.
-                m.block_at(side * 0.032, (0.0, 0.10), (0.018, -0.13, -0.10), (0.012, -0.075, -0.055), fur);
-                m.block_at(side * 0.032, (0.015, 0.085), (0.010, -0.137, -0.11), (0.006, -0.09, -0.07), inside);
+                // The ears stand up at the toes, where no shin gets to.
+                m.block_at(side * 0.034, (0.0, 0.095), (0.018, -0.175, -0.145), (0.012, -0.160, -0.138), fur);
+                m.block_at(side * 0.034, (0.015, 0.082), (0.010, -0.180, -0.15), (0.006, -0.166, -0.145), inside);
                 m.cube(v(side * 0.03, -0.012, -0.195), v(0.016, 0.018, 0.016), 0x241D3A);
             }
             m.cube(v(0.0, -0.032, -0.216), v(0.022, 0.016, 0.014), inside);

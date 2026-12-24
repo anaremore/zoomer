@@ -598,9 +598,10 @@ pub fn rims(m: &mut Shape, hole: &Hole, style: &Style, theme: Theme) {
                 }
                 Theme::Plain => props::white_ball(m, top + Vec3::Y * 0.36, 0.42),
                 Theme::Bank => {
-                    let turn = v(dx, 0.0, -ds);
+                    // Half towards the felt and half along it, for whoever comes from the tee.
+                    let way = (out + v(dx, 0.0, -ds).normalize_or_zero()).normalize_or(out);
                     let c = top + Vec3::Y * 0.52;
-                    m.rod(c - out * 0.09, c + out * 0.09, 0.52, 14, 0xF2BE35).rod(c - out * 0.11 - turn * 0.01, c + out * 0.11, 0.34, 12, 0xFFDF7A);
+                    m.rod(c - way * 0.09, c + way * 0.09, 0.52, 14, 0xF2BE35).rod(c - way * 0.11, c + way * 0.11, 0.34, 12, 0xFFDF7A);
                 }
                 // Tulips.
                 Theme::Mill => {

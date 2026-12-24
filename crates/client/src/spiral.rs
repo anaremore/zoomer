@@ -684,18 +684,79 @@ pub fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, stree
     }
 }
 
+/// Cans and bottles behind glass, with a lit sign over them. Its window is a box with depth, not a picture.
 fn vending_machine(m: &mut Shape, color: Rgb, seed: i32) {
-    m.cube(v(0.0, 0.95, 0.0), v(1.1, 1.9, 0.75), color);
-    m.glowing();
-    m.quad(v(-0.47, 0.85, 0.385), v(0.47, 0.85, 0.385), v(0.47, 1.78, 0.385), v(-0.47, 1.78, 0.385), COOL);
-    for row in 0..3 {
-        for i in 0..6 {
-            let c = v(-0.38 + i as f32 * 0.152, 0.98 + row as f32 * 0.29, 0.4);
-            m.cube(c, v(0.09, 0.2, 0.04), any(&[CYAN, AMBER, 0x5C50A8, 0x2F9E78, 0xFF8A3C], rand(seed, row * 6 + i)));
+    let shade = |by: f32| {
+        let part = |shift: u32| (((color >> shift) & 255) as f32 * by) as u32;
+        part(16) << 16 | part(8) << 8 | part(0)
+    };
+    let dark = shade(0.62);
+    // Feet, the body with a window cut into it, and a lid that stands out a little.
+    for x in [-0.42, 0.42] {
+        m.cube(v(x, 0.05, 0.0), v(0.14, 0.1, 0.6), DARK);
+    }
+    let (front, back) = (0.375, 0.12);
+    let (left, right, low, top) = (-0.47, 0.47, 0.90, 1.66);
+    m.cube(v(0.0, 0.98, (back - 0.375) / 2.0), v(1.1, 1.8, back + 0.375), color);
+    m.cube(v(0.0, (0.08 + low) / 2.0, (front + back) / 2.0), v(1.1, low - 0.08, front - back), color);
+    m.cube(v(0.0, (1.88 + top) / 2.0, (front + back) / 2.0), v(1.1, 1.88 - top, front - back), color);
+    for side in [-1.0f32, 1.0] {
+        m.cube(v(side * 0.51, (low + top) / 2.0, (front + back) / 2.0), v(0.08, top - low, front - back), color);
+    }
+    m.cube(v(0.0, 1.915, 0.02), v(1.16, 0.07, 0.83), dark);
+    // Grooves in its sides, and a stripe around its foot.
+    for side in [-1.0f32, 1.0] {
+        for z in [-0.2, 0.05] {
+            m.cube(v(side * 0.55, 1.0, z), v(0.02, 1.5, 0.05), dark);
         }
     }
+    m.cube(v(0.0, 0.16, 0.0), v(1.12, 0.14, 0.77), dark);
+    m.glowing();
+    m.quad(v(left, low, back + 0.005), v(right, low, back + 0.005), v(right, top, back + 0.005), v(left, top, back + 0.005), COOL);
+    // What one can buy: one kind next to the other, two of each.
+    const KINDS: [Rgb; 6] = [CYAN, AMBER, 0x5C50A8, 0x2F9E78, 0xFF8A3C, 0xE84A5F];
+    for row in 0..2 {
+        let shelf = low + 0.03 + row as f32 * 0.38;
+        for i in 0..6 {
+            let (x, paint) = (-0.385 + i as f32 * 0.154, any(&KINDS, rand(seed, row * 6 + i / 2)));
+            let z = 0.24;
+            if row == 1 {
+                // Bottles, with a label and a cap.
+                m.column(v(x, shelf, z), 0.17, (0.05, 0.05), 6, paint);
+                m.column(v(x, shelf + 0.17, z), 0.07, (0.05, 0.02), 6, paint);
+                m.column(v(x, shelf + 0.24, z), 0.03, (0.025, 0.025), 6, 0xF6EBD9);
+                m.column(v(x, shelf + 0.06, z), 0.06, (0.053, 0.053), 6, 0xF6EBD9);
+            } else {
+                m.column(v(x, shelf, z), 0.19, (0.052, 0.052), 6, paint);
+                m.column(v(x, shelf + 0.075, z), 0.045, (0.055, 0.055), 6, 0xF6EBD9);
+            }
+            // The button for it.
+            m.cube(v(x, shelf - 0.035, front - 0.005), v(0.07, 0.03, 0.03), if rand(seed, 40 + row * 6 + i) < 0.2 { 0xE84A5F } else { 0x9FF0B0 });
+        }
+    }
+    // The sign: a drop and two waves on a bright band.
+    m.quad(v(left, 1.70, front + 0.004), v(right, 1.70, front + 0.004), v(right, 1.86, front + 0.004), v(left, 1.86, front + 0.004), 0xF6EBD9);
     m.surface(Surface::Lit);
-    m.cube(v(0.1, 0.35, 0.38), v(0.6, 0.22, 0.04), DARK);
+    m.disc(v(-0.36, 1.78, front + 0.008), 0.055, color);
+    for (x, wide) in [(-0.13, 0.26), (0.2, 0.3)] {
+        m.cube(v(x, 1.78, front + 0.008), v(wide, 0.05, 0.01), dark);
+    }
+    // The boards that the rows stand on, and the frame of the glass.
+    for row in 0..2 {
+        m.cube(v(0.0, low - 0.005 + row as f32 * 0.38, (front + back) / 2.0), v(right - left, 0.07, front - back - 0.02), 0xD8DCEB);
+    }
+    for side in [-1.0f32, 1.0] {
+        m.cube(v(side * 0.475, (low + top) / 2.0, front), v(0.03, top - low, 0.03), 0xD8DCEB);
+    }
+    m.cube(v(0.0, top, front), v(0.98, 0.03, 0.03), 0xD8DCEB);
+    // Where the money goes in, the change, and the flap that things fall behind.
+    m.cube(v(0.36, 0.66, front + 0.01), v(0.24, 0.30, 0.03), 0xB9BED2);
+    m.cube(v(0.36, 0.74, front + 0.03), v(0.12, 0.02, 0.02), DARK);
+    m.cube(v(0.42, 0.62, front + 0.03), v(0.04, 0.08, 0.02), DARK);
+    m.cube(v(0.31, 0.56, front + 0.03), v(0.09, 0.06, 0.02), DARK);
+    m.cube(v(-0.1, 0.38, front + 0.005), v(0.72, 0.26, 0.03), 0xB9BED2);
+    m.cube(v(-0.1, 0.37, front + 0.02), v(0.64, 0.18, 0.02), DARK);
+    m.cube(v(-0.1, 0.44, front + 0.03), v(0.64, 0.03, 0.03), dark);
 }
 
 pub fn street_lamp(m: &mut Shape, color: Rgb) {
@@ -970,6 +1031,83 @@ fn ramp(plot: &mut Plot) {
     }
 }
 
+/// One of the cars in the tower, nose to the right: hatchback, sedan, coupe, pickup or van. They are seen from the side
+/// and from far below, so what counts is their outline, their windows and their wheels.
+fn bay_car(m: &mut Shape, kind: usize, paint: Rgb) {
+    // Along the car and up: the body, and what is on it. The windows are between the pillars.
+    type Line = &'static [(f32, f32)];
+    let (body, roof, pillars): (Line, Line, &[f32]) = [
+        (&[(-1.85, 0.62), (-1.80, 0.98), (0.75, 0.94), (1.70, 0.80), (1.85, 0.55)][..], &[(-1.72, 0.96), (-1.45, 1.46), (0.05, 1.50), (0.85, 0.94)][..], &[-0.62][..]),
+        (&[(-2.15, 0.60), (-2.10, 0.92), (0.90, 0.92), (2.00, 0.78), (2.15, 0.52)], &[(-1.55, 0.92), (-0.95, 1.40), (0.30, 1.42), (1.05, 0.92)], &[-0.25]),
+        (&[(-2.10, 0.62), (-2.05, 0.90), (0.60, 0.84), (1.95, 0.70), (2.15, 0.48)], &[(-1.75, 0.89), (-0.75, 1.24), (-0.05, 1.25), (0.85, 0.83)], &[-0.70]),
+        (&[(-2.30, 0.62), (-2.30, 1.02), (0.95, 1.02), (2.10, 0.94), (2.25, 0.55)], &[(-0.55, 1.02), (-0.45, 1.62), (0.55, 1.62), (1.10, 1.02)], &[]),
+        (&[(-2.10, 0.55), (-2.10, 1.05), (1.45, 1.05), (2.00, 0.85), (2.10, 0.50)], &[(-2.08, 1.05), (-2.00, 1.86), (0.95, 1.88), (1.60, 1.05)], &[-1.05, 0.10]),
+    ][kind.min(4)];
+    let up = |line: Line, x: f32| {
+        let at = line.windows(2).find(|w| x <= w[1].0).unwrap_or(&line[line.len() - 2..]);
+        let (a, b) = (at[0], at[1]);
+        a.1 + (b.1 - a.1) * ((x - a.0) / (b.0 - a.0).max(1e-3)).clamp(0.0, 1.0)
+    };
+    // Whatever is under such a line, this wide.
+    let fill = |m: &mut Shape, line: Line, low: f32, half: f32| {
+        for w in line.windows(2) {
+            let ((ax, ay), (bx, by)) = (w[0], w[1]);
+            if bx - ax > 1e-3 {
+                m.quad(v(ax, low, half), v(bx, low, half), v(bx, by, half), v(ax, ay, half), paint);
+                m.quad(v(bx, low, -half), v(ax, low, -half), v(ax, ay, -half), v(bx, by, -half), paint);
+            }
+            m.quad(v(ax, ay, half), v(bx, by, half), v(bx, by, -half), v(ax, ay, -half), paint);
+        }
+        let (a, b) = (line[0], line[line.len() - 1]);
+        m.quad(v(a.0, low, -half), v(a.0, low, half), v(a.0, a.1, half), v(a.0, a.1, -half), paint);
+        m.quad(v(b.0, low, half), v(b.0, low, -half), v(b.0, b.1, -half), v(b.0, b.1, half), paint);
+    };
+    m.surface(Surface::Paint);
+    fill(m, body, 0.34, 0.72);
+    fill(m, roof, 0.8, 0.62);
+    m.surface(Surface::Lit);
+    let (from, to) = (roof[0].0, roof[roof.len() - 1].0);
+    let (tail, nose) = (body[0].0, body[body.len() - 1].0);
+    let sill = up(body, (from + to) / 2.0) + 0.05;
+    let mut cuts = vec![from + 0.16];
+    cuts.extend(pillars);
+    cuts.push(to - 0.12);
+    for side in [-1.0f32, 1.0] {
+        let z = side * 0.63;
+        for pair in cuts.windows(2) {
+            let (a, b) = (pair[0] + 0.04, pair[1] - 0.04);
+            // Cut where the roof bends, so that the glass follows it.
+            let mut stops = vec![a];
+            stops.extend(roof.iter().map(|p| p.0).filter(|x| *x > a + 0.02 && *x < b - 0.02));
+            stops.push(b);
+            for w in stops.windows(2) {
+                let top = |x: f32| (up(roof, x) - 0.09).max(sill);
+                let (p, q) = (v(w[0], sill, z), v(w[1], sill, z));
+                let (r, t) = (v(w[1], top(w[1]), z), v(w[0], top(w[0]), z));
+                if side > 0.0 { m.quad(p, q, r, t, GLASS) } else { m.quad(q, p, t, r, GLASS) };
+            }
+        }
+        // A line along the doors, a handle, and wheels in dark arches.
+        m.cube(v((tail + nose) / 2.0, 0.40, side * 0.725), v((nose - tail) * 0.94, 0.10, 0.02), DARK);
+        m.cube(v(pillars.first().copied().unwrap_or(-0.35) + 0.22, sill - 0.14, side * 0.73), v(0.2, 0.04, 0.02), CHROME);
+        for x in [tail + 0.78, nose - 0.78] {
+            let turned = if side > 0.0 { Quat::IDENTITY } else { Quat::from_rotation_y(PI) };
+            let mut wheel = Shape::new();
+            wheel.disc(v(0.0, 0.0, 0.725), 0.43, 0x1C1830).disc(v(0.0, -0.02, 0.735), 0.34, DARK).disc(v(0.0, -0.02, 0.745), 0.19, CHROME);
+            m.add(&wheel, Transform::from_xyz(x, 0.36, 0.0).with_rotation(turned));
+        }
+        m.cube(v(nose - 0.06, 0.62, side * 0.52), v(0.16, 0.14, 0.42), 0xFFF3D0);
+        m.cube(v(tail + 0.05, 0.76, side * 0.54), v(0.14, 0.16, 0.38), 0xD8384C);
+    }
+    for x in [tail - 0.03, nose + 0.03] {
+        m.cube(v(x, 0.44, 0.0), v(0.14, 0.14, 1.4), CHROME);
+    }
+    if kind == 3 {
+        // What the bed of a pickup looks like from outside: dark.
+        m.cube(v(-1.42, 1.03, 0.0), v(1.6, 0.02, 1.2), DARK);
+    }
+}
+
 /// A tower of parked cars in lit boxes, with the biggest golf ball in the world on top.
 fn tower(plot: &mut Plot) {
     const SIDES: usize = 10;
@@ -992,13 +1130,12 @@ fn tower(plot: &mut Plot) {
             if r(2) < 0.75 {
                 // Somebody's car, seen from the side.
                 let paint = any(&[0x3F6FC0, 0xEFE6D8, 0x2F9E78, 0xE8A23A, 0x5C50A8, 0x3A3560], r(3));
-                bay.surface(Surface::Paint);
-                bay.cube(v(0.0, 0.75, -0.6), v(4.1, 0.7, 1.4), paint);
-                bay.cube(v(0.15, 1.3, -0.6), v(2.3, 0.6, 1.2), paint);
-                bay.surface(Surface::Lit);
-                for x in [-1.25, 1.25] {
-                    bay.disc(v(x, 0.45, 0.13), 0.36, DARK);
-                }
+                let mut car = Shape::new();
+                bay_car(&mut car, (r(4) * 5.0) as usize, paint);
+                // Some of them backed in, so to speak.
+                let way = if r(5) < 0.5 { 1.0 } else { -1.0 };
+                let turned = if way > 0.0 { Quat::IDENTITY } else { Quat::from_rotation_y(PI) };
+                bay.add(&car, Transform::from_xyz((r(6) - 0.5) * 0.7, 0.03, -0.6).with_rotation(turned));
             }
             let turn = Quat::from_rotation_y((i as f32 + 0.5) / SIDES as f32 * TAU);
             m.add(&bay, Transform::from_translation(turn * v(0.0, y, inner) ).with_rotation(turn));

@@ -1508,6 +1508,7 @@ impl World {
             let before = self.car.fall;
             self.car.step(locked, false, self.road, self.harm, self.weather, DT);
             self.mind_flight(before, events);
+            self.off_boards();
             self.car_against_traffic(events);
             self.fall_in(events);
             if self.crashed <= 0.0 {
@@ -1545,7 +1546,10 @@ impl World {
                     events.push(Event::Disabled);
                 }
             }
-            if let Some(blow) = blow {
+            for blow in [blow, self.off_boards()].into_iter().flatten() {
+                if self.foot.is_some() || self.crashed > 0.0 {
+                    break;
+                }
                 let lost = blow.lost;
                 self.drop_drift();
                 self.wear(blow, events);

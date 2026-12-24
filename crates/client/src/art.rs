@@ -719,7 +719,7 @@ impl Shape {
         self
     }
 
-    /// A round bar between two points.
+    /// A round bar between two points. The ends of a long one are never seen, but a flat one is a disc or a coin, and has both.
     pub fn rod(&mut self, from: Vec3, to: Vec3, radius: f32, sides: usize, color: Rgb) -> &mut Self {
         let turn = Quat::from_rotation_arc(Vec3::Y, (to - from).normalize_or(Vec3::Y));
         let ring = |at: Vec3| -> Vec<Vec3> {
@@ -730,7 +730,13 @@ impl Shape {
                 })
                 .collect()
         };
-        self.skin(&[ring(from), ring(to)], |_, _| Some(color))
+        let (low, high) = (ring(from), ring(to));
+        if from.distance(to) < radius * 0.75 {
+            for i in 0..sides {
+                self.tri(high[i], high[i + 1], to, color).tri(low[i + 1], low[i], from, color);
+            }
+        }
+        self.skin(&[low, high], |_, _| Some(color))
     }
 
     /// A smooth round shape from radius and height pairs, bottom to top.

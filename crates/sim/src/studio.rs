@@ -3,7 +3,7 @@
 //! The two lanes in the middle belong to the films, so traffic only has the outer two on each side. What
 //! stands or moves in the middle depends on nothing but the tick, and so it is the same for everybody.
 
-use crate::{exact::Exact, *};
+use crate::{bodies::Contact, exact::Exact, foot::GIRTH, *};
 use std::f32::consts::FRAC_PI_2;
 
 /// Half as wide as the middle of the road that is kept clear of traffic.
@@ -116,6 +116,8 @@ pub const FRONTS: [f32; 3] = [250.0, 325.0, 400.0];
 /// How high they are, and half as wide. The barn door in the middle is this high, and half as wide.
 pub const FRONT: (f32, f32) = (9.5, 3.9);
 pub const DOOR: (f32, f32) = (5.0, 1.9);
+/// How high it is off the road once it lies there, with the timber on its back.
+pub const FLAT: f32 = 0.6;
 /// Steps for which one stands, falls, lies flat and is pulled up again.
 const STANDS: u32 = 3 * TICK_RATE;
 const FALLS: u32 = TICK_RATE;
@@ -123,6 +125,10 @@ const LIES: u32 = 7 * TICK_RATE / 2;
 const RISES: u32 = 2 * TICK_RATE;
 /// The next one falls this much later: about as long as it takes to drive there.
 const DOMINO: u32 = 17 * TICK_RATE / 10;
+/// From this angle on it lies.
+const DOWN_FLAT: f32 = 1.45;
+/// Whatever is stuck in one is let out this fast, in meters a step.
+const LET_OUT: f32 = 0.1;
 /// Plywood takes this share of the speed of a car, and of a ball.
 const WOOD: (f32, f32) = (0.22, 0.35);
 
@@ -145,6 +151,16 @@ pub fn fallen(front: usize, tick: u32) -> f32 {
     }
 }
 
+/// A front that lies in the road, as three solid pieces around the hole of the door: across, along, half as wide and
+/// half as long. Nothing while it stands or moves, see `meets` for that.
+fn lying(front: usize, tick: u32) -> impl Iterator<Item = Block> {
+    let (foot, side) = (FRONTS[front], (FRONT.1 - DOOR.1) / 2.0);
+    let post = |way: f32| (way * (DOOR.1 + side), foot - FRONT.0 / 2.0, side, FRONT.0 / 2.0);
+    let above = (FRONT.0 - DOOR.0) / 2.0;
+    let pieces = [post(-1.0), post(1.0), (0.0, foot - DOOR.0 - above, DOOR.1, above)];
+    pieces.into_iter().filter(move |_| fallen(front, tick) >= DOWN_FLAT)
+}
+
 /// What something finds in its way that goes through a front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Through {
@@ -158,10 +174,10 @@ pub fn meets(front: usize, x: f32, y: f32, (from, to): (f32, f32), room: f32, ti
     if x.abs() > FRONT.1 + room * 0.5 {
         return None;
     }
-    // How far in front of its foot it is at that height. Lying, or higher up than it reaches, there is nothing.
+    // How far in front of its foot it is at that height. Higher up than it reaches there is nothing, and see `lying`.
     let out = |tick: u32| {
         let angle = fallen(front, tick);
-        (angle < 1.45 && y < FRONT.0 * angle.cosine()).then(|| y * angle.tangent())
+        (angle < DOWN_FLAT && y < FRONT.0 * angle.cosine()).then(|| y * angle.tangent())
     };
     let (before, now) = (out(tick.saturating_sub(1))?, out(tick)?);
     let (was, is) = (FRONTS[front] - from, FRONTS[front] - to);
@@ -245,21 +261,29 @@ pub enum Trick {
 /// What the bot should keep clear of: across, along, half as wide, half as long.
 pub(crate) type Block = (f32, f32, f32, f32);
 
-/// What will be in the middle of the road when somebody gets there from `s` at this speed. For the bot's plans.
-pub(crate) fn in_way(s: f32, speed: f32, way: f32, tick: u32) -> impl Iterator<Item = Block> {
+/// What will be in the middle of the road when somebody gets there from `s` at this speed, and whether it is solid.
+/// For the bot's plans.
+pub(crate) fn in_way(s: f32, speed: f32, way: f32, tick: u32) -> impl Iterator<Item = (Block, bool)> {
     let when = move |at: f32| {
         let left = (at - s) * way;
         (-4.0..260.0).contains(&left).then(|| tick + (left.max(0.0) / speed.max(4.0) * TICK_RATE as f32) as u32)
     };
-    let fronts = (0..FRONTS.len()).filter(move |&i| when(FRONTS[i] - 2.0).is_some_and(|t| fallen(i, t) < 1.45 || fallen(i, t + 90) < 1.45));
-    let posts = fronts.flat_map(|i| {
+    // One that may be down before it is behind them is in the way as a whole. The door of any other is open.
+    let falls = move |i: usize| {
+        let over = [0.0, FRONT.0 / 2.0, FRONT.0].map(|d| when(FRONTS[i] - d));
+        over.into_iter().flatten().any(|t| [t.saturating_sub(60), t, t + 60].iter().any(|t| fallen(i, *t) >= DOWN_FLAT))
+    };
+    let near = (0..FRONTS.len()).filter(move |&i| when(FRONTS[i]).is_some());
+    let fronts = near.flat_map(move |i| {
         let half = (FRONT.1 - DOOR.1) / 2.0;
-        [-1.0, 1.0].map(|side| (side * (DOOR.1 + half), FRONTS[i] - 1.0, half, 1.0))
+        let post = |side: f32| ((side * (DOOR.1 + half), FRONTS[i] - 1.0, half, 1.0), false);
+        let flat = ((0.0, FRONTS[i] - FRONT.0 / 2.0, FRONT.1, FRONT.0 / 2.0), true);
+        if falls(i) { [Some(flat), None] } else { [Some(post(-1.0)), Some(post(1.0))] }
     });
     let feet = (0..FEET.len()).filter(move |&i| {
         when(FEET[i].1).is_some_and(|t| [t.saturating_sub(50), t, t + 50].iter().any(|t| foot_at(i, *t) < CLEARS + 0.5))
     });
-    posts.chain(feet.map(|i| (FEET[i].0, FEET[i].1, FOOT, FOOT)))
+    fronts.flatten().chain(feet.map(|i| ((FEET[i].0, FEET[i].1, FOOT, FOOT), false)))
 }
 
 impl World {
@@ -344,6 +368,32 @@ impl World {
         }
     }
 
+    /// The player's car against the fronts that lie in the road. They are as solid as a wall.
+    pub(crate) fn off_boards(&mut self) -> Option<Blow> {
+        if self.road != Road::MovieStudio || !(-0.1..FLAT).contains(&self.car.fall.y) {
+            return None;
+        }
+        let (here, tick) = (self.car.s, self.tick);
+        let near = (0..FRONTS.len()).filter(|&i| (here - FRONTS[i]).abs() < 30.0);
+        let mut worst: Option<Blow> = None;
+        for (x, s, half_width, half_length) in near.flat_map(|i| lying(i, tick)) {
+            let mut mine = self.car.body();
+            let before = (mine.vx, mine.vs);
+            let mut board = Body { x, s, y: mine.y, yaw: 0.0, vx: 0.0, vs: 0.0, spin: 0.0, half_width, half_length, mass: 1e5 };
+            let solid = Solid::of(self.car.kind, &mine, self.car.balance().lean, true);
+            let Some(contact) = solid.meets(&Solid::of(CarKind::Coupe, &board, 0.0, false)) else { continue };
+            // Whoever is caught under one slides out from there.
+            let push = mine.collide(&mut board, Contact { depth: contact.depth.min(LET_OUT), ..contact });
+            self.car.take(&mine);
+            self.car.jolt_on_road((mine.vx - before.0, mine.vs - before.1), FLAT);
+            let blow = Blow::on(&mine, push / mine.mass, contact.at, contact.normal);
+            if worst.is_none_or(|w| w.lost < blow.lost) {
+                worst = Some(blow);
+            }
+        }
+        worst
+    }
+
     pub(crate) fn slow_down(&mut self, share: f32) {
         let mut body = self.car.body();
         (body.vx, body.vs) = (body.vx * (1.0 - share), body.vs * (1.0 - share));
@@ -371,6 +421,27 @@ impl World {
 
 // --------------------------------------------------------------------- Ball
 
+/// The same for somebody on foot, who can't climb them.
+pub(crate) fn keep_off_boards(w: &mut Walker, tick: u32) {
+    if w.y >= FLAT {
+        return;
+    }
+    for (x, s, wide, long) in (0..FRONTS.len()).flat_map(|i| lying(i, tick)) {
+        let (dx, ds) = (w.x - x, w.s - s);
+        let inside = (wide + GIRTH - dx.abs(), long + GIRTH - ds.abs());
+        if inside.0 <= 0.0 || inside.1 <= 0.0 {
+            continue;
+        }
+        if inside.0 < inside.1 {
+            w.x += dx.sign() * inside.0.min(LET_OUT);
+            w.vx = 0.0;
+        } else {
+            w.s += ds.sign() * inside.1.min(LET_OUT);
+            w.vs = 0.0;
+        }
+    }
+}
+
 /// One step of a ball among the things on the sets, after it has moved from `before`. Tells how hard it hit any.
 pub(crate) fn strike(ball: &mut Ball, before: Vec3, tick: u32) -> f32 {
     if ball.teed {
@@ -382,6 +453,24 @@ pub(crate) fn strike(ball: &mut Ball, before: Vec3, tick: u32) -> f32 {
         if meets(i, ball.pos.x, low, (before.s, ball.pos.s), BALL_RADIUS * 0.5, tick) == Some(Through::Wood) {
             force = force.max(ball.vel.s.abs() * WOOD.1);
             ball.vel.s *= 1.0 - WOOD.1;
+        }
+        // Off the edge of one that lies there, or over the top of it.
+        for (x, s, wide, long) in lying(i, tick) {
+            let p = ball.pos;
+            let d = (p.x - p.x.clamp(x - wide, x + wide), p.y - p.y.clamp(0.0, FLAT), p.s - p.s.clamp(s - long, s + long));
+            let far = (d.0 * d.0 + d.1 * d.1 + d.2 * d.2).sqrt();
+            if far >= BALL_RADIUS {
+                continue;
+            }
+            let n = if far > 1e-3 { (d.0 / far, d.1 / far, d.2 / far) } else { (0.0, 1.0, 0.0) };
+            let out = BALL_RADIUS - far;
+            ball.pos = Vec3 { x: p.x + n.0 * out, y: p.y + n.1 * out, s: p.s + n.2 * out };
+            let meeting = -(ball.vel.x * n.0 + ball.vel.y * n.1 + ball.vel.s * n.2);
+            if meeting > 0.0 {
+                let j = meeting * if meeting > 2.0 { 1.45 } else { 1.0 };
+                ball.vel = Vec3 { x: ball.vel.x + n.0 * j, y: ball.vel.y + n.1 * j, s: ball.vel.s + n.2 * j };
+                force = force.max(meeting);
+            }
         }
     }
     for i in 0..FEET.len() {
@@ -481,7 +570,32 @@ mod tests {
         assert!(both > 1500, "both feet are up for {both} of 4800 steps");
     }
 
-    /// Through the open door, through the wood beside it, and over the front once it lies down.
+    /// One that lies in the road stops whoever drives into it, and lets nobody be stuck in it.
+    #[test]
+    fn a_front_that_lies_down_is_in_the_way() {
+        let down = STANDS + FALLS + 10;
+        let drive = |x: f32, s: f32, speed: f32| {
+            let mut w = World::new(1, 100.0).with_road(Road::MovieStudio);
+            w.phase = Phase::Playing;
+            w.keep_traffic(|_| false);
+            w.car = Car { x, s, speed, ..Car::new(CarKind::Coupe) };
+            w.tick = down;
+            for _ in 0..TICK_RATE * 2 {
+                w.step(Input { throttle: 0.3, ..Input::default() }, &mut Vec::new());
+            }
+            w.car
+        };
+        let near = FRONTS[0] - FRONT.0;
+        for x in [-2.8, 0.0, 2.8] {
+            let car = drive(x, near - 12.0, 9.0);
+            assert!(car.s < near, "from {x} it got to {} m", car.s);
+        }
+        assert!(drive(7.0, near - 12.0, 9.0).s > near, "there is a way around it");
+        // In the hole of the door one drives on.
+        assert!(drive(0.0, FRONTS[0] - 2.6, 0.0).s > FRONTS[0] - 2.0);
+    }
+
+    /// Through the open door, and through the wood beside it.
     #[test]
     fn a_door_is_open_and_plywood_is_not() {
         let goes = |x: f32, tick: u32| meets(0, x, 1.0, (FRONTS[0] - 0.1, FRONTS[0] + 0.1), 0.9, tick);

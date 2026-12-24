@@ -102,9 +102,9 @@ impl Action {
     pub fn group(self) -> Group {
         match self {
             Gas | Brake | Left | Right | Handbrake | Boost | Lob | GearDown | GearUp | Trick | Camera | LookLeft | LookRight
-            | LookBack | Horn | Siren => Group::Driving,
+            | LookBack | Horn | Siren | Door => Group::Driving,
             LeanBack | LeanAhead => Group::Riding,
-            Door | Run | Jump | Fix | Punch => Group::Walking,
+            Run | Jump | Fix | Punch => Group::Walking,
             Chat | Talk | Phrase(_) => Group::Others,
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Group::Alone,
             Help | Softer | Stronger | Picture | Clip | Card | Emote => Group::Rest,

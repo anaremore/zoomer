@@ -386,7 +386,7 @@ fn drop_in(w: &mut World, strokes: &[u32; 9]) {
 fn script() -> Vec<Step> {
     use KeyCode::{
         ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Enter,
-        Escape, KeyB, KeyF, KeyS, KeyT, Tab as TabKey,
+        Escape, KeyB, KeyF, KeyQ, KeyS, KeyT, Tab as TabKey,
     };
     const UP: Step = Key(ArrowUp);
     const DOWN: Step = Key(ArrowDown);
@@ -1409,23 +1409,23 @@ fn script() -> Vec<Step> {
         Release,
         Check("the horn waits for a key", |w| w.resource::<Menu>().asks()),
         Shot("buttons-ask"),
-        Key(KeyB),
+        Key(KeyQ),
         Check("a key in use changes places", |w| {
             !w.resource::<Menu>().asks()
-                && bound(w, Device::Keyboard, Action::Horn) == key(KeyB)
-                && bound(w, Device::Keyboard, Action::Bot) == key(KeyF)
+                && bound(w, Device::Keyboard, Action::Horn) == key(KeyQ)
+                && bound(w, Device::Keyboard, Action::GearDown) == key(KeyF)
                 && page(w) == Some(Page::Settings)
         }),
         Shot("buttons-swapped"),
         ENTER,
         ENTER,
         Check("the key that chooses in the menus can't be taken", |w| {
-            w.resource::<Menu>().asks() && bound(w, Device::Keyboard, Action::Horn) == key(KeyB)
+            w.resource::<Menu>().asks() && bound(w, Device::Keyboard, Action::Horn) == key(KeyQ)
         }),
         ESC,
         Check("Escape leaves it as it is, and the page open", |w| {
             !w.resource::<Menu>().asks() && page(w) == Some(Page::Settings)
-                && bound(w, Device::Keyboard, Action::Horn) == key(KeyB)
+                && bound(w, Device::Keyboard, Action::Horn) == key(KeyQ)
         }),
         ENTER,
         Key(ArrowUp),

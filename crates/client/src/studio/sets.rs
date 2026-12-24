@@ -277,7 +277,10 @@ fn tank() -> Shape {
         m.rod(v(x * 1.2, 5.0, z * 1.2), v(-x, 11.0, z), 0.1, 4, STEEL);
         m.rod(v(x * 1.2, 5.0, z * 1.2), v(x, 11.0, -z), 0.1, 4, STEEL);
     }
-    m.lathe(v(0.0, 16.0, 0.0), &[(0.8, 0.0), (1.2, 2.0), (3.6, 4.6), (4.0, 5.2), (3.4, 5.2)], 18, |_| ORANGE);
+    // What the legs hold on to.
+    m.column(v(0.0, 16.5, 0.0), 0.6, (3.5, 3.5), 16, STEEL);
+    // The whole of it, with its point in the ground.
+    m.lathe(v(0.0, -0.5, 0.0), &[(0.3, 0.0), (0.75, 2.5), (1.0, 14.0), (1.35, 18.4), (3.6, 21.1), (4.0, 21.7), (3.4, 21.7)], 18, |_| ORANGE);
     m.sphere(v(0.0, 25.4, 0.0), Vec3::splat(5.6), (12, 20), |r, s| if (r + s) % 2 == 0 { 0xFFFDF5 } else { 0xEDE7DA });
     m
 }

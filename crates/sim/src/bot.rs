@@ -477,8 +477,8 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
         });
     }
     if w.road == Road::MovieStudio {
-        // They give way, so they only cost some speed.
-        others.extend(studio::in_way(car.s, car.speed, way, w.tick).map(|(x, s, half_width, half_length)| Other {
+        // Most give way, so they only cost some speed.
+        others.extend(studio::in_way(car.s, car.speed, way, w.tick).map(|((x, s, half_width, half_length), solid)| Other {
             kind: Kind::Car,
             x,
             s: (s - car.s) * way,
@@ -486,7 +486,7 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
             vs: 0.0,
             half_width,
             half_length,
-            mass: spec.mass * 0.4,
+            mass: spec.mass * if solid { 4.0 } else { 0.4 },
             hole: false,
             rival: true,
         }));

@@ -3,7 +3,7 @@
 //!
 //! Everybody hears their own music from it. So it is in time for each of them, and nothing goes over the network.
 
-use bevy::prelude::*;
+use bevy::{camera::visibility::RenderLayers, prelude::*};
 use sim::CarKind;
 
 use crate::{
@@ -14,7 +14,7 @@ use crate::{
     net::view::Ghost,
     scene::{Draw, Eye, Look},
     settings::Settings,
-    shade::Glow,
+    shade::{Glow, OnStage},
 };
 
 pub fn has(car: CarKind) -> bool {
@@ -75,7 +75,7 @@ fn listen(time: Res<Time<Real>>, ears: Res<Ears>, settings: Res<Settings>, game:
 
 type Vehicle = (&'static Transform, &'static Visibility);
 
-fn reach(settings: Res<Settings>, mut bass: ResMut<Bass>, eye: Single<&Transform, With<Eye>>, glows: Query<(&Glow, &ChildOf)>, vehicles: Query<Vehicle>) {
+fn reach(settings: Res<Settings>, mut bass: ResMut<Bass>, eye: Single<&Transform, With<Eye>>, glows: Query<(&Glow, &ChildOf), Without<OnStage>>, vehicles: Query<Vehicle>) {
     let ways = glows.iter().filter(|(glow, _)| glow.has_bass()).filter_map(|(_, on)| vehicles.get(on.parent()).ok());
     let nearest = ways.filter(|(_, shown)| **shown != Visibility::Hidden).map(|(at, _)| at.translation - eye.translation).min_by(|a, b| a.length().total_cmp(&b.length()));
     bass.loud = nearest.filter(|_| settings.big_bass).map_or((0.0, 0.0), |way| {
@@ -90,18 +90,22 @@ fn push(
     mut meshes: ResMut<Assets<Mesh>>,
     look: Res<Look>,
     bass: Res<Bass>,
-    glows: Query<(&Glow, &ChildOf)>,
+    glows: Query<(&Glow, &ChildOf, Option<&RenderLayers>)>,
     vehicles: Query<(Option<&Children>, Option<&Star>, Option<&MeshMaterial3d<Ghost>>)>,
     bodies: Query<&Transform, Without<Cones>>,
     mut cones: Query<(&mut Transform, &mut Visibility), With<Cones>>,
 ) {
-    for (glow, on) in &glows {
+    for (glow, on, layers) in &glows {
         let Ok((parts, star, ghost)) = vehicles.get(on.parent()) else { continue };
         let old = parts.and_then(|all| all.iter().find(|c| cones.contains(*c)));
         let moves = glow.has_bass() && bass.hit > 0.02;
         let Some(old) = old else {
             if moves {
                 let mut it = commands.spawn((Cones, Mesh3d(meshes.add(caller::cones().build())), Transform::default(), Visibility::Hidden, ChildOf(on.parent())));
+                // The one in the menus is not in the world.
+                if let Some(layers) = layers {
+                    it.insert(layers.clone());
+                }
                 match ghost {
                     Some(skin) => it.insert(skin.clone()),
                     None => it.insert(MeshMaterial3d(look.ink.clone())),

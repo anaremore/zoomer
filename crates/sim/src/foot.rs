@@ -586,6 +586,9 @@ impl World {
         } else {
             w.go(self.road, self.traffic.hole);
         }
+        if self.road == Road::MovieStudio {
+            studio::keep_off_boards(&mut w, self.tick);
+        }
         // Whoever is done with a hole is in nobody's way.
         if !self.putt.is_some_and(|round| round.watching) {
             self.dodge(&mut w, events);

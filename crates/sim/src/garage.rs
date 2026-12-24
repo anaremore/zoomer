@@ -340,7 +340,7 @@ impl CarKind {
             },
             CarKind::Rocket => CarSpec {
                 name: "The Shank",
-                blurb: "Goes further and faster than anything, rarely where you meant",
+                blurb: "Faster than anything, and rarely goes where you meant",
                 half_width: 0.34,
                 height: 1.5,
                 half_length: 1.02,
@@ -363,7 +363,7 @@ impl CarKind {
             },
             CarKind::DirtBike => CarSpec {
                 name: "The Divot",
-                blurb: "Sand, gravel and ramps are only more road. Asphalt is where it rests",
+                blurb: "Sand, gravel and ramps are just more road",
                 half_width: 0.37,
                 height: 1.72,
                 half_length: 1.12,

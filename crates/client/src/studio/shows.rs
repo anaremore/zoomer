@@ -5,7 +5,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::{light::NotShadowCaster, prelude::*};
 use sim::{
     Event, Phase, Road, TICK_RATE,
-    studio::{DOOR, FEET, FOOT, FRONT, FRONTS, STAR, STARS, Trick, fallen, film, foot_at, is_wet, since_stamp},
+    studio::{DOOR, FEET, FLAT, FOOT, FRONT, FRONTS, STAR, STARS, Trick, fallen, film, foot_at, is_wet, since_stamp},
 };
 
 use super::{
@@ -101,6 +101,21 @@ fn front(which: usize) -> Shape {
         for y in [0.4, 3.0, 6.0, high - 0.4] {
             m.cube(v(x, y, -0.14), v(side, 0.24, 0.08), 0xB98A52);
         }
+    }
+    // Timber on edge all around, so that it is high enough to be seen lying there, and striped where one would hit it.
+    let deep = FLAT - 0.29;
+    let z = -0.11 - deep / 2.0;
+    for way in [-1.0f32, 1.0] {
+        m.cube(v(way * (half - 0.1), high / 2.0, z), v(0.2, high, deep), 0xB98A52);
+        m.cube(v(way * (DOOR.1 + 0.1), DOOR.0 / 2.0, z), v(0.2, DOOR.0, deep), 0xB98A52);
+        m.rod(v(way * (half - 0.3), 0.5, z), v(way * (DOOR.1 + 0.3), DOOR.0 - 0.2, z), 0.09, 4, 0xA97B46);
+        m.rod(v(way * (half - 0.4), DOOR.0 + 0.3, z), v(way * 0.4, high - 0.6, z), 0.09, 4, 0xA97B46);
+    }
+    m.cube(v(0.0, DOOR.0 + 0.1, z), v(half * 2.0, 0.2, deep), 0xB98A52);
+    let bars = 12;
+    for i in 0..bars {
+        let wide = half * 2.0 / bars as f32;
+        m.cube(v(-half + (i as f32 + 0.5) * wide, high - 0.1, z), v(wide, 0.36, deep + 0.02), if i % 2 == 0 { BRASS } else { 0x2A2238 });
     }
     let (a, b) = (DOOR.1, DOOR.0);
     m.quad(v(a, b, -0.11), v(-a, b, -0.11), v(-a, high, -0.11), v(a, high, -0.11), WOOD);

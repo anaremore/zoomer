@@ -18,6 +18,9 @@ fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t.clamp(0.0, 1.0)
 }
 
+/// How far a shin leans over the toes, in radians.
+const ANKLE_BENDS: f32 = 0.45;
+
 /// Walking and running. Every `PI` of `phase` is one step.
 fn stride(phase: f32, pace: f32) -> Pose {
     let run = ((pace - 2.5) / 4.0).clamp(0.0, 1.0);
@@ -28,7 +31,12 @@ fn stride(phase: f32, pace: f32) -> Pose {
         let (swing, coming) = (phase + if side > 0.0 { PI } else { 0.0 }).sin_cos();
         // The knee folds while the foot comes forward through the air.
         let lift = coming.max(0.0) * mix(0.7, 1.7, run);
-        pose.leg(side, swing * far + 0.16 * run * go, 0.04, (0.08 + lift) * go);
+        let (forward, knee) = (swing * far + 0.16 * run * go, (0.08 + lift) * go);
+        pose.leg(side, forward, 0.04, knee);
+        // An ankle only bends so far. From there the heel comes up, or the shin would go through the shoe.
+        if knee - forward > ANKLE_BENDS {
+            pose.turn(if side < 0.0 { Joint::FootL } else { Joint::FootR }, Quat::from_rotation_x(ANKLE_BENDS));
+        }
         pose.arm(side, -swing * far * 0.95, 0.12, mix(0.25, 1.45, run));
     }
     let twist = phase.sin() * 0.16 * go;
