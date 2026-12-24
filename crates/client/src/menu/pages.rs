@@ -1687,7 +1687,10 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
         all.push(panel(860.0).kids(rows).kids([medium(note, 20.0, DIM).inset()]));
     }
     if online {
-        all.push(panel(520.0).kids([medium(if v.session.room.as_ref().is_some_and(|r| r.setup.is_meet()) { "The meet goes on" } else { "The match keeps going" }, 24.0, CREAM)]));
+        let meet = v.session.room.as_ref().filter(|r| r.setup.is_meet());
+        // Those who went straight in have never seen it.
+        let code = meet.map(|r| line(14.0).kids([medium("Room code", 22.0, DIM), bold(r.code.to_uppercase(), 34.0, ACCENT)]));
+        all.push(panel(520.0).kids(code).kids([medium(if meet.is_some() { "The meet goes on, and friends can drive right in" } else { "The match keeps going" }, 22.0, CREAM)]));
     }
     all
 }
