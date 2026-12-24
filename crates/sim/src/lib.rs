@@ -54,7 +54,7 @@ pub use pit::{Fall, LIP, over_hole};
 pub use record::{Inputs, MOST_BYTES, MOST_TICKS, NO_TRAFFIC, Outcome, Playback, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
 pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
 pub use shared::{Guest, Role};
-pub use tricks::{Move, Tricks};
+pub use tricks::{Move, Tricks, turns_around};
 pub use tumble::{Tilt, Tumble, middle, rests};
 pub use weather::{Forecast, Weather};
 

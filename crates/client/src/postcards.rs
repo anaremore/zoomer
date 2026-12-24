@@ -12,7 +12,7 @@
 //! - `from=X,Y,S,X,Y,S,WIDE`: where the camera is, how far right of the car, up and ahead of it, what it
 //!   looks at, and how wide it sees. `to=` is where it is at the end of a clip.
 //! - `spot=X,Y,S,X,Y,S,WIDE`: the same for a camera that stays where it is, across and along the road
-//! - `sees=drift|cut|crash|holed`: people hear of that half a second after the picture or clip begins
+//! - `sees=drift|cut|flip|crash|holed`: people hear of that half a second after the picture or clip begins
 //! - `empty`: nobody stands beside the road, to see what they cost
 //! - `ball=60`: puts the ball that far ahead at the start
 //! - `x=-1.8`: how far right of the middle of the road the car stays
@@ -22,6 +22,8 @@
 //! - `drive=X,S,YAW,SPEED` and `roll=X,S,ACROSS,ALONG`: sends the car or the ball off from there as the clip
 //!   begins. Nobody is at the wheel then. On a hilly road that is along from the start of the road, and the bot
 //!   takes over again once the car has come down and slowed down
+//! - `trick=FROM,TO,PUSH,HELP;...`: from one second of the clip to another a bike does tricks, with that much gas, or
+//!   brakes below zero. 0 is Normal, 1 Relaxed and 2 Sim
 //! - `rival`: another player does what `drive` and `roll` say, and we look on
 //! - `time=300`: no picture, but with `--time` how long that many frames take there
 //! - `hurt=engine=90,left=60`: what is broken from the start, as in the switch, and `struck=` what breaks a
@@ -110,6 +112,7 @@ struct Card {
     lie: Option<[f32; 2]>,
     afoot: Option<[f32; 2]>,
     drive: Option<[f32; 4]>,
+    trick: Vec<[f32; 4]>,
     roll: Option<[f32; 4]>,
     rival: bool,
     time: u32,
@@ -210,6 +213,7 @@ impl Card {
                 "lie" => c.lie = numbers(value)?,
                 "afoot" => c.afoot = numbers(value)?,
                 "drive" => c.drive = numbers(value)?,
+                "trick" => c.trick = list(value)?,
                 "roll" => c.roll = numbers(value)?,
                 "time" => c.time = number(value)?,
                 "act" => c.act = value.into(),
@@ -233,6 +237,12 @@ impl Card {
             }
         }
         Ok(c)
+    }
+
+    /// What the rider of a bike does so many seconds into the clip.
+    fn stunt(&self, t: f32) -> sim::Input {
+        let Some([_, _, push, help]) = self.trick.iter().find(|[from, to, ..]| (*from..*to).contains(&t)) else { return sim::Input::default() };
+        sim::Input { trick: true, throttle: push.max(0.0), brake: (-push).max(0.0), help: sim::Help::ALL[*help as usize % 3], ..sim::Input::default() }
     }
 }
 
@@ -658,7 +668,7 @@ fn take(
         }
         if let Some(theirs) = &mut rack.rival {
             for _ in 0..sim::TICK_RATE / RATE {
-                let input = if comes_to(theirs) { sim::bot::drive(theirs) } else { sim::Input::default() };
+                let input = if !card.trick.is_empty() { card.stunt((frame - begins) as f32 / RATE as f32) } else if comes_to(theirs) { sim::bot::drive(theirs) } else { sim::Input::default() };
                 theirs.step(input, &mut Vec::new());
             }
         }
@@ -667,9 +677,10 @@ fn take(
     } else if frame == begins {
         (game.bot, game.adrift) = (false, true);
         send(card, &mut game.world);
-    } else if game.adrift && comes_to(&game.world) {
+    } else if game.adrift && card.trick.is_empty() && comes_to(&game.world) {
         (game.bot, game.adrift) = (true, false);
     }
+    game.script = (!card.trick.is_empty() && !card.rival && frame >= begins).then(|| card.stunt((frame - begins) as f32 / RATE as f32));
     let t = frame as f32 / RATE as f32;
     if game.world.life != rack.life {
         rack.life = game.world.life;
@@ -704,6 +715,7 @@ fn take(
         let event = match card.sees.as_str() {
             "drift" => Some(Event::Drift(3.0, 800.0)),
             "cut" => Some(Event::CutUp(0.2, true, 150.0)),
+            "flip" => Some(Event::Trick(sim::Move::Backflip, 1.0, 400.0)),
             "crash" => Some(Event::Crash),
             "holed" => Some(Event::Holed),
             _ => None,
@@ -798,7 +810,7 @@ fn hold(card: &Card, w: &mut sim::World) {
 
 /// Whether whoever was sent off a ramp can do something again.
 fn comes_to(w: &sim::World) -> bool {
-    w.road.hilly() && (w.foot.is_some() || w.car.grounded() > 0.9 && w.car.speed.abs() < 12.0 || w.car.is_overturned() && w.car.speed.abs() < 1.0)
+    (w.road.hilly() || w.car.kind.is_bike()) && (w.foot.is_some() || w.car.grounded() > 0.9 && w.car.speed.abs() < 12.0 || w.car.is_overturned() && w.car.speed.abs() < 1.0)
 }
 
 /// A player as the others get to see them. How high their car is they are only told on hilly roads.
@@ -817,6 +829,7 @@ fn seen(w: &sim::World) -> Remote {
         pitch,
         up: w.car.fall.y,
         lies: w.car.is_overturned(),
+        flies: w.car.balance().flying,
         foot: w.foot,
         ride: w.ride,
         crashed: w.crashed > 0.0,
@@ -828,7 +841,7 @@ fn seen(w: &sim::World) -> Remote {
 
 /// Sends the car and the ball off, if the card says so.
 fn send(card: &Card, w: &mut sim::World) {
-    if let Some([x, s, yaw, speed]) = card.drive.filter(|_| w.road.hilly()) {
+    if let Some([x, s, yaw, speed]) = card.drive.filter(|_| w.putt.is_none()) {
         w.car = sim::Car::new(w.car.kind);
         (w.car.x, w.car.s, w.car.yaw, w.car.speed, w.car.fall.y) = (x, s, yaw, speed, w.road.floor(x, s));
         return;

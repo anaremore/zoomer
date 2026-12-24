@@ -506,10 +506,7 @@ fn cars(
             let mut mine = sim::Fall::default();
             crate::palace::theirs(falls.get_mut(car.0).unwrap_or(&mut mine), r.kind, r.car, r.yaw + r.drift, r.car_speed, steps)
         } else if road.hilly() && !(game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s)) {
-            // Bikes don't say how high they are, but it follows from where they drove off.
-            let steps = (time.delta_secs() * sim::TICK_RATE as f32).round().min(60.0) as u32;
-            let mut mine = sim::Fall::default();
-            crate::quarry::theirs(road, falls.get_mut(car.0).unwrap_or(&mut mine), (r.car.x, r.car.s), r.yaw + r.drift, r.car_speed, r.kind.spec().springy(), steps)
+            (r.up, crate::quarry::tilt(road, sim::Vec3 { y: r.up, ..r.car }, r.yaw + r.drift, 0.0))
         } else {
             (fall.y, scene::dive(fall.y))
         };
@@ -559,7 +556,9 @@ fn cars(
         }
         t.translation = place;
         t.rotation = lying(road, r.car.s, r.yaw + r.drift) * tilt * wear::sag(&r.damage);
-        if r.kind.is_bike() {
+        if r.flies {
+            *t = crate::bikes::flying(road, &r.sits_in()) * Transform::from_rotation(wear::sag(&r.damage));
+        } else if r.kind.is_bike() {
             *t = *t * stance(r).place(r.kind);
         } else if road.hilly() && fall.y >= 0.0 {
             let lies = crate::tumbling::place(road, r.kind, (r.car.x, r.up, r.car.s), r.yaw + r.drift, &r.tilt());

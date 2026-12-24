@@ -382,6 +382,7 @@ pub fn read(
     c.raw.brake = c.amount(Action::Brake);
     c.raw.boost = c.holds(Action::Boost);
     c.raw.lob = c.holds(Action::Lob);
+    c.raw.trick = c.holds(Action::Trick);
     c.raw.handbrake = c.holds(Action::Handbrake);
     let on_a_pedal = Action::ALL.into_iter().any(|a| {
         let axis = settings.bound(Device::Wheel, a).iter().flatten().any(|p| matches!(p, Press::Axis(..)));
@@ -541,12 +542,19 @@ impl Punch {
     }
 }
 
+/// How much weight is on the front wheels, 0..1. The one of a bike is in the air every now and then, and the handlebars go
+/// light as soon as it leaves the ground.
+fn front(car: &sim::Car) -> f32 {
+    let b = car.balance();
+    if b.flying { 0.0 } else { car.grounded() * (1.0 - 0.9 * (b.pitch / 0.12).clamp(0.0, 1.0)) }
+}
+
 /// What the heavy and the light motor of a gamepad do while driving, 0..1.
 fn hum(car: &sim::Car, road: sim::Road, scraping: f32) -> [f32; 2] {
-    let moving = (car.speed.abs() / 25.0).min(1.0);
+    let moving = if car.balance().flying { 0.0 } else { (car.speed.abs() / 25.0).min(1.0) };
     let slide = car.wheelspin * (0.3 + 0.7 * moving);
     // Front tires on their way to what they can hold. It starts well before that.
-    let scrub = ((car.grip_used - 0.6) / 0.4).clamp(0.0, 1.0).powi(2) * moving;
+    let scrub = ((car.grip_used - 0.6) / 0.4).clamp(0.0, 1.0).powi(2) * moving * front(car);
     let rough = if car.on_rough(road) { moving } else { 0.0 };
     // Held back at the line, not the moment of grip after it.
     let launch = if moving < 0.1 { car.launch } else { 0.0 };
@@ -673,7 +681,7 @@ fn effect(game: &Game, input: &Input, settings: &Settings) -> Effect {
         // Next to nothing at parking speed, where only the spring to the middle is left.
         let weight = 0.15 + 0.85 * (w.car.speed.abs() / 45.0).min(1.0);
         // In the air, or on its side, nothing holds the front wheels.
-        let down = w.car.grounded();
+        let down = front(&w.car);
         // Where left is right, the front wheels pull the other way as well.
         let way = if w.twist == Some(sim::Twist::Mirror) { -1.0 } else { 1.0 };
         let (rests, stiffness) = aligning(&w.car, &Input { steer: input.steer * way, ..*input }, w.weather, settings.wheel_range);

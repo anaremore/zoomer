@@ -95,11 +95,29 @@ impl Stunt {
     }
 }
 
+/// How far above the tires the middle of the weight of a bike is, around which it turns in the air.
+pub fn turns_around(kind: CarKind) -> f32 {
+    kind.spec().height * 0.36
+}
+
 impl Car {
+    /// A bike of somebody else that is in the air, this high and tilted like that.
+    pub fn flying(self, y: f32, lean: f32, pitch: f32) -> Self {
+        let mut car = self.leaning(lean, pitch);
+        car.fall.y = y;
+        car.bike.iter_mut().for_each(|b| b.flying = true);
+        car
+    }
+
+    /// Only for drawing it between two steps.
+    pub fn balance_at(&mut self, lean: f32, pitch: f32) {
+        self.bike.iter_mut().for_each(|b| (b.lean, b.pitch) = (lean, pitch));
+    }
+
     /// How high the middle of its weight is above its tires, and how far the axles are from it.
     fn shape(&self) -> (f32, f32) {
         let spec = self.kind.spec();
-        (spec.height * 0.36, spec.cycle.map_or(1.0, |c| c.base / 2.0))
+        (turns_around(self.kind), spec.cycle.map_or(1.0, |c| c.base / 2.0))
     }
 
     /// How much higher the middle of a bike gets by standing on one wheel, in the step in which that leaves the ground too.

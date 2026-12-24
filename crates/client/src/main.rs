@@ -122,7 +122,7 @@ use bevy::{
     prelude::*,
     window::{PrimaryWindow, WindowResolution},
 };
-use sim::{CarKind, Event, Mode, Part, Phase, Road, World as Course, studio::Trick};
+use sim::{CarKind, Event, Mode, Move, Part, Phase, Road, World as Course, studio::Trick};
 
 use binds::Action;
 use settings::{MatchSetup, Screen, Settings};
@@ -191,6 +191,8 @@ pub struct Game {
     pub prize: Option<CarKind>,
     /// A bot that gets out of its car, for pictures.
     pub actor: Option<stroll::Actor>,
+    /// What the controls do in a picture that somebody asked for: see `postcards`.
+    pub script: Option<sim::Input>,
     /// Drives instead of the usual bot in mini golf.
     caddie: caddie::Caddie,
     /// The end of the round in slow motion.
@@ -287,6 +289,7 @@ impl Game {
             hurt: default(),
             prize: None,
             actor: None,
+            script: None,
             caddie: default(),
             finale: None,
             wreck: None,
@@ -1010,7 +1013,7 @@ fn advance(
             Some(actor) => actor.drive(&mut game.world),
             None => match &mut game.watching {
                 Some(w) => w.inputs.take(),
-                None => bot.unwrap_or(controls.drive),
+                None => game.script.or(bot).unwrap_or(controls.drive),
             },
         };
         let drive = game.recorder.as_mut().map_or(drive, |r| r.take(drive));
@@ -1084,6 +1087,19 @@ fn advance(
                     Trick::Star => "STAR",
                 };
                 game.say(format!("{what}  +{points:.0}"), 1.0);
+            }
+            Event::Trick(what, much, points) => {
+                game.tally.stunts += points;
+                game.chain.stunt = true;
+                let what = match (what, much as u32) {
+                    (Move::Wheelie, _) => format!("WHEELIE {much:.1}s"),
+                    (Move::Endo, _) => format!("ENDO {much:.1}s"),
+                    (Move::Backflip, 0..=1) => "BACKFLIP".into(),
+                    (Move::Frontflip, 0..=1) => "FRONT FLIP".into(),
+                    (Move::Backflip, times) => format!("{times} BACKFLIPS"),
+                    (Move::Frontflip, times) => format!("{times} FRONT FLIPS"),
+                };
+                game.say(format!("{what}  +{points:.0}"), 1.2);
             }
             Event::WallPass(_, points) if points > 40.0 => {
                 game.say(format!("WALL PASS  +{points:.0}"), 1.2);

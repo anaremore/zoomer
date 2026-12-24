@@ -6,8 +6,7 @@
 
 use bevy::prelude::*;
 use sim::{
-    COURSE_LENGTH, Fall, Road, World,
-    quarry::hop,
+    COURSE_LENGTH, Road, World,
 };
 
 use crate::{
@@ -101,28 +100,6 @@ pub fn tilt(road: Road, p: sim::Vec3, yaw: f32, ahead: f32) -> Quat {
 pub fn riding(road: Road, car: &sim::Car) -> (f32, Quat) {
     let p = sim::Vec3 { x: car.x, y: car.fall.y, s: car.s };
     (car.fall.y, tilt(road, p, car.heading(), car.fall.rise / car.speed.abs().max(8.0)))
-}
-
-/// The same for other players. Nobody sends how high they are, but it follows from where they drove off.
-pub fn theirs(road: Road, fall: &mut Fall, (x, s): (f32, f32), yaw: f32, speed: f32, springy: f32, steps: u32) -> (f32, Quat) {
-    let (dx, ds) = road.slope(x, s);
-    let ground = road.floor(x, s);
-    let was = s - speed * yaw.cos() * steps as f32 * sim::DT;
-    if springy > 0.0 && fall.rise > 0.0 && road.over_lip(x, was, s).is_some() {
-        fall.rise *= hop(springy);
-    }
-    for _ in 0..steps {
-        fall.rise -= (road.gravity(s) + road.crest(s) * speed * speed) * sim::DT;
-        fall.y += fall.rise * sim::DT;
-        if fall.y <= ground {
-            *fall = Fall { y: ground, rise: (dx * yaw.sin() + ds * yaw.cos()) * speed };
-        }
-    }
-    // Somebody who joined, or was put back.
-    if fall.y > ground + 25.0 {
-        *fall = Fall { y: ground, rise: 0.0 };
-    }
-    (fall.y, tilt(road, sim::Vec3 { x, y: fall.y, s }, yaw, fall.rise / speed.abs().max(8.0)))
 }
 
 /// What the camera behind the car keeps in mind.

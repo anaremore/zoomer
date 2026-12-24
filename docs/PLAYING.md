@@ -46,12 +46,31 @@ each for a free ride first:
 - **The Shank**, 40,000 points: 190 mph without boost, which no car gets near. It lies down at once, lifts its front
   wheel when it pulls away and its back one when you brake, throws you off sooner than the others, and is no good at golf.
 
+### Wheelies, endos and flips
+
+Hold **G**, B on a gamepad or the triangle on a wheel, and the pedals do something else. All of it can be changed in
+Settings, Buttons, like the rest.
+
+- **Wheelie:** gas lifts the front wheel, the brake brings it down again. Up to a point it falls back by itself, and
+  past that it goes over. The higher it is, the less gas it takes, so ease off as it comes up and hold it there.
+- **Endo:** the same with the brakes, on the front wheel. It lasts as long as there is speed left to brake away.
+- **Flips:** off a ramp or a ledge, hold the button in the air. Gas turns the bike over backwards, and the brake
+  forwards. Let go of the button, and the rider stops the turn and gets the wheels under them.
+
+They pay style points once both wheels are down again, and nothing if you fall. People get bored of the same thing over and
+over, so the next one pays more if you wait a little. On Relaxed you can't go over: the gas only says how high the wheel
+is, and no flip begins that there is no time for. On Normal the rider helps a little, and on Sim nobody does.
+
+The Divot is made for this and goes round twice where the others get round once. The Shank comes up at once and goes over
+as fast. The Mulligan takes a run-up to lift, but then it is the easiest to hold, and it pays the most. The Putter is short
+and nervous, and pays the least, because nobody takes it seriously.
+
 ## Style points
 
 They buy things in the shop, and nothing in there makes you faster, except that a bike rides like a bike. You earn them
 in every mode, for driving close and for doing well at what the mode is about:
 
-- **Everywhere:** near misses, cutting through traffic, drifts and jumps, 300 for a win, and something for every round
+- **Everywhere:** near misses, cutting through traffic, drifts, jumps and tricks on a bike, 300 for a win, and something for every round
   that you finish.
 - **Putt Palace:** holes in one, strokes under par, putts that went off a wall, and sending somebody else's ball away.
 - **Getaway:** the robber for swapping cars unseen, slipping away and every bag that gets out; the police for being

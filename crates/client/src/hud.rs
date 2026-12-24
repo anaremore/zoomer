@@ -664,8 +664,12 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let (device, settings) = (names.device, names.settings);
     let phrase = |a: &Action| matches!(a, Action::Phrase(_));
     let putts = game.world.putt.is_some();
+    let bike = game.world.car.kind.is_bike();
     let shown = |a: &Action| match a.group() {
         _ if *a == Action::Card => putts,
+        _ if *a == Action::Trick => bike && !putts,
+        // Bikes have neither, and tricks are on the same buttons.
+        _ if matches!(a, Action::GearDown | Action::GearUp | Action::Siren) && bike => false,
         _ if (putts || game.world.road.coasts() || game.world.is_cut_up() || game.world.chase.is_some()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
         Group::Others => online,
         Group::Alone => !online,

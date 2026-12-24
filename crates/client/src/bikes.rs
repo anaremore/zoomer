@@ -93,11 +93,13 @@ pub struct Stance {
     pub tuck: f32,
     /// Where the front wheel points, to the right.
     pub steered: f32,
+    /// Both wheels are in the air.
+    pub flying: bool,
 }
 
 impl Stance {
     /// Waiting, with a foot on the ground.
-    pub const PARKED: Self = Self { lean: 0.0, pitch: 0.0, foot: 1.0, tuck: 0.0, steered: 0.0 };
+    pub const PARKED: Self = Self { lean: 0.0, pitch: 0.0, foot: 1.0, tuck: 0.0, steered: 0.0, flying: false };
 
     pub fn of(car: &Car) -> Self {
         let b = car.balance();
@@ -106,18 +108,24 @@ impl Stance {
         let foot = 1.0 - ease(0.8, 2.6);
         // Sits up into the wind to brake.
         let tuck = ease(18.0, 45.0) * (1.0 + car.pull.0 / 8.0).clamp(0.0, 1.0);
-        Self { lean: b.lean - 0.11 * foot, pitch: b.pitch, foot, tuck, steered: car.steered }
+        Self { lean: b.lean - 0.11 * foot, pitch: b.pitch, foot, tuck, steered: car.steered, flying: b.flying }
     }
 
-    /// Leans it over the line between its tires, and tips it over one of them.
+    /// Leans it over the line between its tires, and tips it over one of them, or in the air over its own middle.
     pub fn place(&self, kind: CarKind) -> Transform {
         let Some(make) = make(kind) else { return Transform::IDENTITY };
-        let over = Vec3::Z * if self.pitch > 0.0 { make.rear.0 } else { make.fit.front.1 };
+        let over = if self.flying { Vec3::Y * sim::turns_around(kind) } else { Vec3::Z * if self.pitch > 0.0 { make.rear.0 } else { make.fit.front.1 } };
         Transform::from_rotation(Quat::from_rotation_z(-self.lean))
             * Transform::from_translation(over)
             * Transform::from_rotation(Quat::from_rotation_x(self.pitch))
             * Transform::from_translation(-over)
     }
+}
+
+/// Where a bike in the air is. How it is tilted has nothing to do with the ground any more.
+pub fn flying(road: sim::Road, car: &Car) -> Transform {
+    Transform::from_translation(crate::track::at(road, car.x, car.fall.y, car.s)).with_rotation(crate::track::lying(road, car.s, car.heading()))
+        * Stance::of(car).place(car.kind)
 }
 
 /// How far a bike that lies on its side has to come up to lie on the road and not in it.
@@ -200,12 +208,17 @@ pub fn rides(kind: CarKind, frame: &Frame, stance: &Stance) -> Pose {
     let from_bike = place.compute_affine().inverse();
     let tuck = stance.tuck * make.tucks;
     // Slides to the inside, and back to make room.
-    pose.hips = Vec3::new(stance.lean * 0.05, 0.0, tuck * 0.07);
+    let ease = |t: f32| t.clamp(0.0, 1.0) * t.clamp(0.0, 1.0) * (3.0 - 2.0 * t.clamp(0.0, 1.0));
+    // Low over the tank to turn over in the air.
+    let curled = if stance.flying { ease((stance.pitch.abs() - 0.35) / 0.8) } else { 0.0 };
+    // And over the back wheel to hold it down there.
+    let behind = ease(-stance.pitch / 0.5) * (1.0 - curled);
+    pose.hips = Vec3::new(stance.lean * 0.05, 0.05 * behind, tuck * 0.07 + 0.16 * behind);
     // Hangs in a little further than the bike does, but looks at the road with level eyes.
     let grips = [-1.0, 1.0].map(|side| {
         from_bike.transform_point3(steer(kind, stance.steered).transform_point(grip(kind, side)))
     });
-    let mut forward = 0.10 + make.leans + tuck * (0.62 - make.leans * 0.4) + stance.pitch.max(0.0) * 0.6;
+    let mut forward = 0.10 + make.leans + tuck * (0.62 - make.leans * 0.4) + stance.pitch.clamp(0.0, 0.9) * 0.6 * (1.0 - curled) + 0.45 * curled;
     // And as far forward as it takes to get hold of both ends of the handlebars.
     let arms = (frame.arm + frame.forearm + 0.05) * 0.97;
     for _ in 0..16 {

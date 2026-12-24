@@ -80,6 +80,10 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   on, `-- exits` sends them off a lip straight and across, and `-- trace` prints one such flight. How it is drawn is in
   `crates/client/src/tumbling.rs`, and how others hear of it in `crates/protocol/src/tilt.rs`. In a match,
   `--net-tip 20` turns a car over after so many seconds.
+- Wheelies, endos and flips are in `crates/sim/src/tricks.rs`, with what they pay, and what each bike is good at is
+  `Stunt` in its `CarSpec`. `cargo run --release -p sim --example tricks` has somebody with slow hands try all of them on
+  every bike and prints how long they stay up, which jumps are long enough for a flip, and the points of a minute of it.
+  Look there after changing any number. `trick=` in a list for `--postcards` films one.
 - Movie Studio: which film is where, the falling fronts, the feet, the ramps and the paper stars are the tables at the top
   of `crates/sim/src/studio.rs`. All that moves there depends on nothing but the tick. Traffic keeps to the outer lanes.
   Its look is in `crates/client/src/studio`: `mod.rs` has the colors and the light of each film, which changes in the dark

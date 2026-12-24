@@ -1,4 +1,4 @@
-//! How a car is told to others that is not flat on level ground: in the air, or on its side or roof.
+//! How a car is told to others that is not flat on level ground: in the air, or on its side or roof. A bike only in the air.
 
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +21,9 @@ const ON: f32 = 0.05;
 
 impl Tilt {
     pub fn of(car: &sim::Car) -> Option<Self> {
-        let t = car.tumble?.tilt;
+        let b = Some(car.balance()).filter(|b| b.flying);
+        let spins = b.map(|b| sim::Tilt { roll: b.lean, pitch: sim::wrap(b.pitch), rolling: 0.0, pitching: b.pitching });
+        let t = car.tumble.map(|t| t.tilt).or(spins)?;
         Some(Self {
             y: cm(car.fall.y) as i16,
             rise: cm(car.fall.rise) as i16,
@@ -37,15 +39,17 @@ impl Tilt {
         sim::Tilt { roll: rad(self.roll), pitch: rad(self.pitch), rolling: rad(self.rolling), pitching: rad(self.pitching) }
     }
 
-    /// How high it is and how it lies some time later, above ground that is `floor` high there.
-    pub fn ahead(&self, floor: f32, seconds: f32) -> (f32, sim::Tilt) {
+    /// How high it is and how it lies some time later, above ground that is `floor` high there. A bike goes
+    /// all the way `round`.
+    pub fn ahead(&self, floor: f32, seconds: f32, round: bool) -> (f32, sim::Tilt) {
         let (y, rise) = (f32::from(self.y) / 100.0, f32::from(self.rise) / 100.0);
         let mut tilt = self.tilt();
         let later = y + rise * seconds - G / 2.0 * seconds * seconds;
         // What the ground does to it nobody can guess, so it turns less and less from there on.
         let turns = if later > floor + ON { seconds } else { seconds.min(0.06) };
         tilt.roll = sim::wrap(tilt.roll + tilt.rolling * turns);
-        tilt.pitch = (tilt.pitch + tilt.pitching * turns).clamp(-1.57, 1.57);
+        let pitch = tilt.pitch + tilt.pitching * turns;
+        tilt.pitch = if round { sim::wrap(pitch) } else { pitch.clamp(-1.57, 1.57) };
         (later.max(floor), tilt)
     }
 }

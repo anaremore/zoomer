@@ -916,6 +916,7 @@ impl Car {
             pitch: self.stands.map_or(0.0, |s| s.pitch as f32 / 100.0),
             y: 0.0,
             lies: false,
+            flies: false,
         };
         let (mut turn, mut accel) = (self.turn as f32 / 1000.0, self.accel as f32 / 4.0);
         let mut spin = self.spin as f32 / 1000.0;
@@ -942,10 +943,18 @@ impl Car {
         if road.hilly() && self.stands.is_none() {
             let floor = road.floor(p.x, p.s);
             let (y, tilt) = match self.tilt {
-                Some(t) => t.ahead(floor, seconds.clamp(0.0, MOST_AHEAD)),
+                Some(t) => t.ahead(floor, seconds.clamp(0.0, MOST_AHEAD), false),
                 None => (floor, sim::Tilt::on(road, p.x, p.s, p.heading)),
             };
             (p.y, p.lean, p.pitch, p.lies) = (y, tilt.roll, tilt.pitch, self.tilt.is_some() && tilt.up() < 0.5);
+        } else if road.hilly() {
+            p.y = road.floor(p.x, p.s);
+            if let Some(t) = self.tilt {
+                let (y, tilt) = t.ahead(p.y, seconds.clamp(0.0, MOST_AHEAD), true);
+                p.flies = y > p.y;
+                // Once it is down, all that is known is that it is on both wheels or its rider off it.
+                (p.y, p.pitch) = (y, if p.flies { tilt.pitch } else { 0.0 });
+            }
         }
         p
     }
@@ -971,6 +980,8 @@ pub struct Pose {
     pub y: f32,
     /// On its side or roof, or about to be.
     pub lies: bool,
+    /// A bike with both wheels in the air. Its `pitch` is measured from the road then, and goes all the way round.
+    pub flies: bool,
 }
 
 // --------------------------------------------------------------- Encoding

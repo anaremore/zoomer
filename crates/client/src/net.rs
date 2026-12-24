@@ -240,6 +240,8 @@ pub struct Remote {
     /// How high a car is there, and whether it lies on its side or roof.
     pub up: f32,
     pub lies: bool,
+    /// Whether a bike has both wheels in the air: see `protocol::Pose`.
+    pub flies: bool,
     pub boosting: bool,
     pub horn: bool,
     pub siren: bool,
@@ -269,7 +271,12 @@ impl Remote {
     /// Their car as we know it.
     pub fn sits_in(&self) -> sim::Car {
         let mut car = sim::Car::new(self.kind).leaning(self.lean, self.pitch);
-        if self.up != 0.0 || self.lies {
+        if self.kind.is_bike() {
+            car.fall.y = self.up;
+            if self.flies {
+                car = car.flying(self.up, self.lean, self.pitch);
+            }
+        } else if self.up != 0.0 || self.lies {
             car = car.tilted(self.up, self.tilt());
         }
         (car.x, car.s, car.speed) = (self.car.x, self.car.s, self.car_speed);

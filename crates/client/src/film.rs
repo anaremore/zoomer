@@ -147,7 +147,10 @@ pub fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
         (w.car.x, w.car.s) = (mix(w.car.x, next.car.x), mix(w.car.s, next.car.s));
         (w.car.yaw, w.car.drift) = (turn(w.car.yaw, next.car.yaw), turn(w.car.drift, next.car.drift));
         let (from, to) = (w.car.balance(), next.car.balance());
-        w.car = w.car.leaning(mix(from.lean, to.lean), mix(from.pitch, to.pitch));
+        // On the ground it turns around a tire, and in the air around itself, so there is nothing between the two.
+        if from.flying == to.flying {
+            w.car.balance_at(mix(from.lean, to.lean), turn(from.pitch, to.pitch));
+        }
         if (next.car.fall.y - w.car.fall.y).abs() < 3.0 {
             w.car.fall.y = mix(w.car.fall.y, next.car.fall.y);
             crate::tumbling::between(&mut w.car, &next.car, t);

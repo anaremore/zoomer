@@ -358,7 +358,7 @@ impl CarKind {
                 mass: 0.26,
                 crash_speed: 14.0,
                 special: true,
-                cycle: Some(Cycle { base: 1.40, nimble: 9.6, steady: 80.0, pulls: 1.25, stoppie: 10.0, wheelie: 11.2, clings: 6.0, knobs: 0.0, springy: 0.0, stunt: Stunt { lifts: 9.5, digs: 11.0, falls: 5.0, tips: (0.72, 0.68), turns: (10.0, 5.0), saves: (0.65, 0.45), show: 1.0 } }),
+                cycle: Some(Cycle { base: 1.40, nimble: 9.6, steady: 80.0, pulls: 1.25, stoppie: 10.0, wheelie: 12.5, clings: 6.0, knobs: 0.0, springy: 0.0, stunt: Stunt { lifts: 9.5, digs: 11.0, falls: 5.0, tips: (0.72, 0.68), turns: (10.0, 5.0), saves: (0.65, 0.45), show: 1.0 } }),
                 ..coupe
             },
             CarKind::DirtBike => CarSpec {

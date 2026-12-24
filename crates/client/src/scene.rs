@@ -1521,6 +1521,9 @@ pub fn pose(w: &sim::World) -> Transform {
     if let Some(t) = &car.tumble {
         return crate::tumbling::place(w.road, car.kind, (car.x, car.fall.y, car.s), car.heading(), &t.tilt) * Transform::from_rotation(lean(car));
     }
+    if car.balance().flying {
+        return bikes::flying(w.road, car) * Transform::from_rotation(lean(car));
+    }
     let (y, tilt) = if w.road == Road::PuttPalace {
         palace::riding(car.kind, sim::Vec3 { x: car.x, y: car.fall.y, s: car.s }, car.heading())
     } else if w.road.hilly() && car.fall.y >= 0.0 {
@@ -2184,7 +2187,10 @@ fn camera(
             // The rider leans with the bike, but keeps the horizon nearly level.
             let stance = Stance::of(car);
             let level = Transform::from_isometry(stance.place(car.kind).to_isometry().inverse());
-            let tilt = Quat::from_rotation_z(-stance.lean * 0.30 * effects) * Quat::from_rotation_x(stance.pitch * (0.2 + 0.3 * effects) - 0.13);
+            // A flip goes round with those who like that, and past the others, who keep the road in sight.
+            let flips = if stance.flying { ((stance.pitch.abs() - 0.5) / 0.9).clamp(0.0, 1.0) } else { 0.0 };
+            let share = (0.2 + 0.3 * effects) * (1.0 - flips) + if effects > 0.6 { flips } else { 0.0 };
+            let tilt = Quat::from_rotation_z(-stance.lean * 0.30 * effects) * Quat::from_rotation_x(stance.pitch * share - 0.13);
             transform.rotation = (pose(&game.world) * level).rotation * tilt * look;
         }
     }

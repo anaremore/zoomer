@@ -40,9 +40,10 @@ fn less(a: Pose, b: Pose) -> Pose {
         heading: sim::wrap(a.heading - b.heading),
         steered: a.steered - b.steered,
         lean: sim::wrap(a.lean - b.lean),
-        pitch: a.pitch - b.pitch,
+        pitch: sim::wrap(a.pitch - b.pitch),
         y: a.y - b.y,
         lies: false,
+        flies: false,
     }
 }
 
@@ -111,9 +112,10 @@ impl Track {
             heading: p.heading + off.heading,
             steered: p.steered + off.steered,
             lean: p.lean + off.lean,
-            pitch: p.pitch + off.pitch,
+            pitch: sim::wrap(p.pitch + off.pitch),
             y: p.y + off.y,
             lies: p.lies,
+            flies: p.flies,
         }
     }
 
@@ -179,6 +181,7 @@ impl Track {
             pitch: p.pitch,
             up: p.y,
             lies: p.lies,
+            flies: p.flies,
             boosting: flags & BOOSTING != 0,
             horn: flags & HORN != 0,
             siren: flags & SIREN != 0,

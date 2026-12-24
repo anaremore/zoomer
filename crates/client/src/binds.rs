@@ -26,6 +26,8 @@ pub enum Action {
     Lob,
     GearDown,
     GearUp,
+    /// On a bike: lifts a wheel, and turns it over in the air.
+    Trick,
     Camera,
     LookLeft,
     LookRight,
@@ -81,8 +83,8 @@ pub enum Group {
 }
 
 impl Action {
-    pub const ALL: [Action; 42] = [
-        Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
+    pub const ALL: [Action; 43] = [
+        Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Trick, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
         Door, Run, Jump, Fix, Chat, Talk, Phrase(0), Phrase(1), Phrase(2), Phrase(3), Phrase(4), Phrase(5), Again, NewTraffic,
         Traffic, Mode, Course, Car, Bot, NewBall, Help, Softer, Stronger,
         Picture, Clip, Card, Emote,
@@ -94,7 +96,7 @@ impl Action {
 
     pub fn group(self) -> Group {
         match self {
-            Gas | Brake | Left | Right | Handbrake | Boost | Lob | GearDown | GearUp | Camera | LookLeft | LookRight
+            Gas | Brake | Left | Right | Handbrake | Boost | Lob | GearDown | GearUp | Trick | Camera | LookLeft | LookRight
             | LookBack | Horn | Siren => Group::Driving,
             Door | Run | Jump | Fix => Group::Walking,
             Chat | Talk | Phrase(_) => Group::Others,
@@ -115,6 +117,7 @@ impl Action {
             Lob => "Lob",
             GearDown => "Gear down, reverse",
             GearUp => "Gear up",
+            Trick => "Bike tricks (hold)",
             Camera => "Camera",
             LookLeft => "Look left",
             LookRight => "Look right",
@@ -159,6 +162,7 @@ impl Action {
             Lob => "lob",
             GearDown => "gear_down",
             GearUp => "gear_up",
+            Trick => "trick",
             Camera => "camera",
             LookLeft => "look_left",
             LookRight => "look_right",
@@ -208,7 +212,7 @@ impl Action {
         match self {
             // These walk as well.
             Gas | Brake | Left | Right | LookLeft | LookRight | LookBack | Door | Camera => everywhere,
-            Handbrake | Boost | Lob | GearDown | GearUp | Horn | Siren => Place { walking: false, ..everywhere },
+            Handbrake | Boost | Lob | GearDown | GearUp | Trick | Horn | Siren => Place { walking: false, ..everywhere },
             Run | Jump | Fix => Place { driving: false, ..everywhere },
             Chat | Talk | Phrase(_) => Place { alone: false, ..everywhere },
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Place { online: false, ..everywhere },
@@ -224,8 +228,9 @@ impl Action {
     fn clashes(self, other: Action) -> bool {
         let (a, b) = (self.place(), other.place());
         // The paddles are gears with a manual gearbox, and otherwise boost and lob.
+        // Bikes have neither gears nor a siren.
         // The wheel of emotes leaves it to the stick to open it if somebody talks with its button.
-        let shared = |one: Action, rest: Action| one.is_gear() && matches!(rest, Boost | Lob) || (one, rest) == (Emote, Talk);
+        let shared = |one: Action, rest: Action| one.is_gear() && matches!(rest, Boost | Lob) || one == Trick && matches!(rest, GearDown | GearUp | Siren) || (one, rest) == (Emote, Talk);
         self != other
             && (a.driving && b.driving || a.walking && b.walking)
             && (a.online && b.online || a.alone && b.alone)
@@ -250,6 +255,7 @@ impl Action {
                 Lob => [key(ControlLeft), key(ControlRight)],
                 GearDown => [key(KeyQ), None],
                 GearUp | Fix => [key(KeyE), None],
+                Trick => [key(KeyG), key(KeyK)],
                 Camera => [key(Tab), None],
                 LookLeft | LookRight => none,
                 LookBack => [key(KeyZ), None],
@@ -282,7 +288,7 @@ impl Action {
                 // Fingers that have nothing else to do while the thumbs steer and pull the handbrake.
                 Boost => [button(pad::RB), None],
                 Lob => [button(pad::LB), None],
-                GearUp | Run => [button(pad::B), None],
+                GearUp | Run | Trick => [button(pad::B), None],
                 GearDown | Fix => [button(pad::X), None],
                 Camera => [button(pad::Y), None],
                 Horn => [button(pad::LEFT_STICK), None],
@@ -314,7 +320,7 @@ impl Action {
                 LookRight => [button(wheel::D_PAD + 1), None],
                 LookBack => [button(wheel::D_PAD + 2), None],
                 Horn | Fix => [button(0), None],
-                Siren => [button(3), None],
+                Siren | Trick => [button(3), None],
                 Door => [button(wheel::D_PAD), None],
                 Talk => [button(10), button(11)],
                 Card => [button(8), None],

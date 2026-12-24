@@ -80,5 +80,5 @@ pub fn between(a: &mut sim::Car, b: &sim::Car, t: f32) {
 pub fn mix(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
     let roll = wrap(b.0 - a.0);
     if roll.abs() > 1.5 { return if t < 0.5 { a } else { b } }
-    (wrap(a.0 + roll * t), a.1 + (b.1 - a.1) * t)
+    (wrap(a.0 + roll * t), wrap(a.1 + wrap(b.1 - a.1) * t))
 }
