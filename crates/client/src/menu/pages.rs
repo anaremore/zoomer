@@ -426,6 +426,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let wanted = match sim::Road::LEGENDARY.into_iter().find(|r| r.legend() == car) {
         _ if let Some(price) = shop::price(car) => match price.checked_sub(settings.style_points) {
             Some(more) if more > 0 => format!("{} style points. {} more to go", thousands(price), thousands(more)),
+            _ if price > settings.spendable() => goods::ON_TABLE.into(),
             _ if v.menu.asking.is_some() => format!("Buy it for {} style points?", thousands(price)),
             _ => format!("Yours for {} style points. Choose it to buy it", thousands(price)),
         },

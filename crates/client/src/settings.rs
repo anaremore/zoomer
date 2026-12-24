@@ -152,6 +152,8 @@ pub struct Settings {
     pub unlocked: Vec<CarKind>,
     /// Earned by finishing rounds, to spend on looks.
     pub style_points: u32,
+    /// How many of them lie on a table in the casino, which the shop can't have. Never saved.
+    pub on_table: u32,
     /// How it goes in the casino, and whether there are cards in it at all.
     pub evening: Evening,
     pub cards: bool,
@@ -264,6 +266,7 @@ impl Default for Settings {
             car: sim::CarKind::Coupe,
             unlocked: Vec::new(),
             style_points: 0,
+            on_table: 0,
             evening: Evening::default(),
             cards: true,
             bought: Vec::new(),
@@ -500,9 +503,14 @@ impl Settings {
         new
     }
 
+    /// Style points that don't lie on a table.
+    pub fn spendable(&self) -> u32 {
+        self.style_points.saturating_sub(self.on_table)
+    }
+
     /// Pays for a car with style points. Returns false, and takes nothing, if they can't.
     pub fn pay_for(&mut self, car: CarKind) -> bool {
-        let Some(price) = shop::price(car).filter(|p| *p <= self.style_points && !self.owns(car)) else { return false };
+        let Some(price) = shop::price(car).filter(|p| *p <= self.spendable() && !self.owns(car)) else { return false };
         self.style_points -= price;
         self.unlock(car)
     }
@@ -519,7 +527,7 @@ impl Settings {
 
     /// Returns false, and takes nothing, if they have it already, can't pay for it or have to earn it.
     pub fn buy(&mut self, item: &Item) -> bool {
-        if self.has(item) || item.price == 0 || self.style_points < item.price || self.waits_for(item).is_some() {
+        if self.has(item) || item.price == 0 || self.spendable() < item.price || self.waits_for(item).is_some() {
             return false;
         }
         self.style_points -= item.price;
@@ -1014,6 +1022,7 @@ mod tests {
             car: CarKind::IceCream,
             unlocked: vec![CarKind::Taxi],
             style_points: 20_000_001,
+            on_table: 0,
             evening: Evening::from_text("1798000000 1797000000 850"),
             cards: false,
             // One of these is from the future.

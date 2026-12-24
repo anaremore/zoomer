@@ -1450,7 +1450,7 @@ impl Party {
             (seat.ball_lead, seat.hit_by) = (0, None);
             seat.strikes = 0;
             (seat.lives, seat.fell) = (Lives::default(), 0);
-            (seat.idle, seat.pushed) = (begins, begins);
+            (seat.idle, seat.pushed, seat.punched) = (begins, begins, 0);
             // An evening goes from one event to the next without the lobby, and nobody takes a run of Cut Up along.
             (seat.run, seat.around) = Default::default();
         }
@@ -1544,6 +1544,20 @@ impl Party {
             }
         } else {
             let seat = self.seats.remove(at);
+            let mut news = Vec::new();
+            if let Some(traffic) = self.traffic.as_mut().filter(|_| playing && seat.playing) {
+                // Somebody else's car stays behind, and so does one they were only getting into.
+                if seat.sits() && seat.ride != traffic.own(seat.slot.into()) && let Some(body) = seat.stopped(traffic.road()) {
+                    news.extend(traffic.abandon(seat.ride, body, seat.last.damage.0));
+                    if let Some((y, rise, tilt)) = seat.tumbles(traffic.road(), seat.last.tick) {
+                        news.extend(traffic.leave_tumbling(seat.ride, y, rise, tilt));
+                    }
+                }
+                if let Some(vehicle) = seat.wants {
+                    traffic.let_be(vehicle, seat.slot);
+                }
+            }
+            self.tell(&news);
             self.keep_points(seat.friend, seat.points);
         }
         if self.host == id {
@@ -4112,8 +4126,10 @@ mod tests {
         t.wait(10.0);
         let setup = Setup { road: sim::Road::CarMeet.index(), ..t.room().setup };
         t.say(0, ToServer::Setup(setup)).unwrap();
-        // The first one waits there for the others.
+        // The first one waits there for the others. A punch in the last match was long after the start of this one.
+        t.rooms.rooms.values_mut().next().unwrap().seats[0].punched = 144_000;
         t.start();
+        assert_eq!(t.seat(0).punched, 0);
         let Phase::Playing { start, .. } = t.room().phase else { panic!() };
         assert!(tick_at(start, t.now) >= GO_TICK, "they don't wait for a countdown");
         // Longer than any match may take.
@@ -4140,6 +4156,24 @@ mod tests {
         assert!(t.seat(again).slot == 1 && t.room().players.len() == 4);
         t.say(2, ToServer::CloseMeet).unwrap();
         assert!(matches!(t.room().phase, Phase::Playing { .. }));
+        // As if one of them had got into the car of another one, who then leaves.
+        let (thief, car) = (t.seats[3].0.player, t.seat(again).ride);
+        t.rooms.rooms.values_mut().next().unwrap().seat(thief).unwrap().ride = car;
+        t.say(again, ToServer::Leave).unwrap();
+        t.say(2, ToServer::Leave).unwrap();
+        let next = t.enter("Next", join(&code, "")).unwrap();
+        t.wait(0.5);
+        assert!(t.seat(next).playing && t.seat(next).slot == 2, "nobody gets a car that somebody drives");
+        let last = t.enter("Last", join(&code, "")).unwrap();
+        t.wait(0.5);
+        assert!(!t.seat(last).playing);
+        // It stays there when they leave as well.
+        let stands = |t: &Table| t.party().traffic.as_ref().unwrap().place(car).is_some();
+        assert!(!stands(&t));
+        t.say(3, ToServer::Leave).unwrap();
+        assert!(stands(&t));
+        t.wait(0.5);
+        assert!(t.seat(last).playing && t.seat(last).slot == 1);
         t.say(0, ToServer::CloseMeet).unwrap();
         assert!(t.room().phase == Phase::Lobby && t.over().is_none());
     }

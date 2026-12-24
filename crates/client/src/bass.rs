@@ -53,6 +53,8 @@ impl Rig {
 const LIGHT: f32 = 0.50;
 /// How fast a push is over.
 const FADE: f32 = 6.5;
+/// Seconds from one flare of the light to the next, at least: more than 1.5 in a second is too much for some people.
+const REST: f32 = 0.7;
 /// Up to here it is as loud as it gets, and from there nobody notices it, in meters.
 const REACH: (f32, f32) = (6.0, 65.0);
 /// How far the speakers come out, in meters.
@@ -62,6 +64,9 @@ const PUSH: f32 = 0.045;
 pub struct Bass {
     /// How hard the last note still is, 0..1.
     pub hit: f32,
+    /// The same for the light under the car, which leaves out notes that come too soon. And seconds until it may flare again.
+    pub flare: f32,
+    rest: f32,
     /// How loud it is from here, and from where, as the mixer wants it.
     pub loud: (f32, f32),
     /// For pictures, which have no sound.
@@ -96,12 +101,18 @@ pub fn plugin(app: &mut App) {
 fn listen(time: Res<Time<Real>>, ears: Res<Ears>, settings: Res<Settings>, game: Res<Game>, mut bass: ResMut<Bass>) {
     // Asked for in any case, or they would all come at once later.
     let fresh = ears.beat.thump().map_or(0.0, |t| ((t.hard - LIGHT) / (1.0 - LIGHT)).max(0.0));
+    bass.rest = (bass.rest - time.delta_secs()).max(0.0);
     if bass.held {
-        bass.hit = 0.9;
+        (bass.hit, bass.flare) = (0.9, 0.9);
     } else if !settings.big_bass || settings.music * settings.master <= 0.0 || game.paused {
-        bass.hit = 0.0;
+        (bass.hit, bass.flare) = (0.0, 0.0);
     } else {
-        bass.hit = (bass.hit * (-FADE * time.delta_secs()).exp()).max(fresh);
+        let left = (-FADE * time.delta_secs()).exp();
+        bass.hit = (bass.hit * left).max(fresh);
+        bass.flare *= left;
+        if bass.rest <= 0.0 && fresh > bass.flare {
+            (bass.flare, bass.rest) = (fresh, REST);
+        }
     }
 }
 

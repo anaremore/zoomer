@@ -2,6 +2,8 @@
 //! everything solid is, `city` is what one sees over the wall, `house` the one with the elevators and the coffee, and `tee`
 //! is where golf balls leave the building.
 
+use std::sync::LazyLock;
+
 use sim::rooftop::{BOARD, ISLANDS, LAMPS as MASTS, MATS, MATS_AT, POSTS, PYLONS, RAMP, RING, SCOPES, TEES_FROM, TEES_HALF, TUBS, WALL};
 
 use super::*;
@@ -58,6 +60,8 @@ pub fn floor(x: f32, s: f32) -> f32 {
 }
 
 pub fn build() -> Vec<Piece> {
+    // Here nobody waits for it.
+    LazyLock::force(&tee::NEEDED);
     let mut ground = ground();
     parked(Road::Rooftop, &mut ground);
     ground.as_ground();

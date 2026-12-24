@@ -10,7 +10,7 @@ use sim::{Act, Phase, TICK_RATE, casino::{POKER_STOOLS, STOOLS, TABLE}};
 use super::{characters, holdem, reels, room::{self, HEIGHT}, *};
 use crate::{
     audio::{Play as Sound, UiSound, casino as sounds},
-    binds::{Action, Labels, Names, Press},
+    binds::{Action, Labels, Names},
     clips::Told,
     hud::{ACCENT, CREAM as WORDS, DIM, PANEL},
     input::{Controls, Device, pad},
@@ -166,8 +166,8 @@ pub fn free_stool(game: &Game, session: &Session, settings: &Settings) -> Option
     let taken = match chair {
         0..CHAIRS => table(game, session).is_some_and(|t| t.chairs[chair].is_some()),
         MACHINES.. => machines.iter().any(|p| usize::from(p.machine) == chair - MACHINES),
-        // Whoever plays for the house gets up for people.
-        _ => holdem::table(game, session).is_some_and(|t| t.seats[chair - CHAIRS].is_some_and(|s| !s.bot)),
+        // Whoever plays for the house gets up for people, but not with cards in their hand.
+        _ => holdem::table(game, session).is_some_and(|t| !t.is_free(chair - CHAIRS)),
     };
     let you = session.room.as_ref()?.you;
     let plays = table(game, session).is_some_and(|t| t.chair_of(you).is_some()) || holdem::table(game, session).is_some_and(|t| t.seat_of(you).is_some()) || machines.iter().any(|p| p.player == you);
@@ -263,6 +263,7 @@ pub fn play(
     if play.is_none() {
         (me.pull, me.won) = (None, None);
     }
+    let mut down = 0u32;
     if let Some((t, chair)) = table.and_then(|t| Some((t, t.chairs[t.chair_of(you)?].as_ref()?))) {
         if t.stage == Stage::Paid {
             if me.paid[0] != Some(t.round) && !chair.hands.is_empty() {
@@ -271,6 +272,7 @@ pub fn play(
             }
         } else {
             me.open = (!chair.hands.is_empty()).then(|| chair.stake().into());
+            down = chair.stake().max(chair.bet).into();
         }
     } else if let Some((t, seat)) = poker.and_then(|t| Some((t, t.seats[t.seat_of(you)?].as_ref()?))) {
         if t.stage == poker::Stage::Over {
@@ -280,12 +282,24 @@ pub fn play(
             }
         } else {
             me.open = seat.plays.then_some(seat.put as i32);
+            down = seat.put;
+        }
+        // What is in front of whoever gets up goes with them.
+        if !me.up {
+            down += seat.stack;
         }
     } else if let Some(stake) = me.open.take() {
         // Whoever walks out of the casino in the middle of a hand leaves the chips there. A broken line costs nothing.
-        if session.room.is_none() && session.error.is_none() {
+        let left = session.room.is_none() && session.error.is_none();
+        // Neither does the host get out of one by sending everybody home.
+        let closed = session.status == Status::Lobby && session.room.as_ref().is_some_and(|r| r.you == r.host);
+        if left || closed {
             settle(&mut settings, -stake, now);
         }
+    }
+    // The shop can't have what lies here.
+    if settings.on_table != down {
+        settings.on_table = down;
     }
     if game.hands_off {
         return;
@@ -318,6 +332,10 @@ pub fn play(
     }
     // Whoever sits doesn't walk.
     c.drive = sim::Input::default();
+    // A number that picks an emote is no move.
+    if c.picking || c.holds(Action::Emote) && keys.any_just_pressed(DIGITS) {
+        return;
+    }
     if c.newly(Action::Camera) {
         me.above = !me.above;
     }
@@ -405,6 +423,9 @@ pub fn play(
     }
 }
 
+/// For the choices in their order.
+const DIGITS: [KeyCode; 5] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5];
+
 /// Moves the choice over what can be had now, and says what was chosen.
 fn choose(me: &mut Playing, can: &[bool], by: i32, takes: bool, clicked: Option<usize>, keys: &ButtonInput<KeyCode>, sounds: &mut MessageWriter<UiSound>) -> Option<usize> {
     let count = can.len() as i32;
@@ -416,7 +437,6 @@ fn choose(me: &mut Playing, can: &[bool], by: i32, takes: bool, clicked: Option<
         me.pick = next.unwrap_or(me.pick);
         sounds.write(UiSound::Move);
     }
-    const DIGITS: [KeyCode; 5] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5];
     let quick = clicked.or(DIGITS.iter().position(|k| keys.just_pressed(*k))).filter(|i| can.get(*i) == Some(&true));
     quick.or(takes.then_some(me.pick))
 }
@@ -724,6 +744,8 @@ fn deal(
         }
         stays
     });
+    // There is a pile for every number of points, so those that nobody has now go.
+    shapes.retain(|what, _| !matches!(what, What::Chips(_)) || all.iter().any(|l| l.what == *what));
     for Lie { key, what, to, from, wait } in all {
         if let Some((_, entity)) = there.get(&key) {
             if let Ok((_, mut slides)) = moving.get_mut(*entity) && slides.to != to {
@@ -966,7 +988,7 @@ impl<'a> Bar<'a> {
     }
 
     fn confirm(self) -> String {
-        if self.device == Device::Keyboard { self.names.marked(self.device, Press::Key(KeyCode::Space)) } else { self.names.confirm() }
+        self.names.taps()
     }
 
     /// Everything at the bottom of the screen.

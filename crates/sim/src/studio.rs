@@ -396,6 +396,13 @@ impl World {
 
     /// The player's car against the fronts that lie in the road, and what stands about at a meet. All of it is as solid as a wall.
     pub(crate) fn off_boards(&mut self) -> Option<Blow> {
+        // Flying over what is at the street too, so before anything asks how high it is.
+        let mut mine = self.car.body();
+        let inside = meet::off_street(self.road, (mine.s, mine.vs), 0.0);
+        if inside.0 != mine.s {
+            (mine.s, mine.vs) = inside;
+            self.car.take(&mine);
+        }
         if !(-0.1..100.0).contains(&self.car.fall.y) {
             return None;
         }
@@ -432,7 +439,12 @@ impl World {
         let (road, tick) = (self.road, self.tick);
         for i in 0..self.loose.len() {
             let mut b = self.loose[i].body;
-            if self.loose[i].is_gone() || b.vx.long_side(b.vs) < 0.01 {
+            (b.s, b.vs) = meet::off_street(road, (b.s, b.vs), 0.0);
+            self.loose[i].body = b;
+            // One that came down on the hedge at the street stands still, too, and has to get out of it. The longest
+            // is 15 m long.
+            let still = b.vx.long_side(b.vs) < 0.01 && meet::off_street(road, (b.s, 0.0), 8.5).0 == b.s;
+            if self.loose[i].is_gone() || still {
                 continue;
             }
             for ((x, s, half_width, half_length), high) in walls(road, tick) {

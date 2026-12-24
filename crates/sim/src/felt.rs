@@ -665,7 +665,12 @@ impl World {
         match self.putt {
             Some(round) => round.map().has_room(x, s),
             // Not inside the rock beside a car, nor off a ledge.
-            None => self.road.keep_in(x, s, foot::GIRTH) == x && (self.quarry.is_none() || (self.road.floor(x, s) - self.car.fall.y).abs() < 2.0),
+            None => {
+                let ledge = self.quarry.is_some() && (self.road.floor(x, s) - self.car.fall.y).abs() >= 2.0;
+                // Nor in what stands about at a meet, or they would come out on its other side.
+                let blocks = |b: meet::Solid| (x - b.x).abs() < b.half_width + foot::GIRTH && (s - b.s).abs() < b.half_length + foot::GIRTH;
+                self.road.keep_in(x, s, foot::GIRTH) == x && !ledge && !meet::solids(self.road).any(blocks)
+            }
         }
     }
 

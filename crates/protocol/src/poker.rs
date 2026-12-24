@@ -80,7 +80,7 @@ pub struct Table {
 /// What a player wants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Wish {
-    /// On that seat with so many points, which is what they can lose. A computer player there gets up.
+    /// On that seat with so many points, which is what they can lose. A computer player there gets up, see `Table::is_free`.
     Sit(u8, u32),
     Rise,
     Fold,
@@ -101,6 +101,18 @@ impl Table {
     /// Where somebody sits.
     pub fn seat_of(&self, player: u8) -> Option<usize> {
         self.seats.iter().position(|s| s.is_some_and(|s| !s.bot && s.player == player))
+    }
+
+    /// Whether a seat still plays for the pot.
+    pub fn is_in(&self, at: usize) -> bool {
+        self.seats[at].is_some_and(|s| s.plays && s.did != Did::Fold)
+    }
+
+    /// Whether somebody can sit down there now. Computer players get up for people, but not in the middle of a hand that
+    /// they can still win: that would decide it for everybody else.
+    pub fn is_free(&self, at: usize) -> bool {
+        let bets = matches!(self.stage, Stage::Bets { .. });
+        self.seats[at].is_none_or(|s| s.bot && !(bets && self.is_in(at)))
     }
 
     /// What is in the middle and in front of everybody.

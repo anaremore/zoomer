@@ -1,7 +1,7 @@
 //! The 19th Floor Tee: golf balls from the roof of The Loft at the roofs of its neighbors. Where a ball flies follows
 //! from how it was hit, so everybody is only told that. Nothing is won but a place on the board. Alone it needs no server.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::LazyLock};
 
 use protocol::tees::{Drive, Shot};
 use sim::{Phase, rooftop::{BOARD, MATS, MATS_AT}};
@@ -219,8 +219,8 @@ fn free(game: &Game) -> Option<usize> {
 pub fn prompt(game: &Game, me: &Golfer, names: Names) -> Option<String> {
     if me.plays() {
         return Some(match me.rises {
-            None => format!("{} Swing   {}{} Aim   {} Leave", names.confirm(), names.hint(Action::Left), names.hint(Action::Right), names.hint(Action::Door)),
-            Some(_) => format!("{} Hit it", names.confirm()),
+            None => format!("{} Swing   {}{} Aim   {} Leave", names.taps(), names.hint(Action::Left), names.hint(Action::Right), names.hint(Action::Door)),
+            Some(_) => format!("{} Hit it", names.taps()),
         });
     }
     free(game).map(|_| format!("{} Tee up", names.hint(Action::Door)))
@@ -242,21 +242,23 @@ pub fn play(time: Res<Time<Real>>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<B
     if !me.plays() {
         if c.newly(Action::Door) && !session.watching && let Some(mat) = free(&game) {
             c.drive.door = false;
-            (me.mat, me.aim, me.rises, me.since) = (Some(mat), 0.0, None, 60.0);
+            // Whoever comes with their foot on the gas doesn't swing yet.
+            (me.mat, me.aim, me.rises, me.since, me.held) = (Some(mat), 0.0, None, 60.0, c.raw.throttle > 0.5);
             sounds.write(UiSound::Confirm);
         }
         return;
     }
     c.sits = true;
-    let drive = std::mem::take(&mut c.drive);
+    // On foot only `raw` knows about pedals and steering.
+    c.drive = sim::Input::default();
     if c.newly(Action::Door) {
         (me.mat, me.rises) = (None, None);
         sounds.write(UiSound::Back);
         return;
     }
-    me.aim = (me.aim + drive.steer * dt * if me.rises.is_some() { 0.12 } else { 0.55 }).clamp(-WIDE, WIDE);
+    me.aim = (me.aim + c.raw.steer * dt * if me.rises.is_some() { 0.12 } else { 0.55 }).clamp(-WIDE, WIDE);
     // The gas does it too, for those whose hands are on a wheel.
-    let gas = drive.throttle > 0.5;
+    let gas = c.raw.throttle > 0.5;
     let taps = c.confirm || keys.just_pressed(KeyCode::Space) || mouse.just_pressed(MouseButton::Left) || gas && !me.held;
     me.held = gas;
     if let Some(t) = &mut me.rises {
@@ -468,6 +470,9 @@ pub enum Part {
     Board(String),
 }
 
+/// The same every time, and a lot of balls to hit for it.
+pub static NEEDED: LazyLock<[f32; 5]> = LazyLock::new(needed);
+
 /// How much is needed for each target, if one aims right.
 fn needed() -> [f32; 5] {
     std::array::from_fn(|i| {
@@ -492,7 +497,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let hidden = Transform::from_scale(Vec3::ZERO);
     let mut bar = Shape::new();
     signs::board(&mut bar, v(0.0, TALL / 2.0, 0.0), (0.34, TALL + 0.16), Corner::Round(0.08), (0.06, 0.035), BRASS, IRON);
-    let needed = needed();
+    let needed = *NEEDED;
     for (i, power) in needed.into_iter().enumerate() {
         let y = power * TALL;
         bar.glowing().quad(v(0.17, y - 0.012, 0.01), v(0.24, y - 0.012, 0.01), v(0.24, y + 0.012, 0.01), v(0.17, y + 0.012, 0.01), GOLD);

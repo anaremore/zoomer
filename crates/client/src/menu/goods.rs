@@ -51,7 +51,7 @@ impl Filter {
         match self {
             Filter::All => true,
             Filter::Mine => settings.has(item),
-            Filter::Afford => !settings.has(item) && item.price > 0 && item.price <= settings.style_points,
+            Filter::Afford => !settings.has(item) && item.price > 0 && item.price <= settings.spendable(),
         }
     }
 
@@ -59,7 +59,7 @@ impl Filter {
         match self {
             Filter::All => true,
             Filter::Mine => settings.owns(bike),
-            Filter::Afford => !settings.owns(bike) && shop::price(bike).is_some_and(|p| p <= settings.style_points),
+            Filter::Afford => !settings.owns(bike) && shop::price(bike).is_some_and(|p| p <= settings.spendable()),
         }
     }
 }
@@ -213,9 +213,9 @@ impl Ctx<'_> {
         self.sounds.write(UiSound::Confirm);
         let (mut setup, car) = (self.settings.solo, self.settings.car);
         setup.seed = random_seed();
-        // Cut Up has no ball, no end and no entrance to show them with. The other two need a referee.
+        // Cut Up and meets have no ball, no end and no entrance to show them with. The others need a referee.
         let shows = matches!(item.shelf(), Shelf::Blast | Shelf::Moves | Shelf::Ball | Shelf::Trail | Shelf::Entrance);
-        if setup.is_cut_up() && shows || setup.is_getaway() || setup.is_downhill() {
+        if (setup.is_cut_up() || setup.is_meet()) && shows || setup.is_getaway() || setup.is_downhill() || setup.road == sim::Road::Casino {
             setup = MatchSetup { road: default(), seed: setup.seed, ..default() };
         }
         match item.shelf() {
@@ -263,7 +263,7 @@ impl Ctx<'_> {
     /// Buys the car on the turntable, once they are sure.
     pub(super) fn buy_car(&mut self, car: CarKind) {
         let which = Some(usize::from(car.index()));
-        if self.menu.asking != which && shop::price(car).is_some_and(|p| p <= self.settings.style_points) {
+        if self.menu.asking != which && shop::price(car).is_some_and(|p| p <= self.settings.spendable()) {
             self.menu.asking = which;
             self.sounds.write(UiSound::Move);
         } else if self.settings.pay_for(car) {
@@ -282,7 +282,7 @@ impl Ctx<'_> {
             outfit.take_off(item);
         } else if self.settings.has(item) {
             outfit.put_on(item);
-        } else if item.price == 0 || self.settings.style_points < item.price || self.settings.waits_for(item).is_some() {
+        } else if item.price == 0 || self.settings.spendable() < item.price || self.settings.waits_for(item).is_some() {
             self.sounds.write(UiSound::Back);
             return;
         } else if self.menu.asking != Some(which) {
@@ -412,7 +412,7 @@ fn thing(v: &View, rows: Rows, i: usize, fresh: bool) -> El {
     } else if v.menu.asking == Some(i) {
         row.kids([bold(format!("Buy for {}?", thousands(item.price)), 24.0, ink(CREAM))])
     } else {
-        let enough = s.style_points >= item.price;
+        let enough = s.spendable() >= item.price;
         row.kids([bold(thousands(item.price), 24.0, ink(if enough { CREAM } else { DIM }))])
     }
 }
@@ -424,7 +424,7 @@ fn bike(v: &View, rows: Rows, bike: CarKind) -> El {
         _ if s.car == bike && s.owns(bike) => ("Yours, and in use".into(), ACCENT),
         _ if s.owns(bike) => ("Yours".into(), CREAM),
         _ if v.menu.asking == Some(usize::from(bike.index())) => (format!("Buy for {}?", thousands(price)), CREAM),
-        _ => (thousands(price), if s.style_points >= price { CREAM } else { DIM }),
+        _ => (thousands(price), if s.spendable() >= price { CREAM } else { DIM }),
     };
     rows.row(id, HIGH).kids([medium(bike.spec().name, 26.0, ink(CREAM)), spring(), bold(word, 24.0, ink(color))])
 }
@@ -513,11 +513,16 @@ fn offer(s: &Settings, asked: bool, item: &'static Item) -> String {
     pay(s, asked, item.price)
 }
 
+/// Why nobody can pay with what they have bet.
+pub const ON_TABLE: &str = "Those points are on a table. Come back with them, if you can.";
+
 fn pay(s: &Settings, asked: bool, price: u32) -> String {
     let short = price.checked_sub(s.style_points);
+    let bet = price > s.spendable();
     let price = thousands(price);
     match short {
         Some(short) if short > 0 => format!("{} points to go. Near misses, cuts and slides pay.", thousands(short)),
+        _ if bet => ON_TABLE.into(),
         _ if asked => format!("Choose it again to pay {price}."),
         _ => format!("Choose it to buy it for {price}."),
     }

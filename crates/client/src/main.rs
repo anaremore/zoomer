@@ -929,7 +929,9 @@ fn menu_keys(
         }
         // There is no traffic on the putting course, and only golf. On the endless road nothing can be changed.
         let putts = game.world.putt.is_some();
-        if controls.newly(Action::NewTraffic) && !putts && !endless {
+        // Nor is there anything of that at a meet, and starting over would put them back into their car.
+        let fixed = endless || game.world.is_meet();
+        if controls.newly(Action::NewTraffic) && !putts && !fixed {
             game.seed = game.seed.wrapping_add(1);
             if game.week.take().is_some() {
                 // The seed of the week is nobody's to try others next to.
@@ -937,13 +939,13 @@ fn menu_keys(
             }
             game.restart(settings.drives());
         }
-        if controls.newly(Action::Traffic) && !putts && !endless {
+        if controls.newly(Action::Traffic) && !putts && !fixed {
             game.density = (game.density + 1) % SPACINGS.len();
             game.restart(settings.drives());
         }
         if controls.newly(Action::Mode) && putts {
             game.say("ALWAYS GOLF HERE", 1.2);
-        } else if controls.newly(Action::Mode) && !endless {
+        } else if controls.newly(Action::Mode) && !fixed {
             game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
             game.restart(settings.drives());
         }
@@ -953,7 +955,7 @@ fn menu_keys(
             let name = game.road.name();
             game.say(name, 1.5);
         }
-        if controls.newly(Action::NewBall) && game.density == NO_TRAFFIC && !putts {
+        if controls.newly(Action::NewBall) && game.density == NO_TRAFFIC && !putts && !fixed {
             game.world.drop_ball(70.0);
             (game.recorder, game.dropped) = (None, true);
         }

@@ -62,8 +62,13 @@ fn hang(
 ) {
     for (glow, on, layers) in &glows {
         let Ok((parts, ghost)) = vehicles.get(on.parent()) else { continue };
-        let has = parts.is_some_and(|all| all.iter().any(|c| hung.contains(c)));
-        if has || !glow.bass().is_some_and(|rig| rig.is_caller()) {
+        let old = parts.and_then(|all| all.iter().find(|c| hung.contains(*c)));
+        let wants = glow.bass().is_some_and(|rig| rig.is_caller());
+        // The car of another player stays the same entity whatever they drive.
+        if let Some(old) = old.filter(|_| !wants) {
+            commands.entity(old).despawn();
+        }
+        if old.is_some() || !wants {
             continue;
         }
         let place = commands.spawn((Hung::default(), Transform::from_translation(HOOK), Visibility::default(), ChildOf(on.parent()))).id();

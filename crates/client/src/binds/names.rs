@@ -344,6 +344,11 @@ impl<'a> Names<'a> {
         }
     }
 
+    /// The same in the middle of a round, where Enter opens the chat.
+    pub fn taps(self) -> String {
+        if self.device == Device::Keyboard { self.marked(self.device, Press::Key(KeyCode::Space)) } else { self.confirm() }
+    }
+
     /// Back, in the menus.
     pub fn back(self) -> String {
         match self.device {

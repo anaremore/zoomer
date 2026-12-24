@@ -141,6 +141,7 @@ impl Walker {
             self.vx *= -0.3;
         }
         self.s = self.s.clamp(ROAD_START, road.end());
+        (self.s, self.vs) = meet::off_street(road, (self.s, self.vs), GIRTH);
     }
 
     /// Walks, runs or stops the way the player wants to.

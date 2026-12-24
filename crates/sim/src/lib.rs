@@ -1245,11 +1245,16 @@ impl World {
 
     pub fn set_player(&mut self, slot: usize, kind: CarKind, paint: u32) {
         let own = self.own(slot) as usize;
+        let other = self.traffic.vehicles[own].kind != Kind::Own(kind);
         *self.traffic.change(own) = Vehicle { kind: Kind::Own(kind), color: paint, ..self.traffic.vehicles[own] };
         // At a meet it may stand somewhere already, as something else.
         if let Some(l) = self.loose.iter_mut().find(|l| l.vehicle as usize == own) {
             let spec = kind.spec();
             (l.body.half_width, l.body.half_length, l.body.mass) = (spec.half_width, spec.half_length, spec.mass);
+            if other {
+                // A bike may lie there, and a car on its side or its roof. The new one stands on its wheels.
+                (l.roll, l.roll_speed) = (0.0, 0.0);
+            }
         }
     }
 

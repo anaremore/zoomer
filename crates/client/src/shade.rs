@@ -154,9 +154,9 @@ struct Under;
 /// Nobody sees it from further away, and the engine sorts lamps for every part of the picture.
 const GLOWS: f32 = 160.0;
 
-/// What it goes through in a light show: a flash of each, in this order. Never more than three in a second,
-/// which some people can't stand.
-const FLASHES: f32 = 2.5;
+/// What it goes through in a light show: a flash of each, in this order. Never more than 1.5 in a second, as
+/// some people can't stand that.
+const FLASHES: f32 = 1.5;
 const SHOW: [Rgb; 6] = [0xFFC23C, 0xFF5A3C, 0xFF3CA0, 0x9A5CFF, 0x2FB8FF, 0x3CFF9A];
 
 /// How far every lamp reaches as far as the engine knows. It forgets one that the camera is out of reach of, now that
@@ -196,7 +196,7 @@ fn glow(
         let show = shows.of(car.parent(), Trick::Glow);
         let color = match show {
             Some(t) => SHOW[(t * FLASHES) as usize % SHOW.len()],
-            None => colors[(time.elapsed_secs() * 1.6) as usize % colors.len()],
+            None => colors[(time.elapsed_secs() * FLASHES) as usize % colors.len()],
         };
         let ahead = place.forward();
         let yaw = (ahead.x.atan2(ahead.z) / PI).rem_euclid(1.0);
@@ -206,7 +206,9 @@ fn glow(
         light.color = Color::srgb_u8((color >> 16) as u8, (color >> 8) as u8, color as u8);
         // Roads are violet, and gold on that is brown unless there is more of it.
         let warm = 1.0 + 0.7 * (1.0 - (color & 0xFF) as f32 / 255.0);
-        light.intensity = 4.0 * PI * share * warm * if it.1.is_some_and(Rig::plays) { 1.0 + 0.9 * bass.hit } else { 1.0 }
+        // With the music only if nothing else changes, or both together are too many flashes.
+        let beats = show.is_none() && colors.len() == 1 && it.1.is_some_and(Rig::plays);
+        light.intensity = 4.0 * PI * share * warm * if beats { 1.0 + 0.9 * bass.flare } else { 1.0 }
             // Bright when it changes, and then a little less.
             * show.map_or(1.0, |t| 2.4 - 1.2 * (t * FLASHES).fract());
         light.range = REACH;

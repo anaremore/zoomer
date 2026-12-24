@@ -18,9 +18,10 @@ impl Party {
         let tick = tick_at(start, now);
         let mut changed = false;
         while let Some(at) = self.seats.iter().position(|s| !s.playing && s.is_there() && s.bot.is_none()) {
-            let taken = |slot: u8| self.seats.iter().any(|s| s.playing && s.slot == slot);
-            let Some(slot) = (0..sim::PLAYERS as u8).find(|slot| !taken(*slot)) else { break };
             let Some(traffic) = &mut self.traffic else { break };
+            // Each place comes with a car, and somebody else may be driving that one still.
+            let taken = |slot: u8| self.seats.iter().any(|s| s.playing && (s.slot == slot || s.sits() && s.ride == traffic.own(slot.into())));
+            let Some(slot) = (0..sim::PLAYERS as u8).find(|slot| !taken(*slot)) else { break };
             let seat = &mut self.seats[at];
             traffic.set_player(slot.into(), seat.car, seat.color.into());
             let ride = traffic.own(slot.into());
@@ -34,7 +35,7 @@ impl Party {
             (seat.wants, seat.lead, seat.strikes, seat.work, seat.fell) = (None, 0, 0, 0, 0);
             seat.claimed = protocol::Damage::default();
             (seat.lives, seat.result, seat.downhill) = (Lives::default(), None, false);
-            (seat.idle, seat.pushed) = (tick, tick);
+            (seat.idle, seat.pushed, seat.punched) = (tick, tick, 0);
             seat.last = State { tick, ride, body: Body::Driving(Car::of(&car, 0.0, 0.0)), ..State::default() };
             let id = seat.id;
             self.tell(&[news]);

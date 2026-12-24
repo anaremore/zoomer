@@ -34,13 +34,15 @@ pub(super) struct Parlor {
     slept: [u8; SEATS],
     /// They got up during the hand.
     gone: [bool; SEATS],
+    /// What each of those has put in who is no longer here. `Table::dead` is the sum.
+    dead: Vec<u32>,
 }
 
 impl Default for Parlor {
     fn default() -> Self {
         // As in `Pit`: the hands of the next match must not be those of this one.
         let table = Table { round: u32::from_le_bytes(random()) >> 1, ..Table::default() };
-        Self { table, deck: Vec::new(), hands: [None; SEATS], acted: [false; SEATS], slept: [0; SEATS], gone: [false; SEATS] }
+        Self { table, deck: Vec::new(), hands: [None; SEATS], acted: [false; SEATS], slept: [0; SEATS], gone: [false; SEATS], dead: Vec::new() }
     }
 }
 
@@ -81,13 +83,8 @@ fn chance(mine: [Card; 2], board: &[Card], others: usize, dice: &mut Dice) -> f3
 }
 
 impl Parlor {
-    /// Still plays for the pot.
-    fn is_in(&self, at: usize) -> bool {
-        self.table.seats[at].is_some_and(|s| s.plays && s.did != Did::Fold)
-    }
-
     fn still_in(&self) -> impl Iterator<Item = usize> {
-        (0..SEATS).filter(|at| self.is_in(*at))
+        (0..SEATS).filter(|at| self.table.is_in(*at))
     }
 
     /// What a player may see of their own cards.
@@ -101,22 +98,17 @@ impl Parlor {
         match (wish, at) {
             (Wish::Sit(at, points), None) => {
                 let at = usize::from(at);
-                if at >= SEATS || points < BIG || self.table.seats[at].is_some_and(|s| !s.bot) {
+                if at >= SEATS || points < BIG || !self.table.is_free(at) {
                     return false;
                 }
-                let turn = self.table.turn() == Some(at);
-                if turn {
-                    self.act(at, Wish::Fold, now);
-                }
                 // What a computer player leaves in the pot stays there.
-                self.table.dead += self.table.seats[at].map_or(0, |s| s.put);
+                let put = self.table.seats[at].map_or(0, |s| s.put);
+                self.table.dead += put;
+                self.dead.push(put);
                 self.table.seats[at] = Some(Seat { player, stack: points.min(BRINGS), ..Seat::default() });
                 (self.hands[at], self.slept[at], self.gone[at]) = (None, 0, false);
-                match self.table.stage {
-                    Stage::Empty => self.deal(now),
-                    // That may have been the last one but one.
-                    Stage::Bets { .. } if !turn && self.still_in().count() < 2 => self.finish(now),
-                    _ => {}
+                if self.table.stage == Stage::Empty {
+                    self.deal(now);
                 }
                 true
             }
@@ -138,7 +130,7 @@ impl Parlor {
 
     pub fn rise(&mut self, player: u8, now: u32) {
         let Some(at) = self.table.seat_of(player) else { return };
-        if matches!(self.table.stage, Stage::Bets { .. }) && self.is_in(at) {
+        if matches!(self.table.stage, Stage::Bets { .. }) && self.table.is_in(at) {
             self.gone[at] = true;
             if self.table.turn() == Some(at) {
                 self.act(at, Wish::Fold, now);
@@ -194,7 +186,7 @@ impl Parlor {
         let has = |at: usize| self.table.seats[at].is_some_and(|s| s.stack > 0);
         // Nobody bets against people who have nothing left.
         let alone = self.still_in().filter(|at| has(*at)).count() < 2;
-        let asks = |at: usize| self.is_in(at) && has(at) && (self.table.to_call(at) > 0 || !self.acted[at] && !alone);
+        let asks = |at: usize| self.table.is_in(at) && has(at) && (self.table.to_call(at) > 0 || !self.acted[at] && !alone);
         let turn = (1..=SEATS).map(|k| (after + k) % SEATS).find(|at| asks(*at));
         self.table.until = now + match turn.and_then(|at| self.table.seats[at]) {
             Some(seat) if seat.bot => 8 * SECOND / 10 + pick(8 * SECOND as usize / 10) as u32,
@@ -225,6 +217,7 @@ impl Parlor {
         }
         table.board.clear();
         (table.dead, table.raises, table.step) = (0, 0, BIG);
+        self.dead.clear();
         // It goes round.
         let after = |from: usize| (1..=SEATS).map(|k| (from + k) % SEATS).find(|at| table.seats[*at].is_some()).unwrap_or(from);
         let button = after(table.button.into());
@@ -263,7 +256,7 @@ impl Parlor {
 
     fn finish(&mut self, now: u32) {
         let left: Vec<usize> = self.still_in().collect();
-        let won = share(&self.table, &self.hands, &left);
+        let won = share(&self.table, &self.dead, &self.hands, &left);
         let shows = left.len() > 1;
         for at in 0..SEATS {
             let Some(seat) = &mut self.table.seats[at] else { continue };
@@ -341,7 +334,8 @@ impl Parlor {
 }
 
 /// Who gets how much. Nobody wins more from anybody than they have put in themselves.
-fn share(table: &Table, hands: &[Option<[Card; 2]>; SEATS], left: &[usize]) -> [u32; SEATS] {
+/// `dead` is what those had put in who are no longer here.
+fn share(table: &Table, dead: &[u32], hands: &[Option<[Card; 2]>; SEATS], left: &[usize]) -> [u32; SEATS] {
     let put = table.seats.map(|s| s.map_or(0, |s| s.put));
     let mut won = [0; SEATS];
     if let [one] = left {
@@ -356,7 +350,7 @@ fn share(table: &Table, hands: &[Option<[Card; 2]>; SEATS], left: &[usize]) -> [
     for (i, step) in steps.iter().enumerate() {
         let last = i + 1 == steps.len();
         let from = |p: u32| if last { p.saturating_sub(below) } else { p.min(*step).saturating_sub(below) };
-        let mut pot: u32 = put.iter().map(|p| from(*p)).sum::<u32>() + if i == 0 { table.dead } else { 0 };
+        let mut pot: u32 = put.iter().chain(dead).map(|p| from(*p)).sum();
         let play: Vec<usize> = left.iter().copied().filter(|at| put[*at] >= *step).collect();
         if !raked && play.len() > 1 {
             pot -= (pot / 20).min(RAKE);
@@ -414,9 +408,34 @@ mod tests {
         table.seats = [seat(100), seat(400), seat(1000), seat(250)];
         let hands = [Some([0, 13].map(Card)), Some([2, 15].map(Card)), Some([1, 16].map(Card)), None];
         // 400 less 20 for the house, then 300 + 300 + 150, and nobody has called the last 600.
-        assert_eq!(share(&table, &hands, &[0, 1, 2]), [380, 750, 600, 0]);
+        assert_eq!(share(&table, &[], &hands, &[0, 1, 2]), [380, 750, 600, 0]);
         // Everybody else gave up.
-        assert_eq!(share(&table, &hands, &[2]), [0, 0, 1750, 0]);
+        assert_eq!(share(&table, &[], &hands, &[2]), [0, 0, 1750, 0]);
+        // Of what somebody left there who is gone, whoever has put in 100 wins 100 as well: 300 less 15, and then 300 + 300.
+        (table.seats, table.dead) = ([seat(100), seat(400), None, None], 400);
+        assert_eq!(share(&table, &[400], &hands, &[0, 1]), [285, 600, 0, 0]);
+        assert_eq!(share(&table, &[400], &hands, &[1]), [0, 900, 0, 0]);
+    }
+
+    #[test]
+    fn a_computer_player_only_gets_up_when_it_is_out_of_the_hand() {
+        let mut p = Parlor::default();
+        assert!(p.wish(7, Wish::Sit(1, BRINGS), 1));
+        for at in [0, 2, 3] {
+            assert!(!p.table.is_free(at) && !p.wish(8, Wish::Sit(at as u8, BRINGS), 2));
+        }
+        let pot = p.table.pot();
+        let seat = p.table.seats[2].as_mut().unwrap();
+        let put = seat.put;
+        (seat.did, seat.put) = (Did::Fold, put + 100);
+        assert!(p.wish(8, Wish::Sit(2, BRINGS), 2) && p.table.seat_of(8) == Some(2));
+        // Nobody loses anything by that, neither cards nor chips.
+        assert!(p.table.pot() == pot + 100 && p.dead == [put + 100] && p.still_in().count() == 3);
+        assert!(matches!(p.table.stage, Stage::Bets { .. }));
+        assert!(p.wish(8, Wish::Rise, 3) && p.table.pot() == pot + 100);
+        // Once it is over they get up for anybody.
+        p.table.stage = Stage::Over;
+        assert!(p.wish(8, Wish::Sit(3, BRINGS), 4));
     }
 
     /// Plays many hands by one rule. Returns what a hand brings on average.

@@ -189,19 +189,31 @@ fn wishers(room: Option<&Room>, event: Event, wide: f32) -> Vec<El> {
 const WIDE: f32 = 1430.0;
 const GAP: f32 = 10.0;
 
-/// Three rows have to do, or they don't fit on the screen: how wide a card is, how high its picture and its letters.
+/// With more events than this there are four rows, and the names are written on the pictures. No more than 28 fit.
+const IN_THREE: usize = 21;
+
+/// The rows have to fit on the screen: how wide a card is, how high its picture and its letters.
 fn size(cards: usize) -> (f32, f32, f32) {
-    if cards > 18 { ((WIDE - 6.0 * GAP) / 7.0, 104.0, 15.0) } else if cards > 15 { ((WIDE - 5.0 * GAP) / 6.0, 104.0, 16.0) } else { ((WIDE - 4.0 * GAP) / 5.0, 122.0, 20.0) }
+    if cards > IN_THREE { ((WIDE - 6.0 * GAP) / 7.0, 100.0, 15.0) } else if cards > 18 { ((WIDE - 6.0 * GAP) / 7.0, 104.0, 15.0) } else if cards > 15 { ((WIDE - 5.0 * GAP) / 6.0, 104.0, 16.0) } else { ((WIDE - 4.0 * GAP) / 5.0, 122.0, 20.0) }
 }
 
-fn card(rows: Rows, event: Event, chosen: bool, room: Option<&Room>, (wide, high, letters): (f32, f32, f32)) -> El {
+fn card(rows: Rows, event: Event, chosen: bool, room: Option<&Room>, on_it: bool, (wide, high, letters): (f32, f32, f32)) -> El {
     let id = Id::Event(event);
     let mut names = column(3.0).kids(wishers(room, event, wide));
     (names.node.position_type, names.node.left, names.node.top) = (PositionType::Absolute, px(6), px(6));
     let mut label = line(8.0).kids([bold(event_name(event), letters, rows.ink(id, if chosen { ACCENT } else { CREAM }))]);
     (label.node.height, label.node.padding) = (px(38), UiRect::axes(px(10), px(0)));
+    let mut above = picture(event, wide - 8.0, high).kids([names]);
+    if on_it {
+        label.node.height = px(26);
+        label.node.padding = UiRect::axes(px(5), px(0));
+        (label.node.position_type, label.node.left, label.node.right, label.node.bottom) = (PositionType::Absolute, px(0), px(0), px(0));
+        above = above.kids([label.fill(if rows.focused(id) { ACCENT } else { INK.with_alpha(0.85) })]);
+    } else {
+        above = column(0.0).kids([above, label]);
+    }
     let mut el = column(0.0)
-        .kids([picture(event, wide - 8.0, high).kids([names]), label])
+        .kids([above])
         .fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(0.55) })
         .edge(if rows.focused(id) || chosen { ACCENT } else { Color::NONE })
         .spot(super::ui::Spot::Item(id));
@@ -245,10 +257,10 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         all = all.kids([medium("Played last", 18.0, DIM), line(GAP).kids(recent), space(6.0)]);
     }
     let events = events(&house, room.is_none());
-    let size = size(events.len());
+    let (size, on_it) = (size(events.len()), events.len() > IN_THREE);
     // One card is for the hill, with and without a ball.
     let is_it = |e: Event| marked == Some(e) || e.road == Road::Downhill.index() && marked.is_some_and(|m| m.road == e.road);
-    let cards: Vec<El> = events.into_iter().map(|e| card(rows, e, is_it(e), room, size)).collect();
+    let cards: Vec<El> = events.into_iter().map(|e| card(rows, e, is_it(e), room, on_it, size)).collect();
     let mut grid = El::new(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), ..default() }).kids(cards);
     grid.node.width = px(WIDE);
     let note = if guest {

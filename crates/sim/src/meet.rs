@@ -43,8 +43,10 @@ pub const BOOTH: Solid = solid(16.0, -104.5, 4.2, 1.6, 2.6);
 /// Trees in tubs in front of the mall, and the bar across the way out.
 pub const TUBS: [Solid; 4] =
     [solid(-20.0, -103.0, 1.4, 1.4, 1.2), solid(-9.5, -103.0, 1.4, 1.4, 1.2), solid(30.0, -103.0, 1.4, 1.4, 1.2), solid(44.0, -103.0, 1.4, 1.4, 1.2)];
+/// Half as thick as that bar, at every meet that has one.
+const BAR: f32 = 0.25;
 const EDGES: [Solid; 4] =
-    [solid(0.0, TO + 10.0, HALF + 4.0, 10.0, 14.0), solid(-31.5, FROM, 25.0, 0.7, 1.4), solid(31.5, FROM, 25.0, 0.7, 1.4), solid(0.0, FROM, 6.5, 0.25, 1.1)];
+    [solid(0.0, TO + 10.0, HALF + 4.0, 10.0, 14.0), solid(-31.5, FROM, 25.0, 0.7, 1.4), solid(31.5, FROM, 25.0, 0.7, 1.4), solid(0.0, FROM, 6.5, BAR, 1.1)];
 
 /// The ring that is painted where people turn circles: its middle and how wide it is.
 pub const RING: (f32, f32, f32) = (0.0, -141.0, 13.0);
@@ -93,6 +95,20 @@ pub fn ceiling(road: Road, x: f32, s: f32) -> f32 {
         Road::Rooftop => rooftop::ceiling(x, s),
         _ => f32::MAX,
     }
+}
+
+/// Keeps whoever is this wide out of the street, whatever they fly over: it is the near side of the bar across the way
+/// out. The bar and the hedges stop everybody else, but would push somebody who got past their middle on out, and nobody
+/// comes back in from there. Takes and returns how far along they are and how fast they go that way.
+pub(crate) fn off_street(road: Road, (s, vs): (f32, f32), room: f32) -> (f32, f32) {
+    let from = room + match road {
+        Road::CarMeet => FROM + BAR,
+        Road::Casino => casino::FROM + BAR,
+        Road::DriveIn => drive_in::FROM + BAR,
+        Road::Rooftop => rooftop::FROM,
+        _ => return (s, vs),
+    };
+    if s < from { (from, vs.max(0.0)) } else { (s, vs) }
 }
 
 /// What only cars can't get past.
@@ -212,6 +228,62 @@ mod tests {
                 }
                 assert_eq!(w.phase, Phase::Playing);
                 assert!(w.car.damage.is_whole());
+            }
+        }
+    }
+
+    #[test]
+    fn nobody_is_lost_in_the_street() {
+        for (road, from) in [(Road::CarMeet, FROM), (Road::Casino, casino::FROM), (Road::DriveIn, drive_in::FROM), (Road::Rooftop, rooftop::FROM)] {
+            for x in [0.0, 9.0, 16.0] {
+                // Knocked over whatever stands there.
+                let mut w = lot(road);
+                w.step(Input { door: true, ..Input::default() }, &mut Vec::new());
+                let mut foot = foot::Walker::at(x, from + 3.0, 0.0);
+                foot.knock(0.0, -20.0, 8.5);
+                w.foot = Some(foot);
+                for _ in 0..3 * TICK_RATE {
+                    w.step(Input::default(), &mut Vec::new());
+                    let s = w.foot.expect("still on foot").s;
+                    assert!(s > from, "{road:?} {x}: {s}");
+                }
+            }
+            // A car that flies over it, with somebody in it and without.
+            let mut w = lot(road);
+            (w.car.x, w.car.s, w.car.yaw, w.car.speed) = (9.0, from + 6.0, std::f32::consts::PI, 25.0);
+            w.car.fall = Fall { y: 5.0, rise: 2.0 };
+            let mut other = lot(road);
+            let body = Body { x: 9.0, y: 5.0, s: from + 6.0, vs: -25.0, ..other.car.body() };
+            other.foot = Some(foot::Walker::at(0.0, -140.0, 0.0));
+            other.abandon(other.ride, body, Damage::default());
+            for _ in 0..4 * TICK_RATE {
+                w.step(Input::default(), &mut Vec::new());
+                other.step(Input::default(), &mut Vec::new());
+                let empty = other.vehicle(other.ride as usize).expect("it is there").s;
+                assert!(w.car.s >= from && empty >= from, "{road:?}: {} {empty}", w.car.s);
+            }
+            // And it doesn't stay stuck in the hedge.
+            let b = other.vehicle(other.ride as usize).expect("it is there");
+            assert!(b.s - b.half_length > from - 0.1, "{road:?}: {}", b.s);
+        }
+    }
+
+    #[test]
+    fn nobody_gets_out_through_a_wall() {
+        let quarter = std::f32::consts::FRAC_PI_2;
+        // With the driver's door against it: where the wall is, and on which side of the car.
+        let walls = [
+            (Road::CarMeet, 0.0, FROM + BAR, -1.0), (Road::Casino, 0.0, casino::FROM + BAR, -1.0), (Road::DriveIn, 0.0, drive_in::FROM + BAR, -1.0),
+            (Road::Rooftop, 0.0, rooftop::FROM, -1.0), (Road::Casino, 20.0, casino::FRONT, 1.0),
+        ];
+        for (road, x, wall, side) in walls {
+            let mut w = lot(road);
+            let s = wall - side * (w.car.body().half_width + 0.02);
+            (w.car.x, w.car.s, w.car.yaw, w.car.speed) = (x, s, side * quarter, 0.0);
+            for i in 0..TICK_RATE {
+                w.step(Input { door: i == 0, ..Input::default() }, &mut Vec::new());
+                let foot = w.foot.expect("got out");
+                assert!((wall - foot.s) * side > 0.0, "{road:?} {x}: {}", foot.s);
             }
         }
     }
