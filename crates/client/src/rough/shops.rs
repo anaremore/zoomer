@@ -64,7 +64,7 @@ fn window(m: &mut Shape, x: (f32, f32), y: (f32, f32), light: Option<Rgb>, bars:
 }
 
 /// Walls with holes to look through, and room behind them. Otherwise like `block`.
-fn hollow(m: &mut Shape, (w, d, h): (f32, f32, f32), panes: &[Pane], wall: Rgb, trim: Rgb) {
+pub fn hollow(m: &mut Shape, (w, d, h): (f32, f32, f32), panes: &[Pane], wall: Rgb, trim: Rgb) {
     let mut whole = Shape::new();
     block(&mut whole, (w, d, h), wall, trim);
     // Everything but the front of the house stays.
@@ -86,7 +86,7 @@ fn hollow(m: &mut Shape, (w, d, h): (f32, f32, f32), panes: &[Pane], wall: Rgb, 
 }
 
 /// The frame of a shop window, with a grille folded to one side if the owner has been here long.
-fn frame(m: &mut Shape, pane: Pane, grille: bool) {
+pub fn frame(m: &mut Shape, pane: Pane, grille: bool) {
     let ((a, b), (low, high)) = (pane.x, pane.y);
     let (cx, cy, w, h) = ((a + b) / 2.0, (low + high) / 2.0, b - a, high - low);
     for x in [a, b] {
@@ -129,7 +129,7 @@ fn crown(m: &mut Shape, w: f32, h: f32, trim: Rgb, r: f32) {
     }
 }
 
-fn door(m: &mut Shape, x: f32, color: Rgb, barred: bool) {
+pub fn door(m: &mut Shape, x: f32, color: Rgb, barred: bool) {
     m.cube(v(x, 1.15, 0.0), v(1.3, 2.36, 0.14), TRIM[1]);
     m.cube(v(x, 1.1, 0.05), v(1.05, 2.2, 0.1), color);
     if barred {
@@ -158,7 +158,7 @@ fn shutter(m: &mut Shape, x: (f32, f32), high: f32, seed: i32) {
     wall::throw_up(m, v(cx, high * 0.52, 0.115), size, 0.07, any(&NAMES, rand(seed, 4)), any(&CANS, rand(seed, 5)));
 }
 
-fn awning(m: &mut Shape, x: (f32, f32), y: f32, colors: (Rgb, Rgb)) {
+pub fn awning(m: &mut Shape, x: (f32, f32), y: f32, colors: (Rgb, Rgb)) {
     let strips = ((x.1 - x.0) / 0.42).round() as i32;
     for i in 0..strips {
         let p = |i: i32| mix(x.0, x.1, i as f32 / strips as f32);
@@ -189,7 +189,7 @@ pub(super) fn on_roof(m: &mut Shape, (w, d, h): (f32, f32, f32), seed: i32) {
 }
 
 /// Four walls with a flat roof and a parapet around it.
-pub(super) fn block(m: &mut Shape, (w, d, h): (f32, f32, f32), wall: Rgb, trim: Rgb) {
+pub fn block(m: &mut Shape, (w, d, h): (f32, f32, f32), wall: Rgb, trim: Rgb) {
     m.cube(v(0.0, h / 2.0 - 0.5, -d / 2.0), v(w, h + 1.0, d), wall);
     let top = h + 0.35;
     for (c, size) in [

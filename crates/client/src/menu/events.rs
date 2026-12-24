@@ -21,8 +21,9 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// The good ones, in this order. Every other combination is on the page with the rules. A new
 /// kind of match goes in here, and has a card then.
-const EVENTS: [Event; 18] = [
+const EVENTS: [Event; 19] = [
     Event::PARTY,
+    event(Race, Road::CarMeet),
     event(Golf, Road::PuttPalace),
     event(Golf, Road::MovieStudio),
     event(Golf, Road::QuarryDrop),
@@ -60,6 +61,7 @@ pub fn event_name(event: Event) -> String {
         _ if event == Event::PARTY => "Party Night".into(),
         _ if road == Road::PuttPalace => road.name().into(),
         _ if road == Road::CutUp => pages::mode_name(road, Race).into(),
+        _ if road == Road::CarMeet => pages::mode_name(road, Race).into(),
         Golf if road == Road::Downhill => "Downhill with a ball".into(),
         _ if road == Road::Downhill => pages::mode_name(road, Race).into(),
         Getaway => format!("Getaway on {}", road.name()),
@@ -75,6 +77,9 @@ pub fn rules_line(s: &MatchSetup) -> String {
     }
     if s.is_downhill() {
         return "Four rounds, cars are drawn, contact on".into();
+    }
+    if s.is_meet() {
+        return format!("Come and go as you like, contact {}", if s.contact { "on" } else { "off" });
     }
     let mut all = vec![match s.density {
         _ if s.is_putt() => if s.carts { "golf carts" } else { "any car" },
@@ -183,7 +188,7 @@ const GAP: f32 = 10.0;
 
 /// Three rows have to do, or they don't fit on the screen: how wide a card is, how high its picture and its letters.
 fn size(cards: usize) -> (f32, f32, f32) {
-    if cards > 15 { ((WIDE - 5.0 * GAP) / 6.0, 104.0, 16.0) } else { ((WIDE - 4.0 * GAP) / 5.0, 122.0, 20.0) }
+    if cards > 18 { ((WIDE - 6.0 * GAP) / 7.0, 104.0, 15.0) } else if cards > 15 { ((WIDE - 5.0 * GAP) / 6.0, 104.0, 16.0) } else { ((WIDE - 4.0 * GAP) / 5.0, 122.0, 20.0) }
 }
 
 fn card(rows: Rows, event: Event, chosen: bool, room: Option<&Room>, (wide, high, letters): (f32, f32, f32)) -> El {
@@ -275,8 +280,10 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     };
     let cut_up = s.is_cut_up();
     // On the putting course there is only golf, and no traffic.
-    let hill = s.is_downhill();
-    let mut rules = vec![if cut_up {
+    let (hill, meet) = (s.is_downhill(), s.is_meet());
+    let mut rules = vec![if meet {
+        fact("Ends", "When the host closes it".into())
+    } else if cut_up {
         fact("Time", pages::cut_up_time())
     } else if hill {
         fact("Rounds", pages::hill_rounds())
@@ -285,9 +292,9 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     } else {
         choice(Id::Density, "Traffic", pages::density_name(s), house.traffic.into(), protocol::SPACINGS.len())
     }];
-    rules.extend((host && !s.is_putt() && !cut_up && !hill).then(|| rows.choice(Id::Pattern, "Traffic each round", pages::pattern(v))));
+    rules.extend((host && !s.is_putt() && !cut_up && !hill && !meet).then(|| rows.choice(Id::Pattern, "Traffic each round", pages::pattern(v))));
     let chase = s.is_getaway();
-    if chase {
+    if chase || meet {
         rules.push(choice(Id::Weather, "Weather", s.weather.name(), house.weather.into(), Forecast::ALL.len()));
     } else if hill {
         rules.extend([choice(Id::Rolls, "Golf ball", pages::rolls_name(s), 0b11, 2), fact("Cars and twists", "Drawn for every round".into())]);
@@ -305,13 +312,13 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let all = panel(780.0)
         .kids([
             pages::course_picture(s, 180.0, v.menu.laying_out),
-            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill { fact("Course", s.road.name().into()) } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len() + 1) }),
+            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill || meet { fact("Course", s.road.name().into()) } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len() + 1) }),
         ])
-        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", mode_of(s), house.modes.into(), 6))))
+        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", mode_of(s), house.modes.into(), 7))))
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])
         .kids([low(if host && house.voice { rows.choice(Id::Hear, "Voices in the match", hear) } else { fact("Voices in the match", hear.into()) })])
         .kids(house.voice.then(|| medium(pages::hear_note(room.hear), 20.0, DIM).inset()))
-        .kids(house.bots.then(|| low(if host { rows.choice(Id::Bots, "Bots", &bots) } else { fact("Bots", bots) })))
+        .kids((house.bots && !meet).then(|| low(if host { rows.choice(Id::Bots, "Bots", &bots) } else { fact("Bots", bots) })))
         .kids([space(6.0)])
         .kids((!host).then(|| medium(if room.hosted() { "The host can change these." } else { "They are the same every time in this lobby." }, 20.0, DIM).inset()))
         .kids([rows.button(Id::Back, "Back", 30.0)]);

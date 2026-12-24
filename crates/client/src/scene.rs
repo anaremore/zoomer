@@ -232,7 +232,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate).chain(), courses::rumor).chain(), trail, burst, blurs, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, camera, aim_line).chain().in_set(Draw),
         )
         // Where the light changes along the way, it goes by where the camera is by now.
         .add_systems(Update, (relight.after(crate::flyover::fly), lamps_on).after(Draw));
@@ -1259,8 +1259,8 @@ pub fn spawn_world(
     if gate {
         commands.spawn((Ground, StartGate, Mesh3d(look.start.clone()), MeshMaterial3d(look.ink.clone()), start));
     }
-    // Nobody waits for them on the endless road.
-    for i in 0..if road == Road::CutUp { 0 } else { 3 } {
+    // Nobody waits for them on the endless road, nor where there is nothing to win.
+    for i in 0..if matches!(road, Road::CutUp | Road::CarMeet) { 0 } else { 3 } {
         for (green, mesh) in look.lamps.iter().enumerate() {
             commands.spawn((
                 Ground,

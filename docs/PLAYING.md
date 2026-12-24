@@ -95,7 +95,7 @@ repaired at the wheel, the engine and steering at the hood, the gears at the bac
 - **Sprinting** uses boost, and what is left of it goes along into your next car. When you stop, a third of it comes back.
   In Putt Palace it is free.
 - **Punching** knocks people down. Other players too, where cars can touch. In golf a punch moves your ball, and counts as
-  a stroke. There are no fists in Putt Palace.
+  a stroke. There are no fists in Putt Palace and at a Car Meet.
 - **Drivers** whose car you take may want it back. Some run away, and others come after you, pull you out and hit you.
   Two punches are enough for anybody.
 - **After a crash** that breaks the car, it stays broken until you get out and repair it, or take another one. In Cut Up
@@ -107,6 +107,7 @@ Cars stand on springs everywhere: they lean out of corners, dive when you brake 
 from the side can tip a car onto its side or roof, on any road. Tall ones like the vans and the bus go over sooner than
 low and wide ones, and the golf cart sooner than anything. Small knocks only make it rock.
 
+In Movie Studio the fronts of houses that have fallen over are as solid as walls.
 On the roads with ramps and ledges (Quarry Drop, Movie Studio and Downhill) a car also keeps turning in the air the way it
 left the ground. Drive off a ramp straight and you land on your wheels. Drive off its banked side and the car rolls: a
 little, and it falls back onto its wheels, but too much, and it doesn't.
@@ -132,6 +133,16 @@ computer players or in a lobby. A round takes two minutes at most.
 - The button for the lob (**Ctrl**, LB) puts spikes on the road in front of the robber, once a round for all of the police.
 - Out of sight of the police, another car hides the robber for a while. Nobody knows what they drive until then.
 - Points are for every second in freedom and for bags that got away, or for arrests, bags and staying close.
+
+## Car Meet
+
+The parking lot of a mall after the rain, for up to four of you. There is nothing to win and no clock: show your car, turn
+circles around the ring, honk, wave, play your music, talk. Choose it as the mode in a lobby, or alone to look around.
+
+- **Come and go:** the host can start with nobody else there, and friends who join the lobby later drive right in.
+- Cars can push each other but nothing breaks, unless contact is turned off. You can get out and walk, but there are no fists.
+- **Back to the lobby** in the menu ends it for everybody, and only the host has it. Anybody can leave.
+- It earns no style points, and nothing of it is on a leaderboard.
 
 ## Party Night
 

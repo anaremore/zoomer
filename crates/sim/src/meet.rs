@@ -50,10 +50,16 @@ const EDGES: [Solid; 4] =
 pub const RING: (f32, f32, f32) = (0.0, -141.0, 13.0);
 
 /// Cars of others, which stand in two rows with their noses to the middle. There is room for more between them.
-pub const PARKED: [(CarKind, f32, f32); 12] = [
-    (CarKind::Dogleg, -1.0, -244.0), (CarKind::Muscle, -1.0, -240.0), (CarKind::Woodie, -1.0, -228.0), (CarKind::Coupe, -1.0, -212.0),
-    (CarKind::ShotCaller, -1.0, -200.0), (CarKind::Bogetta, -1.0, -196.0), (CarKind::Van, -1.0, -168.0), (CarKind::Albatross, -1.0, -152.0),
-    (CarKind::Pickup, 1.0, -240.0), (CarKind::Muscle, 1.0, -228.0), (CarKind::GolfCart, 1.0, -212.0), (CarKind::Bogetta, 1.0, -200.0),
+pub const PARKED: [(CarKind, f32, f32); 33] = [
+    (CarKind::Dogleg, -1.0, -248.0), (CarKind::Muscle, -1.0, -244.0), (CarKind::Coupe, -1.0, -236.0), (CarKind::Woodie, -1.0, -232.0),
+    (CarKind::Pickup, -1.0, -224.0), (CarKind::Muscle, -1.0, -220.0), (CarKind::Taxi, -1.0, -216.0), (CarKind::Sedan, -1.0, -208.0),
+    (CarKind::ShotCaller, -1.0, -204.0), (CarKind::Bogetta, -1.0, -200.0), (CarKind::Coupe, -1.0, -188.0), (CarKind::GolfCart, -1.0, -184.0),
+    (CarKind::Van, -1.0, -180.0), (CarKind::Muscle, -1.0, -172.0), (CarKind::Albatross, -1.0, -168.0), (CarKind::Woodie, -1.0, -160.0),
+    (CarKind::Dogleg, -1.0, -156.0), (CarKind::Sedan, -1.0, -148.0), (CarKind::Coupe, -1.0, -144.0), (CarKind::Pickup, -1.0, -136.0),
+    (CarKind::Coupe, 1.0, -248.0), (CarKind::Pickup, 1.0, -244.0), (CarKind::Muscle, 1.0, -236.0), (CarKind::Sedan, 1.0, -232.0),
+    (CarKind::IceCream, 1.0, -224.0), (CarKind::GolfCart, 1.0, -216.0), (CarKind::GolfCart, 1.0, -212.0), (CarKind::Bogetta, 1.0, -204.0),
+    (CarKind::Dogleg, 1.0, -200.0), (CarKind::Woodie, 1.0, -192.0), (CarKind::Muscle, 1.0, -188.0), (CarKind::Coupe, 1.0, -120.0),
+    (CarKind::Van, 1.0, -116.0),
 ];
 /// How far from the middle they stand, and how much room each one has along the wall.
 pub const ROW: f32 = 51.0;

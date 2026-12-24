@@ -489,6 +489,7 @@ fn text(
                 _ if game.paused => "Click the window to keep playing".into(),
                 // Said again right before it starts, when everybody looks.
                 Phase::Ready(_) if game.intro().is_none() && let Some(silly) = game.silly => silly.rule.text().into(),
+                Phase::Ready(_) if w.is_meet() => "Nothing to win here. Show your car, turn circles, say hello".into(),
                 Phase::Ready(_) if game.intro().is_some() && w.is_cut_up() => {
                     let steps = if game.evening == protocol::Evening::Part { protocol::PARTY_CUT_UP } else { protocol::CUT_UP };
                     format!("{part}Cut Up   {} minutes   {}", steps / 60 / sim::TICK_RATE, w.car.kind.spec().name)
@@ -679,7 +680,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
         _ if matches!(a, Action::Trick | Action::LeanBack | Action::LeanAhead) => bike && !putts,
         // Bikes have neither, and tricks are on the same buttons.
         _ if matches!(a, Action::GearDown | Action::GearUp | Action::Siren) && bike => false,
-        _ if (putts || game.world.road.coasts() || game.world.is_cut_up() || game.world.chase.is_some()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
+        _ if (putts || game.world.road.coasts() || game.world.is_cut_up() || game.world.is_meet() || game.world.chase.is_some()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
         Group::Others => online,
         Group::Alone => !online,
         _ => true,
@@ -710,7 +711,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let mut text = items.chunks(3).map(|c| c.join("      ")).collect::<Vec<_>>().join("\n");
     if !online {
         let mode = if game.mode == Mode::Race { "Race" } else { "Golf" };
-        let traffic = if putts { "\nMini golf".into() } else if game.world.is_cut_up() { "\nCut Up".into() } else if game.world.chase.is_some() { "\nGetaway".into() } else if game.world.road.coasts() { "\nDownhill".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
+        let traffic = if putts { "\nMini golf".into() } else if game.world.is_cut_up() { "\nCut Up".into() } else if game.world.is_meet() { "\nCar Meet".into() } else if game.world.chase.is_some() { "\nGetaway".into() } else if game.world.road.coasts() { "\nDownhill".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
         text += &format!("{traffic}{}", if game.bot { ", the bot drives" } else { "" });
     }
     text
@@ -834,9 +835,9 @@ fn panels(
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     // Only when asked for. The settings list every button.
     help.set_if_neq(show(*pinned));
-    let endless = game.world.is_cut_up() || game.world.chase.is_some();
+    let endless = game.world.is_cut_up() || game.world.is_meet() || game.world.chase.is_some();
     // Cut Up counts in a way of its own, and mini golf is quiet between two holes.
-    style.set_if_neq(show(!game.world.is_cut_up() && (game.world.putt.is_none() || game.purse.total() > 0.0)));
+    style.set_if_neq(show(!game.world.is_cut_up() && !game.world.is_meet() && (game.world.putt.is_none() || game.purse.total() > 0.0)));
     combo.set_if_neq(show(game.world.combo > 1 && !game.world.is_cut_up()));
     ordinary.iter_mut().for_each(|mut v| _ = v.set_if_neq(show(!endless)));
 }

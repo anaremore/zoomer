@@ -20,7 +20,7 @@ use crate::{
 
 pub mod crew;
 pub mod parked;
-mod rooms;
+pub mod rooms;
 pub mod shops;
 mod street;
 mod wall;

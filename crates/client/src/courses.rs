@@ -45,7 +45,7 @@ use crate::{
     audio::Venue,
     beach, coast, country,
     crowd::Seat,
-    highway, hill, palace, place, quarry, rain, rough, scene,
+    highway, hill, lot, palace, place, quarry, rain, rough, scene,
     scene::Ground,
     spiral, studio,
     track::at,
@@ -231,6 +231,17 @@ pub fn stage(road: Road) -> Stage {
             music: Venue::Hill,
             ..Stage::plain()
         },
+        Road::CarMeet => Stage {
+            look: lot::look(),
+            music: Venue::Street,
+            own: f32::MIN..f32::MAX,
+            build: lot::build,
+            liven: lot::liven,
+            crowd: lot::crowd,
+            // Nobody is going anywhere.
+            finish: Some(|_| Shape::new()),
+            gate: false,
+        },
         // Has no end, so it is laid piece by piece as one drives. See `highway`.
         Road::CutUp => Stage { own: f32::MIN..f32::MAX, finish: Some(|_| Shape::new()), gate: false, ..Stage::plain() },
     }
@@ -302,6 +313,7 @@ pub fn floor(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::LongDrive | Road::CoastBends => scene::floor_at(x),
         Road::CutUp => 0.0,
+        Road::CarMeet => lot::floor(x, s),
         Road::RoughSide => rough::floor(x),
         Road::MidnightSpiral => spiral::floor(x, s),
         Road::BeachBoulevard => beach::floor(x, s),

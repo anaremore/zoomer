@@ -431,6 +431,7 @@ fn serve(
             }
             Request::MakeHost(id) => session.room.iter_mut().for_each(|r| r.host = *id),
             Request::PickRule(which) => reveals(session, Some(*which), &mut plan),
+            Request::CloseMeet => session.status = Status::Lobby,
             Request::GoOn(_) => me.into_iter().for_each(|p| p.card.eager = true),
             Request::Leave => *session = outside(session),
             Request::Knock(password) => {

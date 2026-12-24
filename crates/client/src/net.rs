@@ -406,6 +406,8 @@ pub enum Request {
     SetHear(protocol::Hear),
     /// Host only.
     SetBots(protocol::Bots),
+    /// Host only: everybody goes from the meet back to the lobby.
+    CloseMeet,
     /// Done with this hole of mini golf, and no need to wait for bots.
     GoOn(u8),
     /// One of the rules on offer for the next event of Party Night, by its place.
@@ -474,7 +476,12 @@ impl Online {
         let clock = self.0.tick(frame)?;
         let target = clock as u32;
         // Whoever only watches has missed nothing that the server wouldn't tell.
-        let tick = if self.0.watches() && target > tick + sim::TICK_RATE { onlook::skip_to(world, target) } else { tick };
+        let tick = match () {
+            _ if target <= tick + sim::TICK_RATE => tick,
+            _ if self.0.watches() => onlook::skip_to(world, target),
+            _ if self.0.is_meet() && world.phase != sim::Phase::Playing => onlook::drive_in(world, target),
+            _ => tick,
+        };
         let steps = target.saturating_sub(tick).min(MAX_STEPS);
         let steered = if self.0.in_play(tick) { steps.min(MAX_STEERED) } else { 0 };
         let part = (clock - f64::from(tick + steps)).clamp(0.0, 1.0) as f32;

@@ -333,6 +333,7 @@ impl Client {
             Request::Emote(emote) => return self.send(ToServer::Emote(*emote)),
             Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
             Request::PickRule(which) => return self.send(ToServer::PickRule(*which)),
+            Request::CloseMeet => return self.send(ToServer::CloseMeet),
             Request::GoOn(hole) => return self.send(ToServer::GoOn(*hole)),
             Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
             Request::Alone(..) => Enter::Create { name: String::new(), password: Password::default() },
@@ -780,6 +781,9 @@ impl Client {
                 session.card = None;
                 if let Some(m) = self.playing.as_mut().filter(|m| m.number == number && m.watches == watches) {
                     m.deadline = deadline;
+                    if setup.is_meet() {
+                        self.newcomers();
+                    }
                     return None;
                 }
                 self.tracks.clear();
@@ -823,6 +827,31 @@ impl Client {
                 None
             }
         }
+    }
+
+    /// People come and go at a meet while it lasts.
+    fn newcomers(&mut self) {
+        let (Some(room), Some(m)) = (&self.room, &mut self.playing) else { return };
+        let here: Vec<_> = room.players.iter().filter(|p| p.playing && !p.has_left()).collect();
+        // Whoever comes back later under the same number begins anew.
+        self.tracks.retain(|id, _| here.iter().any(|p| p.id == *id));
+        self.kinds.retain(|id, _| here.iter().any(|p| p.id == *id));
+        for p in &here {
+            let kind = CarKind::from_index(p.car);
+            self.tracks.entry(p.id).or_insert_with(|| Track::waiting(kind, sim::grid(p.slot.into())));
+        }
+        let cars = here.iter().map(|p| (p.slot.into(), CarKind::from_index(p.car), p.color)).collect();
+        if m.cars != cars {
+            m.cars = cars;
+            m.others = here.iter().map(|p| p.id).filter(|&id| id != self.you).collect();
+            // Our world has to hear about them.
+            m.guided = false;
+        }
+    }
+
+    /// Whether whoever comes late just drives in, wherever the clock is.
+    pub fn is_meet(&self) -> bool {
+        self.room.as_ref().is_some_and(|r| r.setup.is_meet())
     }
 
     /// The step of the match everyone is at. None outside a match.

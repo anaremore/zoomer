@@ -123,6 +123,8 @@ pub enum Id {
     /// The match that is running without us, and out of it again.
     Watch,
     Unwatch,
+    /// For the host: from the meet back to the lobby, with everybody.
+    CloseMeet,
     Leave,
     /// Back into the lobby we were in last.
     Rejoin,
@@ -904,7 +906,7 @@ fn setup(
         film: film.0.clone(),
         driver: portrait.0.clone(),
         podium: podium.0.clone(),
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill"]
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
         // All of them from the start, or they would pop in when somebody has seconds to pick.
         rules: protocol::Rule::EVERY.map(|rule| assets.load(format!("embedded://zoomer/rules/{}.png", rule.key()))),
@@ -1318,17 +1320,19 @@ impl Ctx<'_> {
             Id::Mode => {
                 let (was, usual) = (self.chosen(), self.menu.usual);
                 // Nobody has a party alone.
-                let count = if self.lobby().is_some() { 6 } else { 5 };
-                // Cut Up and Downhill have a road of their own, and a party has all of them.
-                self.step_setup(by, count as usize, |s, by| {
+                let order: &[i32] = if self.lobby().is_some() { &[0, 1, 2, 3, 4, 5, 6] } else { &[0, 1, 2, 3, 4, 6] };
+                // Cut Up, Downhill and the meet have a road of their own, and a party has all of them.
+                self.step_setup(by, order.len(), |s, by| {
                     let now = match () {
+                        _ if s.is_meet() => 6,
                         _ if s.is_party() => 5,
                         _ if s.is_downhill() => 4,
                         _ if s.is_getaway() => 3,
                         _ if s.is_cut_up() => 2,
                         _ => s.mode as i32,
                     };
-                    let next = (now + by).rem_euclid(count);
+                    let place = order.iter().position(|o| *o == now).unwrap_or(0) as i32;
+                    let next = order[(place + by).rem_euclid(order.len() as i32) as usize];
                     s.evening = default();
                     if s.is_apart() {
                         let road = MatchSetup { road: default(), contact: false, chase: false, ..*s };
@@ -1337,8 +1341,12 @@ impl Ctx<'_> {
                     if next == 5 {
                         (s.road, s.contact, s.evening) = (default(), false, protocol::Evening::Whole);
                     }
-                    if next == 2 || next == 4 {
-                        s.road = if next == 2 { sim::Road::CutUp } else { sim::Road::Downhill };
+                    if let 2 | 4 | 6 = next {
+                        s.road = match next {
+                            2 => sim::Road::CutUp,
+                            4 => sim::Road::Downhill,
+                            _ => sim::Road::CarMeet,
+                        };
                         s.contact = s.road.contact();
                     }
                     s.mode = if next == 0 || next == 5 { Mode::Golf } else { Mode::Race };
@@ -1790,6 +1798,12 @@ impl Ctx<'_> {
             Id::Unwatch => {
                 self.overlay(None, None);
                 self.requests.write(Request::Watch(false));
+            }
+            Id::CloseMeet if self.menu.sure != Some(id) => self.menu.sure = Some(id),
+            Id::CloseMeet => {
+                self.menu.sure = None;
+                self.overlay(None, None);
+                self.requests.write(Request::CloseMeet);
             }
             Id::ToLobby => drop(self.requests.write(Request::Back)),
             // Often there is nothing else to choose there, and any press would end their evening.

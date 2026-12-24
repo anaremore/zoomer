@@ -383,9 +383,14 @@ impl MatchSetup {
         self.road == sim::Road::Downhill
     }
 
+    /// A parking lot to drive around and to talk, with nothing to win.
+    pub fn is_meet(&self) -> bool {
+        self.road == sim::Road::CarMeet
+    }
+
     /// Has rules of its own, which mean nothing anywhere else.
     pub fn is_apart(&self) -> bool {
-        self.is_cut_up() || self.chase || self.is_downhill()
+        self.is_cut_up() || self.chase || self.is_downhill() || self.is_meet()
     }
 
     /// As the menus know it, where Cut Up is a road for races.

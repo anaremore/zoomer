@@ -166,6 +166,7 @@ pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
     match mode {
         _ if road == sim::Road::CutUp => "Cut Up",
         _ if road == sim::Road::Downhill => "Downhill",
+        _ if road == sim::Road::CarMeet => "Car Meet",
         protocol::Mode::Golf => "Golf",
         protocol::Mode::Race => "Race",
         protocol::Mode::Getaway => "Getaway",
@@ -177,6 +178,7 @@ pub fn mode_rule(setup: &MatchSetup) -> &'static str {
         _ if setup.is_party() => "Five short events with points. Whoever is last picks a silly rule for the next one.",
         _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds.",
         _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run.",
+        _ if setup.is_meet() => "Nothing to win. Show your car, turn circles, talk. Friends can join at any time.",
         _ if setup.is_downhill() => "Four rounds, no engines. Getting down pays, getting down first pays more.",
         _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins.",
         Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds.",
@@ -256,7 +258,7 @@ pub fn course_picture(setup: &MatchSetup, height: f32, waits: bool) -> El {
     });
     el.film = true;
     // A road without an end has no place on a map.
-    el.kids((!setup.is_cut_up()).then_some(map)).kids(waits.then_some(note))
+    el.kids((!setup.is_cut_up() && !setup.is_meet()).then_some(map)).kids(waits.then_some(note))
 }
 
 /// What the course is like, in one line.
@@ -265,7 +267,7 @@ fn course_facts(setup: &MatchSetup, units: Units) -> String {
     let blurb = setup.road.blurb();
     match setup.mode {
         _ if setup.is_putt() => format!("{blurb}.  Par {}", setup.road.par()),
-        _ if setup.is_cut_up() => blurb.into(),
+        _ if setup.is_cut_up() || setup.is_meet() => blurb.into(),
         _ if setup.is_downhill() => format!("{blurb}.  {length}"),
         Mode::Golf => format!("{blurb}.  Par {}, {length}", setup.road.par()),
         Mode::Race => format!("{blurb}.  {length}"),
@@ -294,7 +296,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1, v.menu.laying_out),
-        if s.is_cut_up() || s.is_downhill() { fact("Course", s.road.name().into()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
+        if s.is_cut_up() || s.is_downhill() || s.is_meet() { fact("Course", s.road.name().into()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
     .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))))
@@ -302,6 +304,8 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     // No traffic on the putting course, and no race.
     let round = round.kids([if s.is_cut_up() {
         what_pays()
+    } else if s.is_meet() {
+        house_rules([rows.choice(Id::Weather, "Weather", s.weather.name()), fact("Damage", "None".into())])
     } else if s.is_getaway() {
         house_rules([
             rows.choice(Id::Bots, "Others", &bots(v.settings.rivals)),
@@ -332,6 +336,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     }]);
     // Before the start, so nobody drives their best round for nothing.
     let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
+        _ if s.is_meet() => ("Alone it is for looking around. In a lobby your friends come too".into(), ACCENT),
         _ if s.is_cut_up() => (cut_up_best(v.settings.cut_up_best), ACCENT),
         _ if s.is_downhill() => ("This one stays at the top. What you roll down in is drawn, and changes every round".into(), ACCENT),
         _ if s.is_getaway() => ("Your getaway car. The police bring their own".into(), ACCENT),
@@ -1260,7 +1265,7 @@ fn present(room: &Room) -> impl Iterator<Item = &Player> {
 
 /// The host starts the match once everyone else who is still here is ready.
 pub fn can_start(room: &Room) -> bool {
-    present(room).all(|p| p.id == room.host || p.ready) && present(room).count() > 1
+    present(room).all(|p| p.id == room.host || p.ready) && present(room).count() > if room.setup.is_meet() { 0 } else { 1 }
 }
 
 /// Or counts down once most of the people are.
@@ -1354,6 +1359,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         None => {
             let when = match () {
                 _ if v.session.waiting => "You play in the next one, once this match is over",
+                _ if room.setup.is_meet() && (host || !room.hosted()) => "Whoever comes later drives right in",
                 _ if host && !can_start(room) && can_count_down(room) => "Whoever isn't ready by then plays anyway",
                 _ if host && alone && house.bots => "Wait for a friend, or add bots under Rules",
                 _ if host && alone => "You need at least one more player",
@@ -1639,10 +1645,14 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     if !online && !v.watching && !v.session.alone {
         list = list.kids([rows.button(Id::Restart, "Restart", 46.0)]);
     }
+    // Everybody can leave a meet, but only the host can end it.
+    let closes = online && !looks_on && v.session.room.as_ref().is_some_and(|r| r.setup.is_meet() && r.you == r.host);
+    let word = if v.menu.sure == Some(Id::CloseMeet) { "Really, for everybody?" } else { "Back to the lobby" };
+    list = list.kids(closes.then(|| rows.button(Id::CloseMeet, word, 46.0)));
     list = list.kids([
         rows.button(Id::OpenSettings, "Settings", 46.0),
         friends_button(v, rows, 46.0),
-        rows.button(Id::QuitToMenu, if online && v.menu.sure == Some(Id::QuitToMenu) { "Really leave?" } else if looks_on { "Leave the lobby" } else if online { "Leave the match" } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
+        rows.button(Id::QuitToMenu, if online && v.menu.sure == Some(Id::QuitToMenu) { "Really leave?" } else if looks_on { "Leave the lobby" } else if online { if v.session.room.as_ref().is_some_and(|r| r.setup.is_meet()) { "Leave the meet" } else { "Leave the match" } } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
     let mut others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you && !p.bot)).peekable();
@@ -1664,7 +1674,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
         all.push(panel(860.0).kids(rows).kids([medium(note, 20.0, DIM).inset()]));
     }
     if online {
-        all.push(panel(520.0).kids([medium("The match keeps going", 24.0, CREAM)]));
+        all.push(panel(520.0).kids([medium(if v.session.room.as_ref().is_some_and(|r| r.setup.is_meet()) { "The meet goes on" } else { "The match keeps going" }, 24.0, CREAM)]));
     }
     all
 }

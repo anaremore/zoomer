@@ -80,6 +80,7 @@ mod legends;
 mod speakers;
 mod lettering;
 mod logo;
+mod lot;
 #[cfg(feature = "player")]
 mod log_file;
 mod mend;

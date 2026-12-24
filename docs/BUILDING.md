@@ -64,6 +64,9 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   How fair it is: `RUNS=8 cargo test --release -p server --lib chases -- --ignored --nocapture` has bots play it on every
   course and counts who wins. `ROAD`, `PLAYERS`, `SKILL`, `DENSITY` and `KIND` (the robber's car) pick what to play.
   `cargo run -- --net-alone --road 0 --net-shots DIR --net-rounds 2` plays rounds by itself, with pictures of what happens.
+- Car Meet, the lot in front of a mall: everything solid there is in the tables at the top of `crates/sim/src/meet.rs`, who comes and
+  goes is in `crates/server/src/rooms/lot.rs`, and what it looks like in `crates/client/src/lot`. It is in neither `Road::ALL` nor
+  `Road::EVERY`: `cargo run -- --road 10 --race`.
 - Downhill, four rounds without engines: the road, its bales, ramps and giant balls are the tables at the top of
   `crates/sim/src/downhill.rs`, and how bots drive it is in `bot/hill.rs`. `cargo run --release -p sim --example downhill` has the
   bot take everything on wheels down it, `-- golf fore` with a ball and a twist. The rounds are those of Party Night
