@@ -430,7 +430,7 @@ fn text(
                     0 => "neutral".into(),
                     g => format!("gear {g}"),
                 };
-                if settings.manual { gear } else { format!("{gear}   auto") }
+                if controls.raw.manual { gear } else { format!("{gear}   auto") }
             }
             Label::Score => format!("{:.1}", w.score()),
             Label::Strokes if race && w.road.coasts() && online => {

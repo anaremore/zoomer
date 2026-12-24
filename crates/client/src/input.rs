@@ -19,6 +19,8 @@ use crate::{
 
 /// Goes on after a round, as it does in the menus. What the rest does is in `binds`.
 const CROSS: usize = 0;
+/// Long enough for the corner that somebody has changed down for.
+const BY_HAND: f32 = 5.0;
 
 /// Gamepad buttons, in the same list as the wheel's. Named after an Xbox controller.
 pub mod pad {
@@ -134,6 +136,8 @@ pub struct Controls {
     pub turned: f32,
     /// Looking around: how far to the right and up, in radians.
     pub glance: Vec2,
+    /// Seconds for which an automatic gearbox leaves the gears to the player, who has just changed one.
+    by_hand: f32,
     /// Seconds since the player last moved the view.
     settled: f32,
     /// Where the camera looks while on foot: to the right of the road ahead, and up.
@@ -171,6 +175,7 @@ impl Controls {
             pad_steers: None,
             turned: 0.0,
             glance: Vec2::ZERO,
+            by_hand: 0.0,
             settled: 0.0,
             orbit: Vec2::ZERO,
             was_on_foot: false,
@@ -418,7 +423,13 @@ pub fn read(
     } else if on_a_pedal {
         c.device = Device::Wheel;
     }
-    c.raw.manual = settings.manual;
+    // At a walking pace they choose between forward and reverse instead.
+    if c.newly(Action::GearUp) || c.newly(Action::GearDown) {
+        c.by_hand = BY_HAND;
+    }
+    let rolls = game.world.foot.is_none() && game.world.car.speed.abs() > 4.5;
+    c.by_hand = if rolls && !game.hands_off { (c.by_hand - time.delta_secs()).max(0.0) } else { 0.0 };
+    c.raw.manual = settings.manual || c.by_hand > 0.0;
     // A steering wheel points the front wheels directly. Thumbs and keys get as much as the
     // tires can use.
     let at_wheel = has_wheel && !left && !right && c.pad_steers.is_none();
@@ -436,7 +447,9 @@ pub fn read(
     } else if game.world.foot.is_some() {
         // Forward is where the camera looks. Whoever sits at a wheel walks with the pedals.
         let [walk, _] = sticks(&c.pad, &settings);
-        let ahead = (c.raw.throttle.max(0.0) - c.raw.brake - walk[1] * (1.0 - c.pad.triggers[1])).clamp(-1.0, 1.0);
+        // Triggers have better things to do, as there is a stick.
+        let brake = c.on(Device::Keyboard, Action::Brake).max(c.on(Device::Wheel, Action::Brake));
+        let ahead = (c.key_gas.max(c.on(Device::Wheel, Action::Gas)) - brake - walk[1]).clamp(-1.0, 1.0);
         let aside = (f32::from(right) - f32::from(left) + walk[0]).clamp(-1.0, 1.0);
         let push = ahead.hypot(aside);
         let share = if push < 0.15 { 0.0 } else { 1.0 / push.max(1.0) };

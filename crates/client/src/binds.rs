@@ -235,13 +235,17 @@ impl Action {
     }
 
     /// Whether both can be wanted at the same moment, so that they need keys of their own.
-    fn clashes(self, other: Action) -> bool {
+    fn clashes(self, other: Action, device: Device) -> bool {
         let (a, b) = (self.place(), other.place());
-        // The paddles are gears with a manual gearbox, and otherwise boost and lob.
+        // Who wants to can have boost and lob on the paddles while the gearbox is automatic.
         // Bikes have neither gears nor a siren.
         // The wheel of emotes leaves it to the stick to open it if somebody talks with its button.
         let shared = |one: Action, rest: Action| one.is_gear() && matches!(rest, Boost | Lob) || one == Trick && matches!(rest, GearDown | GearUp | Siren) || (one, rest) == (Emote, Talk);
+        // Whoever has a stick walks with that, so there the trigger is free to run.
+        let free = |one: Action, rest: Action| device == Device::Gamepad && matches!(one, Gas | Brake) && rest == Run;
         self != other
+            && !free(self, other)
+            && !free(other, self)
             && (a.driving && b.driving || a.walking && b.walking)
             && (a.online && b.online || a.alone && b.alone)
             && !shared(self, other)
@@ -301,7 +305,8 @@ impl Action {
                 // Fingers that have nothing else to do while the thumbs steer and pull the handbrake.
                 Boost => [button(pad::RB), None],
                 Lob => [button(pad::LB), None],
-                GearUp | Run | Trick => [button(pad::B), None],
+                GearUp | Trick => [button(pad::B), None],
+                Run => [axis(5, true), None],
                 GearDown | Fix => [button(pad::X), None],
                 Camera => [button(pad::Y), None],
                 Horn => [button(pad::LEFT_STICK), None],
@@ -323,17 +328,17 @@ impl Action {
                 Brake => [axis(2, false), None],
                 Right => [axis(0, true), None],
                 Handbrake => [button(1), axis(3, false)],
-                Jump => [button(1), None],
-                Boost | Run => [button(6), button(4)],
-                Lob => [button(7), button(5)],
+                // Cross is where the thumb is, whatever the wheel does.
+                Boost | Jump => [button(0), None],
+                Lob => [button(7), None],
                 GearDown => [button(5), None],
                 GearUp => [button(4), None],
                 Camera => [button(2), None],
                 LookLeft => [button(wheel::D_PAD + 3), None],
                 LookRight => [button(wheel::D_PAD + 1), None],
                 LookBack => [button(wheel::D_PAD + 2), None],
-                Horn | Fix => [button(0), None],
-                Siren | Trick => [button(3), None],
+                Horn | Run => [button(6), None],
+                Siren | Trick | Fix => [button(3), None],
                 Door => [button(wheel::D_PAD), None],
                 Talk => [button(10), button(11)],
                 Card => [button(8), None],
@@ -442,7 +447,7 @@ impl Binds {
 
     /// Whoever else uses this and can't at the same time.
     fn rivals(&self, device: Device, action: Action, press: Press) -> impl Iterator<Item = (Action, usize)> {
-        let all = Action::ALL.into_iter().filter(move |a| a.clashes(action));
+        let all = Action::ALL.into_iter().filter(move |a| a.clashes(action, device));
         all.flat_map(move |a| (0..2).map(move |i| (a, i))).filter(move |(a, i)| self.get(device, *a)[*i] == Some(press))
     }
 
