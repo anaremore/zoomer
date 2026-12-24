@@ -255,11 +255,23 @@ impl Hull {
     pub fn stripe(&self, m: &mut Shape, x: (f32, f32), z: (f32, f32), color: Rgb) {
         let at = |x: f32, i: i32| {
             let z = z.0 + (z.1 - z.0) * i as f32 / 14.0;
-            v(x, curve(self.belt, z) + self.crown * (1.0 - (x / (self.half.0 * 0.925)).powi(2)) + 0.010, z)
+            v(x, self.top(x, z) + 0.010, z)
         };
         for i in 0..14 {
             m.quad(at(x.0, i + 1), at(x.1, i + 1), at(x.1, i), at(x.0, i), color);
         }
+    }
+
+    /// Height of the bonnet or the boot there.
+    pub fn top(&self, x: f32, z: f32) -> f32 {
+        curve(self.belt, z) + self.crown * (1.0 - (x / (self.half.0 * 0.925)).powi(2))
+    }
+
+    /// Words on the bonnet or the boot, to be read from behind.
+    pub fn words_on_top(&self, m: &mut Shape, text: &str, size: f32, z: f32, color: Rgb) {
+        let mut words = Shape::new();
+        letters(&mut words, text, size, color);
+        m.add(&words, Transform::from_xyz(0.0, self.top(0.0, z) + 0.018, z).with_rotation(Quat::from_rotation_x(-PI / 2.0)));
     }
 
     pub fn on_side(&self, z: f32, t: f32) -> Vec3 {
@@ -570,7 +582,16 @@ pub fn coupe(paint: Rgb) -> Shape {
             m.cube(v(side * (0.62 - i as f32 * 0.145), 0.70, 2.175), v(0.125, 0.115, 0.03), TAIL);
         }
     }
+    // A thin one more, high up under the edge.
+    m.cube(v(0.0, 0.895, 2.218), v(0.56, 0.022, 0.03), TAIL);
     m.surface(Surface::Lit);
+    let mut badge = Shape::new();
+    letters(&mut badge, "DRIVER GT", 0.075, CHROME);
+    m.add(&badge, Transform::from_xyz(0.0, 0.70, 2.178));
+    // Fins under the bumper, between the exhausts.
+    for i in 0..5 {
+        m.cube(v((i as f32 - 2.0) * 0.125, 0.245, 2.215), v(0.022, 0.135, 0.12), 0x77739A);
+    }
     plate(&mut m, v(0.0, 0.50, 2.235), "");
     m.cube(v(0.0, 0.60, -2.15), v(0.62, 0.11, 0.05), RUBBER);
     for y in [0.57, 0.60, 0.63] {
@@ -589,6 +610,9 @@ pub fn coupe(paint: Rgb) -> Shape {
         (0..=10).map(|i| { let x = (i as f32 / 5.0 - 1.0) * w; v(x, y - x * x * 0.03, z - x * x * 0.07) }).collect()
     };
     m.skin(&[tail(0.80, 2.17, 0.80), tail(0.97, 2.25, 0.77), tail(0.975, 2.22, 0.77), tail(0.86, 1.94, 0.80)], |_, _| Some(paint));
+    // Its edge is dark, or it would be lost against the boot from behind.
+    m.surface(Surface::Lit);
+    m.skin(&[tail(0.957, 2.246, 0.772), tail(0.957, 2.266, 0.772), tail(1.0, 2.262, 0.772), tail(1.0, 2.222, 0.772), tail(0.972, 2.222, 0.772)], |_, _| Some(SEAL));
     // Wipers and an aerial.
     m.surface(Surface::Lit);
     for x in [-0.42, 0.12] {

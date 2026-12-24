@@ -9,7 +9,7 @@ use crate::{
     bodywork::{self, Hull, Top},
     garage::{self, Fit},
     lettering::letters,
-    scene::{ACCENT, CHROME, DARK, LAMP, PAINT, TAIL},
+    scene::{ACCENT, CHROME, DARK, LAMP, PAINT, TAIL, TEAL},
     settings::PLAYER_COLORS,
 };
 
@@ -166,7 +166,7 @@ pub fn body(kind: CarKind) -> Option<Shape> {
     Some(match kind {
         CarKind::Taxi => driven(Kind::Taxi, 0),
         CarKind::Woodie => woodie().opened(room(kind).1, LINING),
-        CarKind::Sedan => driven(Kind::Car, 0),
+        CarKind::Sedan => holiday(),
         CarKind::Van => driven(Kind::Van, 0),
         CarKind::Truck => driven(Kind::Truck, 0),
         _ => return None,
@@ -199,6 +199,44 @@ fn taxi() -> Shape {
         let place = Transform::from_xyz(0.0, 1.56, z).with_rotation(Quat::from_rotation_y(turn));
         m.add(&words, place);
     }
+    // A board on the boot, for those who are stuck behind it.
+    let z = 1.80;
+    let y = bodywork::SALOON.top(0.0, z) + 0.05;
+    for x in [-0.3, 0.3] {
+        m.cube(Vec3::new(x, y, z), Vec3::new(0.05, 0.14, 0.05), DARK);
+    }
+    m.cube(Vec3::new(0.0, y + 0.21, z), Vec3::new(1.04, 0.36, 0.06), DARK);
+    m.glowing().cube(Vec3::new(0.0, y + 0.21, z + 0.02), Vec3::new(0.97, 0.29, 0.05), PAINT).lit();
+    for (text, up, size) in [("FORE HIRE", 0.26, 0.15), ("WE TAKE THE LONG WAY", 0.13, 0.062)] {
+        let mut words = Shape::new();
+        letters(&mut words, text, size, DARK);
+        m.add(&words, Transform::from_xyz(0.0, y + up, z + 0.05));
+    }
+    m
+}
+
+/// The everyday saloon of somebody who has packed for a week by the sea. See `cargo` for what is on the rack.
+fn holiday() -> Shape {
+    let mut m = driven(Kind::Car, 0);
+    m.lit();
+    let hull = &bodywork::SALOON;
+    let high = hull.top(0.0, 1.8) + 0.045;
+    for x in [-0.52, -0.26, 0.0, 0.26, 0.52] {
+        m.rod(Vec3::new(x, high, 1.50), Vec3::new(x, high, 2.04), 0.013, 5, CHROME);
+    }
+    for z in [1.50, 2.04] {
+        m.rod(Vec3::new(-0.56, high, z), Vec3::new(0.56, high, z), 0.016, 5, CHROME);
+        for x in [-0.5, 0.5] {
+            m.rod(Vec3::new(x, high - 0.08, z), Vec3::new(x, high, z), 0.013, 4, CHROME);
+        }
+    }
+    // A cream roof line and lower half, as on the good ones.
+    hull.panel(&mut m, (-0.90, 0.90), (0.06, 0.44), CREAM);
+    // What everybody behind it gets to read.
+    m.cube(Vec3::new(-0.44, 0.42, 2.235), Vec3::new(0.44, 0.10, 0.03), TEAL);
+    let mut words = Shape::new();
+    letters(&mut words, "HONK IF PAR", 0.062, PAINT);
+    m.add(&words, Transform::from_xyz(-0.44, 0.42, 2.253));
     m
 }
 

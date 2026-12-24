@@ -292,6 +292,7 @@ pub fn police(paint: Rgb) -> Shape {
     on_both_sides(&mut m, "POLICE", 0.20, (0.993, 0.585, 0.13), DARK);
     on_both_sides(&mut m, "TO PUTT AND SERVE", 0.08, (0.985, 0.43, 0.13), DARK);
     on_both_sides(&mut m, "18", 0.13, (0.985, 0.70, 2.10), ACCENT);
+    hull.words_on_top(&mut m, "POLICE", 0.27, 1.84, PAINT);
     // Light bar, dark until the siren is on.
     let (at, apart) = SIREN;
     soft(&mut m, at - Vec3::Y * 0.085, v(0.68, 0.022, 0.17), 0.05, CHROME);

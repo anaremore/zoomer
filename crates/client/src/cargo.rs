@@ -7,7 +7,7 @@ use sim::{CarKind, Road, wrap};
 
 use crate::{
     Burst, Game,
-    art::{Rgb, Shape},
+    art::{Rgb, Shape, scatter},
     clips::Cast,
     garage::{TAN, bag},
     palace,
@@ -37,6 +37,12 @@ enum Look {
     Surf(Rgb, Rgb),
     /// Lunch, with the cloth hanging out.
     Basket,
+    /// A suitcase that has been to places, lying flat.
+    Case(Rgb, Rgb),
+    /// A beach ball.
+    Ball,
+    /// For the grass. Its handle is folded over it.
+    Mower,
 }
 
 /// One thing on a car: what it is, its middle in the car's own space, and half its size.
@@ -56,9 +62,10 @@ fn things(kind: CarKind) -> Vec<Thing> {
     let h = kind.spec().height;
     match kind {
         CarKind::Pickup => vec![
-            thing(Look::Hay(ACCENT), [-0.38, 0.99, 1.6], [0.62, 0.48, 0.95]),
-            thing(Look::Hay(0xDFA02A), [0.36, 0.99, 1.85], [0.62, 0.48, 0.95]),
-            thing(Look::Hay(0xE8AC34), [-0.05, 1.47, 1.72], [0.62, 0.48, 0.95]),
+            thing(Look::Hay(0xE5BE62), [0.45, 0.99, 1.55], [0.74, 0.48, 1.05]),
+            thing(Look::Hay(0xDDB04F), [0.42, 1.46, 1.62], [0.68, 0.46, 0.95]),
+            thing(Look::Mower, [-0.40, 1.02, 1.90], [0.62, 0.54, 0.90]),
+            thing(Look::Clubs(TEAL), [-0.68, 1.26, 1.12], [0.34, 1.0, 0.34]),
         ],
         CarKind::Bus => vec![
             thing(Look::Box(0xC65A3A), [-0.45, h + 0.25, 2.3], [0.85, 0.5, 1.1]),
@@ -76,6 +83,11 @@ fn things(kind: CarKind) -> Vec<Thing> {
             thing(Look::Surf(ACCENT, 0x2A3A66), [0.0, h + 0.13, 0.55], [0.5, 0.09, 2.6]),
             thing(Look::Surf(scene::PAINT, 0xF58B3C), [0.53, h + 0.13, 0.3], [0.5, 0.09, 3.0]),
             thing(Look::Surf(0x4FA8DC, scene::PAINT), [0.2, h + 0.24, 0.45], [0.48, 0.09, 2.5]),
+        ],
+        CarKind::Sedan => vec![
+            thing(Look::Case(0x9C5A3A, 0xE8C48A), [-0.06, 1.055, 1.77], [0.96, 0.17, 0.52]),
+            thing(Look::Case(0x2F7F86, scene::PAINT), [-0.20, 1.215, 1.75], [0.62, 0.15, 0.42]),
+            thing(Look::Ball, [0.34, 1.30, 1.76], [0.32, 0.32, 0.32]),
         ],
         CarKind::Bogetta => vec![thing(Look::Basket, [0.0, 0.92, 1.10], [0.62, 0.34, 0.40])],
         _ => Vec::new(),
@@ -151,6 +163,58 @@ fn basket(m: &mut Shape, c: Vec3, half: Vec3) {
     }
 }
 
+/// Leather corners, two belts, a handle at the back, and stickers from every course.
+fn suitcase(m: &mut Shape, c: Vec3, half: Vec3, color: Rgb, trim: Rgb) {
+    let size = half * 2.0;
+    m.cube(c, size, color);
+    m.cube(c, size * Vec3::new(1.012, 0.0, 1.02) + Vec3::Y * 0.022, trim);
+    for x in [-0.27, 0.27] {
+        m.cube(c + Vec3::X * x * size.x, size * Vec3::new(0.0, 1.05, 1.03) + Vec3::X * 0.045, trim);
+    }
+    for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        m.cube(c + Vec3::new(x * (half.x - 0.03), 0.0, z * (half.z - 0.03)), Vec3::new(0.08, size.y + 0.014, 0.08), scene::DARK);
+    }
+    let back = c + Vec3::Z * (half.z + 0.035);
+    m.cube(back, Vec3::new(0.18, 0.03, 0.025), scene::DARK);
+    for x in [-0.09, 0.09] {
+        m.cube(back + Vec3::new(x, 0.0, -0.015), Vec3::new(0.025, 0.03, 0.055), scene::DARK);
+    }
+    for (x, z, wide, color) in [(-0.02, 0.35, 0.16, 0xF5B82E), (0.12, -0.3, 0.13, scene::PAINT), (0.40, 0.2, 0.12, 0xE0733C), (-0.40, -0.1, 0.12, 0x4FA8DC)] {
+        m.cube(c + Vec3::new(x * size.x, half.y + 0.002, z * half.z), Vec3::new(wide, 0.012, wide * 0.7), color);
+    }
+}
+
+/// Six colors around a ball.
+fn beach_ball(m: &mut Shape, c: Vec3, r: f32) {
+    let colors = [0xE0733C, scene::PAINT, 0x2FB5C4, scene::PAINT, 0xF5B82E, scene::PAINT];
+    m.sphere(c, Vec3::splat(r), (8, 12), |_, side| colors[side / 2 % 6]);
+}
+
+/// Red, loud, and older than whoever drives it. It looks to the back.
+fn mower(m: &mut Shape, c: Vec3, half: Vec3) {
+    let low = c.y - half.y;
+    let at = |x: f32, y: f32, z: f32| Vec3::new(c.x + x, low + y, c.z + z);
+    const RED: Rgb = 0xC8453A;
+    m.block_at(c.x, (low + 0.09, low + 0.24), (0.25, c.z - 0.26, c.z + 0.36), (0.22, c.z - 0.24, c.z + 0.32), RED);
+    m.cube(at(0.0, 0.25, 0.04), Vec3::new(0.40, 0.03, 0.50), scene::DARK);
+    m.cube(at(0.0, 0.33, 0.06), Vec3::new(0.26, 0.17, 0.28), 0x55506E);
+    for i in 0..3 {
+        m.cube(at(0.0, 0.28 + i as f32 * 0.036, 0.06), Vec3::new(0.29, 0.014, 0.31), scene::CHROME);
+    }
+    m.block_at(c.x, (low + 0.39, low + 0.48), (0.17, c.z - 0.13, c.z + 0.25), (0.12, c.z - 0.08, c.z + 0.20), RED);
+    m.column(at(0.0, 0.48, 0.06), 0.035, (0.07, 0.06), 9, ACCENT);
+    m.rod(at(0.13, 0.34, 0.20), at(0.20, 0.34, 0.30), 0.035, 7, scene::CHROME);
+    for (x, z, r) in [(-0.27, -0.22, 0.12), (0.27, -0.22, 0.12), (-0.27, 0.28, 0.09), (0.27, 0.28, 0.09)] {
+        m.wheel(at(x, r, z), r, 0.07, ACCENT);
+    }
+    // The handle goes up at the front and lies back over the engine.
+    for x in [-0.21, 0.21] {
+        m.rod(at(x, 0.2, -0.26), at(x, 0.50, -0.40), 0.016, 5, scene::CHROME);
+        m.rod(at(x, 0.50, -0.40), at(x, 0.54, 0.22), 0.016, 5, scene::CHROME);
+    }
+    m.rod(at(-0.21, 0.54, 0.22), at(0.21, 0.54, 0.22), 0.026, 6, scene::DARK);
+}
+
 fn draw(m: &mut Shape, thing: &Thing, c: Vec3) {
     let size = thing.half * 2.0;
     match thing.look {
@@ -159,6 +223,15 @@ fn draw(m: &mut Shape, thing: &Thing, c: Vec3) {
             // Twine.
             for z in [-0.25, 0.25] {
                 m.cube(c + Vec3::Z * z * size.z, size * Vec3::new(1.02, 1.03, 0.0) + Vec3::Z * 0.03, 0xB9775A);
+            }
+            // Straw sticks out of it wherever it was cut.
+            for i in 0..26 {
+                let r = |k: i32| scatter(i + (thing.home.y * 90.0) as i32, k);
+                let way = [Vec3::Y, Vec3::Z, Vec3::X, Vec3::NEG_X][(r(1) * 3.99) as usize];
+                let flat = Vec3::ONE - way.abs();
+                let from = c + (Vec3::new(r(2), r(3), r(4)) * 1.8 - 0.9) * thing.half * flat + way * thing.half;
+                let along = (Vec3::new(r(5), r(6), r(7)) - 0.5) * flat * 0.2 + way * 0.05;
+                m.rod(from - way * 0.02, from + along, 0.011, 3, if i % 2 == 0 { 0xF4D88A } else { 0xC2963C });
             }
         }
         Look::Box(color) => {
@@ -179,6 +252,9 @@ fn draw(m: &mut Shape, thing: &Thing, c: Vec3) {
             m.add(&it, Transform::from_translation(c));
         }
         Look::Basket => basket(m, c, thing.half),
+        Look::Case(color, trim) => suitcase(m, c, thing.half, color, trim),
+        Look::Ball => beach_ball(m, c, thing.half.x),
+        Look::Mower => mower(m, c, thing.half),
         Look::Clubs(color) => bag(m, c - Vec3::Y * thing.half.y, color),
     }
 }

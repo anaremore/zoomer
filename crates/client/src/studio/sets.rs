@@ -218,7 +218,7 @@ fn big_view(film: usize) -> Shape {
         for x in [-5.0, 5.0] {
             it.rod(v(x, 7.0, -0.1), v(x, 12.0, -0.1), 0.08, 4, CREAM);
         }
-        m.add(&it, place * Transform::from_xyz(-14.0, 21.0, 1.2));
+        m.add(&it, place * Transform::from_xyz(-31.0, 21.5, 1.2));
     }
     m
 }
@@ -521,7 +521,7 @@ fn lander() -> Shape {
 }
 
 fn moon(part: i32) -> Shape {
-    let mut m = Shape::new();
+    let mut m = super::lunar::build(part);
     let from = 680.0 + part as f32 * 215.0;
     for i in 0..22 {
         let r = |k: i32| rand(i + 700 + part * 40, k);

@@ -20,6 +20,7 @@ mod cast;
 pub mod credits;
 mod ground;
 mod keys;
+pub mod lunar;
 mod props;
 mod sets;
 pub mod shows;
