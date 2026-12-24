@@ -40,7 +40,7 @@ fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
     // Only the putting course, the quarry, bikes, the endless road, chases and silly rules have any of these, and the others were written down before there was one.
-    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "").replace(", twist: None", "").replace(", tumble: None", "").replace(", heavers: []", "").replace(", met: 0.0", "").replace(", moon: false", "").replace(", soda: None", "").replace(", strewn: None", "");
+    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "").replace(", twist: None", "").replace(", tumble: None", "").replace(", heavers: []", "").replace(", met: 0.0", "").replace(", moon: false", "").replace(", soda: None", "").replace(", strewn: None", "").replace(", tricks: None", "");
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
@@ -198,7 +198,11 @@ fn play(round: Round, mut look: impl FnMut(&World)) {
                 run: on(2, &mut dice),
                 jump: on(8, &mut dice),
                 fix: on(3, &mut dice),
+                trick: false,
             };
+            if w.car.kind.is_bike() {
+                input.trick = on(3, &mut dice);
+            }
         } else if !round.wild && w.tick % 8 == 0 {
             input = bot::drive(&w);
         }

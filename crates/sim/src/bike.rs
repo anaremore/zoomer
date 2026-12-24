@@ -8,7 +8,7 @@
 //!
 //! What differs from bike to bike is in `Cycle`, next to the rest of its `CarSpec`.
 
-use crate::{bodies::Contact, car::LOCK, exact::Exact, foot::Walker, *};
+use crate::{bodies::Contact, car::LOCK, exact::Exact, foot::Walker, tricks::Stunt, *};
 
 /// What only bikes have.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,6 +31,8 @@ pub struct Cycle {
     pub knobs: f32,
     /// How far its springs go, 0..1. They throw it off a ramp, and swallow the landing.
     pub springy: f32,
+    /// What it does for whoever wants to show off.
+    pub stunt: Stunt,
 }
 
 /// How a bike is balanced.
@@ -39,13 +41,27 @@ pub struct Balance {
     /// How far it leans to the right, in radians, and how fast that changes.
     pub lean: f32,
     pub(crate) tipping: f32,
-    /// The front wheel in the air, or the back one below zero, in radians.
+    /// The front wheel in the air, or the back one below zero, in radians. With both of them in the air it is
+    /// measured from the road's own surface instead, all the way round.
     pub pitch: f32,
-    pub(crate) pitching: f32,
+    pub pitching: f32,
     /// 0..1, how far the tires are from giving up for good.
     pub slide: f32,
     /// The rider has lost it in this step.
     pub(crate) lost: bool,
+    /// The rider lifted that wheel, and balances on the other one.
+    pub stunt: bool,
+    /// Neither wheel is on the ground.
+    pub flying: bool,
+    /// How steep the ground was below it, the last time it was on any.
+    pub(crate) steep: f32,
+    /// How far it has turned over in the air since then, and whether the rider wanted that.
+    pub turned: f32,
+    pub(crate) thrown: bool,
+    /// It came down in this step, after turning this far.
+    pub(crate) landed: Option<f32>,
+    /// How fast the wheel came down that was up, in this step, rad/s.
+    pub(crate) slam: Option<f32>,
 }
 
 /// What a lean is worth: the pull that it holds up against, m/s^2. More than there is, or it
@@ -81,7 +97,7 @@ struct Aid {
     /// How far it slides sideways before it goes down.
     sideways: f32,
 }
-const OVER: f32 = 0.95;
+pub(crate) const OVER: f32 = 0.95;
 
 impl Help {
     fn aid(self) -> Aid {
@@ -187,7 +203,7 @@ impl Car {
 
     /// `Car::step` for bikes.
     pub(crate) fn ride(&mut self, cycle: Cycle, input: Input, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
-        let mut b = Balance { lost: false, ..self.balance() };
+        let mut b = Balance { lost: false, landed: None, slam: None, ..self.balance() };
         let spec = weather.on(self.kind.spec());
         let aid = input.help.aid();
         let (forward, side) = self.split();
@@ -205,6 +221,9 @@ impl Car {
 
         // ------------------------------------------------------------ Lean
         let bars = bars(&input);
+        // Nobody shows off on the putting course.
+        let lifts = input.trick && road != Road::PuttPalace;
+        b.stunt = lifts || b.stunt && b.pitch != 0.0;
         // On `Relaxed` they feel what is under the wheels, and everybody else has to look.
         let feels = if input.help == Help::Relaxed { spec.grip_on(ground) * limp.front.squared() } else { 1.0 };
         let most = cycle.most(&spec, forward, &input) * feels;
@@ -231,7 +250,12 @@ impl Car {
         // The back wheel hardly brakes: the weight is on the front one by then.
         let mut stop = (brake * spec.grip * 0.98).min(if aid.front < 9.0 { spare(aid.front).max(hold * 0.25) } else { f32::MAX });
         let eases = |up: f32| (1.0 - up / aid.lift).clamp(0.0, 1.0);
-        stop *= eases(-b.pitch);
+        if !b.stunt {
+            stop *= eases(-b.pitch);
+        } else {
+            // On the back wheel only that one brakes, and on the front one nobody dares to use all of it.
+            stop *= if b.pitch > 0.0 { 0.35 } else { 0.80 };
+        }
         let locked = input.handbrake && !held;
         let full = spec.push * spec.top_speed * 0.27 * if self.boosting { 1.45 } else { 1.0 };
         let punch = spec.punch * if self.boosting { 1.15 } else { 1.0 };
@@ -245,7 +269,8 @@ impl Car {
                 gas * limp.power * through * (0.9 * full / pace.max(1.0)).min(punch * spec.grip * 0.5)
             };
             if self.gear > 0 {
-                drive = drive.min(if aid.rear < 9.0 { spare(aid.rear) / cycle.pulls } else { f32::MAX }) * eases(b.pitch);
+                drive = drive.min(if aid.rear < 9.0 { spare(aid.rear) / cycle.pulls } else { f32::MAX })
+                    * if !b.stunt { eases(b.pitch) } else if b.pitch < 0.0 { 0.0 } else { 1.0 };
             }
         }
         let asks_front = sideways.long_side(stop) / front;
@@ -266,6 +291,13 @@ impl Car {
         self.spun = if locked { -forward } else { loose * 5.0 };
 
         // ------------------------------------------------- Both wheels on the ground
+        if b.stunt {
+            let boost = if self.boosting { 1.25 } else { 1.0 };
+            let gas = if drive > 0.0 || b.pitch < 0.0 { gas * boost } else { 0.0 };
+            // The front tire needs something to dig into, and a bike that stands has nothing to stop.
+            let digs = brake * (spec.grip_on(ground) * hold / spec.grip).min(1.0) * ((forward - 1.0) / 3.0).clamp(0.0, 1.0);
+            cycle.stunt.balance(&mut b, (gas, digs), lifts, (forward / spec.top_speed).max(0.0), input.help, dt);
+        } else {
         // The higher it is, the less it takes to go on.
         let tips = |force: f32, from: f32, up: f32| force - from * (1.0 - 0.45 * up);
         let up = tips(drive, cycle.wheelie, b.pitch.max(0.0));
@@ -277,6 +309,7 @@ impl Car {
         if before * b.pitch < 0.0 || lift == 0.0 {
             // Back down.
             (b.pitch, b.pitching) = (0.0, 0.0);
+        }
         }
 
         // ------------------------------------------------------------ Motion
@@ -325,21 +358,19 @@ impl Car {
         // -------------------------------------------------------- Off it goes
         // Turning round on the spot is no slide, however far round it is.
         let sideways = pace > PIVOT.1 && self.drift.abs() > aid.sideways && self.drift.abs() < 2.2;
-        b.lost = aid.harsh > 0.0 && (b.slide >= 1.0 || b.pitch.abs() > OVER || sideways);
+        b.lost = aid.harsh > 0.0 && (b.slide >= 1.0 || b.pitch.abs() > if b.stunt { tricks::too_far(b.pitch) } else { OVER } || sideways);
         self.bike = Some(b);
         self.roll_along(road, next, slid, spin, dt)
     }
 
-    /// How a bike that was balanced like this is a moment later with both wheels in the air. Nothing slides up
-    /// there. The rider lays it over a little with the handlebars, and has it level again to land.
-    pub(crate) fn glide(&mut self, was: Balance, steer: f32, dt: f32) {
-        let mut b = Balance { lost: false, slide: (was.slide - 2.5 * dt).max(0.0), ..was };
+    /// How a bike that was balanced like this leans a moment later with both wheels in the air. Nothing slides up
+    /// there, and the rider lays it over a little with the handlebars. How it turns over is up to `Car::soar`.
+    pub(crate) fn glide(was: Balance, steer: f32, dt: f32) -> Balance {
+        let mut b = Balance { lost: false, landed: None, slam: None, slide: (was.slide - 2.5 * dt).max(0.0), ..was };
         let to = steer.clamp(-1.0, 1.0) * 0.42;
         b.tipping += ((to - b.lean) * 5.0 - b.tipping * 2.0 * SETTLES) * 5.0 * dt;
         b.lean = (b.lean + b.tipping * dt).clamp(-1.25, 1.25);
-        b.pitching += (-b.pitch * 4.0 - b.pitching * 2.0) * 4.0 * dt;
-        b.pitch += b.pitching * dt;
-        self.bike = Some(b);
+        b
     }
 
     /// The throttle of a bike without gears: gas and brake, and the feet in reverse.
@@ -506,9 +537,11 @@ impl World {
     pub(crate) fn lose_it(&mut self, events: &mut Vec<Event>) {
         let b = self.car.balance();
         // Down on the inside of the bend, or over the handlebars.
-        let down = if b.pitch.abs() > OVER { 0.0 } else { b.lean.sign() };
+        let down = if b.pitch.abs() > OVER || b.landed.is_some() { 0.0 } else { b.lean.sign() };
+        // Whoever goes over backwards lands on the tail.
+        let end = if b.pitch > OVER { -1.0 } else { 1.0 };
         let scrape = Blow { lost: 4.0 + self.car.speed.abs() * 0.1, at: (down, 0.0), from: (down, 0.0) };
-        let scrape = if down == 0.0 { Blow { at: (0.0, 1.0), from: (0.0, 1.0), ..scrape } } else { scrape };
+        let scrape = if down == 0.0 { Blow { at: (0.0, end), from: (0.0, end), ..scrape } } else { scrape };
         self.wear(scrape, events);
         self.throw_off(Blow::default(), events);
     }

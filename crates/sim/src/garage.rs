@@ -2,7 +2,7 @@
 //! is simply the best. Measure that with the bot after changing one:
 //! `cargo run --release -p sim --example balance`.
 
-use crate::{Kind, bike::Cycle};
+use crate::{Kind, bike::Cycle, tricks::Stunt};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CarKind {
@@ -312,7 +312,7 @@ impl CarKind {
                 power: 0.94,
                 mass: 0.22,
                 crash_speed: 16.0,
-                cycle: Some(Cycle { base: 1.32, nimble: 8.5, steady: 55.0, pulls: 1.6, stoppie: 11.0, wheelie: 10.5, clings: 7.0, knobs: 0.0, springy: 0.0 }),
+                cycle: Some(Cycle { base: 1.32, nimble: 8.5, steady: 55.0, pulls: 1.6, stoppie: 11.0, wheelie: 10.5, clings: 7.0, knobs: 0.0, springy: 0.0, stunt: Stunt { lifts: 11.5, digs: 11.0, falls: 7.5, tips: (0.52, 0.45), turns: (11.0, 4.6), saves: (0.70, 0.45), show: 0.7 } }),
                 ..coupe
             },
             CarKind::Cruiser => CarSpec {
@@ -335,7 +335,7 @@ impl CarKind {
                 mass: 0.42,
                 crash_speed: 21.0,
                 special: true,
-                cycle: Some(Cycle { base: 1.75, nimble: 5.6, steady: 48.0, pulls: 1.5, stoppie: 16.0, wheelie: 13.0, clings: 11.0, knobs: 0.0, springy: 0.0 }),
+                cycle: Some(Cycle { base: 1.75, nimble: 5.6, steady: 48.0, pulls: 1.5, stoppie: 16.0, wheelie: 13.0, clings: 11.0, knobs: 0.0, springy: 0.0, stunt: Stunt { lifts: 6.2, digs: 7.6, falls: 5.2, tips: (0.80, 0.55), turns: (7.0, 3.6), saves: (0.80, 0.55), show: 1.3 } }),
                 ..coupe
             },
             CarKind::Rocket => CarSpec {
@@ -358,7 +358,7 @@ impl CarKind {
                 mass: 0.26,
                 crash_speed: 14.0,
                 special: true,
-                cycle: Some(Cycle { base: 1.40, nimble: 9.6, steady: 80.0, pulls: 1.25, stoppie: 10.0, wheelie: 12.5, clings: 6.0, knobs: 0.0, springy: 0.0 }),
+                cycle: Some(Cycle { base: 1.40, nimble: 9.6, steady: 80.0, pulls: 1.25, stoppie: 10.0, wheelie: 11.2, clings: 6.0, knobs: 0.0, springy: 0.0, stunt: Stunt { lifts: 9.5, digs: 11.0, falls: 5.0, tips: (0.72, 0.68), turns: (10.0, 5.0), saves: (0.65, 0.45), show: 1.0 } }),
                 ..coupe
             },
             CarKind::DirtBike => CarSpec {
@@ -381,7 +381,7 @@ impl CarKind {
                 mass: 0.22,
                 crash_speed: 18.0,
                 special: true,
-                cycle: Some(Cycle { base: 1.46, nimble: 9.2, steady: 44.0, pulls: 1.4, stoppie: 12.0, wheelie: 9.5, clings: 9.0, knobs: 0.8, springy: 1.0 }),
+                cycle: Some(Cycle { base: 1.46, nimble: 9.2, steady: 44.0, pulls: 1.4, stoppie: 12.0, wheelie: 9.5, clings: 9.0, knobs: 0.8, springy: 1.0, stunt: Stunt { lifts: 9.0, digs: 9.0, falls: 4.2, tips: (0.90, 0.62), turns: (16.0, 6.4), saves: (0.95, 0.70), show: 1.0 } }),
                 ..coupe
             },
             // The sizes of these are those of the traffic they come from: see `Kind`.

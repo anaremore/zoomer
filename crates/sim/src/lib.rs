@@ -32,6 +32,7 @@ mod road;
 mod shared;
 pub mod studio;
 mod squeeze;
+mod tricks;
 mod tumble;
 mod weather;
 
@@ -53,6 +54,7 @@ pub use pit::{Fall, LIP, over_hole};
 pub use record::{Inputs, MOST_BYTES, MOST_TICKS, NO_TRAFFIC, Outcome, Playback, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
 pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
 pub use shared::{Guest, Role};
+pub use tricks::{Move, Tricks};
 pub use tumble::{Tilt, Tumble, middle, rests};
 pub use weather::{Forecast, Weather};
 
@@ -174,6 +176,8 @@ pub struct Input {
     pub jump: bool,
     /// Held to repair the car.
     pub fix: bool,
+    /// Held on a bike to lift a wheel, and in the air to turn it over: see `tricks.rs`.
+    pub trick: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -793,6 +797,9 @@ pub enum Event {
     /// Seconds in the air before a landing that broke nothing, the points earned, and whether it was clean. Only in the
     /// quarry and the film studio.
     Flew(f32, f32, bool),
+    /// Something on a bike that ended on both wheels: for how many seconds or how many times round, and the points
+    /// earned. See `Move`.
+    Trick(Move, f32, f32),
     /// Something daring on a film set, and the points earned.
     Stunt(studio::Trick, f32),
     /// Style took a stroke off.
@@ -911,6 +918,8 @@ pub struct World {
     /// Points this drift will pay if it ends cleanly, and how long it has lasted.
     pub drift_points: f32,
     drift_seconds: f32,
+    /// What the player is showing on a bike. Nothing on four wheels has any.
+    pub tricks: Option<Tricks>,
     /// The same for sliding close along a wall: points, seconds and the smallest gap.
     wall: (f32, f32, f32),
     hit_cooldown: f32,
@@ -1080,6 +1089,7 @@ impl World {
             touched: 0.0,
             drift_points: 0.0,
             drift_seconds: 0.0,
+            tricks: None,
             wall: NO_WALL,
             hit_cooldown: 0.0,
             stroke_cooldown: 0.0,
@@ -1544,6 +1554,7 @@ impl World {
             if self.foot.is_none() {
                 self.fall_in(events);
                 self.score_drift(events);
+                self.score_tricks(events);
             }
         }
         if self.role == Role::Guided {

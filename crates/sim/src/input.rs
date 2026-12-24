@@ -32,7 +32,7 @@ pub(crate) struct Pressed {
 }
 
 /// How many there are.
-pub(crate) const BUTTONS: u32 = 13;
+pub(crate) const BUTTONS: u32 = 14;
 /// Those that last a single step.
 const ONCE: u16 = 0b1111 << 7;
 /// Which help there is in slides. Never both.
@@ -56,6 +56,7 @@ impl Pressed {
             input.jump,
             input.help == Help::Relaxed,
             input.help == Help::Sim,
+            input.trick,
         ];
         Self {
             steer: round(input.steer, STEER) as i16,
@@ -84,6 +85,7 @@ impl Pressed {
             shift_down: on(8),
             door: on(9),
             jump: on(10),
+            trick: on(13),
             help: HELPS.into_iter().find(|h| self.buttons & h.0 != 0).map_or(Help::Normal, |h| h.1),
         }
     }

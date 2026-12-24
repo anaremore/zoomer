@@ -286,7 +286,7 @@ impl Car {
         }
         let (was, before) = (self.body(), self.fall);
         let (balance, springy) = (self.bike, self.kind.spec().springy());
-        let flies = before.y > road.floor(was.x, was.s) + OFF;
+        let flies = balance.is_some_and(|b| b.flying) || before.y > road.floor(was.x, was.s) + OFF;
         let mut blow = self.roll(input, boosting, road, harm, weather, dt);
         if before.y < 0.0 {
             // In the hole, which has its own rules.
@@ -307,8 +307,8 @@ impl Car {
             b.yaw = wrap(was.yaw + (b.spin - bend * along) * dt);
             b.x = was.x + b.vx * dt;
             b.s = (was.s + b.vs / (1.0 - bend * b.x) * dt).clamp(ROAD_START, road.end());
-            if let Some(balance) = balance {
-                self.glide(balance, input.steer, dt);
+            if self.kind.is_bike() {
+                self.soar(balance.unwrap_or_default(), &input, road, &b, dt);
             }
         } else if self.speed.abs() > 0.3 || input.throttle.max(input.brake) > 0.02 && !input.handbrake {
             // `roll` only knows how steep the haul road is.
@@ -329,7 +329,8 @@ impl Car {
             (b.x, b.s) = (was.x, was.s);
         }
         let along = b.vs / (1.0 - bend * b.x);
-        let mut fall = before;
+        // A bike on one wheel turns about its middle from here on, which is higher up than on two.
+        let mut fall = Fall { y: before.y + self.lifted_off(balance), ..before };
         if springy > 0.0 && !flies && fall.rise > 0.0 && road.over_lip(b.x, was.s, b.s).is_some() {
             fall.rise *= hop(springy);
         }
@@ -339,10 +340,15 @@ impl Car {
         let (dx, ds) = road.slope(b.x, b.s);
         let climb = dx * b.vx + ds * along;
         let drop = fall.rise - climb;
-        if fall.y <= ground {
+        let steep = (dx * b.yaw.sine() + ds * b.yaw.cosine()).arctangent();
+        // What only leaves a lip behind can't touch down on the far side of it.
+        let hangs = if drop < 0.0 { self.hangs(steep) } else { 0.0 };
+        if fall.y + hangs <= ground {
+            self.touch_down(steep, input.help);
             fall = Fall { y: ground, rise: if drop < -6.0 { climb - drop * 0.12 * (1.0 - springy) } else { climb } };
         } else if !flies && fall.y < ground + OFF && drop < 1.0 {
             fall = Fall { y: ground, rise: climb };
+            self.touch_down(steep, input.help);
         }
         self.fall = fall;
         (self.x, self.s, self.spin) = (b.x, b.s, b.spin.clamp(-7.0, 7.0));
@@ -543,8 +549,10 @@ impl World {
         }
         let (dx, ds) = road.slope(b.x, b.s);
         let mut met = dx * b.vx + ds * b.vs - before.rise;
-        let mut flies = self.car.fall.y > ground + OFF;
-        if !self.car.kind.is_bike() {
+        let mut flies;
+        if self.car.kind.is_bike() {
+            flies = self.car.balance().flying;
+        } else {
             // Four wheels don't all come down at once. The first of them says how hard it was.
             let touches = self.car.tumble.is_none_or(|t| t.load > 0.0 || t.scrapes);
             flight.met = if touches && flight.ticks > 0 { flight.met.max(met) } else { 0.0 };
