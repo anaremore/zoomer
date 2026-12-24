@@ -410,9 +410,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let glow_keep = select(1.0, look.haze_sun.a, paint.a < 0.25);
     color = mix(color, haze_color(-eye), stepped * glow_keep);
 
-    // Ink around things. It gets lighter with distance and never touches what glows.
+    // Ink around things. It gets lighter with distance and out in fog, and never touches what glows.
     if (paint.a > 0.75 || is_ball) && distance < 420.0 {
-        let line = edge(in.position, distance) * (1.0 - smoothstep(40.0, 420.0, distance)) * 0.86;
+        let clear = 1.0 - 0.65 * smoothstep(0.15, 0.90, stepped);
+        let line = edge(in.position, distance) * (1.0 - smoothstep(40.0, 420.0, distance)) * 0.86 * clear;
         color = mix(color, mix(INK, paint.rgb * 0.16, 0.45), line);
     }
 
