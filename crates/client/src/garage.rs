@@ -86,14 +86,14 @@ pub fn fit(kind: CarKind) -> Fit {
         CarKind::IceCream => Fit {
             front: (0.93, -l * 0.6, 0.36),
             exhaust: Vec3::new(0.7, 0.3, l + 0.1),
-            camera: (3.9, back + 1.2),
+            camera: (4.6, back + 2.3),
             eye: Vec3::new(-0.42, 1.55, -1.6),
             hood: Vec3::new(0.0, 1.35, -2.55),
         },
         CarKind::Bus => Fit {
             front: (1.08, -l * 0.62, 0.5),
             exhaust: Vec3::new(0.85, 0.45, l + 0.1),
-            camera: (4.7, back + 2.2),
+            camera: (5.4, back + 3.3),
             eye: Vec3::new(-0.6, 2.02, -3.95),
             hood: Vec3::new(0.0, 1.75, -4.95),
         },

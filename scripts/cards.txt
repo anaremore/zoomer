@@ -1,0 +1,11 @@
+# The pictures on the cards of the courses in the menu: see `course_cards.py`.
+long-drive      race bare calm road=0 seed=3 car=0 at=1150 after=2 spot=-9,5.5,1180,4,3,1300,50
+coast-bends     race bare calm road=1 seed=3 car=0 at=1450 after=2 spot=-13,6,1490,4,7,1600,54
+rough-side      race bare calm road=2 seed=8 car=1 at=1790 after=2 spot=8,5.5,1830,-9,5,1930,54
+midnight-spiral race bare calm road=3 seed=3 car=0 at=200 after=2 spot=-9,7,230,4,5,330,54
+beach-boulevard race bare calm road=4 seed=3 car=0 at=300 after=2 spot=11,7,340,-10,6,440,54
+putt-palace     bare calm road=5 hole=1 after=1 spot=9,8,-16,-1,0.5,14,50
+cut-up          race bare calm road=6 seed=3 car=0 at=630 after=1 spot=-8,6,690,2,6.5,770,54
+quarry-drop     race bare calm road=7 seed=3 car=6 at=158 after=1 spot=9,6,170,-6,6,260,56
+movie-studio    race bare calm road=8 seed=3 car=1 at=1215 after=1 spot=8,3.5,1250,-1,11,1310,62
+downhill        race bare calm road=9 seed=3 car=0 at=2300 after=1 spot=-6,6,2330,3,2,2440,56
