@@ -88,9 +88,18 @@ in every mode, for driving close and for doing well at what the mode is about:
 Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out
 at any speed, back in, and into any vehicle slower than about 16 mph, whoever drives it.
 On foot: W A S D or the left stick, the mouse or the right stick to look, Shift or B to
-run, Space or A to jump, and hold E or X beside a broken car to repair it. The pedals
-walk too. Tires are
+sprint, Space or A to jump, F or the left mouse button to punch (B on a gamepad does both), and hold E or X beside a
+broken car to repair it. The pedals walk too. Tires are
 repaired at the wheel, the engine and steering at the hood, the gears at the back.
+
+- **Sprinting** uses boost, and what is left of it goes along into your next car. When you stop, a third of it comes back.
+  In Putt Palace it is free.
+- **Punching** knocks people down. Other players too, where cars can touch. In golf a punch moves your ball, and counts as
+  a stroke. There are no fists in Putt Palace.
+- **Drivers** whose car you take may want it back. Some run away, and others come after you, pull you out and hit you.
+  Two punches are enough for anybody.
+- **After a crash** that breaks the car, it stays broken until you get out and repair it, or take another one. In Cut Up
+  and Downhill nobody gets out, and nothing breaks for good.
 
 ## On your roof
 
@@ -164,6 +173,9 @@ the wheel's arrows, and let go. A short tap does the last one again, or ends a d
   one steers. Others see it on you and as a picture over your name.
 - What is where on the wheel is up to you: Driver, Emotes. Every dance you own can go on it.
 - If the right stick is also your button to talk, it still is. The wheel then only opens when you tilt it.
+
+- The five legendary cars have moves of their own, at the end of the wheel while you drive one: flames, a parachute, a
+  picnic, a wave, and the Shot Caller's hop, lights and trunk. They change nothing about how the car drives.
 
 ## In a lobby
 

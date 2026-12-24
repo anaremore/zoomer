@@ -372,6 +372,8 @@ fn text(
     session: Res<Session>,
     (controls, key_names): (Res<Controls>, Res<Labels>),
     mut labels: Query<(&Label, AnyOf<(&mut Text, &mut Marked)>, &InheritedVisibility)>,
+    // Nobody has to be told twice how to sprint.
+    mut has_sprinted: Local<bool>,
 ) {
     let units = settings.units;
     let w = &game.world;
@@ -380,7 +382,8 @@ fn text(
     let confirm = names.confirm();
     let best = settings.bests.get(Kind::of(w, game.density)).map(bests::seconds);
     let race = w.mode == Mode::Race;
-    let advice = crate::foot::prompt(&game, names).filter(|_| !game.is_watching());
+    *has_sprinted |= w.foot.is_some_and(|f| f.act == sim::Act::Free && f.vx.hypot(f.vs) > sim::JOG * 1.2);
+    let advice = crate::foot::prompt(&game, names, *has_sprinted).filter(|_| !game.is_watching());
     let whose = game.shows().map(|who| format!("{who}'s round"));
     let whose = whose.or_else(|| Some(format!("Trying {}", crate::shop::tried(settings.trial?)?)));
     // Lying in the road, and since when.

@@ -843,7 +843,7 @@ impl View {
 
 /// What the player can do right now without being in a moving car, for the middle of
 /// the screen.
-pub fn prompt(game: &Game, names: Names) -> Option<String> {
+pub fn prompt(game: &Game, names: Names, has_sprinted: bool) -> Option<String> {
     let w = &game.world;
     if w.phase != Phase::Playing {
         return None;
@@ -892,6 +892,10 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
         return None;
     }
     let mut lines = Vec::new();
+    let near = |f: &&sim::Foe| f.mood == sim::Mood::Angry && f.is_up() && (f.walker.x - walker.x).hypot(f.walker.s - walker.s) < 7.0;
+    if w.foes.iter().find(near).is_some() {
+        lines.push(format!("{} Punch", names.hint(Action::Punch)));
+    }
     if let Some(vehicle) = w.at_hand() {
         let what = w.traffic.vehicles[vehicle as usize].kind;
         let mine = vehicle == w.own(w.me as usize);
@@ -908,6 +912,10 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
         if let Some(part) = broken.max_by_key(|p| damage.level(*p)) {
             lines.push(format!("Broken: {}. Repair it {}", wear::name(w.car.kind, part), wear::whereabouts(w.car.kind, part)));
         }
+    }
+    if lines.is_empty() && !has_sprinted && w.boost > 0.1 {
+        let cost = if w.putt.is_some() { "" } else { "  (uses boost)" };
+        lines.push(format!("Hold {} to sprint{cost}", names.hint(Action::Run)));
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
