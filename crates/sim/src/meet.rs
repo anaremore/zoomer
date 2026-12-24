@@ -237,4 +237,34 @@ mod tests {
         }
         assert_eq!(casino::stool(foot.x, foot.s), Some(2), "{} {}", foot.x, foot.s);
     }
+
+    #[test]
+    fn nobody_squeezes_through_where_two_walls_meet() {
+        // Where the front of the casino ends and the building beside it begins.
+        let through = |s: f32| s > casino::FRONT;
+        for kind in [CarKind::GolfCart, CarKind::Truck] {
+            for n in 0..160 {
+                let mut w = lot(Road::Casino).with_car(kind);
+                while w.phase != Phase::Playing {
+                    w.step(Input::default(), &mut Vec::new());
+                }
+                let (across, turned) = ((n % 16) as f32 / 7.5 - 1.0, (n / 16) as f32 / 4.5 - 1.0);
+                (w.car.x, w.car.s, w.car.yaw, w.car.speed) = (casino::ROOM + across, casino::FRONT - 9.0, -turned * 0.3, 12.0);
+                for _ in 0..3 * TICK_RATE {
+                    w.step(Input { throttle: 1.0, boost: true, ..Input::default() }, &mut Vec::new());
+                    assert!(!through(w.car.s), "{kind:?} {n}: {} {}", w.car.x, w.car.s);
+                }
+            }
+        }
+        // And nobody's car rolls in by itself.
+        let mut w = lot(Road::Casino);
+        (w.car.x, w.car.s, w.car.yaw) = (0.0, casino::POSTS - 7.0, 0.0);
+        let body = Body { vs: 14.0, ..w.car.body() };
+        w.foot = Some(foot::Walker::at(0.0, -140.0, 0.0));
+        w.abandon(w.ride, body, Damage::default());
+        for _ in 0..4 * TICK_RATE {
+            w.step(Input::default(), &mut Vec::new());
+            assert!(w.vehicle(w.ride as usize).expect("it is there").s < casino::POSTS);
+        }
+    }
 }

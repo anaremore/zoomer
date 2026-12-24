@@ -74,7 +74,11 @@ impl Body {
 
     pub fn touches(&self, other: &Body) -> Option<Contact> {
         // Clipping a corner slides past instead of stopping dead.
-        self.touches_by(other, |long, _, depth| if !long && depth < GLANCE { depth - 10.0 } else { depth })
+        self.touches_by(other, Self::glance)
+    }
+
+    pub(crate) fn glance(long: bool, _: (f32, f32), depth: f32) -> f32 {
+        if !long && depth < GLANCE { depth - 10.0 } else { depth }
     }
 
     /// The way out is the one that costs the least: `cost` is asked whether it is along one of
@@ -1016,6 +1020,7 @@ impl World {
             }
         }
         self.shove_empty();
+        self.keep_empty_off_boards();
         let mut rooms = std::mem::take(&mut self.rooms);
         rooms.resize(self.traffic.vehicles.len(), Room::default());
         for &i in &self.paired {

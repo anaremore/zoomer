@@ -449,8 +449,15 @@ impl Solid {
     /// in each other, because it is hardly wider than a glancing blow: it is told from which side
     /// they came.
     pub(crate) fn meets(&self, other: &Self) -> Option<Contact> {
+        self.meets_beside(other, |_| false)
+    }
+
+    /// The same, but nobody gets out of it towards where it is `shut`, unless it is shut all around. It is asked with
+    /// the way from this one into the other, so the way out is the opposite one.
+    pub(crate) fn meets_beside(&self, other: &Self, shut: impl Fn((f32, f32)) -> bool) -> Option<Contact> {
+        let dear = |n: (f32, f32)| if shut(n) { 1000.0 } else { 0.0 };
         if !self.bike && !other.bike {
-            return self.body.touches(&other.body);
+            return self.body.touches_by(&other.body, |long, n, depth| Body::glance(long, n, depth) + dear(n));
         }
         let mut deepest: Option<Contact> = None;
         for one in [Some(self.body), self.rider].into_iter().flatten() {
@@ -458,7 +465,8 @@ impl Solid {
                 let coming = (one.vx - two.vx, one.vs - two.vs);
                 let contact = one.touches_by(&two, |long, n, depth| {
                     let apart_before = depth <= (coming.0 * n.0 + coming.1 * n.1) * DT * 1.5;
-                    if !long && depth < ELBOW { depth - 20.0 } else if apart_before { depth - 10.0 } else { depth }
+                    let cost = if !long && depth < ELBOW { depth - 20.0 } else if apart_before { depth - 10.0 } else { depth };
+                    cost + dear(n)
                 });
                 deepest = [deepest, contact].into_iter().flatten().reduce(|a, b| if b.depth > a.depth { b } else { a });
             }

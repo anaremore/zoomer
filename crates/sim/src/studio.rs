@@ -129,6 +129,8 @@ const DOMINO: u32 = 17 * TICK_RATE / 10;
 const DOWN_FLAT: f32 = 1.45;
 /// Whatever is stuck in one is let out this fast, in meters a step.
 const LET_OUT: f32 = 0.1;
+/// Things closer together than this have no way out between them.
+const SEAM: f32 = 0.16;
 /// Plywood takes this share of the speed of a car, and of a ball.
 const WOOD: (f32, f32) = (0.22, 0.35);
 
@@ -166,6 +168,23 @@ fn boards(road: Road, tick: u32) -> impl Iterator<Item = (Block, f32)> {
     let fronts = (0..FRONTS.len()).filter(move |_| road == Road::MovieStudio).flat_map(move |i| lying(i, tick)).map(|b| (b, FLAT));
     let lot = meet::solids(road).map(|b| ((b.x, b.s, b.half_width, b.half_length), b.high));
     fronts.chain(lot)
+}
+
+/// The same with what stops only cars.
+fn walls(road: Road, tick: u32) -> impl Iterator<Item = (Block, f32)> {
+    let gates = meet::gates(road).iter().map(|b| ((b.x, b.s, b.half_width, b.half_length), b.high));
+    boards(road, tick).chain(gates)
+}
+
+/// Whether the side of a block that somebody at this place would leave it by is closed by the next one. Two pieces of
+/// a wall would hand a car on to each other there, until it is through.
+fn is_shut((x, s, wide, long): Block, at: (f32, f32), y: f32, way: (f32, f32), mut all: impl Iterator<Item = (Block, f32)>) -> bool {
+    let p = if way.0.abs() > way.1.abs() {
+        (x + (wide + SEAM) * way.0.sign(), at.1.clamp(s - long + 0.01, s + long - 0.01))
+    } else {
+        (at.0.clamp(x - wide + 0.01, x + wide - 0.01), s + (long + SEAM) * way.1.sign())
+    };
+    all.any(|((x, s, wide, long), high)| y < high && (p.0 - x).abs() < wide && (p.1 - s).abs() < long)
 }
 
 /// What something finds in its way that goes through a front.
@@ -380,9 +399,9 @@ impl World {
         if !(-0.1..100.0).contains(&self.car.fall.y) {
             return None;
         }
-        let gate = meet::gates(self.road).iter().map(|b| ((b.x, b.s, b.half_width, b.half_length), b.high));
         let mut worst: Option<Blow> = None;
-        for ((x, s, half_width, half_length), high) in boards(self.road, self.tick).chain(gate) {
+        let (road, tick) = (self.road, self.tick);
+        for ((x, s, half_width, half_length), high) in walls(road, tick) {
             let (dx, ds) = ((self.car.x - x).abs() - half_width, (self.car.s - s).abs() - half_length);
             if dx.max(ds) > 14.0 || self.car.fall.y >= high {
                 continue;
@@ -391,7 +410,8 @@ impl World {
             let before = (mine.vx, mine.vs);
             let mut board = Body { x, s, y: mine.y, yaw: 0.0, vx: 0.0, vs: 0.0, spin: 0.0, half_width, half_length, mass: 1e5 };
             let solid = Solid::of(self.car.kind, &mine, self.car.balance().lean, true);
-            let Some(contact) = solid.meets(&Solid::of(CarKind::Coupe, &board, 0.0, false)) else { continue };
+            let shut = |n: (f32, f32)| is_shut((x, s, half_width, half_length), (mine.x, mine.s), mine.y, (-n.0, -n.1), walls(road, tick));
+            let Some(contact) = solid.meets_beside(&Solid::of(CarKind::Coupe, &board, 0.0, false), shut) else { continue };
             // Whoever is caught under one slides out from there.
             let push = mine.collide(&mut board, Contact { depth: contact.depth.min(LET_OUT), ..contact });
             self.car.take(&mine);
@@ -402,6 +422,31 @@ impl World {
             }
         }
         worst
+    }
+
+    /// Cars at a meet with nobody in them stop at the same things, whether they were left rolling or somebody pushes them.
+    pub(crate) fn keep_empty_off_boards(&mut self) {
+        if !self.is_meet() {
+            return;
+        }
+        let (road, tick) = (self.road, self.tick);
+        for i in 0..self.loose.len() {
+            let mut b = self.loose[i].body;
+            if self.loose[i].is_gone() || b.vx.long_side(b.vs) < 0.01 {
+                continue;
+            }
+            for ((x, s, half_width, half_length), high) in walls(road, tick) {
+                if ((b.x - x).abs() - half_width).max((b.s - s).abs() - half_length) > 14.0 || b.y >= high {
+                    continue;
+                }
+                let mut board = Body { x, s, y: b.y, yaw: 0.0, vx: 0.0, vs: 0.0, spin: 0.0, half_width, half_length, mass: 1e5 };
+                let shut = |n: (f32, f32)| is_shut((x, s, half_width, half_length), (b.x, b.s), b.y, (-n.0, -n.1), walls(road, tick));
+                let solid = self.solid(self.loose[i].vehicle as usize, &b);
+                let Some(contact) = solid.meets_beside(&Solid::of(CarKind::Coupe, &board, 0.0, false), shut) else { continue };
+                b.collide(&mut board, Contact { depth: contact.depth.min(LET_OUT), ..contact });
+            }
+            self.loose[i].body = b;
+        }
     }
 
     pub(crate) fn slow_down(&mut self, share: f32) {
