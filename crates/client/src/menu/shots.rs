@@ -2852,7 +2852,8 @@ fn mini_golf() -> Vec<Step> {
         Wait(0.5),
         Shot("putt-hurry"),
         Do(|w| drop_in(w, &[2, 1, 4, 3, 5, 2, 3, 10, 2])),
-        Wait(0.6),
+        // The line is on its way in before.
+        Wait(1.0),
         Shot("putt-last-ball"),
         Wait(3.0),
         Shot("putt-finale"),
