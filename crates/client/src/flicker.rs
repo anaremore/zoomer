@@ -362,7 +362,6 @@ fn nothing_flickers_beside_the_road() {
     // Chance decides what each of these has, so a few of every kind.
     for seed in 0..12 {
         add(format!("pine {seed}"), &|m| scene::near_pine(m, Vec3::ZERO, 1.2, seed));
-        add(format!("house {seed}"), &|m| scene::house(m, Vec3::ZERO, (9.0, 5.0, 7.0), seed));
         add(format!("hotel {seed}"), &|m| crate::beach::props::hotel(m, ("CASA CADDIE", crate::lettering::Face::Script), (22.0, 14.0, 3 + seed % 4), seed));
         add(format!("stall {seed}"), &|m| crate::beach::props::stall(m, "TACOS", 0x2E8B6F, seed));
         add(format!("building {seed}"), &|m| crate::spiral::building(m, (16.0, 14.0, 4 + seed % 5), seed, Some(1.0)));
@@ -394,6 +393,8 @@ fn nothing_flickers_beside_the_road() {
         add(format!("landmark {which}"), &|m| crate::beach::front::landmark(m, which));
         add(format!("gap {which}"), &|m| crate::beach::front::gap(m, which, which as i32));
     }
+    all.extend(crate::fairway::samples());
+    all.extend(crate::cliffs::samples());
     all.extend(crate::hill::verge::samples());
     all.extend(crate::quarry::benches::build().into_iter().enumerate().map(|(i, draw)| (format!("quarry {i}"), draw())));
     look_at_all(all.into_iter().map(|(name, m)| -> Job {

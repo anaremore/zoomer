@@ -1,6 +1,6 @@
 # The pictures on the cards of the courses in the menu: see `course_cards.py`.
-long-drive      race bare calm road=0 seed=3 car=0 at=1150 after=2 spot=-9,5.5,1180,4,3,1300,50
-coast-bends     race bare calm road=1 seed=3 car=0 at=1450 after=2 spot=-13,6,1490,4,7,1600,54
+long-drive      race bare calm road=0 seed=3 car=0 at=1400 after=2 spot=-9,6.5,1462,6,9,1545,46
+coast-bends     race bare calm road=1 seed=3 car=0 at=630 after=2 spot=-9,6.5,662,24,15,790,50
 rough-side      race bare calm road=2 seed=8 car=1 at=1790 after=2 spot=8,5.5,1830,-9,5,1930,54
 midnight-spiral race bare calm road=3 seed=3 car=0 at=200 after=2 spot=-9,7,230,4,5,330,54
 beach-boulevard race bare calm road=4 seed=3 car=0 at=300 after=2 spot=11,7,340,-10,6,440,54

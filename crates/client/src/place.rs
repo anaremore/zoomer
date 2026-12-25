@@ -1170,6 +1170,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     };
     let mut all = crate::country::crowd(ROAD, 29);
     all.extend((0..4).map(gallery));
+    all.push(crate::riviera::bathers());
     all
 }
 
@@ -1261,6 +1262,7 @@ pub fn build() -> Vec<Piece> {
     }
     pieces.retain(|piece| !piece.shape.is_empty());
     pieces.extend(crate::coast::build(ROAD));
+    pieces.extend(crate::cliffs::build().into_iter().map(|shape| Piece { afar: &AFAR, ..shape.into() }));
     pieces
 }
 
@@ -1271,7 +1273,13 @@ pub fn build() -> Vec<Piece> {
 pub enum Drift {
     Bob { home: Transform, phase: f32 },
     Glide { middle: Vec3, wide: f32, phase: f32 },
+    /// Around its own z axis, radians per second.
+    Turn { home: Transform, speed: f32 },
+    /// From one place to the other and back again, `RIDE` seconds each way. Two whose `phase` is 1 apart meet halfway.
+    Ride { a: Vec3, b: Vec3, phase: f32 },
 }
+
+const RIDE: f32 = 40.0;
 
 pub fn gull() -> Shape {
     let mut gull = Shape::new();
@@ -1290,6 +1298,7 @@ pub fn gull() -> Shape {
 /// Boats and gulls. Everything here belongs to the course, so mark it with `tag`.
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     crate::coast::sails(ROAD, commands, meshes, ink, tag.clone());
+    crate::riviera::liven(commands, meshes, ink, tag.clone());
     let paints = [TEAL, 0xE0733C, 0x5C8FB8, ACCENT, 0x8C5F86];
     let hulls: Vec<Handle<Mesh>> = paints
         .iter()
@@ -1354,6 +1363,11 @@ pub fn drift(time: Res<Time>, game: Res<Game>, mut things: Query<(&Drift, &mut T
                 t.translation = middle + v(a.cos() * wide, (now * 0.6 + phase).sin() * 1.2, -a.sin() * wide);
                 t.rotation = Quat::from_rotation_y(a) * Quat::from_rotation_z(0.35 + (now * 2.0 + phase).sin().max(0.4) * 0.3);
                 t.scale = Vec3::splat(1.5);
+            }
+            Drift::Turn { home, speed } => t.rotation = home.rotation * Quat::from_rotation_z(now * speed),
+            Drift::Ride { a, b, phase } => {
+                let way = (now / RIDE + phase).rem_euclid(2.0);
+                t.translation = a.lerp(*b, smooth(0.04, 0.96, if way > 1.0 { 2.0 - way } else { way }));
             }
         }
     }
