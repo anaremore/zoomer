@@ -22,6 +22,7 @@ use crate::{
     finale::thousands,
     flyover, preview, shop,
     input::Device,
+    lot::casino::table,
     net::{Find, Player, Room, Session, Status},
     people::{Slot, cast, stage},
     prompts::{Look, Way, key, mark},
@@ -1809,7 +1810,9 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     // Everybody can leave a meet, but only the host can end it.
     let closes = online && !looks_on && v.session.room.as_ref().is_some_and(|r| r.setup.is_meet() && r.you == r.host);
     let word = if v.menu.sure == Some(Id::CloseMeet) { "Really, for everybody?" } else { "Back to the lobby" };
-    list = list.kids(closes.then(|| rows.button(Id::CloseMeet, word, 46.0)));
+    // It waits for the hands in the casino.
+    let closing = table::closes(v.session);
+    list = list.kids(closes.then(|| if closing { rows.waiting("Closes after this hand", 46.0) } else { rows.button(Id::CloseMeet, word, 46.0) }));
     list = list.kids([
         rows.button(Id::OpenSettings, "Settings", 46.0),
         friends_button(v, rows, 46.0),
@@ -1841,7 +1844,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
         let meet = v.session.room.as_ref().filter(|r| r.setup.is_meet());
         // Those who went straight in have never seen it.
         let code = meet.map(|r| line(14.0).kids([medium("Room code", 22.0, DIM), bold(r.code.to_uppercase(), 34.0, ACCENT)]));
-        beside = beside.kids([panel(520.0).kids(code).kids([medium(if meet.is_some() { "The meet goes on, and friends can drive right in" } else { "The match keeps going" }, 22.0, CREAM)])]);
+        beside = beside.kids([panel(520.0).kids(code).kids([medium(if closing { table::CLOSES } else if meet.is_some() { "The meet goes on, and friends can drive right in" } else { "The match keeps going" }, 22.0, CREAM)])]);
     }
     let mut both = line(22.0).kids([list, beside.kids(voices_panel)]);
     both.node.align_items = AlignItems::FlexStart;

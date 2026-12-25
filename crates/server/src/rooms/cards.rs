@@ -269,21 +269,13 @@ impl Pit {
         }
     }
 
-    /// The host closes the meet, and there is no time left. The dealer draws at once. Whoever still had something to say
-    /// about a hand gets back what they bet on it. Only the host stands on theirs, as if they had got up.
-    pub fn cut_short(&mut self, host: u8) {
-        if matches!(self.table.stage, Stage::Bets | Stage::Paid) {
-            return;
+    /// Whether a hand is being played, or everybody still looks at how it ended.
+    pub fn is_on(&self, now: u32) -> bool {
+        match self.table.stage {
+            Stage::Bets => false,
+            Stage::Paid => now < self.table.until,
+            _ => true,
         }
-        let host = self.table.chairs.iter_mut().flatten().filter(|c| c.player == host);
-        host.flat_map(|c| &mut c.hands).for_each(|h| h.done = true);
-        self.table.dealer.extend(self.hole.take());
-        while self.matters() && total(&self.table.dealer).0 < 17 {
-            let card = self.draw();
-            self.table.dealer.push(card);
-        }
-        self.pay();
-        self.table.stage = Stage::Paid;
     }
 
     fn doze(&mut self, at: usize) {
@@ -304,6 +296,10 @@ impl Party {
 
     pub(super) fn at_the_table(&mut self, player: u8, wish: Wish) -> Option<Notice> {
         let (Some(now), true) = (self.step_now(), self.setup.has_table()) else { return Some(Notice::NotNow) };
+        // No hand begins once the host closes the meet.
+        if self.closing && (self.pit.is_none() || matches!(wish, Wish::Sit(_) | Wish::Bet(_))) {
+            return Some(Notice::NotNow);
+        }
         let plays = self.seats.iter().any(|s| s.id == player && s.playing);
         // Nobody sits in two places.
         let elsewhere = self.parlor.as_ref().is_some_and(|p| p.table.seat_of(player).is_some()) || self.bunker.plays.iter().any(|p| p.player == player);
@@ -338,11 +334,6 @@ impl Party {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// What the last hand of somebody brought or took.
-    fn settled(p: &Pit, player: u8) -> Option<Settled> {
-        p.table.last.iter().rev().find(|l| l.0 == player).map(|l| l.1)
-    }
 
     /// A table with these cards on top of the shoe, the first one first.
     fn pit(ranks: &[u8]) -> Pit {
@@ -416,20 +407,6 @@ mod tests {
         assert_eq!(pit.slept[0], 0);
         assert!(pit.table.chairs[0].as_ref().is_some_and(|c| c.hands.iter().all(|h| h.cards.len() == 2)));
         assert!(does(&mut pit, 1, Choice::Hit, now));
-    }
-
-    #[test]
-    fn whoever_still_had_to_decide_gets_the_bet_back() {
-        // Sixteen for the host, fifteen for another, a blackjack, and seventeen for the dealer.
-        let mut pit = pit(&[10, 6, 9, 6, 1, 10, 10, 7]);
-        for player in 1..4 {
-            assert!(pit.wish(player, Wish::Sit(player - 1), 1) && settled(&pit, player).is_none());
-        }
-        (1..4).for_each(|player| assert!(pit.wish(player, Wish::Bet(100), 1)));
-        assert_eq!(pit.table.stage, Stage::Deal);
-        pit.cut_short(1);
-        let paid = |pit: &Pit| [1, 2, 3].map(|player| settled(pit, player).unwrap().paid);
-        assert_eq!((paid(&pit), pit.table.dealer.len()), ([-100, 0, 150], 2));
     }
 
     /// What the house keeps, if everybody plays like the dealer and doubles on eleven.

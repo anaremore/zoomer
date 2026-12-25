@@ -121,7 +121,7 @@ pub fn label(t: &Table, at: usize, session: &Session) -> Option<(String, bool)> 
     let did = match (t.stage, seat.did) {
         (Stage::Over, _) if seat.paid > 0 => format!("+{}", thousands(seat.paid as u32)),
         (Stage::Over, _) if seat.shown.is_some() => name(worth(&[&seat.shown?[..], &t.board].concat())).into(),
-        _ if !seat.plays => "Next hand".into(),
+        _ if !seat.plays && !table::closes(session) => "Next hand".into(),
         (_, Did::Nothing) => thousands(seat.stack),
         (_, Did::Check) => "Check".into(),
         (_, Did::Call) => format!("Call {}", thousands(seat.bet)),
@@ -155,6 +155,7 @@ pub fn title(t: &Table, at: usize, hole: Option<[Card; 2]>, session: &Session, l
             });
             format!("{who} {}{}", thousands(best.paid.max(0) as u32), with.unwrap_or_default())
         }
+        Stage::Bets { .. } if !mine.plays && table::closes(session) => String::new(),
         Stage::Bets { .. } if !mine.plays => "You're in on the next hand".into(),
         Stage::Bets { .. } if mine.did == Did::Fold => format!("You folded.  Pot {}", thousands(t.pot())),
         Stage::Bets { turn } if turn == Some(at as u8) => {

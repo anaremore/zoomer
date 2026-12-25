@@ -248,6 +248,8 @@ struct Party {
     /// Party Night, while it is on.
     tonight: Option<night::Tonight>,
     phase: Phase,
+    /// The host closes the meet, but some hands in the casino are still on.
+    closing: bool,
     /// Server time, as of the last tick or message.
     now: u64,
     seats: Vec<Seat>,
@@ -486,6 +488,7 @@ impl Rooms {
             contact: Contact::default(),
             green: None,
             robbery: None,
+            closing: false,
             pit: None,
             parlor: None,
             bunker: slots::Bunker::default(),
@@ -1048,7 +1051,7 @@ impl Rooms {
             let missed = party.look_around(now, &config) | party.keep_evening(now);
             let moved = if party.preset.is_some() { party.run_itself(now, &config, &mut agency) } else { party.go_at_zero(now) };
             let staffed = party.staff(&mut agency);
-            let dealt = party.keep_table() | party.keep_poker() | party.keep_slots();
+            let dealt = party.shut() | party.keep_table() | party.keep_poker() | party.keep_slots();
             party.keep_range();
             if dealt || !expired.is_empty() || ended || missed || moved || staffed {
                 party.announce();
@@ -1287,6 +1290,7 @@ impl Party {
             settled: Vec::new(),
             slots: self.bunker.plays.clone(),
             tees: self.range.shots.clone(),
+            closes: self.closing,
         }
     }
 
@@ -1442,6 +1446,9 @@ impl Party {
         }
         self.barred.push(Barred { who: seat.friend, from, until: now + BARRED });
         seat.outbox.close(Refusal::LetGo);
+        if let (Some(step), Some(parlor)) = (self.step_now(), &mut self.parlor) {
+            parlor.play_for(id, step);
+        }
         self.leave(id, now);
         None
     }
@@ -1574,6 +1581,7 @@ impl Party {
 
     fn lobby(&mut self) {
         self.phase = Phase::Lobby;
+        self.closing = false;
         self.traffic = None;
         (self.green, self.robbery) = (None, None);
         self.seats.retain(|s| !s.gone);
@@ -4536,7 +4544,7 @@ mod tests {
         assert_eq!(t.rooms.count(), (0, 0));
     }
 
-    /// The host closes a meet in the middle of a hand, while somebody isn't connected, and starts another one at once.
+    /// The host closes a meet in the middle of a hand, while somebody isn't connected, and starts another one right after it.
     #[test]
     fn everybody_hears_once_how_their_hand_ended() {
         let mut t = Table::new(3);
@@ -4579,24 +4587,97 @@ mod tests {
         party.pit.get_or_insert_default().table.last.push((ids[2], before));
         party.bunker.plays.push(protocol::slots::Play { player: ids[1], ..Default::default() });
         t.say(0, ToServer::CloseMeet).unwrap();
+        // That table has nothing left to play for, but at this one all of it goes on, and nobody gets a bet back.
+        let other = last(&t, 1);
+        assert!(other.closes && other.table.is_none() && matches!(other.phase, Phase::Playing { .. }));
+        assert!(other.poker.is_some_and(|p| p.round == poker.round && p.stage == poker.stage && p.pot() == poker.pot()));
+        let mut line = 2;
+        for quarter in 1.. {
+            // Nobody says anything more, so their time runs out.
+            t.wait(0.25);
+            if t.room().phase == Phase::Lobby {
+                break;
+            }
+            assert!(quarter < 2000 && t.room().poker.is_some_and(|p| p.round == poker.round), "no other hand begins");
+            if quarter % 40 == 0 {
+                // The line is there for a moment, or the seat would be given up.
+                line = t.enter("P2", Enter::Resume { code: key.code.clone(), token: t.seat(line).token }).unwrap();
+                let key = t.seats[line].0.clone();
+                t.rooms.disconnected(t.now, &key);
+            }
+        }
         assert!(t.party().bunker.plays.is_empty(), "no machine goes on in the next meet");
         let (host, other) = (last(&t, 0), last(&t, 1));
-        assert!(host.phase == Phase::Lobby && host.poker.is_none() && other.poker.is_none());
+        assert!(host.phase == Phase::Lobby && !host.closes && host.poker.is_none() && other.poker.is_none());
         let end = |room: &Room| *room.settled.last().unwrap();
-        assert!((end(&host).round, end(&host).paid) == (poker.round, -put(ids[0])) && end(&other).paid >= 0, "{host:?}");
+        for (room, id) in [(&host, ids[0]), (&other, ids[1])] {
+            assert!(end(room).round == poker.round && end(room).paid >= -put(id), "{room:?}");
+        }
         t.say(0, ToServer::Start).unwrap();
-        let token = t.seat(2).token;
-        let code = key.code.clone();
-        let back = t.enter("P2", Enter::Resume { code, token }).unwrap();
+        let back = t.enter("P2", Enter::Resume { code: key.code.clone(), token: t.seat(line).token }).unwrap();
         // Already in the first thing that they hear.
         let crate::outbox::Next::Send(first) = t.seats[back].1.next(Instant::now()) else { panic!() };
         let Ok(Greeting::Welcome { room: first, .. }) = protocol::decode_greeting(&first) else { panic!() };
         let room = last(&t, back);
         assert!(first.settled == room.settled && room.settled.contains(&before));
-        assert!(matches!(room.phase, Phase::Playing { .. }) && end(&room).round == poker.round && end(&room).paid >= 0);
+        assert!(matches!(room.phase, Phase::Playing { .. }) && !room.closes && end(&room).round == poker.round && end(&room).paid >= -put(ids[2]));
         // Whoever comes in later hears nothing of it.
         let new = t.enter("New", join(&t.room().code, "")).unwrap();
         assert!(last(&t, new).settled.is_empty() && t.room().settled.is_empty());
+    }
+
+    #[test]
+    fn closing_a_meet_lets_the_hands_end() {
+        use protocol::cards::{Card, Choice, Stage, Wish};
+        let mut t = Table::new(2);
+        t.wait(10.0);
+        let setup = Setup { road: sim::Road::Casino.index(), ..t.room().setup };
+        t.say(0, ToServer::Setup(setup)).unwrap();
+        t.start();
+        let (code, id) = (t.seats[1].0.code.clone(), t.seats[1].0.player);
+        t.say(1, ToServer::Table(Wish::Sit(0))).unwrap();
+        // Until there is something to say about a hand, which a blackjack doesn't need.
+        for _ in 0..200 {
+            if matches!(t.room().table.unwrap().stage, Stage::Turn { .. }) {
+                break;
+            }
+            t.say(1, ToServer::Table(Wish::Bet(100))).unwrap();
+            t.wait(0.5);
+        }
+        let pit = t.rooms.rooms.get_mut(&code).unwrap().pit.as_mut().unwrap();
+        // Too much already.
+        pit.table.chairs[0].as_mut().unwrap().hands[0].cards = [12, 25, 1].map(Card).to_vec();
+        let (stage, round, then) = (pit.table.stage, pit.table.round, pit.table.moment(id).unwrap());
+        t.say(0, ToServer::CloseMeet).unwrap();
+        let room = t.room();
+        assert!(room.closes && matches!(room.phase, Phase::Playing { .. }) && room.table.is_some_and(|p| p.stage == stage));
+        t.say(1, ToServer::Table(Wish::Play(Choice::Stand, then))).unwrap();
+        t.wait(2.0);
+        assert_eq!(t.room().table.unwrap().stage, Stage::Paid);
+        t.say(1, ToServer::Table(Wish::Bet(100))).unwrap();
+        for _ in 0..20 {
+            assert!(t.room().table.is_none_or(|p| p.round == round && p.stage == Stage::Paid));
+            t.wait(0.25);
+        }
+        assert!(t.room().phase == Phase::Lobby && !t.room().closes);
+        let settled = &t.seat(1).settled;
+        assert!(settled.last().is_some_and(|s| (s.round, s.paid) == (round, -100)), "{settled:?}");
+    }
+
+    #[test]
+    fn whoever_is_removed_leaves_their_cards_to_the_computer() {
+        use protocol::poker::{Did, Wish};
+        let mut t = Table::new(2);
+        t.wait(10.0);
+        let setup = Setup { road: sim::Road::Casino.index(), ..t.room().setup };
+        t.say(0, ToServer::Setup(setup)).unwrap();
+        t.start();
+        t.say(1, ToServer::Poker(Wish::Sit(1, 1000))).unwrap();
+        let id = t.seats[1].0.player;
+        assert!(t.room().poker.unwrap().seats[1].is_some_and(|s| !s.bot && s.player == id && s.plays));
+        t.say(0, ToServer::Remove(id)).unwrap();
+        t.wait(0.25);
+        assert!(t.room().players.len() == 1 && t.room().poker.unwrap().seats[1].is_some_and(|s| s.bot && s.plays && s.did != Did::Fold));
     }
 
     #[test]

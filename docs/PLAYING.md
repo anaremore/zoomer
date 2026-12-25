@@ -215,7 +215,9 @@ All of it works alone too.
   have no gambling at all, turn off "Cards and slots in the casino" in the settings.
 - Whoever stands up in the middle of a hand of blackjack stands on what they have. At poker they fold, for which the game wants
   a second press, but with everything in the pot they can still win. Whoever leaves the casino or closes the game in the middle
-  of a hand loses the bet. A lost connection costs nothing by itself: the hand goes on, and you hear how it ended.
+  of a hand loses the bet. A lost connection costs nothing by itself: the hand goes on, and you hear how it ended. When the
+  host closes the meet, the hands that are on are still played to their end. When the host removes somebody, the computer
+  plays their poker hand to its end.
 
 ### Films at The Driving Range
 

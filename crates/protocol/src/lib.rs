@@ -53,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 43;
+pub const VERSION: u16 = 44;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -527,13 +527,15 @@ pub struct Room {
     pub poker: Option<poker::Table>,
     /// What the player this is sent to holds at it. Nobody else is told.
     pub hole: Option<[cards::Card; 2]>,
-    /// How their last hands at both tables ended when the host closed a meet, the newest last. They stay, so that they also
+    /// How their last hands at both tables ended before the host closed a meet, the newest last. They stay, so that they also
     /// reach whoever wasn't connected just then. Each game knows which of them it has paid.
     pub settled: Vec<cards::Settled>,
     /// Whoever sits at a machine there.
     pub slots: Vec<slots::Play>,
     /// The last golf ball of everybody who has hit one from the roof.
     pub tees: Vec<tees::Shot>,
+    /// The host closes the meet, and it ends with the hands in the casino that are on.
+    pub closes: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1346,6 +1348,7 @@ mod tests {
             settled: vec![cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }; cards::SETTLED],
             slots: vec![slots::Play { player: u8::MAX, machine: sim::casino::DOLLAH as u8, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }), last: Some((u32::MAX, 36)), roll: Some(slots::Roll { hits: 2, at: 9, from: 8, hard: true, until: u32::MAX }) }; MAX_PLAYERS],
             tees: vec![tees::Shot { player: u8::MAX, count: u32::MAX, drive: tees::Drive { mat: 3, aim: -127, power: u8::MAX } }; MAX_PLAYERS],
+            closes: true,
             poker: Some(poker::Table {
                 last: vec![(u8::MAX, cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }); 3 * MAX_PLAYERS],
                 round: u32::MAX,
