@@ -7,7 +7,7 @@
 //! the haze. So a plain page is in front until everything is ready.
 
 use bevy::{
-    camera::visibility::NoFrustumCulling,
+    camera::visibility::{NoFrustumCulling, RenderLayers},
     light::NotShadowCaster,
     prelude::*,
     render::{Render, RenderApp, RenderSystems, render_resource::PipelineCache},
@@ -18,11 +18,12 @@ use std::{
 };
 
 use crate::{
-    art::Shape,
+    art::{Ink, Shape},
     crowd::{self, Lively},
     hud,
     menu::ui::Fonts,
     net::view::Ghost,
+    scene::SHADE,
 };
 
 /// Pictures in a row for which nothing may be missing. What is drawn first can need something else.
@@ -118,6 +119,7 @@ fn uncover(mut commands: Commands, warming: Res<Warming>, page: Option<Single<(E
 fn lay_out(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut inks: ResMut<Assets<Ink>>,
     mut ghosts: ResMut<Assets<Ghost>>,
     mut air: ResMut<Assets<StandardMaterial>>,
     mut lively: ResMut<Assets<Lively>>,
@@ -129,6 +131,9 @@ fn lay_out(
     let nobody = vec![[0.0f32; 2]; guest.count_vertices()];
     let guest = meshes.add(guest.with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, nobody));
     commands.spawn((Sample, Mesh3d(guest), MeshMaterial3d(lively.add(crowd::calm())), Transform::default(), NoFrustumCulling));
+    // What only throws a shadow. Its mesh has corners and nothing else.
+    let shade = speck.shade(Vec3::Y).expect("it has a lid");
+    commands.spawn((Sample, Mesh3d(meshes.add(shade)), MeshMaterial3d(inks.add(Ink::default())), Transform::default(), NoFrustumCulling, RenderLayers::layer(SHADE)));
     let speck = meshes.add(speck.build());
     commands.spawn((
         Sample,

@@ -6,7 +6,7 @@ use std::{
 };
 
 use bevy::{
-    asset::{RenderAssetUsages, embedded_asset},
+    asset::{RenderAssetUsages, embedded_asset, io::embedded::EmbeddedAssetRegistry},
     core_pipeline::{
         Core3dSystems,
         fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin},
@@ -27,7 +27,12 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, ComputeTaskPool, TaskPool},
 };
 
+/// Where the engine keeps its motion blur, and what we use instead. It draws the same with less work.
+const BLUR: (&str, &[u8]) = ("bevy_post_process/motion_blur/motion_blur.wesl", include_bytes!("shaders/motion_blur.wesl"));
+
+/// After the plugins of the engine, whose shaders are only read once it draws.
 pub fn plugin(app: &mut App) {
+    app.world().resource::<EmbeddedAssetRegistry>().insert_asset(BLUR.0.into(), BLUR.0.as_ref(), BLUR.1);
     load_shader_library!(app, "shaders/look.wesl");
     load_shader_library!(app, "shaders/living.wesl");
     load_shader_library!(app, "shaders/ground.wesl");
@@ -1194,6 +1199,34 @@ impl Shape {
         self.positions.is_empty()
     }
 
+    /// As much of it as the sun needs for its shadow, in the light from there: the faces that look at it, and of their corners
+    /// only where they are. So many more of them are the same.
+    pub fn shade(&self, light_from: Vec3) -> Option<Mesh> {
+        let light = light_from.normalize();
+        let mut known: HashMap<[u32; 3], u32> = HashMap::new();
+        let mut corners: Vec<Vec3> = Vec::new();
+        let mut indices: Vec<u32> = Vec::new();
+        for face in self.positions.chunks(3).filter(|face| face.iter().all(|p| p.is_finite())) {
+            let span = (face[1] - face[0]).cross(face[2] - face[0]);
+            // The graphics card leaves out the others too. About those on edge it decides by itself.
+            if span.dot(light) < -1e-3 * span.length() {
+                continue;
+            }
+            indices.extend(face.iter().map(|&p| {
+                *known.entry(bits(p)).or_insert_with(|| {
+                    corners.push(p);
+                    corners.len() as u32 - 1
+                })
+            }));
+        }
+        let mesh = || {
+            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, corners)
+                .with_inserted_indices(Indices::U32(indices))
+        };
+        (!known.is_empty()).then(mesh)
+    }
+
     /// The faces that pass, by their corners and their surface as `surface` writes it.
     fn only(&self, keep: impl Fn(&[Vec3], f32) -> bool) -> Shape {
         let mut left = Shape::new();
@@ -1471,4 +1504,31 @@ pub fn scatter(a: i32, b: i32) -> f32 {
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
     h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
     ((h ^ (h >> 15)) >> 8) as f32 / (1 << 24) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// If this fails after an update of the engine, make `motion_blur.wesl` anew from theirs, with our step in it.
+    #[test]
+    fn the_blur_is_theirs_but_for_one_step() {
+        let mut app = App::new();
+        app.add_plugins((AssetPlugin::default(), bevy::post_process::motion_blur::MotionBlurPlugin));
+        let theirs = app.world().resource::<EmbeddedAssetRegistry>().remove_asset(BLUR.0.as_ref()).expect("it is somewhere else now");
+        let ours = std::str::from_utf8(BLUR.1).unwrap().replace('\r', "");
+        let (before, rest) = ours.split_once("\n    // Ours: ").unwrap();
+        let after = rest.split_once("// Ours ends here.\n").unwrap().1;
+        let before = before.split_once("theirs has changed.\n").unwrap().1;
+        assert_eq!(format!("{before}{after}"), String::from_utf8_lossy(theirs.value()).replace('\r', ""));
+    }
+
+    #[test]
+    fn a_box_throws_its_shadow_with_the_three_sides_in_the_light() {
+        let mut it = Shape::new();
+        it.cube(Vec3::ZERO, Vec3::ONE, 0xFFFFFF);
+        let shade = it.shade(Vec3::new(-5.0, 7.0, 3.0)).unwrap();
+        assert_eq!((shade.count_vertices(), shade.indices().unwrap().len()), (7, 18));
+        assert!(Shape::new().shade(Vec3::Y).is_none());
+    }
 }
