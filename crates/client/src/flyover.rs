@@ -227,6 +227,9 @@ pub fn fly(
     if on && road == Road::Casino {
         crate::lot::casino::light::seen_from(place.translation);
     }
+    if on && road == Road::DriveIn {
+        crate::lot::drive_in::snacks::seen_from(place.translation);
+    }
 }
 
 /// The course from above, start on the left, as points within `size`. The bends are drawn

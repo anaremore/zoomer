@@ -14,7 +14,7 @@ use crate::{
 mod films;
 mod pen;
 pub mod screen;
-mod snacks;
+pub mod snacks;
 mod stage;
 
 const TARMAC: Rgb = 0x3C4960;
@@ -76,7 +76,7 @@ pub fn build() -> Vec<Piece> {
     rows(&mut stands);
     strings(&mut stands);
     booth_and_pylon(&mut stands);
-    vec![glow(&ground, NIGHT).into(), glow(&stands, NIGHT).into(), stage::build().into(), around().into(), snacks::build().into()]
+    [glow(&ground, NIGHT), glow(&stands, NIGHT), stage::build(), around()].into_iter().chain(snacks::build()).map(Piece::from).collect()
 }
 
 /// The lawn with everything on it, and the wings of the screen, in the light of a film.

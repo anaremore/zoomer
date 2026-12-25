@@ -1,43 +1,90 @@
 //! The Nineteenth Reel: the snack bar of the drive-in, with the projectionist on its roof. As in the casino, everything
-//! inside is painted as the lamps show it.
+//! inside is painted as the lamps show it, in three tones: see `casino::light`. But this is a friendly place: it is only
+//! dark under things, and light where people eat, order and wait.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sim::drive_in::{BIN, BOOTHS, COUNTER, DOOR, DOOR_HIGH, HIGH, HOUSE, ISLAND, PLANTS, STOOLS, STOOLS_AT, TABLES};
 
 use super::{*, films::FILMS};
-use crate::people::rig::{Joint, Pose};
+use crate::{
+    lot::casino::light::{falls, fine_in, lamplight_in, near},
+    people::rig::{Joint, Pose},
+};
 
 const WALL: Rgb = 0xF3E6CC;
 const SPLASH: Rgb = 0x3E8E8A;
 const SEAT: Rgb = 0xC8643E;
 
 /// Lamps: where, how far they reach, and how strong.
-const LAMPS: [(Vec3, f32, f32); 7] = [
-    (Vec3::new(0.0, 4.4, 220.8), 11.0, 0.85), (Vec3::new(-6.5, 4.4, 227.0), 8.5, 0.95), (Vec3::new(0.0, 4.4, 227.0), 8.5, 0.95), (Vec3::new(6.5, 4.4, 227.0), 8.5, 0.95),
-    (Vec3::new(-12.4, 3.6, 222.4), 9.0, 0.75), (Vec3::new(12.4, 3.6, 222.4), 9.0, 0.75), (Vec3::new(0.0, 4.4, 231.0), 7.0, 0.5),
+const LAMPS: [(Vec3, f32, f32); 6] = [
+    // The ring in the middle, those over the counter, and those over the booths.
+    (Vec3::new(0.0, 4.4, 220.8), 8.6, 1.40), (Vec3::new(-6.5, 4.4, 227.0), 7.0, 1.35), (Vec3::new(0.0, 4.4, 227.0), 7.0, 1.35), (Vec3::new(6.5, 4.4, 227.0), 7.0, 1.35),
+    (Vec3::new(-12.4, 3.6, 222.4), 8.0, 1.45), (Vec3::new(12.4, 3.6, 222.4), 8.0, 1.45),
 ];
 
-fn light(p: Vec3, way: Vec3) -> Vec3 {
-    let mut all = Vec3::new(0.38, 0.37, 0.40) + Vec3::splat(0.05 * way.y.max(0.0));
+/// What the lamps do to something at `p` that faces `way`, and what the shelf behind the counter adds.
+fn lit(p: Vec3, way: Vec3) -> (f32, Vec3) {
+    // Everything has some of the light, the ceiling a little less.
+    let mut much = if way.y < -0.5 { 0.38 } else { 0.42 };
     for (at, reach, strong) in LAMPS {
-        let to = at - p;
-        let far = to.length();
-        if far < reach {
-            let faces = 0.4 + 0.6 * (to / far.max(0.01)).dot(way).max(0.0);
-            all += Vec3::new(1.0, 0.90, 0.70) * strong * faces * (1.0 - far / reach).powi(2) * 1.35;
-        }
+        // They have shades: little of it goes up.
+        much += falls(at, reach, p, way) * strong * if p.y > at.y + 0.4 { 0.35 } else { 1.0 };
     }
-    all.min(Vec3::new(1.12, 1.08, 1.0))
+    if p.y < 0.06 {
+        much -= 0.34 * (1.0 - near(&[COUNTER, ISLAND, BIN], p).min(near(&BOOTHS, p)).min(near(&TABLES, p) + 0.2) / 0.6).max(0.0);
+    }
+    let shelf: f32 = [-6.0, -2.0, 2.0, 6.0].map(|x| falls(v(x, 1.6, -HOUSE.2 - 1.0), 2.6, p, way)).into_iter().sum();
+    (much, v(1.0, 0.45, 0.07) * shelf)
 }
 
-pub fn build() -> Shape {
+/// How far in the camera is, in steps, as in the casino: people are lit by the moon, so they are lit anew in here.
+static EYE: AtomicUsize = AtomicUsize::new(0);
+const STEPS: usize = 12;
+
+/// Whoever moves the camera says where to.
+pub fn seen_from(eye: Vec3) {
+    let inside = eye.x.abs() < HOUSE.0 && eye.y < HIGH && -eye.z > HOUSE.2;
+    let share = if inside { (eye.z + HOUSE.1 + 1.0) / 4.0 } else { 0.0 };
+    EYE.store((share.clamp(0.0, 1.0) * STEPS as f32) as usize, Ordering::Relaxed);
+}
+
+pub fn hour() -> usize {
+    EYE.load(Ordering::Relaxed)
+}
+
+/// The night outside, on its way to the light in here.
+pub fn look(hour: usize) -> CourseLook {
+    let lot = super::look();
+    let night = lot.palette;
+    let room = Palette {
+        light: Vec4::new(1.10, 0.92, 0.72, night.light.w),
+        shade: Vec4::new(0.80, 0.66, 0.60, 0.0),
+        deep: Vec4::new(0.016, 0.008, 0.014, 0.0),
+        bounce: Vec4::new(4.0, 3.2, 2.2, 0.0),
+        ..night
+    };
+    CourseLook { palette: night.mix(room, hour.min(STEPS) as f32 / STEPS as f32), ..lot }
+}
+
+/// All of it as those lamps show it.
+fn lamplit(m: &Shape) -> Shape {
+    lamplight_in(&fine_in(m, lit), lit)
+}
+
+/// The room, which no moon gets into, and the house around it.
+pub fn build() -> [Shape; 2] {
     let mut inside = Shape::new();
     room(&mut inside);
     counter(&mut inside);
     booths(&mut inside);
     extras(&mut inside);
-    let mut m = lamplight(&inside, light);
-    outside(&mut m);
-    m
+    let glows = inside.take(|f| f.colors[0][3] == 0.0);
+    let mut inside = lamplit(&inside);
+    glows.iter().for_each(|f| inside.put(f));
+    let mut house = Shape::new();
+    outside(&mut house);
+    [inside, house]
 }
 
 /// Floor, walls and ceiling as seen from inside.
@@ -55,27 +102,8 @@ fn room(m: &mut Shape) {
         }
     };
     tiles(m, (-w, w), (front, back), 0.85, 0.012, &|a, b| {
-        if a == 0 || b == 0 || a == 35 { TERRA } else if (a + b) % 2 == 0 { 0xDED2B8 } else { 0x376A66 }
+        if a == 0 || b == 0 || a == 35 { TERRA } else if (a + b) % 2 == 0 { 0x8CB7A6 } else { 0x7DA998 }
     });
-    // From the way in to the counter, with a reel in the middle.
-    let (near, far) = (front + 0.9, -STOOLS_AT - 1.0);
-    for (half, color, y) in [(4.3f32, TEAL, 0.016f32), (4.0, BRASS, 0.020), (3.9, 0xE6D7B8, 0.024)] {
-        let less = 4.3 - half;
-        tiles(m, (-half, half), (near + less, far - less), 1.0, y, &|_, _| color);
-    }
-    let c = v(0.0, 0.028, -ISLAND.s);
-    let disk = |m: &mut Shape, c: Vec3, r: f32, y: f32, color: Rgb| {
-        for i in 0..28 {
-            let p = |i: i32| c + v((i as f32 / 28.0 * TAU).cos() * r, y, (i as f32 / 28.0 * TAU).sin() * r);
-            m.tri(c + Vec3::Y * y, p(i + 1), p(i), color);
-        }
-    };
-    disk(m, c, 3.1, 0.0, BRASS);
-    disk(m, c, 3.0, 0.004, TEAL);
-    for i in 0..5 {
-        let a = (i as f32 / 5.0 + 0.05) * TAU;
-        disk(m, c + v(a.cos() * 1.95, 0.0, a.sin() * 1.95), 0.72, 0.008, 0xE6D7B8);
-    }
     // Boards below, plaster above, and a band of teal between them.
     let mut wall = |from: Vec3, along: Vec3, long: f32, holes: &[(f32, f32, f32, f32)]| {
         let count = (long / 0.8).ceil() as i32;
@@ -102,28 +130,19 @@ fn room(m: &mut Shape) {
     wall(v(-w, 0.0, front + 0.32), Vec3::X, side, &[(1.0, side - 1.0, 1.0, 3.0)]);
     wall(v(DOOR, 0.0, front + 0.32), Vec3::X, side, &[(1.0, side - 1.0, 1.0, 3.0)]);
     wall(v(-DOOR, 0.0, front + 0.32), Vec3::X, DOOR * 2.0, &[(-1.0, 99.0, 0.0, DOOR_HIGH)]);
-    // Seen from below, in pieces, or the light on it would be the same everywhere.
-    for a in 0..16 {
-        for b in 0..10 {
-            let (x, z) = (-w + a as f32 * w / 8.0, front + b as f32 * (back - front) / 10.0);
-            let (x2, z2) = (x + w / 8.0, z + (back - front) / 10.0);
-            m.quad(v(x, HIGH, z), v(x2, HIGH, z), v(x2, HIGH, z2), v(x, HIGH, z2), if a % 4 == 0 { 0xDCCDB0 } else { 0xF2E6CC });
-        }
-    }
+    m.quad(v(-w, HIGH, front), v(w, HIGH, front), v(w, HIGH, back), v(-w, HIGH, back), 0xFFF4DE);
     // Beams across and along, and a rail all around.
-    let mut beams = Shape::new();
     for z in [216.6f32, 220.8, 225.0, 229.2] {
-        beams.cube(v(0.0, HIGH - 0.14, z), v(w * 2.0, 0.28, 0.32), 0xD6C6A8).cube(v(0.0, HIGH - 0.29, z), v(w * 2.0, 0.03, 0.12), BRASS);
+        m.cube(v(0.0, HIGH - 0.14, z), v(w * 2.0, 0.28, 0.32), 0xD6C6A8).cube(v(0.0, HIGH - 0.29, z), v(w * 2.0, 0.03, 0.12), BRASS);
     }
     for x in [-10.2f32, -5.1, 5.1, 10.2] {
-        beams.cube(v(x, HIGH - 0.13, (front + back) / 2.0), v(0.32, 0.26, back - front - 0.4), 0xD6C6A8);
+        m.cube(v(x, HIGH - 0.13, (front + back) / 2.0), v(0.32, 0.26, back - front - 0.4), 0xD6C6A8);
     }
     for side in [-1.0f32, 1.0] {
-        beams.cube(v(side * (w - 0.09), HIGH - 0.2, (front + back) / 2.0), v(0.18, 0.4, back - front - 0.5), TEAL).cube(v(side * (w - 0.1), HIGH - 0.43, (front + back) / 2.0), v(0.22, 0.06, back - front - 0.5), BRASS);
+        m.cube(v(side * (w - 0.09), HIGH - 0.2, (front + back) / 2.0), v(0.18, 0.4, back - front - 0.5), TEAL).cube(v(side * (w - 0.1), HIGH - 0.43, (front + back) / 2.0), v(0.22, 0.06, back - front - 0.5), BRASS);
     }
-    beams.cube(v(0.0, HIGH - 0.2, back - 0.09), v(w * 2.0, 0.4, 0.18), TEAL).cube(v(0.0, HIGH - 0.43, back - 0.1), v(w * 2.0, 0.06, 0.22), BRASS);
-    beams.cube(v(0.0, HIGH - 0.2, front + 0.41), v(w * 2.0, 0.4, 0.18), TEAL).cube(v(0.0, HIGH - 0.43, front + 0.42), v(w * 2.0, 0.06, 0.22), BRASS);
-    m.add(&beams.refined(1.6), Transform::IDENTITY);
+    m.cube(v(0.0, HIGH - 0.2, back - 0.09), v(w * 2.0, 0.4, 0.18), TEAL).cube(v(0.0, HIGH - 0.43, back - 0.1), v(w * 2.0, 0.06, 0.22), BRASS);
+    m.cube(v(0.0, HIGH - 0.2, front + 0.41), v(w * 2.0, 0.4, 0.18), TEAL).cube(v(0.0, HIGH - 0.43, front + 0.42), v(w * 2.0, 0.06, 0.22), BRASS);
     // A ring of lamps over the middle.
     let c = LAMPS[0].0;
     m.lathe(c, &[(1.95, 0.0), (2.05, 0.0), (2.05, 0.14), (1.95, 0.14), (1.95, 0.0)], 32, |_| BRASS);
@@ -149,7 +168,7 @@ fn room(m: &mut Shape) {
         write(m, Face::Deco, "WATCH WHILE YOU CHEW", v(x, 3.42, front + 0.35), 0.32, 7.0, TEAL);
     }
     // Lamps like flying saucers.
-    for (at, _, _) in LAMPS.into_iter().take(6).skip(1) {
+    for (at, _, _) in LAMPS.into_iter().skip(1) {
         m.rod(at, v(at.x, HIGH, at.z), 0.02, 4, BRASS);
         m.lathe(at - Vec3::Y * 0.08, &[(0.2, 0.0), (0.62, 0.06), (0.3, 0.2), (0.0, 0.26)], 12, |i| if i == 0 { BRASS } else { TERRA });
         m.glowing().sphere(at - Vec3::Y * 0.1, v(0.22, 0.12, 0.22), (5, 10), |_, _| BULB).lit();
@@ -286,12 +305,10 @@ fn candy(m: &mut Shape, c: Vec3) {
 fn behind(m: &mut Shape) {
     const COLORS: [Rgb; 6] = [TERRA, TEAL, 0xF2C96B, PLASTER, 0x6E8FA8, 0xB5603A];
     let z = -HOUSE.2 - 0.36;
-    let mut wood = Shape::new();
     for i in 0..76 {
         let x = -9.375 + i as f32 * 0.25;
-        wood.cube(v(x, 2.5, z), v(0.24, 5.0, if i % 2 == 0 { 0.05 } else { 0.08 }), [0x7A4E38, 0x8A5A40][i % 2]);
+        m.cube(v(x, 2.5, z), v(0.24, 5.0, if i % 2 == 0 { 0.05 } else { 0.08 }), [0x7A4E38, 0x8A5A40][i % 2]);
     }
-    m.add(&wood.refined(1.4), Transform::IDENTITY);
     for side in [-1.0f32, 1.0] {
         m.lathe(v(side * 9.62, 0.0, z), &[(0.28, 0.0), (0.28, 0.3), (0.2, 0.36), (0.2, 4.3), (0.28, 4.4), (0.28, 4.7), (0.0, 4.7)], 12, |i| if matches!(i, 2 | 3) { TEAL } else { BRASS });
     }
@@ -532,7 +549,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
 }
 
 /// The kettle in the glass box.
-pub fn moving() -> Vec<(Shape, Transform, How)> {
+pub(super) fn moving() -> Vec<(Shape, Transform, How)> {
     let mut kettle = Shape::new();
     kettle.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.2, 0.02), (0.24, 0.2), (0.16, 0.28), (0.0, 0.3)], 10, |i| if i == 2 { BRASS } else { CHROME });
     let home = Transform::from_xyz(-5.6, COUNTER.high + 0.95, -COUNTER.s);
@@ -546,7 +563,20 @@ pub fn moving() -> Vec<(Shape, Transform, How)> {
             fan.add(&blade, Transform::from_rotation(Quat::from_rotation_y(k as f32 * FRAC_PI_2) * Quat::from_rotation_x(0.16)));
         }
         let home = Transform::from_xyz(side * 7.6, HIGH - 0.4, 222.9);
-        all.push((lamplight(&fan.moved(|p| p + home.translation), light).moved(|p| p - home.translation), home, How::Turn { home, speed: 1.5 }));
+        all.push((lamplit(&fan.moved(|p| p + home.translation)).moved(|p| p - home.translation), home, How::Turn { home, speed: 1.5 }));
     }
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One face lit by the sun would be enough to put all of it into the shadows of the house.
+    #[test]
+    fn only_lamps_light_the_room() {
+        let [inside, house] = build();
+        println!("inside: {} triangles, the house: {}", inside.triangles(), house.triangles());
+        assert!(inside.is_lamplit() && !house.is_lamplit());
+    }
 }

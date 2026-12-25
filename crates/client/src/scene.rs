@@ -2310,6 +2310,9 @@ fn camera(
     if road == Road::Casino {
         crate::lot::casino::light::seen_from(transform.translation);
     }
+    if road == Road::DriveIn {
+        crate::lot::drive_in::snacks::seen_from(transform.translation);
+    }
     if let Projection::Perspective(p) = &mut **projection {
         p.near = if view.on_board() { 0.04 } else { 0.1 };
         p.fov = fov.to_radians().min(1.6);
