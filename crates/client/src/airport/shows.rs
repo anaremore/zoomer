@@ -402,9 +402,11 @@ pub fn warn(
     if crosses(COMES.0) && away.abs() < 700.0 {
         play.write(Play(shots::jet().placed(side(0.0, 0.0), faint(away, 130.0))));
     }
+    let mut shake = 0.0;
     if crosses(0.0) && (TOUCHDOWN - here).abs() < 400.0 {
         let away = TOUCHDOWN - here;
         play.write(Play(shots::touchdown().placed(side(0.0, away), faint(away, 80.0))));
+        shake = 0.4 * (1.0 - away.abs() / 90.0);
         for x in [-TRACK, TRACK] {
             dust(&mut air, there(x, 0.0, TOUCHDOWN), Vec2::new(0.7, 1.8), 14, 0xDADCE4);
         }
@@ -416,6 +418,9 @@ pub fn warn(
         told.jet = false;
     }
     let playing = w.phase == Phase::Playing && !game.paused;
+    if shake > 0.0 {
+        game.jolt(shake);
+    }
     let words = if near && (COMES.0..COMES.1).contains(&t) {
         (!told.jet).then_some((None, BEHIND))
     } else {

@@ -166,6 +166,16 @@ entry with its shape to the end of its table in `parts.rs`. What people say is i
 `lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 5`
 picks one of those from the command line.
 
+## A new course
+
+1. The road, its number, name, par and bends are in `crates/sim/src/road.rs`. The number goes at the end and never changes.
+   Put it into `Road::EVERY`, so that `cargo run -- --road N` finds it. The compiler names most other places that need a line.
+2. What is dangerous there is a table in a file of its own in `crates/sim/src`, like `quarry.rs` or `airport.rs`, and the bots
+   learn about it in `bot.rs`.
+3. The look plugs in at `crates/client/src/courses.rs`, whose top says how in eight steps. It lives in a folder of its own.
+4. Its songs are a folder in `music`, its film is in `flyover.rs`, and its two cards are in `menu/events.rs`.
+5. Into `Road::ALL` last, when everything under "A course" in [DONE.md](DONE.md) is a yes.
+
 ## Tests
 
 Write a test only for what would really hurt and nothing else would notice: safety of the
@@ -184,7 +194,7 @@ On a Mac hidden runs ask for full speed, as macOS slows down hidden programs aft
     cargo test -p zoomer net::      # a whole match over a bad network, about 30 s
 
 Two windows, no hands: start a server, then
-`zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for
+`zoomer --net-create --net-server ws://127.0.0.1:8080` prints a lobby code for
 `zoomer --net-join CODE --net-server ws://127.0.0.1:8080`. The bot drives both, and
 the wheel is left alone. `net/auto.rs` lists more switches,
 such as `--net-voice` to talk with a made up voice. With `--party` on both it is a whole Party Night

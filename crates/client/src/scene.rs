@@ -1187,8 +1187,7 @@ pub fn spawn_world(
                     lamps.push(*lamp);
                 }
             }
-            // Every dot of the ground looks at all of them, so those whose light doesn't get here go. Nothing is wet enough to
-            // mirror them, see `Palette::wet`.
+            // Every dot of the ground looks at all of them, so those whose light doesn't get here go.
             let (low, high) = pieces[i].bounds;
             lamps.retain(|it| it.place.xz().distance(it.place.xz().clamp(low.xz(), high.xz())) < it.reach);
             list = Some(lit.0.len());
@@ -2341,13 +2340,15 @@ fn camera(
         blur.shutter_angle = 0.7 * effects;
         blur.samples = if jumped { 0 } else { BLUR_SAMPLES };
     }
-    let rush = ((car.speed - 42.0) / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 * (car.speed / 42.0).clamp(0.0, 1.0) } else { 0.0 };
+    // Only at real speed, and more of it with the boost.
+    let fast = car.speed - 42.0;
+    let rush = (fast / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 * (fast / 10.0).clamp(0.0, 1.0) } else { 0.0 };
     // No speed lines over the slow motion.
     let rush = if game.ending().is_some() || game.film.shot().is_some() || game.world.foot.is_some() { 0.0 } else { rush };
     let flash = ((game.shake - 0.6) * 1.5).clamp(0.0, 1.0) * effects;
     print.settings = Vec4::new(rush, t % 100.0, flash, effects);
-    print.grey = game.grey;
-    print.ball = if game.grey > 0.0 { ball_on_screen(&game.world, transform, projection) } else { Vec4::ZERO };
+    print.gray = game.gray;
+    print.ball = if game.gray > 0.0 { ball_on_screen(&game.world, transform, projection) } else { Vec4::ZERO };
 }
 
 /// Shows where the ball will go if you hit it as you are driving now.

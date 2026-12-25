@@ -24,6 +24,7 @@ use crate::{
     net::{Session, view::Ghost},
     people::{Character, rig::{self, Person}},
     scene::{CHROME, DARK, Draw, Eye, Ground},
+    settings::Settings,
 };
 
 pub fn plugin(app: &mut App) {
@@ -44,7 +45,7 @@ struct Works {
 #[derive(Component)]
 struct Says(Units);
 
-fn speeds(settings: Res<crate::settings::Settings>, mut all: Query<(&Says, &mut Visibility)>) {
+fn speeds(settings: Res<Settings>, mut all: Query<(&Says, &mut Visibility)>) {
     for (says, mut v) in &mut all {
         v.set_if_neq(if says.0 == settings.units { Visibility::Inherited } else { Visibility::Hidden });
     }
@@ -922,7 +923,7 @@ fn confetti(air: &mut Puffs, from: Vec3, n: usize, up: f32, wide: f32) {
 }
 
 /// A car goes up in a puff and a shower of paper, as its driver has done what there was to do.
-fn farewell(air: &mut Puffs, place: Vec3) {
+fn farewell(air: &mut Puffs, place: Vec3, paper: bool) {
     for _ in 0..16 {
         let (way, turn) = (air.any_way(), air.chance() * PI);
         air.throw(Puff {
@@ -937,7 +938,9 @@ fn farewell(air: &mut Puffs, place: Vec3) {
             ..default()
         });
     }
-    confetti(air, place + Vec3::Y, 46, 11.0, 5.0);
+    if paper {
+        confetti(air, place + Vec3::Y, 46, 11.0, 5.0);
+    }
 }
 
 #[derive(Default)]
@@ -988,7 +991,7 @@ fn thud(air: &mut Puffs, cup: Vec3) {
 fn party(
     time: Res<Time>,
     game: Res<Game>,
-    session: Res<Session>,
+    (session, settings): (Res<Session>, Res<Settings>),
     mut air: ResMut<Puffs>,
     mut heard: MessageWriter<Wonder>,
     mut events: MessageReader<GameEvent>,
@@ -1006,10 +1009,13 @@ fn party(
             && let Some(hole) = putt::holes().get(*i as usize)
         {
             let (x, s) = hole.cup;
-            confetti(&mut air, at(x, hole.floor(x, s) + 0.5, s), 90, 17.0, 6.0);
+            let paper = settings.effects.throws_paper();
+            if paper {
+                confetti(&mut air, at(x, hole.floor(x, s) + 0.5, s), 90, 17.0, 6.0);
+            }
             if *i as usize + 1 == HOLES {
                 before.volley = 9.0;
-                for side in [-9.0, 9.0] {
+                for side in [-9.0, 9.0].into_iter().filter(|_| paper) {
                     confetti(&mut air, at(x + side, hole.floor(x, s) + 0.5, s), 70, 22.0, 5.0);
                 }
             }
@@ -1027,7 +1033,7 @@ fn party(
         if !on_foot {
             before.cars.insert(who, at(x, floor(x, s), s));
         } else if let Some(place) = before.cars.remove(&who) {
-            farewell(&mut air, place);
+            farewell(&mut air, place, settings.effects.throws_paper());
         }
     }
     let cup = at(hole.cup.0, hole.floor(hole.cup.0, hole.cup.1), hole.cup.1);

@@ -17,10 +17,12 @@ use crate::{
     binds::{Action, Names},
     clips::Told,
     emotes::{Emotes, Picker},
-    hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
+    hud::{ACCENT, CREAM, DIM, EMPTY, PANEL},
+    hurry,
     input::Controls,
     menu::{
         Menu,
+        pages::tag,
         ui::{El, Fonts, INK, bold, column, dot, line, medium, space, spring},
     },
     net::{Request, Room, Session, Status},
@@ -33,9 +35,6 @@ use crate::{
 const SEE_IT_DROP: f32 = 2.5;
 /// Seconds the whole card stays between two holes before it makes room for others who dance.
 const READ_IT: f32 = 3.0;
-/// The time on a hole is on the screen once there is no more of it than this, in seconds.
-const HURRY: f32 = 30.0;
-
 /// How somebody is getting on. The holes to come are 0.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
@@ -187,7 +186,7 @@ pub fn player((first, end): (usize, usize), l: &Line, ink: Color) -> El {
     let who = El::new(Node { width: px(NAME), flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: px(11), overflow: Overflow::clip(), ..default() })
         .kids(color.map(|c| dot(20.0, c)))
         .kids([bold(&l.name, size, ink)])
-        .kids((l.you && l.name.chars().count() < 10).then(|| medium("you", 19.0, DIM)));
+        .kids((l.you && l.name.chars().count() < 10).then(|| tag("YOU", CREAM, INK)));
     let pars = putt::holes().iter().map(|h| h.par);
     row(54.0)
         .kids([who])
@@ -342,17 +341,11 @@ pub fn time_left(game: &Game) -> Option<f32> {
     Some(round.left(game.world.tick))
 }
 
-fn clock(left: f32) -> String {
-    let left = left.ceil() as u32;
-    format!("{}:{:02}", left / 60, left % 60)
-}
-
 /// The time, once there is little of it.
-fn hurry(game: &Game) -> Option<El> {
+fn last_seconds(game: &Game) -> Option<El> {
     let round = game.world.putt.as_ref()?;
-    let left = time_left(game).filter(|left| *left <= HURRY && !round.done && game.world.phase == Phase::Playing)?;
-    let ink = if left <= 10.0 { PINK } else { ACCENT };
-    Some(corner().kids([line(10.0).kids([medium("Time on this hole", 21.0, CREAM), spring(), bold(clock(left), 38.0, ink)])]))
+    let left = time_left(game).filter(|left| *left <= hurry::SOON && !round.done && game.world.phase == Phase::Playing)?;
+    Some(corner().kids([line(10.0).kids([medium("Time on this hole", 21.0, CREAM), spring(), bold(hurry::clock(left), 38.0, hurry::ink(left))])]))
 }
 
 /// A panel in the top right, as wide as the others there.
@@ -375,7 +368,7 @@ pub fn waiting(game: &Game, session: &Session, names: Names) -> Option<[String; 
         .map(|p| &*p.name)
         .collect();
     let strokes = round.card[round.hole];
-    let say = if !round.sunk { "That makes ten".into() } else if strokes == 1 { "In the hole in one".into() } else { format!("In the hole in {strokes}") };
+    let say = if !round.sunk { "THAT MAKES TEN".into() } else if strokes == 1 { "IN THE HOLE IN ONE".into() } else { format!("IN THE HOLE IN {strokes}") };
     let mut text = if round.watching && game.world.phase != Phase::Done { format!("Stretch your legs. Stand still to dance, or hold {} for more", names.hint(Action::Emote)) } else { String::new() };
     if !left.is_empty() {
         let who = match &left[..] {
@@ -385,7 +378,7 @@ pub fn waiting(game: &Game, session: &Session, names: Names) -> Option<[String; 
         };
         // The server may have less patience.
         let until = room.green.map_or(u32::MAX, |g| g.until.saturating_sub(game.world.tick)) as f32 / TICK_RATE as f32;
-        let most = time_left(game).map_or(String::new(), |t| format!(", {} at most", clock(t.min(until))));
+        let most = time_left(game).map_or(String::new(), |t| format!(", {} at most", hurry::clock(t.min(until))));
         let (view, on) = (names.hint(Action::Camera), names.hint(Action::Door));
         let watch = if game.spectates.is_some() { format!("{view} The next one, or back to you") } else { format!("{view} Watch them") };
         let on = if is_eager(room) { "You are ready to go on".into() } else { format!("{on} Ready to go on") };
@@ -488,7 +481,7 @@ fn draw(
         if quiet && game.world.phase != Phase::Done || in_match(&session).is_some() && quiet {
             let mut side = column(10.0);
             (side.node.position_type, side.node.right, side.node.top) = (PositionType::Absolute, px(28), px(24));
-            all = all.kids([side.kids(others(&game, &session)).kids(hurry(&game))]);
+            all = all.kids([side.kids(others(&game, &session)).kids(last_seconds(&game))]);
         }
         all
     });

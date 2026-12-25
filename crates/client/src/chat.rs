@@ -100,7 +100,8 @@ fn read(
         KeyCode::SuperRight,
     ]);
     if !chat.open {
-        let mut opens = vec![KeyCode::Enter, KeyCode::NumpadEnter];
+        // Where there are buttons, Enter is for them.
+        let mut opens = if menu.chooses { vec![] } else { vec![KeyCode::Enter, KeyCode::NumpadEnter] };
         opens.extend(keys_for(&settings, Action::Chat));
         // Alt+Enter and the like are not for us.
         let opened = !shortcut && keys.any_just_pressed(opens.iter().copied()) && !game.hands_off;
@@ -247,7 +248,7 @@ fn show(
         if node.display != display {
             node.display = display;
         }
-        paper.set_if_neq(BackgroundColor(PANEL.with_alpha(0.8 * share)));
+        paper.set_if_neq(BackgroundColor(PANEL.with_alpha(PANEL.alpha() * share)));
     }
     for (row, mut text, mut color) in &mut names {
         let Some((l, share)) = line(row.0) else { continue };

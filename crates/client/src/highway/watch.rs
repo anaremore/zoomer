@@ -13,6 +13,7 @@ use crate::{
     clips::Told,
     finale::thousands,
     hud::{ACCENT, CREAM, DIM, PANEL},
+    hurry,
     input::Controls,
     menu::{
         Menu,
@@ -36,6 +37,11 @@ fn in_match<'a>(game: &Game, session: &'a Session) -> Option<&'a Room> {
     session.room.as_ref().filter(|_| session.status == Status::Playing && game.world.is_cut_up() && game.world.is_guided())
 }
 
+/// Seconds that are left of a match that is on.
+pub fn time_left(game: &Game, session: &Session) -> Option<f32> {
+    in_match(game, session).and(session.time_left).filter(|_| game.world.tick >= sim::GO_TICK)
+}
+
 /// Whether a run that is over can be followed by another one in this match.
 pub fn may_go_again(game: &Game, session: &Session) -> bool {
     in_match(game, session).is_some() && game.wreck.is_some() && session.time_left.is_none_or(|left| left > 0.0)
@@ -47,6 +53,19 @@ pub fn nearest(game: &Game, session: &Session) -> Option<f32> {
     session.runners.iter().filter(|r| r.going).map(|r| r.s).min_by(|a, b| (a - here).abs().total_cmp(&(b - here).abs()))
 }
 
+fn going(session: &Session) -> Vec<u8> {
+    session.runners.iter().filter(|r| r.going).map(|r| r.id).collect()
+}
+
+/// Looks at the next one of those who are still going, if there is anybody.
+pub fn next(game: &mut Game, session: &Session) {
+    let going = going(session);
+    if !going.is_empty() {
+        let after = game.spectates.and_then(|id| going.iter().position(|g| *g == id)).map_or(0, |i| i + 1);
+        game.spectates = Some(going[after % going.len()]);
+    }
+}
+
 /// Whoever is out can watch the others: `Action::Camera` goes from one to the next.
 pub fn watch(controls: Res<Controls>, mut session: ResMut<Session>, mut game: ResMut<Game>) {
     if !game.world.is_cut_up() {
@@ -55,14 +74,16 @@ pub fn watch(controls: Res<Controls>, mut session: ResMut<Session>, mut game: Re
     // Our world may just have got to another lap.
     session.bypass_change_detection().rebase(&game.world);
     let game = &mut *game;
+    if game.world.is_guided() && !may_go_again(game, &session) && let Some(wreck) = &mut game.wreck {
+        wreck.last = true;
+    }
     if !may_go_again(game, &session) && !(game.onlooker && game.world.phase == sim::Phase::Done) {
         return;
     }
-    let going: Vec<u8> = session.runners.iter().filter(|r| r.going).map(|r| r.id).collect();
+    let going = going(&session);
     let seen = |id: u8| session.remotes.iter().find(|r| r.id == id);
-    if controls.newly(Action::Camera) && !game.hands_off && !going.is_empty() {
-        let after = game.spectates.and_then(|id| going.iter().position(|g| *g == id)).map_or(0, |i| i + 1);
-        game.spectates = Some(going[after % going.len()]);
+    if controls.newly(Action::Camera) && !game.hands_off {
+        next(game, &session);
     }
     if game.onlooker && game.spectates.is_none() {
         game.spectates = going.first().copied().or(session.runners.first().map(|r| r.id));
@@ -110,10 +131,10 @@ fn standings(game: &Game, session: &Session, room: &Room) -> El {
     };
     let mut all: Vec<_> = room.players.iter().filter(|p| p.playing).map(|p| (p, p.best.max(run(p.id).0), run(p.id).1)).collect();
     all.sort_by_key(|(p, points, _)| (std::cmp::Reverse(*points), p.id));
-    let left = session.time_left.map_or(0, |t| t.ceil() as u32);
+    let left = session.time_left.unwrap_or(0.0);
     let ready = game.world.tick < sim::GO_TICK;
-    let clock = if ready { "Best run wins".into() } else { format!("{}:{:02}", left / 60, left % 60) };
-    let top = line(10.0).kids([medium(if ready { "" } else { "Best run wins" }, 19.0, DIM), spring(), bold(clock, 25.0, if left <= 30 && !ready { ACCENT } else { CREAM })]);
+    let clock = if ready { "Best run wins".into() } else { hurry::clock(left) };
+    let top = line(10.0).kids([medium(if ready { "" } else { "Best run wins" }, 19.0, DIM), spring(), bold(clock, if ready { 25.0 } else { 31.0 }, if ready { CREAM } else { hurry::ink(left) })]);
     let rows = all.into_iter().map(|(p, points, going)| {
         let ink = if going { CREAM } else { DIM };
         let name = El::new(Node { max_width: px(150), overflow: Overflow::clip(), ..default() });
@@ -130,16 +151,18 @@ fn board(
     mut commands: Commands,
     (game, session, settings, controls, menu): (Res<Game>, Res<Session>, Res<Settings>, Res<Controls>, Res<Menu>),
     (fonts, key_names, time): (Res<Fonts>, Res<Labels>, Res<Time<Real>>),
-    mut looked: Local<(f32, Option<u8>)>,
+    mut looked: Local<(f32, Option<u8>, Option<u32>)>,
     mut shown: Local<Option<(El, Entity)>>,
 ) {
     let room = in_match(&game, &session).filter(|_| !menu.open && game.intro().is_none());
     // Any change lays the whole page out again, so not in every frame.
     let now = time.elapsed_secs();
-    if room.is_some() && shown.is_some() && now < looked.0 + LOOK && looked.1 == game.spectates {
+    // The clock goes with its ticks.
+    let second = time_left(&game, &session).map(|left| left.ceil() as u32);
+    if room.is_some() && shown.is_some() && now < looked.0 + LOOK && (looked.1, looked.2) == (game.spectates, second) {
         return;
     }
-    *looked = (now, game.spectates);
+    *looked = (now, game.spectates, second);
     let page = room.map(|room| {
         let mut side = column(0.0);
         (side.node.position_type, side.node.right, side.node.top) = (PositionType::Absolute, px(28), px(24));

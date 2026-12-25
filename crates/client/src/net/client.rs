@@ -142,6 +142,11 @@ fn who_hears(room: &protocol::Room, session: &mut Session) {
     session.chat.push(Said { number, from: NOBODY, name, color, text: text.into(), phrase: false, at: now });
 }
 
+/// Why the server won't have us. What it calls a room is a lobby for whoever plays.
+fn said(why: Refusal) -> String {
+    why.text().replace("room", "lobby")
+}
+
 /// What everybody but the host reads when a meet is over all of a sudden, and what became of their hands.
 fn closed(you: u8, before: &protocol::Room, room: &protocol::Room) -> String {
     let host = room.players.iter().find(|p| p.id == room.host).map_or("The host", |p| &p.name);
@@ -317,7 +322,7 @@ impl Client {
                     Enter::Join { code, password }
                 }
                 None => {
-                    session.error = Some("A room code has 5 letters and numbers.".into());
+                    session.error = Some("A lobby code has 5 letters and numbers.".into());
                     return;
                 }
             },
@@ -550,7 +555,7 @@ impl Client {
                     return None;
                 }
                 Event::Refused(why) => {
-                    session.error = Some(why.text().into());
+                    session.error = Some(said(why));
                     let asked = self.asked.take();
                     self.reset(session);
                     if matches!(why, Refusal::LetGo | Refusal::NoEntry) {

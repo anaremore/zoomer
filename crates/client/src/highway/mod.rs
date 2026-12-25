@@ -37,8 +37,8 @@ use crate::{
     track::at,
 };
 
-pub use show::{AGAIN, Wreck, in_the_way, pace, shot};
-pub use watch::{may_go_again, nearest, watch};
+pub use show::{AGAIN, Report, Wreck, card, come, in_the_way, is_told, may_choose, pace, report, shot};
+pub use watch::{may_go_again, nearest, next, time_left, watch};
 
 const ROAD: Road = Road::CutUp;
 /// Meters of road in a chunk, and how many make a lap.
@@ -76,7 +76,7 @@ fn theme(lap: i64) -> Theme {
 fn light(theme: Theme) -> CourseLook {
     match theme {
         Theme::Coast => CourseLook::sunset(),
-        // As dry as the mountain at night: pools of light under the lamps, and no reflections.
+        // As dry as the mountain at night: pools of light under the lamps.
         Theme::City => CourseLook::night(),
         Theme::Canyon => {
             use crate::art::tone;

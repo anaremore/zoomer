@@ -13,6 +13,7 @@ use crate::{
     menu::Menu,
     net::{Session, Status},
     scene::Draw,
+    settings::Settings,
 };
 
 const INK: Color = Color::srgb(0.14, 0.11, 0.23);
@@ -108,7 +109,7 @@ fn come_and_go(
     assets: Res<AssetServer>,
     game: Res<Game>,
     menu: Res<Menu>,
-    session: Res<Session>,
+    (session, settings): (Res<Session>, Res<Settings>),
     boards: Option<Res<Boards>>,
     shown: Query<(Entity, &Badge)>,
     mut sounds: MessageWriter<audio::GameEvent>,
@@ -220,7 +221,7 @@ fn come_and_go(
                 .spawn((plate, BackgroundColor(PANEL)))
                 .with_child(write(format!("{} {players}{also}", honor.of), 18.0, CREAM));
         });
-        for i in 0..look.confetti {
+        for i in 0..if settings.effects.throws_paper() { look.confetti } else { 0 } {
             // Spread evenly enough by the golden angle, all of them a little different.
             let (turn, far) = (i as f32 * 2.4, 0.55 + 0.45 * (i as f32 * 0.618).fract());
             let way = Vec2::new(turn.cos() * 330.0, turn.sin() * 260.0 - 240.0) * far;

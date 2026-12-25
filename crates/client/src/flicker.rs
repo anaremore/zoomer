@@ -370,6 +370,9 @@ fn nothing_flickers_beside_the_road() {
         let front = Front { way, face: Face::Script, name: "Moon Coffee", under: "ALL NIGHT", icon: Icon::Cup, color: 0x3FE0E8 };
         add(format!("fascia {way}"), &|m| signs::fascia(m, Vec3::ZERO, (9.0, 1.2), &front, 0x5B4F75));
     }
+    for (w, h) in [(2.1, 1.0), (2.6, 1.1), (3.2, 2.3)] {
+        add(format!("bend {w}"), &|m| crate::signs::bend(m, Vec3::ZERO, (w, h), true));
+    }
     add("night board".into(), &|m| crate::signs::night(m, Vec3::ZERO, (12.0, 4.6), crate::signs::Icon::Moon, ("SLIDE KINDLY", "ASLEEP"), (0xFFB638, 0x3FE0E8)));
     // Chance decides what each of these has, so a few of every kind.
     for seed in 0..12 {

@@ -1,4 +1,4 @@
-//! Departures, from the kerb to the end of the terminal, and the baggage hall behind it: s -210 to 890. `departures` is
+//! Departures, from the curb to the end of the terminal, and the baggage hall behind it: s -210 to 890. `departures` is
 //! everything before the hall and `cases` the luggage. The belt and its suitcases are where `sim::airport` says. Side
 //! belts, chutes and whoever works here stay behind the barriers.
 
@@ -21,7 +21,7 @@ mod departures;
 pub use cases::{COLORS, plain, suitcase};
 
 /// The road past departures, and through the hall.
-pub const KERB: Paint = Paint { lane: [0x59627A, 0x565F77], middle: [0x626B84, 0x5F6881], line: LINE, verge: 0x4A5268, barrier: [CREAM, YELLOW] };
+pub const CURB: Paint = Paint { lane: [0x59627A, 0x565F77], middle: [0x626B84, 0x5F6881], line: LINE, verge: 0x4A5268, barrier: [CREAM, YELLOW] };
 pub const FLOOR: Paint = Paint { lane: [0x5F6A80, 0x5C667C], middle: [0x68738B, 0x657088], line: LINE, verge: 0x4A5268, barrier: [YELLOW, DARK] };
 
 /// Half as wide as the black of the belt, up to its yellow edges.

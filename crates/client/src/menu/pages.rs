@@ -50,6 +50,8 @@ pub struct View<'a> {
     pub keeps: Option<&'static str>,
     /// What there is to say at the end of a round played alone.
     pub sheet: Option<&'a results::Sheet>,
+    /// The same for a run of Cut Up.
+    pub run: Option<&'a crate::highway::Report>,
     pub voice: &'a Voice,
     /// What is being typed for the others to read.
     pub draft: &'a str,
@@ -70,7 +72,8 @@ pub fn build(v: &View) -> El {
     let rows = Rows(v.menu.focus);
     // Everywhere else on the screen than the other pages, and the film can be seen behind it.
     if v.page == Page::Finish {
-        return v.sheet.map_or(El::new(default()), |s| results::card(s, v.menu.focus));
+        let run = || v.run.map(|r| crate::highway::card(r, v.menu.focus));
+        return v.sheet.map(|s| results::card(s, v.menu.focus)).or_else(run).unwrap_or(El::new(default()));
     }
     let content = match v.page {
         Page::Main => main_menu(v, rows),
@@ -199,6 +202,11 @@ fn shop_button(v: &View, rows: Rows, size: f32) -> El {
     if v.settings.fresh.is_empty() { button } else { button.kids([goods::new(rows.focused(Id::Shop))]) }
 }
 
+/// What a course is called. Two of them are only for one mode, and have its name.
+pub fn road_name(road: sim::Road) -> &'static str {
+    if matches!(road, sim::Road::CutUp | sim::Road::Downhill) { mode_name(road, protocol::Mode::Race) } else { road.name() }
+}
+
 /// Cut Up is a mode for whoever plays it, and a road in the rules.
 pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
     match mode {
@@ -211,19 +219,20 @@ pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
     }
 }
 
+/// Without a full stop at its end, like every line under a row.
 pub fn mode_rule(setup: &MatchSetup) -> &'static str {
     match setup.mode {
-        _ if setup.is_party() => "Five short events with points. Whoever is last picks a silly rule for the next one.",
-        _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds.",
-        _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run.",
-        _ if setup.road == sim::Road::Casino => "Park, walk in and play blackjack, poker or the slots. It is only ever style points.",
-        _ if setup.road == sim::Road::DriveIn => "Five short films under the stars. Honk if you like them, and get some popcorn.",
-        _ if setup.road == sim::Road::Rooftop => "Sunday morning, twelve floors up. Coffee, and golf balls for the neighbors.",
-        _ if setup.is_meet() => "Nothing to win. Show your car, turn circles, talk. Friends can join at any time.",
-        _ if setup.is_downhill() => "Four rounds, no engines. Getting down pays, getting down first pays more.",
-        _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins.",
-        Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds.",
-        Mode::Race => "No ball. First car to the end of the road wins.",
+        _ if setup.is_party() => "Five short events with points. Whoever is last picks a silly rule for the next one",
+        _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds",
+        _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run",
+        _ if setup.road == sim::Road::Casino => "Park, walk in and play blackjack, poker or the slots. It is only ever style points",
+        _ if setup.road == sim::Road::DriveIn => "Five short films under the stars. Honk if you like them, and get some popcorn",
+        _ if setup.road == sim::Road::Rooftop => "Sunday morning, twelve floors up. Coffee, and golf balls for the neighbors",
+        _ if setup.is_meet() => "Nothing to win. Show your car, turn circles, talk. Friends can join at any time",
+        _ if setup.is_downhill() => "Four rounds, no engines. Getting down pays, getting down first pays more",
+        _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins",
+        Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds",
+        Mode::Race => "No ball. First car to the end of the road wins",
     }
 }
 
@@ -341,12 +350,12 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1, v.menu.laying_out),
-        if s.is_cut_up() || s.is_downhill() { fact("Course", s.road.name().into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
+        if s.is_cut_up() || s.is_downhill() { fact("Course", road_name(s.road).into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
     .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))))
-    // The facts of these two say it already.
-    .kids((!matches!(s.road, sim::Road::Casino | sim::Road::Rooftop)).then(|| medium(mode_rule(s), 20.0, DIM).inset()));
+    // At a meet the line about the place says it already.
+    .kids((!s.is_meet()).then(|| medium(mode_rule(s), 20.0, DIM).inset()));
     // No traffic on the putting course, and no race.
     let mut round = round.kids([if s.is_cut_up() {
         what_pays()
@@ -420,7 +429,7 @@ fn today(v: &View, rows: Rows) -> Vec<El> {
             fact("Damage", s.harm.name().into()),
         ]),
         medium(mode_rule(s), 20.0, DIM).inset(),
-        medium(format!("The next one comes {}.", next_in(now)), 20.0, DIM).inset(),
+        medium(format!("The next one comes {}", next_in(now)), 20.0, DIM).inset(),
     ]);
     let done = v.settings.daily;
     let pays = match done.best(d.day) {
@@ -433,7 +442,7 @@ fn today(v: &View, rows: Rows) -> Vec<El> {
         Err(no) => (no, CREAM),
     };
     let car = d.card.car;
-    let lent = (!v.settings.owns(car)).then(|| medium("Lent for the day. It goes back after.", 18.0, DIM).inset());
+    let lent = (!v.settings.owns(car)).then(|| medium("Lent for the day. It goes back after", 18.0, DIM).inset());
     let side = panel(620.0)
         .kids([car_picture(130.0), fact("Car", car.spec().name.into())])
         .kids(lent)
@@ -547,9 +556,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let wanted = match sim::Road::LEGENDARY.into_iter().find(|r| r.legend() == car) {
         _ if let Some(price) = shop::price(car) => match price.checked_sub(settings.style_points) {
             Some(more) if more > 0 => format!("{} style points. {} more to go", thousands(price), thousands(more)),
-            _ if price > settings.spendable() => goods::ON_TABLE.into(),
-            _ if v.menu.asking.is_some() => format!("Buy it for {} style points?", thousands(price)),
-            _ => format!("Yours for {} style points. Choose it to buy it", thousands(price)),
+            _ => goods::pay(settings, v.menu.asking.is_some(), price),
         },
         Some(road) => format!("Some nights on {}. Steal it, then finish in it", road.name()),
         None => "Steal one from traffic and finish in it to keep it".into(),
@@ -918,7 +925,7 @@ fn problem(session: &Session) -> Option<El> {
     Some(el.kids([medium(text, 24.0, CREAM).wrap(590.0)]))
 }
 
-/// Outside any room: open one or join one.
+/// Outside any lobby: open one or join one.
 fn door(v: &View, rows: Rows) -> Vec<El> {
     let listing = &v.session.listing;
     let mut own = panel(490.0).kids([
@@ -937,7 +944,7 @@ fn door(v: &View, rows: Rows) -> Vec<El> {
     if listing.gate == Gate::Open {
         own = own.kids([
             space(10.0),
-            rows.field(Id::Code, "Room code", &v.menu.code, "from a friend", 260.0),
+            rows.field(Id::Code, "Lobby code", &v.menu.code, "from a friend", 260.0),
             if v.menu.code.is_empty() {
                 rows.waiting("Join", 40.0)
             } else {
@@ -1042,7 +1049,9 @@ fn lobbies(v: &View, rows: Rows) -> El {
         };
         let road = sim::Road::from_index(l.road);
         let is_party = protocol::Event { mode: l.mode, road: l.road } == protocol::Event::PARTY;
-        let (what, how) = if is_party { ("Party Night", "") } else { (road.name(), mode_name(road, l.mode.into())) };
+        let (what, how) = if is_party { ("Party Night", "") } else { (road_name(road), mode_name(road, l.mode.into())) };
+        // Once is enough.
+        let how = if how == what { "" } else { how };
         let lock = if l.locked { padlock(ink) } else { El::new(default()) };
         let size = if l.name.chars().count() > 18 { 21.0 } else { 25.0 };
         Some(rows.row(id, 52.0).kids([
@@ -1160,7 +1169,7 @@ fn new_lobby(v: &View, rows: Rows) -> Vec<El> {
 
 fn locked(v: &View, rows: Rows) -> Vec<El> {
     let lobby = v.session.listing.lobbies.iter().find(|l| l.code == v.menu.wanted);
-    let name = lobby.map_or(format!("Room {}", v.menu.wanted), |l| l.name.clone());
+    let name = lobby.map_or(format!("Lobby {}", v.menu.wanted), |l| l.name.clone());
     let mut title = line(16.0).kids([padlock(CREAM), bold(name, 27.0, CREAM)]);
     title.node.padding = UiRect::axes(px(16), px(0));
     let mut all = vec![
@@ -1197,7 +1206,7 @@ fn board(v: &View, rows: Rows) -> Vec<El> {
         Id::Plate => ("LICENSE PLATE", v.menu.plate.clone()),
         Id::Server => ("SERVER ADDRESS", v.settings.server.clone()),
         Id::Host => ("SERVER ADDRESS", v.menu.host.clone()),
-        Id::Code => ("ROOM CODE", v.menu.code.clone()),
+        Id::Code => ("LOBBY CODE", v.menu.code.clone()),
         Id::FriendCode => ("FRIEND CODE", v.menu.friend_code.clone()),
         Id::LobbyName => ("LOBBY NAME", v.menu.lobby_name.clone()),
         Id::Password => ("PASSWORD", hidden(&v.menu.password)),
@@ -1455,7 +1464,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let people = panel(660.0).kids([
         line(20.0).kids([
             column(-6.0).kids([
-                medium("Room code", 22.0, DIM),
+                medium("Lobby code", 22.0, DIM),
                 medium(
                     if room.locked { "Friends need the password too" } else { "Tell your friends" },
                     18.0,
@@ -1483,7 +1492,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             },
         ]),
     ])
-    .kids(known.then(|| medium("Others can recognise you by your friend code, also under another name", 17.0, DIM)));
+    .kids(known.then(|| medium("Others can recognize you by your friend code, also under another name", 17.0, DIM)));
 
     let color = me.map_or("", |p| PLAYER_COLORS[p.color as usize % PLAYER_COLORS.len()].0);
     let mut options = panel(660.0).kids([rows.stepper(
@@ -1531,7 +1540,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             el
         }
     }]);
-    options = options.kids([rows.button(Id::Leave, "Leave the room", 30.0)]);
+    options = options.kids([rows.button(Id::Leave, "Leave the lobby", 30.0)]);
 
     let mut side_by_side = line(22.0);
     side_by_side.node.align_items = AlignItems::Start;
@@ -1565,10 +1574,10 @@ pub fn hear_name(hear: protocol::Hear) -> &'static str {
 
 pub fn hear_note(hear: protocol::Hear, getaway: bool) -> &'static str {
     match hear {
-        protocol::Hear::Natural => "You hear everyone: close by from where they are, far away over the radio.",
-        protocol::Hear::Nearby if getaway => "Voices fade with distance, but all police hear each other and the robber.",
-        protocol::Hear::Nearby => "Voices fade with distance. Those who watch hear only each other.",
-        protocol::Hear::Off => "Nobody is heard until the match is over.",
+        protocol::Hear::Natural => "You hear everyone: close by from where they are, far away over the radio",
+        protocol::Hear::Nearby if getaway => "Voices fade with distance, but all police hear each other and the robber",
+        protocol::Hear::Nearby => "Voices fade with distance. Those who watch hear only each other",
+        protocol::Hear::Off => "Nobody is heard until the match is over",
     }
 }
 
@@ -1608,21 +1617,21 @@ pub fn what_next(v: &View, room: &Room, rows: Rows, width: f32) -> El {
     let mut actions = panel(width);
     if v.session.alone {
         return actions.kids([
-            rows.button(Id::Again, "Again", 38.0),
+            rows.button(Id::Again, "Go again", 38.0),
             rows.button(Id::Else, "Change the setup", 34.0),
             rows.button(Id::Leave, "Main menu", 28.0),
         ]);
     }
     actions = if now.you == now.host {
         actions.kids([
-            rows.button(Id::Again, "Same again", 34.0),
+            rows.button(Id::Again, "Go again", 34.0),
             rows.button(Id::Else, "Pick something else", 34.0),
             rows.button(Id::ToLobby, "Back to the lobby", 28.0),
         ])
     } else if !now.hosted() {
         let ready = now.players.iter().any(|p| p.id == now.you && p.ready);
         actions.kids([
-            rows.button(Id::Ready, if ready { "Wait, not yet" } else { "Play again" }, 38.0),
+            rows.button(Id::Ready, if ready { "Wait, not yet" } else { "Go again" }, 38.0),
             rows.button(Id::ToLobby, "Back to the lobby", 28.0),
         ])
     } else {
@@ -1688,7 +1697,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         let (cream, dim) = (rows.ink(id, CREAM), rows.ink(id, DIM));
         let mut name = vec![dot(26.0, player_color(p.color)), bold(&p.name, if p.name.chars().count() > 12 { 27.0 } else { 30.0 }, cream)];
         if p.id == room.you {
-            name.push(small("you"));
+            name.push(tag("YOU", CREAM, INK));
         } else if p.bot {
             name.push(tag("BOT", DIM, INK));
         } else if p.who.is_some_and(|c| v.friends.is_friend(c)) {
@@ -1789,7 +1798,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         {
             let mut below = line(22.0);
             below.node.align_items = AlignItems::Start;
-            below = below.kids([actions.kids([friends_button(v, rows, 28.0), rows.button(Id::Leave, "Leave the room", 28.0)])]);
+            below = below.kids([actions.kids([friends_button(v, rows, 28.0), rows.button(Id::Leave, "Leave the lobby", 28.0)])]);
             if v.session.house.chat { below.kids([chat_box(v, rows, 698.0, 124.0)]) } else { below }
         },
     ]
@@ -1818,7 +1827,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     list = list.kids([
         rows.button(Id::OpenSettings, "Settings", 46.0),
         friends_button(v, rows, 46.0),
-        rows.button(Id::QuitToMenu, if online && v.menu.sure == Some(Id::QuitToMenu) { "Really leave?" } else if looks_on { "Leave the lobby" } else if online { if v.session.room.as_ref().is_some_and(|r| r.setup.is_meet()) { "Leave the meet" } else { "Leave the match" } } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
+        rows.button(Id::QuitToMenu, if online && v.menu.sure == Some(Id::QuitToMenu) { "Really leave?" } else if looks_on { "Leave the lobby" } else if online { if v.session.room.as_ref().is_some_and(|r| r.setup.is_meet()) { "Leave the meet" } else { "Leave the match" } } else if v.watching { "Stop watching" } else { "Main menu" }, 46.0),
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" })];
     // Beside the list, because four players and a meet's extra rows are too much below each other.
@@ -1845,7 +1854,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     if online {
         let meet = v.session.room.as_ref().filter(|r| r.setup.is_meet());
         // Those who went straight in have never seen it.
-        let code = meet.map(|r| line(14.0).kids([medium("Room code", 22.0, DIM), bold(r.code.to_uppercase(), 34.0, ACCENT)]));
+        let code = meet.map(|r| line(14.0).kids([medium("Lobby code", 22.0, DIM), bold(r.code.to_uppercase(), 34.0, ACCENT)]));
         beside = beside.kids([panel(520.0).kids(code).kids([medium(if closing { table::CLOSES } else if meet.is_some() { "The meet goes on, and friends can drive right in" } else { "The match keeps going" }, 22.0, CREAM)])]);
     }
     let mut both = line(22.0).kids([list, beside.kids(voices_panel)]);
@@ -2544,7 +2553,7 @@ mod tests {
         let labels = Default::default();
         let names = Names { labels: &labels, settings, style: default(), rim: default(), device: default() };
         let (boards, friends) = (Boards::default(), Friends::default());
-        let v = View { page, menu, settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, rides: false, keeps: None, sheet: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
+        let v = View { page, menu, settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, rides: false, keeps: None, sheet: None, run: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
         build(&v).all_text()
     }
 
@@ -2554,7 +2563,7 @@ mod tests {
         let font = FontRef::try_from_slice(include_bytes!("../fonts/Kanit-MediumItalic.ttf")).unwrap();
         let wide = |c: char| font.h_advance_unscaled(font.glyph_id(c)) / font.units_per_em().unwrap() * 21.0;
         for road in (0..=u8::MAX).map(sim::Road::from_index) {
-            let name = road.name();
+            let name = road_name(road);
             let width: f32 = name.chars().map(wide).sum();
             assert!(width < WHERE, "{name} is {width} wide");
         }

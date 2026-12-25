@@ -290,7 +290,7 @@ pub fn begin(
     let (game, session) = (&mut *real.game, &mut *real.session);
     let guided = scene.world.is_guided();
     let feel = std::mem::replace(&mut game.shake, kept.feel[0]);
-    let feel = [feel, std::mem::replace(&mut game.scraping, kept.feel[1]), std::mem::replace(&mut game.grey, kept.feel[2])];
+    let feel = [feel, std::mem::replace(&mut game.scraping, kept.feel[1]), std::mem::replace(&mut game.gray, kept.feel[2])];
     let traffic = (game.seed, game.density, game.mode, game.road);
     (game.seed, game.density, game.mode, game.road) = (kept.seed, kept.density, scene.world.mode, scene.world.road);
     let live = Live {
@@ -347,7 +347,7 @@ impl Switch for Mut<'_, Camera> {
 fn begin_roll(clips: &Clips, cut: Cut, settings: &Settings) -> Roll {
     let w = &cut.frames[cut.frames.len() - 1].scene.world;
     let what = cut.moment.as_ref().map_or("You had to be there".into(), |m| m.what.clone());
-    let title = Title { place: w.road.name().into(), what };
+    let title = Title { place: crate::menu::pages::road_name(w.road).into(), what };
     let pictures = (cut.length() * f64::from(FPS)) as u32;
     let notes = cut.frames.iter().flat_map(|f| {
         let when = (cut.when(f.at) * f64::from(FPS)) as f32;
@@ -382,7 +382,7 @@ fn end(
     (game.film, game.finale, game.wreck, game.guest) = (live.film, live.finale, live.wreck, live.guest);
     (game.spectates, game.spectated, game.onlooker) = (live.spectates, live.spectated, live.onlooker);
     (game.paused, game.bursts) = (live.paused, live.bursts);
-    [game.shake, game.scraping, game.grey] = live.feel;
+    [game.shake, game.scraping, game.gray] = live.feel;
     (game.seed, game.density, game.mode, game.road) = live.traffic;
     (*real.signals, *real.emotes, *real.real, *real.time) = (live.signals, live.emotes, live.real, live.time);
     // What was heard in the clip is in it already.

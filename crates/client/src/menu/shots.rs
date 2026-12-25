@@ -25,7 +25,7 @@ use crate::{
     chat::Chat,
     friends::{Friends, book::Bond},
     input::{Controls, Device, pad},
-    net::{Session, Status},
+    net::{Request, Runner, Session, Status},
     people::{
         Slot,
         barks::{Barks, Moment, Who},
@@ -379,6 +379,16 @@ fn late(w: &mut World, seconds: u32) {
         world.tick += round.map().limit();
         round.since = now + seconds * sim::TICK_RATE;
     }
+}
+
+/// So many seconds are left of a round of Getaway.
+fn hurries(w: &mut World, seconds: u32) {
+    w.resource_mut::<Game>().world.tick = sim::GO_TICK + sim::chase::ROUND - seconds * sim::TICK_RATE;
+}
+
+/// The round of Getaway is over, or goes on.
+fn rounds_off(w: &mut World, how: Option<sim::chase::Ending>) {
+    w.resource_mut::<Game>().world.chase.iter_mut().for_each(|chase| chase.ending = how);
 }
 
 /// On the last hole, with the ball about to drop.
@@ -1148,6 +1158,7 @@ fn script() -> Vec<Step> {
         Do(|w| w.resource_mut::<Settings>().car = CarKind::Coupe),
         Wait(1.0),
         Shot("shop-buddy"),
+        Do(|w| w.resource_mut::<Settings>().car = CarKind::Scooter),
         LEFT,
         LEFT,
         LEFT,
@@ -2821,7 +2832,31 @@ fn cut_up() -> Vec<Step> {
         Do(|w| crash(w, 50)),
         Wait(1.5),
         Check("a worse one leaves the best alone", |w| settings(w).cut_up_best >= 1234),
+        Check("the end of a run has buttons, and Go again comes first", |w| page(w) == Some(Page::Finish) && focus(w) == Some(Id::Restart) && !w.resource::<Menu>().open),
         Shot("cut-up-end"),
+        Key(KeyCode::ArrowDown),
+        Check("below it is the clip", |w| focus(w) == Some(Id::SaveClip)),
+        Pad(pad::RIGHT),
+        Check("beside that the menu", |w| focus(w) == Some(Id::QuitToMenu)),
+        Do(|w| w.resource_mut::<Controls>().device = Device::Gamepad),
+        Wait(0.2),
+        Shot("cut-up-end-gamepad"),
+        // The dial of a wheel.
+        Pad(22),
+        Pad(22),
+        Pad(23),
+        Check("and Go again with a wheel", |w| page(w).is_none() && game(w).world.phase == Phase::Playing && game(w).wreck.is_none()),
+        Do(|w| crash(w, 50)),
+        Wait(1.5),
+        Click(Id::Restart, 0.2),
+        Release,
+        Check("a click does it as well", |w| page(w).is_none() && game(w).world.phase == Phase::Playing),
+        Do(|w| crash(w, 50)),
+        Wait(0.35),
+        Key(KeyCode::KeyR),
+        Check("R goes again right after a crash", |w| game(w).world.phase == Phase::Playing && game(w).wreck.is_none()),
+        Do(|w| crash(w, 50)),
+        Wait(1.5),
         Key(KeyCode::Escape),
         Key(KeyCode::ArrowUp),
         ENTER,
@@ -2837,6 +2872,53 @@ fn cut_up() -> Vec<Step> {
         Key(KeyCode::Escape),
         Check("back from the highway", |w| page(w) == Some(Page::Main) && game(w).bot),
         Wait(0.5),
+        // With friends.
+        Do(|w| {
+            let setup = settings(w).solo;
+            w.write_message(Request::Alone(setup, protocol::Bots { count: 3, skill: protocol::Skill::Normal }));
+        }),
+        Wait(0.5),
+        Do(|w| {
+            let world = &mut w.resource_mut::<Game>().world;
+            world.guide(&[1, 2]);
+            world.skip_intro();
+            world.tick = sim::GO_TICK;
+            world.phase = Phase::Playing;
+            let mut session = w.resource_mut::<Session>();
+            session.time_left = Some(28.0);
+            session.runners = [(1, 8_410, true), (2, 5_120, false)].map(|(id, points, going)| Runner { id, s: 300.0, points, going }).into();
+        }),
+        Wait(1.0),
+        Shot("cut-up-match-soon"),
+        Do(|w| w.resource_mut::<Session>().time_left = Some(9.0)),
+        Wait(0.6),
+        Shot("cut-up-match-hurry"),
+        Do(|w| crash(w, 4_200)),
+        Wait(1.7),
+        Check("a run in a match ends with buttons too", |w| page(w) == Some(Page::Finish) && focus(w) == Some(Id::Restart)),
+        Shot("cut-up-match-end"),
+        Key(KeyCode::ArrowDown),
+        Check("one can watch the others", |w| focus(w) == Some(Id::WatchOthers)),
+        Key(KeyCode::Enter),
+        Check("with one press", |w| page(w).is_none() && game(w).spectates == Some(1)),
+        Key(KeyCode::KeyR),
+        Check("and go again from there", |w| game(w).wreck.is_none() && game(w).spectates.is_none() && game(w).world.phase == Phase::Playing),
+        Do(|w| crash(w, 300)),
+        Wait(1.7),
+        Key(KeyCode::Enter),
+        Check("Enter goes again, and does not open the chat", |w| game(w).wreck.is_none() && !w.resource::<Chat>().open),
+        Do(|w| crash(w, 300)),
+        Do(|w| w.resource_mut::<Session>().time_left = Some(0.0)),
+        Wait(1.7),
+        Check("no button for another run once the time is up", |w| page(w) == Some(Page::Finish) && focus(w).is_none()),
+        Shot("cut-up-match-over"),
+        Do(|w| {
+            w.write_message(Request::Leave);
+        }),
+        Wait(0.5),
+        Do(|w| w.resource_mut::<NextState<Screen>>().set(Screen::MainMenu)),
+        Wait(0.5),
+        Check("and out of the match again", |w| page(w) == Some(Page::Main)),
     ]
 }
 
@@ -2870,6 +2952,19 @@ fn getaway() -> Vec<Step> {
         Wait(2.5),
         Check("Start begins the first round, with us as the robber", |w| page(w).is_none() && game(w).world.is_robber()),
         Shot("getaway"),
+        Do(|w| hurries(w, 28)),
+        Wait(0.5),
+        Shot("getaway-soon"),
+        Do(|w| hurries(w, 9)),
+        Wait(0.5),
+        Check("the last seconds are the same clock as everywhere", |w| {
+            crate::hurry::left(game(w), w.resource::<Session>()).is_some_and(|left| (6.0..10.0).contains(&left))
+        }),
+        Shot("getaway-hurry"),
+        Do(|w| rounds_off(w, Some(sim::chase::Ending::Busted))),
+        Wait(0.2),
+        Shot("getaway-over"),
+        Do(|w| rounds_off(w, None)),
         Key(KeyCode::Escape),
         Wait(0.5),
         Check("there is a pause at home, without starting again", |w| page(w) == Some(Page::Pause) && game(w).paused),

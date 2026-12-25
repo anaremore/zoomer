@@ -270,11 +270,7 @@ fn behind_the_plane() -> Shape {
     // Which way it goes on, for those who only look at the tower.
     for i in 0..6 {
         let mut it = Shape::new();
-        board(&mut it, v(0.0, 1.9, 0.0), (2.4, 2.4), Corner::Round(0.2), (0.3, 0.0), DARK, YELLOW);
-        for x in [0.35, -0.55] {
-            let p = |a: f32, b: f32| v(x + a, 1.9 + b, 0.05);
-            it.quad(p(0.55, 0.85), p(-0.35, 0.0), p(0.0, 0.0), p(0.9, 0.85), DARK).quad(p(0.0, 0.0), p(-0.35, 0.0), p(0.55, -0.85), p(0.9, -0.85), DARK);
-        }
+        crate::signs::bend(&mut it, v(0.0, 2.0, 0.0), (3.2, 2.3), false);
         it.cube(v(0.0, 0.4, -0.15), v(0.3, 0.9, 0.2), STEEL);
         m.add(&it, turned(17.0, 0.0, 1920.0 + i as f32 * 22.0, -0.25));
     }

@@ -687,7 +687,7 @@ fn city(plot: &mut Plot) {
     }
 }
 
-/// Lights along the road, and what the ground mirrors of them. Every chunk knows those of
+/// Lights along the road, and their pools on the ground. Every chunk knows those of
 /// its neighbors, so that no pool of light ends where a chunk does.
 fn lamps(plot: &mut Plot) {
     let mut all = Vec::new();
@@ -711,12 +711,6 @@ fn lamps(plot: &mut Plot) {
                 }
                 all.push(Lamp { place: at(ROAD, side * 11.2, 7.9, s), color: 0xFFD9A0, wide: 0.5, reach: 13.0 });
             }
-        }
-        // Signs are only mirrored.
-        for i in 0..8 {
-            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-            let s = plot.from + 8.0 + i as f32 * 12.0;
-            all.push(Lamp { place: at(ROAD, side * 19.2, 4.6, s), color: any(&NEON, plot.r(i, 80)), wide: 0.9, reach: 0.0 });
         }
     }
     plot.piece.lamps = all;

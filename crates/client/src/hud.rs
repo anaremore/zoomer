@@ -92,12 +92,9 @@ struct Letterbox;
 #[derive(Component)]
 struct Announcement;
 
-/// Has something dark behind it in mini golf and in the casino, where signs and flags stand behind the words.
+/// Has dark paper behind it for as long as it says something: clouds, signs and flags stand behind the words.
 #[derive(Component)]
-struct Backed {
-    /// Only there: elsewhere there's no backdrop.
-    golf: bool,
-}
+struct Backed;
 
 /// Everything that is out of the way during the introduction.
 #[derive(Component)]
@@ -216,7 +213,8 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         UiTransform::default(),
         panel(Node { right: px(28), bottom: px(28), width: px(350), align_items: AlignItems::End, ..default() }),
         children![
-            write(Label::Speed, true, 68.0, CREAM),
+            // 300 km/h has to fit into one line.
+            (write(Label::Speed, true, 64.0, CREAM), TextLayout::no_wrap()),
             write(Label::Gear, true, 26.0, ACCENT),
             bar(Bar::Revs, 308.0, 6.0, CREAM),
             bar(Bar::Boost, 308.0, 14.0, ACCENT),
@@ -324,7 +322,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 TextShadow { offset: Vec2::splat(4.0), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
             (
-                Backed { golf: true },
+                Backed,
                 Node { padding: UiRect::axes(px(14), px(4)), ..fits.clone() },
                 BackgroundColor(Color::NONE),
                 children![(
@@ -345,14 +343,16 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
             (
-                write(Label::Banked, false, 26.0, ACCENT),
-                fits.clone(),
-                TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) },
+                Backed,
+                Node { padding: UiRect::axes(px(14), px(2)), ..fits.clone() },
+                BackgroundColor(Color::NONE),
+                children![(write(Label::Banked, false, 26.0, ACCENT), TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) })],
             ),
             (
-                write(Label::Next, false, 24.0, CREAM),
-                fits.clone(),
-                TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) },
+                Backed,
+                Node { padding: UiRect::axes(px(14), px(2)), ..fits.clone() },
+                BackgroundColor(Color::NONE),
+                children![(write(Label::Next, false, 24.0, CREAM), TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) })],
             ),
         ],
     ));
@@ -360,7 +360,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         ChildOf(whole),
         Node { position_type: PositionType::Absolute, width: percent(100), top: percent(82), justify_content: JustifyContent::Center, ..default() },
         children![(
-            Backed { golf: false },
+            Backed,
             Node { padding: UiRect::axes(px(14), px(3)), ..default() },
             BackgroundColor(Color::NONE),
             children![(Label::Tip, Marked { waits: true, ..Marked::new("", Style { size: 22.0, heavy: false, color: CREAM, shadow: 0.0, center: true, wrap: true }) })],
@@ -371,7 +371,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         Node { position_type: PositionType::Absolute, left: px(28), top: px(149), ..default() },
         children![(
             // Right below the panel of the hole, and above what the others say.
-            Backed { golf: false },
+            Backed,
             Node { padding: UiRect::axes(px(16), px(3)), ..default() },
             BackgroundColor(Color::NONE),
             children![write(Label::Party, true, 22.0, ACCENT)],
@@ -507,7 +507,7 @@ fn text(
                 let best = if online { format!("   {lives}") } else { best };
                 format!("par {}   target {target:.0}{best}", w.road.par())
             }
-            Label::Style => format!("{:.0} style", w.style + game.purse.total()),
+            Label::Style => format!("{} style", crate::finale::thousands((w.style + game.purse.total()).round() as u32)),
             Label::Combo => format!("x{} {}", w.combo, game.chain.name()),
             Label::Ball => format!(
                 "ball {}   hole {}",
@@ -516,7 +516,7 @@ fn text(
             ),
             Label::Message => match w.phase {
                 _ if game.paused => "PAUSED".into(),
-                Phase::Ready(_) if game.intro().is_some() => game.daily.map_or(w.road.name(), |d| d.card.name).to_uppercase(),
+                Phase::Ready(_) if game.intro().is_some() => game.daily.map_or(crate::menu::pages::road_name(w.road), |d| d.card.name).to_uppercase(),
                 Phase::Ready(left) => format!("{:.0}", left.ceil()),
                 Phase::Done if race => "FINISH!".into(),
                 Phase::Done => "IN THE HOLE!".into(),
@@ -542,7 +542,7 @@ fn text(
                 }
                 Phase::Ready(_) if game.intro().is_some() && w.is_cut_up() => {
                     let steps = if game.evening == protocol::Evening::Part { protocol::PARTY_CUT_UP } else { protocol::CUT_UP };
-                    format!("{part}Cut Up   {} minutes   {}", steps / 60 / sim::TICK_RATE, w.car.kind.spec().name)
+                    format!("{part}{} minutes   {}", steps / 60 / sim::TICK_RATE, w.car.kind.spec().name)
                 }
                 Phase::Ready(_) if game.intro().is_some() && w.road.coasts() => {
                     let what = if race { String::new() } else { format!("golf, par {}   ", w.road.par()) };
@@ -691,11 +691,17 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
     })
 }
 
-fn back(game: Res<Game>, texts: Query<&Text>, marked: Query<&Marked>, mut backs: Query<(&Children, &Backed, &mut BackgroundColor)>) {
-    let golf = game.world.putt.is_some() || game.world.road == Road::Casino;
-    for (inside, backed, mut color) in &mut backs {
+#[allow(clippy::type_complexity)]
+fn back(
+    (texts, marked): (Query<&Text>, Query<&Marked>),
+    around: Query<&BackgroundColor, Without<Backed>>,
+    mut backs: Query<(&Children, &ChildOf, &mut BackgroundColor), With<Backed>>,
+) {
+    for (inside, parent, mut color) in &mut backs {
         let says = texts.iter_many(inside).flatten().any(|t| !t.is_empty()) || marked.iter_many(inside).flatten().any(|m| !m.text.is_empty());
-        let new = if says && !game.paused && (golf || !backed.golf) { PANEL.with_alpha(0.7) } else { Color::NONE };
+        // One sheet is enough where all of the announcement lies on one.
+        let bare = around.get(parent.0).is_ok_and(|c| c.0.alpha() == 0.0);
+        let new = if says && bare { PANEL } else { Color::NONE };
         color.set_if_neq(BackgroundColor(new));
     }
 }

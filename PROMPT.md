@@ -17,7 +17,7 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 ## Platforms
 - Windows is the primary platform. Linux is supported. macOS is best effort, and
   force feedback is not required there.
-- Friends download a zip, run it, and enter a room code. No installer or account.
+- Friends download a zip, run it, and enter a lobby code. No installer or account.
 - GitHub builds the downloads and puts them into a draft of a release (`.github/workflows/release.yml`): the game
   and the server, each for Windows x64, Macs with Apple silicon and Linux x64, all from one commit. They
   need nothing installed, have no console window, and don't say who built them. They aren't
@@ -32,7 +32,7 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   message when they don't match, with the address of the downloads.
 
 ## Core loop
-1. Create a room and get a short code. Friends enter it to join.
+1. Create a lobby and get a short code. Friends enter it to join.
 2. Pick a car, color, and ball. The host picks one course or a round of several,
    and traffic density.
 3. Everyone tees off together after a countdown, each with their own ball, on the
@@ -174,7 +174,8 @@ modes, so a silly car is never a wrong choice. No test holds them to it, so meas
 bot after changing a car. Decided: the bus may stay 5-6% slower since damage came. Every car has its own engine and horn sound, and
 the police car also has a siren with flashing lights. Other players hear them too.
 
-Every course has one legendary car that belongs to its theme and is found nowhere else:
+Each of the first five courses has one legendary car that belongs to its theme and is found nowhere else. Quarry
+Drop, Movie Studio and Final Approach have none, and a new course doesn't need one. For those cars:
 - Exactly one drives in the traffic of its course, not in every round, at a different
   place each time. It has its own body, paint, engine, horn and a small light or shine
   that gives it away from afar. The commentator hints when it is near.
@@ -199,7 +200,7 @@ Every course has one legendary car that belongs to its theme and is found nowher
   rough side of town: "The Shot Caller", a candy-paint lowrider that hops on its
   hydraulics. Midnight Spiral: "The Dogleg", a wide white drift car with a lime light
   underneath. Beach Boulevard: the "Sandpiper", a wood-panelled surf wagon whose boards
-  fly off the roof. Every new course needs its own before it counts as finished.
+  fly off the roof.
 
 Collisions are real physics for everything on the road: position, angle, speed and
 weight decide who goes where, and wrecks can take others with them. A bus shoves cars
@@ -250,11 +251,9 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   in a ball's path without time to see it.
 
 ## Courses
-- About nine courses, each with a theme of its own: harbor town (Coast Bends), beach,
-  inner city, the rough side of town, open highway, country roads, and later desert,
-  mountains or an industrial port. Road shape and width follow the theme. Build three
-  excellent ones first (a short par 3, a par 4, a long par 5), then the rest.
-- Each course is 1.5-5 km and takes about 1-2.5 minutes. Traffic flows both ways, on
+- Eight courses, each with a theme of its own: see the table in docs/LOOK.md. Road shape and
+  width follow the theme.
+- Decided: every course is 3,000 m, a drive of about 1 to 2.5 minutes. Traffic flows both ways, on
   three lanes each. Courses are fully enclosed, with clear edges.
 - One art style for the whole game (ink lines, printed shade, flat poster colors), but
   every course is a place of its own, with its own setting, landmarks, buildings, people,
@@ -273,7 +272,7 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   personally when their cars get hit: they honk, trash talk and give chase. Play it for
   laughs and swagger. The crew is invented and mixed, with its own colors and golf-themed
   name, never a real gang or an ethnic joke. No drugs, no shootings.
-- One course is the drift course: a city like Tokyo at night, in the rain-slick glow of
+- One course is the drift course: a city like Tokyo at night, full of lit
   signs, that climbs from crowded crossings up a spiral parking garage or ramp and down a
   mountain pass of linked hairpins. Every bend is built to be taken sideways, clean
   drifts earn more style here, and close passes along the wall pay best. A crowd with
@@ -394,10 +393,10 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   sodium orange, cyan, and magenta light. Coast: warm sunset sky, long shadows,
   dark teal sea. Reserve red for taillights so traffic always reads clearly.
 - Convey speed graphically: strong motion blur on nearby scenery and passing
-  traffic, a sharp road ahead, and thin white speed lines at the screen edges.
+  traffic, a sharp road ahead, and thin white speed lines at the screen edges, from about 150 km/h.
   Motion blur and speed lines are adjustable and can be turned off.
-- At night, use lit window grids, simple stretched reflections on wet road, and
-  restrained glow. Keep it graphic, not a bloom-heavy neon look.
+- At night, use lit window grids, pools of light under the lamps, and
+  restrained glow. Decided: nothing is mirrored in the road, wet or dry. Keep it graphic, not a bloom-heavy neon look.
 - Readability beats style. Traffic, lane gaps, and turn signals must be easy to
   read at 250 km/h, so effects never hide them.
 - Cars are original, boxy designs in the spirit of the 1970s and 80s, in solid
@@ -626,7 +625,7 @@ ghost of them instead of sending them straight back to the start.
 - The game ships without any server. Multiplayer asks for an address the first time and keeps it.
 - Lobbies are public by default: anyone can create one, and everyone on the server sees
   it in a list with its name, course, mode, players, ping and whether a match is running.
-  Pick one to join. The room code stays as a quick way to bring in a friend.
+  Pick one to join. The lobby code stays as a quick way to bring in a friend.
 - A password is optional, set by whoever creates the lobby. Locked lobbies stay in the
   list with a lock. The server never logs passwords and limits wrong guesses.
 - Whoever runs a server can configure lobbies that are always there, each with a name,
@@ -932,7 +931,7 @@ In this order, after the first release:
    - Small pieces for any of them: car transporters as ramps, half pipe walls, split roads, wind tunnels.
 3. Downhill, a third mode: no engine, only gravity, steering and brakes. Three to five short rounds down a steep
    road in cars drawn at random, each round with a twist. Getting down at all counts, and first counts more.
-   With contact on. Also as golf, where the ball rolls along. Made: `Road::Downhill`, "Downhill Lie", which is no course
+   With contact on. Also as golf, where the ball rolls along. Made: `Road::Downhill`, which is no course
    for the other modes. Four rounds of about 90 seconds on 700 m of height, the last one with double points. The server draws the
    twists and what everybody rolls in, cars and motorcycles. Heavy ones roll a little better, close behind somebody there is
    less wind, and straw bales cost speed. A twist is a rule like those of Party Night: `Rule::HILL`. Alone it is played against bots.

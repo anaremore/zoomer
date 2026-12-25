@@ -137,8 +137,8 @@ pub struct Palette {
     pub land: Vec4,
     /// Lit windows in the skyline, and the share of them that is lit.
     pub windows: Vec4,
-    /// What wet ground shows of the sky, and how much it mirrors, lamps too. See
-    /// `Surface::Wet`.
+    /// What wet ground shows of the sky, and how much. Nothing on every course so far, as
+    /// reflections take the eye off the ball. See `Surface::Wet`.
     pub wet: Vec4,
     /// First: how much rain has darkened the ground, 0..1. Second: how clearly drops are seen
     /// to land on it. Third: how much ice is on it. See `rain.rs`.
@@ -275,14 +275,14 @@ impl Default for Palette {
     }
 }
 
-/// Something bright that shines on wet ground and is mirrored in it.
+/// Something bright that shines on the ground around it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lamp {
     pub place: Vec3,
     pub color: Rgb,
     /// Half of how wide it is.
     pub wide: f32,
-    /// How far around it the ground is lit. 0 for signs that are only mirrored.
+    /// How far around it the ground is lit.
     pub reach: f32,
 }
 
@@ -391,7 +391,7 @@ pub struct Print {
     /// Where the ball is on the screen, which keeps its color.
     pub ball: Vec4,
     /// How much of the other colors is gone, 0..1.
-    pub grey: f32,
+    pub gray: f32,
 }
 
 impl FullscreenMaterial for Print {
@@ -427,7 +427,7 @@ pub enum Surface {
     Glass,
     /// Lets light through.
     Leaves,
-    /// Ground that mirrors the lamps around it. See `courses.rs`.
+    /// Ground with pools of light under the lamps around it. See `courses.rs`.
     Wet,
     /// Paint that moves. These have no color: in its place is where on the car a corner is, so
     /// that the pattern stays there whatever happens to the car. See `Facet::live`.
@@ -437,7 +437,7 @@ pub enum Surface {
     Gold,
     /// A flat piece of mirror in this color, on a disco ball.
     Mirror,
-    /// Mown, with lines that say which way it slopes. Lit by lamps like `Wet`, but mirrors nothing.
+    /// Mown, with lines that say which way it slopes. Lit by lamps like `Wet`.
     Felt,
     /// Your own ball: round like everything else, but bright in any light, so it is never lost.
     Ball,

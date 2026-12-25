@@ -73,14 +73,15 @@ impl<'a> Round<'a> {
         self.game.world.tick.saturating_sub(GO_TICK)
     }
 
-    fn left(&self) -> u32 {
-        ROUND.saturating_sub(self.age()).div_ceil(TICK_RATE)
+    /// Seconds until the police go home.
+    fn left(&self) -> f32 {
+        ROUND.saturating_sub(self.age()) as f32 / TICK_RATE as f32
     }
 
     /// Seconds until the van comes.
-    fn van_in(&self) -> u32 {
+    fn van_in(&self) -> f32 {
         let police = self.room.players.iter().filter(|p| p.playing && p.id != self.chase.robber).count();
-        VAN_AT[police.clamp(1, 3) - 1].saturating_sub(self.age()).div_ceil(TICK_RATE)
+        VAN_AT[police.clamp(1, 3) - 1].saturating_sub(self.age()) as f32 / TICK_RATE as f32
     }
 
     /// Seconds for which nobody knows the robber's car.
@@ -90,6 +91,7 @@ impl<'a> Round<'a> {
     }
 }
 
-fn clock(seconds: u32) -> String {
-    format!("{}:{:02}", seconds / 60, seconds % 60)
+/// Seconds that are left of the round that is on.
+pub fn time_left(game: &Game, session: &Session) -> Option<f32> {
+    Round::of(game, session).filter(|round| round.chase.ending.is_none()).map(|round| round.left())
 }

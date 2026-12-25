@@ -77,6 +77,7 @@ mod hexed;
 mod highway;
 mod hill;
 mod hud;
+mod hurry;
 #[cfg(any(windows, target_os = "macos"))]
 mod icon;
 mod input;
@@ -235,7 +236,7 @@ pub struct Game {
     /// What lies between two steps, for the picture.
     glide: glide::Glide,
     /// How black and white the world is, 0..1, as a ghost sees it.
-    pub grey: f32,
+    pub gray: f32,
     pub tally: finale::Tally,
     /// What the mode itself pays, on top of that.
     pub purse: purse::Purse,
@@ -329,7 +330,7 @@ impl Game {
             guest: None,
             film: default(),
             glide: default(),
-            grey: 0.0,
+            gray: 0.0,
             tally: default(),
             purse: default(),
             chain: default(),
@@ -391,7 +392,7 @@ impl Game {
         (self.thought, self.thinks_in) = default();
         (self.finale, self.wreck, self.tally, self.helped, self.guest) = (None, None, default(), false, None);
         self.purse = default();
-        (self.film, self.grey) = (default(), 0.0);
+        (self.film, self.gray) = (default(), 0.0);
         let setup = sim::Setup {
             road: self.road,
             mode: self.mode,
@@ -649,6 +650,11 @@ impl Effects {
         }
     }
 
+    /// Whether paper flies when there is something to celebrate.
+    pub fn throws_paper(self) -> bool {
+        self != Effects::Off
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Effects::Full => "full",
@@ -849,7 +855,7 @@ fn main() -> AppExit {
             (scene::plugin, skids::plugin, shade::plugin, brakes::plugin, flame::plugin, rain::plugin),
             (cargo::plugin, bass::plugin, lot::casino::table::plugin, lot::drive_in::screen::plugin, lot::rooftop::tee::plugin),
             mirror::plugin,
-            (hud::plugin, badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
+            ((hud::plugin, hurry::plugin), badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
             (people::plugin, podium::plugin),
             preview::plugin,
             flyover::plugin,
@@ -1036,7 +1042,7 @@ fn menu_keys(
             if let Some(f) = &mut game.finale {
                 f.age = f.length();
             }
-        } else if controls.newly(Action::Again) || endless && again {
+        } else if controls.newly(Action::Again) || endless && again && !menu.chooses {
             game.again(settings.drives());
         }
         // There is no traffic on the putting course, and only golf. On the endless road nothing can be changed.
@@ -1087,7 +1093,7 @@ fn menu_keys(
         if controls.newly(Action::Bot) {
             game.bot = !game.bot;
         }
-    } else if !menu.open && highway::may_go_again(&game, &session) && (controls.newly(Action::Again) || focused && controls.confirm && *finished > highway::AGAIN) {
+    } else if !menu.open && highway::may_go_again(&game, &session) && (controls.newly(Action::Again) || focused && controls.confirm && !menu.chooses && *finished > highway::AGAIN) {
         let near = highway::nearest(&game, &session);
         game.go_again(near);
     }
@@ -1124,8 +1130,8 @@ fn advance(
     }
     game.callouts.tick(dt);
     // Slowly, so that it never flashes.
-    let grey = if game.world.is_ghost() { 1.0 } else { 0.0 };
-    game.grey += (grey - game.grey).clamp(-dt / 0.9, dt / 0.9);
+    let gray = if game.world.is_ghost() { 1.0 } else { 0.0 };
+    game.gray += (gray - game.gray).clamp(-dt / 0.9, dt / 0.9);
     if game.fixed_start && game.intro().is_none() {
         game.restart(game.world.car.kind);
     }
@@ -1424,7 +1430,7 @@ fn advance(
                 game.chain.cut = true;
                 // An ordinary one has no word, like any other near miss.
                 if tight || left < 0.4 {
-                    let what = if tight { "THREADED IT" } else { "LAST SECOND" };
+                    let what = if tight { "SQUEEZED IN" } else { "LAST SECOND" };
                     game.callouts.push(Callout::new(Kind::Cut, what, 1.0).worth(points));
                 }
             }

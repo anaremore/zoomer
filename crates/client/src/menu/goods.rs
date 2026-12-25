@@ -463,22 +463,22 @@ fn picture(v: &View, open: Shelf) -> El {
     };
     let hint = match (tried, s.car) {
         _ if let Some(bike) = v.menu.ride => match shop::price(bike) {
-            _ if s.owns(bike) && s.car == bike => "You are riding it.".into(),
-            _ if s.owns(bike) => "Yours. Choose it to ride it.".into(),
+            _ if s.owns(bike) && s.car == bike => "You are riding it".into(),
+            _ if s.owns(bike) => "Yours. Choose it to ride it".into(),
             Some(price) => pay(s, v.menu.asking.is_some(), price),
             None => String::new(),
         },
-        (Some(Item { make: Make::Sound(Sound::Bass(_)), .. }), CarKind::ShotCaller) => format!("{} has more speakers than this already.", CarKind::ShotCaller.spec().name),
-        (_, CarKind::Taxi) if open == Shelf::Wheels => "The taxi keeps its own wheels.".into(),
-        (_, CarKind::Woodie) if open == Shelf::Wheels => "The Sandpiper keeps its own wheels.".into(),
-        (_, car) if open == Shelf::Wheels && car.is_bike() => "Bikes keep their own wheels.".into(),
+        (Some(Item { make: Make::Sound(Sound::Bass(_)), .. }), CarKind::ShotCaller) => format!("{} has more speakers than this already", CarKind::ShotCaller.spec().name),
+        (_, CarKind::Taxi) if open == Shelf::Wheels => "The taxi keeps its own wheels".into(),
+        (_, CarKind::Woodie) if open == Shelf::Wheels => "The Sandpiper keeps its own wheels".into(),
+        (_, car) if open == Shelf::Wheels && car.is_bike() => "Bikes keep their own wheels".into(),
         // Paint that moves is all there is to see.
         (Some(_), _) if open == Shelf::Finish && matches!(s.outfit().wear.on(Shelf::Paint), Some(Item { make: Make::Living(..), .. })) => {
-            "Your paint moves by itself, and takes no finish.".into()
+            "Your paint moves by itself, and takes no finish".into()
         }
         (Some(item), _) => offer(s, v.menu.asking.is_some(), item),
         _ if v.menu.stock.is_empty() => String::new(),
-        _ => "Move down to try things on.".into(),
+        _ => "Move down to try things on".into(),
     };
     let mut show = panel(620.0).kids([
         picture,
@@ -500,29 +500,30 @@ fn picture(v: &View, open: Shelf) -> El {
 fn offer(s: &Settings, asked: bool, item: &'static Item) -> String {
     if s.has(item) {
         let on = s.outfit().has_on(item);
-        return if on { "You have it on. Choose it to take it off." } else { "Yours. Choose it to put it on." }.into();
+        return if on { "You have it on. Choose it to take it off" } else { "Yours. Choose it to put it on" }.into();
     }
     if let Some(feat) = feats::behind(item) {
-        return format!("To earn it: {}.", feat.text);
+        return format!("To earn it: {}", feat.text);
     }
     if let Some(car) = s.waits_for(item) {
-        return format!("Win {} first, and this is for sale.", car.spec().name);
+        return format!("Win {} first, and this is for sale", car.spec().name);
     }
     pay(s, asked, item.price)
 }
 
 /// Why nobody can pay with what they have bet.
-pub const ON_TABLE: &str = "Those points are on a table. Come back with them, if you can.";
+pub const ON_TABLE: &str = "Those points are on a table. Come back with them, if you can";
 
-fn pay(s: &Settings, asked: bool, price: u32) -> String {
+/// The same words in the shop and where one sets up a round.
+pub fn pay(s: &Settings, asked: bool, price: u32) -> String {
     let short = price.checked_sub(s.style_points);
     let bet = price > s.spendable();
     let price = thousands(price);
     match short {
-        Some(short) if short > 0 => format!("{} points to go. Near misses, cuts and slides pay.", thousands(short)),
+        Some(short) if short > 0 => format!("{} points to go. Near misses, cuts and slides pay", thousands(short)),
         _ if bet => ON_TABLE.into(),
-        _ if asked => format!("Choose it again to pay {price}."),
-        _ => format!("Choose it to buy it for {price}."),
+        _ if asked => format!("Choose it again to pay {price} style points"),
+        _ => format!("Choose it to buy it for {price} style points"),
     }
 }
 

@@ -38,12 +38,7 @@ fn arrows((from, to): (f32, f32)) -> Shape {
             for x in [-0.85, 0.85] {
                 it.cube(v(x, 1.3, 0.02), v(0.2, 3.4, 0.16), DARK);
             }
-            signs::board(&mut it, c, (3.1, 2.5), Corner::Cut(0.3), (0.12, 0.12), AMBER, DARK);
-            for x in [-0.95, 0.25] {
-                let p = |dx: f32, dy: f32| c + v(x + dx, dy, 0.02);
-                it.quad(p(0.0, -0.95), p(0.52, -0.95), p(1.05, 0.0), p(0.53, 0.0), AMBER);
-                it.quad(p(0.53, 0.0), p(1.05, 0.0), p(0.52, 0.95), p(0.0, 0.95), AMBER);
-            }
+            signs::bend(&mut it, c, (3.1, 2.5), true);
             m.add(&it, against(s));
         }
         s += 20.0;

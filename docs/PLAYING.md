@@ -165,7 +165,7 @@ little, and it falls back onto its wheels, but too much, and it doesn't.
 ## Getaway
 
 One of you is the robber, all others are the police, and everybody gets their turn. Choose it as the mode, alone with
-computer players or in a lobby. A round takes two minutes at most.
+computer players or in a lobby. A round takes a little over two minutes at most.
 
 - **The robber** has five bags in the trunk and has to keep moving. After about a minute a van waits beside the road,
   under a green light: pull up next to it, slowly. Staying free until time is up counts too, but pays less.
@@ -201,8 +201,8 @@ All of it works alone too.
   what to do with your hand. The hints at the bottom say which button does it.
 - **Its rules:** blackjack pays 3 to 2, the dealer stands on every 17, you can double on the first two cards and split a
   pair once. Six packs, shuffled before they run out. You have 12 seconds to decide, then you stand.
-- **Texas hold'em:** four at a table, with blinds of 25 and 50. You bring up to 1,000 points. Par Eddie, Caddy Carl and
-  Mulligan Mae play for the house wherever nobody sits, and get up when a friend wants the seat. The house keeps 5% of a pot,
+- **Texas hold'em:** four at a table, with blinds of 25 and 50. You bring up to 1,000 points, and have 15 seconds for each decision.
+  Par Eddie, Caddy Carl and Mulligan Mae play for the house wherever nobody sits, and get up when a friend wants the seat. The house keeps 5% of a pot,
   never more than 25. While one of them still has cards, the seat is free after the hand.
 - **Slots:** 25 points a pull. The machine says what three of a kind bring, one albatross brings 50, two bring 250 and two
   sevens 75. Of 100 points, 94 come back in the long run. Three flags open the Bunker: you get 50 points and pick one of three

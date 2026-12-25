@@ -37,6 +37,7 @@ use crate::{
     daily::{Daily, day_of},
     emotes::Choice,
     friends::{Entry, Friends},
+    highway,
     input::{Controls, Device, pad},
     net::{Request, Room, Session, Status},
     update::{Step, Updates},
@@ -233,6 +234,8 @@ pub enum Id {
     Restart,
     SaveClip,
     QuitToMenu,
+    /// Those who are still going in a match of Cut Up.
+    WatchOthers,
     /// At the end of a round: the course after this one, and the leaderboard that it was for.
     NextCourse,
     ThisBoard,
@@ -556,8 +559,10 @@ pub struct Menu {
     /// What was chosen before mini golf or Cut Up, where much of it has no meaning.
     usual: Option<MatchSetup>,
     overlay: Option<Overlay>,
-    /// The end of a round played alone is on the screen.
+    /// The end of a round played alone is on the screen, or that of a run of Cut Up.
     finish: bool,
+    /// And its buttons take what is pressed, such as Enter.
+    pub chooses: bool,
     /// Pages about friends, the last one in front, and what had focus before each.
     layers: Vec<(Layer, Option<Id>)>,
     /// Seconds for which nothing is taken in, as the page came up by itself.
@@ -656,6 +661,7 @@ impl Menu {
             arriving: None,
             overlay: None,
             finish: false,
+            chooses: false,
             layers: Vec::new(),
             deaf: 0.0,
             night: None,
@@ -1919,6 +1925,14 @@ impl Ctx<'_> {
             Id::TryOut => self.try_out(),
             Id::Resume => self.overlay(None, None),
             Id::SaveClip => self.menu.saves_clip = true,
+            // A match goes on, and we join it again.
+            Id::Restart if self.game.world.is_guided() && self.game.wreck.is_some() => {
+                if highway::may_go_again(&self.game, &self.session) {
+                    let near = highway::nearest(&self.game, &self.session);
+                    self.game.go_again(near);
+                }
+            }
+            Id::WatchOthers => highway::next(&mut self.game, &self.session),
             Id::Restart => {
                 let car = self.settings.drives();
                 self.game.again(car);
@@ -2430,6 +2444,7 @@ pub fn drive(
         return;
     }
     let finish = page == Some(Page::Finish);
+    ctx.menu.chooses = finish && results::is_ready(&ctx.game);
     if (page.is_none() || finish) && std::mem::take(&mut ctx.game.seen) {
         return if ctx.settings.trial.is_some() { ctx.back_to_shop() } else { ctx.go(Screen::Records) };
     }
@@ -2644,7 +2659,7 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     }
     match m {
         Move::Back => ctx.back(),
-        // Enter in a field moves on, except that a room code is ready to use.
+        // Enter in a field moves on, except that a lobby code is ready to use.
         Move::Confirm if focus == Id::Say && protocol::clean_say(&ctx.chat.text).is_none() => {}
         Move::Confirm if is_field(focus) && !matches!(focus, Id::Code | Id::Say | Id::FriendCode | Id::Host) && !unlocks => {
             act(ctx, items, Move::Down);
@@ -2724,6 +2739,7 @@ pub fn draw(
     }
     let names = Names::new(&controls, &settings, &labels);
     let sheet = (page == Page::Finish).then(|| results::sheet(&game, &settings, Some(&boards), names, false)).flatten();
+    let run = (page == Page::Finish).then(|| highway::report(&game, &session, &settings, names)).flatten();
     let build = |menu: &Menu| {
         pages::build(&View {
             page,
@@ -2738,6 +2754,7 @@ pub fn draw(
             rides: game.world.car.kind.is_bike() && game.world.phase != sim::Phase::Done && !game.backdrop && !game.is_watching(),
             keeps: if game.world.is_meet() { crate::keeps_car(&game.world) } else { None },
             sheet: sheet.as_ref(),
+            run: run.as_ref(),
             draft: &chat.text,
             voice: &voice,
             wheel: &controls.wheel,

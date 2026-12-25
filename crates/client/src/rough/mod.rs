@@ -130,16 +130,9 @@ impl Plot {
         }));
     }
 
-    /// Something that lights the wet ground, or is only mirrored in it if `reach` is 0.
+    /// Something that lights the ground this far around it.
     fn lamp(&mut self, (x, y, s): (f32, f32, f32), color: Rgb, wide: f32, reach: f32) {
         self.lamps.push((s, Lamp { place: at(ROAD, x, y, s), color, wide, reach }));
-    }
-
-    /// A neon sign in the wet: a narrow streak in a darker tone, so that the lines and
-    /// whatever is on the road stay easy to see.
-    fn mirrored(&mut self, place: (f32, f32, f32), color: Rgb) {
-        let dim = |shift: u32, night: f32| (mix(night, ((color >> shift) & 255) as f32, 0.62) as u32) << shift;
-        self.lamp(place, dim(16, 60.0) | dim(8, 48.0) | dim(0, 100.0), 0.85, 0.0);
     }
 
     /// Wet ground that follows the road: across, up and along it.

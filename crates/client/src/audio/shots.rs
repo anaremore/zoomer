@@ -305,6 +305,12 @@ pub fn style_stroke() -> Shot {
     .important(0.15)
 }
 
+/// One of the last seconds on a clock that runs out. The last three are higher.
+pub fn hurry(left: u32) -> Shot {
+    let f = if left <= 3 { 1174.7 } else if left % 2 == 0 { 880.0 } else { 740.0 };
+    Shot::new([warm(if left <= 3 { 0.20 } else { 0.14 }, f, 0.028).attack(0.001), tone(0.05, f * 2.7, 0.012), noise(0.09, 2400.0, 1.2, 0.006)]).important(0.0)
+}
+
 /// The ball rattles across the hole and out again.
 pub fn too_fast() -> Shot {
     let rattle = |amp, at| warm(amp, 330.0, 0.035).slide(210.0, 0.02).at(at);

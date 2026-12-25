@@ -13,6 +13,7 @@ use super::{
 };
 use crate::{
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
+    hurry,
     net::{Player, Room},
     podium,
 };
@@ -143,7 +144,9 @@ fn name_of(room: &Room, id: u8) -> Option<&Player> {
 /// How long until it goes on.
 fn clock(v: &View, text: &str) -> El {
     let left = v.session.night_left.unwrap_or(0.0).ceil();
-    line(12.0).kids([medium(text, 23.0, DIM), wide_cell(54.0, bold(format!("{left:.0}"), 44.0, ACCENT))])
+    // Only whoever has to pick is in a hurry.
+    let ink = if hurry::picks(v.session) { hurry::ink(left) } else { ACCENT };
+    line(12.0).kids([medium(text, 23.0, DIM), wide_cell(54.0, bold(format!("{left:.0}"), 44.0, ink))])
 }
 
 /// Names shout, but only as loud as there is room for.
@@ -164,7 +167,7 @@ fn leave(v: &View, rows: Rows) -> El {
     let mut el = rows.button(Id::Leave, match v.menu.sure == Some(Id::Leave) {
         true => "Really leave?",
         false if v.session.alone => "Give up",
-        false => "Leave the room",
+        false => "Leave the lobby",
     }, 24.0);
     el.node.width = px(230);
     if rows.focused(Id::Leave) { el } else { el.fill(EMPTY.with_alpha(0.55)) }

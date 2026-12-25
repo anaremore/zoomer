@@ -25,7 +25,7 @@ name of your computer or of your account on it.
 ## What others see
 
 - **In your lobby:** your name, looks and results. Your friend code stays the same, so people you played with can
-  recognise you under another name. At a casino table they see what you bet and win.
+  recognize you under another name. At a casino table they see what you bet and win.
 - **Everybody on the server:** the list of lobbies, with their names. Yours is called after you unless you type
   something else.
 - **Friends:** whether you are playing, and in which lobby. They don't see who your other friends are.

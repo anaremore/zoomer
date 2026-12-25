@@ -3,12 +3,13 @@
 use bevy::{prelude::*, text::FontSize};
 use sim::{GO_TICK, HALF_ROAD, Phase, TICK_RATE, chase::{BAGS, Ending, PULL_UP, SPIKES_AT, VAN_X}};
 
-use super::{Round, clock};
+use super::Round;
 use crate::{
     Game,
     binds::{Action, Names},
     clips::Told,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
+    hurry::{self, clock},
     menu::{
         Menu,
         pages::player_color,
@@ -36,6 +37,8 @@ struct Fill;
 struct Bag(u8);
 
 const WIDE: f32 = 440.0;
+/// How tall the line with the clock is.
+const CLOCK: f32 = 38.0;
 const BAG: Color = Color::srgb(0.95, 0.78, 0.35);
 
 pub fn plugin(app: &mut App) {
@@ -263,27 +266,28 @@ fn standings(
     mut commands: Commands,
     (game, session, menu): (Res<Game>, Res<Session>, Res<Menu>),
     (fonts, time): (Res<Fonts>, Res<Time<Real>>),
-    mut looked: Local<f32>,
+    mut looked: Local<(f32, Option<u32>)>,
     mut shown: Local<Option<(El, Entity)>>,
 ) {
     let round = Round::of(&game, &session).filter(|_| !menu.open && game.intro().is_none());
     let now = time.elapsed_secs();
-    if round.is_some() && shown.is_some() && now < *looked + 0.5 {
+    let left = super::time_left(&game, &session);
+    // The clock goes with its ticks.
+    let second = left.map(|left| left.ceil() as u32);
+    if round.is_some() && shown.is_some() && now < looked.0 + 0.5 && looked.1 == second {
         return;
     }
-    *looked = now;
+    *looked = (now, second);
     let page = round.map(|round| {
         let mut all: Vec<_> = round.room.players.iter().filter(|p| p.playing).collect();
         let slot = |id: u8| if id == round.room.you { round.game.world.me } else { round.session.remotes.iter().find(|r| r.id == id).map_or(255, |r| r.slot) };
         let points = |p: &crate::net::Player| p.best + round.chase.points.get(usize::from(slot(p.id))).map_or(0, |n| u32::from(*n));
         all.sort_by_key(|p| (std::cmp::Reverse(points(p)), p.id));
         let heist = round.room.heist.unwrap_or_default();
-        let left = round.left();
-        let top = line(10.0).kids([
-            medium(format!("Round {} of {}", heist.round + 1, heist.of), 19.0, DIM),
-            spring(),
-            bold(clock(left), 25.0, if left <= 20 { ACCENT } else { CREAM }),
-        ]);
+        let mut top = line(10.0).kids([medium(format!("Round {} of {}", heist.round + 1, heist.of), 19.0, DIM), spring()]);
+        // It stops with the round, and its room stays.
+        top = top.kids(left.map(|left| bold(clock(left), 31.0, hurry::ink(left))));
+        top.node.min_height = px(CLOCK);
         let rows = all.into_iter().map(|p| {
             let name = El::new(Node { max_width: px(150), overflow: Overflow::clip(), ..default() });
             let size = if p.name.chars().count() > 11 { 15.0 } else { 21.0 };
