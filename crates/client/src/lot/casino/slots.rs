@@ -1,9 +1,10 @@
 //! The Bunker: the machines, what is around them, and the cart that can be won.
 
-use sim::casino::{ENDS, HIGH, MACHINES, PRIZE, SEAT, SLOTS};
+use sim::casino::{ENDS, HIGH, MACHINES, PRIZE, SEAT, SLOTS, TAKEN};
+
+use protocol::slots::{STAKE, Symbol, THREE};
 
 use super::{kit::*, light::lamplight, *};
-
 
 /// One machine, its front at z = 0 and looking along it. What is on its reels is no win, as always.
 fn machine(m: &mut Shape, i: i32) {
@@ -13,8 +14,10 @@ fn machine(m: &mut Shape, i: i32) {
     let glass = |m: &mut Shape, x: (f32, f32), y: (f32, f32), out: f32, color: Rgb| {
         m.quad(v(x.0, y.0, tilt(y.0) + out), v(x.1, y.0, tilt(y.0) + out), v(x.1, y.1, tilt(y.1) + out), v(x.0, y.1, tilt(y.1) + out), color);
     };
-    glass(m, (-0.38, 0.38), (1.08, 1.66), 0.0, NIGHT);
     m.glowing();
+    // A line of light around the glass, so that a row of them reads from the door.
+    glass(m, (-0.395, 0.395), (1.065, 1.675), 0.002, characters::of(i as usize).glow);
+    glass(m, (-0.375, 0.375), (1.085, 1.655), 0.005, 0x1C2C44);
     for k in 0..3 {
         let x = -0.25 + k as f32 * 0.25;
         glass(m, (x - 0.11, x + 0.11), (1.16, 1.58), 0.01, 0xFFF6E0);
@@ -29,10 +32,13 @@ pub fn slots(m: &mut Shape) {
     for i in 0..MACHINES {
         let mut one = Shape::new();
         machine(&mut one, i as i32);
-        stool(&mut one, v(0.0, 0.0, SEAT), 0.62);
+        if TAKEN.contains(&i) {
+            stool(&mut one, v(0.0, 0.0, SEAT), 0.62);
+        }
         m.add(&one, reels::place(i));
     }
     let island = SLOTS[1];
+    spine(m);
     // What the corner is called.
     for turn in [-FRAC_PI_2, FRAC_PI_2] {
         let mut sign = Shape::new();
@@ -44,6 +50,42 @@ pub fn slots(m: &mut Shape) {
     for s in [-3.6, 3.6] {
         m.rod(v(island.x, 4.4, -island.s + s), v(island.x, HIGH, -island.s + s), 0.04, 5, BRASS);
     }
+}
+
+/// Between the two rows of the island: a wall that shines over the machines, and says what three of a kind bring.
+fn spine(m: &mut Shape) {
+    let it = SLOTS[1];
+    let (c, long) = (v(it.x, 0.0, -it.s), it.half_length * 2.0 - 0.1);
+    m.cube(c + Vec3::Y * 1.2, v(0.20, 2.4, long), WALNUT);
+    m.cube(c + Vec3::Y * 2.62, v(0.16, 0.44, long), NIGHT);
+    for y in [2.40, 2.85] {
+        m.cube(c + Vec3::Y * y, v(0.24, 0.06, long + 0.04), BRASS);
+    }
+    for turn in [-FRAC_PI_2, FRAC_PI_2] {
+        let mut side = Shape::new();
+        side.glowing();
+        for (y, color) in [(2.915, GOLD), (2.975, ROSE)] {
+            side.rod(v(-long / 2.0, y, 0.05), v(long / 2.0, y, 0.05), 0.02, 5, color);
+        }
+        for gap in 0..11 {
+            // In the gaps between the figures.
+            let x = (gap as f32 - 5.0) * it.half_length * 2.0 / 12.0;
+            let (what, times) = THREE[[0, 2, 1, 4, 3, 5][gap % 6]];
+            for k in 0..3 {
+                reels::symbol(&mut side, what, v(x - 0.28 + k as f32 * 0.14, 2.62, 0.085), 0.92);
+            }
+            let (text, color) = if what == Symbol::Flag { ("BONUS".into(), GOLD) } else { (crate::finale::thousands(times * STAKE), LIGHT) };
+            write(&mut side, Face::Slab, &text, v(x + 0.29, 2.62, 0.085), 0.17, 0.30, color);
+        }
+        m.add(&side, stand(it.x, 0.0, it.s, turn));
+    }
+    // The same light behind those along the wall.
+    let wall = SLOTS[0];
+    m.glowing();
+    for (y, color) in [(2.36, ROSE), (2.44, GOLD)] {
+        m.rod(v(ROOM - 0.22, y, -wall.s - wall.half_length), v(ROOM - 0.22, y, -wall.s + wall.half_length), 0.022, 5, color);
+    }
+    m.lit();
 }
 
 /// The golden cart, to turn on its stand.
@@ -62,6 +104,16 @@ pub fn moving(kind: usize, lever: bool) -> Shape {
     let mut there = Shape::new();
     there.add(&if lever { characters::lever(kind) } else { characters::figure(kind) }, at);
     let mut back = Shape::new();
+    back.add(&lamplight(&there), Transform::from_matrix(at.to_matrix().inverse()));
+    back
+}
+
+/// The stool of a machine at which nobody sits, as the lamps show it there.
+pub fn pushed_in(machine: usize) -> Shape {
+    let at = reels::stool_at(machine, 0.0);
+    let (mut one, mut there, mut back) = (Shape::new(), Shape::new(), Shape::new());
+    stool(&mut one, Vec3::ZERO, 0.62);
+    there.add(&one, at);
     back.add(&lamplight(&there), Transform::from_matrix(at.to_matrix().inverse()));
     back
 }
@@ -91,8 +143,9 @@ pub fn bunker(m: &mut Shape) {
         signs::board(&mut t, v(0.0, 1.82, d / 2.0 + 0.10), (1.30, 1.0), Corner::Round(0.12), (0.12, 0.05), BRASS, NIGHT);
         write(&mut t, Face::Slab, "TOP PRIZE", v(0.0, 2.04, d / 2.0 + 0.12), 0.17, 1.1, LIGHT);
         neon(&mut t, Face::Slab, "5,500", v(0.0, 1.70, d / 2.0 + 0.12), 0.36, 1.1, GOLD);
-        write(&mut t, Face::Road, "THREE FLAGS OPEN", v(0.0, 0.98, d / 2.0 + 0.02), 0.12, 1.3, CREAM);
-        write(&mut t, Face::Road, "THE BUNKER", v(0.0, 0.80, d / 2.0 + 0.02), 0.16, 1.3, GOLD);
+        signs::board(&mut t, v(0.0, 0.885, d / 2.0 + 0.012), (1.30, 0.46), Corner::Round(0.06), (0.03, 0.03), BRASS, NIGHT);
+        write(&mut t, Face::Road, "THREE FLAGS OPEN", v(0.0, 0.99, d / 2.0 + 0.03), 0.15, 1.15, LIGHT);
+        neon(&mut t, Face::Road, "THE BUNKER", v(0.0, 0.80, d / 2.0 + 0.03), 0.20, 1.15, GOLD);
         m.add(&t, stand(it.x, 0.0, it.s, turn));
         agave(m, v(it.x, 2.68, -it.s), 0.7, it.s as i32);
     }
@@ -124,8 +177,11 @@ pub fn stage(m: &mut Shape) {
     signs::board(&mut sign, Vec3::ZERO, (4.6, 1.3), Corner::Notch(0.3), (0.16, 0.1), BRASS, NIGHT);
     neon(&mut sign, Face::Deco, "MAKE A HOLE IN ONE, WIN IT", v(0.0, 0.18, 0.04), 0.42, 4.0, GOLD);
     write(&mut sign, Face::Road, "THERE IS NO GOLF IN HERE", v(0.0, -0.32, 0.04), 0.24, 4.0, CREAM);
-    m.add(&sign, stand(PRIZE.x, 4.3, PRIZE.s, 0.0));
+    // From both sides, as one also comes from the cage.
+    for (s, turn) in [(-0.09, 0.0), (0.09, PI)] {
+        m.add(&sign, stand(PRIZE.x, 4.3, PRIZE.s + s, turn));
+    }
     for x in [-1.8, 1.8] {
-        m.rod(v(PRIZE.x + x, 4.9, foot.z - 0.08), v(PRIZE.x + x, HIGH, foot.z - 0.08), 0.03, 5, BRASS);
+        m.rod(v(PRIZE.x + x, 4.9, foot.z), v(PRIZE.x + x, HIGH, foot.z), 0.03, 5, BRASS);
     }
 }

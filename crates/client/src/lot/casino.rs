@@ -1,4 +1,4 @@
-//! The Lucky Lie: a casino in the desert, late in the afternoon. A motel along the left, a pool on the right, and in the
+//! The Lucky Lie: a casino in the desert at dusk. A motel along the left, a pool on the right, and in the
 //! middle a room one can walk into, which is in `room`. `sim::casino` says where everything solid is.
 
 use sim::casino::{self, BACK, CANOPY, DOOR, DOOR_HIGH, FROM, FRONT, ROOM};
@@ -10,13 +10,17 @@ use crate::{
 };
 
 mod bar;
+mod beyond;
 mod carpet;
 mod characters;
+mod dusk;
 mod holdem;
 mod kit;
 pub mod light;
 mod lounge;
 mod outside;
+mod paving;
+mod people;
 mod reels;
 mod room;
 mod shell;
@@ -24,8 +28,8 @@ mod slots;
 pub mod table;
 mod tables;
 
-const TARMAC: Rgb = 0x8C7D70;
-const MENDED: Rgb = 0x7C6E64;
+pub use holdem::sample as poker_sample;
+
 const PAINT: Rgb = 0xF2E6CC;
 const STUCCO: Rgb = 0xF0DFC4;
 const CLAY: Rgb = 0xC96E4B;
@@ -41,21 +45,26 @@ const NIGHT: Rgb = 0x1E3440;
 const LOW: f32 = 7.0;
 const TOP: f32 = 9.6;
 
+/// The sun goes down behind the house. All of the front is in its shade, where the lamps have their moment, and the last
+/// gold is on the motel and the far end of the lot.
 pub fn look() -> CourseLook {
     let day = CourseLook::sunset();
     let palette = Palette {
-        haze: tone(0xE8C89E, 900.0),
-        haze_sun: tone(0xFFE0A0, 0.3),
-        light: tone(0xFFF3DC, 0.0),
-        shade: Vec4::new(0.50, 0.46, 0.62, 0.0),
-        bounce: Vec4::new(1.1, 0.85, 0.7, 0.0),
-        bands: [tone(0xF7D399, 0.0), tone(0xF0BE88, 0.07), tone(0xA9CDBE, 0.18), tone(0x5FAEB4, 0.34), tone(0x35809A, 0.58)],
-        cloud: tone(0xFFF1D8, 0.9),
-        cloud_under: tone(0xE0A583, 0.0),
-        hills: [tone(0xD39B78, 1.0), tone(0xB97560, 1.0), tone(0x8A5650, 1.0)],
+        haze: tone(0xD79A80, 900.0),
+        haze_sun: tone(0xFFC07C, 0.3),
+        light: tone(0xFFE6C8, 0.10),
+        shade: Vec4::new(0.44, 0.38, 0.60, 0.0),
+        deep: Vec4::new(0.010, 0.007, 0.026, 0.0),
+        bounce: Vec4::new(1.3, 0.85, 0.85, 0.0),
+        bands: [tone(0xFFC583, 0.0), tone(0xF49A6C, 0.075), tone(0xC98A83, 0.17), tone(0x3F8590, 0.30), tone(0x1F5676, 0.52)],
+        rings: [tone(0xFFB46E, 0.45), tone(0xFFCF8A, 0.6), tone(0xFFF1C8, 1.0)],
+        cloud: tone(0xFFB183, 0.9),
+        cloud_under: tone(0x9E5F7A, 0.0),
+        hills: [tone(0xC07A66, 1.0), tone(0x95525A, 1.0), tone(0x633B54, 1.0)],
         ..day.palette
-    };
-    CourseLook { palette, light_from: v(7.0, 5.0, 4.0), sea: false, ..day }
+    }
+    .with_sun(0.52, 0.085, 1.15, 0.05);
+    CourseLook { palette, light_from: v(5.4, 3.5, -7.6), sea: false, ..day }
 }
 
 /// The sidewalks in front of the motel and the pool.
@@ -64,8 +73,6 @@ pub fn floor(x: f32, s: f32) -> f32 {
 }
 
 pub fn build() -> Vec<Piece> {
-    let mut ground = outside::ground();
-    parked(Road::Casino, &mut ground);
     let mut house = Shape::new();
     outside::front(&mut house);
     outside::canopy(&mut house);
@@ -73,7 +80,7 @@ pub fn build() -> Vec<Piece> {
     outside::stands_about(&mut stands);
     outside::lot(&mut stands);
     outside::odds(&mut stands);
-    vec![ground.into(), house.into(), stands.into(), outside::around().into(), room::build().into()]
+    paving::pieces().into_iter().chain([house, stands, beyond::around(), room::build()].map(Piece::from)).collect()
 }
 
 // ------------------------------------------------------------------- People
@@ -83,7 +90,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     let who = |i: i32| Character::random(i as u32 * 41 + 7013);
     let edge = meet::HALF + 1.0;
     let mut outside = Vec::new();
-    for i in 0..26 {
+    for i in (0..26).filter(|i| i % 4 != 2) {
         let r = |k: i32| rand(i + 2100, k);
         let side = if i % 5 < 3 { -1.0 } else { 1.0 };
         let s = FROM + 9.0 + (i as f32 + r(1) * 0.8) * 5.0;
@@ -91,43 +98,42 @@ pub fn crowd() -> Vec<Vec<Seat>> {
         let seat = Seat::new(who(i), at, WAYS[i as usize % WAYS.len()]);
         outside.push(if r(4) < 0.35 && seat.way != Way::Film { seat.with(Holds::Cup) } else { seat });
     }
+    // On the balcony of the motel, where one sees who comes.
+    outside.extend([-226.0f32, -209.5, -196.0, -181.0, -168.4, -149.0].into_iter().enumerate().map(|(i, s)| {
+        let seat = Seat::new(who(i as i32 + 90), stand(-edge - 3.55, 3.32, s, -FRAC_PI_2 + (rand(i as i32, 8) - 0.5) * 0.7), [Way::Any, Way::Wave, Way::Nod, Way::Call][i % 4]);
+        if i % 2 == 0 { seat.with(Holds::Cup) } else { seat }
+    }));
     // Along the front, and whoever takes the keys.
-    outside.extend([-29.0f32, -26.5, -19.0, 17.5, 25.0, 28.0].into_iter().enumerate().map(|(i, x)| {
+    let mut near: Vec<Seat> = Vec::new();
+    near.extend([-29.0f32, -26.5, -19.0, 17.5, 25.0, 28.0].into_iter().enumerate().map(|(i, x)| {
         Seat::new(who(i as i32 + 60), stand(x, 0.0, -109.4 - rand(i as i32, 5) * 1.2, PI + (rand(i as i32, 6) - 0.5) * 0.9), WAYS[(i * 3 + 1) % WAYS.len()])
     }));
-    outside.push(Seat::new(who(75), stand(casino::VALET.x, 0.0, casino::VALET.s + 0.95, PI), Way::Wave));
-    vec![outside, room::crowd()]
-}
-
-/// The golden ball turns.
-/// Both hands over the table, and an eye on everybody.
-fn deals(t: f32) -> rig::Pose {
-    let mut pose = rig::Pose::default();
-    for side in [-1.0f32, 1.0] {
-        pose.arm(side, 0.62 + (t * 1.1 + side).sin() * 0.04, 0.10, 0.75);
+    // Whoever has just come, or can't make up their mind to go in: at the ropes, beside the carpet, and at the posts.
+    for (i, (x, s, turn, way)) in [
+        (6.95f32, -112.2f32, -0.5f32, Way::Any), (11.2, -112.7, 0.6, Way::Nod), (-5.3, -111.2, -FRAC_PI_2, Way::Any), (-6.3, -111.1, FRAC_PI_2, Way::Wave),
+        (-7.2, -109.3, PI, Way::Film), (6.9, -109.5, PI - 0.4, Way::Film),
+    ].into_iter().enumerate() {
+        let seat = Seat::new(who(i as i32 + 110), stand(x, 0.0, s, turn), way);
+        near.push(if i == 1 || i == 2 { seat.with(Holds::Cup) } else { seat });
     }
-    pose.turn(rig::Joint::Torso, Quat::from_rotation_x(-0.10 + (t * 1.6).sin() * 0.01));
-    pose.turn(rig::Joint::Head, Quat::from_rotation_y((t * 0.45).sin() * 0.45) * Quat::from_rotation_x(-0.10));
-    pose
+    near.push(Seat::new(who(75), stand(casino::VALET.x, 0.0, casino::VALET.s + 0.95, PI), Way::Wave));
+    // One walks and drives close by all of them, so that they only lose what their shape doesn't need.
+    vec![outside.into_iter().map(|it| it.simpler(0.012)).chain(near.into_iter().map(|it| it.simpler(0.005))).collect(), people::guests()]
 }
 
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     drive_by(Road::Casino, commands, meshes, ink, &tag);
+    // Low enough for the name of the house to be read over it from the drive.
     let mut ball = Shape::new();
-    ball.surface(Surface::Gold).sphere(Vec3::ZERO, Vec3::splat(0.95), (14, 24), |_, _| GOLD);
+    ball.surface(Surface::Gold).sphere(Vec3::ZERO, Vec3::splat(0.70), (14, 24), |_, _| GOLD);
     for i in 0..90 {
         // Dimples, evenly spread.
         let y = 1.0 - (i as f32 + 0.5) / 45.0;
         let a = i as f32 * 2.399_963;
         let way = v((1.0 - y * y).sqrt() * a.cos(), y, (1.0 - y * y).sqrt() * a.sin());
-        ball.lit().sphere(way * 0.945, Vec3::splat(0.05), (3, 6), |_, _| 0xB87A1E);
+        ball.lit().sphere(way * 0.696, Vec3::splat(0.037), (3, 6), |_, _| 0xB87A1E);
     }
-    let who = Character::from_text(
-        "body=tall; skin=plain:umber; hair=horseshoe:silver; face=moustache:silver; hat=visor:teal/amber; top=tuxedo:ink/teal; bottoms=chinos:ink/ink; shoes=boots:black/amber; gloves=driving:cream",
-    );
-    let spot = commands.spawn((tag.clone(), tables::dealer(), Visibility::default())).id();
-    let person = rig::spawn(commands, meshes, ink, &who, spot, 0, None, false);
-    commands.entity(person).insert(Moves(How::Dance { step: deals, phase: 0.0 }));
+    people::staff(commands, meshes, ink, &tag);
     for (shape, home, how) in room::moving() {
         commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), home, Moves(how)));
     }
@@ -140,7 +146,34 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             commands.spawn((tag.clone(), Mesh3d(shapes[machine % 4].clone()), MeshMaterial3d(ink.clone()), reels::part_at(machine, lever), part));
         }
     }
+    // Pushed in where nobody sits, so that nobody walks through them: see `reels::Pulled`.
+    let stools = [0, 17].map(|machine| meshes.add(slots::pushed_in(machine).build()));
+    for machine in (0..casino::MACHINES).filter(|i| !casino::TAKEN.contains(i)) {
+        let mesh = stools[usize::from(machine >= 17)].clone();
+        commands.spawn((tag.clone(), Mesh3d(mesh), MeshMaterial3d(ink.clone()), reels::stool_at(machine, 0.0), reels::Pulled { machine, out: 0.0 }));
+    }
+    let lamps = [None, Some(0), Some(1), Some(2)].map(|turn| (dusk::marquee_lamps(turn), turn));
+    for (shape, turn) in lamps {
+        let entity = commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), Transform::default())).id();
+        if let Some(turn) = turn {
+            commands.entity(entity).insert(Moves(How::Run { turn, of: dusk::TURNS }));
+        }
+    }
     let it = casino::FOUNTAIN;
-    let home = Transform::from_xyz(it.x, 4.0, -it.s);
+    let home = Transform::from_xyz(it.x, 2.95, -it.s);
     commands.spawn((tag, Mesh3d(meshes.add(ball.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Turn { home, speed: 0.35 })));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "by hand, to see what the meet costs"]
+    fn how_much_is_drawn() {
+        for (i, piece) in build().iter().enumerate() {
+            println!("piece {i}: {} triangles", piece.shape.triangles());
+        }
+        println!("lamps that run: {}", dusk::marquee_lamps(None).triangles());
+    }
 }

@@ -1,112 +1,49 @@
-//! What is around the casino: the lot, the front, the roof one drives under, the motel, the pool and the desert.
+//! The house from outside: its front, the roof one drives under, and what stands on the lot. `paving` is the ground of
+//! it, `beyond` what is around it, and `dusk` the light on the front.
 
 use sim::casino::{ARCH, BEDS, FOUNTAIN, OPEN, POLES, PORTS, STAGE};
 
-use super::{kit::*, *};
+use super::{dusk::{self, ROSE_TUBE, TEE, UP}, kit::*, *};
 use crate::signs::disk;
 
-
-pub fn ground() -> Shape {
-    let mut m = Shape::new();
-    let half = meet::HALF;
-    let flat = |m: &mut Shape, x: (f32, f32), s: (f32, f32), y: f32, color: Rgb| {
-        m.floor(x, (-s.1, -s.0), y, color);
-    };
-    flat(&mut m, (-half, half), (FROM, FRONT), 0.0, TARMAC);
-    flat(&mut m, (-6.5, 6.5), (FROM - 7.0, FROM), 0.0, TARMAC);
-    for i in 0..22 {
-        let r = |k: i32| rand(i + 300, k);
-        let (x, s) = (mix(-44.0, 42.0, r(1)), mix(FROM + 5.0, -132.0, r(2)));
-        flat(&mut m, (x, x + 1.0 + r(3) * 5.0), (s, s + 1.0 + r(4) * 7.0), 0.004, MENDED);
-    }
-    // Stone in front of the doors, and a carpet that has seen every kind of shoe.
-    flat(&mut m, (-34.0, 34.0), (-113.2, FRONT), 0.006, STONE);
-    for i in 0..17 {
-        let x = -32.0 + i as f32 * 4.0;
-        flat(&mut m, (x - 0.03, x + 0.03), (-113.2, FRONT), 0.010, 0xC4B49A);
-    }
-    flat(&mut m, (-2.6, 2.6), (-114.4, FRONT), 0.016, 0x1F5E58);
-    for side in [-1.0f32, 1.0] {
-        let x = side * 2.35;
-        flat(&mut m, (x - 0.09, x + 0.09), (-114.4, FRONT), 0.021, BRASS);
-    }
-    let line = 0.012;
-    // Room for cars along both sides.
-    for side in [-1.0f32, 1.0] {
-        for i in 0..=((-128.0 - FROM - 6.0) / meet::SPACE) as i32 {
-            let s = FROM + 8.0 + i as f32 * meet::SPACE;
-            let (a, b) = (side * (half - 7.6), side * (half - 0.5));
-            flat(&mut m, (a.min(b), a.max(b)), (s - 0.06, s + 0.06), line, PAINT);
-        }
-    }
-    // Lanes that lead around the fountain and under the roof.
-    let mut arc = |(x, s): (f32, f32), wide: f32, (from, to): (f32, f32), thick: f32, color: Rgb, gaps: bool| {
-        let steps = ((to - from).abs() * 14.0) as i32;
-        let p = |i: i32, r: f32| {
-            let a = mix(from, to, i as f32 / steps as f32);
-            v(x + a.cos() * r, line, -s + a.sin() * r)
-        };
-        for i in (0..steps).filter(|i| !gaps || i % 4 < 2) {
-            m.quad(p(i + 1, wide), p(i + 1, wide + thick), p(i, wide + thick), p(i, wide), color);
-        }
-    };
-    arc((casino::FOUNTAIN.x, casino::FOUNTAIN.s), 4.4, (0.0, TAU), 0.3, BRASS, false);
-    arc((casino::FOUNTAIN.x, casino::FOUNTAIN.s), 14.0, (0.0, TAU), 0.16, PAINT, true);
-    // The spot where one car at a time is the only one.
-    let (x, s, wide) = casino::STAGE;
-    for (r, thick, color) in [(0.0, wide, 0xE5D8C2), (wide - 0.7, 0.22, BRASS), (wide, 0.35, CLAY)] {
-        arc((x, s), r, (0.0, TAU), thick, color, false);
-    }
-    for i in 0..12 {
-        let a = i as f32 / 12.0 * TAU;
-        arc((x, s), 2.0, (a, a + 0.16), wide - 3.2, 0xD2C2A6, false);
-    }
-    let mut painted = |text: &str, x: f32, s: f32, high: f32, color: Rgb, turn: f32| {
-        let mut it = Shape::new();
-        letters_in(&mut it, Face::Road, text, high, color);
-        m.add(&it, stand(x, line + 0.004, s, turn) * Transform::from_rotation(Quat::from_rotation_x(-FRAC_PI_2)).with_scale(v(1.0, 1.6, 1.0)));
-    };
-    painted("NO BURNOUTS", 0.0, -122.6, 1.3, PAINT, 0.0);
-    painted("UNDER THE ROOF", 0.0, -119.6, 1.0, PAINT, 0.0);
-    painted("EXIT", -3.2, FROM + 7.0, 1.5, PAINT, 0.0);
-    painted("LOW HANDICAP PARKING", x, s - wide - 1.6, 0.9, PAINT, 0.0);
-    // Two ways round.
-    for (x, s, turn) in [(5.6, -196.0, 0.0), (-5.6, -196.0, PI), (17.0, -149.0, 0.0), (-17.0, -149.0, PI)] {
-        let mut it = Shape::new();
-        it.quad(v(-0.12, 0.0, 1.6), v(0.12, 0.0, 1.6), v(0.12, 0.0, 0.0), v(-0.12, 0.0, 0.0), PAINT);
-        it.tri(v(-0.42, 0.0, 0.0), v(0.42, 0.0, 0.0), v(0.0, 0.0, -1.3), PAINT);
-        m.add(&it, stand(x, line + 0.003, s, turn));
-    }
-    // Somebody could not read, or could.
-    for off in [-0.75f32, 0.75] {
-        for i in 0..26 {
-            let a = |i: i32| 0.5 + i as f32 / 26.0 * 1.9;
-            let p = |i: i32, r: f32| v(-9.5 + a(i).cos() * r, line + 0.010, 116.5 + a(i).sin() * r);
-            let r = 6.0 + off;
-            m.quad(p(i + 1, r - 0.1), p(i + 1, r + 0.1), p(i, r + 0.1), p(i, r - 0.1), 0x3C3636);
-        }
-    }
-    for side in [-1.0f32, 1.0] {
-        let (a, b) = (side * half, side * (half + WIDE));
-        flat(&mut m, (a.min(b), a.max(b)), (FROM, FRONT), HIGH, STONE);
-        m.cube(v(side * (half + 0.1), HIGH / 2.0, -(FROM + FRONT) / 2.0), v(0.22, HIGH + 0.02, FRONT - FROM), 0xC4B49A);
-    }
-    m
-}
+/// The wall of the wings: cool, as everything that shines on it is warm.
+const WING: Rgb = 0x5FA79C;
 
 /// What one sees of the house from the lot.
-pub fn front(m: &mut Shape) {
+pub fn front(house: &mut Shape) {
+    let mut face = Shape::new();
+    let m = &mut face;
     let z = -FRONT;
     let deep = BACK - FRONT;
     for side in [-1.0f32, 1.0] {
         let (c, w) = (side * (ROOM + 60.0) / 2.0, 60.0 - ROOM);
-        m.cube(v(c, LOW / 2.0, z - deep / 2.0), v(w, LOW, deep), STUCCO);
-        m.cube(v(c, 0.45, z + 0.06), v(w, 0.9, 0.2), CLAY);
-        m.cube(v(c, LOW + 0.2, z - deep / 2.0 + 0.6), v(w + 0.6, 0.45, deep + 1.8), PALM);
-        m.cube(v(c, LOW - 0.12, z + 1.3), v(w + 0.4, 0.16, 0.14), BRASS);
+        house.cube(v(c, LOW / 2.0, z - deep / 2.0 - 0.03), v(w, LOW, deep - 0.06), STUCCO);
+        m.quad(v(c - w / 2.0, 0.0, z), v(c + w / 2.0, 0.0, z), v(c + w / 2.0, LOW, z), v(c - w / 2.0, LOW, z), WING);
+        for (y, high, out, color) in [(0.45, 0.9, 0.2, CLAY), (6.2, 0.22, 0.12, BRASS)] {
+            m.cube(v(c, y, z + 0.06), v(w, high, out), color);
+        }
+        house.cube(v(c, LOW + 0.2, z - deep / 2.0 + 0.6), v(w + 0.6, 0.45, deep + 1.8), PALM);
+        house.cube(v(c, LOW - 0.12, z + 1.3), v(w + 0.4, 0.16, 0.14), BRASS);
+        house.glowing().rod(v(c - w / 2.0, LOW + 0.2, z + 1.56), v(c + w / 2.0, LOW + 0.2, z + 1.56), 0.075, 5, AQUA).lit();
         for i in 0..3 {
             let x = side * (30.5 + i as f32 * 10.2) - 3.6;
-            screen(m, v(x, 1.4, z + 0.04), (7.2, 4.3), STUCCO);
+            breeze(m, v(x, 1.4, z + 0.04), (7.2, 4.3));
+            // Somebody left the light on behind it.
+            let (l, h) = (x + 0.02, v(0.0, 4.3, 0.0));
+            for (from, to, color) in [(0.0, 1.0, 0xD9692F), (1.0, 6.2, 0xF7A544), (6.2, 7.16, 0xD9692F)] {
+                let (a, b) = (v(l + from, 1.4, z + 0.05), v(l + to, 1.4, z + 0.05));
+                m.glowing().quad(a, b, b + h, a + h, color).lit();
+            }
+        }
+        for i in 0..4 {
+            // Fins like tees, each with a light at its foot.
+            let x = side * (25.3 + [0.0, 10.3, 20.5, 30.9][i]);
+            let p = |half: f32, y: f32, out: f32| v(x + half, y, z + out);
+            for (y, to, a, b) in [(0.9, 4.6, 0.10, 0.16), (4.6, LOW - 0.02, 0.16, 0.62)] {
+                m.quad(p(-a, y, 0.3), p(a, y, 0.3), p(b, to, 0.3), p(-b, to, 0.3), CLAY);
+                m.quad(p(a, y, 0.3), p(a, y, 0.0), p(b, to, 0.0), p(b, to, 0.3), 0x9A4F36);
+                m.quad(p(-a, y, 0.0), p(-a, y, 0.3), p(-b, to, 0.3), p(-b, to, 0.0), 0x9A4F36);
+            }
         }
         // Beside the way in, stone in two colors with a bill on it.
         let (c, w) = (side * (ROOM + DOOR) / 2.0, ROOM - DOOR);
@@ -131,27 +68,120 @@ pub fn front(m: &mut Shape) {
             };
             m.cube(v(side * x, 2.9, z + 0.16), v(3.5, 4.5, 0.14), BRASS);
             signs::bill(m, v(side * x, 2.9, z + 0.25), (3.2, 4.2), &ad);
+            signs::tube(m, v(side * x, 2.9, z + 0.24), (3.5, 4.5), Corner::Cut(0.02), 0.05, 0.05, if i == 0 { GOLD } else { AQUA });
         }
         // The jambs of the way in.
         m.cube(v(side * (DOOR + 0.1), DOOR_HIGH / 2.0, z - 0.3), v(0.5, DOOR_HIGH, 1.3), BRASS);
+        door(m, v(side * 7.36, 0.0, z + 0.20), side);
+        for i in 0..11 {
+            m.glowing().sphere(v(side * (DOOR + 0.1), 0.5 + i as f32 * 0.42, z + 0.37), Vec3::splat(0.075), (3, 6), |_, _| LIGHT).lit();
+        }
     }
-    m.cube(v(0.0, (DOOR_HIGH + TOP) / 2.0, z - 0.4), v(DOOR * 2.0 - 0.02, TOP - DOOR_HIGH, 0.79), STUCCO);
+    m.cube(v(0.0, (DOOR_HIGH + TOP) / 2.0, z - 0.4), v(DOOR * 2.0 - 0.02, TOP - DOOR_HIGH, 0.79), 0x2C4A55);
+    signs::rays(m, v(0.0, DOOR_HIGH + 1.9, z + 0.012), (DOOR * 2.0 - 0.3, 2.9), Vec2::new(0.0, -1.4), 18, 0x3C646C);
     m.cube(v(0.0, DOOR_HIGH + 0.2, z - 0.3), v(DOOR * 2.0 + 0.7, 0.42, 1.36), BRASS);
-    // The roof over the room.
-    m.cube(v(0.0, TOP - 0.45, z - deep / 2.0 - 0.4), v(ROOM * 2.0 - 0.02, 0.88, deep - 0.82), 0xCDB99A);
-    m.cube(v(0.0, TOP + 0.2, z - deep / 2.0 + 0.6), v(ROOM * 2.0 + 0.8, 0.46, deep + 2.0), PALM);
-    m.cube(v(0.0, TOP - 0.12, z + 1.4), v(ROOM * 2.0 + 0.6, 0.16, 0.14), BRASS);
+    for i in 0..23 {
+        m.glowing().sphere(v((i as f32 - 11.0) * 0.52, DOOR_HIGH + 0.2, z + 0.40), Vec3::splat(0.075), (3, 6), |_, _| LIGHT).lit();
+    }
+    // The roof over the room, and its back, or the evening sun would shine on the cards.
+    house.cube(v(0.0, TOP - 0.45, z - deep / 2.0 - 0.4), v(ROOM * 2.0 - 0.02, 0.88, deep - 0.82), 0xCDB99A);
+    house.cube(v(0.0, TOP / 2.0 - 0.45, -BACK - 0.6), v(ROOM * 2.0 - 0.02, TOP - 0.9, 0.6), STUCCO);
+    house.cube(v(0.0, TOP + 0.2, z - deep / 2.0 + 0.6), v(ROOM * 2.0 + 0.8, 0.46, deep + 2.0), PALM);
+    house.cube(v(0.0, TOP - 0.12, z + 1.4), v(ROOM * 2.0 + 0.6, 0.16, 0.14), BRASS);
+    for y in [0.08, 0.32] {
+        let at = |side: f32| v(side * (ROOM + 0.4), TOP + y, z + 1.68);
+        house.glowing().rod(at(-1.0), at(1.0), 0.07, 5, ROSE_TUBE).lit();
+    }
     neon(m, Face::Tube, "WALK IN   CRAWL OUT", v(0.0, DOOR_HIGH + 1.4, z + 0.05), 0.8, 10.0, GOLD);
-    write(m, Face::Deco, "STYLE POINTS ONLY   NO REAL MONEY", v(0.0, DOOR_HIGH + 0.72, z + 0.05), 0.42, 9.0, NIGHT);
+    write(m, Face::Deco, "STYLE POINTS ONLY   NO REAL MONEY", v(0.0, DOOR_HIGH + 0.72, z + 0.05), 0.42, 9.0, CREAM);
     // The posts.
     for i in 0..9 {
         let at = v((i as f32 - 4.0) * 1.6, 0.0, -casino::POSTS);
         m.lathe(at, &[(0.2, 0.0), (0.2, 0.06), (0.15, 0.08), (0.15, 0.66), (0.11, 0.68), (0.11, 0.76), (0.16, 0.78), (0.16, 0.9), (0.0, 0.97)], 12, |i| if i == 4 { NIGHT } else { BRASS });
     }
+    // The lights in the ground. One can walk over them.
+    for (x, _) in UP {
+        let c = v(x, 0.03, z + dusk::OFF + 0.15);
+        m.lit().lathe(c.with_y(0.022), &[(0.26, 0.0), (0.22, 0.012), (0.0, 0.012)], 12, |_| BRASS);
+        m.glowing().lathe(c.with_y(0.038), &[(0.17, 0.0), (0.0, 0.001)], 12, |_| LIGHT).lit();
+    }
+    tee(m);
+    house.add(&dusk::painted(m), Transform::IDENTITY);
+}
+
+/// The same bricks as in `screen`, but with only the faces that one sees from the lot: there are three hundred of them.
+fn breeze(m: &mut Shape, at: Vec3, (w, h): (f32, f32)) {
+    let (across, up) = (10, 5);
+    for i in 0..across * up {
+        let c = at + v(((i % across) as f32 + 0.5) * w / across as f32, ((i / across) as f32 + 0.5) * h / up as f32, 0.02);
+        let p = |k: usize, r: f32, z: f32| {
+            let a = k as f32 / 14.0 * TAU;
+            c + v(a.cos() * r, a.sin() * r, z)
+        };
+        for k in 0..14 {
+            let (r, s) = (0.21, 0.315);
+            m.quad(p(k, r, 0.1), p(k, s, 0.1), p(k + 1, s, 0.1), p(k + 1, r, 0.1), 0x96503A);
+            m.quad(p(k, s, 0.1), p(k, s, 0.0), p(k + 1, s, 0.0), p(k + 1, s, 0.1), 0x7E4030);
+            m.quad(p(k + 1, r, 0.1), p(k + 1, r, 0.0), p(k, r, 0.0), p(k, r, 0.1), 0x7E4030);
+        }
+    }
+    let c = at + v(w / 2.0, h / 2.0, 0.1);
+    for (off, size) in [(v(0.0, h / 2.0, 0.0), v(w + 0.3, 0.2, 0.34)), (v(0.0, -h / 2.0, 0.0), v(w + 0.3, 0.2, 0.34)), (v(w / 2.0, 0.0, 0.0), v(0.2, h, 0.32)), (v(-w / 2.0, 0.0, 0.0), v(0.2, h, 0.32))] {
+        m.cube(c + off, size, STUCCO);
+    }
+}
+
+/// One of the two doors. They stand open all day and all night, flat against the wall.
+fn door(m: &mut Shape, at: Vec3, side: f32) {
+    m.cube(at + Vec3::Y * 2.2, v(1.96, 4.3, 0.12), BRASS);
+    m.cube(at + v(0.0, 2.2, 0.05), v(1.66, 3.98, 0.08), PALM);
+    m.cube(at + v(0.0, 0.62, 0.08), v(1.5, 0.7, 0.06), BRASS);
+    let c = at + v(0.0, 3.0, 0.10);
+    disk(m, c, 0.66, BRASS);
+    m.glowing();
+    disk(m, c + Vec3::Z * 0.012, 0.55, 0xFFC76A);
+    signs::icon(m, Icon::Flag, c + Vec3::Z * 0.024, 0.86, (0x8E3A30, 0xFFC76A));
+    m.lit();
+    // A club to pull at.
+    let x = at.x - side * 0.62;
+    m.rod(v(x, 1.15, at.z + 0.13), v(x, 2.1, at.z + 0.13), 0.035, 6, CREAM);
+    m.sphere(v(x, 1.1, at.z + 0.13), Vec3::splat(0.075), (5, 8), |_, _| CREAM);
+}
+
+/// A ball on a tee, as high as a house, on the roof of the left wing.
+fn tee(m: &mut Shape) {
+    m.lathe(TEE, &[(1.5, 0.0), (1.4, 0.5), (0.62, 0.7), (0.62, 2.6), (0.62, 4.5), (0.66, 6.2), (0.95, 7.3), (1.9, 8.2), (2.1, 8.4), (2.1, 8.6), (1.7, 8.6)], 16, |i| [CLAY, CLAY, CREAM, CLAY, CREAM, CLAY, CREAM, CREAM, BRASS][i.min(8)]);
+    let c = TEE + Vec3::Y * 10.5;
+    m.sphere(c, Vec3::splat(2.45), (14, 22), |_, _| 0xFFF6E2);
+    for i in 0..110 {
+        let y = 1.0 - (i as f32 + 0.5) / 55.0;
+        let a = i as f32 * 2.399_963;
+        let out = v((1.0 - y * y).sqrt() * a.cos(), y, (1.0 - y * y).sqrt() * a.sin());
+        if out.z > -0.35 && y > -0.75 {
+            let (right, up) = (out.cross(Vec3::Y).normalize_or(Vec3::X) * -0.17, out.cross(out.cross(Vec3::Y).normalize_or(Vec3::X)) * -0.17);
+            let p = |k: i32| {
+                let a = k as f32 / 6.0 * TAU;
+                c + out * 2.455 + right * a.cos() + up * a.sin()
+            };
+            for k in [1, 3, 5] {
+                // Three of them make a dimple with six corners, and one goes in the middle.
+                m.tri(p(k - 1), p(k), p(k + 1), 0xD9BFA8);
+            }
+            m.tri(p(0), p(2), p(4), 0xD9BFA8);
+        }
+    }
+    for (r, y) in [(1.32, 7.5), (1.82, 7.95)] {
+        let p = |i: i32| TEE + v((i as f32 / 20.0 * TAU).cos() * r, y, (i as f32 / 20.0 * TAU).sin() * r);
+        for i in 0..20 {
+            m.glowing().rod(p(i), p(i + 1), 0.065, 4, ROSE_TUBE).lit();
+        }
+    }
 }
 
 /// A roof folded like paper, on pillars that lean, with the name on top of it.
-pub fn canopy(m: &mut Shape) {
+pub fn canopy(house: &mut Shape) {
+    let mut roof = Shape::new();
+    let m = &mut roof;
     let (half, from, to, y) = CANOPY;
     let (near, far) = (-from + 0.6, -to - 0.6);
     let (folds, up, thick) = (7, 1.25, 0.34);
@@ -182,26 +212,34 @@ pub fn canopy(m: &mut Shape) {
             m.rod(foot + v(lean * 0.12, 0.3, 0.0), foot + v(lean * 1.0, y + 0.45, 0.0), 0.19, 9, BRASS);
         }
     }
-    for x in [-8.6f32, -4.3, 0.0, 4.3, 8.6] {
-        m.glowing().sphere(v(x, y + 0.7, (near + far) / 2.0), Vec3::splat(0.24), (6, 10), |_, _| LIGHT).lit();
+    for x in dusk::BULBS.0 {
+        for z in dusk::BULBS.1 {
+            m.rod(v(x, y + 0.42, z), v(x, y + 1.24, z), 0.05, 5, BRASS);
+            m.glowing().sphere(v(x, y + 0.3, z), Vec3::splat(0.2), (5, 8), |_, _| LIGHT).lit();
+        }
     }
     // The name, on two legs above the edge towards the street.
     let place = marquee();
-    let (outer, mut sign, at) = (m, Shape::new(), Vec3::ZERO);
+    house.add(&dusk::painted(m), Transform::IDENTITY);
+    let (mut sign, at) = (Shape::new(), Vec3::ZERO);
     let m = &mut sign;
     for x in [-6.0, 6.0] {
-        m.rod(v(x, -3.4, -0.2), v(x, -1.0, -0.2), 0.14, 8, BRASS);
+        // They end in the roof, or one would see them from below.
+        m.rod(v(x, -2.82, -0.2), v(x, -1.0, -0.2), 0.14, 8, BRASS);
     }
     let size = MARQUEE;
     signs::board(m, at, size, Corner::Notch(1.1), (0.4, 0.2), BRASS, NIGHT);
     signs::bulbs(m, at + Vec3::Z * 0.03, (size.0 - 0.55, size.1 - 0.55), 0.62, 0.09, &[0xFFF3CF, GOLD]);
+    signs::tube(m, at + Vec3::Z * 0.02, size, Corner::Notch(1.1), 0.52, 0.045, AQUA);
+    // Rays behind the name, as faint as the last sun on glass.
+    signs::rays(m, at + Vec3::Z * 0.015, (size.0 - 2.9, size.1 - 1.5), Vec2::new(0.0, -1.2), 22, 0x27434E);
     neon(m, Face::Script, "The Lucky Lie", at + v(0.0, 0.55, 0.05), 3.3, 13.6, GOLD);
     neon(m, Face::Deco, "OPEN UNTIL YOU BREAK EVEN", at + v(0.0, -1.35, 0.05), 0.72, 13.0, AQUA);
     m.glowing();
     for side in [-1.0, 1.0] {
         signs::icon(m, if side < 0.0 { Icon::Flag } else { Icon::Coin }, at + v(side * 7.7, 0.3, 0.05), 1.1, (GOLD, NIGHT));
     }
-    outer.add(&sign, place);
+    house.add(&sign, place);
 }
 
 /// How big the name over the roof is, and where: larger than life.
@@ -217,9 +255,15 @@ pub fn stands_about(m: &mut Shape) {
     let foot = v(it.x, 0.0, -it.s);
     let r = it.half_width + 0.25;
     m.lathe(foot, &[(r, 0.0), (r, 0.55), (r + 0.12, 0.6), (r + 0.12, 0.78), (r - 0.4, 0.78), (r - 0.4, 0.5)], 24, |i| if i == 1 { BRASS } else { STONE });
-    m.lathe(foot + Vec3::Y * 0.6, &[(r - 0.4, 0.0), (0.0, 0.01)], 24, |_| 0x4FBFC0);
+    // Lit from below, and tiles around it.
+    m.glowing().lathe(foot + Vec3::Y * 0.6, &[(r - 0.4, 0.0), (r - 1.0, 0.004)], 24, |_| 0x2FA9AE);
+    m.lathe(foot + Vec3::Y * 0.6, &[(r - 1.0, 0.004), (1.5, 0.008), (0.0, 0.010)], 24, |i| [0x55D3CB, 0xA9F0DC][i]).lit();
+    for i in 0..32 {
+        let p = |i: i32, y: f32| foot + v((i as f32 / 32.0 * TAU).cos() * (r + 0.02), y, (i as f32 / 32.0 * TAU).sin() * (r + 0.02));
+        m.quad(p(i + 1, 0.12), p(i, 0.12), p(i, 0.44), p(i + 1, 0.44), [PALM, 0xE9D6B4, 0x3E8E9E, 0xE9D6B4][i as usize % 4]);
+    }
     m.lathe(foot + Vec3::Y * 0.6, &[(0.6, 0.0), (0.35, 0.5), (0.3, 1.1), (1.5, 1.5), (1.55, 1.62), (0.0, 1.62)], 18, |i| if i == 3 { BRASS } else { STONE });
-    m.lathe(foot + Vec3::Y * 2.2, &[(0.3, 0.0), (0.16, 0.2), (0.16, 0.6), (0.5, 0.95), (0.0, 0.95)], 14, |_| BRASS);
+    m.lathe(foot + Vec3::Y * 2.2, &[(0.30, 0.0), (0.44, 0.16), (0.0, 0.16)], 14, |_| BRASS);
     // The sign for those who come by on the highway. Both sides say the same.
     let it = casino::PYLON;
     let foot = v(it.x, 0.0, -it.s);
@@ -246,7 +290,33 @@ pub fn stands_about(m: &mut Shape) {
         write(&mut face, Face::Slab, "CARDS  POOL  NAPS", v(-0.5, 9.1, 0.47), 0.62, 4.7, NIGHT);
         board(&mut face, 0.3, 7.5, (4.4, 1.3), CLAY, NIGHT);
         neon(&mut face, Face::Tube, "VACANCY", v(0.3, 7.5, 0.47), 0.8, 3.8, AQUA);
+        for (x, y, size, corner, color) in [(0.5, 11.0, (6.4, 2.1), Corner::Round(0.35), ROSE_TUBE), (0.3, 7.5, (4.4, 1.3), Corner::Round(0.35), GOLD)] {
+            signs::tube(&mut face, v(x, y, 0.425), size, corner, 0.2, 0.05, color);
+        }
         m.add(&face, stand(it.x, 0.0, it.s, turn));
+    }
+    // Over the top and down to the way in, for those who can't read at that speed.
+    for way in [-1.0f32, 1.0] {
+        let p = |i: usize, side: f32| {
+            let ((ax, ay), (bx, by)) = (dusk::ARROW[i.saturating_sub(1)], dusk::ARROW[(i + 1).min(14)]);
+            let across = Vec2::new(ay - by, bx - ax).normalize() * side * (0.16 + i as f32 * 0.018);
+            foot + v(dusk::ARROW[i].0 + across.x, dusk::ARROW[i].1 + across.y, 0.0)
+        };
+        let out = Vec3::Z * 0.52 * way;
+        for i in 0..14 {
+            let [a, b, c, d] = [p(i, -1.0), p(i + 1, -1.0), p(i + 1, 1.0), p(i, 1.0)];
+            if way < 0.0 { m.quad(a + out, b + out, c + out, d + out, CLAY) } else { m.quad(d + out, c + out, b + out, a + out, CLAY) };
+            m.quad(a - out, b - out, b + out, a + out, 0x9A4F36).quad(b - out, a - out, a + out, b + out, 0x9A4F36);
+            m.quad(d - out, c - out, c + out, d + out, 0x9A4F36).quad(c - out, d - out, d + out, c + out, 0x9A4F36);
+        }
+        // Its other end.
+        let (a, d) = (p(0, -1.0), p(0, 1.0));
+        m.quad(a - out, a + out, d + out, d - out, BRASS);
+        let [a, b, c] = [v(-3.0, 6.75, 0.0), v(-4.9, 5.7, 0.0), v(-3.0, 4.65, 0.0)].map(|p| foot + p + out);
+        if way > 0.0 { m.tri(a, b, c, GOLD) } else { m.tri(a, c, b, GOLD) };
+        for (a, b) in [(a, b), (b, c), (c, a)] {
+            m.quad(a, b, b - out, a - out, BRASS).quad(b, a, a - out, b - out, BRASS);
+        }
     }
     for (i, it) in casino::PALMS.into_iter().enumerate() {
         let foot = v(it.x, 0.0, -it.s);
@@ -262,193 +332,20 @@ pub fn stands_about(m: &mut Shape) {
     signs::board(&mut desk, v(0.0, 0.72, 0.40), (0.98, 0.5), Corner::Round(0.08), (0.04, 0.03), BRASS, NIGHT);
     write(&mut desk, Face::Deco, "VALET", v(0.0, 0.79, 0.415), 0.24, 0.8, GOLD);
     write(&mut desk, Face::Road, "KEYS NOT GUARANTEED BACK", v(0.0, 0.6, 0.415), 0.1, 0.84, CREAM);
-    desk.rod(v(0.0, 1.2, -0.2), v(0.0, 2.75, -0.2), 0.035, 6, CHROME);
-    for i in 0..8 {
-        let a = |i: i32| i as f32 / 8.0 * TAU;
-        let p = |a: f32| v(a.cos() * 1.35, 2.45, a.sin() * 1.35 - 0.2);
-        let top = v(0.0, 2.95, -0.2);
-        desk.tri(top, p(a(i + 1)), p(a(i)), if i % 2 == 0 { CLAY } else { CREAM });
-        desk.tri(top, p(a(i)), p(a(i + 1)), 0xB98C6A);
+    // Its umbrella is closed at this hour, and nothing is in front of the bills.
+    let foot = v(0.42, 1.2, -0.2);
+    desk.rod(foot, foot + Vec3::Y * 1.40, 0.03, 6, CHROME);
+    for i in 0..10 {
+        let p = |i: i32, r: f32, y: f32| foot + v((i as f32 / 10.0 * TAU).cos() * r, y, (i as f32 / 10.0 * TAU).sin() * r);
+        let color = if i % 2 == 0 { CLAY } else { CREAM };
+        desk.quad(p(i + 1, 0.13, 0.42), p(i, 0.13, 0.42), p(i, 0.05, 1.32), p(i + 1, 0.05, 1.32), color);
+        desk.quad(p(i + 1, 0.07, 0.24), p(i, 0.07, 0.24), p(i, 0.13, 0.42), p(i + 1, 0.13, 0.42), color);
     }
     m.add(&desk, stand(it.x, 0.0, it.s, 0.0));
 }
 
-/// The motel, the pool, the highway, and a lot of nothing.
-pub fn around() -> Shape {
-    let mut m = Shape::new();
-    let half = meet::HALF;
-    let street = -FROM + 14.0;
-    m.floor((-700.0, 700.0), (-560.0, -FROM + 420.0), -0.06, SAND);
-    m.floor((-700.0, 700.0), (street - 5.5, street + 5.5), -0.02, 0x6A5F5C);
-    for i in 0..116 {
-        let x = -696.0 + i as f32 * 12.0;
-        m.floor((x, x + 5.0), (street - 0.1, street + 0.1), 0.0, 0xF2C14E);
-    }
-    // A low wall towards it.
-    for side in [-1.0f32, 1.0] {
-        let (c, w) = (side * (half + 6.7) / 2.0, half - 6.7);
-        m.cube(v(c, 0.5, -FROM), v(w, 1.0, 0.7), STUCCO);
-        m.cube(v(c, 1.06, -FROM), v(w + 0.1, 0.14, 0.9), CLAY);
-    }
-    m.cube(v(-7.1, 0.6, -FROM), v(0.5, 1.2, 0.5), PALM);
-    for i in 0..13 {
-        m.cube(v(-6.4 + i as f32, 1.0, -FROM), v(1.0, 0.16, 0.1), if i % 2 == 0 { CREAM } else { CLAY });
-    }
-    let mut thanks = Shape::new();
-    signs::board(&mut thanks, v(0.0, 0.0, 0.2), (4.6, 1.3), Corner::Cut(0.25), (0.14, 0.1), BRASS, 0x1F5E58);
-    write(&mut thanks, Face::Slab, "THANK YOU", v(0.0, 0.24, 0.24), 0.5, 3.8, GOLD);
-    write(&mut thanks, Face::Road, "FOR DONATING", v(0.0, -0.3, 0.24), 0.36, 3.8, CREAM);
-    m.add(&thanks, stand(-10.4, 1.9, FROM, PI));
-    m.rod(v(-12.0, 0.9, -FROM), v(-12.0, 1.4, -FROM), 0.07, 6, BRASS);
-    m.rod(v(-8.8, 0.9, -FROM), v(-8.8, 1.4, -FROM), 0.07, 6, BRASS);
-    let mut rooms = Shape::new();
-    motel(&mut rooms);
-    m.add(&rooms, stand(-half - WIDE, 0.0, (FROM + FRONT) / 2.0, FRAC_PI_2));
-    pool(&mut m);
-    desert(&mut m);
-    m
-}
-
-/// Two floors of rooms along the lot. Its front looks along z.
-fn motel(m: &mut Shape) {
-    let (w, h, d) = (FRONT - FROM - 4.0, 6.5, 9.0);
-    let count = 24;
-    m.cube(v(0.0, h / 2.0, -d / 2.0 - 1.6), v(w, h, d), STUCCO);
-    m.cube(v(0.0, h + 0.2, -d / 2.0 - 0.7), v(w + 0.8, 0.4, d + 2.4), PALM);
-    m.cube(v(0.0, h - 0.06, 0.45), v(w + 0.6, 0.14, 0.12), BRASS);
-    m.cube(v(0.0, 3.2, -0.7), v(w, 0.24, 1.9), STONE);
-    for (y, thick) in [(4.25, 0.09), (3.45, 0.06)] {
-        m.cube(v(0.0, y, 0.16), v(w, thick, 0.08), PALM);
-    }
-    let step = w / count as f32;
-    for i in 0..count {
-        let x = -w / 2.0 + (i as f32 + 0.5) * step;
-        m.rod(v(x - step / 2.0, 0.0, 0.16), v(x - step / 2.0, h, 0.16), 0.06, 6, PALM);
-        for k in 1..6 {
-            let x = x - step / 2.0 + k as f32 * step / 6.0;
-            m.cube(v(x, 3.85, 0.16), v(0.04, 0.8, 0.04), PALM);
-        }
-        for floor in 0..2 {
-            let r = |k: i32| rand(i * 2 + floor + 1200, k);
-            let y = floor as f32 * 3.32;
-            let color = [CLAY, PALM, BRASS, 0x3E8E9E][(i + floor * 2) as usize % 4];
-            m.cube(v(x - 1.5, y + 1.1, -1.58), v(1.1, 2.2, 0.12), color);
-            m.sphere(v(x - 1.1, y + 1.05, -1.48), Vec3::splat(0.05), (3, 5), |_, _| CHROME);
-            let c = v(x + 0.9, y + 1.45, -1.58);
-            m.cube(c, v(2.3, 1.5, 0.12), 0xFBEBCF);
-            let lit = r(1) < 0.35;
-            if lit {
-                m.glowing();
-            }
-            m.cube(c + Vec3::Z * 0.03, v(2.1, 1.3, 0.12), if lit { 0xFFDFA0 } else { 0x4F8288 }).lit();
-            // Curtains, each drawn as somebody left it.
-            let drawn = 0.25 + r(2) * 0.7;
-            m.cube(c + v(-1.05 + drawn / 2.0, 0.0, 0.05), v(drawn, 1.3, 0.12), [0xE0A070, 0xD9C08A, 0x8FC0B4][(r(3) * 3.0) as usize % 3]);
-            m.cube(v(x + 0.9, y + 0.45, -1.35), v(1.3, 0.5, 0.45), 0xD5C7AE);
-        }
-    }
-}
-
-/// Behind the wall on the right: a pool in the shape of a kidney, chairs, and a board nobody should jump from.
-fn pool(m: &mut Shape) {
-    let x = meet::HALF + WIDE;
-    m.floor((x, x + 46.0), (-FRONT + 4.0, 236.0), 0.02, 0xEBDCC2);
-    for i in 0..18 {
-        let z = -FRONT + 8.0 + i as f32 * 7.0;
-        m.cube(v(x + 0.2, 0.6, z), v(0.35, 1.2, 0.35), STUCCO);
-        for y in [0.55, 1.05] {
-            m.rod(v(x + 0.2, y, z), v(x + 0.2, y, z + 7.0), 0.05, 5, PALM);
-        }
-    }
-    let c = v(x + 19.0, 0.0, 165.0);
-    let edge = |i: i32, out: f32| {
-        let a = i as f32 / 40.0 * TAU;
-        let r = 9.0 + 2.6 * (a * 2.0).cos() - 1.8 * a.sin() + out;
-        c + v(a.cos() * r * 0.85, 0.0, a.sin() * r * 1.25)
-    };
-    for i in 0..40 {
-        let up = |p: Vec3, y: f32| p + Vec3::Y * y;
-        m.tri(up(c, 0.05), up(edge(i + 1, 0.0), 0.05), up(edge(i, 0.0), 0.05), 0x55C9CC);
-        m.tri(up(c + v(0.0, 0.0, 2.0), 0.06), up(edge(i + 1, -4.0), 0.06), up(edge(i, -4.0), 0.06), 0x35A9B8);
-        m.quad(up(edge(i, 0.0), 0.16), up(edge(i + 1, 0.0), 0.16), up(edge(i + 1, 0.7), 0.16), up(edge(i, 0.7), 0.16), if i % 2 == 0 { CREAM } else { CLAY });
-    }
-    // The board, and what is left of somebody who tried.
-    m.cube(c + v(-8.6, 1.0, 0.0), v(4.4, 0.12, 0.7), CREAM);
-    m.cube(c + v(-10.0, 0.5, 0.0), v(0.5, 1.0, 0.6), PALM);
-    m.lathe(c + v(1.0, 0.08, -4.0), &[(0.45, 0.0), (0.7, 0.12), (0.45, 0.24), (0.38, 0.12), (0.45, 0.0)], 14, |i| [CLAY, CREAM][i % 2]);
-    for i in 0..9 {
-        let r = |k: i32| rand(i + 1500, k);
-        let at = v(x + 3.6, 0.0, 122.0 + i as f32 * 10.5);
-        let color = [CLAY, PALM, BRASS][i as usize % 3];
-        for k in [-1.2, 1.2] {
-            m.cube(at + v(0.4, 0.38, k), v(1.5, 0.1, 0.62), CREAM);
-            m.cube(at + v(-0.55, 0.62, k), v(0.55, 0.1, 0.62), CREAM);
-            for side in [-0.45, 0.9] {
-                m.cube(at + v(side, 0.18, k), v(0.07, 0.36, 0.5), CHROME);
-            }
-        }
-        if r(1) < 0.75 {
-            m.rod(at, at + Vec3::Y * 2.6, 0.045, 6, CREAM);
-            m.lathe(at + Vec3::Y * 2.25, &[(1.5, 0.0), (0.75, 0.32), (0.0, 0.5)], 10, |k| [color, CREAM][k % 2]);
-            m.lathe(at + Vec3::Y * 2.24, &[(0.0, 0.4), (1.5, 0.0)], 10, |_| 0xB98C6A);
-        }
-    }
-    for i in 0..9 {
-        let mut tree = Shape::new();
-        palm(&mut tree, 9.0 + rand(i, 61) * 5.0, i + 1700);
-        m.add(&tree, Transform::from_xyz(x + 34.0 + rand(i, 62) * 9.0, 0.0, 116.0 + i as f32 * 13.0).with_rotation(Quat::from_rotation_y(i as f32 * 2.1)));
-    }
-}
-
-/// Buttes, cactuses, and a tumbleweed that has given up.
-fn desert(m: &mut Shape) {
-    for (i, (x, z, wide, high)) in [
-        (-330.0, -330.0, 70.0, 62.0), (-190.0, -430.0, 95.0, 84.0), (-40.0, -500.0, 60.0, 54.0), (150.0, -440.0, 110.0, 76.0), (330.0, -300.0, 65.0, 88.0),
-        (420.0, -60.0, 80.0, 52.0), (-440.0, -40.0, 90.0, 58.0), (-420.0, 330.0, 80.0, 60.0), (-120.0, 560.0, 90.0, 66.0), (210.0, 590.0, 110.0, 78.0), (440.0, 330.0, 70.0, 60.0),
-    ].into_iter().enumerate() {
-        let c = v(x, -1.0, z);
-        const ROCK: [Rgb; 4] = [0xC9886B, 0xB87257, 0xD39A76, 0xA66350];
-        let ring = |r: f32, y: f32| -> Vec<Vec3> {
-            (0..=15).map(|k| {
-                let a = k as f32 / 15.0 * TAU;
-                let rough = 0.82 + 0.36 * rand(i as i32 * 20 + k % 15, 71);
-                c + v(a.cos() * r * rough, y, -a.sin() * r * rough * 0.8)
-            }).collect()
-        };
-        let rows = [
-            ring(wide * 1.15, 0.0), ring(wide * 0.74, high * 0.32), ring(wide * 0.60, high * 0.36), ring(wide * 0.56, high * 0.60),
-            ring(wide * 0.53, high * 0.62), ring(wide * 0.50, high * 0.96), ring(wide * 0.45, high), ring(0.0, high),
-        ];
-        for (k, pair) in rows.windows(2).enumerate() {
-            for j in 0..15 {
-                m.quad(pair[0][j], pair[0][j + 1], pair[1][j + 1], pair[1][j], if k >= 5 { 0xE0B08A } else { ROCK[(k + i) % 4] });
-            }
-        }
-    }
-    for i in 0..70 {
-        let r = |k: i32| rand(i + 1900, k);
-        let (a, far) = (r(1) * TAU, 90.0 + r(2) * 190.0);
-        let (x, z) = (a.cos() * far * 1.3, 175.0 + a.sin() * far);
-        if x.abs() < 112.0 && (60.0..FROM.abs() + 30.0).contains(&z) || (z + FROM - 14.0).abs() < 9.0 {
-            continue;
-        }
-        let foot = v(x, -0.06, z);
-        if r(3) < 0.5 {
-            let (h, green) = (2.6 + r(4) * 2.6, [0x5E8A5C, 0x4E7F5A][i as usize % 2]);
-            m.rod(foot, foot + Vec3::Y * h, 0.32, 8, green).sphere(foot + Vec3::Y * h, Vec3::splat(0.32), (4, 8), |_, _| green);
-            for side in [-1.0f32, 1.0] {
-                let (y, out, up) = (h * (0.35 + r(5) * 0.2), side * 0.95, 0.8 + r(6) * 0.8);
-                let elbow = foot + v(out, y, 0.0);
-                m.rod(foot + Vec3::Y * y, elbow, 0.2, 7, green).rod(elbow, elbow + Vec3::Y * up, 0.2, 7, green);
-                m.sphere(elbow, Vec3::splat(0.2), (4, 7), |_, _| green).sphere(elbow + Vec3::Y * up, Vec3::splat(0.2), (4, 7), |_, _| green);
-            }
-        } else {
-            m.surface(Surface::Leaves).blob(foot + Vec3::Y * 0.4, v(0.9 + r(4), 0.6, 0.9 + r(5)), 0.5, i, [0x9AA066, 0xB59A5E, 0x86945E][i as usize % 3]).lit();
-        }
-    }
-}
-
 pub fn lot(m: &mut Shape) {
+    strings(m);
     for (n, it) in BEDS.into_iter().enumerate() {
         let (c, w, l) = (v(it.x, 0.0, -it.s), it.half_width, it.half_length);
         m.cube(c + Vec3::Y * 0.12, v(w * 2.0, 0.24, l * 2.0), STONE);
@@ -504,6 +401,26 @@ pub fn lot(m: &mut Shape) {
                 let p = |t: f32| foot + v(0.0, 0.88 - (t * PI).sin() * 0.24, -3.5 * t);
                 for k in 0..8 {
                     m.rod(p(k as f32 / 8.0), p((k + 1) as f32 / 8.0), 0.035, 5, 0x9C4B35);
+                }
+            }
+        }
+    }
+}
+
+/// Bulbs on a wire from lamp to lamp, along both sides of the lot and high above every car.
+fn strings(m: &mut Shape) {
+    for side in [-1.0f32, 1.0] {
+        let mut poles: Vec<Vec3> = POLES.iter().filter(|p| p.x * side > 0.0).map(|p| v(p.x, 6.75, -p.s)).collect();
+        poles.push(v(side * (ROOM + 0.6), LOW + 0.5, -FRONT + 1.4));
+        for pair in poles.windows(2) {
+            let long = pair[0].distance(pair[1]);
+            let p = |t: f32| pair[0].lerp(pair[1], t) - Vec3::Y * (t * PI).sin() * (long * 0.045).min(1.4);
+            let count = (long / 1.9) as i32;
+            for i in 0..count {
+                let (a, b) = (p(i as f32 / count as f32), p((i + 1) as f32 / count as f32));
+                m.rod(a, b, 0.025, 3, NIGHT);
+                if i > 0 {
+                    m.glowing().sphere(a - Vec3::Y * 0.16, v(0.12, 0.16, 0.12), (3, 5), |_, _| [0xFFD98A, 0xFF9A5C, LIGHT][i as usize % 3]).lit();
                 }
             }
         }
@@ -575,8 +492,10 @@ fn ports(m: &mut Shape) {
         for z in [from, to] {
             m.cube(v(side * 51.2, 4.1, z), v(9.3, 0.3, 0.16), CLAY);
         }
+        m.glowing().rod(v(side * 51.0, 3.93, from + 0.4), v(side * 51.0, 3.93, to - 0.4), 0.06, 5, 0xFFE0A0).lit();
         let mut sign = Shape::new();
         signs::board(&mut sign, Vec3::ZERO, (6.0, 0.8), Corner::Round(0.2), (0.12, 0.08), BRASS, NIGHT);
+        signs::tube(&mut sign, Vec3::Z * 0.005, (6.0, 0.8), Corner::Round(0.2), 0.06, 0.03, if side < 0.0 { AQUA } else { ROSE_TUBE });
         write(&mut sign, Face::Deco, if side < 0.0 { "SHADE FOR WINNERS" } else { "RESERVED FOR HIGH ROLLERS" }, v(0.0, 0.0, 0.03), 0.34, 5.4, GOLD);
         m.add(&sign, stand(side * 46.4, 4.25, -137.0, -side * FRAC_PI_2));
     }

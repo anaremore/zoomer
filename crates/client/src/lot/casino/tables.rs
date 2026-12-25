@@ -1,18 +1,20 @@
 //! The two tables, what lies on them and what hangs over them.
 
-use sim::casino::{DEALER, HIGH, PITS, POKER, STOOLS, TABLE, rails};
+use sim::casino::{HIGH, PITS, POKER, STOOLS, TABLE, rails};
 
 use super::{kit::*, *};
 
-
 pub const FELT: Rgb = 0x1F7A50;
+const FELT_EDGE: Rgb = 0x155C3E;
 const POKER_FELT: Rgb = 0x1D6A6A;
+const POKER_EDGE: Rgb = 0x144C50;
 
 /// Half an oval around the dealer, or a whole one: the outline of a table, from the right to the left as seen from the seats.
 fn outline(w: f32, straight: f32, deep: f32, whole: bool) -> Vec<Vec3> {
     let (from, to) = if whole { (0.0, TAU) } else { (0.0, PI) };
-    (0..=24).map(|i| {
-        let a = mix(from, to, i as f32 / 24.0);
+    let count = if whole { 40 } else { 28 };
+    (0..=count).map(|i| {
+        let a = mix(from, to, i as f32 / count as f32);
         v(a.cos() * w, 0.0, straight + a.sin() * deep)
     }).collect()
 }
@@ -32,59 +34,189 @@ fn slab(m: &mut Shape, around: &[Vec3], (low, high): (f32, f32), (top, edge): (R
 /// How high the felt is, on which everything else lies.
 pub const HEIGHT: f32 = 0.93;
 
+/// A padded edge along an outline that is this far out at `out`: from its outer side over the top to the cloth.
+fn cushion(m: &mut Shape, around: impl Fn(f32) -> Vec<Vec3>, profile: &[(f32, f32)], color: Rgb) {
+    let rows: Vec<Vec<Vec3>> = profile.iter().map(|&(out, y)| around(out).into_iter().rev().map(|p| p.with_y(y)).collect()).collect();
+    // With a dark seam along the cloth.
+    m.skin(&rows, |i, _| Some(if i + 2 == profile.len() { WOOD } else { color }));
+}
+
+/// A line on the cloth between two outlines, the outer one first.
+fn trace(m: &mut Shape, outer: &[Vec3], inner: &[Vec3], y: f32, color: Rgb) {
+    for (o, i) in outer.windows(2).zip(inner.windows(2)) {
+        m.quad(i[0].with_y(y), i[1].with_y(y), o[1].with_y(y), o[0].with_y(y), color);
+    }
+}
+
+/// What is printed on cloth: drawn as on a sign, then laid down, turned, and pressed flat.
+fn lay(m: &mut Shape, at: Vec3, turn: f32, draw: impl FnOnce(&mut Shape)) {
+    let mut it = Shape::new();
+    draw(&mut it);
+    m.add(&it, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn) * Quat::from_rotation_x(-FRAC_PI_2)).with_scale(v(1.0, 1.0, 0.08)));
+}
+
+/// Words that bend down in their middle, as the edge in front of whoever reads them does.
+fn bent(m: &mut Shape, text: &str, at: Vec3, (size, most): (f32, f32), radius: f32, color: Rgb) {
+    let mut words = Shape::new();
+    write(&mut words, Face::Deco, text, Vec3::ZERO, size, most, color);
+    let words = words.moved(|p| {
+        let (r, a) = (radius - p.y, p.x / radius);
+        v(a.sin() * r, radius - a.cos() * r, p.z)
+    });
+    lay(m, at, 0.0, |it| _ = it.add(&words, Transform::IDENTITY));
+}
+
+/// So many rolls of chips in a tray, for whoever counts them on the other side.
+fn tray(m: &mut Shape, at: Vec3, rolls: i32) {
+    let w = rolls as f32 * 0.09 + 0.05;
+    m.cube(at + v(0.0, 0.02, 0.0), v(w, 0.05, 0.17), NIGHT);
+    m.cube(at + v(0.0, 0.03, 0.09), v(w + 0.03, 0.05, 0.015), BRASS);
+    for i in 0..rolls {
+        let c = at + v((i as f32 - (rolls - 1) as f32 / 2.0) * 0.09, 0.055, 0.0);
+        let color = [CLAY, 0x35809A, GOLD, 0x5E8A5C, 0x8E44AD][i as usize % 5];
+        m.rod(c - Vec3::Z * 0.065, c + Vec3::Z * 0.065, 0.037, 9, color);
+        for z in [-0.03, 0.02] {
+            m.rod(c + Vec3::Z * z, c + Vec3::Z * (z + 0.03), 0.0385, 9, CREAM);
+        }
+        signs::disk(m, c + Vec3::Z * 0.0655, 0.037, color);
+        signs::disk(m, c + Vec3::Z * 0.067, 0.022, CREAM);
+    }
+}
+
+/// What cards come from is called a shoe. This one has seen eighteen holes, and is open at the toe. It points along +z.
+fn shoe(m: &mut Shape, at: Transform) {
+    let mut it = Shape::new();
+    let rings = [(0.215f32, 0.030f32, 0.045f32, 0.05f32), (0.19, 0.062, 0.050, 0.09), (0.11, 0.080, 0.045, 0.125), (0.02, 0.074, 0.02, 0.15), (-0.04, 0.066, 0.02, 0.195), (-0.17, 0.066, 0.02, 0.205), (-0.205, 0.045, 0.02, 0.19)];
+    let rows: Vec<Vec<Vec3>> = rings.into_iter().map(|(z, w, low, high)| {
+        (0..=10).map(|k| {
+            let a = PI * (1.0 - k as f32 / 10.0);
+            v(a.cos() * w, low + a.sin().powf(0.7) * (high - low), z)
+        }).collect()
+    }).collect();
+    let brown = 0x8A4A2C;
+    it.skin(&rows, |i, _| Some(match i { 0 | 1 | 5 => brown, 3 => 0x2E7D78, _ => 0xFBF4E4 }));
+    // The sole hangs down in front, and in between it is dark.
+    it.block((0.0, 0.022), (0.078, -0.21, 0.20), (0.078, -0.21, 0.20), 0x3A2A2A);
+    it.cube(v(0.0, 0.034, 0.10), v(0.118, 0.022, 0.19), 0x1A1420);
+    it.sphere(v(0.0, 0.196, -0.115), v(0.048, 0.016, 0.07), (4, 10), |_, _| 0x1A1420);
+    for (z, y) in [(0.055, 0.150), (0.015, 0.166), (-0.02, 0.188)] {
+        it.rod(v(-0.045, y - 0.012, z), v(0.045, y, z), 0.007, 4, GOLD);
+    }
+    it.cube(v(0.0, 0.044, 0.215), v(0.10, 0.006, 0.09), 0xFBF4E4);
+    m.add(&it, at);
+}
+
 pub fn tables(m: &mut Shape) {
-    // Cards against the house. The dealer stands at the straight side.
+    blackjack(m);
+    poker(m);
+}
+
+/// Cards against the house. The dealer stands at the straight side.
+fn blackjack(m: &mut Shape) {
     let mut it = Shape::new();
     let w = TABLE.half_width;
     let round = |out: f32| outline(w + out, -0.62, 1.55 + out, false);
-    slab(&mut it, &round(0.10), (0.78, 0.90), (WOOD, WOOD));
-    slab(&mut it, &round(0.04), (0.90, 0.955), (LEATHER, LEATHER));
-    slab(&mut it, &round(-0.12), (0.90, HEIGHT + 0.026), (FELT, FELT));
-    slab(&mut it, &round(-0.55), (0.0, 0.78), (0x5F3324, 0x5F3324));
-    let mut foot = Vec::new();
-    for p in round(-0.28) {
-        foot.push(v(p.x, 0.2, p.z));
+    slab(&mut it, &round(0.10), (0.78, 0.88), (WOOD, WOOD));
+    slab(&mut it, &round(-0.12), (0.88, HEIGHT + 0.026), (FELT_EDGE, FELT));
+    cushion(&mut it, round, &[(0.10, 0.86), (0.115, 0.92), (0.085, 0.970), (0.02, 0.986), (-0.07, 0.980), (-0.125, 0.952)], LEATHER);
+    trace(&mut it, &round(0.125), &round(0.09), 0.895, BRASS);
+    // The ends of the padding, on the side of the dealer.
+    for side in [-1.0f32, 1.0] {
+        it.cube(v(side * (w - 0.005), 0.925, -0.625), v(0.25, 0.13, 0.03), BRASS);
     }
-    for pair in foot.windows(2) {
-        it.rod(pair[0], pair[1], 0.035, 5, BRASS);
+    slab(&mut it, &round(-0.55), (0.0, 0.78), (WALNUT, WALNUT));
+    // Ribs around the foot, so that it is no barrel.
+    for p in round(-0.545).into_iter().skip(1).step_by(3) {
+        it.cube(v(p.x, 0.42, p.z), v(0.07, 0.72, 0.05), 0x8F5238);
     }
-    let on = HEIGHT + 0.030;
-    // What the felt says, along the arc.
-    let lay = |it: &mut Shape, text: &str, at: Vec3, turn: f32, size: f32, most: f32, color: Rgb| {
-        let mut words = Shape::new();
-        write(&mut words, Face::Deco, text, Vec3::ZERO, size, most, color);
-        it.add(&words, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn) * Quat::from_rotation_x(-FRAC_PI_2)));
-    };
-    lay(&mut it, "BLACKJACK PAYS 3 TO 2", v(0.0, on, 0.02), 0.0, 0.13, 1.7, GOLD);
-    lay(&mut it, "THE HOUSE STANDS ON 17", v(0.0, on, 0.17), 0.0, 0.075, 1.4, CREAM);
-    for (x, s) in STOOLS {
-        let place = bet_place(x, s) - v(TABLE.x, 0.0, -TABLE.s);
-        let ring = |r: f32, k: i32| place + v((k as f32 / 20.0 * TAU).cos() * r, on, (k as f32 / 20.0 * TAU).sin() * r);
-        for k in 0..20 {
-            it.quad(ring(0.10, k + 1), ring(0.114, k + 1), ring(0.114, k), ring(0.10, k), CREAM);
+    for pair in round(-0.28).windows(2) {
+        it.rod(pair[0].with_y(0.2), pair[1].with_y(0.2), 0.035, 5, BRASS);
+    }
+    let on = HEIGHT + 0.0275;
+    trace(&mut it, &round(-0.19), &round(-0.205), on, GOLD);
+    let field: Vec<Vec3> = round(-0.205).into_iter().map(|p| p.with_y(on - 0.0007)).collect();
+    for pair in field.windows(2) {
+        it.tri(v(0.0, on - 0.0007, -0.62), pair[1], pair[0], FELT);
+    }
+    // What the cloth says stands where no card, no bet and none of the numbers of the game ever comes: along the edge, and
+    // in the gap in the middle.
+    bent(&mut it, "BLACKJACK PAYS 3 TO 2", v(0.0, on + 0.001, 0.625), (0.108, 1.5), 1.7, GOLD);
+    lay(&mut it, v(0.0, on + 0.001, 0.40), 0.0, |m| {
+        write(m, Face::Deco, "THE HOUSE", v(0.0, 0.045, 0.0), 0.062, 0.56, CREAM);
+        write(m, Face::Deco, "STANDS ON 17", v(0.0, -0.045, 0.0), 0.062, 0.56, CREAM);
+    });
+    lay(&mut it, v(0.0, on + 0.001, 0.19), 0.0, |m| {
+        signs::disk(m, Vec3::ZERO, 0.115, 0x155C3E);
+        signs::rim(m, Vec3::Z * 0.01, (0.23, 0.23), Corner::Round(0.115), 0.0, 0.008, 0x3E9A6C);
+        signs::icon(m, Icon::Flag, Vec3::Z * 0.02, 0.155, (0x58B484, 0xD9A548));
+    });
+    // Where hands rest: two seams, and for each seat something to put a glass in.
+    for (out, y) in [(0.050, 0.980), (-0.075, 0.9785)] {
+        for pair in round(out).windows(2) {
+            it.rod(pair[0].with_y(y), pair[1].with_y(y), 0.0055, 4, 0x7A3324);
         }
     }
-    // The tray with the chips of the house, and the box the cards come from.
-    it.cube(v(0.0, on + 0.02, -0.50), v(0.86, 0.05, 0.16), NIGHT);
-    for i in 0..9 {
-        it.rod(v(-0.36 + i as f32 * 0.09, on + 0.05, -0.565), v(-0.36 + i as f32 * 0.09, on + 0.05, -0.435), 0.036, 10, [CLAY, 0x35809A, GOLD, NIGHT, CREAM][i % 5]);
+    for (i, a) in [18.0f32, 57.0, 101.0, 140.0].into_iter().enumerate() {
+        let (sin, cos) = a.to_radians().sin_cos();
+        cup_holder(&mut it, v(cos * (w - 0.02), 0.983, -0.62 + sin * (1.55 - 0.02)), [Some(0xE8A04A), None, None, Some(0xBFE8E0)][i]);
     }
-    it.block_at(1.02, (on, on + 0.16), (0.09, -0.56, -0.24), (0.09, -0.56, -0.38), 0x2A2A38);
-    it.cube(v(1.02, on + 0.03, -0.23), v(0.13, 0.05, 0.02), 0xFBF4E4);
+    for (x, s) in STOOLS {
+        let place = bet_place(x, s) - v(TABLE.x, 0.0, -TABLE.s);
+        let (way, turn) = table::facing_table((x, s), v(TABLE.x, 0.0, -TABLE.s - 0.35));
+        lay(&mut it, place.with_y(on + 0.001), turn, |m| {
+            signs::disk(m, Vec3::ZERO, 0.118, 0x155C3E);
+            signs::rim(m, Vec3::Z * 0.01, (0.236, 0.236), Corner::Round(0.118), 0.0, 0.014, CREAM);
+            signs::rim(m, Vec3::Z * 0.01, (0.236, 0.236), Corner::Round(0.118), 0.024, 0.006, GOLD);
+        });
+        lay(&mut it, (place + way * 0.25).with_y(on + 0.001), turn, |m| signs::rim(m, Vec3::ZERO, (0.27, 0.25), Corner::Round(0.03), 0.0, 0.008, 0x3E9A6C));
+    }
+    for k in 0..2 {
+        lay(&mut it, v(-0.12 + k as f32 * 0.165, on + 0.001, -0.27), 0.0, |m| signs::rim(m, Vec3::ZERO, (0.158, 0.226), Corner::Round(0.02), 0.0, 0.008, 0x3E9A6C));
+    }
+    tray(&mut it, v(0.0, on, -0.50), 9);
+    shoe(&mut it, Transform::from_xyz(1.02, on, -0.42).with_rotation(Quat::from_rotation_y(-0.12)).with_scale(Vec3::splat(1.15)));
     m.add(&it, stand(TABLE.x, 0.0, TABLE.s, 0.0));
     for (x, s) in STOOLS {
         stool(m, v(x, 0.0, -s), 0.70);
     }
-    // The other one, for poker.
+}
+
+/// The other one. What is printed on it leaves room for the cards in the middle and what everybody has in front of them.
+fn poker(m: &mut Shape) {
     let mut it = Shape::new();
     let round = |out: f32| outline(POKER.half_width + out, 0.0, POKER.half_length + out, true);
-    slab(&mut it, &round(0.06), (0.74, 0.86), (WOOD, WOOD));
-    slab(&mut it, &round(0.02), (0.86, 0.93), (LEATHER, LEATHER));
-    slab(&mut it, &round(-0.2), (0.86, 0.938), (POKER_FELT, POKER_FELT));
-    slab(&mut it, &round(-0.75), (0.0, 0.74), (0x5F3324, 0x5F3324));
-    let mut words = Shape::new();
-    write(&mut words, Face::Script, "Scratch Room", Vec3::ZERO, 0.5, 2.2, 0x3C9490);
-    it.add(&words, Transform::from_xyz(0.0, 0.943, 0.0).with_rotation(Quat::from_rotation_x(-FRAC_PI_2)));
+    let oval = |w: f32, l: f32| outline(w, 0.0, l, true);
+    slab(&mut it, &round(0.05), (0.74, 0.84), (WOOD, WOOD));
+    slab(&mut it, &round(-0.08), (0.84, 0.938), (POKER_EDGE, POKER_EDGE));
+    cushion(&mut it, round, &[(0.05, 0.82), (0.075, 0.875), (0.05, 0.935), (0.0, 0.958), (-0.05, 0.955), (-0.085, 0.934)], LEATHER);
+    trace(&mut it, &round(0.085), &round(0.05), 0.845, BRASS);
+    slab(&mut it, &round(-0.75), (0.0, 0.74), (WALNUT, WALNUT));
+    for p in round(-0.745).into_iter().skip(1).step_by(3) {
+        it.cube(v(p.x, 0.42, p.z), v(0.07, 0.66, 0.05), 0x8F5238);
+    }
+    let on = 0.9392;
+    let fill = |it: &mut Shape, around: Vec<Vec3>, y: f32, color: Rgb| {
+        for pair in around.windows(2) {
+            it.tri(v(0.0, y, 0.0), pair[1].with_y(y), pair[0].with_y(y), color);
+        }
+    };
+    fill(&mut it, oval(1.55, 0.845), on, POKER_FELT);
+    trace(&mut it, &oval(1.57, 0.865), &oval(1.55, 0.845), on + 0.0004, CREAM);
+    fill(&mut it, oval(1.02, 0.44), on + 0.0006, POKER_EDGE);
+    trace(&mut it, &oval(1.03, 0.45), &oval(1.015, 0.435), on + 0.001, GOLD);
+    for k in -2..=2 {
+        lay(&mut it, v(k as f32 * 0.175, on + 0.0012, 0.0), 0.0, |m| signs::rim(m, Vec3::ZERO, (0.162, 0.224), Corner::Round(0.02), 0.0, 0.008, 0x3C9490));
+    }
+    lay(&mut it, v(0.0, on + 0.0012, -0.25), 0.0, |m| _ = write(m, Face::Script, "Scratch Room", Vec3::ZERO, 0.24, 1.1, 0xE8B84B));
+    // At both ends, where nobody has anything.
+    for side in [-1.0f32, 1.0] {
+        lay(&mut it, v(side * 1.27, on + 0.0012, 0.0), -side * FRAC_PI_2, |m| {
+            signs::sheet(m, Vec3::ZERO, (0.36, 0.36), Corner::Cut(0.17), POKER_EDGE);
+            signs::rim(m, Vec3::Z * 0.01, (0.36, 0.36), Corner::Cut(0.17), 0.0, 0.010, 0x3C9490);
+            signs::icon(m, Icon::Flag, Vec3::Z * 0.02, 0.24, (0xE8B84B, 0x3C9490));
+        });
+    }
+    tray(&mut it, v(0.0, on, -0.70), 5);
     m.add(&it, stand(POKER.x, 0.0, POKER.s, 0.0));
     for (x, s) in sim::casino::POKER_STOOLS {
         stool(m, v(x, 0.0, -s), 0.66);
@@ -105,11 +237,6 @@ pub fn bet_place(x: f32, s: f32) -> Vec3 {
     let (a, b) = (TABLE.half_width - 0.12, 1.55 - 0.12);
     let edge = 1.0 / ((way.x / a).powi(2) + (way.z / b).powi(2)).sqrt();
     c + way * (edge - 0.36)
-}
-
-/// Whoever deals stands here and looks at the players.
-pub fn dealer() -> Transform {
-    stand(DEALER.0, 0.0, DEALER.1, PI)
 }
 
 /// What hangs over the cards, low enough to be seen by whoever sits there.
@@ -183,33 +310,57 @@ pub fn corners(m: &mut Shape) {
 }
 
 pub fn on_the_tables(m: &mut Shape) {
-    let on = TABLE.high + 0.045;
+    let on = HEIGHT + 0.028;
     let mut it = Shape::new();
-    // Where cards end up, and what one may lose at once.
-    for (x, z, w, d) in [(-1.02, -0.47, 0.17, 0.03), (-1.02, -0.27, 0.17, 0.03), (-1.095, -0.37, 0.03, 0.2)] {
-        it.cube(v(x, on + 0.05, z), v(w, 0.12, d), BRASS);
+    // Where cards end up: in the sand, with a flag so that they are found again.
+    let c = v(-1.02, on, -0.38);
+    it.cube(c + Vec3::Y * 0.012, v(0.26, 0.024, 0.33), BRASS);
+    it.cube(c + Vec3::Y * 0.020, v(0.22, 0.024, 0.29), 0xE0B983);
+    for (i, turn) in [0.10f32, -0.16, 0.05].into_iter().enumerate() {
+        let mut card = Shape::new();
+        card.cube(Vec3::ZERO, v(0.15, 0.010, 0.21), 0xFFF8E8);
+        card.cube(Vec3::Y * 0.004, v(0.13, 0.006, 0.19), PALM);
+        it.add(&card, Transform::from_translation(c + v(0.0, 0.040 + i as f32 * 0.011, 0.02)).with_rotation(Quat::from_rotation_y(turn)));
     }
-    it.cube(v(-1.02, on + 0.03, -0.37), v(0.12, 0.05, 0.17), 0xFBF4E4);
+    let pole = c + v(-0.09, 0.0, -0.13);
+    it.rod(pole, pole + Vec3::Y * 0.30, 0.006, 5, CREAM);
+    let (a, b, d) = (pole + v(0.004, 0.30, 0.0), pole + v(0.004, 0.20, 0.0), pole + v(0.13, 0.25, 0.0));
+    it.tri(b, d, a, CLAY).tri(a, d, b, CLAY);
+    // What one may lose at once.
     it.add(&{
         let mut card = Shape::new();
-        card.cube(v(0.0, 0.08, 0.0), v(0.30, 0.17, 0.02), BRASS);
-        card.cube(v(0.0, 0.08, 0.008), v(0.27, 0.14, 0.02), NIGHT);
-        write(&mut card, Face::Road, "MIN 50", v(0.0, 0.115, 0.022), 0.05, 0.22, GOLD);
-        write(&mut card, Face::Road, "MAX 500", v(0.0, 0.05, 0.022), 0.05, 0.22, CREAM);
+        card.cube(v(0.0, 0.11, 0.0), v(0.36, 0.23, 0.02), BRASS);
+        card.cube(v(0.0, 0.11, 0.008), v(0.325, 0.195, 0.02), NIGHT);
+        write(&mut card, Face::Road, "MIN 50", v(0.0, 0.155, 0.022), 0.075, 0.28, GOLD);
+        write(&mut card, Face::Road, "MAX 500", v(0.0, 0.065, 0.022), 0.075, 0.28, CREAM);
         card
-    }, Transform::from_xyz(1.42, on - 0.01, -0.30).with_rotation(Quat::from_rotation_y(-0.35)));
+    }, Transform::from_xyz(1.40, on - 0.01, -0.34).with_rotation(Quat::from_rotation_y(-0.42) * Quat::from_rotation_x(-0.18)));
+    // Tips, in the only currency that caddies trust.
+    let c = v(-1.42, on, -0.47);
+    it.cube(c + Vec3::Y * 0.055, v(0.20, 0.11, 0.13), BRASS);
+    it.cube(c + v(0.0, 0.055, 0.006), v(0.18, 0.085, 0.13), NIGHT);
+    write(&mut it, Face::Road, "FOR NEW BALLS", c + v(0.0, 0.055, 0.073), 0.042, 0.165, GOLD);
+    for (x, z, y) in [(-0.05, 0.0, 0.112), (0.045, 0.02, 0.112), (0.0, -0.02, 0.150)] {
+        it.sphere(c + v(x, y, z), Vec3::splat(0.032), (5, 8), |_, _| 0xFBF4E4);
+    }
     m.add(&it, stand(TABLE.x, 0.0, TABLE.s, 0.0));
-    for (x, z) in [(-0.35f32, 1.0f32), (0.35, 1.0), (-0.35, -1.0), (0.35, -1.0)] {
-        // Holders in the edge, one of them with a glass that has been there since Tuesday.
-        let at = v(POKER.x + x * 1.2, 0.932, -POKER.s + z * (POKER.half_length - 0.09));
-        let ring = |r: f32, k: i32| at + v((k as f32 / 14.0 * TAU).cos() * r, 0.004, (k as f32 / 14.0 * TAU).sin() * r);
-        for k in 0..14 {
-            m.quad(ring(0.045, k + 1), ring(0.062, k + 1), ring(0.062, k), ring(0.045, k), BRASS);
-            m.tri(at + Vec3::Y * 0.003, ring(0.045, k + 1), ring(0.045, k), 0x3A1F16);
-        }
-        if x > 0.0 {
-            m.lathe(at, &[(0.034, 0.0), (0.04, 0.10), (0.0, 0.095)], 9, |_| if z > 0.0 { 0xBFE8E0 } else { 0xE8A04A });
-        }
+    for (x, z) in [(-0.42f32, 1.0f32), (0.42, 1.0), (-1.62, -0.55), (1.62, 0.55)] {
+        // Holders in the edge, some with a glass that has been there since Tuesday.
+        let z = z.signum() * POKER.half_length * (1.0 - (x / POKER.half_width).powi(2)).sqrt();
+        let at = v(POKER.x + x, 0.958, z - POKER.s);
+        cup_holder(m, at, [None, Some(0xBFE8E0), Some(0xE8A04A)][usize::from(x > 0.0) + usize::from(x > 1.0)]);
+    }
+}
+
+/// A ring of brass in a padded edge, and whether somebody has left a glass in it.
+fn cup_holder(m: &mut Shape, at: Vec3, glass: Option<Rgb>) {
+    let ring = |r: f32, k: i32| at + v((k as f32 / 12.0 * TAU).cos() * r, 0.006, (k as f32 / 12.0 * TAU).sin() * r);
+    for k in 0..12 {
+        m.quad(ring(0.045, k + 1), ring(0.064, k + 1), ring(0.064, k), ring(0.045, k), BRASS);
+        m.tri(at + Vec3::Y * 0.005, ring(0.045, k + 1), ring(0.045, k), 0x3A1F16);
+    }
+    if let Some(color) = glass {
+        m.lathe(at, &[(0.034, 0.0), (0.04, 0.10), (0.0, 0.095)], 9, |_| color);
     }
 }
 

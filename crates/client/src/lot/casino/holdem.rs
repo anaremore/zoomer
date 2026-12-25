@@ -60,12 +60,14 @@ pub fn lies(t: &Table, me: Option<usize>, hole: Option<[Card; 2]>) -> Vec<Lie> {
         let (way, turn) = facing_table(POKER_STOOLS[at], middle());
         let (right, around) = (v(-way.z, 0.0, way.x), Quat::from_rotation_y(turn));
         let stool = v(POKER_STOOLS[at].0, CLOTH, -POKER_STOOLS[at].1);
+        // Towards the near end of the table, as on the other side there is no cloth left.
+        let end = (POKER_STOOLS[at].0 - POKER.x).signum() * (POKER.s - POKER_STOOLS[at].1).signum();
         let key = 10 + at as u8;
         if seat.plays && seat.did != Did::Fold {
             for k in 0..2 {
                 let seen = if me == Some(at) { hole } else { seat.shown }.map(|c| c[k].0);
                 let side = k as f32 - 0.5;
-                let place = stool + way * 0.84 + right * (side * if seen.is_some() { 0.165 } else { 0.09 }) + Vec3::Y * (k as f32 * 0.004);
+                let place = stool + way * 1.0 + right * (side * if seen.is_some() { 0.165 } else { 0.09 }) + Vec3::Y * (k as f32 * 0.004);
                 let to = Transform::from_translation(place).with_rotation(around * Quat::from_rotation_y(side * -0.12) * flat);
                 // One after the other, twice around.
                 let wait = (k as f32 * SEATS as f32 + ((at + SEATS - usize::from(t.button) - 1) % SEATS) as f32) * 0.12;
@@ -73,19 +75,19 @@ pub fn lies(t: &Table, me: Option<usize>, hole: Option<[Card; 2]>) -> Vec<Lie> {
             }
         }
         let pile = |far: f32, aside: f32| Transform::from_translation(stool + way * far + right * aside).with_rotation(around);
+        let stack = pile(0.90, if end > 0.0 { 0.28 } else { -0.50 });
         if seat.stack > 0 {
-            let to = pile(0.80, 0.34);
-            all.push(Lie { key: (key, 0, 100), what: What::Chips(seat.stack / 25 * 25), to, from: to, wait: 0.0 });
+            all.push(Lie { key: (key, 0, 100), what: What::Chips(seat.stack / 25 * 25), to: stack, from: stack, wait: 0.0 });
         }
         if seat.bet > 0 && !over {
-            all.push(Lie { key: (key, 0, 101), what: What::Chips(seat.bet / 25 * 25), to: pile(1.10, 0.0), from: pile(0.80, 0.34), wait: 0.0 });
+            all.push(Lie { key: (key, 0, 101), what: What::Chips(seat.bet / 25 * 25), to: pile(1.24, 0.0), from: stack, wait: 0.0 });
         }
         if t.button == at as u8 {
-            let to = pile(0.98, -0.30);
+            let to = pile(1.13, -0.27 * end);
             all.push(Lie { key: (key, 0, 102), what: What::Button, to, from: to, wait: 0.0 });
         }
         if over && seat.paid > 0 {
-            let to = pile(1.04, 0.10);
+            let to = pile(1.24, 0.10 * end);
             all.push(Lie { key: (key, 0, 103), what: What::Chips(seat.paid as u32 / 25 * 25), to, from: Transform::from_translation(middle()), wait: 0.8 });
         }
     }
@@ -103,9 +105,18 @@ pub fn lies(t: &Table, me: Option<usize>, hole: Option<[Card; 2]>) -> Vec<Lie> {
     all
 }
 
+/// A hand in the middle of it, for pictures.
+pub fn sample(others: u8) -> Table {
+    let seat = |player: u8, bot: bool, stack: u32, bet: u32, did: Did| Some(Seat { player, bot, stack, bet, put: bet + 100, plays: true, did, shown: None, paid: 0 });
+    let mate = if others > 0 { seat(1, false, 725, 50, Did::Call) } else { seat(1, true, 725, 50, Did::Call) };
+    let seats = [seat(0, false, 875, 50, Did::Nothing), seat(0, true, 1_150, 0, Did::Fold), mate, seat(2, true, 550, 100, Did::Raise)];
+    Table { round: 1, stage: Stage::Bets { turn: Some(0) }, board: vec![Card(8), Card(33), Card(24), Card(50)], dead: 25, button: 2, seats, ..Table::default() }
+}
+
 /// What stands over a seat, and whether it is their turn.
 pub fn label(t: &Table, at: usize, session: &Session) -> Option<(String, bool)> {
-    let seat = t.seats[at].as_ref()?;
+    // There are more signs than seats: the last ones belong to the machines.
+    let seat = t.seats.get(at)?.as_ref()?;
     let who = called(seat, session);
     let did = match (t.stage, seat.did) {
         (Stage::Over, _) if seat.paid > 0 => format!("+{}", thousands(seat.paid as u32)),
@@ -121,10 +132,10 @@ pub fn label(t: &Table, at: usize, session: &Session) -> Option<(String, bool)> 
     Some((format!("{who}   {did}"), t.turn() == Some(at)))
 }
 
-/// Over the head of whoever sits there.
+/// Before the chest of whoever sits there: over their heads it would be above the screen of those across the table.
 pub fn over(at: usize) -> Vec3 {
     let (x, s) = POKER_STOOLS[at];
-    v(x, 1.98, -s)
+    v(x, 1.10, -s) + facing_table((x, s), middle()).0 * 0.45
 }
 
 /// The line for whoever plays: how it stands or how it ended.

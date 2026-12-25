@@ -2,7 +2,7 @@
 
 use sim::casino::{ATRIUM, COLUMNS, HIGH};
 
-use super::{kit::*, light::{NECK, PILLARS, SCONCE}, *};
+use super::{kit::*, light::{NECK, PILLARS, SCONCE, SUN}, *};
 use crate::signs::disk;
 
 /// The walls from the bottom up: panels, plaster, and what is above the rail.
@@ -202,7 +202,19 @@ fn slats(m: &mut Shape) {
         disk(m, c + Vec3::Z * 0.02, 0.34 * size, CLAY);
         disk(m, c + Vec3::Z * 0.03, 0.26 * size, GOLD);
     };
-    sun(m, v(17.9, 3.9, -BACK + 0.26), 2.2);
+    // The big one is lit, as it is what the aisle of the machines leads to.
+    m.glowing();
+    for i in 0..24 {
+        let a = i as f32 / 24.0 * TAU;
+        let (way, side) = (v(a.cos(), a.sin(), 0.0), v(-a.sin(), a.cos(), 0.0));
+        let long = [2.2, 1.45, 1.8, 1.45][i % 4];
+        m.tri(SUN + way * 0.92 + side * 0.12, SUN + way * 0.92 - side * 0.12, SUN + way * long, [0xFFC24A, 0xFF8A3C][i % 2]);
+    }
+    disk(m, SUN + Vec3::Z * 0.02, 0.84, 0xFFD873);
+    disk(m, SUN + Vec3::Z * 0.03, 0.70, 0xE8683A);
+    disk(m, SUN + Vec3::Z * 0.04, 0.54, 0xFFB040);
+    m.rod(v(13.5, 6.32, SUN.z + 0.04), v(22.3, 6.32, SUN.z + 0.04), 0.035, 5, 0xFFC24A);
+    m.lit();
     sun(m, v(4.0, 5.3, -BACK + 0.26), 0.8);
     sun(m, v(10.0, 5.3, -BACK + 0.26), 0.8);
 }

@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub const CARPET: [Rgb; 3] = [0x1F5E58, 0x2B746B, 0xC98E32];
+pub const CARPET: Rgb = 0xC98E32;
 pub const LEATHER: Rgb = 0xB4563C;
 pub const PLASTER: Rgb = 0xF6DDB4;
 /// The one color in here that nothing outside has: some of the machines glow in it.
@@ -45,7 +45,7 @@ pub fn agave(m: &mut Shape, foot: Vec3, size: f32, seed: i32) {
 }
 
 pub fn stool(m: &mut Shape, at: Vec3, high: f32) {
-    m.lathe(at, &[(0.21, 0.0), (0.2, 0.04), (0.035, 0.07), (0.035, high - 0.1), (0.17, high - 0.08), (0.2, high - 0.05), (0.19, high), (0.0, high + 0.01)], 12, |i| if i < 4 { BRASS } else { LEATHER });
+    m.lathe(at, &[(0.21, 0.0), (0.2, 0.075), (0.035, 0.10), (0.035, high - 0.1), (0.17, high - 0.08), (0.2, high - 0.05), (0.19, high), (0.0, high + 0.01)], 10, |i| if i < 4 { BRASS } else { LEATHER });
 }
 
 pub fn sign(size: (f32, f32), corner: Corner, lines: &[(Face, &str, f32, f32, Rgb)]) -> Shape {
@@ -57,19 +57,22 @@ pub fn sign(size: (f32, f32), corner: Corner, lines: &[(Face, &str, f32, f32, Rg
     it
 }
 
-/// A stand of bricks one can look through, as every motel of that time had. It is w wide and h high, from its lower left.
-pub fn screen(m: &mut Shape, at: Vec3, (w, h): (f32, f32), color: Rgb) {
-    let size = 0.72;
-    let (across, up) = ((w / size) as i32, (h / size) as i32);
-    m.quad(at, at + v(w, 0.0, 0.0), at + v(w, h, 0.0), at + v(0.0, h, 0.0), 0x9A5A48);
-    for a in 0..across {
-        for u in 0..up {
-            let c = at + v((a as f32 + 0.5) * w / across as f32, (u as f32 + 0.5) * h / up as f32, 0.05);
-            m.ring(c, size * 0.36, 0.055, color);
+/// Bricks one can look through, half of a stand of them, with light in the middle: w wide and h high, from its lower left.
+/// Only what one sees is drawn, as there are many of them.
+pub fn screen(m: &mut Shape, at: Vec3, (w, h): (f32, f32)) {
+    let (across, up) = ((w / 0.46).round() as i32, (h / 0.46).round() as i32);
+    let (dx, dy, deep) = (w / across as f32, h / up as f32, 0.13);
+    m.glowing().quad(at, at + v(w, 0.0, 0.0), at + v(w, h, 0.0), at + v(0.0, h, 0.0), 0xFFC76A).lit();
+    for i in 0..across * up {
+        let (a, u) = (i % across, i / across);
+        let c = at + v((a as f32 + 0.5) * dx, (u as f32 + 0.5) * dy, 0.0);
+        let p = |k: i32, r: f32, z: f32| c + v((k as f32 / 12.0 * TAU).cos() * r, (k as f32 / 12.0 * TAU).sin() * r, z);
+        let (r, s) = (dx.min(dy) * 0.32, dx.min(dy) * 0.5);
+        let (color, side) = if (a + u) % 2 == 0 { (CLAY, 0x8A4632) } else { (PALM, 0x1F5650) };
+        for k in 0..12 {
+            m.quad(p(k, r, deep), p(k, s, deep), p(k + 1, s, deep), p(k + 1, r, deep), color);
+            m.quad(p(k + 1, r, deep), p(k + 1, r, 0.0), p(k, r, 0.0), p(k, r, deep), side);
+            m.quad(p(k, s, deep), p(k, s, 0.0), p(k + 1, s, 0.0), p(k + 1, s, deep), side);
         }
-    }
-    let c = at + v(w / 2.0, h / 2.0, 0.1);
-    for (off, size) in [(v(0.0, h / 2.0, 0.0), v(w + 0.3, 0.2, 0.34)), (v(0.0, -h / 2.0, 0.0), v(w + 0.3, 0.2, 0.34)), (v(w / 2.0, 0.0, 0.0), v(0.2, h, 0.32)), (v(-w / 2.0, 0.0, 0.0), v(0.2, h, 0.32))] {
-        m.cube(c + off, size, STUCCO);
     }
 }

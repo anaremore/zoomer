@@ -62,10 +62,14 @@ fn corner(m: &mut Shape) {
     // Bricks one can look through, towards the poker. The same from both sides.
     for turn in [0.0, PI] {
         let mut it = Shape::new();
-        screen(&mut it, v(-SCREEN.half_width, 0.3, 0.06), (SCREEN.half_width * 2.0, 2.0), CLAY);
+        screen(&mut it, v(-SCREEN.half_width + 0.1, 0.26, 0.02), (SCREEN.half_width * 2.0 - 0.2, 2.12));
         m.add(&it, stand(SCREEN.x, 0.0, SCREEN.s, turn));
     }
     m.cube(v(SCREEN.x, 0.13, -SCREEN.s), v(SCREEN.half_width * 2.0 + 0.3, 0.26, 0.42), WALNUT);
+    for side in [-1.0f32, 1.0] {
+        m.cube(v(SCREEN.x + side * SCREEN.half_width, 1.32, -SCREEN.s), v(0.2, 2.12, 0.40), WALNUT);
+        m.cube(v(SCREEN.x + side * (SCREEN.half_width + 0.105), 1.32, -SCREEN.s), v(0.02, 2.0, 0.08), BRASS);
+    }
     m.cube(v(SCREEN.x, 2.42, -SCREEN.s), v(SCREEN.half_width * 2.0 + 0.3, 0.1, 0.42), BRASS);
 }
 

@@ -20,15 +20,20 @@ const fn v3(x: f32, y: f32, z: f32) -> Vec3 {
 }
 
 /// Lamps: where, how far they reach, and how strong. They hang over what people come for, and between them it is dark.
-pub const LAMPS: [(Vec3, f32, f32); 11] = [
+pub const LAMPS: [(Vec3, f32, f32); 12] = [
     // Cards, poker, and the way in.
     (v3(0.0, 4.4, 89.4), 9.2, 1.75), (v3(-14.5, 3.7, 90.0), 7.6, 1.55), (v3(0.0, 6.0, 103.2), 9.0, 1.7),
     // The bar and the cage.
     (v3(-18.4, 4.4, 77.4), 6.6, 1.35), (v3(-10.4, 4.4, 77.4), 6.6, 1.35), (v3(7.0, 4.6, 76.0), 7.0, 1.4),
     // The sofas, the cart, and the sand between the machines.
-    (v3(-16.4, 4.6, 102.4), 7.6, 1.45), (v3(12.2, 5.4, 91.0), 7.4, 1.6),
+    (v3(-16.4, 4.6, 102.4), 7.6, 1.8), (v3(12.2, 5.4, 91.0), 7.4, 1.6),
     (v3(20.0, 4.4, 99.0), 7.0, 1.5), (v3(20.0, 4.4, 91.0), 7.0, 1.5), (v3(20.0, 4.4, 83.0), 7.0, 1.5),
+    // The sun at the end of the aisle. It needs no lamp, it is one.
+    (v3(SUN.x, 4.4, SUN.z + 2.4), 6.5, 1.5),
 ];
+
+/// The big sun on the slats at the back.
+pub const SUN: Vec3 = v3(17.9, 3.9, -BACK + 0.26);
 
 /// Pillars along the walls, each with a light on it: where it stands, and which way it looks.
 pub const PILLARS: [(f32, f32, f32); 14] = [
@@ -79,6 +84,13 @@ static GLOWS: LazyLock<Vec<Glow>> = LazyLock::new(|| {
         let a = k as f32 / 6.0 * TAU;
         glow(PRIZE.x + a.cos() * 2.6, 0.4, -PRIZE.s + a.sin() * 2.6, 2.2, GOLD, 1.0);
     }
+    glow(SUN.x, SUN.y, SUN.z + 0.5, 4.2, GOLD, 1.2);
+    // The bricks between the sofas and the poker, on both sides.
+    for x in [-1.1, 1.1] {
+        for z in [-0.55, 0.55] {
+            glow(SCREEN.x + x, 0.9, -SCREEN.s + z, 2.6, 0xFFB24A, 1.0);
+        }
+    }
     // The arches over the way in.
     for z in ARCHES {
         for x in [-6.6, 0.0, 6.6] {
@@ -93,7 +105,7 @@ pub const ARCHES: [f32; 3] = [105.3, 103.0, 100.7];
 
 /// What stands on the floor and keeps the light from it.
 static STANDS: LazyLock<Vec<Solid>> = LazyLock::new(|| {
-    [TABLE, POKER, BAR, CAGE, PRIZE, COFFEE, SCREEN, CUPS].into_iter().chain(SOFAS).chain(BENCHES).chain(SLOTS).chain(ENDS).chain(PIERS).chain(COLUMNS).chain(TUBS).chain(rails()).collect()
+    [TABLE, POKER, BAR, CAGE, PRIZE, SCREEN, CUPS].into_iter().chain(BENCHES).chain(SLOTS).chain(ENDS).chain(PIERS).chain(COLUMNS).chain(TUBS).chain(rails()).collect()
 });
 
 /// How much lamplight falls on something at `p` that faces `way`, 0..1, and what glows near it.
@@ -122,11 +134,12 @@ fn lit(p: Vec3, way: Vec3) -> (f32, Vec3) {
         much += 0.85 - (p.y - NECK) * 0.28;
     }
     if p.y < 0.06 {
-        let near = STANDS.iter().map(|it| {
+        let near = |all: &[Solid]| all.iter().map(|it| {
             let (x, z) = (((p.x - it.x).abs() - it.half_width).max(0.0), ((p.z + it.s).abs() - it.half_length).max(0.0));
             x.hypot(z)
-        });
-        much -= 0.42 * (1.0 - near.fold(f32::MAX, f32::min) / 0.75).max(0.0);
+        }).fold(f32::MAX, f32::min);
+        // On the pale rug between the sofas less of it does, or it would eat the light there.
+        much -= (0.42 * (1.0 - near(&STANDS) / 0.75)).max(0.20 * (1.0 - near(&[SOFAS[0], SOFAS[1], COFFEE]) / 0.45)).max(0.0);
     }
     let glow = GLOWS.iter().fold(Vec3::ZERO, |sum, it| sum + it.color * on(it.at, it.reach));
     (much + glow.max_element() * 0.15, glow)
@@ -155,6 +168,9 @@ fn shared(m: &Shape, work: fn(&[Facet]) -> Shape) -> Shape {
     out
 }
 
+/// How far light on an edge may be from what its ends say. Finer costs triangles, and no one sees it.
+const CUT_FROM: f32 = 0.2;
+
 fn cut_up(faces: &[Facet]) -> Shape {
     let mut out = Shape::new();
     for &face in faces {
@@ -168,7 +184,7 @@ fn cut_up(faces: &[Facet]) -> Shape {
             let long = a.distance(b);
             long > 4.0 || long > 0.8 && {
                 let (la, lb) = (light(a), light(b));
-                [0.25, 0.5, 0.75].into_iter().any(|t| (light(a.lerp(b, t)) - la.lerp(lb, t)).abs().max_element() > 0.11)
+                [0.25, 0.5, 0.75].into_iter().any(|t| (light(a.lerp(b, t)) - la.lerp(lb, t)).abs().max_element() > CUT_FROM)
             }
         };
         let mut todo = vec![(face.at, face.normals)];

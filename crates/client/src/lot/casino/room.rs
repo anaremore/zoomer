@@ -1,7 +1,7 @@
-//! The room as a whole: what it is put together from, who is in it, and what moves. `light` says how all of it is lit,
-//! `carpet`, `shell` and `lounge` are the room itself, and `tables`, `slots` and `bar` what one comes for.
+//! The room as a whole: what it is put together from, and what moves. `light` says how all of it is lit,
+//! `carpet`, `shell` and `lounge` are the room itself, `tables`, `slots` and `bar` what one comes for, and `people` who came.
 
-use sim::casino::{BAR, BENCHES, CAGE, FOUNTAIN, HIGH, POKER, PRIZE, SEAT, SOFAS, TAKEN};
+use sim::casino::{BAR, CAGE, FOUNTAIN, HIGH, POKER, PRIZE, SOFAS};
 
 use super::{kit::*, light::LAMPS, outside::{MARQUEE, marquee, water}, *};
 
@@ -26,42 +26,12 @@ pub fn build() -> Shape {
     bar::trophies(&mut m);
     signs_about(&mut m);
     hung(&mut m);
+    people::left_behind(&mut m);
     // Small enough everywhere for the light to change along it.
     let glows = m.take(|f| f.colors[0][3] == 0.0);
     let mut m = lamplight(&light::fine(&m));
     glows.iter().for_each(|f| m.put(f));
     m
-}
-
-/// People at the machines and at the bar. Nobody is at the tables but those who play.
-pub fn crowd() -> Vec<Seat> {
-    let who = |i: i32| Character::random(i as u32 * 53 + 9011);
-    let mut all = Vec::new();
-    for (k, i) in TAKEN.into_iter().enumerate() {
-        all.push(Seat::new(who(k as i32), reels::place(i) * Transform::from_xyz(0.0, 0.62, SEAT), Way::Sit));
-    }
-    for (k, i) in [0, 1, 3, 4, 6, 7].into_iter().enumerate() {
-        let x = BAR.x - BAR.half_width + 0.9 + i as f32 * 1.78;
-        all.push(Seat::new(who(k as i32 + 20), stand(x, 0.78, BAR.s - 1.05, 0.0), Way::Sit).with(Holds::Cup));
-    }
-    // Behind the bar and the bars.
-    all.push(Seat::new(who(30), stand(BAR.x + 1.0, 0.0, BAR.s + 1.6, PI), Way::Nod));
-    all.push(Seat::new(who(31), stand(CAGE.x - 2.2, 0.0, CAGE.s + 0.3, PI), Way::Any));
-    // Two who had enough, and some who wait for somebody else to have it.
-    for (k, (n, a)) in [(0, 0.5f32), (0, 2.3), (0, 4.0), (1, 1.2), (1, 5.4)].into_iter().enumerate() {
-        let it = SOFAS[n];
-        let at = stand(it.x + a.sin() * 1.28, 0.5, it.s - a.cos() * 1.28, a + PI);
-        let seat = Seat::new(who(k as i32 + 40), at, Way::Sit);
-        all.push(if k % 2 == 0 { seat.with(Holds::Cup) } else { seat });
-    }
-    for (k, (n, along)) in [(0, -0.7f32), (1, 0.75), (1, -0.1)].into_iter().enumerate() {
-        let (it, way) = (BENCHES[n], -BENCHES[n].x.signum());
-        all.push(Seat::new(who(k as i32 + 50), stand(it.x + way * 0.25, 0.5, it.s + along, -way * FRAC_PI_2), Way::Sit));
-    }
-    // Two who only look on.
-    all.push(Seat::new(who(33), stand(-6.6, 0.0, -84.0, -0.9), Way::Nod).with(Holds::Cup));
-    all.push(Seat::new(who(34), stand(6.9, 0.0, -84.4, 0.9), Way::Any));
-    all
 }
 
 fn signs_about(m: &mut Shape) {
@@ -123,8 +93,9 @@ pub fn moving() -> Vec<(Shape, Transform, How)> {
 /// The lamps over the floor, wherever `LAMPS` says that there is light, and what the fans hang from.
 fn hung(m: &mut Shape) {
     for (at, ..) in LAMPS {
-        // Those over the tables are in `tables`, and at the way in there are arches.
-        if at.x == 0.0 || at.x == POKER.x {
+        // Those over the tables are in `tables`, and at the way in there are arches, and
+        // one is the sun.
+        if at.x == 0.0 || at.x == POKER.x || at.x == light::SUN.x {
             continue;
         }
         m.rod(at + Vec3::Y * 0.3, v(at.x, HIGH, at.z), 0.025, 5, BRASS);
@@ -134,5 +105,35 @@ fn hung(m: &mut Shape) {
     }
     for (x, s) in [(BAR.x, BAR.s - 2.4), (SOFAS[0].x, SOFAS[0].s), (SOFAS[1].x, SOFAS[1].s)] {
         m.rod(v(x, 5.6, -s), v(x, HIGH, -s), 0.03, 6, BRASS);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `cargo test -p zoomer how_much -- --ignored --nocapture`
+    #[test]
+    #[ignore = "only counts"]
+    fn how_much_there_is_to_draw() {
+        let parts: [(&str, fn(&mut Shape)); 17] = [
+            ("carpet", carpet::draw), ("shell", shell::draw), ("lounge", lounge::draw), ("railings", tables::railings), ("tables", tables::tables),
+            ("over", tables::over_the_tables), ("corners", tables::corners), ("on tables", tables::on_the_tables), ("slots", slots::slots),
+            ("bunker", slots::bunker), ("stage", slots::stage), ("bar", bar::bar), ("cage", bar::cage), ("on bar", bar::on_the_bar),
+            ("trophies", bar::trophies), ("signs", signs_about), ("hung", hung),
+        ];
+        for (name, draw) in parts {
+            let mut m = Shape::new();
+            draw(&mut m);
+            let glows = m.take(|f| f.colors[0][3] == 0.0).len();
+            println!("{name}: {} drawn, {} once lit", m.triangles() + glows, light::fine(&m).triangles() + glows);
+        }
+        println!("room: {}", build().triangles());
+        for stand in super::super::crowd() {
+            let all: usize = stand.iter().map(Seat::triangles).sum();
+            println!("{} people: {all}", stand.len());
+        }
+        let moving = |lever: bool| (0..4).map(|k| slots::moving(k, lever).triangles()).collect::<Vec<_>>();
+        println!("figures: {:?}, levers: {:?}", moving(false), moving(true));
     }
 }

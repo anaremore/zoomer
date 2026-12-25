@@ -1,9 +1,9 @@
 //! The floor of the room. It is all flat, so it is what fills the space that has to stay free: a carpet with a pattern,
 //! runners that lead to whatever there is to do, and tiles where drinks are spilled.
 
-use sim::casino::{BAR, BENCHES, CAGE, PITS, POKER, PRIZE, TABLE};
+use sim::{casino::{BAR, BENCHES, CAGE, PITS, POKER, PRIZE, SLOTS, TABLE}, meet::Solid};
 
-use super::{kit::*, *};
+use super::{kit::*, light::SUN, *};
 
 const DEEP: Rgb = 0x155450;
 const LEAF: Rgb = 0x2A8079;
@@ -30,11 +30,15 @@ pub fn draw(m: &mut Shape) {
     let pit = PITS[0];
     runner(m, (0.0, 107.4), (0.0, -pit.s + pit.half_length + 0.35), 2.6);
     runner(m, (0.0, -pit.s - pit.half_length - 0.35), (0.0, 79.6), 1.3);
-    runner(m, (-5.2, 78.3), (CAGE.x - 1.6, 78.3), 1.3);
+    runner(m, (-5.2, 78.3), (18.3, 78.3), 1.3);
     runner(m, (pit.half_width + 0.35, -TABLE.s), (PRIZE.x - 3.4, -TABLE.s), 1.3);
     runner(m, (-pit.half_width - 0.35, -TABLE.s), (POKER.x + PITS[1].half_width + 0.35, -TABLE.s), 1.3);
     // In front of the cage, where one waits.
-    fan(m, v(CAGE.x, LAID + 0.008, -CAGE.s + 1.3), 5.2, 14, [0x26333F, 0x7E2C33, LINE]);
+    // Its middle is under the counter, whose foot has a strip of its own.
+    fan(m, v(CAGE.x, LAID + 0.008, -CAGE.s + 1.12), 5.2, 14, [0x26333F, 0x7E2C33, LINE]);
+    m.floor((CAGE.x - CAGE.half_width - 0.7, CAGE.x + CAGE.half_width + 0.7), (-CAGE.s + 1.1, -CAGE.s + 1.42), LAID + 0.018, 0x26333F);
+    // Under the sun its own rays.
+    fan(m, v(SUN.x, LAID, -BACK + 0.12), 4.2, 14, [0x8A3A2E, 0xD9853C, GOLD]);
     round(m, v(PRIZE.x, LAID, -PRIZE.s), 3.7);
     tiles(m);
     welcome(m, v(0.0, LAID + 0.012, 102.6));
@@ -48,23 +52,36 @@ pub fn draw(m: &mut Shape) {
 /// Dimples, one next to the other as on a ball, with a star in every other one.
 fn pattern(m: &mut Shape) {
     let size = 2.2;
+    let around = |it: Solid, more: f32| ((it.x - it.half_width - more, it.x + it.half_width + more), (-it.s - it.half_length - more, -it.s + it.half_length + more));
+    // The rugs of both tables, the long runner, the tiles, the rug of the lounge, the sand, and what stands on the floor.
+    let mut covers = vec![((-2.6, 2.6), (94.85, 107.4)), ((-5.2, 18.3), (77.0, 79.6)), ((BAR.x - 8.6, BAR.x + 8.6), (73.0, 79.6)), ((-22.6, -10.2), (98.9, 106.3)), ((18.4, 21.6), (78.4, 103.6))];
+    covers.extend(PITS.map(|p| around(p, 0.35)));
+    covers.extend([CAGE, SLOTS[0], SLOTS[1]].map(|p| around(p, 0.0)));
     for i in -10..=10i32 {
         for k in 0..15i32 {
             let c = v(i as f32 * size, PATTERN, 89.7 + (k - 7) as f32 * size);
             let p = |n: i32, r: f32, up: f32| c + v((n as f32 / 20.0 * TAU).cos() * r, up, (n as f32 / 20.0 * TAU).sin() * r);
+            // Nothing where something else lies on all of it.
+            let hides = |r: f32, c: Vec3| covers.iter().any(|(x, z)| c.x - r > x.0 && c.x + r < x.1 && c.z - r > z.0 && c.z + r < z.1);
+            if i < 10 && k < 14 {
+                let between = c + v(size / 2.0, 0.0, size / 2.0);
+                if !hides(0.13, between) {
+                    dot(m, between, 0.13, LINE);
+                }
+            }
+            if hides(1.04, c) {
+                continue;
+            }
             let odd = (i + k) % 2 != 0;
             for n in 0..20 {
                 m.tri(p(n, 0.0, 0.0), p(n + 1, 1.04, 0.0), p(n, 1.04, 0.0), if odd { LEAF } else { SHADOW });
                 m.quad(p(n + 1, 0.86, 0.004), p(n + 1, 0.93, 0.004), p(n, 0.93, 0.004), p(n, 0.86, 0.004), LINE);
             }
             if odd {
-                star(m, c + Vec3::Y * 0.004, 0.66, CARPET[2]);
+                star(m, c + Vec3::Y * 0.004, 0.66, CARPET);
             } else {
                 dot(m, c + Vec3::Y * 0.004, 0.36, 0xA8483A);
-                dot(m, c + Vec3::Y * 0.008, 0.16, CARPET[2]);
-            }
-            if i < 10 && k < 14 {
-                dot(m, c + v(size / 2.0, 0.0, size / 2.0), 0.13, LINE);
+                dot(m, c + Vec3::Y * 0.008, 0.16, CARPET);
             }
         }
     }
