@@ -147,6 +147,12 @@ for one in $which; do
         name=$start-mac-apple-silicon
         mac "$one"
         papers "$folder" $papers
+        if [ "$one" = game ]; then
+            # Only the app gets into the Applications folder, so it has the licences in it as well.
+            cp "$folder/LICENSE.txt" "$folder/Licences of libraries.txt" "$folder/Zoomer.app/Contents/Resources/"
+            codesign --force --sign - "$folder/Zoomer.app"
+            codesign --verify --strict "$folder/Zoomer.app"
+        fi
         rm -f "${out:?}/${name:?}.zip"
         # Without what macOS notes about files. The updater would unpack that as files of their own,
         # and an app with more in it than was signed is refused.
