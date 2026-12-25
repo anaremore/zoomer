@@ -713,7 +713,7 @@ fn row(line: usize) -> ((f32, f32), (f32, f32)) {
 /// What two or one of something bring, as the rules have it.
 fn fewer(what: Symbol, count: usize) -> u32 {
     let stop = |what: Symbol| REEL.iter().position(|s| *s == what).expect("on every reel") as u8;
-    pays([0, 1, 2].map(|i| stop(if i < count { what } else { Symbol::Tire }))) * STAKE
+    pays(0, [0, 1, 2].map(|i| stop(if i < count { what } else { Symbol::Tire }))) * STAKE
 }
 
 /// Where the line that has won is, for the frame around it.

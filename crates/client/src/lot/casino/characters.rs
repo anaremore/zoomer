@@ -1,7 +1,7 @@
 //! The four kinds of machines in the casino: what they are called, what they look like, who stands on top, and what they
-//! have to say. The reels are the same in all of them.
+//! have to say. The reels are the same in all of them. What Dollah says is here as well, how he looks is in `dollah`.
 
-use protocol::slots::{REEL, Symbol};
+use protocol::slots::{HITS, Roll, SPOTS, Symbol, shown};
 
 use super::{glass::Size, symbols::INK, *};
 
@@ -16,7 +16,7 @@ pub struct Character {
     pub trim: Rgb,
     pub glow: Rgb,
     /// What it says when nothing was won.
-    lines: [&'static str; 8],
+    lines: &'static [&'static str],
 }
 
 pub const ALL: [Character; 4] = [
@@ -25,7 +25,7 @@ pub const ALL: [Character; 4] = [
         body: 0x2E7D78,
         trim: 0xD99B2B,
         glow: GOLD,
-        lines: [
+        lines: &[
             "Another pull. We will not tell the handicap committee.",
             "That spin sliced straight into the parking lot.",
             "Take a mulligan. Your bumper already took three.",
@@ -41,7 +41,7 @@ pub const ALL: [Character; 4] = [
         body: 0xC96E4B,
         trim: 0xE8A838,
         glow: 0xFF9A4A,
-        lines: [
+        lines: &[
             "Hook is warm. Leave the transmission in neutral.",
             "That spin had the traction of bald summer tires.",
             "We charge extra if it is stuck in a sand trap.",
@@ -57,7 +57,7 @@ pub const ALL: [Character; 4] = [
         body: 0xD99B2B,
         trim: 0x4A4440,
         glow: AQUA,
-        lines: [
+        lines: &[
             "Digging deeper rarely fixes a bad lie.",
             "You found the only sand trap in a paved lot.",
             "Low gear, high hopes, zero forward progress.",
@@ -73,7 +73,7 @@ pub const ALL: [Character; 4] = [
         body: 0x35809A,
         trim: 0xDDD0BA,
         glow: LIGHT,
-        lines: [
+        lines: &[
             "Sign here. The house already measured your trunk.",
             "Your credit score just missed a two-foot putt.",
             "That spin is now property of the desert.",
@@ -86,20 +86,53 @@ pub const ALL: [Character; 4] = [
     },
 ];
 
+/// There is only one of these, see `sim::casino::DOLLAH`.
+static TOP: Character = Character {
+    name: "Top Dollah",
+    body: 0xFBF0DC,
+    trim: 0xFFB838,
+    glow: 0xFFE49A,
+    lines: &[
+        "Pull quietly. I am asleep.",
+        "Leather seats. Rubber luck.",
+        "I would lend you some. I won't.",
+        "The top is down. So are you.",
+    ],
+};
+
+/// The kind of Top Dollah, after those of all others.
+pub const OWN: usize = ALL.len();
+
 /// Which of them a machine is.
 pub fn kind(machine: usize) -> usize {
-    machine % ALL.len()
+    if machine == casino::DOLLAH { OWN } else { machine % ALL.len() }
 }
 
 pub fn of(machine: usize) -> &'static Character {
-    &ALL[kind(machine)]
+    ALL.get(kind(machine)).unwrap_or(&TOP)
+}
+
+/// What Dollah says to it when he lies on his driveway, or has rolled there. Picked by the pull, as everything they say.
+pub fn says(pull: u32, roll: &Roll) -> &'static str {
+    let up = roll.at > roll.from;
+    let all: &[&'static str] = match roll.hits {
+        0 => &["Finally. Somebody drive me home.", "I roll up. You swing. Mind the paint.", "Uphill all the way. I had it built."],
+        _ if usize::from(roll.at) == SPOTS.len() - 1 => &["Home. Take what you can carry."],
+        HITS => &["Close enough. Leave me here.", "I will walk from here. Tomorrow.", "Send my shell to the polisher."],
+        _ if up => &["Oh, that was me? Lovely.", "Straight past the mailbox.", "Keep going. My slippers are up there."],
+        _ => &["That was the wrong way. I checked.", "I know this ditch. Nice ditch.", "The neighbors are waving again."],
+    };
+    all[pull as usize % all.len()]
 }
 
 /// What a machine says about a pull, if it can be bothered. It never asks for another one.
 pub fn remark(machine: usize, pull: u32, stops: [u8; 3], brings: u32) -> Option<&'static str> {
-    let count = |what: Symbol| stops.iter().filter(|s| REEL[usize::from(**s) % 20] == what).count();
+    let count = |what: Symbol| shown(machine, stops).into_iter().filter(|s| *s == what).count();
     if count(Symbol::Albatross) == 2 {
         return Some("Two albatrosses. The third one saw you drive.");
+    }
+    if brings == 1 {
+        return Some("Lemon law. Money back.");
     }
     if Size::of(brings) >= Some(Size::Good) {
         return Some(["The house is thrilled for you. Truly.", "Well played. It was not, but well played.", "Somebody call the valet. This one can tip."][pull as usize % 3]);
@@ -677,7 +710,7 @@ mod tests {
             println!("{what:?} {}", m.triangles());
         }
         let mut most = 0;
-        for i in 0..sim::casino::MACHINES.min(41) {
+        for i in 0..sim::casino::DOLLAH {
             let kind = kind(i);
             let count = |draw: &dyn Fn(&mut Shape)| {
                 let (mut one, mut m) = (Shape::new(), Shape::new());

@@ -132,7 +132,7 @@ impl Shot {
     }
 
     /// All of it so many seconds later.
-    pub(super) fn later(mut self, seconds: f32) -> Self {
+    pub fn later(mut self, seconds: f32) -> Self {
         for layer in self.layers.iter_mut().flatten() {
             layer.delay += seconds;
         }

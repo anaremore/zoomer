@@ -4,7 +4,8 @@
 //!
 //! Everything is drawn from the middle of its front on the floor, which looks along +z: see `place`.
 
-use sim::casino::ENDS;
+use protocol::slots::{LOT, SPOTS, STAKE, Symbol::{self, *}, THREE_THERE as THREE, TWO_THERE as TWO};
+use sim::casino::DOLLAH;
 
 use super::{glass::{FLOOR, NEXT, ROUND, STRIP, Size, lamp, on_drum, out}, kit::*, reels::Won, symbols::{Finish, INK, Pen}, *};
 use crate::finale::thousands;
@@ -20,34 +21,9 @@ const RUBBER: Rgb = 0x2A2430;
 const PAPER: Rgb = 0xFFFDF2;
 const CHROMES: [Rgb; 4] = [0x9FB0B8, 0xF4F1E6, 0xC9D2D6, 0x4C5663];
 
-/// What is on his reels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Own {
-    Dollah,
-    Fins,
-    Dice,
-    Bag,
-    Key,
-    Lemon,
-}
-
-use Own::*;
-
-// The same as in `protocol::slots` on the way there. Once that has them, these go.
-const STAKE: u32 = protocol::slots::STAKE;
-const LOT: [[Own; 20]; 3] = [
-    [Dollah, Lemon, Key, Bag, Lemon, Dice, Key, Fins, Lemon, Bag, Key, Dice, Lemon, Bag, Key, Fins, Dice, Lemon, Key, Bag],
-    [Dollah, Key, Lemon, Dice, Key, Bag, Lemon, Fins, Key, Lemon, Bag, Dice, Key, Lemon, Bag, Fins, Key, Dice, Bag, Lemon],
-    [Dollah, Key, Lemon, Bag, Key, Dice, Lemon, Key, Fins, Lemon, Key, Bag, Dice, Lemon, Key, Fins, Bag, Key, Dice, Lemon],
-];
-const THREE: [(Own, u32); 5] = [(Dollah, 200), (Fins, 40), (Dice, 20), (Bag, 10), (Lemon, 4)];
-const TWO: [(Own, u32); 2] = [(Dollah, 5), (Lemon, 1)];
-const SPOTS: [u32; 10] = [4, 12, 18, 22, 28, 32, 38, 40, 46, 80];
-
 /// The middle of its front on the floor.
-pub fn place() -> Transform {
-    let end = ENDS[0];
-    stand(end.x, 0.0, end.s - end.half_length, 0.0)
+fn place() -> Transform {
+    reels::place(DOLLAH)
 }
 
 /// The middle of the glass. Everything on it is half as large again as on the other machines.
@@ -113,14 +89,19 @@ pub fn machine(m: &mut Shape) {
     left.add(&side, Transform::from_rotation(Quat::from_rotation_y(-FRAC_PI_2)));
     m.add(&left, Transform::IDENTITY);
     m.add(left.mirrored(), Transform::IDENTITY);
-    m.add(&lever(), lever_at());
-    seat(m);
+}
+
+/// His lever, or his seat while nobody has it, as his lamps show them.
+pub fn moving(lever: bool) -> Shape {
+    let at = if lever { reels::part_at(DOLLAH, true) } else { reels::stool_at(DOLLAH, 0.0) };
+    let (mut it, mut there, mut back) = (Shape::new(), Shape::new(), Shape::new());
+    if lever { it = self::lever() } else { seat(&mut it) }
+    there.add(&it, at);
+    back.add(&spotlit(&there), Transform::from_matrix(at.to_matrix().inverse()));
+    back
 }
 
 // ------------------------------------------------------------------- What moves, slower than everything else in the room
-
-/// The number that the rules give this machine. Whatever is won at it is told as at the others, see `reels::Mood`.
-const MACHINE: usize = 41;
 
 /// Something on his machine that moves, drawn in every way that it can be: like the pages of a flip book.
 #[derive(Component)]
@@ -165,7 +146,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         let shown = if shown { Visibility::Inherited } else { Visibility::Hidden };
         commands.spawn((tag.clone(), Mesh3d(pages[page].clone()), MeshMaterial3d(ink.clone()), home, shown, Lives { what, pages }, bevy::light::NotShadowCaster));
     };
-    add(What::Himself, tee, OPENS.map(|(open, lids)| curled(open, lids)).into_iter().chain([figure(Pose::Up)]).collect());
+    add(What::Himself, tee, OPENS.map(|(open, lids)| curled(open, lids)).into_iter().chain([stands()]).collect());
     add(What::Lids, place(), (0..LIDS).map(|i| lids(i as f32 / (LIDS - 1) as f32)).collect());
     for turn in 0..3 {
         add(What::Lamps(turn), place(), vec![runs(turn)]);
@@ -226,7 +207,7 @@ pub fn lives(time: Res<Time<Real>>, game: Res<Game>, won: Res<Won>, mut all: Que
         return;
     }
     let t = time.elapsed_secs();
-    let mood = won.moods.iter().find(|m| m.machine == MACHINE);
+    let mood = won.moods.iter().find(|m| m.machine == DOLLAH);
     let win = mood.and_then(|m| m.win);
     let large = win.filter(|w| w.0 >= Size::Good);
     let jackpot = win.filter(|w| w.0 == Size::Jackpot).map(|w| w.1);
@@ -234,6 +215,7 @@ pub fn lives(time: Res<Time<Real>>, game: Res<Game>, won: Res<Won>, mut all: Que
         let mut seen = true;
         let page = match it.what {
             What::Himself => {
+                seen = !mood.is_some_and(|m| m.away);
                 let home = self::place() * on_the_tee();
                 let (page, by) = match (jackpot, large) {
                     // Up on his feet, both paws in the air, until the song is over. Then he remembers how tired he is.
@@ -790,7 +772,6 @@ fn windscreen(m: &mut Shape) {
 }
 
 /// How far the drums that turn have to be before the painted ones, for all of a symbol to fit in between.
-#[allow(dead_code, reason = "waits for the rules that call it")]
 pub const BEFORE: f32 = 0.060;
 
 /// `glass::on_drum` for his symbols. They have more layers than others, which are closer together here.
@@ -847,6 +828,47 @@ fn prices(m: &mut Shape, right: bool) {
         let first = !right && i == 0;
         write(m, Face::Slab, &text, c + v(0.0, y - 0.053, 0.005), if first { 0.062 } else { 0.053 }, 0.185, if first || text == "DRIVE" { GOLD } else { LIGHT });
     }
+}
+
+/// Which of the lines in his lists that is, first those on the left.
+pub fn line(shown: [Symbol; 3]) -> Option<usize> {
+    let count = |what: Symbol| shown.iter().filter(|s| **s == what).count();
+    if count(Key) == 3 {
+        return Some(4);
+    }
+    THREE.iter().position(|(what, _)| count(*what) == 3).map(|i| [0, 1, 2, 3, 5][i]).or_else(|| Some(6 + TWO.iter().position(|(what, _)| count(*what) == 2)?))
+}
+
+/// Where that line is, for the frame around it.
+pub fn won(line: usize) -> Transform {
+    let c = v(if line > 3 { LISTS.0 } else { -LISTS.0 }, glass().translation.y, LIP + 0.012);
+    Transform::from_translation(c + Vec3::Y * (0.2575 - (line % 4) as f32 * 0.1705))
+}
+
+/// The frame itself.
+pub fn frame(m: &mut Shape) {
+    signs::rim(m, Vec3::ZERO, (0.208, 0.168), Corner::Round(0.024), 0.0, 0.014, DARK);
+    signs::rim(m, Vec3::Z * 0.004, (0.204, 0.164), Corner::Round(0.022), 0.0, 0.009, SHINE);
+}
+
+/// Where the number is in the header, and what covers it while there is another one to count. From the drums that turn.
+const COUNTS: Vec3 = Vec3::new(0.205, 2.245, -0.110);
+
+pub fn counter(m: &mut Shape) {
+    let mut it = Shape::new();
+    it.glowing();
+    signs::sheet(&mut it, COUNTS - Vec3::Y * 0.008, (0.950, 0.368), Corner::Round(0.050), VELVET);
+    write(&mut it, Face::Slab, "YOU WIN", COUNTS + v(0.0, 0.140, 0.006), 0.078, 0.80, LIGHT);
+    m.add(&it, Transform::from_matrix(reels::in_front(DOLLAH).to_matrix().inverse()));
+}
+
+/// `glass::counted_at` for the header.
+pub fn counted_at(text: &str, i: usize) -> Option<(usize, Transform)> {
+    const LARGE: f32 = 3.0;
+    let (what, x) = super::glass::spaced(text, i)?;
+    let front = reels::in_front(DOLLAH);
+    let at = COUNTS + v(x, if text[i..].starts_with(',') { -0.004 } else { 0.0 } - 0.012, 0.004) * v(LARGE, LARGE, 1.0);
+    Some((what, Transform::from_translation((at - front.translation) / front.scale).with_scale(v(LARGE, LARGE, 1.0) / front.scale)))
 }
 
 /// Where his portrait is, and how large. Its lids are in `lids`.
@@ -989,8 +1011,8 @@ fn on_the_tee() -> Transform {
 }
 
 /// Taken out of the other half of the car.
-pub fn seat(m: &mut Shape) {
-    let z = sim::casino::SEAT;
+fn seat(m: &mut Shape) {
+    let z = 0.0;
     m.lathe(v(0.0, 0.0, z), &[(0.24, 0.0), (0.235, 0.03), (0.10, 0.055), (0.05, 0.08), (0.05, 0.42), (0.12, 0.46)], 16, |i| [OLD_GOLD, GOLD, SHINE, CHROMES[1], OLD_GOLD][i]);
     let cushion = |w: f32, d: f32| plan(w, z + d, z - d, w * 0.55);
     sweep(m, &cushion(0.23, 0.21), &[(-0.06, 0.455), (0.0, 0.48), (0.018, 0.53), (0.0, 0.59), (-0.05, 0.615), (-0.14, 0.62)], true, |i| if i < 1 { WINE } else { ROSE });
@@ -1033,31 +1055,8 @@ pub fn lever() -> Shape {
 
 // ------------------------------------------------------------------- Dollah
 
-#[allow(dead_code, reason = "waits for the rules that call it")]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Pose {
-    /// Nothing to see but a golf ball.
-    Ball,
-    /// Rolled up, with his face out to see who it is.
-    Peeks,
-    /// On his feet, with both paws up and his eyes open. It has been a while.
-    Up,
-}
-
-/// Dollah himself, around the middle of the ball that he is, looking along +z.
-pub fn figure(pose: Pose) -> Shape {
-    match pose {
-        Pose::Ball => curled(0.0, 1.0),
-        Pose::Peeks => curled(1.0, 0.62),
-        Pose::Up => {
-            let mut m = Shape::new();
-            stands(&mut m);
-            m
-        }
-    }
-}
-
-/// On his back in his shell: how far that is open, and how far his eyes are closed.
+/// On his back in his shell, around the middle of the ball that he is, looking along +z: how far that is open, and how far
+/// his eyes are closed.
 fn curled(open: f32, lids: f32) -> Shape {
     let mut m = Shape::new();
     // His shell goes around like the parts of an orange, each a little over the next.
@@ -1160,7 +1159,10 @@ fn paw(m: &mut Shape, at: Transform) {
     m.add(&it, at);
 }
 
-fn stands(m: &mut Shape) {
+/// On his feet, with both paws up and his eyes open. It has been a while.
+fn stands() -> Shape {
+    let mut all = Shape::new();
+    let m = &mut all;
     // From his feet, which are where the ball lies.
     let c = v(0.0, -0.05, 0.0);
     egg(m, c + v(0.0, 0.0, 0.035), v(0.215, 0.270, 0.200), (9, 16), 0xF6DDB4);
@@ -1190,6 +1192,7 @@ fn stands(m: &mut Shape) {
             egg(m, c + v(side * 0.135 + x, -0.338, 0.235), v(0.017, 0.018, 0.034), (4, 8), PAPER);
         }
     }
+    all
 }
 
 /// Silk, and rose, like the seats.
@@ -1223,7 +1226,7 @@ fn leaning(dots: &[Dot], c: Dot, turn: f32) -> Vec<Dot> {
 }
 
 /// In the middle of a box of `symbols::BOX` times `size`, for whoever looks along -z at it.
-pub fn symbol(m: &mut Shape, what: Own, at: Vec3, size: f32) {
+pub fn symbol(m: &mut Shape, what: Symbol, at: Vec3, size: f32) {
     // The bag is the tallest, and leans.
     let size = if what == Bag { size * 0.90 } else { size };
     print(m, at, |m| {
@@ -1234,7 +1237,8 @@ pub fn symbol(m: &mut Shape, what: Own, at: Vec3, size: f32) {
             Dice => dice(pen),
             Bag => bag(pen),
             Key => key(pen),
-            Lemon => lemon(pen),
+            // The others are on all other machines.
+            _ => lemon(pen),
         }
     });
 }
@@ -1282,6 +1286,12 @@ impl Pen<'_> {
         fan(self.m, at, &dots.iter().map(|d| Vec2::from(*d) * self.size).collect::<Vec<_>>(), color);
     }
 
+    /// With the dark line around it.
+    fn lined(&mut self, layer: usize, dots: &[Dot], color: Rgb) {
+        self.flat(layer, &wide(dots, EDGE), LINE);
+        self.flat(layer + 1, dots, color);
+    }
+
     fn bar(&mut self, layer: usize, a: Dot, b: Dot, w: f32, color: Rgb) {
         let (a, b) = (Vec2::from(a), Vec2::from(b));
         let side = (b - a).normalize_or_zero().perp() * w / 2.0;
@@ -1289,87 +1299,86 @@ impl Pen<'_> {
     }
 }
 
-/// Dollah on a rosette, as if he had won it. He gave it to himself.
+/// Dollah on a badge, as if he had won it. He gave it to himself.
 fn face(pen: &mut Pen, lids: f32) {
     portrait(pen);
     tired_eyes(pen, lids);
 }
 
-/// For his head on it: small enough for the shell to be seen all around.
-fn peeping<'a>(pen: &'a mut Pen) -> Pen<'a> {
-    Pen { at: pen.at - Vec3::Y * 0.0125 * pen.size, size: pen.size * 0.84, m: pen.m, finish: pen.finish }
+/// A little larger on every side, for the dark line around it.
+fn wide(dots: &[Dot], by: f32) -> Vec<Dot> {
+    let n = dots.len();
+    let turns = (0..n).map(|i| Vec2::from(dots[i]).perp_dot(dots[(i + 1) % n].into())).sum::<f32>().signum();
+    let out = |i: usize| -(Vec2::from(dots[(i + 1) % n]) - Vec2::from(dots[i % n])).normalize_or_zero().perp() * turns;
+    (0..n).map(|i| {
+        let (a, b) = (out(i + n - 1), out(i));
+        let both = (a + b).normalize_or_zero();
+        (Vec2::from(dots[i]) + both * by / both.dot(b).max(0.7)).into()
+    }).collect()
 }
 
-/// He is wide awake here: the lids are in `tired_eyes`.
+/// The dark line around him and how wide it is, and where his eye is and how large.
+const LINE: Rgb = 0x5E2E12;
+const EDGE: f32 = 0.0034;
+const EYE: (Dot, Dot) = ((0.0405, -0.0010), (0.0125, 0.0120));
+
+/// From the side, as only there one sees all that makes an armadillo: the bowl with its bands, two ears that stand up, and
+/// a small head that is nearly all nose. He is wide awake here: the lid is in `tired_eyes`.
 fn portrait(pen: &mut Pen) {
     pen.round(0, (0.0, 0.0), (0.0850, 0.0850), 28, SHINE);
-    pen.round(1, (0.0, 0.0), (0.0805, 0.0805), 28, 0xE8416A);
-    // His shell is behind him like the roof of a small tent, in bands: one can tell what he is when he rolls up.
-    // They are cut, not stacked: on a reel all of him has to stay close to the drum, or his nose hangs over the frame.
-    let dome = |k: f32| -> Vec<Dot> { (0..=12).map(|i| i as f32 / 12.0 * PI).map(|a| (a.cos() * 0.0700 * k, -0.036 + a.sin() * 0.1105 * k)).collect() };
-    pen.flat(2, &dome(1.045), 0x6E3A10);
-    for (k, color) in [(1.0, 0xF0A02C), (0.840, 0xE08E24), (0.680, 0xD27C1C)] {
-        let (far, near) = (dome(k), dome(k - 0.125));
-        for i in 0..12 {
-            pen.flat(3, &[far[i], far[i + 1], near[i + 1], near[i]], color);
+    pen.round(1, (0.0, 0.0), (0.0805, 0.0805), 28, 0xD9365F);
+    pen.lined(2, &[(-0.054, -0.026), (-0.071, -0.040), (-0.088, -0.046), (-0.072, -0.050), (-0.050, -0.044)], 0xE0912A);
+    for x in [-0.040, 0.008] {
+        pen.lined(2, &[(x - 0.009, -0.034), (x + 0.010, -0.034), (x + 0.013, -0.057), (x - 0.007, -0.057)], 0xE0A050);
+    }
+    // The shell, cut into its bands from one end to the other.
+    let (c, r) = (Vec2::new(-0.013, -0.040), Vec2::new(0.050, 0.086));
+    let on = |k: f32, up: f32| -> Dot { (c + Vec2::new(k * up.cos(), up.sin()) * r).into() };
+    let dome: Vec<Dot> = (0..=14).map(|i| on(1.0, i as f32 / 14.0 * PI)).collect();
+    pen.lined(4, &dome, LINE);
+    let edges = [-1.0f32, -0.46, -0.16, 0.14, 0.44, 1.0];
+    for (i, two) in edges.windows(2).enumerate() {
+        let (from, to) = (two[0] + if i > 0 { 0.030 } else { 0.0 }, two[1] - if i < 4 { 0.030 } else { 0.0 });
+        for k in 0..6 {
+            let (low, high) = (k as f32 / 6.0 * FRAC_PI_2, (k + 1) as f32 / 6.0 * FRAC_PI_2);
+            let color = if i % 4 == 0 { 0xF0A02C } else { 0xFFC94A };
+            pen.flat(6, &[on(from, low), on(to, low), on(to, high), on(from, high)], color);
         }
     }
-    pen.flat(3, &dome(0.520), 0xC06C16);
-    let pen = &mut peeping(pen);
-    for side in [-1.0f32, 1.0] {
-        let s = |all: &[Dot]| all.iter().map(|d| (d.0 * side, d.1)).collect::<Vec<Dot>>();
-        // Round at the top and close together, as only his are.
-        let ear = |k: f32| s(&[(0.007, 0.026), (0.026, 0.026), (0.034, 0.044), (0.034, 0.064), (0.027, 0.0755), (0.017, 0.0755), (0.009, 0.062)].map(|(x, y)| (0.020 + (x - 0.020) * k, 0.052 + (y - 0.052) * k)));
-        pen.flat(10, &ear(1.22), 0x6E3A10);
-        pen.flat(11, &ear(1.0), 0xFFCB52);
-        pen.flat(12, &ear(0.62), 0xFF6F90);
+    // Its brim, like that of a bowl put down on the table.
+    pen.lined(6, &[(-0.060, -0.044), (0.034, -0.044), (0.038, -0.040), (0.036, -0.035), (-0.062, -0.035), (-0.064, -0.040)], 0xD98420);
+    for (x, lean) in [(0.0390, -0.20f32), (0.0225, 0.10)] {
+        let ear = |k: f32| leaning(&[(-0.0060, 0.0), (0.0060, 0.0), (0.0095, 0.018), (0.0070, 0.034), (0.0, 0.042), (-0.0070, 0.034), (-0.0095, 0.018)].map(|(x, y)| (x * k, 0.021 + (y - 0.021) * k)), (x, 0.008), lean);
+        pen.lined(8, &ear(1.0), 0xFFD468);
+        pen.flat(10, &ear(0.58), 0xFF6F90);
     }
-    // A shield of a head, wide at the cheeks, and then nothing but nose.
-    let skull = [(0.0, -0.066), (0.0085, -0.0645), (0.0145, -0.055), (0.0185, -0.036), (0.027, -0.018), (0.043, -0.007), (0.0465, 0.010), (0.038, 0.029), (0.017, 0.040), (-0.017, 0.040), (-0.038, 0.029), (-0.0465, 0.010), (-0.043, -0.007), (-0.027, -0.018), (-0.0185, -0.036), (-0.0145, -0.055), (-0.0085, -0.0645)];
-    let shade: Vec<Dot> = skull.iter().map(|d| (d.0 * 1.10, d.1 * 1.05 - 0.0010)).collect();
-    pen.star(12, (0.0, 0.006), &shade.iter().map(|d| (d.0, d.1 - 0.006)).collect::<Vec<_>>(), 0x6E3A10);
-    pen.star(13, (0.0, 0.006), &skull.map(|d| (d.0, d.1 - 0.006)), 0xFFCB52);
-    // Plates on his forehead, like tiles on a good roof.
-    for (y, w) in [(0.0360, 0.0190), (0.0285, 0.0300)] {
-        let n = 4;
-        for i in 0..n {
-            let (a, b) = (mix(-w, w, i as f32 / n as f32), mix(-w, w, (i + 1) as f32 / n as f32));
-            pen.flat(14, &[(a + 0.0010, y), ((a + b) / 2.0, y - 0.0042), (b - 0.0010, y), (b - 0.0010, y + 0.0016), (a + 0.0010, y + 0.0016)], 0xD98E22);
-        }
-    }
-    pen.flat(14, &[(0.0, -0.062), (0.0070, -0.0605), (0.0115, -0.052), (0.0135, -0.034), (0.0080, -0.010), (-0.0080, -0.010), (-0.0135, -0.034), (-0.0115, -0.052), (-0.0070, -0.0605)], 0xFFEDB8);
-    for y in [-0.0215, -0.0285, -0.0355] {
-        pen.bar(15, (-0.0075, y), (0.0075, y), 0.0020, 0xD99A3A);
-    }
-    pen.round(15, (0.0, -0.0530), (0.0108, 0.0082), 12, 0x8E2A4A);
-    pen.round(16, (-0.0036, -0.0500), (0.0034, 0.0021), 6, 0xFFB9C6);
-    for side in [-1.0f32, 1.0] {
-        let c = (side * 0.0225, 0.0100);
-        let (w, h) = (0.0170, 0.0160);
-        pen.round(14, c, (w + 0.0020, h + 0.0020), 14, 0x6E3A10);
-        pen.round(15, c, (w, h), 14, PAPER);
-        pen.round(16, (c.0 - side * 0.0020, c.1 - 0.0055), (0.0076, 0.0080), 12, INK);
-        pen.round(17, (c.0 - side * 0.0020 + 0.0022, c.1 - 0.0032), (0.0022, 0.0022), 6, PAPER);
-        // He is amused. A little, and only on the outside.
-        pen.bar(14, (side * 0.0165, -0.0330), (side * 0.0225, -0.0245), 0.0028, 0x8A4A12);
-    }
+    // First the nose, then the head it hangs on, in one piece.
+    let skull = [(0.0940, -0.0430), (0.0935, -0.0350), (0.0640, -0.0060), (0.0560, 0.0090), (0.0420, 0.0170), (0.0260, 0.0150), (0.0170, 0.0030), (0.0180, -0.0130), (0.0300, -0.0240), (0.0480, -0.0280), (0.0880, -0.0460)];
+    pen.flat(11, &wide(&skull, EDGE), LINE);
+    pen.flat(12, &skull, 0xFFD468);
+    pen.flat(13, &[(0.0940, -0.0430), (0.0710, -0.0300), (0.0480, -0.0215), (0.0300, -0.0240), (0.0480, -0.0280), (0.0880, -0.0460)], 0xF0B050);
+    pen.round(13, (0.0925, -0.0385), (0.0078, 0.0072), 12, LINE);
+    pen.round(14, (0.0925, -0.0385), (0.0056, 0.0050), 10, 0xA82E54);
+    // He is amused. A little.
+    pen.bar(14, (0.0560, -0.0235), (0.0740, -0.0310), 0.0026, LINE);
+    let (at, (w, h)) = EYE;
+    pen.round(14, at, (w + 0.0022, h + 0.0022), 14, LINE);
+    pen.round(15, at, (w, h), 14, PAPER);
+    pen.round(16, (at.0 + 0.0034, at.1 - 0.0038), (0.0060, 0.0066), 12, INK);
+    pen.round(17, (at.0 + 0.0052, at.1 - 0.0016), (0.0019, 0.0019), 6, PAPER);
 }
 
-/// How far his eyes are closed, from 0 to 1. One lid hangs a little more than the other.
+/// How far his eye is closed, from 0 to 1. Its lid hangs lower towards the nose.
 fn tired_eyes(pen: &mut Pen, lids: f32) {
-    let pen = &mut peeping(pen);
-    for side in [-1.0f32, 1.0] {
-        let c = (side * 0.0225, 0.0100);
-        let (w, h) = (0.0170, 0.0160);
-        // The lid, with a dark edge.
-        let cut = mix(1.0f32, -1.0, lids).clamp(-0.98, 0.98).asin();
-        let lid = |k: f32, down: f32| -> Vec<Dot> {
-            let all: Vec<Dot> = (0..=8).map(|i| mix(cut, PI - cut, i as f32 / 8.0)).map(|a| (a.cos() * w * k, a.sin() * h * k)).enumerate().map(|(i, d)| if i == 0 || i == 8 { (d.0, d.1 - down) } else { d }).collect();
-            leaning(&all, c, -side * 0.10)
-        };
-        pen.flat(18, &lid(1.12, 0.0030), 0x6E3A10);
-        pen.flat(19, &lid(1.12, 0.0), 0xF0A02C);
-    }
+    let (c, (w, h)) = EYE;
+    // The lid, with a dark edge.
+    let cut = mix(1.0f32, -1.0, lids).clamp(-0.98, 0.98).asin();
+    let lid = |k: f32, down: f32| -> Vec<Dot> {
+        let all: Vec<Dot> = (0..=8).map(|i| mix(cut, PI - cut, i as f32 / 8.0)).map(|a| (a.cos() * w * k, a.sin() * h * k)).enumerate().map(|(i, d)| if i == 0 || i == 8 { (d.0, d.1 - down) } else { d }).collect();
+        leaning(&all, c, -0.14)
+    };
+    pen.flat(18, &lid(1.14, 0.0030), LINE);
+    pen.flat(19, &lid(1.14, 0.0), 0xF0A02C);
 }
 
 /// As long as his driveway, nearly.
@@ -1542,8 +1551,7 @@ pub const BOARD: (f32, f32) = (0.728, 0.440);
 pub const ROLLED: f32 = 0.0335;
 
 /// Where a spot is on the board: the street below, then up to the right, around the bend, and back to the garage.
-#[allow(dead_code, reason = "waits for the rules that call it")]
-pub fn spot(i: usize) -> Vec3 {
+fn spot(i: usize) -> Vec3 {
     along(i.min(SPOTS.len() - 1) as f32)
 }
 
@@ -1562,14 +1570,12 @@ pub fn along(at: f32) -> Vec3 {
     }
 }
 
-/// Where all of it is in the space of the glass: before the drums that turn, and flat enough to stay behind the frame.
-#[allow(dead_code, reason = "waits for the rules that call it")]
+/// Where all of it is, seen from the drums that turn: before them, and flat enough to stay behind the frame.
 pub fn on_the_glass() -> Transform {
-    Transform::from_xyz(0.0, 0.0, 0.100).with_scale(v(1.0, 1.0, 0.55))
+    Transform::from_xyz(0.0, 0.0, 0.100 - BEFORE).with_scale(v(1.0, 1.0, 0.55))
 }
 
 /// The driveway with what each place brings, but without him.
-#[allow(dead_code, reason = "waits for the rules that call it")]
 pub fn driveway(m: &mut Shape) {
     print(m, Vec3::ZERO, land);
     m.glowing();
@@ -1677,8 +1683,7 @@ fn street(m: &mut Shape) {
     quad((0.012, 0.026), (0.084, 0.092), 0.056, SHINE);
 }
 
-/// Around a spot, in this color: gold where he is, `AQUA` where a putt can end and `ROSE` where a drive can.
-#[allow(dead_code, reason = "waits for the rules that call it")]
+/// Around a spot, in this color: `AQUA` where a putt can end and `ROSE` where a drive can.
 pub fn mark(m: &mut Shape, color: Rgb) {
     print(m, Vec3::Z * 0.056, |m| {
         let pen = &mut Pen { m, finish: &PIN, at: Vec3::ZERO, size: 1.0 };
@@ -1687,8 +1692,21 @@ pub fn mark(m: &mut Shape, color: Rgb) {
     });
 }
 
+/// Where he is on the board, and how far he has turned: as he rolls, and upright where he stops.
+pub fn on_his_way(now: f32, to: f32) -> Transform {
+    // To the right on the lower road and to the left on the upper one.
+    let turned = |at: f32| ((at - 4.5).max(0.0) - at.min(4.5)) * 0.128 / ROLLED;
+    Transform::from_translation(along(now)).with_rotation(Quat::from_rotation_z(turned(now) - turned(to)))
+}
+
+/// What he was just hit with, up in the sky, for everybody who looks on.
+pub fn told(m: &mut Shape, hard: bool) {
+    let at = v(-0.050, 0.186, 0.066);
+    signs::sheet(m, at, (0.190, 0.056), Corner::Round(0.018), DARK);
+    write(m, Face::Slab, if hard { "DRIVE" } else { "PUTT" }, at + Vec3::Z * 0.006, 0.046, 0.165, if hard { ROSE } else { AQUA });
+}
+
 /// Dollah on his way, in the middle of a spot, to be turned around his own middle: dents, ears, and one closed eye.
-#[allow(dead_code, reason = "waits for the rules that call it")]
 pub fn rolled(m: &mut Shape) {
     print(m, Vec3::Z * 0.066, ball);
 }
@@ -1729,7 +1747,7 @@ fn sample(m: &mut Shape, at: usize) {
     let mut ball = Shape::new();
     rolled(&mut ball);
     it.add(&ball, Transform::from_translation(spot(at)));
-    m.add(&it, on_the_glass());
+    m.add(&it, Transform::from_xyz(0.0, 0.0, BEFORE) * on_the_glass());
 }
 
 /// All there is of him, for the test that looks for flickering: the machine with him on it, or what comes up in a game.
@@ -1738,11 +1756,14 @@ pub fn all(played: bool) -> Shape {
     let mut m = Shape::new();
     if played {
         sample(&mut m, 4);
-        m.add(&figure(Pose::Up), Transform::from_xyz(2.0, 0.0, 0.0));
-        m.add(&figure(Pose::Ball), Transform::from_xyz(4.0, 0.0, 0.0));
+        m.add(&stands(), Transform::from_xyz(2.0, 0.0, 0.0));
+        m.add(&curled(0.0, 1.0), Transform::from_xyz(4.0, 0.0, 0.0));
     } else {
         machine(&mut m);
-        m.add(&figure(Pose::Peeks), on_the_tee());
+        let mut stool = Shape::new();
+        seat(&mut stool);
+        m.add(&lever(), lever_at()).add(&stool, Transform::from_xyz(0.0, 0.0, 0.44));
+        m.add(&curled(1.0, 0.62), on_the_tee());
         m.add(&lids(0.5), Transform::IDENTITY).add(&heap(true), Transform::IDENTITY);
         for turn in 0..3 {
             m.add(&runs(turn), Transform::IDENTITY);
@@ -1774,17 +1795,17 @@ mod tests {
         }
         let mut m = Shape::new();
         driveway(&mut m);
-        println!("driveway {}, himself {:?}", m.triangles(), [Pose::Ball, Pose::Peeks, Pose::Up].map(|p| figure(p).triangles()));
+        println!("driveway {}, himself {:?}", m.triangles(), [curled(0.0, 1.0), curled(1.0, 0.62), stands()].map(|it| it.triangles()));
         let mut lit = Shape::new();
         draw(&mut lit);
-        let moves = lids(0.5).triangles() + (0..3).map(|turn| runs(turn).triangles()).max().unwrap_or(0) + figure(Pose::Peeks).triangles();
+        let moves = lids(0.5).triangles() + (0..3).map(|turn| runs(turn).triangles()).max().unwrap_or(0) + curled(1.0, 0.62).triangles() + moving(true).triangles() + moving(false).triangles();
         println!("lids {}, lamps {:?}, heap {:?}, all of it while nobody plays {}", lids(0.5).triangles(), [0, 1, 2].map(|turn| runs(turn).triangles()), [false, true].map(|full| heap(full).triangles()), lit.triangles() + moves);
         assert!(lit.triangles() + moves <= 25_000);
     }
 
     #[test]
     fn nobody_has_won_where_nobody_sits() {
-        let line: [Own; 3] = std::array::from_fn(|i| LOT[i][STILL[i] as usize]);
+        let line: [Symbol; 3] = std::array::from_fn(|i| LOT[i][STILL[i] as usize]);
         assert!(line.iter().all(|a| line.iter().filter(|b| *b == a).count() == 1), "{line:?}");
     }
 }

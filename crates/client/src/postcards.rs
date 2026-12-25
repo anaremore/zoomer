@@ -48,7 +48,9 @@
 //!   turn, 2 is the end of the round and 3 is before it. With 4 all of them play the slots, 5 has
 //!   the bunker open, and 6 shows what was in it. With 7 to 11 they pull shortly before the picture, or just as the
 //!   clip begins: 7 loses, 8 is good, 10 a jackpot and 11 small. With 9 it is a hand of poker. `pulls=0.3`: they do
-//!   so that many seconds into the clip
+//!   so that many seconds into the clip. From 12 to 15 it is Top Dollah: 12 is his jackpot, 15 gives the stake back,
+//!   and 13 and 14 are three keys. He is hit 6 and 10 seconds after the pull, up into his garage or back down, so
+//!   `pulls=-5` shows the open driveway with its first choice, `pulls=-7` how he rolls, and `pulls=-9` the second one
 //! - `film=62`: that many seconds into the program of the drive-in
 //! - `tee=MAT,AIM,POWER,WHEN`: hits a ball off the roof of The Loft from there, so many seconds before the picture
 //! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap
@@ -513,8 +515,22 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
                 (room.poker, room.hole) = (Some(crate::lot::casino::poker_sample(others)), Some([protocol::cards::Card(0), protocol::cards::Card(13)]));
             } else if card.table > 3 {
                 // Three albatrosses for the player, and nothing for whoever sits beside them.
-                room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], bunker: None, last: None }).collect();
-                if card.table > 6 {
+                room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], ..default() }).collect();
+                if card.table > 11 {
+                    use protocol::slots::{DRIVE, PUTT, Roll, rolls};
+                    let since = rack.frame as f32 / RATE as f32 - card.after - card.pulls.unwrap_or(if card.clip > 0.0 { 0.0 } else { -2.9 });
+                    let play = &mut room.slots[0];
+                    (play.machine, play.pull) = (sim::casino::DOLLAH as u8, 99 + u32::from(since > 0.0));
+                    play.stops = match card.table { 12 => [0; 3], 15 => [1, 2, 0], _ => [2, 1, 1] };
+                    if matches!(card.table, 13 | 14) && (0.0..14.5).contains(&since) {
+                        let up = card.table == 13;
+                        let (begins, clubs) = if up { (5, [DRIVE, DRIVE]) } else { (4, [PUTT, DRIVE]) };
+                        let hits = usize::from(since > 6.0) + usize::from(since > 10.0);
+                        let at = |hits: usize| clubs[..hits].iter().fold(begins, |at, far| rolls(at, *far, up));
+                        let before = hits.saturating_sub(1);
+                        play.roll = Some(Roll { hits: hits as u8, at: at(hits) as u8, from: at(before) as u8, hard: hits > 0 && clubs[before] == DRIVE, until: 0 });
+                    }
+                } else if card.table > 6 {
                     let pulled = rack.frame as f32 > (card.after + card.pulls.unwrap_or(if card.clip > 0.0 { -2.0 } else { -2.9 })) * RATE as f32;
                     let stops = match card.table { 7 => [1, 3, 7], 8 => [3, 8, 12], 10 => [0, 0, 0], _ => [0, 0, 3] };
                     // The jackpot is for everybody, to see it on several kinds of machines.

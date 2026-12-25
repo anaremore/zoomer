@@ -53,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 42;
+pub const VERSION: u16 = 43;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -1344,7 +1344,7 @@ mod tests {
             heist: Some(Heist { round: 7, of: 8, robber: 3 }),
             hole: Some([cards::Card(51); 2]),
             settled: vec![cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }; cards::SETTLED],
-            slots: vec![slots::Play { player: u8::MAX, machine: u8::MAX, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }), last: Some((u32::MAX, 36)) }; MAX_PLAYERS],
+            slots: vec![slots::Play { player: u8::MAX, machine: u8::MAX, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }), last: Some((u32::MAX, 36)), roll: Some(slots::Roll { hits: 2, at: 9, from: 8, hard: true, until: u32::MAX }) }; MAX_PLAYERS],
             tees: vec![tees::Shot { player: u8::MAX, count: u32::MAX, drive: tees::Drive { mat: 3, aim: -127, power: u8::MAX } }; MAX_PLAYERS],
             poker: Some(poker::Table {
                 last: vec![(u8::MAX, cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }); 3 * MAX_PLAYERS],

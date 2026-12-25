@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 
 use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster};
-use protocol::slots::{Bunker, ENTRY, FINDS, Find, Play, REEL, STAKE, Symbol, THREE, opens, pays};
-use sim::casino::{SEAT, machine};
+use protocol::slots::{Bunker, DRIVE, ENTRY, FINDS, Find, HITS, PUTT, Play, ROLLS, Roll, SPOTS, STAKE, Symbol, THREE, opens, pays, reel as strip, rolls, shown, starts};
+use sim::{TICK_RATE, casino::{DOLLAH, SEAT, machine}};
 
-use super::{glass::{BEFORE, Size, counted, counted_at, known, on_drum}, symbols::{ENAMEL, FINISHES, INK, symbol}, *};
+use super::{glass::{BEFORE, Size, counted, counted_at, known, on_drum}, kit::ROSE, symbols::{ENAMEL, FINISHES, INK, symbol}, *};
 use crate::{audio::{Interlude, Play as Sound, casino as sounds, shows}, callouts::{Callout, Kind}, finale::thousands, net::{Session, Status}, scene::{Draw, Eye, Look}, signs::disk};
 
 /// When each reel stands still, in seconds after the pull, and when everybody has seen what it is.
@@ -45,23 +45,23 @@ pub fn plays<'a>(game: &Game, session: &'a Session) -> &'a [Play] {
 
 /// The middle of its front on the floor, turned towards whoever plays.
 pub fn place(i: usize) -> Transform {
-    let (x, s, side) = machine(i);
-    stand(x + side * apart(i), 0.0, s, side * FRAC_PI_2)
+    let (x, s, (dx, ds)) = machine(i);
+    stand(x + dx * apart(i), 0.0, s, dx.atan2(-ds))
 }
 
 /// `machine` counts from the middle of the island, where both rows would stand inside each other and hide their glass.
 fn apart(i: usize) -> f32 {
-    if i < 17 { 0.0 } else { 0.70 }
+    if matches!(i, 0..17 | DOLLAH) { 0.0 } else { 0.70 }
 }
 
-/// Where the stool of a machine stands: 0 is under the buttons, 1 is where one sits on it.
+/// Where the stool of a machine stands: 0 is under the buttons, 1 is where one sits on it. Dollah has a bumper there.
 pub fn stool_at(i: usize, out: f32) -> Transform {
-    place(i) * Transform::from_xyz(0.0, 0.0, mix(0.25, SEAT, out))
+    place(i) * Transform::from_xyz(0.0, 0.0, mix(if i == DOLLAH { 0.44 } else { 0.25 }, SEAT, out))
 }
 
 pub fn stool(i: usize) -> (f32, f32) {
-    let (x, s, side) = machine(i);
-    (x + side * (apart(i) + SEAT), s)
+    let (x, s, (dx, ds)) = machine(i);
+    (x + dx * (apart(i) + SEAT), s + ds * SEAT)
 }
 
 /// How far a reel has come so many seconds after the pull, in symbols.
@@ -104,6 +104,19 @@ struct Spins {
     /// What a win lights up: its row in the list, and the line across the glass.
     row: Entity,
     line: Entity,
+    /// The driveway: how it stands or last stood, how far its board has come down, and what is on it.
+    roll: Option<Roll>,
+    down: f32,
+    way: Option<Way>,
+}
+
+/// What moves on the driveway: himself, a ring around every place where he can end, and what he was hit with.
+#[derive(Clone, Copy)]
+struct Way {
+    board: Entity,
+    ball: Entity,
+    rings: [Entity; 4],
+    club: Entity,
 }
 
 /// Every mesh that a machine needs while somebody plays it.
@@ -113,6 +126,7 @@ struct Kit {
     digits: Vec<Handle<Mesh>>,
     /// By the kind as well, and then as it is, for a good win and for a jackpot.
     front: [[Handle<Mesh>; 3]; 4],
+    own: OwnKit,
     lists: [Handle<Mesh>; 4],
     /// For the best line, and for the others.
     rows: [Handle<Mesh>; 2],
@@ -132,6 +146,22 @@ struct Kit {
     finds: [[Handle<Mesh>; 3]; 3],
 }
 
+/// The same for Top Dollah, who has everything his own way.
+struct OwnKit {
+    symbols: Vec<Handle<Mesh>>,
+    front: Handle<Mesh>,
+    line: Handle<Mesh>,
+    row: Handle<Mesh>,
+    board: Handle<Mesh>,
+    ball: Handle<Mesh>,
+    /// Where a putt ends, and where a drive does.
+    rings: [Handle<Mesh>; 2],
+    clubs: [Handle<Mesh>; 2],
+}
+
+/// The symbols that only he has begin here in `Symbol::ALL`.
+const OWN_SYMBOLS: usize = 6;
+
 impl Kit {
     fn new(meshes: &mut Assets<Mesh>) -> Self {
         let mut one = |draw: &dyn Fn(&mut Shape)| {
@@ -144,6 +174,21 @@ impl Kit {
             symbols: FINISHES.map(|finish| THREE.map(|(what, _)| one(&|m| symbol(m, finish, what, Vec3::ZERO, 1.0)))),
             digits: (0..glass::DIGITS.len()).map(|i| one(&|m| glass::digit(m, i))).collect(),
             front: [0, 1, 2, 3].map(|kind| [None, Some(Size::Good), Some(Size::Jackpot)].map(|win| one(&|m| _ = m.add(&panel(kind, win), Transform::IDENTITY)))),
+            own: OwnKit {
+                symbols: Symbol::ALL[OWN_SYMBOLS..].iter().map(|what| one(&|m| dollah::symbol(m, *what, Vec3::ZERO, 1.0))).collect(),
+                front: one(&|m| {
+                    let mut clean = Shape::new();
+                    clean.glowing();
+                    dollah::drums(&mut clean);
+                    m.add(&clean, in_front(DOLLAH));
+                }),
+                line: one(&dollah::counter),
+                row: one(&dollah::frame),
+                board: one(&dollah::driveway),
+                ball: one(&dollah::rolled),
+                rings: [AQUA, ROSE].map(|color| one(&|m| dollah::mark(m, color))),
+                clubs: [false, true].map(|hard| one(&|m| dollah::told(m, hard))),
+            },
             lists: [0, 1, 2, 3].map(|kind| one(&|m| logos::list(m, kind))),
             rows: [0, 1].map(|line| one(&|m| logos::frame(m, line))),
             jackpot: one(&logos::jackpot),
@@ -191,6 +236,8 @@ pub struct Mood {
     pub win: Option<(Size, f32)>,
     /// Nothing came of it.
     pub lost: bool,
+    /// Dollah is on his driveway, so he is nowhere else.
+    pub away: bool,
 }
 
 impl Won {
@@ -236,16 +283,22 @@ fn spin(
     let dt = time.delta_secs().min(0.1);
     for play in plays {
         // The machines of others are heard from where they are.
+        let here = usize::from(play.machine);
+        let kind = characters::kind(here);
         let mut heard = |shot| plays_sound.write(Sound(near(shot, place(play.machine.into()).translation + Vec3::Y * 1.4, &eye)));
         let it = there.entry(play.player).or_insert_with(|| {
             let ink = MeshMaterial3d(look.ink.clone());
             let part = |mesh: &Handle<Mesh>, shown: Visibility| (Mesh3d(mesh.clone()), ink.clone(), Transform::default(), shown, NotShadowCaster, RenderLayers::layer(0));
             let root = commands.spawn((place(play.machine.into()), Visibility::default())).id();
-            let glass = commands.spawn((in_front(), Visibility::default(), ChildOf(root))).id();
-            let front = commands.spawn((part(&kit.front[characters::kind(play.machine.into())][0], Visibility::Inherited), ChildOf(root))).id();
-            commands.spawn((part(&kit.lists[characters::kind(play.machine.into())], Visibility::Hidden), logos::Listed(play.machine.into()), ChildOf(root)));
+            let own = here == DOLLAH;
+            let glass = commands.spawn((in_front(here), Visibility::default(), ChildOf(root))).id();
+            let front = commands.spawn((part(if own { &kit.own.front } else { &kit.front[kind][0] }, Visibility::Inherited), ChildOf(root))).id();
+            // His own list is always there.
+            if !own {
+                commands.spawn((part(&kit.lists[kind], Visibility::Hidden), logos::Listed(here), ChildOf(root)));
+            }
             let row = commands.spawn((part(&kit.rows[0], Visibility::Hidden), ChildOf(root))).id();
-            let line = commands.spawn((part(&kit.line, Visibility::Hidden), ChildOf(glass))).id();
+            let line = commands.spawn((part(if own { &kit.own.line } else { &kit.line }, Visibility::Hidden), ChildOf(glass))).id();
             let lights = commands.spawn((part(&kit.bulbs[0], Visibility::Hidden), ChildOf(glass))).id();
             let symbols = (0..15).map(|_| commands.spawn((part(&kit.digits[0], Visibility::Hidden), ChildOf(glass))).id()).collect();
             let bunker = commands.spawn((part(&kit.board, Visibility::Hidden), ChildOf(glass))).id();
@@ -253,13 +306,19 @@ fn spin(
             let (ring, dozer) = (on_it(&kit.ring), on_it(&kit.dozer));
             let (flags, finds) = ([(); 3].map(|()| on_it(&kit.flag)), [(); 3].map(|()| on_it(&kit.finds[0][0])));
             let guest = commands.spawn((part(&kit.truck, Visibility::Hidden), ChildOf(glass))).id();
-            let win = Some((pays(play.stops), SEEN)).filter(|w| w.0 > 0 && play.pull > 0);
-            Spins { play: *play, from: play.stops, age: 60.0, root, symbols, lights, win, dug: false, sand: None, since: 60.0, bunker, ring, dozer, flags, finds, guest, front, row, line }
+            let way = own.then(|| {
+                let board = commands.spawn((part(&kit.own.board, Visibility::Hidden), ChildOf(glass))).id();
+                let mut on_it = |mesh: &Handle<Mesh>| commands.spawn((part(mesh, Visibility::Hidden), ChildOf(board))).id();
+                let rings = [0, 0, 1, 1].map(|i| on_it(&kit.own.rings[i]));
+                Way { board, ball: on_it(&kit.own.ball), rings, club: on_it(&kit.own.clubs[0]) }
+            });
+            let win = Some((pays(here, play.stops), SEEN)).filter(|w| w.0 > 0 && play.pull > 0);
+            Spins { play: *play, from: play.stops, age: 60.0, root, symbols, lights, win, dug: false, sand: None, since: 60.0, bunker, ring, dozer, flags, finds, guest, front, row, line, roll: None, down: 0.0, way }
         });
         if it.play.pull != play.pull {
             (it.from, it.play, it.age) = (it.play.stops, *play, 0.0);
             (it.win, it.dug) = (None, false);
-            heard(sounds::pull());
+            heard(if here == DOLLAH { sounds::purrs() } else { sounds::pull() });
         }
         let before = it.age;
         it.age += dt;
@@ -270,12 +329,13 @@ fn spin(
             }
         }
         if comes(SEEN) {
-            let times = pays(play.stops);
+            let times = pays(here, play.stops);
             it.win = (times > 0).then_some((times, SEEN));
             match Size::of(times) {
-                None if opens(play.stops) => _ = heard(sounds::opens()),
-                None if times == 0 => {}
-                None | Some(Size::Small) => _ = heard(shows::coins()),
+                None if opens(here, play.stops) || starts(here, play.stops) => _ = heard(sounds::opens()),
+                // Two lemons only give back the stake, which is no win.
+                None => {}
+                Some(Size::Small) => _ = heard(shows::coins()),
                 Some(Size::Good) => _ = (heard(shows::coins()), heard(shows::till()), heard(sounds::honks())),
                 Some(Size::Jackpot) => {
                     // Everybody hears it, wherever they are.
@@ -283,15 +343,14 @@ fn spin(
                     _ = (heard(shows::coins()), heard(shows::till()));
                     // Whoever sits there is told by the machine, and how much it is it still counts.
                     if play.player != you {
-                        let name = session.room.iter().flat_map(|r| &r.players).find(|p| p.id == play.player).map_or("", |p| p.name.trim());
-                        news = Some(format!("JACKPOT\n{}, at {}", if name.is_empty() { "Somebody" } else { name }, characters::of(play.machine.into()).name));
+                        news = Some(format!("JACKPOT\n{}, at {}", name_of(&session, play.player), characters::of(here).name));
                     }
                 }
             }
         }
         // Now and then a lost line is towed away, one symbol after the other.
-        let lost = pays(play.stops) == 0 && !opens(play.stops);
-        let tows = (lost && play.pull % 3 == 1).then(|| -0.42 + (it.age - TOWS) * TOWING).filter(|x| *x > -0.42);
+        let lost = pays(here, play.stops) == 0 && !opens(here, play.stops) && !starts(here, play.stops);
+        let tows = (lost && kind < characters::OWN && play.pull % 3 == 1).then(|| -0.42 + (it.age - TOWS) * TOWING).filter(|x| *x > -0.42);
         if tows.is_some() && comes(TOWS + 0.02) {
             heard(sounds::tows());
         }
@@ -303,8 +362,44 @@ fn spin(
             }
         }
         let open = it.sand.filter(|_| it.age > SEEN + 0.6);
+        // The driveway. He is hit, rolls, and everybody sees where he stops before anything is said about it.
+        if it.roll != play.roll && let Some(roll) = play.roll {
+            it.since = if it.age > 50.0 { 60.0 } else { 0.0 };
+            it.roll = Some(roll);
+            if roll.hits > 0 && it.since == 0.0 {
+                heard(if roll.hard { sounds::drive() } else { sounds::putt() });
+                heard(sounds::rolls(roll.at > roll.from));
+            }
+        }
+        if let Some(roll) = it.roll {
+            let to = if play.roll.is_some() && it.age > COMES_DOWN { 1.0 } else { 0.0 };
+            it.down += (to - it.down).clamp(-dt / 0.35, dt / 0.35);
+            if roll.hits == 0 && comes(ROLLED_UP - ROLLS_IN) {
+                heard(sounds::rolls(true));
+            }
+            if roll.hits > 0 && (it.since..it.since + dt).contains(&ROLLING) {
+                heard(if roll.at > roll.from { sounds::golden() } else { sounds::boot() });
+                if roll.hits >= HITS {
+                    // The points are theirs once he sleeps, but everybody sees it now.
+                    it.win = Some((roll.brings(), it.age));
+                    heard(shows::coins().later(0.5));
+                    if roll.brings() >= HORN {
+                        _ = (heard(shows::till().later(0.5)), heard(sounds::honks().later(0.6)));
+                    }
+                    if Size::of(roll.brings()) == Some(Size::Jackpot) {
+                        *song = Size::Jackpot.lasts();
+                        if play.player != you {
+                            news = Some(format!("TOP DOLLAH\n{} drove him home. {} points", name_of(&session, play.player), thousands(roll.brings() * STAKE)));
+                        }
+                    }
+                }
+            }
+            if play.roll.is_none() && it.down == 0.0 {
+                it.roll = None;
+            }
+        }
         // What the small window says. It stays there until the next pull. What was dug up has been counted already.
-        let stakes = pays(it.play.stops);
+        let stakes = pays(here, it.play.stops);
         let win = it.win.map(|(stakes, from)| (stakes, it.age - from, if it.dug { stakes * STAKE } else { counted(it.age - from, stakes, stakes * STAKE) }));
         let size = win.and_then(|w| Some((Size::of(w.0)?, w.1)));
         let says = match open {
@@ -313,7 +408,8 @@ fn spin(
                 let new = sand.picked.filter(|_| it.since <= FOUND).map_or(0, |(trap, finds)| finds[usize::from(trap) % 3].brings(sand.dig));
                 Some(sand.won.saturating_sub(new) * STAKE)
             }
-            None => win.map(|w| w.2),
+            // That he gives back the stake is said, but nobody counts it.
+            None => win.filter(|_| here != DOLLAH || size.is_some()).map(|w| w.2),
         }.map(thousands);
         for (i, entity) in it.symbols.iter().enumerate() {
             let Ok((mut place, mut shown, mut mesh)) = parts.get_mut(*entity) else { continue };
@@ -323,10 +419,11 @@ fn spin(
             let which = nearest as i32 + i as i32 % 5 - 2;
             // The outer two of each reel are out of sight once it stands, and write in that window.
             if let Some(text) = says.as_ref().filter(|_| matches!(i % 5, 0 | 4)) {
-                let to = counted_at(text, reel * 2 + usize::from(i % 5 == 4));
+                let nth = reel * 2 + usize::from(i % 5 == 4);
+                let to = if here == DOLLAH { dollah::counted_at(text, nth) } else { counted_at(text, nth).map(|(digit, at)| (digit, Transform::from_translation(at - Vec3::Z * BEFORE))) };
                 shown.set_if_neq(if to.is_some() { Visibility::Inherited } else { Visibility::Hidden });
                 if let Some((digit, at)) = to {
-                    place.set_if_neq(Transform::from_translation(at - Vec3::Z * BEFORE));
+                    place.set_if_neq(at);
                     if mesh.0 != kit.digits[digit] {
                         mesh.0 = kit.digits[digit].clone();
                     }
@@ -334,7 +431,12 @@ fn spin(
                 continue;
             }
             // The bunker needs the room, and covers them anyway.
-            let mut to = on_drum(reel, which as f32 - now).filter(|_| open.is_none());
+            let above = which as f32 - now;
+            let mut to = if here == DOLLAH { dollah::on_reel(reel, above) } else { on_drum(reel, above) }.filter(|_| open.is_none() && it.down < 1.0);
+            // Three keys turn, all of them at once.
+            if let Some(to) = to.as_mut().filter(|_| it.roll.is_some() && above == 0.0) {
+                to.rotation *= Quat::from_rotation_z(-FRAC_PI_2 * smooth(((it.age - SEEN - 0.1) / 0.4).clamp(0.0, 1.0)));
+            }
             // The one on the line hangs on the hook, once the truck has come by.
             if let (Some(at), Some(x)) = (to, tows.filter(|_| which as f32 == now)) {
                 let (back, hook) = (back(reel), x - 0.185 - 0.155 * reel as f32);
@@ -357,10 +459,11 @@ fn spin(
                 to.scale *= v(1.0, 1.0, 0.3) * more * (since * PI).sin() + 1.0;
             }
             place.set_if_neq(to);
-            let what = REEL[which.rem_euclid(20) as usize];
-            let kind = &kit.symbols[characters::kind(play.machine.into())][known(what)];
-            if mesh.0 != *kind {
-                mesh.0 = kind.clone();
+            let what = strip(here, reel)[which.rem_euclid(20) as usize];
+            let own = || Symbol::ALL[OWN_SYMBOLS..].iter().position(|s| *s == what).unwrap_or(0);
+            let drawn = if here == DOLLAH { &kit.own.symbols[own()] } else { &kit.symbols[kind][known(what)] };
+            if mesh.0 != *drawn {
+                mesh.0 = drawn.clone();
             }
         }
         // The bunker.
@@ -387,7 +490,7 @@ fn spin(
                 Find::Ball => sounds::golden(),
             });
         }
-        let mine = (play.player == you).then(|| me.trap());
+        let mine = (play.player == you).then(|| me.picks());
         let mut set = |entity: Entity, to: Option<Transform>, kind: Option<&Handle<Mesh>>| {
             let Ok((mut place, mut shown, mut mesh)) = parts.get_mut(entity) else { return };
             shown.set_if_neq(if to.is_some() { Visibility::Inherited } else { Visibility::Hidden });
@@ -419,10 +522,38 @@ fn spin(
                 set(it.finds[i], found.map(|_| Transform::from_translation(trap(i) + v(0.0, 0.010 * grows, 0.022)).with_scale(v(grows, grows, 4.0))), kind);
             }
         }
+        if let Some(way) = it.way {
+            let roll = it.roll.filter(|_| it.down > 0.0);
+            // Like a blind: its upper edge stays where it is.
+            let k = smooth(it.down).max(0.02);
+            let board = dollah::on_the_glass() * Transform::from_xyz(0.0, dollah::BOARD.1 / 2.0 * (1.0 - k), 0.0).with_scale(v(1.0, k, 1.0));
+            set(way.board, roll.map(|_| board), None);
+            if let Some(roll) = roll {
+                let [from, to] = [roll.from, roll.at].map(f32::from);
+                let hit = roll.hits > 0;
+                let now = if hit { rolled(from, to, if roll.hard { DRIVE } else { PUTT }, it.since / ROLLING) } else { mix(-0.5, to, smooth(((it.age - ROLLED_UP) / ROLLS_IN + 1.0).clamp(0.0, 1.0))) };
+                set(way.ball, Some(dollah::on_his_way(now, to)), None);
+                let lies = if hit { it.since > ROLLING } else { it.age > ROLLED_UP };
+                let at = usize::from(roll.at);
+                let ends = |far: usize| [false, true].map(|up| rolls(at, far, up));
+                let [a, b] = ends(PUTT);
+                let [c, d] = ends(DRIVE);
+                for (i, (ring, to)) in way.rings.into_iter().zip([a, b, c, d]).enumerate() {
+                    let club = i / 2;
+                    // The road ends, so he can also stay where he is. And both clubs can end at the same place.
+                    let shown = lies && roll.hits < HITS && to != at;
+                    let under = club == 1 && [a, b].contains(&to);
+                    let size = match mine { Some(pick) if pick == club => 1.12, Some(_) => 0.92, None => 1.0 } * if under { 1.22 } else { 1.0 };
+                    let at = dollah::along(to as f32) - Vec3::Z * if under { 0.012 } else { 0.0 };
+                    set(ring, shown.then(|| Transform::from_translation(at).with_scale(v(size, size, 1.0))), None);
+                }
+                set(way.club, (hit && !lies).then_some(Transform::IDENTITY), Some(&kit.own.clubs[usize::from(roll.hard)]));
+            }
+        }
         digs |= open.is_some() && play.player == you;
         let trips = (it.age - SEEN - WAITS) / CROSSES;
         // Under what has won to the right, back over it, and so on. Never before it, as everybody wants to see that.
-        let most = match Size::of(stakes) { Some(Size::Jackpot) => 5.0, Some(Size::Good) => 3.0, _ => 0.0 };
+        let most = match Size::of(stakes) { _ if here == DOLLAH => 0.0, Some(Size::Jackpot) => 5.0, Some(Size::Good) => 3.0, _ => 0.0 };
         if let Some(x) = tows.filter(|x| *x < 0.50) {
             let bump = (it.age * 21.0).sin() * 0.002;
             set(it.guest, Some(Transform::from_xyz(x, bump, 0.085).with_scale(edge(x))), Some(&kit.truck));
@@ -440,27 +571,32 @@ fn spin(
         }
         // What the bunker brought is said when it closes. The label counts as the window does.
         let stays = |since: f32| (0.0..size.map_or(4.0, |s| s.0.lasts()).max(4.0)).contains(&since);
-        if let Some((.., points)) = win.filter(|w| stays(w.1)) {
+        if let Some((.., points)) = win.filter(|w| stays(w.1) && size.is_some()) {
             won.all.push((it.play, points));
         }
         // Three of a kind have a row of their own in the list.
-        let shines = (stakes > 0 || opens(it.play.stops)) && stays(it.age - SEEN);
-        let shown = it.play.stops.map(|s| REEL[usize::from(s) % REEL.len()]);
-        let which = THREE.iter().position(|(what, _)| shown == [*what; 3]).filter(|_| shines);
+        let good = opens(here, it.play.stops) || starts(here, it.play.stops);
+        let shines = (Size::of(stakes).is_some() || good) && stays(it.age - SEEN);
+        let line = shown(here, it.play.stops);
+        let which = THREE.iter().position(|(what, _)| line == [*what; 3]).filter(|_| shines);
         set(it.line, says.map(|_| Transform::IDENTITY), None);
         let on = size.filter(|(size, since)| (0.0..size.lasts()).contains(since));
-        let kind = characters::kind(play.machine.into());
-        if let Some((Size::Jackpot, _)) = on {
+        if here == DOLLAH {
+            set(it.row, dollah::line(line).filter(|_| shines).map(dollah::won), Some(&kit.own.row));
+        } else if let Some((Size::Jackpot, _)) = on {
             set(it.row, Some(Transform::IDENTITY), Some(&kit.jackpot));
         } else {
             set(it.row, which.map(logos::won), which.map(|i| &kit.rows[i.min(1)]));
         }
         let gold = match on { Some((Size::Jackpot, _)) => 2, Some((Size::Good, _)) if !it.dug => 1, _ => 0 };
-        set(it.front, Some(Transform::IDENTITY), Some(&kit.front[kind][gold]));
-        set(it.lights, on.map(|_| Transform::IDENTITY), on.map(|(size, since)| &kit.bulbs[size.lamps(since)]));
-        // Three flags are good news, too.
-        let opened = opens(it.play.stops).then(|| (Size::Small, it.age - SEEN));
-        won.moods.push(Mood { machine: it.play.machine.into(), age: it.age, win: size.or(opened).filter(|w| w.1 >= 0.0), lost });
+        // His lamps are where he wants them: see `dollah::lives`.
+        if here != DOLLAH {
+            set(it.front, Some(Transform::IDENTITY), Some(&kit.front[kind][gold]));
+            set(it.lights, on.map(|_| Transform::IDENTITY), on.map(|(size, since)| &kit.bulbs[size.lamps(since)]));
+        }
+        // Three flags are good news, too, and so are three keys.
+        let opened = good.then(|| (Size::Small, it.age - SEEN));
+        won.moods.push(Mood { machine: here, age: it.age, win: size.or(opened).filter(|w| w.1 >= 0.0), lost, away: it.down > 0.0 });
     }
     interlude.set_if_neq(if *song > 0.0 { Interlude::Jackpot } else if digs { Interlude::Bunker } else { Interlude::None });
     // Not over a jackpot of their own: it would stand right on the sign of their machine.
@@ -468,6 +604,12 @@ fn spin(
     if let Some(text) = news.filter(|_| !own) {
         game.callouts.push(Callout::new(Kind::News, text, 4.0));
     }
+}
+
+/// What the others are told about somebody.
+fn name_of(session: &Session, player: u8) -> &str {
+    let name = session.room.iter().flat_map(|r| &r.players).find(|p| p.id == player).map_or("", |p| p.name.trim());
+    if name.is_empty() { "Somebody" } else { name }
 }
 
 /// Whatever drives over the glass gets narrow at its edges, as if it went around a corner. Its layers are pulled apart.
@@ -549,8 +691,8 @@ pub fn glass() -> Transform {
 }
 
 /// The same for a machine that is played, whose reels cover the painted ones.
-fn in_front() -> Transform {
-    glass() * Transform::from_xyz(0.0, 0.0, BEFORE)
+pub fn in_front(machine: usize) -> Transform {
+    if machine == DOLLAH { dollah::glass() * Transform::from_xyz(0.0, 0.0, dollah::BEFORE) } else { glass() * Transform::from_xyz(0.0, 0.0, BEFORE) }
 }
 
 /// Clean drums over the painted ones.
@@ -559,13 +701,14 @@ fn panel(kind: usize, win: Option<Size>) -> Shape {
     clean.glowing();
     glass::drums(&mut clean, kind, win);
     let mut m = Shape::new();
-    m.add(&clean, in_front());
+    m.add(&clean, in_front(kind));
     m
 }
 
 /// What is before a machine that is played, for the test that looks for flickering.
 #[cfg(test)]
 pub fn played(kind: usize) -> Shape {
+    use protocol::slots::REEL;
     let mut m = panel(kind, None);
     logos::list(&mut m, kind);
     logos::jackpot(&mut m);
@@ -578,13 +721,14 @@ pub fn played(kind: usize) -> Shape {
         symbol(&mut one, FINISHES[kind], REEL[(i * 3 + kind) % 20], Vec3::ZERO, 1.0);
         front.add(&one, on_drum(i % 3, (i / 3) as f32 - 1.0).expect("in sight"));
     }
-    m.add(&front, in_front()).add(&glass::cheer(|k| k % 2 == kind % 2), glass());
+    m.add(&front, in_front(kind)).add(&glass::cheer(|k| k % 2 == kind % 2), glass());
     m
 }
 
 /// Over a machine, for everybody who doesn't play it.
 pub fn over(play: &Play) -> Vec3 {
-    place(play.machine.into()).transform_point(v(0.0, 2.45, -0.2))
+    // Dollah has a roof, and his name begins right over it.
+    place(play.machine.into()).transform_point(if usize::from(play.machine) == DOLLAH { v(0.0, 2.62, 0.05) } else { v(0.0, 2.45, -0.2) })
 }
 
 /// A sound from somewhere in the room, as it is heard from here.
@@ -713,6 +857,52 @@ pub fn told(sand: &Bunker, since: f32) -> String {
     }
 }
 
+// ---------------------------------------------------------------------- The driveway
+
+/// When the keys have turned and Dollah lies there, in seconds after the pull, and how long he rolls after a hit.
+pub const ROLLED_UP: f32 = 3.6;
+pub const ROLLING: f32 = ROLLS as f32 / TICK_RATE as f32;
+
+/// When the board begins to come down, and how long he takes to roll in from the street.
+const COMES_DOWN: f32 = SEEN + 0.6;
+const ROLLS_IN: f32 = 0.55;
+/// From so many stakes on the horn is heard.
+const HORN: u32 = 20;
+
+/// Where on his road he is, from 0 to 1 of the time that he rolls. Both ways begin the same, so nobody knows at once: up he
+/// just makes it, and down he rolls back past the place that he came from.
+fn rolled(from: f32, to: f32, far: usize, t: f32) -> f32 {
+    // Where he turns around, if he does.
+    const TURNS: f32 = 0.42;
+    let (t, far) = (t.clamp(0.0, 1.0), far as f32);
+    let climbs = |t: f32| from + far * (1.0 - (1.0 - t).powi(2));
+    let now = if to > from {
+        // At the end of the road there is less of it.
+        if to - from < far { from + (to - from) * (1.0 - (1.0 - t).powi(2)) } else { climbs(t) }
+    } else if t < TURNS {
+        // Slower and slower, to a stop.
+        from + far * 0.45 * (1.0 - (1.0 - t / TURNS).powi(2))
+    } else {
+        mix(from + far * 0.45, to, smooth((t - TURNS) / (1.0 - TURNS)))
+    };
+    now.min(9.12)
+}
+
+/// Where Dollah is and what may happen, for the words below, so many seconds after he was hit.
+pub fn told_there(roll: &Roll, since: f32) -> (String, String) {
+    let points = |at: usize| thousands(SPOTS[at % SPOTS.len()] * STAKE);
+    let at = usize::from(roll.at);
+    if roll.hits > 0 && since < ROLLING {
+        return ("He rolls".into(), String::new());
+    }
+    if roll.hits >= HITS {
+        return (format!("{} points. He is asleep already", points(at)), String::new());
+    }
+    let ends = |far: usize| format!("{} or {}", points(rolls(at, far, false)), points(rolls(at, far, true)));
+    let asks = if roll.hits + 1 < HITS { "How hard?" } else { "Last shot" };
+    (format!("Dollah is at {}. {asks}", points(at)), format!("Putt: {}.  Drive: {}", ends(PUTT), ends(DRIVE)))
+}
+
 // --------------------------------------------------------------- Figures and levers
 
 /// Moves on a machine: the figure on top, or its lever.
@@ -731,6 +921,9 @@ pub struct Pulled {
 
 /// Where it is while nothing happens.
 pub fn part_at(machine: usize, lever: bool) -> Transform {
+    if machine == DOLLAH {
+        return place(machine) * dollah::lever_at();
+    }
     let at = if lever { characters::lever_at(characters::kind(machine)) } else { v(0.0, 2.26, -0.40) };
     place(machine) * Transform::from_translation(at)
 }
@@ -764,8 +957,10 @@ fn figures(time: Res<Time<Real>>, game: Res<Game>, won: Res<Won>, mut all: Query
         let to = if part.lever {
             // Pulled once, and it goes back by itself.
             let age = mood.map_or(60.0, |m| m.age);
-            let pulled = if age < 0.22 { age / 0.22 } else { (1.0 - (age - 0.22) / 0.35).max(0.0) };
-            home * Transform::from_rotation(Quat::from_rotation_x(-0.18 + 0.85 * pulled))
+            // His takes its time, like everything in there.
+            let (down, up, rests) = if part.machine == DOLLAH { (0.40, 0.90, 0.0) } else { (0.22, 0.35, -0.18) };
+            let pulled = if age < down { age / down } else { (1.0 - (age - down) / up).max(0.0) };
+            home * Transform::from_rotation(Quat::from_rotation_x(rests + 0.85 * pulled))
         } else {
             let own = t + part.machine as f32 * 1.7;
             let mut idle = Quat::from_rotation_y((own * 2.2).sin() * 0.22) * Quat::from_rotation_z((own * 2.6).sin() * 0.02);

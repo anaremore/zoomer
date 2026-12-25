@@ -198,8 +198,9 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let (cart, home) = slots::prize();
     commands.spawn((tag.clone(), Mesh3d(meshes.add(cart.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Turn { home, speed: 0.3 }), NotShadowCaster));
     for lever in [false, true] {
-        let shapes = [0, 1, 2, 3].map(|kind| meshes.add(slots::moving(kind, lever).build()));
-        // Only the cup has somebody on top.
+        let mut shapes = [0, 1, 2, 3].map(|kind| meshes.add(slots::moving(kind, lever).build())).to_vec();
+        shapes.push(meshes.add(dollah::moving(true).build()));
+        // Only the cup has somebody on top who is a `Part`. Dollah moves by himself.
         for machine in (0..casino::MACHINES).filter(|i| lever || characters::kind(*i) == 0) {
             let part = reels::Part { machine, lever };
             commands.spawn((tag.clone(), Mesh3d(shapes[characters::kind(machine)].clone()), MeshMaterial3d(ink.clone()), reels::part_at(machine, lever), part, NotShadowCaster));
@@ -207,9 +208,9 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     }
     logos::spawn(commands, meshes, ink, &tag);
     // Pushed in where nobody sits, so that nobody walks through them: see `reels::Pulled`.
-    let stools = [0, 17].map(|machine| meshes.add(slots::pushed_in(machine).build()));
+    let stools = [slots::pushed_in(0), slots::pushed_in(17), dollah::moving(false)].map(|shape| meshes.add(shape.build()));
     for machine in (0..casino::MACHINES).filter(|i| !casino::TAKEN.contains(i)) {
-        let mesh = stools[usize::from(machine >= 17)].clone();
+        let mesh = stools[if machine == casino::DOLLAH { 2 } else { usize::from(machine >= 17) }].clone();
         commands.spawn((tag.clone(), Mesh3d(mesh), MeshMaterial3d(ink.clone()), reels::stool_at(machine, 0.0), reels::Pulled { machine, out: 0.0 }, NotShadowCaster));
     }
     let lamps = [None, Some(0), Some(1), Some(2)].map(|turn| (dusk::marquee_lamps(turn), turn));

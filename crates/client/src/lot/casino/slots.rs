@@ -1,6 +1,6 @@
 //! The Bunker: the machines, what is around them, and the cart that can be won.
 
-use sim::casino::{ENDS, HIGH, MACHINES, PRIZE, SEAT, SLOTS, TAKEN};
+use sim::casino::{DOLLAH, ENDS, HIGH, PRIZE, SEAT, SLOTS, TAKEN};
 
 use protocol::slots::{opens, pays};
 
@@ -16,11 +16,12 @@ pub fn machine(m: &mut Shape, i: i32) {
 
 /// Where the reels of a machine stand at which nobody sits. That is no win, as always.
 fn lost(i: i32) -> [u8; 3] {
-    (0..).map(|k| [1, 2, 3].map(|reel| (rand(i + 2500, reel + k * 3) * 20.0) as u8)).find(|stops| pays(*stops) == 0 && !opens(*stops)).expect("most are lost")
+    (0..).map(|k| [1, 2, 3].map(|reel| (rand(i + 2500, reel + k * 3) * 20.0) as u8)).find(|stops| pays(0, *stops) == 0 && !opens(0, *stops)).expect("most are lost")
 }
 
 pub fn slots(m: &mut Shape) {
-    for i in 0..MACHINES {
+    // The last one is a car: see `dollah`.
+    for i in 0..DOLLAH {
         let mut one = Shape::new();
         machine(&mut one, i as i32);
         if TAKEN.contains(&i) {

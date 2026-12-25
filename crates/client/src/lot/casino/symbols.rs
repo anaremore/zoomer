@@ -159,6 +159,8 @@ pub fn symbol(m: &mut Shape, finish: &Finish, what: Symbol, at: Vec3, size: f32)
         Symbol::Tire => tire(pen),
         Symbol::Flag => flag(pen),
         Symbol::Tee => tee(pen),
+        // Dollah prints his own: see `dollah::symbol`.
+        _ => {}
     }
 }
 

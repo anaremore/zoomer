@@ -145,7 +145,7 @@ fn halo(m: &mut Shape, at: Vec3, size: f32, color: Rgb) {
 /// frame, and on from one machine to its neighbor.
 pub fn chase(turn: i32) -> Shape {
     let mut m = Shape::new();
-    for i in 0..sim::casino::MACHINES.min(41) {
+    for i in 0..sim::casino::DOLLAH {
         // Seen from in front they count to the left, and only in the last row to the right.
         let from = if i < 29 { -(i as i32) } else { i as i32 };
         m.add(&third(turn - from), reels::place(i) * reels::glass());
@@ -343,13 +343,19 @@ pub fn digit(m: &mut Shape, what: usize) {
     write(m, Face::Slab, &DIGITS[what..=what], Vec3::ZERO, 0.100, 0.06, GOLD);
 }
 
-/// Which character of a text is where in the window, or nothing if the text is shorter.
-pub fn counted_at(text: &str, i: usize) -> Option<(usize, Vec3)> {
+/// Which character of a text that is, and how far right of its middle, or nothing if the text is shorter.
+pub fn spaced(text: &str, i: usize) -> Option<(usize, f32)> {
     let wide = |c: char| if c == ',' { 0.022 } else { 0.049 };
     let what = text.chars().nth(i)?;
     let before: f32 = text.chars().take(i).map(wide).sum();
     let all: f32 = text.chars().map(wide).sum();
-    Some((DIGITS.find(what)?, COUNTS + v(before + (wide(what) - all) / 2.0, if what == ',' { -0.004 } else { 0.0 }, 0.006)))
+    Some((DIGITS.find(what)?, before + (wide(what) - all) / 2.0))
+}
+
+/// The same in the window.
+pub fn counted_at(text: &str, i: usize) -> Option<(usize, Vec3)> {
+    let (what, x) = spaced(text, i)?;
+    Some((what, COUNTS + v(x, if DIGITS[what..].starts_with(',') { -0.004 } else { 0.0 }, 0.006)))
 }
 
 /// Whether it still counts what was won, so many seconds after the reels have stopped.

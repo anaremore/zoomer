@@ -55,6 +55,39 @@ pub fn pull() -> Shot {
     ])
 }
 
+/// The same in a car that would rather not: two low notes, and it goes.
+pub fn purrs() -> Shot {
+    Shot::new([
+        warm(0.20, 65.4, 0.30).attack(0.05), warm(0.20, 98.0, 0.85).at(0.24).attack(0.06),
+        tone(0.12, 130.8, 0.06).slide(98.0, 0.05), noise(0.14, 700.0, 1.2, 0.03).at(0.10),
+        noise(0.030, 620.0, 1.6, 0.9).slide(1200.0, 0.7).at(0.24).attack(0.2),
+    ])
+}
+
+/// Dollah is hit, softly.
+pub fn putt() -> Shot {
+    Shot::new([tone(0.24, 620.0, 0.035).slide(480.0, 0.03), noise(0.14, 1500.0, 1.4, 0.012), warm(0.10, 155.0, 0.06)])
+}
+
+/// And not softly.
+pub fn drive() -> Shot {
+    Shot::new([
+        noise(0.34, 3000.0, 0.8, 0.018), tone(0.26, 1500.0, 0.03).slide(900.0, 0.02), tone(0.18, 210.0, 0.07).slide(120.0, 0.05),
+        noise(0.12, 900.0, 0.9, 0.40).slide(2600.0, 0.30).at(0.03).attack(0.05),
+    ])
+}
+
+/// A round stone on a road, for as long as he rolls. Only in its second half one hears where to.
+pub fn rolls(up: bool) -> Shot {
+    let knock = |at: f32| noise(0.06, 330.0, 1.6, 0.02).at(at);
+    Shot::new([
+        noise(0.17, 240.0, 1.1, 0.60).attack(0.08), warm(0.07, 62.0, 0.55).attack(0.08),
+        noise(0.15, 240.0, 1.1, 0.65).slide(if up { 420.0 } else { 130.0 }, 0.6).at(0.55).attack(0.08),
+        warm(0.08, 62.0, 0.6).slide(if up { 98.0 } else { 41.0 }, 0.6).at(0.55).attack(0.08),
+        knock(0.24), knock(0.58), knock(0.92), knock(1.22),
+    ])
+}
+
 /// The first, second or third reel catches.
 pub fn stop(reel: usize) -> Shot {
     let up = [1.0, 1.125, 1.26][reel % 3];
