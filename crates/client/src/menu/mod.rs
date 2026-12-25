@@ -641,6 +641,10 @@ pub struct Menu {
     /// another view of the road, so nobody films what nobody sees.
     pub shows: Shows,
     last_status: Status,
+    /// Whether that was in a game of our own.
+    last_alone: bool,
+    /// A round alone ended before its time. The log knows why.
+    broke: bool,
     /// `--bot`: let the computer play solo rounds too.
     bot: bool,
     /// Stands in for the mouse in automated runs.
@@ -708,6 +712,8 @@ impl Menu {
             drawn: None,
             shows: Shows::default(),
             last_status: Status::Offline,
+            last_alone: false,
+            broke: false,
             bot,
             fake_cursor: None,
             fake_button: None,
@@ -1151,6 +1157,7 @@ impl Ctx<'_> {
     fn follow_session(&mut self) {
         let now = self.session.status;
         let was = std::mem::replace(&mut self.menu.last_status, now);
+        let alone = std::mem::replace(&mut self.menu.last_alone, self.session.alone);
         if now == was {
             return;
         }
@@ -1188,6 +1195,11 @@ impl Ctx<'_> {
             }
             // Down the hill alone. What there is to see before it are pages of the lobby.
             Status::Between if self.session.alone && screen != Screen::Lobby => self.go(Screen::Lobby),
+            // Nobody was with them, so the page about friends is none of their business.
+            Status::Offline if alone && matches!(screen, Screen::Playing | Screen::Lobby) && self.session.error.is_some() => {
+                self.menu.broke = true;
+                self.go(Screen::Setup);
+            }
             // The match ended, or the connection did.
             _ if was == Status::Playing && screen == Screen::Playing => {
                 self.go(Screen::Lobby);
@@ -1956,6 +1968,7 @@ impl Ctx<'_> {
 
     /// A round alone, as it is set up.
     fn start(&mut self) {
+        self.menu.broke = false;
         let solo = self.settings.solo;
         if solo.is_meet() && self.page() == Some(Page::Setup) {
             // Nothing has made its place yet if it was only just chosen, and the picture would stand still meanwhile.

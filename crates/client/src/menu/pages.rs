@@ -392,6 +392,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     round.node.min_height = px(650);
     // Before the start, so nobody drives their best round for nothing.
     let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
+        _ if v.menu.broke => ("Something went wrong, so this ended early. Sorry! You can start again".into(), PINK),
         _ if s.road == sim::Road::Casino => ("The dealer has time for you. In a lobby friends can join".into(), ACCENT),
         _ if s.is_meet() => ("Alone it is for looking around. In a lobby your friends come too".into(), ACCENT),
         _ if s.is_cut_up() => (cut_up_best(v.settings.cut_up_best), ACCENT),

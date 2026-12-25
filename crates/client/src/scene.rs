@@ -2206,7 +2206,9 @@ fn camera(
         eye += Vec3::Y * 2.5;
         aim = at(road, car.x, car.fall.y, car.s);
     }
-    let glance_at = controls.glance;
+    // Behind the menus nobody drives at a meet, so the camera looks around a little by itself.
+    let sways = game.backdrop && game.world.is_meet();
+    let glance_at = if sways { Vec2::new(0.55 * (t * 0.12).sin(), 0.0) } else { controls.glance };
     if glance_at != Vec2::ZERO {
         // Swings round the car, and looks at it instead of down the road.
         let middle = at(road, *x, up + 0.9, car.s);

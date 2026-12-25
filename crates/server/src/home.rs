@@ -28,7 +28,10 @@ pub struct Home {
 }
 
 impl Home {
-    /// `hello` has to open a lobby. The match starts by itself. The time is 0.
+    /// When the time begins. A meet has been going on for a while when it starts, so there has to be some before it.
+    pub const BEGINS: Duration = Duration::from_secs(60);
+
+    /// `hello` has to open a lobby. The match starts by itself. The time is `BEGINS`.
     pub fn open(hello: Hello, setup: Setup, bots: Bots) -> Result<Self, Refusal> {
         let config = Config {
             house: House { voice: false, chat: false, ..House::default() },
@@ -42,9 +45,10 @@ impl Home {
         let (crew, hired) = channel();
         let mut rooms = Rooms::new(config).with_crew(crew);
         let outbox = Arc::new(Outbox::default());
-        let key = rooms.enter(0, Ipv4Addr::LOCALHOST.into(), hello, false, outbox.clone())?;
+        let now = Self::BEGINS.as_micros() as u64;
+        let key = rooms.enter(now, Ipv4Addr::LOCALHOST.into(), hello, false, outbox.clone())?;
         for message in [ToServer::Setup(setup), ToServer::Bots(bots)] {
-            rooms.receive(0, &key, message)?;
+            rooms.receive(now, &key, message)?;
         }
         Ok(Self { rooms, crew: Crew::default(), hired, outbox, key, start: Some(bots.count), next: 0 })
     }

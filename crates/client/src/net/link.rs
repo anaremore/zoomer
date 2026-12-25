@@ -102,11 +102,16 @@ fn now() -> Instant {
 }
 
 /// The time in a server of our own, which can stand still.
-#[derive(Default)]
 pub struct Pace(Mutex<(Duration, Option<Instant>)>);
 
+impl Default for Pace {
+    fn default() -> Self {
+        Self(Mutex::new((server::Home::BEGINS, None)))
+    }
+}
+
 impl Pace {
-    /// Server time in seconds. 0 until it has begun.
+    /// Server time in seconds.
     pub fn at(&self, now: Instant) -> f64 {
         let (before, since) = *self.0.lock().unwrap();
         (before + since.map_or(Duration::ZERO, |s| now.saturating_duration_since(s))).as_secs_f64()

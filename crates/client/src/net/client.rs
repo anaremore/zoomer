@@ -550,11 +550,13 @@ impl Client {
                     session.error = Some("Connection lost. Reconnecting...".into());
                 }
                 Event::Ended(reason) => {
+                    bevy::log::warn!("the game went on without a server: {reason}");
                     session.error = Some(reason);
                     self.reset(session);
                     return None;
                 }
                 Event::Refused(why) => {
+                    bevy::log::warn!("the server ended it: {why:?}");
                     session.error = Some(said(why));
                     let asked = self.asked.take();
                     self.reset(session);

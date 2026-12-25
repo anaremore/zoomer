@@ -220,6 +220,15 @@ impl Bot {
     }
 
     fn drive(&mut self, world: &mut World) -> sim::Input {
+        if world.is_meet() {
+            // Off at once, then out of the car and on by foot.
+            let (clock, still) = (world.clock, world.car.speed.abs() < 0.5);
+            return match world.foot {
+                Some(_) => sim::Input { walk: (0.3, 1.0), ..Default::default() },
+                None if clock < 1.5 => sim::Input { throttle: 1.0, ..Default::default() },
+                None => sim::Input { door: still, handbrake: true, ..Default::default() },
+            };
+        }
         if world.clock < self.late {
             return Default::default();
         }
@@ -445,6 +454,27 @@ fn check_results(bots: &[Bot]) -> Vec<PlayerResult> {
         }
     }
     results
+}
+
+/// The server inside the game has no time before this one, and must not take the first steps for those of a cheat.
+#[test]
+fn whoever_is_alone_at_a_meet_can_go_right_away() {
+    let places = [sim::Road::CarMeet, sim::Road::Casino, sim::Road::DriveIn, sim::Road::Rooftop];
+    let mut bots = places.map(|road| {
+        let mut bot = Bot::new("Alone", String::new(), CarKind::Coupe, 0.0);
+        let setup = MatchSetup { mode: Mode::Race, road, seed: 3, ..MatchSetup::default() };
+        bot.ask(Request::Alone(setup.tidy(), protocol::Bots { count: 0, ..Default::default() }));
+        bot
+    });
+    run(&mut bots, 5, |b| b.iter().all(|b| b.world.is_some()));
+    let begun = Instant::now();
+    run(&mut bots, 12, |b| {
+        for b in b.iter() {
+            assert!(b.session.status == Status::Playing, "{:?} {:?}", b.session.status, b.session.error);
+        }
+        begun.elapsed() > ms(8_000)
+    });
+    assert!(bots.iter().all(|b| b.world.as_ref().unwrap().foot.is_some()), "all of them walk");
 }
 
 /// Everything that can happen in a match, in one: a lost connection, a computer that

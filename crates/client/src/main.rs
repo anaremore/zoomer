@@ -1210,7 +1210,10 @@ fn advance(
         }
         if game.bot && putter.is_none() && game.script.is_none() {
             if game.thinks_in == 0 {
-                (game.thought, game.thinks_in) = (sim::bot::drive(&game.world), THINKS);
+                // It knows roads. Behind the menus a car that is at a meet stays where it is parked.
+                let parks = game.backdrop && game.world.is_meet();
+                let thought = if parks { sim::Input { handbrake: true, ..default() } } else { sim::bot::drive(&game.world) };
+                (game.thought, game.thinks_in) = (thought, THINKS);
             }
             game.thinks_in -= 1;
         }
