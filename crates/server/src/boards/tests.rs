@@ -207,6 +207,41 @@ fn a_full_disk_and_a_damaged_file_lose_nothing_else() {
     assert_eq!(std::fs::read(folder.file()).unwrap(), bytes, "the damaged file is left for the owner");
 }
 
+#[test]
+fn a_board_knows_which_older_rules_there_are() {
+    let folder = Folder::new("rules");
+    let mut store = Store::open(&folder.file(), PAGES).unwrap();
+    assert!(all(&store, When::Always).rules.is_empty());
+    for (player, rules, damage) in [(1, 3, 0), (2, 5, 2), (3, 5, 0), (4, RULES, 1), (5, RULES, 2)] {
+        let run = run(player, 80, 500);
+        store.add(&Run { board: Board { rules, damage, ..run.board }, ..run }).unwrap();
+    }
+    assert_eq!(all(&store, When::Always).rules, [RULES, 5, 3]);
+}
+
+/// A round that can't be kept waits at home, and isn't played again and again meanwhile.
+#[test]
+fn a_full_disk_keeps_the_judge_from_working_for_nothing() {
+    let folder = Folder::new("full-judge");
+    drop(Store::open(&folder.file(), PAGES).unwrap());
+    let pages = std::fs::metadata(folder.file()).unwrap().len() / 4096;
+    let boards = Boards::with_pages(&folder.file(), None, vec![], pages as u32);
+    let (tell, note) = oneshot::channel();
+    boards.ask(Job::Week(tell));
+    let Ok(Reply::Week(note)) = note.blocking_recv() else { panic!("no layout") };
+    let robin = Identity::new().unwrap();
+    let round = robin.sign_recording(&by_bot(setup(&Week::open(&note).unwrap().1, CarKind::Coupe))).unwrap();
+    let hand_in = || {
+        let (tell, mut verdicts) = tokio::sync::mpsc::unbounded_channel();
+        let card = card("Robin", Shown::Name, now()).sign(&robin).unwrap();
+        boards.ask(Job::HandIn { from: IpAddr::from([127, 0, 0, 1]), round: round.clone(), card, tell });
+        std::iter::from_fn(|| verdicts.blocking_recv()).collect::<Vec<_>>()
+    };
+    assert_eq!(hand_in(), [Verdict::Waiting(0), Verdict::Later]);
+    assert_eq!(hand_in(), [Verdict::Later]);
+    boards.close();
+}
+
 // ------------------------------------------------------------- Over the network
 
 pub struct Table {
@@ -363,6 +398,28 @@ async fn a_true_round_counts_and_nothing_else_does() {
     assert_eq!(visit.hand_in(liar.sign_recording(&untrue).unwrap(), named(&liar, "Liar")).await, no(Unfit::Untrue));
     assert_eq!(visit.hand_in(liar.sign_recording(&round).unwrap(), named(&liar, "Liar")).await, no(Unfit::TooMany));
     assert_eq!(visit.listing(board(true)).await.total, 1);
+    table.close().await;
+}
+
+/// Also with a clock that is days fast, and with a round that changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn how_somebody_is_shown_always_counts() {
+    let folder = Folder::new("shown");
+    let table = Table::open(&folder).await;
+    let mut visit = table.visit().await;
+    let robin = Identity::new().unwrap();
+    let round = robin.sign_recording(&by_bot(setup(&visit.week().await, CarKind::Coupe))).unwrap();
+    let days = now() + 2 * CLOCKS;
+    let shown = |shown, later| card("Robin", shown, days + later).sign(&robin).unwrap();
+    assert!(matches!(visit.hand_in(round.clone(), shown(Shown::Name, 0)).await, Verdict::Counts { best: true, .. }));
+    assert_eq!(visit.listing(board(true)).await.rows[0].name, "Robin");
+    // For the server they are at least a second apart, as they are for the player.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert!(matches!(visit.hand_in(round, shown(Shown::Hidden, 1)).await, Verdict::Counts { best: false, .. }));
+    assert_eq!(visit.listing(board(true)).await.rows[0].name, "");
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(visit.ask(Ask::Card(shown(Shown::Name, 2))).await, Some(Reply::Card(true)));
+    assert_eq!(visit.listing(board(true)).await.rows[0].name, "Robin");
     table.close().await;
 }
 
