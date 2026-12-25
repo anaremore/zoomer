@@ -50,7 +50,7 @@ with it. Everything can be left out:
 | `player_passwords` | `true` | Whether those can have a password. |
 | `courses`, `modes`, `traffic`, `damage`, `weather`, `contact`, `hit_balls`, `putt_cars` | all | Lists of what can be played in those: `["Coast Bends"]`, `["golf", "race", "cut up", "getaway", "party night", "downhill", "car meet"]`, `["light", "medium", "heavy", "none"]`, `["off", "normal", "brutal"]`, `["clear", "rain", "surprise me"]`, `["off", "on"]`, `["off", "on"]`, `["golf carts", "any car"]`. |
 | `voice`, `chat` | `true` | `false` turns it off everywhere, ready-made phrases included. |
-| `idle_minutes` | 30 | A player's lobby where nobody does anything closes after this, 1 to 1440. |
+| `idle_minutes` | 30 | A player's lobby where nobody does anything closes after this, 1 to 1440. At a meet, whoever does nothing for this long is let go. |
 | `reconnect_seconds` | 15 | How long a lost player can come back, 5 to 120. |
 | `match_minutes` | 10 | The longest match, 2 to 60. |
 | `results_seconds` | none | Does nothing any more, since everybody leaves the results when they like. It is still allowed, 5 to 600, so that an older file keeps working. |
@@ -79,7 +79,8 @@ with it. Everything can be left out:
   a race there. Contact is always on, damage off, and it takes 8 to 12 minutes, whatever `match_minutes` says.
 - The mode `car meet` is a parking lot to hang out in. Its `course` is `Fairway Mall`, unless it says `The Lucky Lie`. That one
   has blackjack, poker and slots for style points, dealt by the server. It has no traffic and no damage, and `match_minutes`
-  doesn't matter there. It begins with one person, whoever comes later joins at once, and it is over when nobody is left.
+  doesn't matter there. It begins with one person, whoever comes later joins at once, and it is over when nobody is left. Whoever neither
+  moves, talks nor plays anything there for `idle_minutes` is let go.
 - The course `Putt Palace` is nine holes of mini golf. It is always golf without traffic, whatever
   else is asked for, and everybody drives a golf cart unless `putt_cars` is `any car`. A hole ends
   after ten strokes or when its time is up, so `match_minutes` doesn't matter there.

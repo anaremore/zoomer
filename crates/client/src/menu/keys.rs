@@ -217,8 +217,8 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
             }
             Device::Keyboard => &format!("{} Look around. {} always opens the chat too.", mark(Look::RightMouse, "Right mouse button"), key("Enter")),
             Device::Gamepad => "The stick that doesn't steer looks around.",
-            Device::Wheel if v.settings.manual => "Paddles that shift do only that with a manual gearbox.",
-            Device::Wheel => "Paddles that shift do so with a manual gearbox, under Controls.",
+            Device::Wheel if v.settings.manual => "Paddles always shift.",
+            Device::Wheel => "Paddles always shift. The automatic gearbox takes over again after five seconds.",
         };
         let missing = if here { "" } else { "None is plugged in right now. " };
         (format!("{missing}{look} The keys for the menus never change."), DIM)

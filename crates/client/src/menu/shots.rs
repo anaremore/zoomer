@@ -2879,7 +2879,8 @@ fn downhill() -> Vec<Step> {
         Release,
         Click(Id::Start, 0.5),
         Release,
-        Wait(1.0),
+        // It begins once its place is made.
+        Wait(4.0),
         Do(|w| w.resource_mut::<Game>().world.skip_intro()),
         Wait(5.0),
         Check("everybody is at the meet in their own car", |w| page(w).is_none() && game(w).world.is_meet() && game(w).world.car.kind == settings(w).car),

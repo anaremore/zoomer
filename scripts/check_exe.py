@@ -2,8 +2,8 @@
 
     python scripts/check_exe.py window|console PROGRAM [FOLDER...]
 
-It must only need libraries that every Windows 10 has, not name the folders it was
-built in, and open a console window only if it is a console program.
+It must only need libraries that every Windows 10 has and look for them only there, not name
+the folders it was built in, and open a console window only if it is a console program.
 """
 
 import re
@@ -19,7 +19,8 @@ WINDOWS = set(
 
 
 def imports(data):
-    """The subsystem, and the names of all libraries the program needs, those loaded late too."""
+    """The subsystem, where Windows looks for libraries, and the names of all that the program needs,
+    those loaded late too."""
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     assert data[pe : pe + 4] == b"PE\0\0", "not a Windows program"
     sections, optional = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
@@ -34,6 +35,10 @@ def imports(data):
                 return raw + address - start
         raise ValueError("an address outside of the program")
 
+    # DependentLoadFlags, in the table of how to load it.
+    load = struct.unpack_from("<I", data, head + 112 + 8 * 10)[0]
+    where = struct.unpack_from("<H", data, place(load) + 78)[0] if load else 0
+
     names = []
     # Which directory, the size of an entry, and where in it the name is.
     for which, size, name in ((1, 20, 12), (13, 32, 4)):
@@ -46,16 +51,19 @@ def imports(data):
             text = place(address)
             names.append(data[text : data.index(b"\0", text)].decode().lower())
             at += size
-    return subsystem, names
+    return subsystem, where, names
 
 
 def main():
     kind, path, *folders = sys.argv[1:]
     data = open(path, "rb").read()
-    subsystem, names = imports(data)
+    subsystem, where, names = imports(data)
     problems = []
     if subsystem != {"window": 2, "console": 3}[kind]:
         problems.append(f"it is not a {kind} program")
+    # Only the folder of Windows itself: LOAD_LIBRARY_SEARCH_SYSTEM32.
+    if where != 0x800:
+        problems.append("it looks for libraries in its own folder")
     for name in names:
         if name.startswith("api-ms-win-crt-"):
             problems.append(f"the C runtime is not linked in: {name}")

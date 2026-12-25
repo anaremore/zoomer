@@ -65,8 +65,11 @@ impl Party {
         self.pit.iter_mut().for_each(|p| p.cut_short(host));
         self.parlor.iter_mut().for_each(|p| p.cut_short(host));
         for seat in &mut self.seats {
-            let cards = self.pit.as_ref().and_then(|p| p.settled(seat.id));
-            seat.settled = cards.or_else(|| self.parlor.as_ref()?.settled(seat.id)).or(seat.settled);
+            // Also hands that had ended before, and of whoever has no seat there any more: with the line gone they may not know.
+            let tables = [self.pit.as_ref().map(|p| &p.table.last), self.parlor.as_ref().map(|p| &p.table.last)];
+            seat.settled.extend(tables.into_iter().flatten().flatten().filter(|l| l.0 == seat.id).map(|l| l.1));
+            let old = seat.settled.len().saturating_sub(protocol::cards::SETTLED);
+            seat.settled.drain(..old);
         }
         (self.pit, self.parlor) = (None, None);
     }

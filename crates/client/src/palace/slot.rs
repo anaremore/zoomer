@@ -300,7 +300,8 @@ pub fn run(
                 t.rotation = place.rotation * Quat::from_rotation_x(down * 1.7);
             }
             Part::Bulbs(odd) => {
-                let on = go.is_some_and(|(go, t)| go.wins && t > go.stop(2) + 0.2 && ((t * 7.0) as u32 % 2 == 1) == odd);
+                // Each of them 1.5 times a second, as some people can't stand more.
+                let on = go.is_some_and(|(go, t)| go.wins && t > go.stop(2) + 0.2 && ((t * 3.0) as u32 % 2 == 1) == odd);
                 there.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
             }
         }

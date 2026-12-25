@@ -878,9 +878,12 @@ impl View {
 
 // ----------------------------------------------------------------- Words
 
+/// Seconds at a meet for which the screen says where one is.
+pub const WELCOME: f32 = 4.0;
+
 /// What the player can do right now without being in a moving car, for the middle of
 /// the screen.
-pub fn prompt(game: &Game, names: Names, has_sprinted: bool) -> Option<String> {
+pub fn prompt(game: &Game, names: Names, has_sprinted: bool, has_walked: bool) -> Option<String> {
     let w = &game.world;
     if w.phase != Phase::Playing {
         return None;
@@ -914,6 +917,10 @@ pub fn prompt(game: &Game, names: Names, has_sprinted: bool) -> Option<String> {
         if w.road.coasts() {
             let still = w.car.speed.abs() < 3.0 && w.clock > 6.0 && w.crashed <= 0.0;
             return still.then(|| format!("Stuck?  {door} Somebody gives you a push"));
+        }
+        // The tables, the snacks and the golf balls are all for people on foot.
+        if w.is_meet() && !has_walked && w.clock >= WELCOME && w.car.speed.abs() < 0.5 {
+            return Some(format!("{door} Get out"));
         }
         let stuck = w.disabled() && w.crashed <= 0.0;
         return stuck.then(|| format!("Broken down.  {door} Get out and repair it"));

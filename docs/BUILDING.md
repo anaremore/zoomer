@@ -234,12 +234,15 @@ The silly rules of Party Night have such pictures too. `scripts/rules.txt` says 
    When Windows is built, the run waits for a yes from the owner to sign it: Review deployments, release, Approve and
    deploy. If GitHub had no Mac to spare, "Re-run failed jobs" makes only what is missing.
 3. They wait in a draft that only owners of the repository see, with their SHA-256 sums. Write what is new into its text,
-   below "What is new". Players see up to 6 lines of it in the game, 90 letters each. Then try the downloads.
-4. Sign it, see below, and publish it on the releases page. If you let it run again, delete the draft from before.
+   below "What is new". Players see up to 6 lines of it in the game, 90 letters each. Don't start anything from it yet.
+4. Sign it, see below. The tool checks the downloads first and then says where they are, so that you can try them before you
+   say yes. Then publish it on the releases page. If you let it run again, delete the draft from before.
 
 - The version is in one place, `Cargo.toml`. GitHub stops if the tag or one of the programs says something else.
 - The files have the same names in every release. Each has one folder in it that can be replaced as a whole:
   `Zoomer` or `Zoomer-server`, and for the Mac `Zoomer.app` in that. Nothing in it belongs to the player.
+  `CONTENTS` in `crates/update/src/unpack.rs` lists every file. From 0.3.0 on, copies refuse to update to a download
+  with other files than they know, so put what is new inside the program instead.
 - A copy from there knows its tag (`protocol::RELEASE`). One that was built from the source has none.
 
 - `scripts/download.sh` makes both for the computer it runs on, in `target/download`, and `scripts/smoke.sh` tries them.
@@ -275,12 +278,15 @@ For every release, from the commit it was made of:
     git checkout v0.2.0             # or the commit that the draft names
     cargo run --release -p release -- sign v0.2.0
 
-It gets the six downloads of the draft with [gh](https://cli.github.com), compares them with their sums, and shows everything.
-After a yes it starts the two for this computer to ask for their version, and writes `zoomer-update.signed`, and after
-another it puts that into the draft. It never publishes. `--folder FOLDER` signs files that are here already.
+It gets the six downloads of the draft with [gh](https://cli.github.com), compares them with their sums, looks whether anything
+is in them that doesn't belong there, and shows everything. GitHub has to vouch that the release workflow made all six from the
+commit that is checked out here. Only then, and only on Windows, it starts the two for this computer to ask for their version.
+After a yes it writes `zoomer-update.signed`, and after another it puts that into the draft. It never publishes.
+`--folder FOLDER` signs files that are here already, after the same checks.
 
 - Your signature says "these files are mine", whoever made them. So look whether the run under Actions was yours
-  and the commit is the right one, and try the downloads before you sign.
+  and the commit is the right one. Try the downloads when the tool asks whether to sign them, and not before: use those in the
+  folder that it names.
 - Upload nothing new to a release after signing it: the sums wouldn't fit any more, and nobody could update.
 - To take back a bad release, publish a better one with a higher number. Nobody goes back to a lower one.
 - To change the key, have the old and the new one in `KEYS` for one release, signed with the old one.

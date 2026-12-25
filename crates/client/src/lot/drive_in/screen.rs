@@ -2,7 +2,8 @@
 //! clock of the match, which is the same for everybody. Cheers and boos are the horns and gestures one sees anyway.
 
 use bevy::{
-    camera::visibility::NoFrustumCulling,
+    camera::{primitives::Aabb, visibility::NoAutoAabb},
+    light::NotShadowCaster,
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
 use protocol::Emote;
@@ -81,7 +82,10 @@ fn verdict(text: &str, color: Rgb) -> Shape {
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     let middle = v(0.0, PICTURE.2 + PICTURE.1 / 2.0, -SCREEN);
     let canvas = Canvas { shown: None, words: default() };
-    commands.spawn((tag.clone(), Mesh3d(meshes.add(picture(&mut default(), 0, 0.0).build())), MeshMaterial3d(ink.clone()), Transform::from_translation(middle), NoFrustumCulling, canvas));
+    // As large as any picture gets, with room for all the layers of paper. Whoever looks away doesn't have to draw it, and
+    // the sun sees the wall behind it anyway.
+    let room = Aabb::from_min_max(v(-PICTURE.0 / 2.0, -PICTURE.1 / 2.0, -0.5), v(PICTURE.0 / 2.0, PICTURE.1 / 2.0, 4.0));
+    commands.spawn((tag.clone(), Mesh3d(meshes.add(picture(&mut default(), 0, 0.0).build())), MeshMaterial3d(ink.clone()), Transform::from_translation(middle), (room, NoAutoAabb, NotShadowCaster), canvas));
     commands.spawn((tag.clone(), Mesh3d(meshes.add(super::front(SPILLS[0]).build())), MeshMaterial3d(ink.clone()), Transform::default(), Spill { film: 0, next: None }));
     // The dial: boos on the left, stars on the right.
     let mut face = Shape::new();

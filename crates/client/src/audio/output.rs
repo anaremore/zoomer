@@ -174,12 +174,12 @@ fn speakers(
     loop {
         while stops.try_recv().is_ok() {}
         let id = device.lock().unwrap().clone();
-        match open(&core, rate, &id, lost.clone()) {
-            Ok(stream) => {
+        match open(&core, rate, &id, &lost) {
+            Ok((stream, missing)) => {
                 complained = false;
-                let reason = stops.recv();
+                let reason = if missing { until_back(&id, stops) } else { stops.recv().ok() };
                 drop(stream);
-                if let Ok(Stop::Lost(reason)) = reason {
+                if let Some(Stop::Lost(reason)) = reason {
                     info!("sound device lost ({reason}), looking for another");
                 }
                 thread::sleep(Duration::from_millis(200));
@@ -195,17 +195,45 @@ fn speakers(
     }
 }
 
+/// Waits until the stream has to end, or the chosen device is there that another one stands in for.
+fn until_back(id: &str, stops: &mpsc::Receiver<Stop>) -> Option<Stop> {
+    loop {
+        match stops.recv_timeout(Duration::from_secs(3)) {
+            Ok(stop) => return Some(stop),
+            Err(mpsc::RecvTimeoutError::Timeout) if find(id).is_none() => {}
+            Err(_) => return None,
+        }
+    }
+}
+
+fn find(id: &str) -> Option<cpal::Device> {
+    let id = id.parse().ok()?;
+    cpal::default_host().device_by_id(&id)
+}
+
+/// Opens the chosen device, or the system's own if that isn't there or can't be opened. Also says whether it isn't
+/// there. One that can't be opened is not tried again and again, as the sound would stop each time.
 fn open(
     core: &Arc<Mutex<Core>>,
     rate: &AtomicU32,
     id: &str,
+    lost: &mpsc::Sender<Stop>,
+) -> Result<(Stream, bool), cpal::Error> {
+    let chosen = find(id);
+    let missing = !id.is_empty() && chosen.is_none();
+    if let Some(stream) = chosen.and_then(|device| open_on(&device, core, rate, lost.clone()).ok()) {
+        return Ok((stream, false));
+    }
+    let device = cpal::default_host().default_output_device().ok_or_else(|| cpal::Error::from(ErrorKind::DeviceNotAvailable))?;
+    Ok((open_on(&device, core, rate, lost.clone())?, missing))
+}
+
+fn open_on(
+    device: &cpal::Device,
+    core: &Arc<Mutex<Core>>,
+    rate: &AtomicU32,
     lost: mpsc::Sender<Stop>,
 ) -> Result<Stream, cpal::Error> {
-    let host = cpal::default_host();
-    let chosen = id.parse().ok().and_then(|id| host.device_by_id(&id));
-    let device = chosen
-        .or_else(|| host.default_output_device())
-        .ok_or_else(|| cpal::Error::from(ErrorKind::DeviceNotAvailable))?;
     let supported = device.default_output_config()?;
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
@@ -214,13 +242,13 @@ fn open(
 
     let core = core.clone();
     let stream = match format {
-        SampleFormat::F32 => build::<f32>(&device, config, core, lost),
-        SampleFormat::F64 => build::<f64>(&device, config, core, lost),
-        SampleFormat::I16 => build::<i16>(&device, config, core, lost),
-        SampleFormat::U16 => build::<u16>(&device, config, core, lost),
-        SampleFormat::I24 => build::<cpal::I24>(&device, config, core, lost),
-        SampleFormat::I32 => build::<i32>(&device, config, core, lost),
-        SampleFormat::U8 => build::<u8>(&device, config, core, lost),
+        SampleFormat::F32 => build::<f32>(device, config, core, lost),
+        SampleFormat::F64 => build::<f64>(device, config, core, lost),
+        SampleFormat::I16 => build::<i16>(device, config, core, lost),
+        SampleFormat::U16 => build::<u16>(device, config, core, lost),
+        SampleFormat::I24 => build::<cpal::I24>(device, config, core, lost),
+        SampleFormat::I32 => build::<i32>(device, config, core, lost),
+        SampleFormat::U8 => build::<u8>(device, config, core, lost),
         _ => Err(ErrorKind::UnsupportedConfig.into()),
     }?;
     stream.play()?;

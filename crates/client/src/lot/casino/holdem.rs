@@ -1,7 +1,7 @@
 //! Texas hold'em at the other table of the casino. The rules are in `protocol::poker`, and `table` has everything that
 //! both tables need: the cards, the chips, the money and where one sits.
 
-use protocol::{cards::Card, poker::{BIG, BRINGS, Did, RAISES, SEATS, Seat, Stage, Table, Wish, name, worth}};
+use protocol::{cards::Card, poker::{BIG, BRINGS, Choice, Did, RAISES, SEATS, Seat, Stage, Table, name, worth}};
 use sim::casino::{POKER, POKER_STOOLS};
 
 use super::{table::{Lie, What, facing_table}, *};
@@ -35,16 +35,16 @@ fn called(seat: &Seat, session: &Session) -> String {
 }
 
 /// What one can do now, with what it costs, and whether.
-pub fn options(t: &Table, at: usize) -> Vec<(String, Wish, bool)> {
+pub fn options(t: &Table, at: usize) -> Vec<(String, Choice, bool)> {
     let call = t.to_call(at);
-    let cost = |wish: Wish| t.costs(at, wish);
-    let points = |wish: Wish| cost(wish).map_or(String::new(), |c| format!(" {}", thousands(c)));
+    let cost = |what: Choice| t.costs(at, what);
+    let points = |what: Choice| cost(what).map_or(String::new(), |c| format!(" {}", thousands(c)));
     let mut all = vec![
-        (if call == 0 { "Check".into() } else { format!("Call {}", thousands(call)) }, Wish::Call, true),
-        ("Fold".into(), Wish::Fold, cost(Wish::Fold).is_some()),
+        (if call == 0 { "Check".into() } else { format!("Call {}", thousands(call)) }, Choice::Call, true),
+        ("Fold".into(), Choice::Fold, cost(Choice::Fold).is_some()),
     ];
-    for (word, wish) in [("Raise", Wish::Half), ("Pot", Wish::Pot), ("All in", Wish::AllIn)] {
-        all.push((format!("{word}{}", points(wish)), wish, cost(wish).is_some()));
+    for (word, what) in [("Raise", Choice::Half), ("Pot", Choice::Pot), ("All in", Choice::AllIn)] {
+        all.push((format!("{word}{}", points(what)), what, cost(what).is_some()));
     }
     all
 }
@@ -165,10 +165,24 @@ pub fn title(t: &Table, at: usize, hole: Option<[Card; 2]>, session: &Session, l
     }
 }
 
+/// The least to sit down with.
+pub const TAKES: u32 = 2 * BIG;
+
 /// With how much somebody sits down who can lose so much today.
 pub fn brings(most: u32) -> Option<u32> {
     let all = most.min(BRINGS) / 25 * 25;
-    (all >= 2 * BIG).then_some(all)
+    (all >= TAKES).then_some(all)
+}
+
+/// Why nobody can have that seat yet, if a computer player still has cards there.
+pub fn busy(t: &Table, at: usize, session: &Session) -> Option<String> {
+    let seat = t.seats.get(at)?.as_ref().filter(|s| s.bot && !t.is_free(at))?;
+    Some(format!("{} is still in this hand. You can have the seat after it", called(seat, session)))
+}
+
+/// Whether getting up means folding a hand about which there is still something to say.
+pub fn folds(t: &Table, at: usize) -> bool {
+    matches!(t.stage, Stage::Bets { .. }) && t.is_in(at) && t.seats[at].is_some_and(|s| s.stack > 0)
 }
 
 /// A computer player on a stool.

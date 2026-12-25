@@ -24,11 +24,11 @@ use crate::{
     input::Device,
     net::{Find, Player, Room, Session, Status},
     people::{Slot, cast, stage},
-    prompts::{Look, key, mark},
+    prompts::{Look, Way, key, mark},
     voice::{NO_MIC, Voice},
     results,
     update::{Step, Updates},
-    settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
+    settings::{MatchSetup, PLAYER_COLORS, Settings, Trouble, Units},
 };
 
 pub struct View<'a> {
@@ -43,6 +43,8 @@ pub struct View<'a> {
     pub watching: bool,
     /// In front of the mall, or at one of the other places for that.
     pub meets: bool,
+    /// Why they can't have another car there right now.
+    pub keeps: Option<&'static str>,
     /// What there is to say at the end of a round played alone.
     pub sheet: Option<&'a results::Sheet>,
     pub voice: &'a Voice,
@@ -101,9 +103,11 @@ pub fn build(v: &View) -> El {
             let names = Names { device: Device::Wheel, ..v.names };
             let own = |look, name| mark(look, name);
             format!(
-                "{} {} {} {}      Wheel: {} to move, {} {} to change, {} to choose, {} to go back",
+                "{} {} {} {}      Wheel: {} {} to move, {} {} to change, {} to choose, {} to go back",
                 own(Look::Mouse, "Mouse"), own(Look::Arrows, "Arrow keys"), key("Enter"), key("Esc"),
-                own(Look::Dial, "Red dial"), own(Look::Minus, "Minus"), own(Look::Plus, "Plus"), names.confirm(), names.back(),
+                // Every wheel has these. Dials and paddles do the same where there are any.
+                own(Look::DPad(Way::Up), "Arrow pad up"), own(Look::DPad(Way::Down), "Arrow pad down"),
+                own(Look::DPad(Way::Left), "Arrow pad left"), own(Look::DPad(Way::Right), "Arrow pad right"), names.confirm(), names.back(),
             )
         }
     } else if v.pad.is_some() {
@@ -158,6 +162,22 @@ fn main_menu(v: &View, rows: Rows) -> Vec<El> {
         ])
         .kids(v.updates.short().map(|text| rows.button(Id::OpenUpdate, &text, 25.0))),
     ]
+    .into_iter()
+    .chain(trouble(v.settings).map(|text| {
+        // Below the name of the game, where nothing else is.
+        let mut el = panel(560.0).edge(PINK).kids([medium(text, 24.0, CREAM).wrap(510.0)]);
+        (el.node.position_type, el.node.right, el.node.bottom) = (PositionType::Absolute, px(28), px(110));
+        el
+    }))
+    .collect()
+}
+
+/// What was wrong with the settings file, and what became of it.
+fn trouble(settings: &Settings) -> Option<String> {
+    Some(match settings.trouble.as_ref()? {
+        Trouble::Kept(name) => format!("Your settings file could not be read, or not all of it. The old one is kept next to the new one, as {name}."),
+        Trouble::Locked => "Your settings file could not be read. It stays as it is, and nothing new is saved this time. Quit and start again to get everything back.".into(),
+    })
 }
 
 /// Leads to the drive of the day, and says which it is. Nothing about it is ever missed, so it only says what is done.
@@ -852,6 +872,10 @@ fn hello(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::Randomize, "Surprise me", 30.0),
         space(8.0),
         medium(note, 21.0, DIM).inset(),
+    ])
+    // Somebody who has played before wonders why they are asked.
+    .kids(trouble(v.settings).map(|text| medium(text, 21.0, CREAM).wrap(740.0).inset()))
+    .kids([
         medium("The game asks GitHub for newer versions. The settings turn that off.", 18.0, DIM).inset(),
         spring(),
         rows.button(Id::Meet, "Let's go", 46.0),
@@ -990,6 +1014,9 @@ fn host(v: &View, rows: Rows) -> Vec<El> {
     ]
 }
 
+/// How wide the name of a course may be in the list of lobbies.
+const WHERE: f32 = 184.0;
+
 /// Every lobby on the server, as it is right now.
 fn lobbies(v: &View, rows: Rows) -> El {
     let listing = &v.session.listing;
@@ -1014,10 +1041,11 @@ fn lobbies(v: &View, rows: Rows) -> El {
         let is_party = protocol::Event { mode: l.mode, road: l.road } == protocol::Event::PARTY;
         let (what, how) = if is_party { ("Party Night", "") } else { (road.name(), mode_name(road, l.mode.into())) };
         let lock = if l.locked { padlock(ink) } else { El::new(default()) };
+        let size = if l.name.chars().count() > 18 { 21.0 } else { 25.0 };
         Some(rows.row(id, 52.0).kids([
             cell(22.0, lock),
-            cell(320.0, bold(&l.name, 25.0, ink)),
-            cell(140.0, medium(what, 21.0, dim)),
+            cell(280.0, bold(&l.name, size, ink)),
+            cell(WHERE, medium(what, 21.0, dim)),
             cell(90.0, medium(how, 21.0, dim)),
             cell(84.0, medium(state, 21.0, dim)),
             spring(),
@@ -1774,7 +1802,9 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
         list = list.kids([rows.button(Id::Restart, if v.meets { "Back to the entrance" } else { "Restart" }, 46.0)]);
     }
     if v.meets && !looks_on {
-        list = list.kids([rows.choice(Id::Car, "Car", v.settings.car.spec().name), rows.button(Id::Shop, "Shop", 46.0)]);
+        list = list.kids([rows.choice(Id::Car, "Car", v.settings.car.spec().name)]);
+        list = list.kids(v.keeps.map(|why| medium(why, 20.0, DIM).inset()));
+        list = list.kids([rows.button(Id::Shop, "Shop", 46.0)]);
     }
     // Everybody can leave a meet, but only the host can end it.
     let closes = online && !looks_on && v.session.room.as_ref().is_some_and(|r| r.setup.is_meet() && r.you == r.host);
@@ -2248,7 +2278,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             rows.field(Id::Name, "Name", &s.player_name, "Player", 340.0),
             rows.field(Id::Plate, "License plate", &v.menu.plate, "", 240.0),
             rows.field(Id::Server, "Server address", &s.server, "none yet", 560.0),
-            rows.choice(Id::Cards, "Card games in the casino", on_off(s.cards)),
+            rows.choice(Id::Cards, "Cards and slots in the casino", on_off(s.cards)),
             rows.choice(
                 Id::Shown,
                 "You on the leaderboards",
@@ -2493,14 +2523,35 @@ mod tests {
     use super::super::Board;
 
     /// Everything written on a page.
-    fn text(page: Page, menu: &Menu, session: &Session) -> String {
-        let (settings, wheel) = (Settings::default(), Telemetry::default());
+    fn text(page: Page, menu: &Menu, settings: &Settings, session: &Session) -> String {
+        let wheel = Telemetry::default();
         let voice = Voice::default();
         let labels = Default::default();
-        let names = Names { labels: &labels, settings: &settings, style: default(), rim: default(), device: default() };
+        let names = Names { labels: &labels, settings, style: default(), rim: default(), device: default() };
         let (boards, friends) = (Boards::default(), Friends::default());
-        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, sheet: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
+        let v = View { page, menu, settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, keeps: None, sheet: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
         build(&v).all_text()
+    }
+
+    #[test]
+    fn the_name_of_every_course_fits_into_the_list_of_lobbies() {
+        use ab_glyph::{Font, FontRef};
+        let font = FontRef::try_from_slice(include_bytes!("../fonts/Kanit-MediumItalic.ttf")).unwrap();
+        let wide = |c: char| font.h_advance_unscaled(font.glyph_id(c)) / font.units_per_em().unwrap() * 21.0;
+        for road in (0..=u8::MAX).map(sim::Road::from_index) {
+            let name = road.name();
+            let width: f32 = name.chars().map(wide).sum();
+            assert!(width < WHERE, "{name} is {width} wide");
+        }
+    }
+
+    #[test]
+    fn the_main_page_says_what_became_of_damaged_settings() {
+        for (kind, says) in [(Trouble::Kept("settings-damaged-1.toml".into()), "settings-damaged-1.toml"), (Trouble::Locked, "nothing new is saved")] {
+            let settings = Settings { trouble: Some(kind), ..default() };
+            let all = text(Page::Main, &Menu::new(false, true), &settings, &Session::default());
+            assert!(all.contains(says), "{all}");
+        }
     }
 
     #[test]
@@ -2509,7 +2560,7 @@ mod tests {
         menu.password = "ü secret".into();
         menu.board = Some(Board { field: Id::Password, next: Id::Unlock, capitals: false });
         for page in [Page::Locked, Page::NewLobby, Page::Board] {
-            let all = text(page, &menu, &Session::default());
+            let all = text(page, &menu, &Settings::default(), &Session::default());
             assert!(all.contains("********|") && !all.contains("secret"), "{all}");
         }
     }

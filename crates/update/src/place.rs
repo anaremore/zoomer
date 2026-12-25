@@ -27,7 +27,7 @@ const MOST_STARTS: u32 = 2;
 const SAY_TIME: Duration = Duration::from_secs(60);
 /// What lies next to the program. Replaced only where all of it still is, so that nothing is
 /// put onto the desktop of somebody who only keeps the program there.
-const PAPERS: [&str; 3] = ["Read me first.txt", "LICENSE.txt", "Licences of libraries.txt"];
+pub(crate) const PAPERS: [&str; 3] = ["Read me first.txt", "LICENSE.txt", "Licences of libraries.txt"];
 
 /// Where this copy is.
 #[derive(Clone, Debug)]
@@ -175,7 +175,7 @@ impl Place {
     pub fn stage(&self, _: &Lock, version: Version, name: &str, bytes: &[u8]) -> io::Result<Staged> {
         let new = self.work.join("new");
         remove(&new)?;
-        crate::unpack(name, bytes, self.kind.folder(), &new)?;
+        crate::unpack(name, bytes, &new)?;
         let folder = new.join(self.kind.folder());
         let program = self.kind.program(&folder);
         #[cfg(unix)]

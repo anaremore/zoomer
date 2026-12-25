@@ -1,6 +1,8 @@
 //! The Lucky Lie: a casino in the desert, for a Car Meet. The cars stay in front of it, and whoever gets out can walk in
 //! through the open front. Like the mall it lies around the start grid. The cards are not in here: the server deals them.
 
+use std::sync::LazyLock;
+
 use crate::{CarKind, meet::{HALF, ROW, Solid, solid}};
 
 pub const FROM: f32 = -250.0;
@@ -164,12 +166,17 @@ pub const OPEN: [(CarKind, f32, f32, f32); 6] = [
 pub const PRIZE: Solid = solid(12.2, -91.0, 1.9, 1.9, 0.5);
 pub const SOFAS: [Solid; 2] = [solid(-19.0, -101.2, 1.6, 1.6, 0.9), solid(-13.6, -102.4, 1.6, 1.6, 0.9)];
 
-pub(crate) fn solids() -> impl Iterator<Item = Solid> {
+/// Everything that is in the way. Asked for at every step of every car and walker, so it is put together only once.
+static ALL: LazyLock<Vec<Solid>> = LazyLock::new(|| {
     let stools = [STOOLS, POKER_STOOLS].concat().into_iter().map(|(x, s)| solid(x, s, 0.2, 0.2, 0.75));
     let parked = PARKED.map(|(kind, side, s)| solid(side * ROW, s, kind.spec().half_length, kind.spec().half_width, 1.4));
     let open = OPEN.map(|(kind, x, s, _)| solid(x, s, kind.spec().half_width, kind.spec().half_length, 1.4));
     let more = BEDS.into_iter().chain(POLES).chain(ARCH).chain(PORTS).chain(rails()).chain(BENCHES).chain([COFFEE, SCREEN, CUPS]).chain(ENDS).chain(PIERS).chain(open);
-    EDGES.into_iter().chain(PILLARS).chain([FOUNTAIN, PYLON, VALET, TABLE, POKER, BAR, CAGE, PRIZE]).chain(SOFAS).chain(PALMS).chain(SLOTS).chain(COLUMNS).chain(TUBS).chain(stools).chain(parked).chain(more)
+    EDGES.into_iter().chain(PILLARS).chain([FOUNTAIN, PYLON, VALET, TABLE, POKER, BAR, CAGE, PRIZE]).chain(SOFAS).chain(PALMS).chain(SLOTS).chain(COLUMNS).chain(TUBS).chain(stools).chain(parked).chain(more).collect()
+});
+
+pub(crate) fn solids() -> impl Iterator<Item = Solid> {
+    ALL.iter().copied()
 }
 
 /// How high somebody's view can be here without going through a ceiling.

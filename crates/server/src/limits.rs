@@ -118,8 +118,13 @@ impl Addresses {
 
 impl Drop for Permit {
     fn drop(&mut self) {
-        if let Some(usage) = self.0.0.lock().unwrap().get_mut(&self.1) {
+        let mut map = self.0.0.lock().unwrap();
+        if let Some(usage) = map.get_mut(&self.1) {
             usage.open -= 1;
+            // No address stays here for longer than it is needed.
+            if usage.is_fresh(Instant::now()) {
+                map.remove(&self.1);
+            }
         }
     }
 }
@@ -195,6 +200,10 @@ mod tests {
         assert!(addresses.admit(ip("192.0.2.1"), 3, now).is_some());
         drop(held);
         assert!(addresses.admit(ip("2001:db8::99"), 3, now).is_some());
+
+        let knocking = Arc::new(Addresses::default());
+        drop(knocking.hold(ip("192.0.2.1"), 3, now).unwrap());
+        assert!(knocking.0.lock().unwrap().is_empty());
 
         let tries = (0..100).filter(|_| addresses.admit(ip("192.0.2.9"), 3, now).is_some()).count();
         assert_eq!(tries, 40);

@@ -209,7 +209,15 @@ impl Driver {
             match self.outbox.due(at) {
                 Due::Closed(_) => return Ok(false),
                 Due::Wait(_) => break,
-                Due::Message(ToClient::Room(room)) => self.room = Some(room),
+                Due::Message(ToClient::Room(room)) => {
+                    let number = |r: &Room| if let Phase::Playing { number, .. } = r.phase { Some(number) } else { None };
+                    if self.room.as_ref().and_then(number) != number(&room) {
+                        // What was heard before this is about another match, or another round.
+                        self.news.clear();
+                        self.states.clear();
+                    }
+                    self.room = Some(room);
+                }
                 Due::Message(ToClient::News(mut news)) => {
                     self.seen = news.number;
                     self.states.extend(news.cars.drain(..));

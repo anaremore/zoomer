@@ -19,7 +19,7 @@ use crate::{
     clips::Told,
     hud::{ACCENT, CREAM, DIM, PANEL},
     menu::{INK, Menu},
-    net::{Room, Session, Status},
+    net::{Player, Room, Session, Status},
     scene::Draw,
     settings::Settings,
     shop::{self, Item},
@@ -81,7 +81,7 @@ pub static FEATS: [Feat; 16] = [
     } },
     Feat { key: "long_drift", item: "donut", goal: 8, text: "Hold one drift for 8 seconds", count: |n, d| if let Deed::Drift(seconds) = d { n.max(*seconds as u32) } else { n } },
     Feat { key: "rainy", item: "trail_ducks", goal: 5, text: "Finish 5 rounds in the rain", count: |n, d| n.saturating_add(finish(d, |w, _| w.weather == Weather::Rain)) },
-    Feat { key: COURSES, item: "blast_kraken", goal: 10, text: "Finish all five courses in golf, and all five as a race", count: |n, d| {
+    Feat { key: COURSES, item: "blast_kraken", goal: 10, text: "Finish Long Drive, Coast Bends, Rough Side, Midnight Spiral and Beach Boulevard, each in golf and as a race", count: |n, d| {
         // Newer courses don't make it any longer for those who are at it.
         let Some(w) = (if let Deed::Finish(w, _) = d { Some(w) } else { None }).filter(|w| Road::LEGENDARY.contains(&w.road)) else { return n };
         n | 1 << (w.road.index() as usize + if w.mode == Mode::Race { Road::LEGENDARY.len() } else { 0 })
@@ -263,10 +263,15 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<News>().add_systems(Update, (watch.after(crate::advance).before(Draw).before(crate::clips::begin), show.after(Draw).in_set(Told)));
 }
 
-/// Whether the player drives this round, and it is a real one.
+/// Whether the player drives this round, it is a real one, and what they do in it is worth something. Under a silly rule
+/// anybody could do anything.
 pub fn counts(game: &Game, settings: &Settings) -> bool {
-    // Under a silly rule anybody could do anything.
-    let theirs = game.silly.is_none() && !game.helped && !game.bot && !game.backdrop && !game.is_watching() && game.actor.is_none();
+    game.silly.is_none() && drives(game, settings)
+}
+
+/// The same under any rule: an evening is won with the silly ones too.
+fn drives(game: &Game, settings: &Settings) -> bool {
+    let theirs = !game.helped && !game.bot && !game.backdrop && !game.is_watching() && game.actor.is_none();
     theirs && !game.encore && settings.trial.is_none() && game.at.is_none() && game.hurt.is_whole()
 }
 
@@ -311,9 +316,12 @@ pub fn watch(
         new.extend(note(&mut settings, Deed::Placed(place)));
     }
     if let Some(session) = session {
-        let (was, drove) = std::mem::replace(&mut *before, (session.status, theirs));
-        // By now the bot may drive around behind the results.
-        if (was, session.status) == (Status::Playing, Status::Results) && drove
+        let (was, drove) = *before;
+        // An evening is one match, all of which has to be theirs. By its end the bot may drive around behind the results.
+        let goes_on = matches!(was, Status::Playing | Status::Between);
+        let drove = (drove || !goes_on) && (session.status != Status::Playing || drives(&game, &settings));
+        *before = (session.status, drove);
+        if goes_on && session.status == Status::Results && drove
             && let Some(room) = session.played()
         {
             new.extend(after_match(&mut settings, room));
@@ -324,16 +332,21 @@ pub fn watch(
     }
 }
 
-/// Bots are nobody, and neither is somebody who came too late to play.
+/// Bots are nobody, and neither is somebody who came too late to play. A whole evening goes by its points, however its
+/// last event went for anybody.
 fn after_match(settings: &mut impl DerefMut<Target = Settings>, room: &Room) -> Vec<&'static Item> {
-    let order = room.ranking();
-    let Some(at) = order.iter().position(|p| p.id == room.you && p.result.is_some_and(|r| r.holed)) else { return vec![] };
-    if at == 0 && order[1..].iter().any(|p| p.result.is_some()) {
+    let evening = room.is_ceremony();
+    let order: Vec<(usize, &Player)> = if evening { room.standings() } else { room.ranking().into_iter().enumerate().collect() };
+    let scored = |p: &Player| protocol::total(&p.points) > 0;
+    let played = |p: &Player| if evening { p.playing || scored(p) } else { p.result.is_some() };
+    let ended = |p: &Player| if evening { scored(p) } else { p.result.is_some_and(|r| r.holed) };
+    let Some(place) = order.iter().find(|o| o.1.id == room.you && ended(o.1)).map(|o| o.0) else { return vec![] };
+    if place == 0 && order.iter().any(|o| o.1.id != room.you && played(o.1)) {
         settings.style_points = settings.style_points.saturating_add(crate::purse::WON);
     }
-    let behind: Vec<_> = order[at + 1..].iter().filter(|p| !p.bot && p.result.is_some()).collect();
+    let behind: Vec<&Player> = order.iter().filter(|o| o.0 > place && !o.1.bot && played(o.1)).map(|o| o.1).collect();
     let mut new = Vec::new();
-    if at == 0 && !behind.is_empty() {
+    if place == 0 && !behind.is_empty() {
         new.extend(note(settings, Deed::Won));
     }
     for who in behind.iter().filter_map(|p| p.who) {
@@ -514,4 +527,38 @@ mod tests {
         }
     }
 
+    #[test]
+    fn an_evening_is_won_by_its_points_if_they_drove_in_all_of_it() {
+        let player = |id: u8, points: u8| Player {
+            id, who: Some(Code([id; 16])), name: String::new(), color: id, car: default(), driver: default(), plate: default(), wear: default(),
+            cuts: 0, rival: None, bot: false, ready: false, connected: true, away: false, reading: true, suggests: None, deaths: 0,
+            playing: true, watching: false, wins: 0, card: default(), best: 0, points: [points, 0, 0, 0, 0], result: None,
+        };
+        let card = Room {
+            code: String::new(), you: 0, host: 0, setup: default(), green: None,
+            night: Some(protocol::Night { event: 5, events: 5, plan: [protocol::Event::PARTY; 5], stage: protocol::Stage::Over }),
+            players: vec![player(1, 3), player(0, 5)],
+            hear: default(), name: String::new(), locked: false, seats: 4, bots: default(), counts: false, heist: None, table: None,
+            poker: None, slots: vec![], tees: vec![], hole: None, settled: vec![],
+        };
+        // The bot helps in the first event, or never.
+        let won = |steps: &[Status], helped: bool| {
+            let mut app = App::new();
+            app.insert_resource(Game::new(default(), default(), false)).init_resource::<Settings>().init_resource::<News>();
+            app.insert_resource(Session { card: Some(card.clone()), ..default() }).add_message::<GameEvent>().add_systems(Update, watch);
+            for (i, status) in steps.iter().enumerate() {
+                let mut game = app.world_mut().resource_mut::<Game>();
+                game.silly = Some(protocol::Silly { rule: protocol::Rule::Ice, leader: 1 });
+                game.helped = helped && i == 0;
+                app.world_mut().resource_mut::<Session>().status = *status;
+                app.update();
+            }
+            let settings = app.world().resource::<Settings>();
+            (settings.style_points, settings.counts.get("wins"))
+        };
+        let whole = [Status::Playing, Status::Between, Status::Playing, Status::Results];
+        assert_eq!(won(&whole, false), (crate::purse::WON, 1));
+        assert_eq!(won(&whole, true), (0, 0));
+        assert_eq!(won(&[Status::Playing, Status::Between, Status::Results], false), (crate::purse::WON, 1), "ends between two events");
+    }
 }

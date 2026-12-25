@@ -336,6 +336,12 @@ impl<'a> Names<'a> {
         self.one(action).unwrap_or_else(|| "(no button, see Settings)".into())
     }
 
+    /// The two that steer, for a hint. A wheel does both ways with one axis.
+    pub fn sides(self) -> String {
+        let right = self.hint(Action::Right);
+        if self.device == Device::Wheel { right } else { self.hint(Action::Left) + &right }
+    }
+
     /// Chooses in menus and goes on after a round. It never changes.
     pub fn confirm(self) -> String {
         match self.device {

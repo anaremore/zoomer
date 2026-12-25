@@ -397,8 +397,9 @@ fn text(
     session: Res<Session>,
     (controls, key_names, golfer): (Res<Controls>, Res<Labels>, Res<tee::Golfer>),
     mut labels: Query<(&Label, AnyOf<(&mut Text, &mut Marked)>, &InheritedVisibility)>,
-    // Nobody has to be told twice how to sprint.
+    // Nobody has to be told twice how to sprint, or that they can get out at a meet.
     (mut has_sprinted, mut told, mut last, seated): (Local<bool>, Local<u32>, Local<u32>, Res<table::Playing>),
+    (mut has_walked, mut offered): (Local<bool>, Local<u32>),
 ) {
     let units = settings.units;
     let w = &game.world;
@@ -409,15 +410,21 @@ fn text(
     let best = best.map(bests::seconds);
     let race = w.mode == Mode::Race;
     *has_sprinted |= w.foot.is_some_and(|f| f.act == sim::Act::Free && f.vx.hypot(f.vs) > sim::JOG * 1.2);
-    let advice = crate::foot::prompt(&game, names, *has_sprinted).filter(|_| walks(game.is_watching(), controls.sits, seated.sits()));
+    *has_walked |= w.is_meet() && w.foot.is_some();
+    let advice = crate::foot::prompt(&game, names, *has_sprinted, *has_walked).filter(|_| walks(game.is_watching(), controls.sits, seated.sits()));
     // In the casino that hint would lie over the signs, so it has a place further down, and goes by itself.
-    let tip = advice.is_some() && w.road == Road::Casino && crate::foot::prompt(&game, names, true).is_none();
+    let tip = advice.is_some() && w.road == Road::Casino && w.foot.is_some() && crate::foot::prompt(&game, names, true, true).is_none();
     let (tip, advice) = if tip { (advice, None) } else { (None, advice) };
     // Counted in steps of the world, as nobody reads while everything still loads.
     let steps = w.tick.saturating_sub(std::mem::replace(&mut *last, w.tick)).min(sim::TICK_RATE);
     if tip.is_some() {
         *told += steps;
         *has_sprinted |= *told > 6 * sim::TICK_RATE;
+    }
+    // Whoever would rather sit in their car has read it by now.
+    if advice.is_some() && w.is_meet() && w.foot.is_none() {
+        *offered += steps;
+        *has_walked |= *offered > 15 * sim::TICK_RATE;
     }
     let advice = table::prompt(&game, &session, &settings, names).or_else(|| tee::prompt(&game, &golfer, names)).or(advice);
     let whose = game.shows().map(|who| format!("{who}'s round"));
@@ -577,7 +584,7 @@ fn text(
                 Phase::Playing if lying.is_some() && online && !w.is_out() => lives.clone(),
                 Phase::Playing if lying.is_some() => String::new(),
                 Phase::Playing if advice.is_some() => advice.clone().unwrap_or_default(),
-                Phase::Playing if welcomes(w) => "Nothing to win here. Show your car, turn circles, say hello".into(),
+                Phase::Playing if welcomes(w) => welcome(w.road, settings.cards).into(),
                 Phase::Playing if near_hole => {
                     format!("Keep the ball under {} at the hole", units.speed(HOLE_MAX_SPEED))
                 }
@@ -610,7 +617,18 @@ fn text(
 
 /// A meet says where one is while one already drives.
 fn welcomes(w: &sim::World) -> bool {
-    w.is_meet() && w.clock < 4.0
+    w.is_meet() && w.clock < crate::foot::WELCOME
+}
+
+/// What there is to do at each of them.
+fn welcome(road: Road, cards: bool) -> &'static str {
+    match road {
+        Road::Casino if cards => "Park and walk in. Cards and slots, only ever for style points",
+        Road::Casino => "Park, walk in and have a look around",
+        Road::DriveIn => "Park facing the screen. Honk if you like the film, and get some popcorn",
+        Road::Rooftop => "Coffee, cars and golf balls, twelve floors up",
+        _ => "Nothing to win here. Show your car, turn circles, say hello",
+    }
 }
 
 /// What is different in mini golf.
@@ -726,6 +744,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let shown = |a: &Action| match a.group() {
         _ if *a == Action::Card => putts,
         _ if game.daily.is_some() && crate::ANOTHER.contains(a) => false,
+        _ if (game.world.is_cut_up() || game.world.is_meet()) && *a == Action::Course => false,
         _ if matches!(a, Action::Trick | Action::LeanBack | Action::LeanAhead) => bike && !putts,
         // Bikes have neither, and tricks are on the same buttons.
         _ if matches!(a, Action::GearDown | Action::GearUp | Action::Siren) && bike => false,

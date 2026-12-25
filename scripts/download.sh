@@ -39,8 +39,10 @@ windows() {
     home=$(cygpath -w "$HOME")
     here=$(cygpath -w "$root")
     cargo=$(cygpath -w "${CARGO_HOME:-$HOME/.cargo}")
-    # The last that fits counts.
-    CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s\037%s\037%s' '-Ctarget-feature=+crt-static' \
+    # The last that fits counts. The number has Windows look for the libraries it needs only among its own,
+    # and not first next to the program. With a slash, Git Bash would take that flag for a file.
+    CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s\037%s\037%s\037%s' '-Ctarget-feature=+crt-static' \
+        '-Clink-arg=-DEPENDENTLOADFLAG:0x800' \
         "--remap-path-prefix=$home=home" "--remap-path-prefix=$cargo=cargo" "--remap-path-prefix=$here=zoomer")
     export CARGO_ENCODED_RUSTFLAGS
     # The same for C and C++. AWS-LC uses the short names of folders, such as CARGO~1.

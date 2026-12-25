@@ -561,7 +561,16 @@ impl Friends {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, run.after(crate::net::Receive));
+    app.add_systems(Update, run.after(crate::net::Receive)).add_systems(Last, keep.after(bevy::window::ExitSystems));
+}
+
+/// Makes up for a save that failed, every few seconds and when quitting. Costs nothing if there was none.
+fn keep(time: Res<Time<Real>>, mut exit: MessageReader<AppExit>, mut friends: ResMut<Friends>, mut wait: Local<f32>) {
+    *wait -= time.delta_secs();
+    if exit.read().next().is_some() || *wait <= 0.0 {
+        *wait = 5.0;
+        friends.bypass_change_detection().book.save();
+    }
 }
 
 /// The part that also runs with the pretend server.
@@ -618,7 +627,9 @@ pub fn run(
         f.taking = None;
         f.problem = Some("The server didn't answer. Try again.".into());
     }
-    let at = match online.place() {
+    // Where our seat is on another server is nothing for this one.
+    let place = online.place().filter(|_| f.server.as_deref() == Some(online.server()));
+    let at = match place {
         Some((code, token)) => At::Seat { code, token },
         None if *screen.get() == Screen::Playing && !game.is_watching() => At::Alone,
         None => At::Menu,

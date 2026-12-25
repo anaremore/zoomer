@@ -2,9 +2,11 @@
 //! whoever comes late or back knows how it stands. The server shuffles, deals and decides. The card that lies face down
 //! is not in here until it is turned over, or a changed game could look at it.
 //!
-//! Only style points are played for. Each game keeps its own, and pays or takes what `Chair::paid` says.
+//! Only style points are played for. Each game keeps its own, and pays or takes what `Table::last` says.
 
 use serde::{Deserialize, Serialize};
+
+use crate::{MAX_PLAYERS, poker};
 
 pub const CHAIRS: usize = 4;
 /// The least and the most for a hand, and what lies between two bets. So three for two is never half a point.
@@ -116,14 +118,49 @@ pub struct Table {
     /// There is one more, face down.
     pub hidden: bool,
     pub chairs: [Option<Chair>; CHAIRS],
+    /// How the last hands ended, and for which `Player::id`, see `note`. Each game pays from this alone.
+    pub last: Vec<(u8, Settled)>,
 }
 
-/// How somebody's last hand ended, at either table, that was cut short because the meet was over.
+/// How a hand ended for somebody, at either table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settled {
     /// `round` of that table, so that nothing is paid twice.
     pub round: u32,
     pub paid: i32,
+}
+
+/// How many hands of each player a table remembers.
+const KEPT: usize = 3;
+/// And how many of theirs `Room::settled` holds: those of both tables.
+pub const SETTLED: usize = 2 * KEPT;
+
+/// Writes down how a hand ended for somebody. Whoever loses the line for a moment may miss more than one.
+pub fn note(last: &mut Vec<(u8, Settled)>, player: u8, hand: Settled) {
+    if last.iter().filter(|l| l.0 == player).count() >= KEPT && let Some(oldest) = last.iter().position(|l| l.0 == player) {
+        last.remove(oldest);
+    }
+    last.push((player, hand));
+}
+
+pub(crate) fn are_sane(last: &[(u8, Settled)]) -> bool {
+    last.len() <= KEPT * MAX_PLAYERS && last.iter().all(|l| l.1.is_sane())
+}
+
+impl Settled {
+    pub(crate) fn is_sane(&self) -> bool {
+        self.paid.unsigned_abs() <= poker::TOP * 4
+    }
+}
+
+/// What a table looked like to somebody who chose something, at either one. If it has changed, they meant something else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Moment {
+    pub round: u32,
+    /// Which of their hands it is about. At poker, how often the bet went up since the last cards.
+    pub part: u8,
+    /// How many cards they have in all hands. At poker, how many lie in the middle.
+    pub cards: u8,
 }
 
 /// What a player wants.
@@ -134,6 +171,12 @@ pub enum Wish {
     Rise,
     /// Also locks it.
     Bet(u16),
+    /// About a hand, as it was then.
+    Play(Choice, Moment),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Choice {
     Hit,
     Stand,
     /// One more card for twice the stake, and no other.
@@ -145,7 +188,7 @@ pub enum Wish {
 impl Table {
     pub(crate) fn is_sane(&self) -> bool {
         let fair = |c: &Chair| c.hands.len() <= 2 && c.paid.unsigned_abs() <= 4 * MOST && c.hands.iter().all(|h| h.cards.len() <= MOST_CARDS);
-        self.dealer.len() <= MOST_CARDS && self.chairs.iter().flatten().all(fair)
+        self.dealer.len() <= MOST_CARDS && are_sane(&self.last) && self.chairs.iter().flatten().all(fair)
     }
 
     /// Where somebody sits.
@@ -160,6 +203,14 @@ impl Table {
         it.hands.get(usize::from(hand)).filter(|_| it.player == player)
     }
 
+    /// How it stands for somebody who has to decide now.
+    pub fn moment(&self, player: u8) -> Option<Moment> {
+        self.asks(player)?;
+        let Stage::Turn { chair, hand } = self.stage else { return None };
+        let hands = &self.chairs[usize::from(chair)].as_ref()?.hands;
+        Some(Moment { round: self.round, part: hand, cards: hands.iter().map(|h| h.cards.len() as u8).sum() })
+    }
+
     /// Whether the rules allow that now.
     pub fn allows(&self, player: u8, wish: Wish) -> bool {
         let at = self.chair_of(player);
@@ -170,9 +221,10 @@ impl Table {
                 let fits = (LEAST..=MOST).contains(&points) && points.is_multiple_of(STEP);
                 fits && self.stage == Stage::Bets && at.and_then(|i| self.chairs[i].as_ref()).is_some_and(|c| c.bet == 0)
             }
-            Wish::Hit | Wish::Stand => self.asks(player).is_some(),
-            Wish::Double => self.asks(player).is_some_and(|h| h.cards.len() == 2),
-            Wish::Split => {
+            Wish::Play(_, then) if self.moment(player) != Some(then) => false,
+            Wish::Play(Choice::Hit | Choice::Stand, _) => true,
+            Wish::Play(Choice::Double, _) => self.asks(player).is_some_and(|h| h.cards.len() == 2),
+            Wish::Play(Choice::Split, _) => {
                 let one = at.and_then(|i| self.chairs[i].as_ref()).is_some_and(|c| c.hands.len() == 1);
                 one && self.asks(player).is_some_and(|h| matches!(h.cards[..], [a, b] if a.rank() == b.rank()))
             }

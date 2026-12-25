@@ -493,7 +493,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             slots: Vec::new(),
             tees: Vec::new(),
             hole: None,
-            settled: None,
+            settled: vec![],
         });
     }
     if card.table > 0 {
@@ -507,7 +507,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
                 (room.poker, room.hole) = (Some(crate::lot::casino::poker_sample(others)), Some([protocol::cards::Card(0), protocol::cards::Card(13)]));
             } else if card.table > 3 {
                 // Three albatrosses for the player, and nothing for whoever sits beside them.
-                room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], bunker: None }).collect();
+                room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], bunker: None, last: None }).collect();
                 if card.table > 6 {
                     // Pulled shortly before the picture: a line that is lost, or one that is good for a few laps.
                     let pulled = rack.frame as f32 > (card.after - 2.9) * RATE as f32;

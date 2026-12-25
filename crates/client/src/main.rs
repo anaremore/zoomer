@@ -535,6 +535,35 @@ impl Game {
         }
     }
 
+    /// Gives the player what this round has earned them, once.
+    fn pay(&mut self, settings: &mut Settings) {
+        if std::mem::replace(&mut self.purse.paid, true) || self.helped || self.is_watching() {
+            return;
+        }
+        let style = self.world.style + self.purse.total();
+        settings.style_points = settings.style_points.saturating_add(style as u32);
+    }
+
+    /// The match is over for everybody, wherever our own world is. `best`: of our runs of Cut Up before this one.
+    fn settle_up(&mut self, settings: &mut Settings, best: u32) {
+        if self.backdrop || self.onlooker || self.world.is_meet() {
+            return;
+        }
+        if self.world.is_cut_up() {
+            if self.wreck.is_none() {
+                let counts = !self.helped && !self.is_watching() && !self.endless && self.at.is_none();
+                self.wreck = Some(highway::Wreck::new(&self.world, settings, counts, Some(best)));
+            }
+            return;
+        }
+        // An event has only some of the nine holes. Its last one ends the round like the ninth does.
+        let end = self.holes().1;
+        if !self.purse.paid && self.world.phase != Phase::Done && self.world.putt.is_some_and(|r| r.done && r.hole + 1 == end) {
+            _ = self.purse.hears(&self.world, &Event::RoundOver);
+        }
+        self.pay(settings);
+    }
+
     /// How fast time goes by in the world: slower at the end, and not at all in a pause.
     pub fn pace(&self) -> f32 {
         match &self.finale {
@@ -856,7 +885,7 @@ fn main() -> AppExit {
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
-            (menu::drive, menu_keys, input::read, (input::look_around, lot::casino::table::play, lot::rooftop::tee::play).chain(), (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
+            (pay_out, menu::drive, menu_keys, input::read, (input::look_around, lot::casino::table::play, lot::rooftop::tee::play).chain(), (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),
@@ -878,24 +907,85 @@ fn main() -> AppExit {
     exit
 }
 
+/// The server often ends a match before our own world gets there: time is up, or an event has only some of the holes.
+/// What was earned until then is paid before the menus put another world there. Whoever leaves gets nothing.
+fn pay_out(
+    session: Res<net::Session>,
+    online: Res<net::Online>,
+    mut game: ResMut<Game>,
+    mut settings: ResMut<Settings>,
+    mut before: Local<net::Status>,
+) {
+    let was = std::mem::replace(&mut *before, session.status);
+    let over = match session.status {
+        net::Status::Between | net::Status::Results => true,
+        // It ended while the connection was gone. If it still goes on, it does so without us.
+        net::Status::Lobby => !session.waiting,
+        _ => false,
+    };
+    if was == net::Status::Playing && over {
+        game.settle_up(&mut settings, online.best());
+    }
+}
+
+/// Why the player can't have another of their cars at a meet right now, if so: see `World::can_swap`.
+fn keeps_car(w: &Course) -> Option<&'static str> {
+    match w.foot {
+        _ if w.can_swap() => None,
+        None if w.ride != w.own(w.me.into()) => Some("GET OUT FIRST"),
+        None => Some("STOP FIRST"),
+        Some(_) => Some("SOMEBODY IS USING YOUR CAR"),
+    }
+}
+
+/// The car that was chosen last at a meet, and for how many seconds.
+#[derive(Default)]
+struct Swap {
+    car: CarKind,
+    age: f32,
+    /// The menu was open.
+    open: bool,
+}
+
+/// It has to be built, so whoever goes through all of theirs gets the one they stop at.
+const CHOSEN: f32 = 0.2;
+
 /// At a car meet everybody can have another of their cars at any time: with the key for it, in the menu or from the shop.
 /// It stands where the last one stood.
-fn change_cars(menu: &menu::Menu, controls: &input::Controls, settings: &mut Settings, game: &mut Game, online: bool, requests: &mut MessageWriter<net::Request>) {
-    let can = game.world.can_swap();
+fn change_cars(menu: &menu::Menu, controls: &input::Controls, settings: &mut Settings, game: &mut Game, session: &net::Session, requests: &mut MessageWriter<net::Request>, swap: &mut Swap) {
+    let keeps = keeps_car(&game.world);
     if !menu.open && controls.newly(Action::Car) {
-        match settings.next_car(1) {
-            Some(car) if can => settings.car = car,
-            Some(_) if game.world.foot.is_none() && game.world.ride == game.world.own(game.world.me.into()) => game.say("STOP FIRST", 1.2),
-            Some(_) => game.say("SOMEBODY IS USING YOUR CAR", 1.5),
-            None => game.say("THE SHOP HAS MORE CARS", 1.5),
+        match (settings.next_car(1), keeps) {
+            (None, _) => game.say("THE SHOP HAS MORE CARS", 1.5),
+            (_, Some(why)) => game.say(why, 1.5),
+            (Some(car), None) => {
+                settings.car = car;
+                game.say(car.spec().name, 1.5);
+            }
         }
     }
-    if can && game.world.own_kind() != settings.car {
-        game.world.swap_car(settings.car);
-        game.say(settings.car.spec().name, 1.5);
-        if online {
-            requests.write(net::Request::SetCar(settings.car));
+    if swap.car != settings.car {
+        (swap.car, swap.age) = (settings.car, 0.0);
+    }
+    let own = game.world.own_kind();
+    let closed = std::mem::replace(&mut swap.open, menu.open) && !menu.open;
+    if own != settings.car {
+        match keeps {
+            None if swap.age >= CHOSEN => {
+                game.world.swap_car(settings.car);
+                game.say(settings.car.spec().name, 1.5);
+            }
+            // Chosen in the menu. They get it later, so they have to know what it waits for.
+            Some(why) if closed => game.say(why, 1.5),
+            _ => {}
         }
+    // The others see the one that the room says. News of it may have been lost with the connection, so it is said again.
+    } else if session.status == net::Status::Playing
+        && !session.reconnecting
+        && let Some(me) = session.room.as_ref().and_then(|r| r.players.iter().find(|p| p.id == r.you))
+        && me.car != own
+    {
+        requests.write(net::Request::SetCar(own));
     }
 }
 
@@ -907,13 +997,14 @@ fn menu_keys(
     session: Res<net::Session>,
     mut controls: ResMut<input::Controls>,
     time: Res<Time<Real>>,
-    mut finished: Local<f32>,
+    (mut finished, mut swap): (Local<f32>, Local<Swap>),
     mut settings: ResMut<Settings>,
     mut game: ResMut<Game>,
     mut requests: MessageWriter<net::Request>,
 ) {
+    swap.age += time.delta_secs();
     if game.world.is_meet() && !game.backdrop && !session.watching && game.world.phase == Phase::Playing {
-        change_cars(&menu, &controls, &mut settings, &mut game, session.status == net::Status::Playing, &mut requests);
+        change_cars(&menu, &controls, &mut settings, &mut game, &session, &mut requests, &mut swap);
     }
     let focused = menu.automated || window.single().is_ok_and(|w| w.focused);
     // Seconds on the finish screen. The same button is the handbrake or the horn, so one
@@ -974,7 +1065,8 @@ fn menu_keys(
             game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
             game.restart(settings.drives());
         }
-        if newly(Action::Course) && !endless {
+        // At a meet this is the key to talk with, which nobody should be thrown out by.
+        if newly(Action::Course) && !fixed {
             game.road = results::next_course(game.road);
             game.restart(settings.drives());
             let name = game.road.name();
@@ -1052,19 +1144,16 @@ fn advance(
             game.rolled += dt * game.pace();
         } else if game.finale.is_none() {
             let counts = !game.helped && !game.is_watching();
-            game.purse.paid = true;
-            let style = game.world.style + game.purse.total();
+            let before = settings.style_points;
+            // Saved at once, so skipping or quitting loses nothing.
+            game.pay(&mut settings);
             game.finale = Some(finale::Finale::new(
                 &game.world,
                 game.tally,
                 &game.purse,
-                counts.then_some(settings.style_points),
+                counts.then_some(before),
                 settings.worn().wear.blast().is_some() && !game.world.is_out() && game.world.putt.is_none(),
             ));
-            // Saved at once, so skipping or quitting loses nothing.
-            if counts && style >= 1.0 {
-                settings.style_points = settings.style_points.saturating_add(style as u32);
-            }
             game.leftover = 0.0;
         }
         let mode = game.world.mode;
@@ -1152,11 +1241,7 @@ fn advance(
     }
     // Nobody crosses a line at the end of a chase, so it is paid out as soon as it is over.
     if game.world.chase.is_some_and(|c| c.ending.is_some()) && !game.purse.paid && !game.backdrop && !game.onlooker {
-        game.purse.paid = true;
-        if !game.helped && !game.is_watching() {
-            let style = game.world.style + game.purse.total();
-            settings.style_points = settings.style_points.saturating_add(style as u32);
-        }
+        game.pay(&mut settings);
     }
     for event in events {
         forward.write(audio::GameEvent(event));
@@ -1535,5 +1620,35 @@ mod tests {
         assert!(game.recorder.is_some());
         game.line_up(2);
         assert!(game.recorder.is_none(), "a match");
+    }
+
+    #[test]
+    fn a_match_that_the_server_ends_is_paid_once() {
+        let earned = |setup: MatchSetup, change: fn(&mut Game)| {
+            let (mut game, mut settings) = (Game::new(default(), default(), false), Settings::default());
+            game.begin(setup, default(), false);
+            game.line_up(0);
+            change(&mut game);
+            for _ in 0..2 {
+                game.settle_up(&mut settings, 0);
+            }
+            settings.style_points
+        };
+        let race = MatchSetup { mode: Mode::Race, ..default() };
+        assert_eq!(earned(race, |g| g.world.style = 240.0), 240, "still on the road");
+        assert_eq!(earned(race, |g| (g.world.style, g.purse.paid) = (240.0, true)), 0, "paid at the line");
+        assert_eq!(earned(race, |g| (g.world.style, g.helped) = (240.0, true)), 0, "driven by the bot");
+        let highway = MatchSetup { road: Road::CutUp, ..race };
+        assert_eq!(earned(highway, |g| g.world.style = 1000.0), 200, "a run without a crash");
+        // Three holes of the nine: getting through the last one counts as getting to the end.
+        let holes = MatchSetup { road: Road::PuttPalace, evening: protocol::Evening::Part, ..default() };
+        let through = |g: &mut Game| {
+            let end = g.holes().1;
+            assert!(end < sim::putt::HOLES);
+            let round = g.world.putt.as_mut().unwrap();
+            (round.hole, round.done) = (end - 1, true);
+        };
+        assert_eq!(earned(holes, through), 150);
+        assert_eq!(earned(holes, |_| {}), 0);
     }
 }

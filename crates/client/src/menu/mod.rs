@@ -551,6 +551,8 @@ pub struct Menu {
     on_today: bool,
     /// Start was pressed there, and the traffic of the week may still come.
     eager: bool,
+    /// A meet alone that begins as soon as its place is made.
+    arriving: Option<MatchSetup>,
     /// Everybody is in a golf cart in what is set up here.
     pub cart: bool,
     /// What was chosen before mini golf or Cut Up, where much of it has no meaning.
@@ -653,6 +655,7 @@ impl Menu {
             today: Daily::on(20_812),
             on_today: false,
             eager: false,
+            arriving: None,
             overlay: None,
             finish: false,
             layers: Vec::new(),
@@ -1290,6 +1293,19 @@ impl Ctx<'_> {
             // Nobody has to be ready for it, and whoever comes later drives right in.
             if self.lobby().is_some() { self.requests.write(Request::Start); } else { self.start(); }
         }
+    }
+
+    /// The meet on the card in focus, if choosing it would begin it.
+    fn meet_in_focus(&self) -> Option<sim::Road> {
+        if self.page() != Some(Page::Events) || self.lobby().is_some() && self.room_setup().is_none() {
+            return None;
+        }
+        let road = match self.menu.focus? {
+            Id::Event(event) if event != protocol::Event::PARTY => sim::Road::from_index(event.road),
+            Id::Recent(at) => self.settings.recent.get(usize::from(at)).filter(|s| !s.is_party())?.road,
+            _ => return None,
+        };
+        road.is_meet().then_some(road)
     }
 
     /// Says that we are ready and leaves the results, for the next match with this setup.
@@ -1935,6 +1951,15 @@ impl Ctx<'_> {
     /// A round alone, as it is set up.
     fn start(&mut self) {
         let solo = self.settings.solo;
+        if solo.is_meet() && self.page() == Some(Page::Setup) {
+            // Nothing has made its place yet if it was only just chosen, and the picture would stand still meanwhile.
+            let (road, mode) = (solo.road, solo.tidy().mode);
+            let laid = (self.game.world.road, self.game.world.mode) == (road, mode);
+            if !laid && !self.ahead.is_ready(road, mode) {
+                self.menu.arriving = Some(solo);
+                return;
+            }
+        }
         let week = self.boards.layout().filter(|_| self.settings.weekly && !solo.is_putt() && !solo.is_apart());
         if week.is_none() && !self.settings.same_traffic || solo.is_cut_up() {
             self.settings.solo.seed = random_seed();
@@ -2281,6 +2306,8 @@ pub fn drive(
     mut cursor_before: Local<Option<Vec2>>,
     mut idle: Local<f32>,
     mut settling: Local<(Option<MatchSetup>, f32)>,
+    // The card of a meet, for how long, and whether its place is made.
+    mut near: Local<(Option<sim::Road>, f32, bool)>,
     mut holding: Local<(Option<usize>, f32)>,
 ) {
     ctx.follow_session();
@@ -2288,6 +2315,16 @@ pub fn drive(
     ctx.keep_today();
     if ctx.menu.eager && !ctx.boards.looking(&ctx.menu.today, &ctx.settings) {
         return ctx.start_today();
+    }
+    // Whoever goes back or changes something meanwhile doesn't want it any more.
+    if let Some(meet) = ctx.menu.arriving.take()
+        && ctx.page() == Some(Page::Setup)
+        && meet == ctx.settings.solo
+    {
+        ctx.start();
+        if ctx.menu.arriving.is_none() {
+            return;
+        }
     }
     let over = *ctx.screen.get() == Screen::Playing && results::is_up(&ctx.game, &ctx.session);
     if ctx.menu.finish != over {
@@ -2339,13 +2376,28 @@ pub fn drive(
     }
     settling.1 += time.delta_secs();
     let other = other && settling.1 > SETTLED;
-    let wanted = (*idle > 3.0 || other) && *ctx.screen.get() != Screen::Playing;
+    // Only one place is made at a time, and that of a meet we are in comes first.
+    let arrives = ctx.session.arrives;
+    let wanted = (*idle > 3.0 || other) && !arrives && *ctx.screen.get() != Screen::Playing;
     // The last one stays until this one is made.
     let ready = !wanted || laid || ctx.ahead.is_ready(chosen.road, chosen.mode);
     if wanted && ready {
         ctx.backdrop();
     }
-    ctx.menu.laying_out = choosing && !laid;
+    ctx.menu.laying_out = choosing && !laid || arrives;
+    // A meet begins the moment its card is chosen, so the place is made as soon as the player stops at it.
+    let card = ctx.meet_in_focus().filter(|road| laid && !arrives && *road != chosen.road);
+    if near.0 != card {
+        *near = (card, 0.0, false);
+    }
+    near.1 += time.delta_secs();
+    if let Some(road) = card
+        && near.1 > SETTLED
+        && !near.2
+    {
+        near.2 = ctx.ahead.is_ready(road, Mode::Race);
+        ctx.menu.laying_out |= !near.2;
+    }
 
     let pressed: Vec<usize> = ctx
         .controls
@@ -2691,6 +2743,7 @@ pub fn draw(
             updates: &updates,
             watching: game.is_watching(),
             meets: game.world.is_meet(),
+            keeps: if game.world.is_meet() { crate::keeps_car(&game.world) } else { None },
             sheet: sheet.as_ref(),
             draft: &chat.text,
             voice: &voice,

@@ -12,6 +12,7 @@ use crate::{
     art::{Rgb, Shape},
     audio::{Play, shots},
     epic::puffs::{self, Puff, Puffs},
+    film::Named,
     net::{Session, Status},
     scene::{Ground, Look},
     settings::Settings,
@@ -91,28 +92,31 @@ pub fn bill(
     }
     // The names of the last match.
     old.iter().filter(|(_, sheet)| matches!(sheet, Sheet::Line(_))).for_each(|(e, _)| commands.entity(e).despawn());
-    let mut spawn = |shape: Shape, sheet: Sheet| {
+    let mut spawn = |shape: Shape, sheet: Sheet, named: bool| {
         let hidden = screen().with_scale(Vec3::ZERO);
-        commands.spawn((Ground, Mesh3d(meshes.add(shape.build())), MeshMaterial3d(look.ink.clone()), hidden, NotShadowCaster, sheet));
+        commands
+            .spawn((Ground, Mesh3d(meshes.add(shape.build())), MeshMaterial3d(look.ink.clone()), hidden, NotShadowCaster, sheet))
+            .insert_if(Named, || named);
     };
     if is_new {
         let mut m = Shape::new();
         m.glowing();
         props::text(&mut m, "QUIET PLEASE", v(0.0, 2.2, 0.0), 4.2, 27.0, CREAM);
         props::text(&mut m, "LAST SCENE. ONE TAKE.", v(0.0, -2.8, 0.0), 2.0, 24.0, BRASS);
-        spawn(m, Sheet::Quiet);
+        spawn(m, Sheet::Quiet, false);
         let mut m = props::slate(SLATE, ["", "", ""]);
         m.glowing();
         props::text(&mut m, "CUT!", v(0.0, SLATE * 0.33, SLATE * 0.06), 8.5, SLATE * 0.86, ORANGE);
-        spawn(m, Sheet::Slate);
-        spawn(props::slate_arm(SLATE), Sheet::Arm);
+        spawn(m, Sheet::Slate, false);
+        spawn(props::slate_arm(SLATE), Sheet::Arm, false);
     }
     let mut down = 0.0;
-    for (line, size, color) in lines(&players) {
+    for (i, (line, size, color)) in lines(&players).into_iter().enumerate() {
         let mut m = Shape::new();
         m.glowing();
         props::text(&mut m, &line, Vec3::ZERO, size, SCREEN.0 - 2.0, color);
-        spawn(m, Sheet::Line(down));
+        // The players come right after the first two lines.
+        spawn(m, Sheet::Line(down), (2..2 + players.len()).contains(&i));
         down += if size > 3.0 { 2.9 } else if size > 2.0 { 2.4 } else { 1.9 };
     }
     *shown = players;

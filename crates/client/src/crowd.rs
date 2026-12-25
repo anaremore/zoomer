@@ -9,6 +9,7 @@ use std::{collections::HashMap, f32::consts::PI};
 
 use bevy::{
     camera::{primitives::Aabb, visibility::{NoAutoAabb, VisibilityRange}},
+    light::NotShadowCaster,
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
     render::render_resource::{AsBindGroup, ShaderType},
@@ -164,12 +165,14 @@ pub struct Seat {
     pub wears: Vec<(Joint, Shape)>,
     /// In a full house nobody needs every crease: how far their skin may be from where it was, see `eased`.
     rough: f32,
+    /// See `indoors`.
+    inside: bool,
 }
 
 impl Seat {
     pub fn new(who: Character, at: Transform, way: Way) -> Self {
         let holds = if way == Way::Film { Holds::Phone } else { Holds::Nothing };
-        Self { who, at, way, holds, wears: Vec::new(), rough: 0.0 }
+        Self { who, at, way, holds, wears: Vec::new(), rough: 0.0, inside: false }
     }
 
     pub fn with(self, holds: Holds) -> Self {
@@ -178,6 +181,11 @@ impl Seat {
 
     pub fn simpler(self, rough: f32) -> Self {
         Self { rough, ..self }
+    }
+
+    /// In a room that the sun doesn't get into, where nobody could see their shadow. Goes for a whole place.
+    pub fn indoors(self) -> Self {
+        Self { inside: true, ..self }
     }
 
     /// As drawn, for whoever counts.
@@ -397,59 +405,86 @@ pub fn eased(limb: &Shape, apart: f32) -> Shape {
     less
 }
 
-/// Everybody in one place, limb by limb, each still hanging from the origin.
-fn mesh(first: usize, stand: &[Seat]) -> (Mesh, Vec<Guest>) {
-    let mut all: Option<Mesh> = None;
-    let mut guests = Vec::new();
-    for (k, it) in (first..MOST).zip(stand) {
-        let (frame, mut limbs) = rig::limbs(&it.who);
-        if it.rough > 0.0 {
-            limbs = limbs.map(|limb| eased(&limb, it.rough));
-        }
-        let ahead = it.at.rotation * Vec3::NEG_Z;
-        // Whoever sits has the hips where the seat is.
-        let low = if matches!(it.way, Way::Sit | Way::Play) { frame.shin + rig::ANKLE - frame.waist.1 * 0.6 } else { 0.0 };
-        guests.push(Guest {
-            place: (it.at.translation - Vec3::Y * low).extend((-ahead.x).atan2(-ahead.z)),
-            build: Vec4::new(frame.thigh + frame.shin + rig::ANKLE, frame.torso, frame.shoulders, frame.waist.0 * 0.5),
-            limbs: Vec4::new(frame.arm, frame.forearm, frame.thigh, frame.shin),
-            who: Vec4::new(rand(k as i32, 71), f32::from(it.holds as u8), frame.head, f32::from(it.way as u8)),
-        });
-        // Whoever films has a phone, umbrella or not.
-        let hand = if it.way == Way::Film { Holds::Phone } else { it.holds };
-        limbs[Joint::HandR as usize].add(&gear(hand, k), Transform::IDENTITY);
-        if it.holds == Holds::Umbrella {
-            limbs[Joint::Torso as usize].add(&umbrella(k), Transform::IDENTITY);
-        }
-        for (joint, shape) in &it.wears {
-            limbs[*joint as usize].add(shape, Transform::IDENTITY);
-        }
-        let light = if it.way == Way::Film { flash() } else { Shape::new() };
-        for (joint, limb) in limbs.iter().chain([&light]).enumerate().filter(|(_, limb)| !limb.is_empty()) {
-            let mut part = limb.build();
-            part.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[k as f32, joint as f32]; part.count_vertices()]);
-            match &mut all {
-                Some(all) => all.merge(&part).expect("all made the same way"),
-                None => all = Some(part),
-            }
-        }
+/// One of them, limb by limb, each still hanging from the origin. `k` is their number among all of them.
+fn one(k: usize, it: &Seat) -> (Mesh, Guest) {
+    let (frame, mut limbs) = rig::limbs(&it.who);
+    if it.rough > 0.0 {
+        limbs = limbs.map(|limb| eased(&limb, it.rough));
     }
-    (all.expect("nobody came"), guests)
+    let ahead = it.at.rotation * Vec3::NEG_Z;
+    // Whoever sits has the hips where the seat is.
+    let low = if matches!(it.way, Way::Sit | Way::Play) { frame.shin + rig::ANKLE - frame.waist.1 * 0.6 } else { 0.0 };
+    let guest = Guest {
+        place: (it.at.translation - Vec3::Y * low).extend((-ahead.x).atan2(-ahead.z)),
+        build: Vec4::new(frame.thigh + frame.shin + rig::ANKLE, frame.torso, frame.shoulders, frame.waist.0 * 0.5),
+        limbs: Vec4::new(frame.arm, frame.forearm, frame.thigh, frame.shin),
+        who: Vec4::new(rand(k as i32, 71), f32::from(it.holds as u8), frame.head, f32::from(it.way as u8)),
+    };
+    // Whoever films has a phone, umbrella or not.
+    let hand = if it.way == Way::Film { Holds::Phone } else { it.holds };
+    limbs[Joint::HandR as usize].add(&gear(hand, k), Transform::IDENTITY);
+    if it.holds == Holds::Umbrella {
+        limbs[Joint::Torso as usize].add(&umbrella(k), Transform::IDENTITY);
+    }
+    for (joint, shape) in &it.wears {
+        limbs[*joint as usize].add(shape, Transform::IDENTITY);
+    }
+    let light = if it.way == Way::Film { flash() } else { Shape::new() };
+    let parts = limbs.iter().chain([&light]).enumerate().filter(|(_, limb)| !limb.is_empty()).map(|(joint, limb)| {
+        let mut part = limb.build();
+        part.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[k as f32, joint as f32]; part.count_vertices()]);
+        part
+    });
+    (merged(parts), guest)
+}
+
+fn merged(parts: impl IntoIterator<Item = Mesh>) -> Mesh {
+    let mut parts = parts.into_iter();
+    let mut all = parts.next().expect("nobody came");
+    parts.for_each(|part| all.merge(&part).expect("all made the same way"));
+    all
+}
+
+/// The people of one place, ready to be put there.
+pub struct Made {
+    mesh: Mesh,
+    stand: Stand,
+    room: Aabb,
+    inside: bool,
+}
+
+/// Makes everybody. That takes long enough to be seen, so it is done together with the rest of the course.
+pub fn make(seats: &[Vec<Seat>]) -> Vec<Made> {
+    let count: usize = seats.iter().map(Vec::len).sum();
+    assert!(count <= MOST, "{count} people, and room for {MOST}");
+    // One at a time, as nearly all of them can be in the same place.
+    let mut people = build_all(seats.iter().flatten().enumerate().map(|(k, it)| move || one(k, it))).into_iter();
+    let mut first = 0;
+    let places = seats.iter().map(|stand| {
+        let feet = || stand.iter().map(|it| it.at.translation);
+        let (low, high) = feet().fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
+        let (meshes, guests): (Vec<_>, Vec<_>) = people.by_ref().take(stand.len()).unzip();
+        let made = Made {
+            mesh: merged(meshes),
+            stand: Stand(first, guests),
+            // With room for arms in the air. The mesh itself knows nothing of where they stand.
+            room: Aabb::from_min_max(low - Vec3::new(1.2, 0.2, 1.2), high + Vec3::new(1.2, 3.4, 1.2)),
+            inside: stand.iter().all(|it| it.inside),
+        };
+        first += stand.len();
+        made
+    });
+    places.collect()
 }
 
 /// Puts everybody in their places.
-pub fn fill(commands: &mut Commands, meshes: &mut Assets<Mesh>, tag: &Ground, seats: &[Vec<Seat>]) {
-    let count: usize = seats.iter().map(Vec::len).sum();
-    assert!(count <= MOST, "{count} people, and room for {MOST}");
-    let firsts: Vec<usize> = seats.iter().scan(0, |n, stand| Some(std::mem::replace(n, *n + stand.len()))).collect();
-    let made = build_all(seats.iter().zip(&firsts).map(|(stand, &first)| move || mesh(first, stand)));
-    for ((stand, first), (mesh, guests)) in seats.iter().zip(firsts).zip(made) {
-        let feet = || stand.iter().map(|it| it.at.translation);
-        let (low, high) = feet().fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
-        // With room for arms in the air. The mesh itself knows nothing of where they stand.
-        let room = Aabb::from_min_max(low - Vec3::new(1.2, 0.2, 1.2), high + Vec3::new(1.2, 3.4, 1.2));
+pub fn fill(commands: &mut Commands, meshes: &mut Assets<Mesh>, tag: &Ground, made: Vec<Made>) {
+    for it in made {
         let near = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 200.0) };
-        commands.spawn((tag.clone(), Stand(first, guests), Mesh3d(meshes.add(mesh)), Transform::default(), Visibility::default(), room, NoAutoAabb, near));
+        let mut place = commands.spawn((tag.clone(), it.stand, Mesh3d(meshes.add(it.mesh)), Transform::default(), Visibility::default(), it.room, NoAutoAabb, near));
+        if it.inside {
+            place.insert(NotShadowCaster);
+        }
     }
 }
 
@@ -707,4 +742,26 @@ fn on_the_green(w: &World, events: impl Iterator<Item = Event>, it: &mut Memory)
         felt = Some(Felt::new(Kind::Cheer, 0.16));
     }
     felt
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::mesh::VertexAttributeValues;
+
+    /// The shader finds everybody by a number that goes on from one place to the next.
+    #[test]
+    fn everybody_has_a_number_of_their_own() {
+        let seat = |i: u32| Seat::new(Character::random(i), Transform::from_xyz(i as f32, 0.0, 0.0), Way::Any);
+        let made = make(&[vec![seat(1), seat(2)], vec![seat(3).indoors()]]);
+        let numbers = |it: &Made| {
+            let Some(VertexAttributeValues::Float32x2(all)) = it.mesh.attribute(Mesh::ATTRIBUTE_UV_0) else { panic!("no numbers") };
+            let mut all: Vec<usize> = all.iter().map(|uv| uv[0] as usize).collect();
+            all.dedup();
+            all
+        };
+        assert_eq!(made.iter().map(numbers).collect::<Vec<_>>(), [vec![0, 1], vec![2]]);
+        assert_eq!(made.iter().map(|it| (it.stand.0, it.stand.1.len(), it.inside)).collect::<Vec<_>>(), [(0, 2, false), (2, 1, true)]);
+        assert_eq!(made[1].stand.1[0].place.x, 3.0);
+    }
 }

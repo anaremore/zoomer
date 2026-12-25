@@ -66,13 +66,19 @@ impl Waiting {
     /// As much as fits in one message.
     fn take(&mut self, seen: u16) -> Play {
         let some = self.shoves.len().min(SHOVES_AT_ONCE);
+        // The server takes nothing with a lower mark than it has heard, so what comes after a shove that stays waits too.
+        let stays = self.shoves.get(some).map(|s| s.mark);
+        let goes = |mark: u16| stays.is_none_or(|first| (mark.wrapping_sub(first) as i16) < 0);
+        let (hits, bumps);
+        (hits, self.hits) = std::mem::take(&mut self.hits).into_iter().partition(|h| goes(h.mark));
+        (bumps, self.bumps) = std::mem::take(&mut self.bumps).into_iter().partition(|b| goes(b.0));
         Play {
             seen,
             state: self.state.take(),
             ball: self.ball.take(),
             shoves: self.shoves.drain(..some).collect(),
-            hits: std::mem::take(&mut self.hits),
-            bumps: std::mem::take(&mut self.bumps),
+            hits,
+            bumps,
         }
     }
 }
@@ -580,6 +586,21 @@ async fn connect(server: &str, hello: &Hello) -> Result<(Socket, Greeting), End>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_that_was_stuck_sends_everything_in_order() {
+        let shoves = (1..=12).map(|mark| Shove { mark, tick: 0, vehicle: mark, loose: Default::default() }).collect();
+        let bumps = vec![(13, Bump { tick: 0, with: 1, push: (0, 0) })];
+        let mut waiting = Waiting { shoves, bumps, ..Default::default() };
+        let mut heard = Vec::new();
+        while !waiting.is_empty() {
+            let play = waiting.take(0);
+            let mut marks: Vec<u16> = play.shoves.iter().map(|s| s.mark).chain(play.bumps.iter().map(|b| b.0)).collect();
+            marks.sort();
+            heard.extend(marks);
+        }
+        assert_eq!(heard, (1..=13).collect::<Vec<_>>());
+    }
 
     #[test]
     fn an_address_needs_no_more_than_the_name() {

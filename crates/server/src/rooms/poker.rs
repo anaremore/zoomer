@@ -1,8 +1,8 @@
 //! The other table in the casino: shuffles, deals, keeps the time and plays for the computer. See `protocol::poker`.
 
 use protocol::{
-    cards::{Card, Settled},
-    poker::{BIG, BRINGS, Did, SEATS, SMALL, Seat, Stage, TOP, Table, Wish, worth},
+    cards::{Card, Settled, note},
+    poker::{BIG, BRINGS, Choice, Did, SEATS, SMALL, Seat, Stage, TOP, Table, Wish, worth},
 };
 
 use super::{cards::pick, *};
@@ -113,27 +113,39 @@ impl Parlor {
                 true
             }
             (Wish::Sit(..), _) | (_, None) => false,
-            (Wish::Rise, _) => {
-                self.rise(player, now);
+            (Wish::Rise, Some(at)) => {
+                // Whoever has put everything in has nothing left to decide, and may win without sitting there.
+                if self.plays_on(at) && self.table.seats[at].is_some_and(|s| s.stack == 0) {
+                    self.gone[at] = true;
+                } else {
+                    self.rise(player, now);
+                }
                 true
             }
-            (_, Some(at)) => {
-                let can = self.table.costs(at, wish).is_some();
+            (Wish::Play(what, then), Some(at)) => {
+                // Whoever chooses too late isn't asleep.
+                self.slept[at] = 0;
+                let can = self.table.moment(at) == Some(then) && self.table.costs(at, what).is_some();
                 if can {
-                    self.slept[at] = 0;
-                    self.act(at, wish, now);
+                    self.act(at, what, now);
                 }
                 can
             }
         }
     }
 
+    /// Whether a seat can still win the hand that is on.
+    fn plays_on(&self, at: usize) -> bool {
+        matches!(self.table.stage, Stage::Bets { .. }) && self.table.is_in(at)
+    }
+
+    /// Whoever leaves the table with something to decide, or the meet. Nobody who isn't there wins anything.
     pub fn rise(&mut self, player: u8, now: u32) {
         let Some(at) = self.table.seat_of(player) else { return };
-        if matches!(self.table.stage, Stage::Bets { .. }) && self.table.is_in(at) {
+        if self.plays_on(at) {
             self.gone[at] = true;
             if self.table.turn() == Some(at) {
-                self.act(at, Wish::Fold, now);
+                self.act(at, Choice::Fold, now);
             } else {
                 if let Some(seat) = &mut self.table.seats[at] {
                     seat.did = Did::Fold;
@@ -150,20 +162,21 @@ impl Parlor {
         }
     }
 
+    /// Whether they only have a seat until the hand is over, and no share in it.
     pub fn is_leaving(&self, player: u8) -> bool {
-        self.table.seat_of(player).is_some_and(|at| self.gone[at])
+        self.table.seat_of(player).is_some_and(|at| self.gone[at] && !self.plays_on(at))
     }
 
-    fn act(&mut self, at: usize, wish: Wish, now: u32) {
-        let cost = self.table.costs(at, wish).unwrap_or(0);
+    fn act(&mut self, at: usize, what: Choice, now: u32) {
+        let cost = self.table.costs(at, what).unwrap_or(0);
         let highest = self.table.highest();
         let Some(seat) = &mut self.table.seats[at] else { return };
         seat.stack -= cost;
         seat.bet += cost;
         seat.put += cost;
         let raised = seat.bet > highest;
-        seat.did = match wish {
-            Wish::Fold => Did::Fold,
+        seat.did = match what {
+            Choice::Fold => Did::Fold,
             _ if cost > 0 && seat.stack == 0 => Did::AllIn,
             _ if raised => Did::Raise,
             _ if cost > 0 => Did::Call,
@@ -271,6 +284,9 @@ impl Parlor {
             seat.stack = (seat.stack + won).min(TOP);
             seat.paid = won as i32 - seat.put as i32;
         }
+        for seat in self.table.seats.iter().flatten().filter(|s| s.plays && !s.bot) {
+            note(&mut self.table.last, seat.player, Settled { round: self.table.round, paid: seat.paid });
+        }
         self.table.stage = Stage::Over;
     }
 
@@ -288,12 +304,6 @@ impl Parlor {
         self.pay(&left, [None; SEATS]);
     }
 
-    /// What the last hand brought or took somebody, if they were in it.
-    pub fn settled(&self, player: u8) -> Option<Settled> {
-        let seat = self.table.seats[self.table.seat_of(player)?].filter(|s| s.plays && self.table.stage == Stage::Over)?;
-        Some(Settled { round: self.table.round, paid: seat.paid })
-    }
-
     /// Goes on when time is up. Whether anything changed.
     pub fn step(&mut self, now: u32) -> bool {
         if self.table.stage == Stage::Empty || now < self.table.until {
@@ -302,13 +312,13 @@ impl Parlor {
         match self.table.stage {
             Stage::Bets { turn: Some(at) } => {
                 let at = usize::from(at);
-                let wish = if self.table.seats[at].is_some_and(|s| s.bot) {
+                let what = if self.table.seats[at].is_some_and(|s| s.bot) {
                     self.decide(at)
                 } else {
                     self.slept[at] += 1;
-                    if self.table.to_call(at) == 0 { Wish::Call } else { Wish::Fold }
+                    if self.table.to_call(at) == 0 { Choice::Call } else { Choice::Fold }
                 };
-                self.act(at, wish, now);
+                self.act(at, what, now);
             }
             Stage::Bets { turn: None } => self.more_cards(now),
             _ => {
@@ -324,7 +334,7 @@ impl Parlor {
                 if self.table.seats.iter().flatten().any(|s| !s.bot) {
                     self.deal(now);
                 } else {
-                    self.table = Table { round: self.table.round, button: self.table.button, ..Table::default() };
+                    self.table = Table { round: self.table.round, button: self.table.button, last: std::mem::take(&mut self.table.last), ..Table::default() };
                     self.hands = [None; SEATS];
                 }
             }
@@ -333,8 +343,8 @@ impl Parlor {
     }
 
     /// What a computer player does. It knows its own cards and what everybody can see.
-    fn decide(&self, at: usize) -> Wish {
-        let (Some(seat), Some(mine)) = (self.table.seats[at], self.hands[at]) else { return Wish::Fold };
+    fn decide(&self, at: usize) -> Choice {
+        let (Some(seat), Some(mine)) = (self.table.seats[at], self.hands[at]) else { return Choice::Fold };
         let mut dice = Dice(u64::from_le_bytes(random()) | 1);
         let (wants, raises, bluffs) = HABITS[usize::from(seat.player) % HABITS.len()];
         let table = &self.table;
@@ -348,15 +358,15 @@ impl Parlor {
         let odds = call / (table.pot() as f32 + call).max(1.0);
         let better = chance * (others + 1) as f32;
         let bluff = dice.share() < bluffs && table.raises == 0;
-        let first = |all: &[Wish]| all.iter().copied().find(|w| table.costs(at, *w).is_some()).unwrap_or(Wish::Call);
+        let first = |all: &[Choice]| all.iter().copied().find(|w| table.costs(at, *w).is_some()).unwrap_or(Choice::Call);
         if better > raises + 0.35 && dice.share() < 0.7 {
             let sure = chance > 0.86 && dice.share() < 0.35;
-            return first(if sure { &[Wish::AllIn, Wish::Pot, Wish::Half] } else { &[Wish::Pot, Wish::Half, Wish::AllIn] });
+            return first(if sure { &[Choice::AllIn, Choice::Pot, Choice::Half] } else { &[Choice::Pot, Choice::Half, Choice::AllIn] });
         }
         if better > raises && dice.share() < 0.6 || bluff {
-            return first(&[Wish::Half]);
+            return first(&[Choice::Half]);
         }
-        if call == 0.0 || chance > odds + wants + fear - if early { 0.05 } else { 0.0 } { Wish::Call } else { Wish::Fold }
+        if call == 0.0 || chance > odds + wants + fear - if early { 0.05 } else { 0.0 } { Choice::Call } else { Choice::Fold }
     }
 }
 
@@ -411,6 +421,8 @@ impl Party {
             self.parlor = None;
             return true;
         };
+        // As at the other table.
+        parlor.table.last.retain(|l| self.seats.iter().any(|s| s.id == l.0 && !s.gone));
         let mut changed = false;
         for seat in parlor.table.seats.into_iter().flatten().filter(|s| !s.bot) {
             let here = self.seats.iter().any(|s| s.id == seat.player && s.playing && !s.gone);
@@ -426,6 +438,11 @@ impl Party {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the last hand of somebody brought or took.
+    fn settled(p: &Parlor, player: u8) -> Option<Settled> {
+        p.table.last.iter().rev().find(|l| l.0 == player).map(|l| l.1)
+    }
 
     #[test]
     fn whoever_has_less_wins_less() {
@@ -454,7 +471,7 @@ mod tests {
             p.cut_short(1);
             let paid = p.table.seats.map(|s| s.map_or(0, |s| s.paid));
             assert_eq!(paid.iter().sum::<i32>() + p.table.seats.iter().flatten().map(|s| s.put as i32).sum::<i32>(), all as i32);
-            assert_eq!(p.settled(1).map(|s| s.paid), Some(-(p.table.seats[0].unwrap().put as i32)));
+            assert_eq!(settled(&p, 1).map(|s| s.paid), Some(-(p.table.seats[0].unwrap().put as i32)));
             p.cut_short(1);
             assert_eq!(p.table.seats.map(|s| s.map_or(0, |s| s.paid)), paid, "only once");
             paid
@@ -491,8 +508,32 @@ mod tests {
         assert!(p.wish(8, Wish::Sit(3, BRINGS), 4));
     }
 
+    #[test]
+    fn whoever_gets_up_folds_unless_everything_is_in() {
+        // Aces against threes, for somebody with so many chips left, who may also leave the meet after that.
+        let ends = |left: u32, leaves: bool| {
+            let seat = |player: u8, stack: u32| Some(Seat { player, stack, put: 500, plays: true, ..Seat::default() });
+            let table = Table { round: 9, stage: Stage::Bets { turn: None }, until: 1, board: [12, 24, 36, 5, 20].map(Card).to_vec(), seats: [seat(1, left), seat(2, 0), None, None], ..Table::default() };
+            let hands = [Some([0, 13].map(Card)), Some([2, 15].map(Card)), None, None];
+            let mut p = Parlor { table, hands, ..Parlor::default() };
+            assert!(p.wish(1, Wish::Rise, 1));
+            if leaves && !p.is_leaving(1) {
+                p.rise(1, 1);
+            }
+            if p.table.stage != Stage::Over {
+                assert!(p.step(1));
+            }
+            let paid = settled(&p, 1).map(|s| (s.round, s.paid));
+            // They are not dealt in again, and it is still known how it ended.
+            let now = p.table.until;
+            assert!(p.step(now) && p.table.seat_of(1).is_none() && p.table.last.iter().any(|l| l.0 == 1));
+            paid
+        };
+        assert_eq!((ends(0, false), ends(100, false), ends(0, true)), (Some((9, 475)), Some((9, -500)), Some((9, -500))));
+    }
+
     /// Plays many hands by one rule. Returns what a hand brings on average.
-    fn evening(hands: u32, mut plays: impl FnMut(&Parlor) -> Wish) -> f32 {
+    fn evening(hands: u32, mut plays: impl FnMut(&Parlor) -> Choice) -> f32 {
         let (mut p, mut now, mut sum, mut round) = (Parlor::default(), 1, 0i64, None);
         let mut done = 0;
         while done < hands {
@@ -503,8 +544,8 @@ mod tests {
             let all: u32 = p.table.seats.iter().flatten().map(|s| s.stack).sum::<u32>() + p.table.pot();
             match p.table.stage {
                 Stage::Bets { turn: Some(t) } if usize::from(t) == at => {
-                    let wish = plays(&p);
-                    assert!(p.wish(7, wish, now) || p.wish(7, Wish::Call, now));
+                    let (what, then) = (plays(&p), p.table.moment(at).unwrap());
+                    assert!(p.wish(7, Wish::Play(what, then), now) || p.wish(7, Wish::Play(Choice::Call, then), now));
                 }
                 _ => {
                     now = p.table.until;
@@ -526,9 +567,9 @@ mod tests {
 
     #[test]
     fn nobody_beats_them_without_looking_at_the_cards() {
-        let calls = evening(4000, |_| Wish::Call);
-        let shoves = evening(4000, |_| Wish::AllIn);
-        let folds = evening(1000, |_| Wish::Fold);
+        let calls = evening(4000, |_| Choice::Call);
+        let shoves = evening(4000, |_| Choice::AllIn);
+        let folds = evening(1000, |_| Choice::Fold);
         println!("a hand brings {calls} to whoever calls, {shoves} to whoever goes all in and {folds} to whoever folds");
         // In the long run it is 60 less for whoever goes all in, but with luck so few hands bring some more than that.
         assert!(calls < 0.0 && shoves < 40.0 && folds < 0.0, "{calls} {shoves} {folds}");
