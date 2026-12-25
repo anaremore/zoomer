@@ -17,8 +17,8 @@ Read this before you add or change anything that is drawn in the world.
   `Shape::as_ground`, by their color. Only for what never moves: the marks belong to a place in the world.
 - **Marks are quiet, and fade before they get too small.** Whatever flickers at speed is worse than nothing.
 - **Readable first.** The road, its lines, traffic and the ball stand out from everything else, at 200 km/h too.
-- **One star per view.** A sign may shout if it is a landmark, a finish or the name of a place. Its neighbors stay
-  calm: a good name, one idea, two or three colors. A street where every sign has a mascot has none.
+- **One star per view.** If everything is special, nothing is. A sign may shout if it is a landmark, a finish or the
+  name of a place. Its neighbors stay calm: a good name, one idea, two or three colors.
 - **A sign has one idea**, seen in a second. One picture or one joke in the word, not both, and no second line, ribbon,
   lamps or sparkles unless they do a job. If it is as good without a part, leave the part out.
 - **A drawing is not the thing.** Outlines, highlights and shadows of a drawn logo become steps, depth and the game's
