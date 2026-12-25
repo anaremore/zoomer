@@ -189,6 +189,8 @@ struct Line {
     who: Who,
     moment: Moment,
     rare: bool,
+    /// What they said about it the last time, maybe in another round.
+    last: bool,
     text: &'static str,
 }
 
@@ -214,7 +216,7 @@ fn read(text: &'static str) -> Vec<Line> {
         let rare = moment.ends_with('*');
         let moment = Moment::ALL.into_iter().find(|m| m.key() == moment.trim_end_matches('*'));
         if let (Some(who), Some(moment)) = (who, moment) {
-            lines.push(Line { who, moment, rare, text: words.trim() });
+            lines.push(Line { who, moment, rare, last: false, text: words.trim() });
         }
     }
     lines
@@ -273,15 +275,24 @@ impl Barks {
     /// Returns false if this person has nothing new to say about it.
     pub fn say(&mut self, who: Who, moment: Moment) -> bool {
         let mut hat = Vec::new();
-        for (i, line) in self.lines.iter().enumerate() {
-            if line.who == who && line.moment == moment && !self.used.contains(&i) {
-                hat.extend(std::iter::repeat_n(i, if line.rare { 1 } else { COMMON }));
+        // Not the same as the last time, unless there is nothing else.
+        for again in [false, true] {
+            for (i, line) in self.lines.iter().enumerate() {
+                if line.who == who && line.moment == moment && line.last == again && !self.used.contains(&i) {
+                    hat.extend(std::iter::repeat_n(i, if line.rare { 1 } else { COMMON }));
+                }
+            }
+            if !hat.is_empty() {
+                break;
             }
         }
         if hat.is_empty() {
             return false;
         }
         let line = hat[self.dice.below(hat.len())];
+        for (i, l) in self.lines.iter_mut().enumerate().filter(|(_, l)| l.who == who && l.moment == moment) {
+            l.last = i == line;
+        }
         self.used.insert(line);
         self.quiet = QUIET;
         // Long enough to read with half an eye on the road.
@@ -382,6 +393,8 @@ fn listen(
     }
     // Drifts keep a run going too, but these lines are about the cars that were missed.
     // Once in a run is enough: after that the eyes belong on the road.
+    // A new run starts from nothing.
+    before.combo = before.combo.min(w.combo);
     if w.near_misses > before.near_misses {
         if before.combo < 4 && w.combo >= 4 {
             moments.push(Moment::Streak);
