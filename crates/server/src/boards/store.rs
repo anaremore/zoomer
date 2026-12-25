@@ -9,9 +9,9 @@ use identity::{
     Id,
     boards::{Card, Shown, Week},
 };
-use protocol::{Board, Listing, MAX_ROWS, Mode, Place, Query, Row, When, Who};
+use protocol::{Board, Class, Listing, MAX_ROWS, Mode, Place, Query, Row, When, Who};
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, params};
-use sim::Outcome;
+use sim::{CarKind, Outcome};
 
 use crate::friends::{Change, KEPT_FOR, Kept, MOST};
 
@@ -19,7 +19,8 @@ use crate::friends::{Change, KEPT_FOR, Kept, MOST};
 const LAYOUT: i64 = 2;
 /// Rounds are taken for this many weeks after their own, and so long its board stays.
 pub const WEEKS: u32 = 8;
-/// Results kept of one board for a week, and of all older ones together.
+/// Results kept of one board for a week, and of all older ones together. As many of cars as of
+/// motorcycles, or the faster ones would push the others off.
 const KEEP: u32 = 300;
 const KEEP_OLD: u32 = 1000;
 /// The same for boards of older rules, which nothing is added to any more.
@@ -133,7 +134,7 @@ pub struct Store {
     replays: i64,
 }
 
-type Asked = (i64, When, Option<u8>);
+type Asked = (i64, When, Class);
 type Ranked = Arc<Vec<(Id, Row)>>;
 /// Counts what we changed, and what another program did.
 type State = (u64, i64);
@@ -163,6 +164,16 @@ fn unpack(n: i64) -> Board {
 
 fn rules(board: i64) -> u16 {
     (board >> 24) as u16
+}
+
+/// The condition for results of this class. The file only knows the number of the vehicle, so what
+/// was saved before there were classes is in the right one too.
+fn among(class: Class) -> String {
+    if let Class::One(car) = class {
+        return format!("car = {car}");
+    }
+    let bikes: Vec<_> = CarKind::EVERY.iter().filter(|c| c.is_bike()).map(|c| c.index().to_string()).collect();
+    format!("car {}IN ({})", if class == Class::Bikes { "" } else { "NOT " }, bikes.join(", "))
 }
 
 const THIS_RULES: i64 = (sim::RULES as i64) << 24;
@@ -248,20 +259,21 @@ impl Store {
     }
 
     /// Everyone on a board, the best first. Only the best of each player.
-    fn ranking(db: &Connection, board: i64, when: When, car: Option<u8>) -> Result<Vec<(Id, Row)>> {
-        let mut find = db.prepare_cached(
+    fn ranking(db: &Connection, board: i64, when: When, class: Class) -> Result<Vec<(Id, Row)>> {
+        let mut find = db.prepare_cached(&format!(
             "SELECT r.number, r.player, r.car, min(r.score) AS best, r.ticks, r.strokes, r.style, p.name, p.shown,
                     EXISTS(SELECT 1 FROM replays WHERE run = r.number)
              FROM runs r JOIN players p ON p.id = r.player
-             WHERE r.board = ?1 AND r.week BETWEEN ?2 AND ?3 AND (?4 IS NULL OR r.car = ?4) AND p.shown < 2 AND p.struck = 0
+             WHERE r.board = ?1 AND r.week BETWEEN ?2 AND ?3 AND r.{} AND p.shown < 2 AND p.struck = 0
              GROUP BY r.player ORDER BY best, r.number",
-        )?;
+            among(class),
+        ))?;
         let (from, to) = match when {
             When::Always => (0, u32::MAX),
             When::Week(week) => (week, week),
         };
         let mut rank = 0;
-        let rows = find.query_map(params![board, from, to, car], |r| {
+        let rows = find.query_map(params![board, from, to], |r| {
             rank += 1;
             let id = Id(r.get(1)?);
             let named = r.get::<_, u8>(8)? == Shown::Name as u8;
@@ -282,35 +294,35 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    fn place(db: &Connection, board: i64, when: When, player: Id) -> Result<Place> {
-        let all = Self::ranking(db, board, when, None)?;
+    fn place(db: &Connection, board: i64, when: When, class: Class, player: Id) -> Result<Place> {
+        let all = Self::ranking(db, board, when, class)?;
         Ok(all.iter().find(|r| r.0 == player).map(|r| (r.1.rank, all.len() as u32)))
     }
 
-    fn places(db: &Connection, board: i64, week: u32, player: Id, best: bool) -> Result<Added> {
-        let place = |when| Self::place(db, board, when, player);
+    fn places(db: &Connection, board: i64, week: u32, car: u8, player: Id, best: bool) -> Result<Added> {
+        let place = |when| Self::place(db, board, when, Class::of(car), player);
         Ok(Added::Counts { best, week: place(When::Week(week))?, always: place(When::Always)? })
     }
 
     /// The same board is asked for again and again, and hardly ever changes in between.
-    fn ranked(&self, board: i64, when: When, car: Option<u8>) -> Result<Ranked> {
+    fn ranked(&self, board: i64, when: When, class: Class) -> Result<Ranked> {
         let now = (self.db.total_changes(), self.db.pragma_query_value(None, "data_version", |r| r.get(0))?);
         let (state, seen) = &mut *self.seen.borrow_mut();
         if *state != now || seen.len() >= SEEN {
             (*state, *seen) = (now, HashMap::new());
         }
-        if let Some(all) = seen.get(&(board, when, car)) {
+        if let Some(all) = seen.get(&(board, when, class)) {
             return Ok(all.clone());
         }
-        let all = Arc::new(Self::ranking(&self.db, board, when, car)?);
-        seen.insert((board, when, car), all.clone());
+        let all = Arc::new(Self::ranking(&self.db, board, when, class)?);
+        seen.insert((board, when, class), all.clone());
         Ok(all)
     }
 
     /// With `query.friends`, only of those and of whoever asks. Which row is that of a
     /// friend who hides their name is not for us to say, so that one isn't there.
     pub fn listing(&self, query: &Query, friends: &[Who]) -> Result<Listing> {
-        let mut all = self.ranked(pack(&query.board), query.when, query.car)?.to_vec();
+        let mut all = self.ranked(pack(&query.board), query.when, query.class)?.to_vec();
         if query.friends {
             all.retain(|(id, row)| Some(id.0) == query.me || (!row.name.is_empty() && friends.contains(&id.code().0)));
             for (rank, (_, row)) in (1..).zip(&mut all) {
@@ -352,9 +364,12 @@ impl Store {
             "SELECT min(score) FROM runs WHERE player = ?1 AND board = ?2 AND car = ?3 AND week = ?4 HAVING count(*) > 0",
             &[&player.0, &board, &car, &week],
         )?;
-        let last = one("SELECT score FROM runs WHERE board = ?1 AND week = ?2 ORDER BY score LIMIT 1 OFFSET ?3", &[&board, &week, &(KEEP - 1)])?;
+        let last = one(
+            &format!("SELECT score FROM runs WHERE board = ?1 AND week = ?2 AND {} ORDER BY score LIMIT 1 OFFSET ?3", among(Class::of(car))),
+            &[&board, &week, &(KEEP - 1)],
+        )?;
         if own.is_some_and(|own| own <= score.into()) {
-            return Self::places(&self.db, board, week, player, false).map(Some);
+            return Self::places(&self.db, board, week, car, player, false).map(Some);
         }
         Ok(last.is_some_and(|last| last <= score.into()).then_some(Added::Counts { best: true, week: None, always: None }))
     }
@@ -390,7 +405,10 @@ impl Store {
         let number = new.last_insert_rowid();
         let mut replays = self.replays;
         new.execute(
-            "DELETE FROM runs WHERE number IN (SELECT number FROM runs WHERE board = ?1 AND week = ?2 ORDER BY score, number LIMIT -1 OFFSET ?3)",
+            &format!(
+                "DELETE FROM runs WHERE number IN (SELECT number FROM runs WHERE board = ?1 AND week = ?2 AND {} ORDER BY score, number LIMIT -1 OFFSET ?3)",
+                among(Class::of(run.car)),
+            ),
             params![board, run.week, KEEP],
         )?;
         if let Some(proof) = &run.proof {
@@ -414,7 +432,7 @@ impl Store {
                 new.execute("DELETE FROM replays WHERE run IN (SELECT run FROM replays ORDER BY run LIMIT 50)", [])?;
             }
         }
-        let place = Self::places(&new, board, run.week, run.player, true)?;
+        let place = Self::places(&new, board, run.week, run.car, run.player, true)?;
         new.commit()?;
         self.replays = replays;
         Ok(place)
@@ -447,10 +465,15 @@ impl Store {
         let boards: Vec<i64> = old.prepare("SELECT DISTINCT board FROM runs")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         for board in boards {
             let (before, most) = if board < THIS_RULES { (u32::MAX, KEEP_PAST) } else { (week.saturating_sub(WEEKS), KEEP_OLD) };
-            old.execute(
-                "DELETE FROM runs WHERE number IN (SELECT number FROM runs WHERE board = ?1 AND week < ?2 ORDER BY score, number LIMIT -1 OFFSET ?3)",
-                params![board, before, most],
-            )?;
+            for class in Class::BOTH {
+                old.execute(
+                    &format!(
+                        "DELETE FROM runs WHERE number IN (SELECT number FROM runs WHERE board = ?1 AND week < ?2 AND {} ORDER BY score, number LIMIT -1 OFFSET ?3)",
+                        among(class),
+                    ),
+                    params![board, before, most],
+                )?;
+            }
             let last = week.saturating_sub(1);
             let watched = watched(&old, board, &[When::Week(week), When::Week(last), When::Always])?;
             forget_others(&old, board, None, &watched)?;
@@ -521,13 +544,17 @@ impl Store {
     }
 
     /// The best of every board, for the owner to look through.
-    pub fn overview(&self, each: usize) -> Result<Vec<(Board, Vec<Row>)>> {
+    pub fn overview(&self, each: usize) -> Result<Vec<(Board, Class, Vec<Row>)>> {
         let boards: Vec<i64> =
             self.db.prepare("SELECT DISTINCT board FROM runs ORDER BY board DESC")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        boards
-            .into_iter()
-            .map(|b| Ok((unpack(b), Self::ranking(&self.db, b, When::Always, None)?.into_iter().take(each).map(|r| r.1).collect())))
-            .collect()
+        let mut all = Vec::new();
+        for (b, class) in boards.into_iter().flat_map(|b| Class::BOTH.map(|class| (b, class))) {
+            let rows: Vec<_> = Self::ranking(&self.db, b, When::Always, class)?.into_iter().take(each).map(|r| r.1).collect();
+            if !rows.is_empty() {
+                all.push((unpack(b), class, rows));
+            }
+        }
+        Ok(all)
     }
 }
 
@@ -544,8 +571,8 @@ fn introduce(db: &Transaction, player: Id, card: &Card) -> Result<()> {
 /// The records whose rounds are kept.
 fn watched(db: &Transaction, board: i64, when: &[When]) -> Result<Vec<i64>> {
     let mut numbers = Vec::new();
-    for when in when {
-        let best = Store::ranking(db, board, *when, None)?;
+    for (when, class) in when.iter().flat_map(|when| Class::BOTH.map(|class| (*when, class))) {
+        let best = Store::ranking(db, board, when, class)?;
         numbers.extend(best.iter().take(WATCHED).map(|r| r.1.number as i64));
     }
     Ok(numbers)

@@ -17,7 +17,7 @@ use identity::{
     boards::{Card, Shown, Week, week_of},
     digest_of,
 };
-use protocol::{Board, Desk, Listing, Place, Query, Row, Token, Unfit, Verdict, When, clean_name};
+use protocol::{Board, Class, Desk, Listing, Place, Query, Row, Token, Unfit, Verdict, When, clean_name};
 use sim::{COUNTDOWN_TICKS, CarKind, Harm, Mode, RULES, Recording, Road, Weather};
 
 use crate::{
@@ -53,8 +53,21 @@ pub struct Choice {
     pub density: usize,
     pub harm: Harm,
     pub weather: Weather,
-    pub car: Option<CarKind>,
+    pub class: Class,
+    /// The one that `Class::One` is about, or would be.
+    pub car: CarKind,
     pub rules: u16,
+}
+
+impl Choice {
+    /// Cars or motorcycles, whichever this one is.
+    fn among(self, car: CarKind) -> Self {
+        Self { class: Class::of(car.index()), car, ..self }
+    }
+
+    pub fn only(self, car: CarKind) -> Self {
+        Self { class: Class::One(car.index()), car, ..self }
+    }
 }
 
 impl Default for Choice {
@@ -68,7 +81,8 @@ impl Default for Choice {
             density: 1,
             harm: default(),
             weather: default(),
-            car: None,
+            class: default(),
+            car: default(),
             rules: RULES,
         }
     }
@@ -88,8 +102,8 @@ pub enum Fate {
 }
 
 impl Fate {
-    /// At most some 40 characters, as it stands beside a lot of other things.
-    pub fn text(self) -> String {
+    /// At most some 40 characters, as it stands beside a lot of other things. `rode` a motorcycle.
+    pub fn text(self, rode: bool) -> String {
         match self {
             Fate::None => String::new(),
             Fate::JustForFun(why) => format!("Just for fun: {why}"),
@@ -100,7 +114,7 @@ impl Fate {
             Fate::Said(Verdict::Waiting(n)) => format!("The server checks {n} others first"),
             Fate::Said(Verdict::Refused(why)) => refused(why).into(),
             Fate::Said(Verdict::Counts { best, week, always }) => {
-                let places = places(week, always);
+                let places = places(week, always, rode);
                 match best {
                     _ if places.is_empty() => "Not among the best of the week yet".into(),
                     true => places,
@@ -126,10 +140,11 @@ fn refused(why: Unfit) -> &'static str {
     }
 }
 
-/// "#3 of 41 this week, #12 of 230 ever".
-fn places(week: Place, always: Place) -> String {
+/// "#3 of 41 this week, #12 of 230 ever", or "of 41 riders", as those have boards of their own.
+fn places(week: Place, always: Place, rode: bool) -> String {
     let one = |place: Place, when: &str| place.map(|(rank, of)| format!("#{rank} of {of} {when}"));
-    let all: Vec<String> = [one(week, "this week"), one(always, "ever")].into_iter().flatten().collect();
+    let first = if rode { "riders this week" } else { "this week" };
+    let all: Vec<String> = [one(week, first), one(always, "ever")].into_iter().flatten().collect();
     all.join(", ")
 }
 
@@ -158,6 +173,7 @@ pub fn few<'a>(listing: &'a Listing, friends: &[[u8; 4]], blocked: &[[u8; 4]]) -
 
 struct Ranked {
     board: Board,
+    class: Class,
     /// This week and of all time, as far as they are known.
     places: [Option<Place>; 2],
     /// How long we took, in steps.
@@ -195,12 +211,14 @@ pub struct Boards {
     /// The replay that was asked for: whose it is.
     fetching: Option<String>,
     pub fate: Fate,
+    /// It was on a motorcycle.
+    pub rode: bool,
     /// The file that `fate` is about.
     latest: Option<String>,
     /// The board that it is for, and once that is known, who is right above us there: the place,
     /// the name and the result in steps.
     near: Option<(Query, Option<(u32, String, u32)>)>,
-    /// Our place there and how many there are, if it is only about one car: see `finished`.
+    /// Our place there and how many there are, if it is only about one vehicle: see `finished`.
     pub among: Option<(u32, u32)>,
     /// The scores of rounds that are being handed in, by the name of their file.
     sent: HashMap<String, u32>,
@@ -304,10 +322,10 @@ impl Boards {
             weather: c.weather.index(),
         };
         let when = c.ago.map_or(When::Always, |ago| When::Week(self.this_week().saturating_sub(ago)));
-        Query { board, when, car: c.car.map(CarKind::index), me: self.me(), friends: c.friends }
+        Query { board, when, class: c.class, me: self.me(), friends: c.friends }
     }
 
-    /// The page opens on what the player plays.
+    /// The page opens on what the player plays and drives.
     pub fn open(&mut self, settings: &Settings) {
         let s = settings.solo;
         self.choice = Choice {
@@ -319,13 +337,14 @@ impl Boards {
             harm: s.harm,
             weather: s.weather.decide(self.layout().map_or(0, |w| w.seed(s.road, s.mode, s.density as u8))),
             ..default()
-        };
+        }
+        .among(settings.drives());
         self.look();
     }
 
     /// The page opens on the board that a round is for.
-    pub fn open_on(&mut self, w: &sim::World, density: usize) {
-        self.choice = Choice { road: w.road, mode: w.mode, density, harm: w.harm, weather: w.weather, ..default() };
+    pub fn open_on(&mut self, w: &sim::World, density: usize, car: CarKind) {
+        self.choice = Choice { road: w.road, mode: w.mode, density, harm: w.harm, weather: w.weather, ..default() }.among(car);
         self.look();
     }
 
@@ -340,9 +359,9 @@ impl Boards {
             density: usize::from(d.card.density),
             harm: Harm::Normal,
             weather: if d.card.rain { Weather::Rain } else { Weather::Clear },
-            car: Some(d.card.car),
             ..default()
-        };
+        }
+        .only(d.card.car);
         self.look();
         self.week_again = 0.0;
     }
@@ -381,7 +400,7 @@ impl Boards {
     /// What the round that was just played alone has earned.
     pub fn honor(&self) -> Option<Honor> {
         match self.fate {
-            Fate::Said(Verdict::Counts { best: true, week, always }) => Honor::new(week, always),
+            Fate::Said(Verdict::Counts { best: true, week, always }) => Honor::new(week, always, self.rode),
             _ => None,
         }
     }
@@ -396,14 +415,14 @@ impl Boards {
     pub fn match_honor(&self) -> Option<Honor> {
         let ranked = self.ranked.as_ref().filter(|r| r.best)?;
         let [Some(week), Some(always)] = ranked.places else { return None };
-        Honor::new(week, always)
+        Honor::new(week, always, ranked.class == Class::Bikes)
     }
 
     /// Our places after a match that was not our best, for the results.
     pub fn match_line(&self) -> Option<String> {
         let ranked = self.ranked.as_ref().filter(|r| !r.best)?;
         let [week, always] = ranked.places;
-        let text = places(week.flatten(), always.flatten());
+        let text = places(week.flatten(), always.flatten(), ranked.class == Class::Bikes);
         (!text.is_empty()).then(|| format!("You have been better: {text}"))
     }
 
@@ -418,7 +437,8 @@ impl Boards {
 
     /// The end of a round for the walk through the menus: what became of it, and who is above.
     pub fn pretend_end(&mut self, fate: Fate, above: Option<(u32, String, u32)>) {
-        let near = Query { board: self.query().board, when: When::Always, car: None, me: None, friends: false };
+        let near = Query { board: self.query().board, when: When::Always, class: Class::Cars, me: None, friends: false };
+        self.rode = false;
         (self.fate, self.near) = (fate, above.map(|a| (near, Some(a))));
     }
 
@@ -524,6 +544,7 @@ impl Boards {
             Some(_) => None,
         };
         (self.latest, self.near, self.among) = (None, None, None);
+        self.rode = recording.setup.car.is_bike();
         if let Some(why) = why {
             self.fate = Fate::JustForFun(why);
             return;
@@ -551,8 +572,9 @@ impl Boards {
             weather: s.weather.index(),
         };
         // Everybody has the same car in today's drive, so the others don't matter there.
-        let car = game.daily.map(|_| s.car.index());
-        let query = Query { board, when: When::Week(week.number), car, me: None, friends: false };
+        let car = s.car.index();
+        let class = if game.daily.is_some() { Class::One(car) } else { Class::of(car) };
+        let query = Query { board, when: When::Week(week.number), class, me: None, friends: false };
         self.near = Some((query, None));
         // One file for each result that the boards keep apart. A round of older rules never keeps out a new one.
         let name = format!(
@@ -622,7 +644,7 @@ impl Boards {
                     let next = listing.rows.iter().rev().find(|r| r.rank < you.rank);
                     let score = |r: &Row| sim::Outcome { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes }.score();
                     *above = next.map(|r| (r.rank, r.name.clone(), score(r)));
-                    if query.car.is_some() {
+                    if matches!(query.class, Class::One(_)) {
                         self.among = Some((you.rank, listing.total));
                     }
                 }
@@ -630,7 +652,7 @@ impl Boards {
                 if listing.query == wanted {
                     self.listing = Some(listing);
                 } else if let Some(ranked) = &mut self.ranked
-                    && listing.query.board == ranked.board
+                    && (listing.query.board, listing.query.class) == (ranked.board, ranked.class)
                 {
                     let at = usize::from(listing.query.when == When::Always);
                     if at == 0 {
@@ -650,10 +672,10 @@ impl Boards {
                 }
                 if self.latest.as_ref() == Some(&name) {
                     self.fate = Fate::Said(verdict);
-                    // Now somebody may be right above us, and the place among those with one car is only in the list.
+                    // Now somebody may be right above us, and the place among those with one vehicle is only in the list.
                     if let Verdict::Counts { week, .. } = verdict
                         && let Some((query, _)) = self.near
-                        && (query.car.is_some() || matches!(week, Some((2.., _))))
+                        && (matches!(query.class, Class::One(_)) || matches!(week, Some((2.., _))))
                     {
                         self.ask(Job::Board(Query { me: self.me(), ..query }, vec![]));
                     }
@@ -807,9 +829,12 @@ pub fn run(
     }
     let proven = b.seat.as_ref().is_some_and(|s| s.1 == Some(true));
     let room = session.played().filter(|r| session.status == Status::Results && proven && r.night.is_none());
-    let done = room.and_then(|r| Some((r.setup, r.players.iter().find(|p| p.id == r.you)?.result?)));
-    match done.filter(|(_, r)| r.holed) {
-        Some((s, r)) if b.ranked.is_none() => {
+    let done = room.and_then(|r| {
+        let you = r.players.iter().find(|p| p.id == r.you)?;
+        Some((r.setup, you.car, you.result?))
+    });
+    match done.filter(|(.., r)| r.holed) {
+        Some((s, car, r)) if b.ranked.is_none() => {
             let board = Board {
                 solo: false,
                 rules: RULES,
@@ -820,9 +845,10 @@ pub fn run(
                 weather: s.weather.decide(s.seed).index(),
             };
             let ticks = (r.time * sim::TICK_RATE as f32).round() as u32;
-            b.ranked = Some(Ranked { board, places: [None; 2], ticks, best: false });
+            let class = Class::of(car.index());
+            b.ranked = Some(Ranked { board, class, places: [None; 2], ticks, best: false });
             for when in [When::Week(b.this_week()), When::Always] {
-                b.ask(Job::Board(Query { board, when, car: None, me: b.me(), friends: false }, vec![]));
+                b.ask(Job::Board(Query { board, when, class, me: b.me(), friends: false }, vec![]));
             }
         }
         None => b.ranked = None,

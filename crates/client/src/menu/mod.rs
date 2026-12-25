@@ -24,7 +24,7 @@ use bevy::{
     window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode},
 };
 use identity::{boards::Shown, friends::Code};
-use protocol::{Bots, Hear};
+use protocol::{Bots, Class, Hear};
 use sim::{CarKind, Help, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
 
@@ -89,6 +89,8 @@ pub enum Id {
     When,
     /// Everyone, or only friends.
     Crowd,
+    /// Cars, motorcycles, or only the one that `Car` names.
+    Class,
     /// Of older versions of the game.
     Rules,
     /// A row of the board.
@@ -1335,10 +1337,9 @@ impl Ctx<'_> {
             Id::Density => c.density = next(&[0, 1, 2, 3], c.density, by),
             Id::Harm => c.harm = next(&sim::Harm::ALL, c.harm, by),
             Id::Weather => c.weather = next(&sim::Weather::ALL, c.weather, by),
-            Id::Car => {
-                let all: Vec<_> = std::iter::once(None).chain(CarKind::GARAGE.map(Some)).collect();
-                c.car = next(&all, c.car, by);
-            }
+            // One vehicle is their own to begin with, or the last one they looked at.
+            Id::Class => c.class = next(&[Class::Cars, Class::Bikes, Class::One(c.car.index())], c.class, by),
+            Id::Car => *c = c.only(next(&CarKind::GARAGE, c.car, by)),
             Id::Rules => {
                 let mut all = vec![sim::RULES];
                 all.extend(rules.into_iter().filter(|r| *r != sim::RULES));
@@ -1763,7 +1764,7 @@ impl Ctx<'_> {
             Id::ThisBoard => {
                 match &self.game.daily {
                     Some(d) => self.boards.open_today(d),
-                    None => self.boards.open_on(&self.game.world, self.game.density),
+                    None => self.boards.open_on(&self.game.world, self.game.density, self.settings.drives()),
                 }
                 self.menu.record = None;
                 self.menu.came_from = Id::OpenBoards;
