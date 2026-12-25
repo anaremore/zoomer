@@ -175,13 +175,22 @@ fn picture(event: Event, width: f32, height: f32) -> El {
 /// Who would like to play it.
 fn wishers(room: Option<&Room>, event: Event, wide: f32) -> Vec<El> {
     let all = room.into_iter().flat_map(|r| &r.players).filter(|p| p.suggests == Some(event));
-    all.map(|p| {
-        // The longest names don't fit on a narrow card.
-        let name = pages::shorten(&p.name, if wide < 250.0 { 12 } else { 16 });
-        let mut el = line(6.0).fill(INK.with_alpha(0.85)).kids([dot(13.0, pages::player_color(p.color)), bold(name, 16.0, CREAM)]);
+    let all: Vec<_> = all.collect();
+    let tag = |kids: Vec<El>| {
+        let mut el = line(6.0).fill(INK.with_alpha(0.85)).kids(kids);
         el.node.padding = UiRect::axes(px(8), px(1));
         el.node.align_self = AlignSelf::Start;
         el
+    };
+    // Neither the longest names nor more than two of them fit on a narrow card.
+    let narrow = wide < 250.0;
+    if narrow && all.len() > 2 {
+        let dots = all.iter().map(|p| dot(13.0, pages::player_color(p.color)));
+        return vec![tag(dots.chain([bold(format!("{} want this", all.len()), 16.0, CREAM)]).collect())];
+    }
+    all.iter().map(|p| {
+        let name = pages::shorten(&p.name, if narrow { 12 } else { 16 });
+        tag(vec![dot(13.0, pages::player_color(p.color)), bold(name, 16.0, CREAM)])
     }).collect()
 }
 
