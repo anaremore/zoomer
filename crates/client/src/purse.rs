@@ -178,7 +178,8 @@ impl Purse {
                 self.unseen = w.tick + PATIENCE;
                 return self.pays("lost them", LOST_THEM);
             }
-        } else if now.bags < was.bags && w.rival(now.robber).is_some_and(|b| near(b, NEAR)) {
+        // Being paid would show that the robber who hides is right here.
+        } else if now.in_sight && now.bags < was.bags && w.rival(now.robber).is_some_and(|b| near(b, NEAR)) {
             return self.pays("loot", LOOT * f32::from(was.bags - now.bags));
         }
         None

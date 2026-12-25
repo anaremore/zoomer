@@ -33,7 +33,7 @@ impl Talker {
 #[ignore]
 fn voices_cost() {
     let mut talker = Talker::new();
-    let near = Place { right: 4.0, ahead: 60.0, moves: (0.0, -25.0), shut: 2.0, roof: 1.0, radio: true, secret: false, loud: false };
+    let near = Place { right: 4.0, ahead: 60.0, moves: (0.0, -25.0), shut: 2.0, roof: 1.0, radio: true, secret: false, loud: false, crash: Some(0) };
     for (name, place, effects) in [
         ("everything at once", Some(near), VoiceEffects::Headphones),
         ("speakers", Some(near), VoiceEffects::Speakers),
@@ -72,7 +72,7 @@ fn voices_cost() {
 fn voices_takes() {
     let folder = PathBuf::from(std::env::var("ZOOMER_WAVS").expect("a folder"));
     let at = |right: f32, ahead: f32| Place { right, ahead, radio: true, ..Place::default() };
-    let scenes: [(&str, usize, &dyn Fn(f32) -> Option<Place>); 8] = [
+    let scenes: [(&str, usize, &dyn Fn(f32) -> Option<Place>); 11] = [
         // Two cars that meet at 30 m/s each.
         ("head-on", 6, &|t| Some(Place { moves: (0.0, -60.0), ..at(-4.0, 180.0 - 60.0 * t) })),
         // Somebody 10 m behind us, while the camera goes all the way round to the left.
@@ -87,6 +87,11 @@ fn voices_takes() {
         ("closed", 9, &|t| Some(Place { shut: if t < 3.0 { 2.0 } else if t < 6.0 { 1.0 } else { 0.0 }, ..at(3.0, 5.0) })),
         // They drive, and then the results are up.
         ("results", 8, &|t| (t < 4.0).then(|| Place { roof: 1.0, ..at(9.0, -3.0) })),
+        // Nine crashes in a row, of which only every eighth second counts.
+        ("crash", 12, &|t| Some(Place { crash: Some(if t < 2.0 { 0 } else { (t - 1.0) as u32 }), ..at(3.0, 5.0) })),
+        // A robber who drives by the police in Getaway, and another of the police.
+        ("robber", 6, &|t| Some(Place { secret: true, moves: (0.0, -40.0), ..at(-4.0, 120.0 - 40.0 * t) })),
+        ("police", 6, &|_| Some(at(3.0, 1500.0))),
         ("lobby", 21, &|_| None),
     ];
     for (name, seconds, place) in scenes {

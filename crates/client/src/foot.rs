@@ -11,7 +11,7 @@ use crate::{
     lot::casino::table,
     Game,
     mend::Repairs,
-    audio::{GameEvent, Play, shots},
+    audio::{GameEvent, Play, hidden, hushed, shots},
     clips::Cast,
     emotes::Emotes,
     epic::floor::Dancers,
@@ -107,13 +107,22 @@ pub fn runs(vehicle: u32) -> bool {
 }
 
 /// A soft thud when somebody hits something, but not for every bounce.
-fn thud(fall: &mut ragdoll::Fall, w: &sim::World, play: &mut MessageWriter<Play>) {
+fn thud(fall: &mut ragdoll::Fall, game: &Game, play: &mut MessageWriter<Play>) {
+    let w = &game.world;
     let (hips, speed) = (fall.doll.hips(), fall.doll.hit);
     if speed < 4.5 || fall.heard.0 < 0.3 || fall.heard.1 >= 4 {
         return;
     }
     fall.heard = (0.0, fall.heard.1 + 1);
     let away = (fall.doll.from - hips.z - w.car.s).abs();
+    let secret = match fall.key {
+        Key::Me => false,
+        Key::Player(id) => hidden(game) == Some(id),
+        Key::Victim(vehicle) => hushed(game, vehicle, away),
+    };
+    if secret {
+        return;
+    }
     play.write(Play(shots::thud(speed).placed((hips.x - w.car.x) / (3.0 + away * 0.3), 0.8 / (1.0 + away / 25.0))));
 }
 
@@ -205,7 +214,9 @@ fn robbed(
                 (v.held, v.since) = (None, OUT);
                 let away = (b.s - w.car.s).abs();
                 let shot = shots::thrown(if v.runs { 3.0 } else { 9.0 });
-                play.write(Play(shot.placed((b.x - w.car.x) / (3.0 + away * 0.3), 0.7 / (1.0 + away / 30.0))));
+                if !hushed(&game, v.vehicle, away) {
+                    play.write(Play(shot.placed((b.x - w.car.x) / (3.0 + away * 0.3), 0.7 / (1.0 + away / 30.0))));
+                }
                 if !v.runs && let Some(car) = doors.car(v.vehicle) {
                     let (pose, place) = thrown;
                     let vel = Vec3::new(p.vx, p.vy, p.vs);
@@ -243,7 +254,7 @@ fn robbed(
                 v.flies = false;
                 continue;
             };
-            thud(fall, w, &mut play);
+            thud(fall, &game, &mut play);
             let (hips, vel) = (fall.doll.hips(), fall.doll.velocity());
             (p.x, p.y, p.s) = (hips.x, hips.y, fall.doll.from - hips.z);
             (p.vx, p.vy, p.vs) = (vel.x, vel.y, -vel.z);
@@ -387,7 +398,7 @@ fn tumble(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, robbe
         let tie = ragdoll::tie(&fall.doll, &walker);
         falls.go(key, w, dt.max(0.0), Some(tie), sim::GRAVITY);
         if !game.film.is_replay() && let Some(fall) = falls.of(key) {
-            thud(fall, w, &mut play);
+            thud(fall, &game, &mut play);
         }
     }
     falls.tidy(|_| true);

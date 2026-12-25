@@ -332,7 +332,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
         .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", mode_of(s), house.modes.into(), 7))))
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])
         .kids([low(if host && house.voice { rows.choice(Id::Hear, "Voices in the match", hear) } else { fact("Voices in the match", hear.into()) })])
-        .kids(house.voice.then(|| medium(pages::hear_note(room.hear), 20.0, DIM).inset()))
+        .kids(house.voice.then(|| medium(pages::hear_note(room.hear, chase), 20.0, DIM).inset()))
         .kids((house.bots && !meet).then(|| low(if host { rows.choice(Id::Bots, "Bots", &bots) } else { fact("Bots", bots) })))
         .kids([space(6.0)])
         .kids((!host).then(|| medium(if room.hosted() { "The host can change these." } else { "They are the same every time in this lobby." }, 20.0, DIM).inset()))
