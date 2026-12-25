@@ -71,7 +71,8 @@ impl Default for House {
             voice: true,
             chat: true,
             passwords: true,
-            modes: u8::MAX,
+            // Tug of War isn't ready for everybody yet.
+            modes: !(1 << TUG),
             courses: u16::MAX,
             traffic: u8::MAX,
             damage: u8::MAX,
@@ -86,6 +87,11 @@ impl Default for House {
 }
 
 impl House {
+    /// Where Tug of War can be played too.
+    pub fn with_tug(self) -> Self {
+        Self { modes: self.modes | 1 << TUG, ..self }
+    }
+
     /// Whether a lobby that a player opened may be set up like this.
     pub fn allows(&self, setup: &Setup) -> bool {
         let (setup, putt) = (&setup.tidy(), setup.is_putt());
@@ -186,6 +192,7 @@ const PARTY: u8 = 4;
 const DOWNHILL: u8 = 5;
 /// A road as well.
 const MEET: u8 = 6;
+const TUG: u8 = 7;
 
 /// The same for the others.
 fn place(mode: Mode) -> u8 {
@@ -193,6 +200,7 @@ fn place(mode: Mode) -> u8 {
         Mode::Golf => 0,
         Mode::Race => 1,
         Mode::Getaway => 3,
+        Mode::Tug => TUG,
     }
 }
 

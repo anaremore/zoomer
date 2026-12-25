@@ -9,7 +9,7 @@ use std::{
 };
 
 use protocol::{
-    Bump, Emote, Greeting, Line, MOVES_AT_ONCE, Move, News, Notice, Pursuit, Refusal, Report, Room, State, ToClient, encode,
+    Bump, Emote, Greeting, Line, MOVES_AT_ONCE, Move, News, Notice, Pursuit, Refusal, Report, Room, State, ToClient, Tug, encode,
 };
 use tokio::sync::Notify;
 
@@ -48,6 +48,7 @@ struct Waiting {
     moves: Vec<traffic::News>,
     bumps: VecDeque<Bump>,
     pursuit: Option<Pursuit>,
+    tug: Option<Tug>,
     solid: u8,
     quick: u8,
     /// One of these two has changed since it was last sent.
@@ -144,6 +145,11 @@ impl Outbox {
         self.put(|w| w.pursuit = Some(pursuit));
     }
 
+    /// Where the giant ball is.
+    pub fn tug(&self, tug: Tug) {
+        self.put(|w| w.tug = Some(tug));
+    }
+
     pub fn bump(&self, bump: Bump) {
         self.put(|w| {
             // By then the first ones are too old to matter.
@@ -208,7 +214,7 @@ impl Outbox {
         } else if !w.emotes.is_empty() {
             let (from, emote) = w.emotes.remove(0);
             ToClient::Emote { from, emote }
-        } else if !w.answer && !w.changes && w.pursuit.is_none() && w.bumps.is_empty() && w.states.is_empty() && w.balls.is_empty() && w.moves.is_empty()
+        } else if !w.answer && !w.changes && w.pursuit.is_none() && w.tug.is_none() && w.bumps.is_empty() && w.states.is_empty() && w.balls.is_empty() && w.moves.is_empty()
             || w.sent.wrapping_sub(w.confirmed) >= MAX_IN_FLIGHT
         {
             return Due::Wait(None);
@@ -234,6 +240,7 @@ impl Outbox {
                 solid: w.solid,
                 quick: w.quick,
                 pursuit: w.pursuit.take(),
+                tug: w.tug.take(),
                 bumps: w.bumps.drain(..).collect(),
                 moves: moves
                     .iter()

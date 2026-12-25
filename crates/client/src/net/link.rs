@@ -12,7 +12,7 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use protocol::{
-    Bump, Enter, Greeting, Hello, Hit, MAX_TO_CLIENT, Play, Refusal, Report, SHOVES_AT_ONCE, Shove, State, ToClient,
+    Bump, Effort, Enter, Greeting, Hello, Hit, MAX_TO_CLIENT, Play, Refusal, Report, SHOVES_AT_ONCE, Shove, State, ToClient,
     ToServer,
 };
 use tokio::{
@@ -56,6 +56,7 @@ struct Waiting {
     shoves: Vec<Shove>,
     hits: Vec<Hit>,
     bumps: Vec<(u16, Bump)>,
+    effort: Option<Effort>,
 }
 
 impl Waiting {
@@ -73,6 +74,7 @@ impl Waiting {
             shoves: self.shoves.drain(..some).collect(),
             hits: std::mem::take(&mut self.hits),
             bumps: std::mem::take(&mut self.bumps),
+            effort: self.effort.take(),
         }
     }
 }
@@ -248,6 +250,8 @@ impl Link {
         let mut w = self.latest.waiting.lock().unwrap();
         w.state = new.state.or(w.state);
         w.ball = new.ball.or(w.ball);
+        // Always of the same step as the state.
+        w.effort = new.effort.or(w.effort);
         for shove in new.shoves {
             w.shoves.retain(|s| s.vehicle != shove.vehicle);
             w.shoves.push(shove);

@@ -185,6 +185,7 @@ pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
         protocol::Mode::Golf => "Golf",
         protocol::Mode::Race => "Race",
         protocol::Mode::Getaway => "Getaway",
+        protocol::Mode::Tug => "Tug of War",
     }
 }
 

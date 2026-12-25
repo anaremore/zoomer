@@ -390,7 +390,7 @@ impl Config {
             passwords: written.player_passwords.unwrap_or(true),
             bots: written.player_bots.unwrap_or(true) && written.max_bots != Some(0),
             courses: by_number(bits("courses", "course", written.courses, &courses)?),
-            modes: few("modes", "mode", written.modes, &MODES)?,
+            modes: few("modes", "mode", written.modes, &MODES)? & House::default().modes,
             traffic: few("traffic", "traffic", written.traffic, &TRAFFIC)?,
             damage: few("damage", "damage", written.damage, &Harm::ALL.map(Harm::name))?,
             weather: few("weather", "weather", written.weather, &Forecast::ALL.map(Forecast::name))?,

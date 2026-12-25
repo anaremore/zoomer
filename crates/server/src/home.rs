@@ -31,7 +31,7 @@ impl Home {
     /// `hello` has to open a lobby. The match starts by itself. The time is 0.
     pub fn open(hello: Hello, setup: Setup, bots: Bots) -> Result<Self, Refusal> {
         let config = Config {
-            house: House { voice: false, chat: false, ..House::default() },
+            house: House { voice: false, chat: false, ..House::default() }.with_tug(),
             listed: false,
             max_bots: 2 * protocol::MAX_BOTS as usize,
             silence: FOREVER,

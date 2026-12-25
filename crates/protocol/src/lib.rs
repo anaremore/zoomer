@@ -36,6 +36,7 @@ mod putt;
 mod share;
 mod social;
 mod tilt;
+mod tug;
 mod voice;
 pub use lobby::{
     Gate, House, WELCOME_LENGTH, clean_welcome, decode_knock, encode_knock,
@@ -46,6 +47,7 @@ pub use party::{EVENTS, HILL_ROUNDS, Night, hill_points, OFFERS, PARTY_CUT_UP, P
 pub use putt::{Card, Green, Putted};
 pub use share::Share;
 pub use tilt::Tilt;
+pub use tug::{Effort, Tug};
 pub use social::{DANCES, Emote, GESTURES, Hear, LOUD, LOUD_LASTS, LOUDSPEAKER, Line, MAX_SAY, PHRASES, Say, clean_say};
 pub use voice::{
     EARSHOT, Flow, Listen, MAX_SPOKEN, MAX_VOICE, SPOKEN_AT_ONCE, Spoken, VOICE_FRAME, VOICE_RATE,
@@ -53,7 +55,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 41;
+pub const VERSION: u16 = 42;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -281,6 +283,8 @@ pub struct Play {
     pub hits: Vec<Hit>,
     /// Each with its mark, like the others.
     pub bumps: Vec<(u16, Bump)>,
+    /// Only in a Tug of War.
+    pub effort: Option<Effort>,
 }
 
 /// A vehicle the player ran into, as it was right after.
@@ -362,6 +366,8 @@ pub struct News {
     pub bumps: Vec<Bump>,
     /// How the chase stands, if that has changed.
     pub pursuit: Option<Pursuit>,
+    /// The giant ball, if there is one.
+    pub tug: Option<Tug>,
 }
 
 /// What the server decided about a vehicle.
@@ -416,6 +422,8 @@ pub enum Mode {
     Race,
     /// One against all the others, on any course that has traffic. For the simulation it is a race.
     Getaway,
+    /// Two teams push a giant ball, each its own way. Also a race there.
+    Tug,
 }
 
 impl From<sim::Mode> for Mode {
@@ -431,7 +439,7 @@ impl From<Mode> for sim::Mode {
     fn from(mode: Mode) -> Self {
         match mode {
             Mode::Golf => sim::Mode::Golf,
-            Mode::Race | Mode::Getaway => sim::Mode::Race,
+            Mode::Race | Mode::Getaway | Mode::Tug => sim::Mode::Race,
         }
     }
 }
@@ -1204,6 +1212,11 @@ impl Setup {
         self.mode == Mode::Getaway && sim::Road::LEGENDARY.iter().any(|r| r.index() == self.road)
     }
 
+    /// Two teams and a giant ball. So far on one road only, which is straight.
+    pub fn is_tug(&self) -> bool {
+        self.mode == Mode::Tug && self.road == sim::Road::LongDrive.index()
+    }
+
     /// Whether everybody gets a golf cart, whatever they chose.
     pub fn in_carts(&self) -> bool {
         self.is_putt() && self.carts
@@ -1248,9 +1261,13 @@ impl Setup {
             // Without anybody in the way, or with cars that go through each other, there is nothing to it.
             return Self { density: self.density.min(2), damage: sim::Harm::Normal.index(), contact: true, balls: true, carts: true, ..self };
         }
+        if self.is_tug() {
+            // The ball is enough to get past.
+            return Self { density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Off.index(), contact: true, balls: true, carts: true, ..self };
+        }
         if !self.is_putt() {
             // Down a quarry nobody can turn round.
-            return Self { mode: if self.mode == Mode::Getaway { Mode::Race } else { self.mode }, ..self };
+            return Self { mode: if matches!(self.mode, Mode::Getaway | Mode::Tug) { Mode::Race } else { self.mode }, ..self };
         }
         Self { mode: Mode::Golf, density: SPACINGS.len() as u8 - 1, ..self }
     }
@@ -1461,6 +1478,7 @@ mod tests {
             shoves: vec![shove; SHOVES_AT_ONCE],
             hits: vec![hit; 3],
             bumps: vec![(u16::MAX, bump()); 3],
+            effort: Some(Effort { sum: (i32::MIN, i32::MIN), lean: (i16::MIN, i16::MIN), kickoff: u8::MAX }),
         }
     }
 
@@ -1482,6 +1500,14 @@ mod tests {
                 unknown: u32::MAX,
                 points: [u16::MAX; 4],
                 ..Pursuit::default()
+            }),
+            tug: Some(Tug {
+                tick: u32::MAX,
+                place: (i16::MIN, i32::MIN),
+                speed: (i16::MIN, i16::MIN),
+                applied: [(i32::MIN, i32::MIN); 4],
+                lean: [(i8::MIN, i8::MIN); 4],
+                kickoff: u8::MAX,
             }),
         }
     }
@@ -1533,8 +1559,15 @@ mod tests {
         let usual = Play { state: Some(state()), ..Play::default() };
         let size = encode(&ToServer::Play(usual)).len();
         println!("usual update {size} B, ball {} B", encode(&report()).len());
-        // Two dented parts are 3 of these, and the run of Cut Up is 2, and that a car is not tilted is 1.
-        assert!(size < 38, "{size}");
+        // Two dented parts are 3 of these, and the run of Cut Up is 2, that a car is not tilted is 1, and that there is no giant ball is 1.
+        assert!(size < 39, "{size}");
+        // After minutes of pushing, 60 times a second.
+        let effort = Effort { sum: (-90_000, 700_000), lean: (-90, 240), kickoff: 3 };
+        let hand = (-90_000, 700_000);
+        let tug = Tug { tick: 60_000, place: (-1020, 182_000), speed: (-400, 2200), applied: [hand; 4], lean: [(-12, 24); 4], kickoff: 3 };
+        let (up, down) = (encode(&effort).len(), encode(&tug).len());
+        println!("giant ball: {up} B up, {down} B down");
+        assert!(up < 16 && down < 60, "{up} {down}");
         let many = Play { shoves: vec![play().shoves[0]; SHOVES_AT_ONCE + 1], ..Play::default() };
         assert!(decode_to_server(&encode(&ToServer::Play(many))).is_err());
     }

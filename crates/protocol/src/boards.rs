@@ -38,8 +38,8 @@ pub struct Board {
 
 impl Board {
     pub fn is_valid(&self) -> bool {
-        // Neither mini golf nor Getaway is among these yet: this is what keeps them off the boards.
-        self.mode != Mode::Getaway
+        // Neither mini golf nor Getaway nor the giant ball is among these yet: this is what keeps them off the boards.
+        !matches!(self.mode, Mode::Getaway | Mode::Tug)
             && sim::Road::ALL.iter().any(|r| r.index() == self.road)
             && (self.density as usize) < SPACINGS.len()
             && (self.damage as usize) < sim::Harm::ALL.len()

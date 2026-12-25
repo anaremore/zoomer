@@ -44,7 +44,7 @@ impl Traffic {
         let world = World::host(setup.seed, setup.spacing(), sim::Road::from_index(setup.road), setup.mode.into())
             .with_harm(sim::Harm::from_index(setup.damage))
             .with_weather(setup.sky());
-        let world = if setup.is_getaway() { world.with_chase(protocol::NOBODY) } else { world };
+        let world = if setup.is_getaway() { world.with_chase(protocol::NOBODY) } else if setup.is_tug() { world.with_tug() } else { world };
         // Everyone's world starts with the same queue behind the grid.
         let told = world.loose.iter().map(|&l| (l.vehicle as u16, Told { state: l, at: 0 })).collect();
         let original = world.traffic.vehicles.iter().map(|v| v.start).collect();
@@ -190,6 +190,16 @@ impl Traffic {
     pub fn mend(&mut self, vehicle: u16, damage: sim::Damage) -> Option<News> {
         self.world.mend(vehicle as u32, damage);
         self.world.loose_at(vehicle as usize).copied().map(|l| self.tell(&l))
+    }
+
+    /// A player pushes the giant ball, with a car that is there at the step of their word.
+    pub fn heave(&mut self, slot: u8, effort: sim::tug::Effort, car: Option<(CarKind, Body)>) {
+        self.world.hear_effort(slot.into(), effort, car);
+    }
+
+    /// How the giant ball lies, if there is one.
+    pub fn tug(&self) -> Option<protocol::Tug> {
+        self.world.tug_stand().map(|s| protocol::Tug::of(&s))
     }
 
     /// Moves everything up to a step. `cars` are the players', who get braked for.

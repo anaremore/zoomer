@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use sim::{Event, Life, Mode, Road, TICK_RATE, World};
 
 use crate::{
-    Ball, Body, Bump, CRASHED, Car, Damage, Foot, Haunt, Hit, Loose, News, Now, Phase, Play, Putted, Report, Room, Run, Shove, State, Wreck,
+    Ball, Body, Bump, CRASHED, Car, Damage, Effort, Foot, Haunt, Hit, Loose, News, Now, Phase, Play, Putted, Report, Room, Run, Shove, State, Wreck,
 };
 
 /// Steps between updates: 60 per second, and fewer while waiting on the grid.
@@ -137,7 +137,7 @@ impl Share {
 
     /// Changes our world to match. False if it is about a step we haven't reached.
     pub fn settle(&mut self, news: &News, you: u8, world: &mut World) -> bool {
-        let latest = news.balls.iter().map(|b| b.1.tick).max().unwrap_or(0).max(news.tick);
+        let latest = news.balls.iter().map(|b| b.1.tick).max().unwrap_or(0).max(news.tick).max(news.tug.map_or(0, |t| t.tick));
         if latest > world.tick && latest - world.tick < TICK_RATE {
             return false;
         }
@@ -147,6 +147,9 @@ impl Share {
         }
         if let (Some(pursuit), Some(chase)) = (&news.pursuit, &world.chase) {
             world.hear_of_chase(pursuit.chase(chase.robber));
+        }
+        if let Some(tug) = &news.tug {
+            world.hear_of_tug(&tug.stand());
         }
         let ago = |tick: u32| world.tick.saturating_sub(tick);
         let (now, tick) = (ago(news.tick), world.tick);
@@ -257,7 +260,8 @@ impl Share {
             // A run that is still going counts as it is, and not a meter more: frames go on for some steps.
             world.phase = sim::Phase::Done;
         }
-        Some(Play { seen: 0, state, ball, shoves, hits, bumps })
+        let effort = world.effort().map(|e| Effort::of(&e));
+        Some(Play { seen: 0, state, ball, shoves, hits, bumps, effort })
     }
 }
 

@@ -272,6 +272,9 @@ impl Game {
         if let Some(heist) = &room.heist {
             world = world.with_chase(heist.robber);
         }
+        if s.is_tug() {
+            world = world.with_tug();
+        }
         world = world
             .with_car(CarKind::from_index(me.car))
             .with_slot(me.slot.into())

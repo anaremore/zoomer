@@ -92,7 +92,7 @@ impl Hands {
         }
         let car = &w.car;
         // Everything but driving down the road is hard enough as it is.
-        let (heading, chase) = (sim::wrap(car.yaw + car.drift).abs(), w.chase.is_some());
+        let (heading, chase) = (sim::wrap(car.yaw + car.drift).abs(), w.chase.is_some() || w.tug.is_some());
         let back = chase && heading > 2.0;
         let straight = heading < 0.6 || chase && heading > std::f32::consts::PI - 0.6;
         let flowing = w.foot.is_none() && w.crashed <= 0.0 && car.speed > 9.0 && straight;

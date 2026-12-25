@@ -10,6 +10,7 @@ mod poker;
 mod slots;
 mod tees;
 mod putt;
+mod tug;
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -18,7 +19,7 @@ use std::{
 };
 
 use protocol::{
-    Act, Bots, Bump, Emote, Skill, MAX_BOTS, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Event, Finish, Gate, Green, Greeting, HORN,
+    Act, Bots, Bump, Emote, Skill, MAX_BOTS, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Effort, Enter, Event, Finish, Gate, Green, Greeting, HORN,
     Hear, Hello, Hit, Line, Lobbies, Lobby, Look, MAX_LISTED, Mode, NOBODY, Notice,
     Password, Phase, Play, Player, Refusal, Report, Room, SIREN, Say, Score,
     Listen, NoWay, Setup, Shade, Spoken, Spot, State, ToServer, Token, Way, Who, clean_code, clean_name,
@@ -1413,7 +1414,7 @@ impl Party {
         let start = if self.setup.is_meet() { now.saturating_sub(BEFORE_GO) } else { now + LEAD };
         let begins = tick_at(start, now);
         self.phase = Phase::Playing { number: self.matches, start, deadline: None };
-        let (road, getaway) = (sim::Road::from_index(self.setup.road), self.setup.is_getaway());
+        let (road, getaway, tug) = (sim::Road::from_index(self.setup.road), self.setup.is_getaway(), self.setup.is_tug());
         self.card = None;
         for seat in &mut self.seats {
             (seat.reading, seat.showing, seat.suggests, seat.result) = (false, false, None, None);
@@ -1429,7 +1430,7 @@ impl Party {
             let slot = order.iter().position(|id| *id == seat.id).unwrap_or(0);
             (seat.playing_in, seat.downhill) = (car, hill);
             let world = sim::World::new(0, 1000.0).with_road(road);
-            let world = if getaway { world.with_chase(protocol::NOBODY) } else { world };
+            let world = if getaway { world.with_chase(protocol::NOBODY) } else if tug { world.with_tug() } else { world };
             let car = world.with_car(seat.playing_in).with_slot(slot).car;
             if slot < sim::PLAYERS {
                 traffic = traffic.with_player(slot, seat.playing_in, seat.color as u32);
@@ -1613,6 +1614,7 @@ impl Party {
         }
         seat.outbox.heard(seat.heard);
         self.chase_so_far().into_iter().for_each(|p| seat.outbox.pursuit(p));
+        self.tug_so_far().into_iter().for_each(|t| seat.outbox.tug(t));
     }
 
     fn drive_traffic(&mut self, now: u64) {
@@ -1630,6 +1632,7 @@ impl Party {
             self.tell(&traffic.advance(tick, cars));
             self.traffic = Some(traffic);
             self.referee(tick);
+            self.tell_tug();
         }
         // Elsewhere anybody can hit any ball.
         if self.setup.contact || self.setup.is_putt() && self.setup.balls {
@@ -1721,6 +1724,10 @@ impl Party {
         }
         if let Some(state) = play.state.filter(|s| self.catches_up(id, s.tick)) {
             self.state(id, state, tick)?;
+            // Only with a place that we believe.
+            if let Some(effort) = play.effort.filter(|_| self.seats.iter().any(|s| s.id == id && s.last.tick == state.tick)) {
+                self.heave(id, &effort);
+            }
         }
         if let Some(ball) = play.ball.filter(|b| self.catches_up(id, b.tick)) {
             self.ball(id, ball, tick)?;
@@ -2076,7 +2083,7 @@ impl Party {
         let last_call = self.time_limits(config).1;
         let Phase::Playing { number, start, deadline } = self.phase else { return Ok(()) };
         // There every hole is told by itself, and a highway without an end has no finish.
-        if self.is_putt() || self.setup.is_cut_up() || self.setup.is_getaway() || self.setup.is_meet() {
+        if self.is_putt() || self.setup.is_cut_up() || self.setup.is_getaway() || self.setup.is_tug() || self.setup.is_meet() {
             return Ok(());
         }
         let traffic = self.traffic.as_ref();
@@ -2096,7 +2103,7 @@ impl Party {
         // Someone else may have hit the ball in, or hit it just as it dropped.
         let (ball, helped) = (seat.ball, seat.ball.number > 0);
         let scored = match mode {
-            Mode::Race | Mode::Getaway => {
+            Mode::Race | Mode::Getaway | Mode::Tug => {
                 f.strokes == 0
                     && f.style_strokes == 0
                     && reach(seat.starts_from() as i32, seat.last.tick, seat.top_speed())
@@ -2203,7 +2210,7 @@ impl Party {
             return;
         }
         // The putting course has no board yet, and neither has the endless highway.
-        if usize::from(s.density) >= sim::SPACINGS.len() || s.is_putt() || s.is_cut_up() || s.is_getaway() || s.is_downhill() {
+        if usize::from(s.density) >= sim::SPACINGS.len() || s.is_putt() || s.is_cut_up() || s.is_getaway() || s.is_tug() || s.is_downhill() {
             return;
         }
         let weather = s.sky();
@@ -2920,6 +2927,50 @@ mod tests {
             let hole = self.green().hole;
             self.say(who, ToServer::Putted(protocol::Putted { hole, strokes, tick, sunk: true, helped: false }))
         }
+    }
+
+    /// How far somebody gets the giant ball with full boost, or by lying about it, and how fast it is then. Rolling
+    /// costs more the faster it is, so the speed says how hard it was pushed.
+    fn pushes(drives: bool, lie: impl Fn(&mut Effort)) -> (f32, f32) {
+        let mut t = Table::new(0);
+        t.rooms = Rooms::new(Config { house: House::default().with_tug(), ..Config::default() });
+        t.enter("A", create("", "")).unwrap();
+        t.enter("B", join(&t.seats[0].0.code.clone(), "")).unwrap();
+        t.setup(Mode::Tug);
+        t.start();
+        let Phase::Playing { start, .. } = t.room().phase else { panic!("over") };
+        let mut w = sim::World::with_mode(3, sim::SPACINGS[3], sim::Mode::Race).with_tug().with_slot(t.seat(0).slot.into());
+        w.show_intro();
+        w.guide(&[]);
+        let (mut share, mut mark) = (protocol::Share::default(), 0);
+        while w.tick < GO_TICK + 16 * TICK_RATE {
+            w.boost = 1.0;
+            let input = if drives { sim::Input { boost: true, ..sim::bot::drive(&w) } } else { sim::Input::default() };
+            w.step(input, &mut Vec::new());
+            share.motion.step(&w.car, w.road);
+            let Some(mut play) = share.play(&mut w, &mut mark, 0, false, None) else { continue };
+            play.effort.iter_mut().for_each(&lie);
+            t.now = start + u64::from(w.tick) * SECOND / u64::from(TICK_RATE) + 1;
+            t.rooms.tick(t.now);
+            t.say(0, ToServer::Play(play)).unwrap();
+            let mut stand = t.party().tug_so_far().unwrap().stand();
+            // Whoever lies knows about it: otherwise their own game would throw the ball back at them.
+            stand.hands[0].applied = w.effort().unwrap_or_default().sum;
+            w.hear_of_tug(&stand);
+        }
+        assert_eq!(t.seat(0).strikes, 0);
+        let ball = t.party().tug_so_far().unwrap().stand().ball;
+        (ball.s - sim::tug::MIDDLE, ball.vs)
+    }
+
+    #[test]
+    fn nobody_pushes_the_giant_ball_harder_than_a_car_can() {
+        let honest = pushes(true, |_| {});
+        let strong = pushes(true, |e| (e.sum, e.lean) = ((e.sum.0 * 50, e.sum.1 * 50), (0, i16::MAX)));
+        // From the grid, which is 60 m away.
+        let far = pushes(false, |e| (e.sum, e.lean) = ((0, 1_000_000), (0, i16::MAX)));
+        println!("(m, m/s): honest {honest:.1?}, lying {strong:.1?}, from far away {far:.1?}");
+        assert!(honest.1 > 10.0 && strong.1 < honest.1 * 1.4 && far == (0.0, 0.0), "{honest:?} {strong:?} {far:?}");
     }
 
     #[test]

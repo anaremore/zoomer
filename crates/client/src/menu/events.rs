@@ -68,6 +68,7 @@ pub fn event_name(event: Event) -> String {
         Golf if road == Road::Downhill => "Downhill with a ball".into(),
         _ if road == Road::Downhill => pages::mode_name(road, Race).into(),
         Getaway => format!("Getaway on {}", road.name()),
+        protocol::Mode::Tug => format!("Tug on {}", road.name()),
         Golf => format!("Golf on {}", road.name()),
         Race => format!("Race on {}", road.name()),
     }
