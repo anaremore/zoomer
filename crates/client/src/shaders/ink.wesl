@@ -3,7 +3,7 @@
 // Vertex color alpha picks the surface: 1 = lit, 0.85 = indoors, 0.5 = sea, 0 = glowing,
 // 2 = car paint, 3 = glass, 4 = leaves, 5 = wet ground, 6 to 9 = paint that moves, 10 = a
 // piece of mirror, 11 = felt, 12 = your own ball,
-// 13 = a dimple in it. See `art::Surface`.
+// 13 = a dimple in it, 14 to 15 = painted as the lamps of a room show it. See `art::Surface`.
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     mesh_functions,
@@ -192,6 +192,20 @@ fn ball(base: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32>, di
     return mix(color, vec3<f32>(1.0, 0.93, 0.82), smoothstep(0.955, 0.965, shine) * 0.80 * gloss);
 }
 
+// One tone laid over the other where more light than `start` falls, with printed dots in between.
+fn tone(much: f32, start: f32, pixel: vec2<f32>) -> f32 {
+    let share = clamp((much - start) / 0.10 + 0.5, 0.0, 1.0);
+    return select(dots(pixel, share), share, share <= 0.0 || share >= 1.0);
+}
+
+// Things in a room without sun: dark, in the light of its lamps, and right under them.
+fn lamplit(base: vec3<f32>, much: f32, pixel: vec2<f32>) -> vec3<f32> {
+    let dark = base * vec3<f32>(0.33, 0.26, 0.38) + vec3<f32>(0.007, 0.003, 0.014);
+    let warm = base * vec3<f32>(0.66, 0.52, 0.48) + vec3<f32>(0.004, 0.002, 0.004);
+    let color = mix(dark, warm, tone(much, 0.32, pixel));
+    return mix(color, base * vec3<f32>(1.20, 1.02, 0.80), tone(much, 0.64, pixel)) * (0.94 + 0.12 * much);
+}
+
 // What a thing knows about itself. The low 8 bits: how much of a vehicle has turned to gold,
 // 0..64, see `epic::midas`, and 128 while it brakes, see `brakes`. The rest: which lamps are around, see `art::lit_by`.
 fn tag_of(instance: u32) -> u32 {
@@ -227,6 +241,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         paint = vec4<f32>(mirror(paint.rgb, normal, eye), 0.0);
     }
 }
+    let is_lamplit = paint.a > 13.5;
+    if is_lamplit {
+        paint = vec4<f32>(lamplit(paint.rgb, paint.a - 14.0, in.position.xy), 0.0);
+    }
     let is_ball = paint.a > 11.5;
     if is_ball {
         paint = vec4<f32>(ball(paint.rgb, normal, eye, in.position.xy, distance, step(paint.a, 12.5)), 0.0);
@@ -256,7 +274,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     }
     var color = paint.rgb;
     // Tail lamps, known by their red: see `scene::TAIL`. By day they are off until somebody brakes.
-    if paint.a < 0.05 && paint.r > 0.80 && paint.r < 0.94 && paint.g < 0.03 && paint.b < 0.04 {
+    if paint.a < 0.05 && !is_lamplit && paint.r > 0.80 && paint.r < 0.94 && paint.g < 0.03 && paint.b < 0.04 {
         let night = clamp(look.light.a * 2.5, 0.0, 1.0);
         let off = paint.rgb * mix(0.62, 0.86, night);
         color = select(off, vec3<f32>(1.0, 0.085, 0.055), (tag & 128u) > 0u);
@@ -402,7 +420,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     color = mix(color, haze_color(-eye), stepped * glow_keep);
 
     // Ink around things. It gets lighter with distance and out in fog, and never touches what glows.
-    if (paint.a > 0.75 || is_ball) && distance < 420.0 {
+    if (paint.a > 0.75 || is_ball || is_lamplit) && distance < 420.0 {
         let clear = 1.0 - 0.65 * smoothstep(0.15, 0.90, stepped);
         let line = edge(in.position, distance) * (1.0 - smoothstep(40.0, 420.0, distance)) * 0.86 * clear;
         color = mix(color, mix(INK, paint.rgb * 0.16, 0.45), line);

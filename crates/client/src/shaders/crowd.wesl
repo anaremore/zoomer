@@ -59,6 +59,10 @@ const SPY: f32 = 7.0;
 const CALL: f32 = 8.0;
 const RAVE: f32 = 9.0;
 const SIT: f32 = 10.0;
+const PLAY: f32 = 11.0;
+const POLISH: f32 = 12.0;
+const SERVE: f32 = 13.0;
+const PUTT: f32 = 14.0;
 
 /// The arms of somebody who films, of one who looks through binoculars, and of one with a phone at the ear.
 const FILMS: vec4<f32> = vec4<f32>(1.39, -0.34, 1.34, 0.82);
@@ -307,6 +311,42 @@ fn ways(who: vec4<f32>, t: f32, seen: f32, yaw: f32, wild: f32) -> Pose {
             it.right = mix(KNEE, vec4<f32>(2.90, -0.45 + 0.30 * sin(t * 8.0 + r * 9.0), 0.30, 0.0), seen * step(chance(r, 14.0), 0.6));
         }
         it.left = KNEE;
+    } else if way == PLAY {
+        // One pull after the other. Most of them bring nothing, and some people show it.
+        let pulls = t / (6.0 + 3.0 * r) + r * 17.0;
+        let k = floor(pulls);
+        let u = fract(pulls);
+        let press = during(u, 0.04, 0.14, 0.04);
+        let after = during(u, 0.46, 0.80, 0.05);
+        let luck = chance(r, k + 20.0);
+        let won = after * step(0.80, luck);
+        let lost = after * step(luck, 0.36);
+        it.legs = vec4<f32>(1.48, 1.40, 0.0, 0.0);
+        it.body.z = 1.0;
+        it.head = vec4<f32>(it.head.x * 0.25, -0.10 + 0.08 * press + 0.25 * won - 0.30 * lost, -0.10 + 0.14 * won - 0.08 * lost, 0.0);
+        it.right = mix(vec4<f32>(0.78, 0.12, 0.95, 0.15), vec4<f32>(1.05, 0.06, 0.42, 0.10), press);
+        it.right = mix(it.right, vec4<f32>(2.7 + 0.25 * sin(t * 9.0), -0.35, 0.5, 0.0), won);
+        it.left = mix(KNEE, vec4<f32>(2.7 - 0.25 * sin(t * 9.0), -0.35, 0.5, 0.0), won);
+        it.right = mix(it.right, vec4<f32>(2.84, -0.81, 1.91, 1.51), lost);
+        it.left = mix(it.left, vec4<f32>(2.84, -0.81, 1.91, 1.51), lost);
+    } else if way == POLISH {
+        let up = during(turn, 0.55, 0.78, 0.06);
+        it.left = mix(vec4<f32>(0.62, 0.10, 1.55, 0.60), vec4<f32>(1.55, 0.05, 0.95, 0.35), up);
+        it.right = mix(vec4<f32>(0.72 + 0.07 * sin(t * 5.0), 0.12 + 0.06 * cos(t * 5.0), 1.50, 0.72), vec4<f32>(0.45, 0.14, 1.45, 0.45), up);
+        it.head = vec4<f32>(mix(it.head.x, 0.18, up), mix(-0.12, 0.22, up), it.head.z, 0.05 * up);
+    } else if way == SERVE {
+        it.right = vec4<f32>(0.60, 0.42, 2.38, -0.10);
+        it.left = vec4<f32>(-0.40, 0.30, 1.35, 1.1);
+    } else if way == PUTT {
+        // Back, through, and a look at where it went. It never went in.
+        let back = during(turn, 0.45, 0.53, 0.05);
+        let through = during(turn, 0.60, 0.70, 0.02);
+        let look = during(turn, 0.64, 0.95, 0.05);
+        let swing = 0.20 * through - 0.14 * back + 0.02 * sin(t * 4.0) * step(turn, 0.4);
+        it.right = vec4<f32>(0.68, -0.34 - swing, 0.05, 0.0);
+        it.left = vec4<f32>(0.70, -0.30 + swing, 0.12, 0.0);
+        it.head = vec4<f32>(0.9 * look + 0.5 * during(turn, 0.1, 0.25, 0.04), -0.35 + 0.25 * look, -0.26, 0.0);
+        it.legs = vec4<f32>(0.14, 0.28, 0.0, 0.0);
     }
     if who.y == UMBRELLA {
         it.left = SHELTERS;
@@ -317,7 +357,7 @@ fn ways(who: vec4<f32>, t: f32, seen: f32, yaw: f32, wild: f32) -> Pose {
 fn stance(guest: Guest, t: f32) -> Pose {
     let r = guest.who.x;
     let way = guest.who.w;
-    let low = way == LIE || way == SIT;
+    let low = way == LIE || way == SIT || way == PLAY;
     let s = sin(guest.place.w);
     let c = cos(guest.place.w);
     // The car comes by.

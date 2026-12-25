@@ -437,6 +437,9 @@ pub enum Surface {
     Ball,
     /// The sides of a dimple in it, too small for a highlight of their own: that would only flicker.
     Bowl,
+    /// Painted as the lamps of a room show it, whatever the sun does. How much of their light a corner gets is added
+    /// to the number, 0..0.95, and prints three tones with a hard edge. See `lot::casino::light`.
+    Lamplit,
 }
 
 impl Surface {
@@ -456,6 +459,7 @@ impl Surface {
             Surface::Felt => 11.0,
             Surface::Ball => 12.0,
             Surface::Bowl => 13.0,
+            Surface::Lamplit => 14.0,
         }
     }
 }

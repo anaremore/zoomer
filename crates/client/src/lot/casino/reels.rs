@@ -35,7 +35,7 @@ const ROUND: f32 = 0.205;
 pub const LEANS: f32 = 0.197;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (spin, figures).chain().after(Draw));
+    app.add_plugins(people::plugin).add_systems(Update, (spin, figures).chain().after(Draw));
 }
 
 /// Everybody who sits at a machine, for whoever is in the casino.
@@ -47,12 +47,22 @@ pub fn plays<'a>(game: &Game, session: &'a Session) -> &'a [Play] {
 /// The middle of its front on the floor, turned towards whoever plays.
 pub fn place(i: usize) -> Transform {
     let (x, s, side) = machine(i);
-    stand(x, 0.0, s, side * FRAC_PI_2)
+    stand(x + side * apart(i), 0.0, s, side * FRAC_PI_2)
+}
+
+/// `machine` counts from the middle of the island, where both rows would stand inside each other and hide their glass.
+fn apart(i: usize) -> f32 {
+    if i < 17 { 0.0 } else { 0.70 }
+}
+
+/// Where the stool of a machine stands: 0 is under the buttons, 1 is where one sits on it.
+pub fn stool_at(i: usize, out: f32) -> Transform {
+    place(i) * Transform::from_xyz(0.0, 0.0, mix(0.25, SEAT, out))
 }
 
 pub fn stool(i: usize) -> (f32, f32) {
     let (x, s, side) = machine(i);
-    (x + side * SEAT, s)
+    (x + side * (apart(i) + SEAT), s)
 }
 
 /// About 0.15 wide and high, for whoever looks along -z at it.
@@ -146,12 +156,17 @@ struct Spins {
     finds: [Entity; 3],
     /// What drives over the glass.
     guest: Entity,
+    /// What a win lights up: its row in the list, and the line across the glass.
+    row: Entity,
+    line: Entity,
 }
 
 /// Every mesh that a machine needs while somebody plays it.
 struct Kit {
     symbols: [Handle<Mesh>; 6],
-    front: Handle<Mesh>,
+    front: [Handle<Mesh>; 4],
+    row: Handle<Mesh>,
+    line: Handle<Mesh>,
     bulbs: [Handle<Mesh>; 2],
     board: Handle<Mesh>,
     ring: Handle<Mesh>,
@@ -173,7 +188,9 @@ impl Kit {
         };
         Self {
             symbols: THREE.map(|(what, _)| one(&|m| symbol(m, what, Vec3::ZERO, 1.0))),
-            front: one(&|m| _ = m.add(&panel(), Transform::IDENTITY)),
+            front: [0, 1, 2, 3].map(|kind| one(&|m| _ = m.add(&panel(kind), Transform::IDENTITY))),
+            row: one(&row),
+            line: one(&line),
             bulbs: [0, 1].map(|k| one(&|m| _ = m.add(&lights(k), Transform::IDENTITY))),
             board: one(&board),
             ring: one(&|m| oval(m, Vec3::ZERO, (0.108, 0.080), GOLD)),
@@ -235,7 +252,9 @@ fn spin(
             let part = |mesh: &Handle<Mesh>, shown: Visibility| (Mesh3d(mesh.clone()), ink.clone(), Transform::default(), shown, NotShadowCaster, RenderLayers::layer(0));
             let root = commands.spawn((place(play.machine.into()), Visibility::default())).id();
             let glass = commands.spawn((in_front(), Visibility::default(), ChildOf(root))).id();
-            commands.spawn((part(&kit.front, Visibility::Inherited), ChildOf(root)));
+            commands.spawn((part(&kit.front[usize::from(play.machine) % 4], Visibility::Inherited), ChildOf(root)));
+            let row = commands.spawn((part(&kit.row, Visibility::Hidden), ChildOf(root))).id();
+            let line = commands.spawn((part(&kit.line, Visibility::Hidden), ChildOf(glass))).id();
             let lights = [0, 1].map(|k| commands.spawn((part(&kit.bulbs[k], Visibility::Hidden), ChildOf(glass))).id());
             let symbols = (0..15).map(|_| commands.spawn((part(&kit.symbols[0], Visibility::Hidden), ChildOf(glass))).id()).collect();
             let bunker = commands.spawn((part(&kit.board, Visibility::Hidden), ChildOf(glass))).id();
@@ -243,7 +262,7 @@ fn spin(
             let (ring, dozer) = (on_it(&kit.ring), on_it(&kit.dozer));
             let (flags, finds) = ([(); 3].map(|()| on_it(&kit.flag)), [(); 3].map(|()| on_it(&kit.finds[0][0])));
             let guest = commands.spawn((part(&kit.truck, Visibility::Hidden), ChildOf(glass))).id();
-            Spins { play: *play, from: play.stops, age: 60.0, root, symbols, lights, sand: None, since: 60.0, bunker, ring, dozer, flags, finds, guest }
+            Spins { play: *play, from: play.stops, age: 60.0, root, symbols, lights, sand: None, since: 60.0, bunker, ring, dozer, flags, finds, guest, row, line }
         });
         if it.play.pull != play.pull {
             (it.from, it.play, it.age) = (it.play.stops, *play, 0.0);
@@ -378,9 +397,15 @@ fn spin(
             won.all.push((it.play, brings));
         }
         let good = brings > 0 || opens(it.play.stops);
+        // Three of a kind have a row of their own in the list.
+        let shines = good && (SEEN..SEEN + 4.0).contains(&it.age);
+        let shown = it.play.stops.map(|s| REEL[usize::from(s) % REEL.len()]);
+        let which = THREE.iter().position(|(what, _)| shown == [*what; 3]).filter(|_| shines);
+        set(it.row, which.map(|i| Transform::from_translation(cell(i) + v(0.135, 0.0, -0.0025))), None);
+        set(it.line, shines.then_some(Transform::IDENTITY), None);
         won.moods.push((usize::from(it.play.machine), it.age, good));
-        // Each goes on three times in two seconds, which nobody's eyes mind.
-        let on = (it.age * 3.0) as usize % 2;
+        // The two halves take turns, each once a second.
+        let on = (it.age * 2.0) as usize % 2;
         for (k, light) in it.lights.iter().enumerate() {
             if let Ok((_, mut shown, _)) = parts.get_mut(*light) {
                 shown.set_if_neq(if fresh && on == k { Visibility::Inherited } else { Visibility::Hidden });
@@ -447,8 +472,29 @@ fn in_front() -> Transform {
     glass() * Transform::from_xyz(0.0, 0.0, 0.035)
 }
 
-/// Clean reels over the painted ones, and what everything brings.
-fn panel() -> Shape {
+/// The middle of the list over the glass, and where each of its six rows begins.
+const LIST: Vec3 = Vec3::new(0.0, 1.98, -0.168);
+
+fn cell(i: usize) -> Vec3 {
+    LIST + v(-0.34 + (i % 2) as f32 * 0.36, 0.125 - (i / 2) as f32 * 0.125, 0.006)
+}
+
+/// Behind the row that has won.
+fn row(m: &mut Shape) {
+    signs::sheet(m, Vec3::ZERO, (0.352, 0.114), Corner::Round(0.02), 0xA8322E);
+    signs::rim(m, Vec3::Z * 0.0045, (0.352, 0.114), Corner::Round(0.02), 0.0, 0.008, GOLD);
+}
+
+/// Above and below the symbols that count, so that they can still be seen.
+fn line(m: &mut Shape) {
+    for y in [-0.083, 0.083] {
+        m.quad(v(-0.372, y - 0.006, 0.019), v(0.372, y - 0.006, 0.019), v(0.372, y + 0.006, 0.019), v(-0.372, y + 0.006, 0.019), RED);
+    }
+}
+
+/// Clean reels over the painted ones, whose machine this is, and what everything brings.
+fn panel(kind: usize) -> Shape {
+    let who = characters::of(kind);
     let mut glass_plate = Shape::new();
     glass_plate.glowing();
     let sharp = Corner::Round(0.012);
@@ -462,14 +508,23 @@ fn panel() -> Shape {
         let (a, b, c) = (v(x, 0.028, 0.008), v(x, -0.028, 0.008), v(x - side * 0.034, 0.0, 0.008));
         if side > 0.0 { glass_plate.tri(a, c, b, RED) } else { glass_plate.tri(b, c, a, RED) };
     }
+    for (x, y) in around() {
+        disk(&mut glass_plate, v(x, y, 0.010), 0.013, 0xE8A64E);
+    }
+    // Its name between the list and the reels, as the list covers the painted one, and its color below them.
+    let mut strip = |y: f32, high: f32, color: Rgb| signs::sheet(&mut glass_plate, v(0.0, y, -0.012), (0.80, high), Corner::Round(0.014), color);
+    strip(0.317, 0.118, who.glow);
+    strip(-0.310, 0.100, signs::fade(who.body, who.trim, 0.25));
+    signs::sheet(&mut glass_plate, v(0.0, 0.317, -0.009), (0.784, 0.102), Corner::Round(0.012), 0x2B2140);
+    write(&mut glass_plate, Face::Slab, who.name, v(0.0, 0.317, -0.006), 0.082, 0.72, who.glow);
     let mut m = Shape::new();
     m.add(&glass_plate, in_front());
     m.glowing();
-    let top = v(0.0, 1.98, -0.168);
+    let top = LIST;
     signs::sheet(&mut m, top, (0.80, 0.42), Corner::Round(0.02), GOLD);
     signs::sheet(&mut m, top + Vec3::Z * 0.003, (0.77, 0.39), Corner::Round(0.015), 0x2B2140);
     for (i, (what, times)) in THREE.into_iter().enumerate() {
-        let cell = top + v(-0.34 + (i % 2) as f32 * 0.36, 0.125 - (i / 2) as f32 * 0.125, 0.006);
+        let cell = cell(i);
         for k in 0..3 {
             symbol(&mut m, what, cell + v(k as f32 * 0.058, 0.0, 0.0), 0.36);
         }
@@ -480,13 +535,18 @@ fn panel() -> Shape {
     m
 }
 
-/// Every other bulb around the glass.
+/// Where the bulbs around the glass are.
+fn around() -> impl Iterator<Item = (f32, f32)> {
+    let across = (0..10).flat_map(|i| [(-0.36 + i as f32 * 0.08, 0.248), (-0.36 + i as f32 * 0.08, -0.248)]);
+    let down = (0..5).flat_map(|i| [(-0.376, 0.16 - i as f32 * 0.08), (0.376, 0.16 - i as f32 * 0.08)]);
+    across.chain(down)
+}
+
+/// Every other bulb around the glass, for a win.
 fn lights(which: usize) -> Shape {
     let mut m = Shape::new();
     m.glowing();
-    let across = (0..10).flat_map(|i| [(-0.36 + i as f32 * 0.08, 0.248), (-0.36 + i as f32 * 0.08, -0.248)]);
-    let down = (0..5).flat_map(|i| [(-0.376, 0.16 - i as f32 * 0.08), (0.376, 0.16 - i as f32 * 0.08)]);
-    for (i, (x, y)) in across.chain(down).enumerate() {
+    for (i, (x, y)) in around().enumerate() {
         if (i / 2 + i) % 2 == which {
             disk(&mut m, v(x, y, 0.020), 0.017, GOLD);
         }
@@ -621,16 +681,30 @@ pub struct Part {
     pub lever: bool,
 }
 
+/// A stool, and how far it is pulled out. They are no solids, so they only stand in the way while somebody sits there.
+#[derive(Component)]
+pub struct Pulled {
+    pub machine: usize,
+    pub out: f32,
+}
+
 /// Where it is while nothing happens.
 pub fn part_at(machine: usize, lever: bool) -> Transform {
     let at = if lever { characters::lever_at() } else { v(0.0, if machine % 4 == 3 { 2.24 } else { 2.26 }, -0.40) };
     place(machine) * Transform::from_translation(at)
 }
 
-fn figures(time: Res<Time<Real>>, game: Res<Game>, won: Res<Won>, mut all: Query<(&Part, &mut Transform)>) {
+fn figures(time: Res<Time<Real>>, game: Res<Game>, won: Res<Won>, mut all: Query<(&Part, &mut Transform)>, mut stools: Query<(&mut Pulled, &mut Transform), Without<Part>>) {
     // Nobody sees them from the lot.
     if game.world.road != Road::Casino || !game.world.foot.is_some_and(|f| f.s > casino::FRONT - 12.0) {
         return;
+    }
+    for (mut it, mut place) in &mut stools {
+        let to = f32::from(won.moods.iter().any(|m| m.0 == it.machine));
+        if it.out != to {
+            it.out += (to - it.out).clamp(-time.delta_secs() * 4.0, time.delta_secs() * 4.0);
+            *place = stool_at(it.machine, it.out);
+        }
     }
     let t = time.elapsed_secs();
     for (part, mut place) in &mut all {

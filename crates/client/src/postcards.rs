@@ -46,7 +46,7 @@
 //! - `packed=5`: everybody else is around the car, that many meters apart, or with `alone` nowhere to be seen
 //! - `table=1`: cards are on the table in the casino, where the player sits, and so does everybody in `with`. 1 is our
 //!   turn, 2 is the end of the round and 3 is before it. With 4 all of them play the slots, 5 has
-//!   the bunker open, and 6 shows what was in it
+//!   the bunker open, and 6 shows what was in it. With 9 it is a hand of poker
 //! - `film=62`: that many seconds into the program of the drive-in
 //! - `tee=MAT,AIM,POWER,WHEN`: hits a ball off the roof of The Loft from there, so many seconds before the picture
 //! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap
@@ -503,7 +503,9 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
         }
         if let Some(room) = &mut session.room {
             room.you = 0;
-            if card.table > 3 {
+            if card.table == 9 {
+                (room.poker, room.hole) = (Some(crate::lot::casino::poker_sample(others)), Some([protocol::cards::Card(0), protocol::cards::Card(13)]));
+            } else if card.table > 3 {
                 // Three albatrosses for the player, and nothing for whoever sits beside them.
                 room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], bunker: None }).collect();
                 if card.table > 6 {

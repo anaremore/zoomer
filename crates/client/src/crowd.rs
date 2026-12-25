@@ -5,7 +5,7 @@
 //! Every course lists its people in `courses::Stage::crowd`, one list for each place. Somebody has a `Way` of standing there
 //! and may have something with them. Whoever can be run over or has a job to do is a real person with a skeleton instead.
 
-use std::f32::consts::PI;
+use std::{collections::HashMap, f32::consts::PI};
 
 use bevy::{
     camera::{primitives::Aabb, visibility::{NoAutoAabb, VisibilityRange}},
@@ -18,7 +18,7 @@ use sim::{COUNTDOWN, COURSE_LENGTH, Event, HALF_ROAD, Life, Phase, Road, World, 
 
 use crate::{
     Game,
-    art::{Ink, Shape, build_all, scatter},
+    art::{Facet, Ink, Shape, build_all, scatter},
     audio::{GameEvent, gladness},
     clips::Cast,
     palace,
@@ -133,6 +133,14 @@ pub enum Way {
     Fan,
     /// On something as high as they are placed.
     Sit,
+    /// The same in front of a machine, with a hand on its buttons, and moods.
+    Play,
+    /// Polishes what is in the left hand, and holds it up to the light.
+    Polish,
+    /// A tray on the right hand, beside the shoulder.
+    Serve,
+    /// Over a ball, with both hands on a club, and never quite ready.
+    Putt,
 }
 
 /// What is in the hand, as in `crowd.wesl`.
@@ -154,16 +162,29 @@ pub struct Seat {
     pub holds: Holds,
     /// Anything else they have, each hanging from a joint.
     pub wears: Vec<(Joint, Shape)>,
+    /// In a full house nobody needs every crease: how far their skin may be from where it was, see `eased`.
+    rough: f32,
 }
 
 impl Seat {
     pub fn new(who: Character, at: Transform, way: Way) -> Self {
         let holds = if way == Way::Film { Holds::Phone } else { Holds::Nothing };
-        Self { who, at, way, holds, wears: Vec::new() }
+        Self { who, at, way, holds, wears: Vec::new(), rough: 0.0 }
     }
 
     pub fn with(self, holds: Holds) -> Self {
         Self { holds, ..self }
+    }
+
+    pub fn simpler(self, rough: f32) -> Self {
+        Self { rough, ..self }
+    }
+
+    /// As drawn, for whoever counts.
+    #[cfg(test)]
+    pub fn triangles(&self) -> usize {
+        let limbs = rig::limbs(&self.who).1;
+        limbs.iter().map(|limb| if self.rough > 0.0 { eased(limb, self.rough).triangles() } else { limb.triangles() }).sum()
     }
 
     pub fn wearing(mut self, joint: Joint, what: Shape) -> Self {
@@ -284,15 +305,110 @@ fn umbrella(k: usize) -> Shape {
     m
 }
 
+/// The same limb with fewer faces, for those one stands beside: a corner moves onto the next one where that changes the
+/// skin by less than `apart`. The rims of sleeves and where two colors meet stay as they are, so nothing tears.
+pub fn eased(limb: &Shape, apart: f32) -> Shape {
+    let faces: Vec<Facet> = limb.faces().collect();
+    let mut known: HashMap<[i32; 3], usize> = HashMap::new();
+    let mut spots: Vec<Vec3> = Vec::new();
+    let mut ends: Vec<Option<[usize; 3]>> = faces.iter().map(|f| {
+        Some(f.at.map(|p| *known.entry((p * 20_000.0).round().as_ivec3().to_array()).or_insert_with(|| {
+            spots.push(p);
+            spots.len() - 1
+        })))
+    }).collect();
+    let mut around: Vec<Vec<usize>> = vec![Vec::new(); spots.len()];
+    let mut edges: HashMap<(usize, usize), i32> = HashMap::new();
+    for (i, e) in ends.iter_mut().enumerate() {
+        let Some([a, b, c]) = *e else { continue };
+        if a == b || b == c || c == a {
+            *e = None;
+            continue;
+        }
+        for (p, q) in [(a, b), (b, c), (c, a)] {
+            around[p].push(i);
+            *edges.entry((p.min(q), p.max(q))).or_default() += 1;
+        }
+    }
+    let mut stays = vec![false; spots.len()];
+    // Which way the skin looks at each corner, for what moves there.
+    let mut bent = vec![Vec3::ZERO; spots.len()];
+    for (face, e) in faces.iter().zip(&ends) {
+        for (i, k) in e.iter().flatten().enumerate() {
+            bent[*k] += face.normals[i];
+        }
+    }
+    for ((a, b), count) in edges {
+        if count != 2 {
+            (stays[a], stays[b]) = (true, true);
+        }
+    }
+    for (v, near) in around.iter().enumerate() {
+        stays[v] |= near.iter().any(|f| faces[*f].colors[0] != faces[near[0]].colors[0]);
+    }
+    let way = |[a, b, c]: [usize; 3]| (spots[b] - spots[a]).cross(spots[c] - spots[a]);
+    // How far off each corner may already be, from those that moved onto it.
+    let mut off = vec![0.0f32; spots.len()];
+    for v in (0..spots.len()).chain(0..spots.len()) {
+        if stays[v] || around[v].is_empty() {
+            continue;
+        }
+        let mut next: Vec<usize> = around[v].iter().filter_map(|f| ends[*f]).flatten().filter(|u| *u != v).collect();
+        next.sort_by(|a, b| spots[*a].distance_squared(spots[v]).total_cmp(&spots[*b].distance_squared(spots[v])).then(a.cmp(b)));
+        next.dedup();
+        let to = next.iter().copied().find(|&u| {
+            let mut gone = 0;
+            let fits = around[v].iter().filter_map(|f| ends[*f]).all(|e| {
+                if e.contains(&u) {
+                    gone += 1;
+                    return true;
+                }
+                let new = way(e.map(|k| if k == v { u } else { k })).normalize_or_zero();
+                new.dot(way(e).normalize_or_zero()) > 0.88 && (spots[v] - spots[u]).dot(new).abs() + off[v] < apart
+            });
+            // More than two would be shared where a limb is as thin as paper.
+            fits && gone == 2 && next.iter().filter(|w| **w != u && around[**w].iter().any(|f| ends[*f].is_some_and(|e| e.contains(&u)))).count() == 2
+        });
+        let Some(u) = to else { continue };
+        off[u] = off[u].max(off[v] + apart * 0.25);
+        for f in std::mem::take(&mut around[v]) {
+            let Some(e) = &mut ends[f] else { continue };
+            if e.contains(&u) {
+                ends[f] = None;
+            } else {
+                *e = e.map(|k| if k == v { u } else { k });
+                around[u].push(f);
+            }
+        }
+        for w in next {
+            around[w].retain(|f| ends[*f].is_some());
+        }
+    }
+    let mut less = Shape::new();
+    for (face, e) in faces.iter().zip(&ends) {
+        let Some(e) = *e else { continue };
+        let at = e.map(|k| spots[k]);
+        let flat = face.normals[0] == face.normals[1] && face.normals[1] == face.normals[2];
+        let normals = if flat { [way(e).normalize_or(face.normals[0]); 3] } else {
+            [0, 1, 2].map(|i| if at[i] == face.at[i] { face.normals[i] } else { bent[e[i]].normalize_or(face.normals[i]) })
+        };
+        less.put(&Facet { at, normals, colors: face.colors });
+    }
+    less
+}
+
 /// Everybody in one place, limb by limb, each still hanging from the origin.
 fn mesh(first: usize, stand: &[Seat]) -> (Mesh, Vec<Guest>) {
     let mut all: Option<Mesh> = None;
     let mut guests = Vec::new();
     for (k, it) in (first..MOST).zip(stand) {
         let (frame, mut limbs) = rig::limbs(&it.who);
+        if it.rough > 0.0 {
+            limbs = limbs.map(|limb| eased(&limb, it.rough));
+        }
         let ahead = it.at.rotation * Vec3::NEG_Z;
         // Whoever sits has the hips where the seat is.
-        let low = if it.way == Way::Sit { frame.shin + rig::ANKLE - frame.waist.1 * 0.6 } else { 0.0 };
+        let low = if matches!(it.way, Way::Sit | Way::Play) { frame.shin + rig::ANKLE - frame.waist.1 * 0.6 } else { 0.0 };
         guests.push(Guest {
             place: (it.at.translation - Vec3::Y * low).extend((-ahead.x).atan2(-ahead.z)),
             build: Vec4::new(frame.thigh + frame.shin + rig::ANKLE, frame.torso, frame.shoulders, frame.waist.0 * 0.5),

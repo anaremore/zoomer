@@ -106,25 +106,24 @@ pub fn remark(machine: usize, pull: u32, stops: [u8; 3], brings: u32) -> Option<
 pub fn cabinet(m: &mut Shape, machine: usize) {
     let who = of(machine);
     m.cube(v(0.0, 0.45, -0.35), v(0.86, 0.9, 0.6), who.body);
-    m.block((0.9, 1.75), (0.43, -0.66, -0.05), (0.43, -0.66, -0.22), CREAM);
+    // The shoulders are dark, so that the glass is what shines.
+    m.block((0.9, 1.75), (0.43, -0.66, -0.05), (0.43, -0.66, -0.22), signs::fade(who.body, 0x1E1838, 0.55));
+    for side in [-1.0f32, 1.0] {
+        // A stripe down each side, as on a car.
+        let p = |z: f32, y: f32| v(side * 0.434, y, z);
+        let q = [p(-0.50, 0.0), p(-0.36, 0.0), p(-0.44, 2.21), p(-0.58, 2.21)];
+        if side < 0.0 { m.quad(q[0], q[1], q[2], q[3], who.trim) } else { m.quad(q[1], q[0], q[3], q[2], who.trim) };
+    }
     m.cube(v(0.0, 1.98, -0.42), v(0.86, 0.46, 0.44), who.body);
-    m.cube(v(0.0, 0.93, 0.0), v(0.9, 0.1, 0.34), who.trim);
+    m.cube(v(0.0, 0.93, 0.0), v(0.9, 0.1, 0.34), signs::fade(who.body, who.trim, 0.25));
     m.cube(v(0.0, 0.3, -0.04), v(0.5, 0.16, 0.12), CHROME);
     let front = -0.045;
     match machine % 4 {
         0 => {
-            // Diamonds as on a sweater, and shoulders in steps.
-            for i in 0..5 {
-                let c = v(-0.32 + i as f32 * 0.16, 0.62, front);
-                m.quad(c - Vec3::Y * 0.10, c + Vec3::X * 0.07, c + Vec3::Y * 0.10, c - Vec3::X * 0.07, if i % 2 == 0 { CREAM } else { who.trim });
-            }
+            // Shoulders in steps.
             m.cube(v(0.0, 2.235, -0.42), v(0.66, 0.06, 0.38), who.trim);
         }
         1 => {
-            for i in 0..5 {
-                let x = -0.38 + i as f32 * 0.17;
-                m.quad(v(x, 0.50, front), v(x + 0.085, 0.50, front), v(x + 0.165, 0.74, front), v(x + 0.08, 0.74, front), if i % 2 == 0 { who.trim } else { RUBBER });
-            }
             for side in [-1.0, 1.0] {
                 m.cube(v(side * 0.39, 0.12, -0.02), v(0.10, 0.24, 0.12), RUBBER);
             }
@@ -139,12 +138,8 @@ pub fn cabinet(m: &mut Shape, machine: usize) {
                 m.rod(v(side * 0.41, 1.75, -0.16), v(side * 0.41, 2.26, -0.16), 0.022, 5, who.trim);
             }
             m.rod(v(-0.41, 2.26, -0.16), v(0.41, 2.26, -0.16), 0.022, 5, who.trim);
-            m.quad(v(-0.25, 0.50, front), v(0.25, 0.50, front), v(0.29, 0.74, front), v(-0.29, 0.74, front), STEEL);
         }
         _ => {
-            for i in 0..5 {
-                m.cube(v(-0.36 + i as f32 * 0.18, 0.62, -0.04), v(0.05, 0.34, 0.03), who.trim);
-            }
             m.cube(v(0.0, 2.235, -0.42), v(0.9, 0.05, 0.5), who.trim);
             let (a, b, c) = (v(-0.43, 2.26, -0.2), v(0.43, 2.26, -0.2), v(0.0, 2.40, -0.2));
             m.tri(a, b, c, who.trim);
@@ -152,19 +147,70 @@ pub fn cabinet(m: &mut Shape, machine: usize) {
             m.tri(b + back, a + back, c + back, who.trim).quad(a, c, c + back, a + back, who.trim).quad(c, b, b + back, c + back, who.trim);
         }
     }
+    // Glass lit from behind: down the cheeks, over the tray, and in the belly.
     m.glowing();
+    let dim = signs::fade(who.glow, 0x2B2140, 0.45);
+    for side in [-1.0, 1.0] {
+        m.rod(v(side * 0.415, 0.99, -0.045), v(side * 0.415, 1.73, -0.195), 0.022, 5, who.glow);
+    }
+    m.cube(v(0.0, 0.40, -0.035), v(0.62, 0.035, 0.05), who.glow);
+    m.quad(v(-0.415, 0.46, front + 0.004), v(0.415, 0.46, front + 0.004), v(0.415, 0.85, front + 0.004), v(-0.415, 0.85, front + 0.004), 0x2B2140);
+    m.quad(v(-0.39, 0.485, front + 0.007), v(0.39, 0.485, front + 0.007), v(0.39, 0.825, front + 0.007), v(-0.39, 0.825, front + 0.007), dim);
+    belly(m, machine, v(0.0, 0.655, front + 0.010), who.glow);
     signs::sheet(m, v(0.0, 1.98, -0.195), (0.78, 0.38), Corner::Round(0.02), who.glow);
     signs::sheet(m, v(0.0, 1.98, -0.190), (0.75, 0.35), Corner::Round(0.015), 0x2B2140);
     let (first, second) = who.name.split_once(' ').unwrap_or(("Fore!", "closure"));
     write(m, Face::Slab, first, v(0.0, 2.055, -0.184), 0.15, 0.66, who.glow);
     write(m, Face::Slab, second, v(0.0, 1.905, -0.184), 0.15, 0.66, LIGHT);
     for k in 0..4 {
-        m.cube(v(-0.27 + k as f32 * 0.18, 0.99, 0.06), v(0.1, 0.03, 0.08), [GOLD, AQUA, LIGHT, 0xFF9A4A][k]);
+        m.cube(v(-0.27 + k as f32 * 0.18, 1.0, 0.06), v(0.12, 0.06, 0.09), [GOLD, AQUA, LIGHT, 0xFF9A4A][k]);
     }
     m.lit();
     // The gate of the shifter.
     m.cube(v(0.475, 1.02, -0.22), v(0.09, 0.05, 0.18), STEEL);
     m.cube(v(0.475, 1.047, -0.22), v(0.03, 0.006, 0.13), INK);
+}
+
+/// What is painted on the glass below the buttons, 0.78 wide and 0.34 high: a sun over the links, a hook, a pile of
+/// sand, and a house that was somebody's.
+fn belly(m: &mut Shape, machine: usize, at: Vec3, glow: Rgb) {
+    let p = |x: f32, y: f32, z: f32| at + v(x, y, z);
+    let dark = 0x2B2140;
+    match machine % 4 {
+        0 => {
+            for k in 0..9 {
+                let (a, b) = ((k as f32 + 0.25) / 9.0 * PI, (k as f32 + 0.75) / 9.0 * PI);
+                let far = |a: f32| (0.39 / a.cos().abs().max(0.01)).min(0.33 / a.sin().max(0.01));
+                m.tri(p(0.0, -0.17, 0.0), p(a.cos() * far(a), -0.17 + a.sin() * far(a), 0.0), p(b.cos() * far(b), -0.17 + b.sin() * far(b), 0.0), glow);
+            }
+            for k in 0..8 {
+                let (a, b) = (k as f32 / 8.0 * PI, (k + 1) as f32 / 8.0 * PI);
+                m.tri(p(0.0, -0.17, 0.003), p(a.cos() * 0.15, -0.17 + a.sin() * 0.15, 0.003), p(b.cos() * 0.15, -0.17 + b.sin() * 0.15, 0.003), 0xFFF6DC);
+            }
+        }
+        1 => {
+            for i in 0..4 {
+                let x = -0.39 + i as f32 * 0.205;
+                m.quad(p(x, -0.17, 0.0), p(x + 0.09, -0.17, 0.0), p(x + 0.165, 0.17, 0.0), p(x + 0.075, 0.17, 0.0), glow);
+            }
+            signs::disk(m, p(0.0, 0.0, 0.003), 0.135, dark);
+            signs::icon(m, Icon::Tire, p(0.0, 0.0, 0.006), 0.22, (0xFFF6DC, dark));
+        }
+        2 => {
+            m.tri(p(-0.39, -0.17, 0.0), p(0.39, -0.17, 0.0), p(-0.05, 0.10, 0.0), 0xF2C878);
+            m.tri(p(-0.30, -0.17, 0.003), p(0.30, -0.17, 0.003), p(0.16, 0.02, 0.003), 0xFFE2A0);
+            m.quad(p(-0.058, 0.02, 0.005), p(-0.046, 0.02, 0.005), p(-0.046, 0.165, 0.005), p(-0.058, 0.165, 0.005), dark);
+            m.tri(p(-0.046, 0.165, 0.005), p(-0.046, 0.075, 0.005), p(0.10, 0.12, 0.005), RED);
+            signs::disk(m, p(0.24, -0.10, 0.006), 0.045, 0xFFFFFF);
+        }
+        _ => {
+            for (x, w, h) in [(-0.27, 0.10, 0.13), (0.0, 0.12, 0.18), (0.27, 0.10, 0.13)] {
+                m.quad(p(x - w, -0.17, 0.0), p(x + w, -0.17, 0.0), p(x + w, h - 0.12, 0.0), p(x - w, h - 0.12, 0.0), glow);
+                m.tri(p(x - w - 0.03, h - 0.12, 0.0), p(x + w + 0.03, h - 0.12, 0.0), p(x, h - 0.01, 0.0), 0xC96E4B);
+                m.quad(p(x - 0.025, -0.17, 0.003), p(x + 0.025, -0.17, 0.003), p(x + 0.025, -0.07, 0.003), p(x - 0.025, -0.07, 0.003), dark);
+            }
+        }
+    }
 }
 
 /// Where the lever begins.

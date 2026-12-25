@@ -487,7 +487,7 @@ pub fn sitting(frame: &rig::Frame, t: f32, stool: f32) -> rig::Pose {
     pose.hips.y = stool + 0.10 - hips;
     for side in [-1.0, 1.0] {
         pose.leg(side, 1.25, 0.16, 1.15);
-        pose.reach(frame, side, v(side * 0.21, hips + 0.17, -0.40 + (t * 1.3 + side).sin() * 0.006));
+        pose.reach(frame, side, v(side * 0.21, hips + 0.21, -0.40 + (t * 1.3 + side).sin() * 0.006));
     }
     pose.turn(rig::Joint::Torso, Quat::from_rotation_x(-0.10 + (t * 1.7).sin() * 0.008));
     pose.turn(rig::Joint::Head, Quat::from_rotation_x(-0.14) * Quat::from_rotation_y((t * 0.35).sin() * 0.22));
