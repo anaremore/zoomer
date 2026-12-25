@@ -16,7 +16,7 @@ use std::{
 
 use sim::{CarKind, Mode, World};
 
-use super::*;
+use super::{*, trouble::{Delay, Trouble}};
 use crate::{SPACINGS, people::Character, shop::Wear};
 
 const FRAME: Duration = Duration::from_millis(8);
@@ -86,11 +86,6 @@ pub struct Line {
     pub down: Arc<AtomicBool>,
 }
 
-/// What a line does to everything that goes through it: ms of delay each way, up to so many
-/// more by chance, ms of silence every 9 s, and percent that get lost and are sent again.
-#[derive(Clone, Copy, Debug)]
-pub struct Trouble(u64, u64, u64, u64);
-
 impl Line {
     pub fn new(server: SocketAddr, seed: u64) -> Self {
         Self::with(server, seed, Trouble(50, 25, 700, 0))
@@ -134,7 +129,7 @@ impl Line {
 
 }
 
-fn pump(mut from: TcpStream, mut to: TcpStream, seed: u64, Trouble(delay, jitter, silence, loss): Trouble) {
+fn pump(mut from: TcpStream, mut to: TcpStream, seed: u64, trouble: Trouble) {
     let (push, line) = mpsc::channel::<(Instant, Vec<u8>)>();
     spawn(move || {
         for (due, data) in line {
@@ -146,27 +141,13 @@ fn pump(mut from: TcpStream, mut to: TcpStream, seed: u64, Trouble(delay, jitter
         let _ = to.shutdown(Shutdown::Both);
     });
     spawn(move || {
-        let began = Instant::now();
-        let mut noise = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        let mut delay = Delay::new(trouble, seed);
         let mut buffer = [0; 4096];
         while let Ok(n) = from.read(&mut buffer) {
             if n == 0 {
                 break;
             }
-            noise ^= noise << 13;
-            noise ^= noise >> 7;
-            noise ^= noise << 17;
-            let mut due = Instant::now() + ms(delay) + Duration::from_micros(noise % (jitter * 1000).max(1));
-            // What gets lost comes again after a round trip, and everything behind it waits for that.
-            if (noise >> 32) % 100 < loss {
-                due += ms(20 + 2 * delay);
-            }
-            // The silence comes at a different time on every line.
-            let phase = (began.elapsed().as_millis() as u64 + seed * 1700) % 9000;
-            if phase < silence {
-                due += ms(silence - phase);
-            }
-            if push.send((due, buffer[..n].to_vec())).is_err() {
+            if push.send((delay.due(), buffer[..n].to_vec())).is_err() {
                 break;
             }
         }
@@ -194,6 +175,21 @@ struct Bot {
     strokes: Vec<u32>,
     stolen: u32,
     slowest_catch_up: u32,
+    pushes: Pushes,
+    /// Kept straight behind the giant ball, so far off its middle.
+    rails: Option<f32>,
+}
+
+/// What one of them saw of the giant ball.
+#[derive(Default)]
+struct Pushes {
+    /// At which step it was where on their screen.
+    seen: HashMap<u32, (f32, f32)>,
+    /// How far each word of the server moved it.
+    corrected: Vec<f32>,
+    /// Steps right behind it with full gas, and how many of those the car didn't touch it.
+    pushing: u32,
+    off: u32,
 }
 
 impl Bot {
@@ -212,6 +208,8 @@ impl Bot {
             strokes: Vec::new(),
             stolen: 0,
             slowest_catch_up: 0,
+            pushes: Pushes::default(),
+            rails: None,
         }
     }
 
@@ -243,7 +241,9 @@ impl Bot {
             let world = World::with_mode(setup.seed, SPACINGS[setup.density].0, setup.mode)
                 .with_road(setup.road)
                 .with_harm(setup.harm)
-                .with_weather(setup.weather.decide(setup.seed))
+                .with_weather(setup.weather.decide(setup.seed));
+            let world = if setup.tug { world.with_tug() } else { world };
+            let world = world
                 .with_car(self.online.0.car())
                 .with_slot(self.online.0.slot());
             let world = self.world.insert(world);
@@ -264,13 +264,22 @@ impl Bot {
             return;
         }
         let mut events = Vec::new();
+        let ball = world.tug.as_ref().map(|t| (t.heard(), t.ball));
         self.online.settle(world, &mut events);
+        self.look_at_ball(world, ball);
         self.slowest_catch_up = self.slowest_catch_up.max(due.steps);
         let drive = self.drive(world);
+        let drive = if self.rails.is_some() { sim::Input { steer: 0.0, ..drive } } else { drive };
         for i in 0..due.steps {
             let before = events.len();
+            if let (Some(aside), Some(tug)) = (self.rails.filter(|_| world.clock > 0.0), &world.tug) {
+                let way = sim::tug::way(world.me.into());
+                (world.car.x, world.car.drift, world.car.spin) = (tug.shown().x + aside * way, 0.0, 0.0);
+                world.car.yaw = if way < 0.0 { std::f32::consts::PI } else { 0.0 };
+            }
             world.step(if i < due.steered { drive } else { Default::default() }, &mut events);
             self.online.stepped(world, &events[before..]);
+            self.look_at_push(world, &drive);
             if world.tick.is_multiple_of(sim::TICK_RATE) {
                 let all = 0..world.traffic.vehicles.len();
                 let road = all.map(|i| world.vehicle(i).map(|b| (b.x, b.s, world.loose_at(i).is_some())));
@@ -279,6 +288,27 @@ impl Bot {
         }
         self.strokes.resize(world.strokes as usize, world.tick);
         self.stolen += events.iter().filter(|e| matches!(e, sim::Event::HitOther(_))).count() as u32;
+    }
+
+    /// How far it was corrected, if the server has said something new. Not at the start, before it is touched.
+    fn look_at_ball(&mut self, world: &World, before: Option<(Option<u32>, sim::tug::Giant)>) {
+        let (Some(tug), Some((heard, ball))) = (&world.tug, before) else { return };
+        if tug.heard() != heard && world.clock > 4.0 {
+            self.pushes.corrected.push((tug.ball.x - ball.x).hypot(tug.ball.s - ball.s));
+        }
+    }
+
+    fn look_at_push(&mut self, world: &World, drive: &sim::Input) {
+        let Some(tug) = &world.tug else { return };
+        let ball = tug.shown();
+        self.pushes.seen.insert(world.tick, (ball.x, ball.s));
+        let way = sim::tug::way(world.me.into());
+        let gap = (ball.s - world.car.s) * way - world.car.kind.spec().half_length;
+        let behind = (0.0..sim::tug::RADIUS + 3.0).contains(&gap) && (ball.x - world.car.x).abs() < sim::tug::RADIUS;
+        if world.clock > 6.0 && behind && drive.throttle == 1.0 && world.car.heading().cos() * way > 0.7 {
+            self.pushes.pushing += 1;
+            self.pushes.off += u32::from(!tug.is_pushed(world.tick, 1));
+        }
     }
 
     fn room(&self) -> &Room {
@@ -521,6 +551,129 @@ fn four_players_play_a_match() {
         assert!(Instant::now() < end, "{}", server.health());
         sleep(ms(50));
     }
+}
+
+// ---------------------------------------------------------- The giant ball
+
+/// How a Tug of War went on lines like these.
+#[derive(Debug)]
+struct Pulled {
+    /// The largest 5% of the corrections begin here, for each of them, in meters.
+    corrected: Vec<f32>,
+    /// The same for how far their screens are apart.
+    apart: f32,
+    /// Share of the time in which a car that pushes doesn't touch it.
+    off: Vec<f32>,
+    /// How far it got down the road.
+    moved: f32,
+    /// How much of the time they pushed at all.
+    pushed: Vec<f32>,
+}
+
+fn worst(mut all: Vec<f32>) -> f32 {
+    all.sort_by(f32::total_cmp);
+    all.get(all.len() * 95 / 100).copied().unwrap_or(f32::NAN)
+}
+
+/// Everybody pushes for 20 seconds, each on a line of their own. The ball soon slips away to the side, and whoever
+/// chases it doesn't touch it. So for that it takes cars on `rails`, straight behind it.
+fn pull(players: &[(CarKind, Trouble)], rails: bool) -> Pulled {
+    const SECONDS: f32 = 20.0;
+    let house = protocol::House::default().with_tug();
+    let server = Server::start(server::Config { house, ..Default::default() });
+    let lines: Vec<Line> = players.iter().enumerate().map(|(i, p)| Line::with(server.address, i as u64 + 61, p.1)).collect();
+    let mut bots: Vec<Bot> = players.iter().zip(&lines).enumerate().map(|(i, (p, line))| Bot::new(&format!("Bot {i}"), line.url(), p.0, 0.0)).collect();
+    for (i, bot) in bots.iter_mut().enumerate().filter(|_| rails) {
+        // Two of a team side by side.
+        bot.rails = Some(if players.len() < 3 { 0.0 } else if i < 2 { 1.05 } else { -1.05 });
+    }
+    bots[0].ask(Request::Create);
+    run(&mut bots, 8, |b| b[0].session.status == Status::Lobby);
+    let setup = MatchSetup { mode: Mode::Race, tug: true, ..MatchSetup::default() }.tidy();
+    bots[0].ask(Request::SetSetup(setup));
+    let code = bots[0].room().code.clone();
+    for i in 1..bots.len() {
+        bots[i].ask(Request::Join(code.clone()));
+        run(&mut bots, 8, |b| b[..=i].iter().all(|b| b.session.room.iter().any(|r| r.players.len() == i + 1)));
+    }
+    for bot in &mut bots {
+        bot.ask(Request::SetReady(true));
+    }
+    run(&mut bots, 8, |b| b.iter().all(|b| b.room().setup == setup && b.room().players.iter().all(|p| p.ready)));
+    bots[0].ask(Request::Start);
+    run(&mut bots, 8, |b| b.iter().all(|b| b.session.status == Status::Playing));
+    run(&mut bots, 40, |b| b.iter().all(|b| clock(b) > 4.0 + SECONDS));
+
+    let from = sim::GO_TICK + 4 * sim::TICK_RATE;
+    let mut apart = Vec::new();
+    for tick in (from..from + SECONDS as u32 * sim::TICK_RATE).step_by(24) {
+        let all: Vec<(f32, f32)> = bots.iter().filter_map(|b| b.pushes.seen.get(&tick).copied()).collect();
+        let far = |a: &(f32, f32)| all.iter().map(|b| (a.0 - b.0).hypot(a.1 - b.1)).fold(0.0, f32::max);
+        apart.push(all.iter().map(far).fold(0.0, f32::max));
+    }
+    let share = |a: u32, b: u32| a as f32 / b.max(1) as f32;
+    Pulled {
+        corrected: bots.iter().map(|b| worst(b.pushes.corrected.clone())).collect(),
+        apart: worst(apart),
+        off: bots.iter().map(|b| share(b.pushes.off, b.pushes.pushing)).collect(),
+        moved: bots[0].world.as_ref().unwrap().tug.as_ref().unwrap().shown().s - sim::tug::MIDDLE,
+        pushed: bots.iter().map(|b| share(b.pushes.pushing, (SECONDS - 2.0) as u32 * sim::TICK_RATE)).collect(),
+    }
+}
+
+const FOUR: [CarKind; 4] = [CarKind::Coupe, CarKind::Police, CarKind::Pickup, CarKind::GolfCart];
+
+/// The server falls silent now and then, and nobody may notice more of it than this.
+#[test]
+fn four_push_a_ball_over_bad_lines() {
+    let players = FOUR.map(|car| (car, Trouble(50, 25, 700, 0)));
+    std::thread::scope(|scope| {
+        for rails in [false, true] {
+            scope.spawn(move || {
+                let pulled = pull(&players, rails);
+                println!("{pulled:?}");
+                assert!(pulled.corrected.iter().all(|c| *c <= 0.10) && pulled.apart <= 1.2, "{pulled:?}");
+                assert!(!rails || pulled.off.iter().all(|o| *o <= 0.08) && pulled.pushed.iter().all(|p| *p > 0.9), "{pulled:?}");
+            });
+        }
+    });
+}
+
+/// Equal cars stay where they are, whoever has the better line.
+#[test]
+fn a_quick_line_doesnt_push_harder() {
+    let pulled = pull(&[(CarKind::Coupe, Trouble(15, 5, 0, 0)), (CarKind::Coupe, Trouble(75, 20, 0, 1))], true);
+    println!("{pulled:?}");
+    assert!(pulled.moved.abs() <= 3.0, "{pulled:?}");
+}
+
+/// The table that says whether this works at all. Look at it after any change to `sim::tug`.
+#[test]
+#[ignore = "takes a while, and is for reading"]
+fn tug_on_all_lines() {
+    let good = Trouble(40, 12, 0, 1);
+    let same = |t: Trouble| FOUR.map(|car| (car, t)).to_vec();
+    let mut slow = same(good);
+    slow[1].1 = Trouble(150, 30, 0, 1);
+    let two = vec![(CarKind::Coupe, good), (CarKind::Pickup, good)];
+    let all = [
+        ("four, no trouble", same(Trouble(1, 1, 0, 0))),
+        ("two, 40", two),
+        ("four, 75", same(Trouble(75, 20, 0, 1))),
+        ("four, 50 with silences", same(Trouble(50, 25, 700, 0))),
+        ("three, 40, and one, 150", slow),
+        ("15 against 75", vec![(CarKind::Coupe, Trouble(15, 5, 0, 0)), (CarKind::Coupe, Trouble(75, 20, 0, 1))]),
+        ("75 against 15", vec![(CarKind::Coupe, Trouble(75, 20, 0, 1)), (CarKind::Coupe, Trouble(15, 5, 0, 0))]),
+    ];
+    std::thread::scope(|scope| {
+        for ((name, players), rails) in all.iter().flat_map(|a| [(a, false), (a, true)]) {
+            scope.spawn(move || {
+                let p = pull(players, rails);
+                let list = |all: &[f32], much: f32| all.iter().map(|v| format!("{:.1}", v * much)).collect::<Vec<_>>().join(" ");
+                println!("{name:24} {} corrections {} cm, apart {:.2} m, off {} %, pushed {} %, moved {:.1} m", if rails { "straight" } else { "free    " }, list(&p.corrected, 100.0), p.apart, list(&p.off, 100.0), list(&p.pushed, 100.0), p.moved);
+            });
+        }
+    });
 }
 
 // ---------------------------------------------------------------- Voices

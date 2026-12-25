@@ -10,6 +10,9 @@
 //!   when asked. With `--net-shots` it takes pictures of all of it.
 //! - `--net-alone`: starts a round of Getaway at home instead, against `--net-bots N` (3). `--net-rounds N` ends it
 //!   after so many. `--getaway` makes it Getaway for the host of a lobby.
+//! - `--tug`: a Tug of War, so far a grey rehearsal. By itself it is for a person, at home against `--net-bots N` (3); with
+//!   `--net-alone` or `--net-create` the bot plays it as well.
+//! - `--trouble 75,20,0,1`: makes the way to the server at home as bad as that. See `Trouble`.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
 //! - `--net-film "ROUND FROM TO"`: 24 pictures a second there of that round of Getaway, from one second to another, for a video.
 //! - `--net-tip SECOND`: turns its own car over then, to see how that looks to the others. See `tumbling`.
@@ -51,6 +54,7 @@ pub struct Auto {
     party: bool,
     getaway: bool,
     alone: bool,
+    tug: bool,
     rounds: u8,
     road: Road,
     weather: sim::Forecast,
@@ -89,8 +93,17 @@ impl Auto {
         };
         let (create, join, alone) = (has("--net-create"), value("--net-join"), has("--net-alone"));
         let road = value("--road").and_then(|v| v.parse().ok()).map_or(Road::default(), Road::from_index);
+        let (tug, on) = (has("--tug"), create || alone || join.is_some() || has("--net-orders"));
+        if let Some(trouble) = value("--trouble") {
+            match super::trouble::Trouble::read(&trouble) {
+                Some(trouble) => _ = super::link::TROUBLE.set(trouble),
+                None => eprintln!("--trouble takes four numbers, like 75,20,0,1"),
+            }
+        }
+        // Whoever only asks for that drives it themselves.
+        let alone = alone || tug && !on;
         Self {
-            on: create || alone || join.is_some() || has("--net-orders"),
+            on,
             create,
             join,
             server: value("--net-server"),
@@ -100,8 +113,9 @@ impl Auto {
             race: has("--race"),
             party: has("--party"),
             // Alone there are only two kinds of match, and the hill is a road of its own.
-            getaway: alone && road != Road::Downhill || has("--getaway"),
+            getaway: !tug && alone && road != Road::Downhill || has("--getaway"),
             alone,
+            tug,
             rounds: value("--net-rounds").and_then(|v| v.parse().ok()).unwrap_or(u8::MAX),
             road,
             weather: if has("--rain") { sim::Forecast::Rain } else { default() },
@@ -124,10 +138,10 @@ impl Auto {
 
     /// What the host plays.
     fn setup(&self) -> MatchSetup {
-        let mode = if self.race || self.getaway { Mode::Race } else { Mode::Golf };
+        let mode = if self.race || self.getaway || self.tug { Mode::Race } else { Mode::Golf };
         let contact = self.contact || self.road.contact();
         let evening = if self.party { protocol::Evening::Whole } else { default() };
-        MatchSetup { mode, road: self.road, seed: 2, density: 1, weather: self.weather, contact, chase: self.getaway, evening, ..default() }.tidy()
+        MatchSetup { mode, road: self.road, seed: 2, density: 1, weather: self.weather, contact, chase: self.getaway, tug: self.tug, evening, ..default() }.tidy()
     }
 }
 
@@ -144,10 +158,10 @@ fn enter(
     mut requests: MessageWriter<Request>,
     mut screen: ResMut<NextState<Screen>>,
 ) {
-    if auto.on {
+    if auto.on || auto.alone {
         // Where people come from. The menus have a part in starting a match too.
         screen.set(Screen::Lobby);
-        settings.voice = auto.voice;
+        settings.voice = auto.voice || !auto.on && settings.voice;
     }
     if let Some(server) = &auto.server {
         settings.server = server.clone();

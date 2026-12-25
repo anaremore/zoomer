@@ -124,6 +124,7 @@ mod threads;
 mod timing;
 mod track;
 mod trim;
+mod tug;
 mod tumbling;
 mod update;
 mod voice;
@@ -173,6 +174,8 @@ pub struct Game {
     pub silly: Option<protocol::Silly>,
     /// Getaway, and who runs in this round of it.
     pub chase: bool,
+    /// A Tug of War.
+    tug: bool,
     pub robber: u8,
     /// The button for spikes is still down.
     called: bool,
@@ -272,16 +275,17 @@ pub struct Game {
 /// The world that this setup asks for, like the one of the server.
 fn course(setup: &MatchSetup, car: CarKind) -> Course {
     let known = net::to_wire(setup);
-    Course::with_mode(setup.seed, known.spacing(), setup.mode)
+    let course = Course::with_mode(setup.seed, known.spacing(), setup.mode)
         .with_road(setup.road)
         .with_harm(setup.harm)
         .with_weather(known.sky())
-        .with_car(car)
+        .with_car(car);
+    if setup.tug { course.with_tug() } else { course }
 }
 
 impl Game {
     fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
-        let MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, .. } = setup;
+        let MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, tug, .. } = setup;
         Self {
             world: course(&setup, setup.car(car)),
             seed,
@@ -294,6 +298,7 @@ impl Game {
             evening,
             silly,
             chase,
+            tug,
             robber: protocol::NOBODY,
             called: false,
             spectates: None,
@@ -374,8 +379,8 @@ impl Game {
             self.seed = week.seed(self.road, self.mode, self.density as u8);
         }
         (self.watching, self.fixed_start, self.dropped) = (None, false, false);
-        let &mut Self { mode, road, seed, density, harm, weather, carts, evening, silly, chase, .. } = self;
-        let setup = MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, ..default() };
+        let &mut Self { mode, road, seed, density, harm, weather, carts, evening, silly, chase, tug, .. } = self;
+        let setup = MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, tug, ..default() };
         let car = setup.car(car);
         let world = course(&setup, car);
         self.world = if self.chase { world.with_chase(self.robber) } else { world };
@@ -397,7 +402,7 @@ impl Game {
             weather: self.world.weather,
             seed: self.seed,
         };
-        let counts = !self.chase && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
+        let counts = !self.chase && !self.tug && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
         // The putting course has no leaderboards until it is finished.
         let counts = counts && (Road::ALL.contains(&self.road) || self.road == Road::CutUp && !self.endless);
         self.recorder = counts.then(|| sim::Recorder::new(setup));
@@ -518,6 +523,7 @@ impl Game {
         self.harm = setup.harm;
         self.weather = setup.weather;
         (self.carts, self.chase, self.evening, self.silly) = (setup.carts, setup.chase, setup.evening, setup.silly);
+        self.tug = setup.tug;
         self.seed = setup.seed;
         self.density = density;
         (self.week, self.daily) = (week, None);
@@ -823,7 +829,7 @@ fn main() -> AppExit {
             (foot::plugin, doors::swing::plugin, doors::rehearsal::plugin, mend::plugin, legends::plugin, epic::plugin, palace::plugin, crowd::plugin, emotes::plugin),
             settings::plugin,
             signals::plugin,
-            (threads::plugin, update::plugin, highway::plugin, getaway::plugin),
+            (threads::plugin, update::plugin, highway::plugin, getaway::plugin, tug::plugin),
             (
                 timing::plugin,
                 warm::plugin,

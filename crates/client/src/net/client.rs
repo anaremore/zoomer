@@ -198,6 +198,7 @@ pub fn from_wire(setup: &protocol::Setup) -> MatchSetup {
         evening: setup.evening,
         silly: setup.silly,
         chase: setup.is_getaway(),
+        tug: setup.is_tug(),
     }
 }
 
@@ -803,7 +804,7 @@ impl Client {
                     playing.map(|p| (p.id, p.slot.into(), CarKind::from_index(p.car))).collect();
                 let row = self.room.as_ref().filter(|r| r.setup.is_putt()).map(|r| (r.setup.row(players.len()), r.setup.holes().0));
                 for &(id, slot, kind) in &players {
-                    let usual = if setup.is_getaway() { sim::chase::grid(slot) } else { sim::grid(slot) };
+                    let usual = if setup.is_getaway() { sim::chase::grid(slot) } else if setup.tug { sim::tug::grid(slot) } else { sim::grid(slot) };
                     let place = row.map_or(usual, |(r, first)| r.car(first, slot));
                     let track = if setup.is_cut_up() { Track::rolling(kind, slot) } else { Track::waiting(kind, place) };
                     self.tracks.insert(id, track);

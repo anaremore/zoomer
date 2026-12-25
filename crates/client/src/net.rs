@@ -13,6 +13,7 @@ mod onlook;
 #[cfg(test)]
 pub mod tests;
 mod track;
+mod trouble;
 pub mod view;
 mod visit;
 

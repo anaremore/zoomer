@@ -371,6 +371,8 @@ pub struct MatchSetup {
     pub silly: Option<protocol::Silly>,
     /// Getaway: a race for one, with all the others after them. `mode` is that of a race.
     pub chase: bool,
+    /// Tug of War, which nothing but a switch asks for so far. Also a race here.
+    pub tug: bool,
 }
 
 impl MatchSetup {
@@ -403,12 +405,12 @@ impl MatchSetup {
 
     /// Has rules of its own, which mean nothing anywhere else.
     pub fn is_apart(&self) -> bool {
-        self.is_cut_up() || self.chase || self.is_downhill() || self.is_meet()
+        self.is_cut_up() || self.chase || self.tug || self.is_downhill() || self.is_meet()
     }
 
     /// As the menus know it, where Cut Up is a road for races.
     pub fn kind(&self) -> protocol::Mode {
-        if self.chase { protocol::Mode::Getaway } else { self.mode.into() }
+        if self.chase { protocol::Mode::Getaway } else if self.tug { protocol::Mode::Tug } else { self.mode.into() }
     }
 
     /// Without what makes no sense where it is played.
@@ -457,7 +459,7 @@ impl MatchSetup {
 
 impl Default for MatchSetup {
     fn default() -> Self {
-        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true, evening: default(), silly: None, chase: false }
+        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true, evening: default(), silly: None, chase: false, tug: false }
     }
 }
 
@@ -1099,6 +1101,7 @@ mod tests {
                 weather: sim::Forecast::Surprise,
                 contact: false,
                 chase: false,
+                tug: false,
             },
             rivals: protocol::Bots { count: 2, skill: protocol::Skill::Hard },
             weekly: false,

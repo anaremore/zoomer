@@ -572,6 +572,7 @@ fn serve(
                     evening: default(),
                     silly: None,
                     chase: setup.is_getaway(),
+                    tug: setup.is_tug(),
                 },
                 players,
                 green: None,

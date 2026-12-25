@@ -3,7 +3,7 @@
 use std::{
     collections::VecDeque,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         mpsc::{Receiver, Sender, channel},
     },
     thread::JoinHandle,
@@ -27,6 +27,8 @@ use tokio_tungstenite::{
     Connector, MaybeTlsStream, WebSocketStream, client_async_tls_with_config,
     tungstenite::{self, Message, http::Uri, protocol::WebSocketConfig},
 };
+
+use super::trouble::{Trouble, Way};
 
 /// We keep trying to get back in for a little longer than the server keeps our place, since
 /// it notices later that we are gone. It also says why when it is too late.
@@ -119,6 +121,9 @@ impl Pace {
     }
 }
 
+/// What the way to it is like, for trying out bad connections alone.
+pub static TROUBLE: OnceLock<Trouble> = OnceLock::new();
+
 /// How often a server of our own moves on.
 const AT_HOME: Duration = Duration::from_millis(8);
 
@@ -138,13 +143,15 @@ fn keep_home(
     };
     pace.pause(false);
     let (mut seen, mut heard, mut greeted) = (0, false, false);
+    let trouble = TROUBLE.get().copied();
+    let (mut there, mut back) = (Way::new(trouble, 1), Way::new(trouble, 51));
     loop {
         let time = self::now();
         let now = (pace.at(time) * 1e6) as u64;
         let mut done = home.work(now);
         loop {
             match inbox.try_recv() {
-                Ok(message) => done = done.and(home.receive(now, message)),
+                Ok(message) => there.send(message),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return None,
             }
@@ -152,11 +159,17 @@ fn keep_home(
         {
             let mut waiting = latest.waiting.lock().unwrap();
             if heard || !waiting.is_empty() {
-                done = done.and(home.receive(now, ToServer::Play(waiting.take(seen))));
+                there.send(ToServer::Play(waiting.take(seen)));
                 heard = false;
             }
         }
+        while let Some(message) = there.arrives() {
+            done = done.and(home.receive(now, message));
+        }
         while let Some(bytes) = home.next() {
+            back.send(bytes);
+        }
+        while let Some(bytes) = back.arrives() {
             if !std::mem::replace(&mut greeted, true) {
                 let Ok(Greeting::Welcome { you, token, room, house }) = protocol::decode_greeting(&bytes) else { return None };
                 let _ = tell.send(Event::Welcome { you, token, room, house });

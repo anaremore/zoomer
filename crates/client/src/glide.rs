@@ -26,6 +26,8 @@ struct Pose {
     foot: Option<[f32; 4]>,
     ball: [f32; 3],
     guests: Vec<(u8, [f32; 3])>,
+    /// The one of a Tug of War.
+    giant: Option<[f32; 3]>,
     /// Vehicle, x, y, s, yaw and roll.
     loose: Vec<(u32, [f32; 5])>,
 }
@@ -65,6 +67,7 @@ impl Pose {
         self.ball = spot(&w.ball.pos);
         self.guests.clear();
         self.guests.extend(w.guests.iter().map(|g| (g.id, spot(&g.ball.pos))));
+        self.giant = w.tug.as_ref().map(|t| [t.ball.x, 0.0, t.ball.s]);
         self.loose.clear();
         self.loose.extend(w.loose.iter().map(|l| (l.vehicle, body(&l.body, l.roll))));
     }
@@ -84,6 +87,9 @@ impl Pose {
         [w.ball.pos.x, w.ball.pos.y, w.ball.pos.s] = self.ball;
         for (g, (_, at)) in w.guests.iter_mut().zip(&self.guests) {
             [g.ball.pos.x, g.ball.pos.y, g.ball.pos.s] = *at;
+        }
+        if let (Some(t), Some([x, _, s])) = (&mut w.tug, self.giant) {
+            (t.ball.x, t.ball.s) = (x, s);
         }
         for (l, (_, at)) in w.loose.iter_mut().zip(&self.loose) {
             [l.body.x, l.body.y, l.body.s, l.body.yaw, l.roll] = *at;
@@ -119,6 +125,9 @@ impl Pose {
             }
         };
         fly(&before.ball, &mut self.ball);
+        if let (Some(a), Some(b)) = (&before.giant, &mut self.giant) {
+            fly(a, b);
+        }
         for (a, b) in before.guests.iter().zip(&mut self.guests).filter(|(a, b)| a.0 == b.0) {
             fly(&a.1, &mut b.1);
         }
