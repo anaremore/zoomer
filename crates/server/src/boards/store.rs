@@ -335,8 +335,15 @@ impl Store {
             row.clone()
         });
         let total = all.len() as u32;
-        let mut find = self.db.prepare_cached("SELECT DISTINCT board >> 24 FROM runs ORDER BY 1 DESC LIMIT 20")?;
-        let rules = find.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        // From one set of rules to the next older one, without a look at everything in between.
+        let mut find = self.db.prepare_cached("SELECT max(board) FROM runs WHERE board < ?1")?;
+        let (mut rules, mut below) = (Vec::new(), i64::MAX);
+        while rules.len() < 20
+            && let Some(newest) = find.query_row([below], |r| r.get::<_, Option<i64>>(0))?
+        {
+            rules.push(self::rules(newest));
+            below = i64::from(self::rules(newest)) << 24;
+        }
         // The ID itself stays here.
         let rows = all.into_iter().take(MAX_ROWS).map(|r| r.1).collect();
         Ok(Listing { query: Query { me: None, ..*query }, rows, you, total, rules })
@@ -379,6 +386,8 @@ impl Store {
         let score = run.board.score(&run.claim);
         let digest = run.proof.as_ref().map_or([0; 32], |p| p.digest);
         if let Some(known) = self.is_worth_it(&run.board, run.week, run.car, run.player, score, &digest)? {
+            // How the player wants to be shown counts all the same.
+            self.card(run.player, &run.card)?;
             return Ok(known);
         }
         let board = pack(&run.board);
@@ -438,13 +447,14 @@ impl Store {
         Ok(place)
     }
 
-    /// How a player wants to be shown from now on. Those we don't know stay unknown.
-    pub fn card(&mut self, player: Id, card: &Card) -> Result<()> {
+    /// How a player wants to be shown from now on, and whether they are. Those we don't know stay unknown.
+    pub fn card(&mut self, player: Id, card: &Card) -> Result<bool> {
         self.db.execute(
             "UPDATE players SET name = ?2, shown = ?3, at = ?4 WHERE id = ?1 AND at < ?4",
             params![player.0, card.name, card.shown as u8, card.at as i64],
         )?;
-        Ok(())
+        let shown = "SELECT EXISTS (SELECT 1 FROM players WHERE id = ?1 AND name = ?2 AND shown = ?3)";
+        Ok(self.db.query_row(shown, params![player.0, card.name, card.shown as u8], |r| r.get(0))?)
     }
 
     /// Throws out what is over: old weeks, the rounds behind them, and those who left.

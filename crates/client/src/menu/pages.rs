@@ -809,7 +809,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     let proof = if c.solo {
         "Played alone. The server played every one of these rounds again and got the same result."
     } else {
-        "From matches, on the word of the server that ran them. Others may have helped or been in the way."
+        "From matches. The server saw these drives but did not play them again, so they are less certain than rounds played alone. Style does not count here."
     };
     let board = panel(890.0).kids([
         title,

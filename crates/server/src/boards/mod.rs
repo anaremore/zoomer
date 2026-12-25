@@ -27,6 +27,7 @@ use identity::{
     digest_of,
 };
 use protocol::{Board, Class, Query, Reply, Unfit, Verdict, Who, clean_name};
+use rusqlite::ErrorCode;
 use sim::{COUNTDOWN_TICKS, CarKind, Outcome, RULES, Recording, Setup};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
@@ -45,6 +46,8 @@ const BYTES_PER_MINUTE: usize = 9 * 1024;
 /// A clock may be this wrong, in seconds.
 const CLOCKS: u64 = 24 * 60 * 60;
 const CLEAN_EVERY: u64 = 6 * 60 * 60;
+/// Until a disk that is full is tried again.
+const FULL: Duration = Duration::from_secs(30);
 
 /// How a player did in a match, on our own word.
 #[derive(Clone, Debug)]
@@ -271,6 +274,10 @@ impl Clerk {
             Ok(done) => Some(done),
             Err(Trouble::Later(e)) => {
                 eprintln!("leaderboards: {e}");
+                // Rounds aren't played again for nothing meanwhile. Other trouble is about one round only, or over soon.
+                if matches!(e.sqlite_error_code(), Some(ErrorCode::DiskFull | ErrorCode::SystemIoFailure)) {
+                    self.retry = Some(Instant::now() + FULL);
+                }
                 None
             }
             Err(Trouble::Broken(what)) => {
@@ -305,7 +312,7 @@ impl Clerk {
                     };
                     if self.with(|s| s.add(&run)).is_none() && self.store.is_some() {
                         self.tray.words().push_front(Word::Played(played));
-                        self.retry = Some(Instant::now() + Duration::from_secs(30));
+                        self.retry = Some(Instant::now() + FULL);
                         return;
                     }
                 }
@@ -346,7 +353,8 @@ impl Clerk {
                 let _ = tell.send(round.map_or(Reply::Later, |r| Reply::Round(number, r)));
             }
             Job::Card(card, tell) => {
-                let taken = open_card(&card).is_some_and(|(id, card)| self.with(|s| s.card(id, &card)).is_some());
+                // Otherwise the game tells it again. A result with an older card may still be on its way.
+                let taken = open_card(&card).is_some_and(|(id, card)| self.with(|s| s.card(id, &card)) == Some(true));
                 let _ = tell.send(Reply::Card(taken));
             }
             Job::HandIn { from, round, card, tell } => {
@@ -356,6 +364,9 @@ impl Clerk {
             Job::Prove { said, proof, card, tell } => {
                 let who = identity::check(Purpose::Enter, &proof, &said).ok();
                 let card = open_card(&card).filter(|c| Some(c.0) == who);
+                if let Some((id, card)) = &card {
+                    self.with(|s| s.card(*id, card));
+                }
                 let _ = tell.send(card);
             }
             Job::Letters(changes) => drop(self.with(|s| s.change_letters(&changes))),
@@ -441,6 +452,8 @@ impl Clerk {
         let (number, score) = (week.number, board.score(&recording.claim));
         let known = self.with(|s| s.is_worth_it(&board, number, car.index(), player, score, &digest)).ok_or(Verdict::Later)?;
         if let Some(known) = known {
+            // Even if the round changes nothing, the player may want to be shown in another way.
+            self.with(|s| s.card(player, &card)).ok_or(Verdict::Later)?;
             return Err(said(known));
         }
         self.judge.take(Case { from, player, card, board, week: number, recording, signed, digest, tell: tell.clone() })
@@ -455,16 +468,21 @@ fn said(added: Added) -> Verdict {
     }
 }
 
-/// A card that is properly signed, from no other time, with a name as names are here.
+/// A card that is properly signed, with a name as names are here. One from far in the future is
+/// taken for one of right now: that clock is wrong, and later cards have to count again.
 fn open_card(card: &[u8]) -> Option<(Id, Card)> {
-    let (id, card) = Card::open(card).ok()?;
-    (card.at <= now() + CLOCKS && clean_name(&card.name) == card.name).then_some((id, card))
+    let (id, mut card) = Card::open(card).ok()?;
+    let now = now();
+    if card.at > now + CLOCKS {
+        card.at = now;
+    }
+    (clean_name(&card.name) == card.name).then_some((id, card))
 }
 
 /// Whether a result of a match can be true, by any of the cars that were in it: others may
 /// have hit the ball on.
-pub fn is_possible(setup: Setup, claim: &Outcome, cars: impl IntoIterator<Item = CarKind>) -> bool {
-    cars.into_iter().any(|car| sim::possible(&Setup { car, ..setup }, claim, true).is_ok())
+pub fn is_possible(setup: Setup, claim: &Outcome, cars: impl IntoIterator<Item = CarKind>, changes_cars: bool) -> bool {
+    cars.into_iter().any(|car| sim::possible(&Setup { car, ..setup }, claim, changes_cars).is_ok())
 }
 
 /// For whoever runs the server: `--boards FILE` and what to do. Works while it is running.

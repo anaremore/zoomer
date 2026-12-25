@@ -736,7 +736,9 @@ impl World {
         let seen = |speed: f32| if speed_sign(speed) < 0.0 { &back } else { &forward };
 
         let here = self.places();
-        let railed = if self.loose.is_empty() { Vec::new() } else { self.on_the_rails() };
+        // Only made for the first one who needs it. Nobody may be woken up before the end of
+        // this loop, or it would no longer be the same for everyone.
+        let mut railed = None;
         let mut others: Vec<Obstacle> = Vec::new();
         let mut held = Vec::new();
         for i in 0..self.loose.len() {
@@ -753,13 +755,13 @@ impl World {
             let size = (b.half_width, b.half_length);
             if hunted == Some(l.vehicle) {
                 held.push(l.vehicle);
-                let (aim, accel) = self.flee(&l, &others, &railed, &players);
+                let (aim, accel) = self.flee(&l, &others, &mut railed, &players);
                 (self.loose[i].aim, self.loose[i].accel) = (aim, accel);
                 continue;
             }
             let legend = matches!(self.traffic.vehicles[l.vehicle as usize].kind, Kind::Legend(_));
             let home = self.home(l.vehicle as usize, &b);
-            let aim = self.way_round(l.vehicle as usize, &b, speed, l.aim, &others, &railed);
+            let aim = self.way_round(l.vehicle as usize, &b, speed, l.aim, &others, &mut railed);
             self.loose[i].aim = aim;
             let first = others.iter().any(|o| {
                 let gap = (o.s - b.s) * speed_sign(top) - o.size.1 - size.1;
@@ -862,9 +864,10 @@ impl World {
 
     /// What the driver of the legendary car does about it: where across the road they
     /// go, and how hard on which pedal.
-    fn flee(&self, l: &Loose, others: &[Obstacle], railed: &[Railed], players: &[Obstacle]) -> (f32, f32) {
+    fn flee(&self, l: &Loose, others: &[Obstacle], railed: &mut Option<Vec<Railed>>, players: &[Obstacle]) -> (f32, f32) {
         let b = l.body;
         let size = (b.half_width, b.half_length);
+        let railed = railed.get_or_insert_with(|| self.on_the_rails());
         let from = railed.partition_point(|r| r.s <= b.s - 40.0);
         let near = railed[from..].iter().take_while(|r| r.s < b.s + SIGHT);
         let mut all = others.to_vec();
@@ -919,7 +922,7 @@ impl World {
         speed: f32,
         now: f32,
         others: &[Obstacle],
-        railed: &[Railed],
+        railed: &mut Option<Vec<Railed>>,
     ) -> f32 {
         let v = self.traffic.vehicles[index];
         let v = Vehicle { x: self.home(index, b), ..v };
@@ -939,6 +942,7 @@ impl World {
         // Everything near enough to be hit on the way over, moving or not.
         let mut close: Vec<(f32, f32, f32, f32, f32)> =
             others.iter().map(|o| (o.x, o.s, o.size.0, o.size.1, o.speed)).collect();
+        let railed = railed.get_or_insert_with(|| self.on_the_rails());
         let from = railed.partition_point(|r| r.s <= b.s - 90.0);
         let near = railed[from..].iter().take_while(|r| r.s < b.s + 90.0);
         close.extend(near.map(|r| (r.x, r.s, r.size.0, r.size.1, r.speed)));

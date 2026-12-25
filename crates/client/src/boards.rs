@@ -470,6 +470,14 @@ impl Boards {
         done.is_ok()
     }
 
+    /// Makes sure that a power cut takes nothing of a file that was just written. A slow disk needs
+    /// a moment for that, so nobody waits for it.
+    fn secure(&self, name: &str) {
+        let Some(path) = self.drawer().map(|f| f.join(name)) else { return };
+        let work = move || std::fs::OpenOptions::new().write(true).open(path).and_then(|f| f.sync_all());
+        let _ = std::thread::Builder::new().name("saving".into()).spawn(work);
+    }
+
     fn read(&self, name: &str) -> Option<Vec<u8>> {
         if let Some((_, data)) = self.unsaved.iter().find(|u| u.0 == name) {
             return Some(data.clone());
@@ -516,6 +524,8 @@ impl Boards {
         self.server = Some(server.to_owned());
         (self.office, self.desk, self.seat, self.ranked, self.fetching) = (None, None, None, None, None);
         (self.week_again, self.rounds_again) = (0.0, 5.0);
+        // The round that just ended stays with the server it was for.
+        (self.fate, self.latest, self.near, self.among) = (Fate::None, None, None, None);
         self.sent.clear();
         self.unsaved.clear();
         self.look();
@@ -535,7 +545,11 @@ impl Boards {
         // A hidden name stays at home.
         let name = if settings.shown == Shown::Name { &*settings.player_name } else { "" };
         let card = Card { at: self.last_at, shown: settings.shown, name: clean_name(name) };
-        self.carding = Some((card.at, card.shown, card.name.clone()));
+        // If another one is still on its way, only what that says is sure to get there. The rest is
+        // told again: see `run`.
+        if self.carding.as_ref().is_none_or(|c| (c.1, &c.2) == (card.shown, &card.name)) {
+            self.carding = Some((card.at, card.shown, card.name.clone()));
+        }
         card
     }
 
@@ -544,6 +558,14 @@ impl Boards {
         if let Some((at, shown, name)) = self.carding.take() {
             self.write("card", format!("{at} {} {name}", shown as usize).as_bytes());
             self.card = Some((at, shown, name));
+        }
+    }
+
+    /// It may not have it. A round that waits for its verdict has brought one too, as has a seat
+    /// that isn't proven yet, and they say so themselves.
+    fn not_carded(&mut self) {
+        if self.sent.is_empty() && self.seat.as_ref().is_none_or(|s| s.1.is_some()) {
+            self.carding = None;
         }
     }
 
@@ -574,6 +596,10 @@ impl Boards {
                 return;
             }
         };
+        if signed.len() > PROOF + sim::MOST_BYTES {
+            self.fate = Fate::JustForFun("it is too long to send");
+            return;
+        }
         let s = recording.setup;
         let board = Board {
             solo: true,
@@ -604,7 +630,9 @@ impl Boards {
         let better = self.score_of(&name).is_none_or(|old| s.score(&recording.claim) < old);
         if better {
             self.unsaved.retain(|u| u.0 != name);
-            if !self.write(&name, &signed) {
+            if self.write(&name, &signed) {
+                self.secure(&name);
+            } else {
                 self.unsaved.push((name.clone(), signed));
             }
         }
@@ -701,16 +729,30 @@ impl Boards {
                     return;
                 }
                 let sent = self.sent.remove(&name);
-                if !later {
+                // For any other round the server may not even have looked at the card.
+                if matches!(verdict, Verdict::Counts { .. }) {
                     self.carded();
+                } else {
+                    self.not_carded();
+                }
+                if verdict == Verdict::Refused(Unfit::Layout) && self.week.take().is_some() {
+                    // Its week is over, or the server has lost its file and made up other traffic since.
+                    self.week_again = 20.0;
+                    self.ask(Job::Week);
+                }
+                if !later {
                     // Unless a better one took its place in the meantime.
                     if self.score_of(&name) == sent {
                         self.throw_away(&name);
                     }
                     self.hand_in(settings);
+                } else if self.fate == Fate::HandingIn && self.latest.as_ref().is_some_and(|l| *l != name && self.waiting().contains(l)) {
+                    // The latest one has waited for this one, and gets its try right away.
+                    self.hand_in(settings);
                 }
             }
             News::Card(true) => self.carded(),
+            // It was sent alone, so a round on its way has another one.
             News::Card(false) => self.carding = None,
             News::Proven(yes) => {
                 if let Some(seat) = &mut self.seat {
@@ -718,11 +760,14 @@ impl Boards {
                 }
                 if yes {
                     self.carded();
+                } else {
+                    self.not_carded();
                 }
             }
             News::Busy => {
                 self.problem = Some("The leaderboards are busy. Try again in a moment.".into());
                 self.fetching = None;
+                self.not_carded();
             }
             News::Failed(why) => {
                 self.problem = Some(why);
@@ -768,7 +813,7 @@ pub fn run(
         }
         let password = online.password(&settings.server);
         if password.is_some() && password != b.password {
-            (b.password, b.office) = (password, None);
+            (b.password, b.office, b.carding) = (password, None, None);
             b.sent.clear();
         }
     }
@@ -787,6 +832,12 @@ pub fn run(
             continue;
         }
         b.hear(news, &settings);
+    }
+    // If the server made up other traffic for the same week, starting over takes that.
+    if let Some(week) = b.week
+        && game.week.is_some_and(|w| w.number == week.number && w != week)
+    {
+        game.week = Some(week);
     }
 
     if game.recording.is_some() && !game.is_watching() {
@@ -1028,7 +1079,86 @@ mod tests {
         p.play();
         p.until("it counts", |p| matches!(p.boards().fate, Fate::Said(Verdict::Counts { .. })));
         assert!(p.boards().waiting().is_empty());
+
+        // The server loses its file and makes up other traffic for the same week. That costs one round, not all of them.
+        let old = Week { root: [9; 16], ..week };
+        p.boards().week = Some(old);
+        p.game().begin_daily(Daily { day: 20_812, week: week.number, road: Road::LongDrive, card: &CARD }, Some(old), false);
+        p.play();
+        p.until("it is refused", |p| p.boards().fate == Fate::Said(Verdict::Refused(Unfit::Layout)));
+        p.until("the new layout", |p| p.boards().layout() == Some(week));
+        p.game().again(CarKind::Coupe);
+        p.play();
+        p.until("it counts again", |p| matches!(p.boards().fate, Fate::Said(Verdict::Counts { .. })));
         drop((p, server));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// What the server says, one word after the other, without a server.
+    #[test]
+    fn a_new_name_and_the_latest_round_are_told_until_the_server_has_them() {
+        let folder = std::env::temp_dir().join(format!("zoomer-told-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let player = Arc::new(Identity::new().unwrap());
+        let setup = sim::Setup { road: Road::LongDrive, mode: Mode::Race, density: 0, car: CarKind::Coupe, harm: Harm::Normal, weather: Weather::Clear, seed: 1 };
+        let (mut world, mut recorder) = (setup.world(), sim::Recorder::new(setup));
+        while world.phase != Phase::Done {
+            let input = recorder.take(sim::bot::drive(&world));
+            world.step(input, &mut Vec::new());
+        }
+        let round = player.sign_recording(&recorder.finish(&world).unwrap()).unwrap();
+        let mut b = Boards::new(Some(&folder), Some(player));
+        b.move_to("ws://127.0.0.1:1/play");
+        let public = Some((5, Shown::Name, "Robin".to_owned()));
+        let hides = Settings { shown: Shown::Hidden, player_name: "Robin".into(), ..default() };
+        let says = |b: &mut Boards, name: &str, verdict| b.hear(News::HandedIn(name.into(), verdict), &hides);
+        let counts = Verdict::Counts { best: false, week: None, always: None };
+
+        // Whoever hides stays public there until a round brings that along, or something else does.
+        b.card = public.clone();
+        for (verdict, told) in [(Verdict::Refused(Unfit::Rules), false), (Verdict::Later, false), (counts, true)] {
+            assert!(b.write("a.round", &round));
+            b.hand_in(&hides);
+            // This says nothing about the card of the round.
+            b.hear(News::Busy, &hides);
+            assert!(b.carding.is_some());
+            says(&mut b, "a.round", verdict);
+            assert!(b.carding.is_none() && (b.card == public) != told, "{verdict:?}");
+        }
+        assert!(b.waiting().is_empty());
+
+        // The server has no time for one, and the latest waits behind it.
+        assert!(b.write("a.round", &round) && b.write("b.round", &round));
+        b.latest = Some("a.round".into());
+        b.hand_in(&hides);
+        (b.latest, b.fate) = (Some("b.round".into()), Fate::HandingIn);
+        says(&mut b, "a.round", Verdict::Later);
+        assert!(b.sent.contains_key("b.round"));
+        says(&mut b, "b.round", Verdict::Later);
+        assert!(b.sent.is_empty() && b.waiting().len() == 2);
+        // Without the latest, the others have time.
+        b.hand_in(&hides);
+        (b.latest, b.fate) = (Some("gone.round".into()), Fate::HandingIn);
+        says(&mut b, "b.round", Verdict::Later);
+        assert!(b.sent.is_empty());
+
+        // A round whose card still has the name is with the judge when the server doesn't take the new one.
+        (b.card, b.carding) = (public.clone(), None);
+        b.sent.insert("a.round".into(), 1);
+        b.new_card(&hides);
+        b.hear(News::Card(false), &hides);
+        says(&mut b, "a.round", counts);
+        assert!(b.card == public);
+
+        // A seat waits for the verdict of a round, which says nothing about the card of the seat.
+        b.card = None;
+        b.seat = Some((("ABCD".into(), Default::default()), None));
+        b.new_card(&hides);
+        b.sent.insert("b.round".into(), 1);
+        says(&mut b, "b.round", Verdict::Later);
+        b.hear(News::Proven(true), &hides);
+        assert!(b.card.is_some());
         let _ = std::fs::remove_dir_all(folder);
     }
 }

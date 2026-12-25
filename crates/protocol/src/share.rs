@@ -54,7 +54,8 @@ impl Share {
     /// After a lost connection, when the server says anew how everything is.
     pub fn start_over(&mut self) {
         self.unanswered.clear();
-        self.ball_news = true;
+        // What we said last about our ball may have been lost, also if it lies still since.
+        (self.ball, self.ball_news) = (Report::default(), true);
         (self.solid, self.quick) = (0, 0);
     }
 

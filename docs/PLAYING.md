@@ -120,6 +120,9 @@ drive.
   drive both, you have a place on both.
 - The places at the end of a round are among cars after a round in a car, and among riders after one on a motorcycle.
 - What counts is the vehicle you started with.
+- Rounds played alone are played again by the server, so they are certain. Matches are not: there the server only looks at
+  where everybody was. A result it hardly saw anything of is on the scorecard but on no board, and in golf the boards of
+  matches count strokes without style.
 
 ## On foot
 

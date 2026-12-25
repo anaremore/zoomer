@@ -110,12 +110,13 @@ impl Traffic {
 
     /// On the rails, but in the hole or already towed out of it.
     pub(crate) fn is_down(&self, index: usize, time: f32) -> bool {
-        self.fell(index, self.position(index, time)).is_some()
+        // Hardly anybody can fall, and only for those it matters where they are.
+        self.is_distracted(index) && self.fell(index, self.position(index, time)).is_some()
     }
 
     /// Nowhere, until it comes round again.
     pub(crate) fn is_towed(&self, index: usize, time: f32) -> bool {
-        self.fell(index, self.position(index, time)).is_some_and(|t| t > TOWED)
+        self.is_distracted(index) && self.fell(index, self.position(index, time)).is_some_and(|t| t > TOWED)
     }
 
     /// Puts a body where a distracted driver ends up.

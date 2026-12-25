@@ -101,7 +101,8 @@ with it. Everything can be left out:
   server, or comes from somebody else than the host, is not done.
 - The host can remove a player. They can't come back into that lobby for 30 minutes, by their key and by
   their network address. If somebody else in the lobby has the same address and the player has a key, only
-  the key counts. An invitation from the host lets them in again.
+  the key counts. If a second one from that address has to be removed within that time, the address counts from
+  then on. An invitation from the host lets them in again.
 - Nothing of this is saved, or logged with names. It is gone with the lobby.
 
 ## Updates

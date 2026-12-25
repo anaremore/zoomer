@@ -121,6 +121,7 @@ impl Party {
         let ball = seat.teed(green.hole);
         seat.ball = Report { tick: green.since, number: seat.ball.number, strokes: seat.round.card.total(), ball };
         seat.hit_by = None;
+        seat.trail.clear();
         let round = &mut seat.round;
         (round.hole, round.done, round.struck, round.sat) = (green.hole, None, green.since, green.since);
         let news = traffic.drive_off(own);
@@ -340,6 +341,14 @@ impl Seat {
             self.round.sat = self.last.tick;
         }
     }
+}
+
+/// Whether somebody's ball can be where another player says they hit it: it rolls on, and for them something else may
+/// just have pushed it. Everybody's news is quick here.
+pub(super) fn rolls_to(ball: &Report, hit: &Report) -> bool {
+    let steps = i64::from(hit.tick.abs_diff(ball.tick));
+    let away = i64::from(hit.ball.s.abs_diff(ball.ball.s).max(hit.ball.x.abs_diff(ball.ball.x).into()));
+    away <= (speed(&ball.ball) * steps + NUDGE * steps.min(TICK_RATE.into())) / TICK_RATE as i64 + SPARE
 }
 
 /// Whether a hit on somebody's ball can be: from a car, or from a ball of their own, that is close.
