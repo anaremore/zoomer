@@ -1,6 +1,6 @@
 //! The table in the casino: shuffles, deals and keeps the time. See `protocol::cards` for the rules.
 
-use protocol::cards::{CHAIRS, Card, Chair, Hand, Stage, Table, Wish, natural, outcome, total};
+use protocol::cards::{CHAIRS, Card, Chair, Hand, Settled, Stage, Table, Wish, natural, outcome, total};
 
 use super::*;
 
@@ -232,11 +232,7 @@ impl Pit {
                 self.table.until = now + DRAW;
             }
             Stage::Dealer => {
-                let dealer = &self.table.dealer;
-                for chair in self.table.chairs.iter_mut().flatten() {
-                    let split = chair.hands.len() > 1;
-                    chair.paid = chair.hands.iter().map(|h| outcome(h, split, dealer)).sum();
-                }
+                self.pay();
                 self.at(Stage::Paid, now + LOOK);
             }
             Stage::Paid => {
@@ -255,6 +251,38 @@ impl Pit {
             }
         }
         true
+    }
+
+    /// Hands that nobody has to decide about any more.
+    fn pay(&mut self) {
+        let dealer = &self.table.dealer;
+        for chair in self.table.chairs.iter_mut().flatten() {
+            let split = chair.hands.len() > 1;
+            chair.paid = chair.hands.iter().filter(|h| h.done).map(|h| outcome(h, split, dealer)).sum();
+        }
+    }
+
+    /// The host closes the meet, and there is no time left. The dealer draws at once. Whoever still had something to say
+    /// about a hand gets back what they bet on it. Only the host stands on theirs, as if they had got up.
+    pub fn cut_short(&mut self, host: u8) {
+        if matches!(self.table.stage, Stage::Bets | Stage::Paid) {
+            return;
+        }
+        let host = self.table.chairs.iter_mut().flatten().filter(|c| c.player == host);
+        host.flat_map(|c| &mut c.hands).for_each(|h| h.done = true);
+        self.table.dealer.extend(self.hole.take());
+        while self.matters() && total(&self.table.dealer).0 < 17 {
+            let card = self.draw();
+            self.table.dealer.push(card);
+        }
+        self.pay();
+        self.table.stage = Stage::Paid;
+    }
+
+    /// What the last hand brought or took somebody, if they were in it.
+    pub fn settled(&self, player: u8) -> Option<Settled> {
+        let chair = self.table.chairs[self.table.chair_of(player)?].as_ref()?;
+        (self.table.stage == Stage::Paid && !chair.hands.is_empty()).then(|| Settled { round: self.table.round, paid: chair.paid.into() })
     }
 
     fn doze(&mut self, at: usize) {
@@ -352,6 +380,20 @@ mod tests {
         assert_eq!((paid(&pit, 0), paid(&pit, 3)), (Some(-200), Some(-50)), "{:?}", pit.table);
         until(&mut pit, &mut now, Stage::Bets);
         assert!(pit.table.chairs[0].is_none() && pit.table.chairs[3].is_some());
+    }
+
+    #[test]
+    fn whoever_still_had_to_decide_gets_the_bet_back() {
+        // Sixteen for the host, fifteen for another, a blackjack, and seventeen for the dealer.
+        let mut pit = pit(&[10, 6, 9, 6, 1, 10, 10, 7]);
+        for player in 1..4 {
+            assert!(pit.wish(player, Wish::Sit(player - 1), 1) && pit.settled(player).is_none());
+        }
+        (1..4).for_each(|player| assert!(pit.wish(player, Wish::Bet(100), 1)));
+        assert_eq!(pit.table.stage, Stage::Deal);
+        pit.cut_short(1);
+        let paid = |pit: &Pit| [1, 2, 3].map(|player| pit.settled(player).unwrap().paid);
+        assert_eq!((paid(&pit), pit.table.dealer.len()), ([-100, 0, 150], 2));
     }
 
     /// What the house keeps, if everybody plays like the dealer and doubles on eleven.

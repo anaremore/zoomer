@@ -118,6 +118,14 @@ pub struct Table {
     pub chairs: [Option<Chair>; CHAIRS],
 }
 
+/// How somebody's last hand ended, at either table, that was cut short because the meet was over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settled {
+    /// `round` of that table, so that nothing is paid twice.
+    pub round: u32,
+    pub paid: i32,
+}
+
 /// What a player wants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Wish {

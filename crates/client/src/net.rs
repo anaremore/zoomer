@@ -142,6 +142,8 @@ pub struct Room {
     pub tees: Vec<protocol::tees::Shot>,
     /// What we hold there.
     pub hole: Option<[protocol::cards::Card; 2]>,
+    /// How our hand ended when the last meet was closed.
+    pub settled: Option<protocol::cards::Settled>,
 }
 
 /// The lobby we were in last, for as long as the game runs.
