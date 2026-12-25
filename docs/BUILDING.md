@@ -184,7 +184,7 @@ On a Mac hidden runs ask for full speed, as macOS slows down hidden programs aft
     cargo test -p zoomer net::      # a whole match over a bad network, about 30 s
 
 Two windows, no hands: start a server, then
-`zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for
+`zoomer --net-create --net-server ws://127.0.0.1:8080` prints a lobby code for
 `zoomer --net-join CODE --net-server ws://127.0.0.1:8080`. The bot drives both, and
 the wheel is left alone. `net/auto.rs` lists more switches,
 such as `--net-voice` to talk with a made up voice. With `--party` on both it is a whole Party Night
