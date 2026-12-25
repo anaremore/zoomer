@@ -2139,6 +2139,10 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Room) && room.is_some_and(|r| (r.setup.mode, r.setup.road) == (Mode::Race, sim::Road::MidnightSpiral))
         }),
         Shot("room-others-at-results"),
+        Wait(4.0),
+        Check("everybody is back from the results", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.players.iter().all(|p| !p.reading))
+        }),
         Click(Id::Events, 0.5),
         Release,
         Click(Id::Event(protocol::Event { mode: protocol::Mode::Race, road: sim::Road::Rooftop.index() }), 0.5),
@@ -2159,10 +2163,6 @@ fn script() -> Vec<Step> {
         Release,
         Click(Id::Event(protocol::Event { mode: protocol::Mode::Race, road: 0 }), 0.5),
         Release,
-        Wait(4.0),
-        Check("everybody is back from the results", |w| {
-            w.resource::<Session>().room.as_ref().is_some_and(|r| r.players.iter().all(|p| !p.reading))
-        }),
         // As if we had come during their match, with the longest names and many wins.
         Do(|w| {
             let mut session = w.resource_mut::<Session>();

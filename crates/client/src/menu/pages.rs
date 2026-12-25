@@ -1784,7 +1784,10 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
         friends_button(v, rows, 46.0),
         rows.button(Id::QuitToMenu, if online && v.menu.sure == Some(Id::QuitToMenu) { "Really leave?" } else if looks_on { "Leave the lobby" } else if online { if v.session.room.as_ref().is_some_and(|r| r.setup.is_meet()) { "Leave the meet" } else { "Leave the match" } } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
     ]);
-    let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
+    let mut all = vec![heading(if online { "MENU" } else { "PAUSED" })];
+    // Beside the list, because four players and a meet's extra rows are too much below each other.
+    let mut beside = column(14.0);
+    let mut voices_panel = None;
     let mut others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you && !p.bot)).peekable();
     if online && others.peek().is_some() {
         let voices = v.settings.voice && v.session.house.voice;
@@ -1801,14 +1804,17 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
         });
         let more = format!("{} Mute them and more", v.names.confirm());
         let note = if voices { format!("Left and right: how loud they are.   {more}") } else { more };
-        all.push(panel(860.0).kids(rows).kids([medium(note, 20.0, DIM).inset()]));
+        voices_panel = Some(panel(860.0).kids(rows).kids([medium(note, 20.0, DIM).inset()]));
     }
     if online {
         let meet = v.session.room.as_ref().filter(|r| r.setup.is_meet());
         // Those who went straight in have never seen it.
         let code = meet.map(|r| line(14.0).kids([medium("Room code", 22.0, DIM), bold(r.code.to_uppercase(), 34.0, ACCENT)]));
-        all.push(panel(520.0).kids(code).kids([medium(if meet.is_some() { "The meet goes on, and friends can drive right in" } else { "The match keeps going" }, 22.0, CREAM)]));
+        beside = beside.kids([panel(520.0).kids(code).kids([medium(if meet.is_some() { "The meet goes on, and friends can drive right in" } else { "The match keeps going" }, 22.0, CREAM)])]);
     }
+    let mut both = line(22.0).kids([list, beside.kids(voices_panel)]);
+    both.node.align_items = AlignItems::FlexStart;
+    all.push(both);
     all
 }
 
