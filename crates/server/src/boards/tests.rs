@@ -68,7 +68,7 @@ fn run(player: u8, seconds: u32, week: u32) -> Run {
 }
 
 fn all(store: &Store, when: When) -> Listing {
-    store.listing(&Query { board: board(false), when, car: None, me: Some([1; 32]), friends: false }, &[]).unwrap()
+    store.listing(&Query { board: board(false), when, class: Class::Cars, me: Some([1; 32]), friends: false }, &[]).unwrap()
 }
 
 /// Those who left are forgotten for good, and what the owner takes down stays down.
@@ -108,7 +108,7 @@ fn a_file_from_before_friends_keeps_everything_and_takes_letters() {
     let kept = |writer, at| Kept { writer: [writer; 16], reader: [9; 16], number: [1; 16], signed: vec![5; 5400], at };
     for _ in 0..2 {
         let mut store = Store::open(&folder.file(), PAGES).unwrap();
-        let then = |solo| Query { board: Board { rules: 5, ..board(solo) }, when: When::Always, car: None, me: None, friends: false };
+        let then = |solo| Query { board: Board { rules: 5, ..board(solo) }, when: When::Always, class: Class::Cars, me: None, friends: false };
         let rows = store.listing(&then(false), &[]).unwrap().rows;
         let seen: Vec<_> = rows.iter().map(|r| (r.tag[0], r.name.as_str(), r.ticks / sim::TICK_RATE)).collect();
         assert_eq!(seen, [(1, "Robin", 70), (2, "Robin", 80), (0, "", 85)]);
@@ -124,6 +124,40 @@ fn a_file_from_before_friends_keeps_everything_and_takes_letters() {
     assert!(store.letters(101 + crate::friends::KEPT_FOR).unwrap().is_empty(), "nothing waits forever");
 }
 
+/// Motorcycles are faster in traffic. They take no place from a car, on no page and not on the disk either.
+#[test]
+fn motorcycles_and_cars_are_ranked_apart() {
+    let folder = Folder::new("bikes");
+    let mut store = Store::open(&folder.file(), PAGES).unwrap();
+    let rides = |player: u16, seconds, car: CarKind| {
+        let mut run = run(1, seconds, 500);
+        (run.player, run.car) = (Id([[1; 32], digest_of(&[&player.to_le_bytes()])][usize::from(player != 1)]), car.index());
+        run
+    };
+    let counts = |rank, of| Added::Counts { best: true, week: Some((rank, of)), always: Some((rank, of)) };
+    assert_eq!(store.add(&rides(1, 200, CarKind::Bus)).unwrap(), counts(1, 1));
+    // More than are kept of a week.
+    for player in 2..=310 {
+        store.add(&rides(player, 90, CarKind::Rocket)).unwrap();
+    }
+    assert_eq!(store.add(&rides(1, 80, CarKind::Scooter)).unwrap(), counts(1, 300));
+    assert_eq!(store.add(&rides(2, 190, CarKind::Coupe)).unwrap(), counts(1, 2));
+    for clean in [false, true] {
+        if clean {
+            store.clean(identity::boards::end_of(530)).unwrap();
+        }
+        let mine = |class, friends| {
+            let l = store.listing(&Query { board: board(false), when: When::Always, class, me: Some([1; 32]), friends }, &[]).unwrap();
+            assert!(l.rows.iter().all(|r| class.has(r.car)));
+            l.you.map(|you| (you.rank, l.total, you.car))
+        };
+        let (bus, scooter) = (CarKind::Bus.index(), CarKind::Scooter.index());
+        assert_eq!((mine(Class::Cars, false), mine(Class::Bikes, false)), (Some((2, 2, bus)), Some((1, 300, scooter))));
+        assert_eq!((mine(Class::Cars, true), mine(Class::Bikes, true)), (Some((1, 1, bus)), Some((1, 1, scooter))));
+        assert_eq!((mine(Class::One(bus), false), mine(Class::One(CarKind::Rocket.index()), false)), (Some((1, 1, bus)), None));
+    }
+}
+
 /// The friends of somebody on a board, without telling who of those that hide is among them.
 #[test]
 fn a_board_of_friends_gives_nobody_away() {
@@ -133,7 +167,7 @@ fn a_board_of_friends_gives_nobody_away() {
         store.add(&run(player, 100 - u32::from(player), 500)).unwrap();
     }
     store.card(Id([4; 32]), &card("Robin", Shown::Hidden, 5)).unwrap();
-    let query = Query { board: board(false), when: When::Always, car: None, me: Some([1; 32]), friends: true };
+    let query = Query { board: board(false), when: When::Always, class: Class::Cars, me: Some([1; 32]), friends: true };
     let listing = store.listing(&query, &[[2; 16], [4; 16], [77; 16]]).unwrap();
     assert_eq!(listing.rows.iter().map(|r| (r.rank, r.tag[0])).collect::<Vec<_>>(), [(1, 2), (2, 1)]);
     assert_eq!((listing.total, listing.you.unwrap().rank), (2, 2));
@@ -250,7 +284,7 @@ impl Visit {
     }
 
     async fn listing(&mut self, board: Board) -> Listing {
-        let Some(Reply::Board(l)) = self.ask(Ask::Board(Query { board, when: When::Always, car: None, me: None, friends: false }, vec![])).await else {
+        let Some(Reply::Board(l)) = self.ask(Ask::Board(Query { board, when: When::Always, class: Class::Cars, me: None, friends: false }, vec![])).await else {
             panic!("no board")
         };
         l

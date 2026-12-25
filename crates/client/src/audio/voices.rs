@@ -81,10 +81,12 @@ pub struct Place {
     pub roof: f32,
     /// From afar they are heard over the radio. Otherwise they fade away.
     pub radio: bool,
-    /// Only how loud it is may depend on the place.
+    /// Over the radio and always alike, so that nothing depends on the place.
     pub secret: bool,
     /// Through the horns on their roof.
     pub loud: bool,
+    /// The step of their last bad crash, 0 before the first. None if a crash changes nothing.
+    pub crash: Option<u32>,
 }
 
 // ------------------------------------------------------------ Jitter buffer
@@ -299,9 +301,12 @@ fn aim(who: &Speaker, effects: VoiceEffects) -> Aim {
     let plain = Aim { plain: gain, pitch: 1.0, top: 12_000.0, ..Aim::default() };
     let Some(p) = who.place else { return plain };
     let distance = (p.right * p.right + p.ahead * p.ahead + 4.0).sqrt();
-    let gain = if p.radio { gain } else { gain * fades(distance, p.loud) };
-    if p.secret || effects == VoiceEffects::Off {
+    let gain = if p.radio || p.secret { gain } else { gain * fades(distance, p.loud) };
+    if effects == VoiceEffects::Off {
         return Aim { plain: gain, ..plain };
+    }
+    if p.secret {
+        return Aim { plain: 0.0, radio: gain, ..plain };
     }
     let (from, to, half) = if p.loud { (LOUD * 0.6, LOUD, 260.0) } else { (RADIO.0, RADIO.1, 70.0) };
     let radio = if p.radio { smoothstep(from, to, distance) } else { 0.0 };
@@ -466,11 +471,83 @@ impl Echo {
     }
 }
 
+// ------------------------------------------------------------------- Crash
+
+/// Seconds for which a crash cuts a voice off, and until another one may.
+const CUT: f32 = 1.0;
+const CUT_EVERY: f32 = 8.0;
+
+/// A crash cuts a voice off, with a little crackle, and lets it come back.
+struct Cut {
+    /// The last crash we know of.
+    seen: Option<u32>,
+    /// Seconds since the last cut began, and whether the voice is gone.
+    age: f32,
+    on: bool,
+    open: Smooth,
+    /// How loud they have been lately. The crackle stays below that, and there is none for whoever is quiet.
+    level: f32,
+    fades: f32,
+    noise: Noise,
+    grain: f32,
+    thin: Svf,
+    step: f32,
+}
+
+impl Cut {
+    fn new(rate: f32, seed: u32) -> Self {
+        Self {
+            seen: None,
+            age: CUT_EVERY,
+            on: false,
+            open: Smooth::new(1.0, 0.012, rate),
+            level: 0.0,
+            fades: (-1.0 / (0.4 * rate)).exp(),
+            noise: Noise::new(seed),
+            grain: 0.0,
+            thin: Svf::new(1900.0, 0.8, rate),
+            step: 1.0 / rate,
+        }
+    }
+
+    /// `crash` as in `Place`.
+    fn follow(&mut self, crash: Option<u32>, effects: VoiceEffects) {
+        let wanted = effects != VoiceEffects::Off;
+        let new = self.seen.zip(crash).is_some_and(|(old, new)| new > old);
+        if new && wanted && self.age >= CUT_EVERY {
+            (self.age, self.on) = (0.0, true);
+        }
+        // At the results everybody is heard at once.
+        self.on &= wanted && crash.is_some();
+        self.seen = crash;
+    }
+
+    fn tick(&mut self, input: f32) -> f32 {
+        self.level = (self.level * self.fades).max(input.abs()).max(1e-9);
+        self.age += self.step;
+        self.on &= self.age < CUT;
+        let open = self.open.tick(f32::from(!self.on));
+        if !self.on && open > 0.9999 {
+            self.open.value = 1.0;
+            return input;
+        }
+        // Many crackles at first, then none, and a few as it comes back.
+        let many = 1.0 - smoothstep(0.1, 0.4, self.age) + 0.5 * smoothstep(CUT - 0.25, CUT - 0.1, self.age);
+        if self.on && self.noise.tick().abs() < 110.0 * many * self.step {
+            self.grain = 1.0;
+        }
+        self.grain *= 1.0 - 250.0 * self.step;
+        let crackle = self.thin.tick(self.noise.tick() * self.grain * self.level * 0.5).band;
+        input * open + crackle * (1.0 - open)
+    }
+}
+
 // ------------------------------------------------------------------ Voices
 
 struct Voice {
     who: Option<Speaker>,
     buffer: Buffer,
+    cut: Cut,
     decoder: Option<Decoder>,
     /// Decoded and not played yet.
     sound: [f32; VOICE_FRAME],
@@ -511,6 +588,7 @@ impl Voices {
             Voice {
                 who: None,
                 buffer: Buffer::new(),
+                cut: Cut::new(rate, seed + 40),
                 decoder: Decoder::new(VOICE_RATE, Channels::Mono).ok(),
                 sound: [0.0; VOICE_FRAME],
                 length: 0,
@@ -559,6 +637,8 @@ impl Voices {
             voice.who = speakers.iter().flatten().find(|s| Some(s.id) == id).map(sane);
             if id.is_some() && voice.who.is_none() {
                 (voice.buffer, voice.length) = (Buffer::new(), 0);
+                // Somebody else may come in their place.
+                (voice.cut.seen, voice.cut.on, voice.cut.age) = (None, false, CUT_EVERY);
             }
         }
         for speaker in speakers.iter().flatten() {
@@ -566,6 +646,9 @@ impl Voices {
             if !known && let Some(voice) = self.voices.iter_mut().find(|v| v.who.is_none()) {
                 voice.who = Some(sane(speaker));
             }
+        }
+        for voice in &mut self.voices {
+            voice.cut.follow(voice.who.and_then(|w| w.place).and_then(|p| p.crash), effects);
         }
     }
 
@@ -624,6 +707,7 @@ impl Voices {
                 continue;
             }
             let sound = voice.pull(VOICE_RATE as f32 / self.rate);
+            let sound = voice.cut.tick(sound);
             let mut both = [sound * voice.plain.tick(); 2];
             if !voice.bare {
                 let (near, rings) = voice.near.tick(if voice.loud > 0.0 { lerp(sound, voice.horn.tick(sound), voice.loud) } else { sound }, voice.pitch);
@@ -734,7 +818,7 @@ mod tests {
 
     #[test]
     fn effects_can_be_off_and_no_secret_is_told() {
-        let place = Place { right: 12.0, ahead: -30.0, moves: (3.0, 25.0), shut: 2.0, roof: 1.0, radio: true, secret: false, loud: false };
+        let place = Place { right: 12.0, ahead: -30.0, moves: (3.0, 25.0), shut: 2.0, roof: 1.0, radio: true, secret: false, loud: false, crash: Some(0) };
         let heard = |place: Option<Place>, effects: VoiceEffects| {
             let mut coder = opus::Encoder::new(VOICE_RATE, Channels::Mono, opus::Application::Voip).unwrap();
             let mut voices = Voices::new(48_000.0);
@@ -755,11 +839,35 @@ mod tests {
         let plain = heard(None, VoiceEffects::Headphones);
         assert!(plain.iter().all(|x| x[0] == x[1]) && plain.iter().any(|x| x[0].abs() > 0.1));
         assert!(heard(Some(place), VoiceEffects::Off) == plain);
-        assert!(heard(Some(Place { secret: true, ..place }), VoiceEffects::Headphones) == plain);
+        // The robber is on the radio, the same from everywhere.
+        let robber = |place: Place, effects: VoiceEffects| heard(Some(Place { secret: true, ..place }), effects);
+        let radio = robber(place, VoiceEffects::Headphones);
+        let elsewhere = Place { right: 0.0, ahead: 900.0, moves: (0.0, -40.0), shut: 0.0, roof: 0.0, ..place };
+        assert!(radio == robber(elsewhere, VoiceEffects::Headphones) && radio != plain);
+        assert!(radio.iter().all(|x| x[0] == x[1]) && radio.iter().any(|x| x[0].abs() > 0.02));
+        assert!(robber(place, VoiceEffects::Off) == plain);
         assert!(heard(Some(place), VoiceEffects::Headphones).iter().any(|x| x[0] != x[1]));
         // With distance as the rule it only gets quieter, on both sides alike.
         let faint = heard(Some(Place { radio: false, ..place }), VoiceEffects::Off);
         assert!(faint.iter().zip(&plain).all(|(f, p)| f[0] == f[1] && f[0].abs() <= p[0].abs()));
+    }
+
+    #[test]
+    fn a_crash_cuts_a_voice_off_once_and_not_for_everybody() {
+        // Every number is one hundredth of a second: whether anything of a steady tone is left then.
+        let gone = |effects: VoiceEffects, crash: &dyn Fn(usize) -> Option<u32>| {
+            let mut cut = Cut::new(48_000.0, 1);
+            (0..1200).filter(|&i| {
+                cut.follow(crash(i), effects);
+                (0..480).map(|_| cut.tick(0.3)).fold(0.0, f32::max) < 0.29
+            }).count()
+        };
+        let again = |i: usize| Some((i / 200) as u32);
+        assert!((95..115).contains(&gone(VoiceEffects::Headphones, &|i| Some(u32::from(i > 50)))), "for a second");
+        assert!((190..230).contains(&gone(VoiceEffects::Speakers, &again)), "twice in 12 s, however often they crash");
+        assert_eq!(gone(VoiceEffects::Off, &again), 0);
+        assert_eq!(gone(VoiceEffects::Headphones, &|i| (i > 50).then_some(7)), 0, "long before we heard them");
+        assert!(gone(VoiceEffects::Headphones, &|i| (i < 60).then_some(u32::from(i > 50))) < 20, "the results are up");
     }
 
     #[test]

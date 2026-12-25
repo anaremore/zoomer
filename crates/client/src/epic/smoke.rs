@@ -14,8 +14,8 @@ use super::{
 use crate::{
     Game,
     art::{Rgb, Shape, Surface},
-    audio::{Play, shows as sounds},
-    net::view::{self, Ghost},
+    audio::{Play, hidden, shows as sounds},
+    net::{Session, view::{self, Ghost}},
     scene::{ACCENT, DARK, Eye, PAINT},
     settings::{Screen, Settings},
 };
@@ -265,7 +265,7 @@ const ROARS: f32 = 2.9;
 pub fn dragons(
     mut commands: Commands,
     (time, screen): (Res<Time<Real>>, Res<State<Screen>>),
-    (game, settings, crowd): (Res<Game>, Res<Settings>, Res<Crowd>),
+    (game, session, settings, crowd): (Res<Game>, Res<Session>, Res<Settings>, Res<Crowd>),
     skins: Res<super::Skins>,
     mut eggs: ResMut<Hatchery>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -309,7 +309,8 @@ pub fn dragons(
         life.roar += dt;
         if life.held > ROARS && slides && (!life.roared || life.roar > 4.5) {
             (life.roared, life.roar) = (true, 0.0);
-            if *screen.get() == Screen::Playing {
+            let who = one.other.and_then(|i| session.remotes.get(i)).map(|r| r.id);
+            if *screen.get() == Screen::Playing && (who.is_none() || who != hidden(&game)) {
                 let to = one.car.translation - eye.translation;
                 let loud = if one.other.is_none() { 1.0 } else { 0.7 / (1.0 + (far / 45.0).powi(2)) };
                 play.write(Play(sounds::growl().placed(to.dot(eye.right().as_vec3()) / far.max(1.0) * 0.6, loud)));

@@ -1075,12 +1075,15 @@ impl Party {
         let tick = tick_at(start, now);
         // Done, or not in it at all. On the endless highway also until the next run.
         let looks_on = |s: &Seat| !s.playing || s.result.is_some() || s.run.is_cleared(tick);
+        // The police share a radio, and the robber is always on it: a voice that only the police nearby
+        // got would tell them, or a changed game, that the robber is near.
+        let radio = || self.robbery.as_ref().is_some_and(|r| r.heist.robber != listener.id);
         match self.hear {
             Hear::Natural => true,
             // Those who wait for the next match are still in the lobby together.
             Hear::Off => !listener.playing && !speaker.playing,
             Hear::Nearby => match (looks_on(listener), looks_on(speaker)) {
-                (false, false) => (listener.position() - speaker.position()).abs() <= if speaker.loud > now { LOUD } else { EARSHOT },
+                (false, false) => radio() || (listener.position() - speaker.position()).abs() <= if speaker.loud > now { LOUD } else { EARSHOT },
                 (ours, theirs) => ours && theirs,
             },
         }
@@ -3849,6 +3852,37 @@ mod tests {
     }
 
     #[test]
+    fn the_police_have_a_radio_and_hear_the_robber_from_everywhere() {
+        let mut t = Table::new(4);
+        let setup = Setup { mode: Mode::Getaway, ..t.room().setup };
+        t.say(0, ToServer::Setup(setup)).unwrap();
+        t.say(0, ToServer::Hear(Hear::Nearby)).unwrap();
+        t.start();
+        let id = t.room().heist.unwrap().robber;
+        let robber = t.party().seats.iter().position(|s| s.id == id).unwrap();
+        let [a, b, c] = std::array::from_fn(|i| (0..4).filter(|s| *s != robber).nth(i).unwrap());
+        let place = |t: &mut Table, who: usize, s: i32| {
+            let seat = &mut t.rooms.rooms.values_mut().next().unwrap().seats[who];
+            seat.last.body = Body::Driving(Car { s, ..Car::default() });
+        };
+        let hears = |t: &Table, l: usize, s: usize| t.party().hears(&t.party().seats[l], &t.party().seats[s], t.now);
+        [a, b, c].into_iter().zip([0, 1000_00, 2000_00]).for_each(|(who, s)| place(&mut t, who, s));
+        // Whether the robber is beside one of them or far from all makes no difference to them.
+        for (s, near) in [(3000_00, false), (100_00, true)] {
+            place(&mut t, robber, s);
+            assert!([(a, b), (c, a), (a, robber), (b, robber), (c, robber)].iter().all(|&(l, s)| hears(&t, l, s)));
+            assert_eq!([hears(&t, robber, a), hears(&t, robber, c)], [near, false], "the robber hears those nearby");
+        }
+        // Whoever only watches isn't one of the police.
+        t.rooms.rooms.values_mut().next().unwrap().seats[b].playing = false;
+        assert!(!hears(&t, b, robber) && !hears(&t, b, a) && !hears(&t, a, b));
+        t.rooms.rooms.values_mut().next().unwrap().seats[a].shunned = vec![id];
+        assert!(!hears(&t, a, robber) && !hears(&t, robber, a) && hears(&t, c, robber));
+        t.say(0, ToServer::Hear(Hear::Off)).unwrap();
+        assert!(!hears(&t, a, c) && !hears(&t, c, robber));
+    }
+
+    #[test]
     fn a_block_holds_whatever_the_host_chooses() {
         let mut t = Table::new(3);
         t.rooms.rooms.values_mut().next().unwrap().seats[1].shunned = vec![2];
@@ -4151,6 +4185,44 @@ mod tests {
         let (_, ending, chase) = t.party().verdict().expect("they stood right beside each other");
         assert_eq!(ending, sim::chase::Ending::Busted);
         assert!(t.last(robber).position() == mine && chase.points[1] > 100 && chase.points[0] < 30, "{chase:?}");
+    }
+
+    /// The police get points for being near, so those must not tell which car the robber hides in.
+    #[test]
+    fn points_do_not_tell_where_the_robber_hides() {
+        let mut t = Table::new(2);
+        let setup = Setup { mode: Mode::Getaway, ..t.room().setup };
+        t.say(0, ToServer::Setup(setup)).unwrap();
+        t.start();
+        let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+        let robber = usize::from(t.room().players[1].id == t.room().heist.unwrap().robber);
+        let police = 1 - robber;
+        let (mine, theirs) = (t.last(robber).position(), t.last(police).position());
+        let (mut hid, mut seen) = (0, 0);
+        for i in 0..400 {
+            let tick = GO_TICK + 60 + i * 12;
+            t.now = start + (u64::from(tick) * SECOND).div_ceil(u64::from(TICK_RATE));
+            t.rooms.tick(t.now);
+            if i == 10 {
+                // Another car, with nobody near enough to see it.
+                let seat = t.rooms.rooms.values_mut().next().unwrap().seats.iter_mut().find(|s| s.slot == 0).unwrap();
+                seat.ride += 9;
+                seat.last.ride = seat.ride;
+            }
+            for (who, s) in [(robber, mine), (police, (theirs + i as i32 * 100).min(mine - 30_00).max(theirs))] {
+                let Body::Driving(car) = t.last(who).body else { panic!() };
+                t.say(who, play(State { tick, body: Body::Driving(Car { s, speed: 0, ..car }), ..t.last(who) })).unwrap();
+            }
+            let (chase, told) = (t.party().watch().unwrap().0, t.party().chase_so_far().unwrap());
+            if chase.in_sight {
+                assert_eq!(told.points, chase.points);
+                seen = told.points[1];
+            } else {
+                assert_eq!((told.points[1], told.points[0]), (0, chase.points[0]));
+                hid = chase.points[1];
+            }
+        }
+        assert!(hid > 3 && seen > hid, "{hid} while they hid, {seen} after that");
     }
 
     /// In Cut Up the best run wins, so points and places are what anybody would lie about.

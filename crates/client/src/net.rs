@@ -255,6 +255,8 @@ pub struct Remote {
     pub horn: bool,
     pub siren: bool,
     pub crashed: bool,
+    /// The step of their last bad crash, 0 before the first one.
+    pub crash: u32,
     /// Out of the car. `car` is then where they are.
     pub foot: Option<sim::Walker>,
     /// Whether they are flying out of a crash, or a ghost and on what.

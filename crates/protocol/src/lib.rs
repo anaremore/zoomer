@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
 
 pub use boards::{
-    Ask, Board, Desk, Listing, MAX_ASK, MAX_PROOF, MAX_REPLY, MAX_ROWS, Place, Query, Reply, Row, Unfit, Verdict, When,
+    Ask, Board, Class, Desk, Listing, MAX_ASK, MAX_PROOF, MAX_REPLY, MAX_ROWS, Place, Query, Reply, Row, Unfit, Verdict, When,
     clean_address, decode_ask, decode_desk, decode_reply, encode_ask, encode_desk, encode_reply,
 };
 pub use chase::{Heist, Pursuit, Strip};

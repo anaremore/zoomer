@@ -18,7 +18,7 @@ use sim::{Act, Body, CarKind, Damage, Life, Part, Phase, Walker, World};
 use crate::{
     Game,
     art::{Facet, Shape},
-    audio::{Noise, Play, shots},
+    audio::{Noise, Play, hidden, shots},
     bikes,
     clips::Cast,
     doors::{self, entry::{Path, ease, picked_up}, swing::{self, Doors, Stand, Swung}},
@@ -739,7 +739,8 @@ fn dress(
         let me = w.foot.map_or((w.car.x, w.car.s), |f| (f.x, f.s));
         let away = (b.s - me.1).abs();
         let (side, faint) = if *key == Key::Me { (0.0, 1.0) } else { ((b.x - me.0) / (3.0 + away * 0.3), 1.0 / (1.0 + away / 18.0)) };
-        let mut say = |shot: shots::Shot| _ = play.write(Play(shot.vary(rng, 0.07).placed(side, faint)));
+        let secret = hidden(&game).is_some_and(|id| *key == Key::Player(id));
+        let mut say = |shot: shots::Shot| if !secret { play.write(Play(shot.vary(rng, 0.07).placed(side, faint))); };
         if from < job.shown {
             for (_, cue, at) in job.cues.iter().filter(|c| (from..job.shown).contains(&c.0)) {
                 fire(*cue, place(*at), car.rotation * -job.plan.site.to, &mut puffs, &mut say);

@@ -44,6 +44,20 @@ fn over_ground(road: sim::Road, s: f32, across: f32, along: f32) -> Vec2 {
     Vec2::new(v.x, v.z)
 }
 
+/// The robber, while the police don't know where they are and we are one of them.
+pub fn hidden(game: &Game) -> Option<u8> {
+    game.world.chase.filter(|c| !c.in_sight && !game.onlooker && !game.world.is_robber()).map(|c| c.robber)
+}
+
+/// Whether something done to a vehicle this far away must be silent, as it may be the robber who does it.
+/// Swapping cars hides them from `WATCHED` on, but the word of that comes after the noise.
+pub fn hushed(game: &Game, vehicle: u32, away: f32) -> bool {
+    let w = &game.world;
+    let ours = w.ride == vehicle || w.foot.is_some_and(|f| matches!(f.act, sim::Act::Entering(v, _) if v == vehicle));
+    let far = w.chase.is_some() && !game.onlooker && !w.is_robber() && away > sim::chase::WATCHED;
+    !ours && (far || hidden(game).is_some())
+}
+
 /// Whom we go along with, while we watch somebody.
 fn watched<'a>(game: &Game, session: &'a Session) -> Option<&'a Remote> {
     game.spectates.and_then(|id| session.remotes.iter().find(|r| r.id == id))
@@ -85,15 +99,11 @@ impl Ear {
     /// The other players' cars.
     pub fn others(&self, game: &Game, session: &Session) -> [Option<Other>; OTHERS] {
         let w = &game.world;
-        let hidden = w.chase.filter(|c| !c.in_sight && !game.onlooker).map(|c| c.robber);
+        let hidden = hidden(game);
         std::array::from_fn(|i| {
-            let r = session.remotes.get(i)?;
-            let (place, moves) = if hidden == Some(r.id) {
-                // Looking around must not tell whether the robber is in front of us or behind.
-                (Vec2::new(r.car.x, r.car.s) - self.spot, Vec2::new(0.0, r.car_speed - w.car.speed))
-            } else {
-                self.place(w.road, r)
-            };
+            // They sound like anybody else on the road then: see `nearest`.
+            let r = session.remotes.get(i).filter(|r| hidden != Some(r.id))?;
+            let (place, moves) = self.place(w.road, r);
             let player = session.room.iter().flat_map(|room| &room.players).find(|p| p.id == r.id);
             Some(Other {
                 id: r.id,
@@ -131,11 +141,18 @@ impl Ear {
             return None;
         }
         let w = &game.world;
-        // Nothing may tell the police where the robber hides, unless they shout it from their roof.
+        // Nothing may tell the police where the robber is, unless they shout it from their roof.
         let secret = w.chase.is_some_and(|c| c.robber == p.id) && !game.onlooker && !loud;
+        // The police share a radio, whatever the host chose.
+        let radio = !nearby || w.chase.is_some() && !w.is_robber();
         // Whoever can't be seen for the moment is far away.
-        let gone = Place { ahead: 10_000.0, radio: !nearby, secret, ..default() };
+        let gone = Place { ahead: 10_000.0, radio, secret, ..default() };
         let Some(r) = session.remotes.iter().find(|r| r.id == p.id) else { return Some(gone) };
+        // A crash somewhere on the screen just as the voice breaks up would show which car it is.
+        let crash = (!w.is_meet() && hidden(game) != Some(p.id)).then_some(r.crash);
+        if secret {
+            return Some(Place { crash, ..gone });
+        }
         let (place, moves) = self.place(w.road, r);
         let on_foot = r.foot.is_some() || r.life != Life::Alive;
         Some(Place {
@@ -145,9 +162,10 @@ impl Ear {
             // The horns are outside.
             shut: self.shut + if loud { 0.0 } else { shut(r.kind, on_foot, r.car_speed) },
             roof: (roof(w, self.spot.y) + roof(w, r.car.s)) / 2.0,
-            radio: !nearby,
+            radio,
             secret,
             loud,
+            crash,
         })
     }
 }
@@ -183,26 +201,31 @@ pub fn who_hears(game: &Game, session: &Session, voice: &Voice, emotes: &Emotes)
 fn hearers(game: &Game, session: &Session, voice: &Voice, reach: f32) -> String {
     let Some(room) = &session.room else { return "Nobody hears you".into() };
     let hear = if session.status == Status::Playing { room.hear } else { Hear::Natural };
-    if hear == Hear::Nearby && game.world.chase.is_some() {
-        // A number would tell the police that the robber is near.
-        return "Those nearby hear you".into();
-    }
     let me = room.players.iter().find(|p| p.id == room.you);
     let ours = we_look_on(room, game, session);
     let here = game.world.foot.map_or(game.world.car.s, |f| f.s);
     let near = |id: u8| session.remotes.iter().any(|r| r.id == id && (r.car.s - here).abs() < reach);
+    let robber = game.world.chase.map(|c| c.robber).filter(|_| !ours);
     let hears = |p: &Player| match hear {
         Hear::Natural => true,
         Hear::Nearby if ours => looks_on(p, game, session),
-        Hear::Nearby => near(p.id) && !looks_on(p, game, session),
+        // Everybody but the robber has a radio.
+        Hear::Nearby => (robber.is_some_and(|r| r != p.id) || near(p.id)) && !looks_on(p, game, session),
         Hear::Off => !p.playing && me.is_some_and(|me| !me.playing),
     };
-    let people = || room.players.iter().filter(|p| p.id != room.you && p.connected && !p.bot);
-    match people().filter(|p| !voice.silenced.contains(&p.id) && hears(p)).count() {
-        0 => "Nobody hears you".into(),
-        n if n == people().count() => "Everyone hears you".into(),
-        1 => "1 hears you".into(),
-        n => format!("{n} hear you"),
+    let people = || room.players.iter().filter(|p| p.id != room.you && p.connected && !p.bot && !voice.silenced.contains(&p.id));
+    // Counting the robber would tell the police whether they are near.
+    let maybe = |p: &Player| hear == Hear::Nearby && robber == Some(p.id) && !looks_on(p, game, session);
+    let sure = people().filter(|p| !maybe(p) && hears(p)).count();
+    let all = sure == room.players.iter().filter(|p| p.id != room.you && p.connected && !p.bot).count();
+    match (sure, people().any(maybe)) {
+        (0, true) => "The robber hears you if near".into(),
+        (1, true) => "1 hears you, the robber if near".into(),
+        (n, true) => format!("{n} hear you, the robber if near"),
+        (0, false) => "Nobody hears you".into(),
+        _ if all => "Everyone hears you".into(),
+        (1, false) => "1 hears you".into(),
+        (n, false) => format!("{n} hear you"),
     }
 }
 

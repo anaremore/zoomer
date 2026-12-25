@@ -691,7 +691,7 @@ below). Sharing between servers is still a plan.
 - Boards that last, for each course, mode and traffic level, with golf and race apart:
   all time and this week, everyone and friends, and per car. Decided: rounds with damage
   Off or Brutal have boards apart from Normal, as Off is easier. An empty road has boards of
-  its own as well.
+  its own as well. Motorcycles fit between two lanes, so they are ranked apart from cars.
 - The entry is a record of the finished round: course, rules version, seed, car, result,
   time and the players' IDs, signed by the server that ran it and by the player.
   Records are never changed, only added, and each names the one before it from the same
