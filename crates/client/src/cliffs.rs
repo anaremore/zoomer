@@ -12,7 +12,7 @@ use crate::{
     art::{Rgb, Shape, Surface, build_all, scatter},
     place::{agave, olive},
     riviera,
-    scene::{Tints, ground, tree},
+    scene::{Tints, ground, near_pine, tree},
     signs::fade,
     track::{at, facing},
 };
@@ -22,7 +22,6 @@ const ROAD: Road = Road::CoastBends;
 pub const WHITE: Rgb = 0xF6EFE0;
 pub const COBALT: Rgb = 0x2F5E9E;
 pub const LEMON: Rgb = 0xF5C93A;
-pub const CREAM: Rgb = 0xFFF1D6;
 pub const PANE: Rgb = 0x3D5684;
 /// The shade of white, for the feet and edges of buildings.
 pub const CHALK: Rgb = 0xE0D3BC;
@@ -520,7 +519,7 @@ pub fn along(hundred: i32) -> usize {
     const FIRST: i32 = -4;
     const ALL: [u8; 38] = [
         4, 0, 6, 8, // behind the start and beside it
-        9, 8, 11, 1, 3, 7, 8, 9, 8, 10, 0, 4, // the stacks, the hotel and the lido
+        9, 8, 11, 1, 3, 7, 8, 9, 8, 10, 7, 4, // the stacks, the hotel and the lido
         11, 11, 11, 11, 11, // the town
         5, 7, 1, 9, 8, 11, 3, 0, 8, 9, 10, 11, 11, 2, 7, // the terraces, the arch and the finish
         4, 1,
@@ -569,8 +568,10 @@ pub fn verge(kind: usize) -> Shape {
             }
         }
         6 | 7 => {
-            // One big tree, and flowers or bushes along the road.
-            grow(&mut m, 34.0 + r(1) * 8.0, 28.0 + r(2) * 20.0, 2.7, 0, kind as i32);
+            // One big tree, and flowers or bushes along the road. Not a pine in the first: it stands beside the grid, where only
+            // the tip of its crown would hang into the view of the start.
+            let (x, along) = (34.0 + r(1) * 8.0, 28.0 + r(2) * 20.0);
+            if kind == 6 { grow(&mut m, x, along, 2.7, 0, kind as i32) } else { near_pine(&mut m, on(x, along), 1.9, 300 + kind as i32) }
             for i in 0..3 {
                 let place = on(23.5 + r(i + 10) * 3.0 + i as f32 * 2.6, 52.0 + i as f32 * 12.0);
                 bank(&mut m, place, 8.0 + r(i + 20) * 2.0, if kind == 6 { PURPLE } else { LEAVES[0] });
@@ -615,11 +616,9 @@ pub fn verge(kind: usize) -> Shape {
 // ----------------------------------------------------------------------------- Where
 
 /// On top of the cliffs: across and along the road, and how large.
-const HOUSES: [(f32, f32, f32); 13] = [
+const HOUSES: [(f32, f32, f32); 6] = [
     (56.0, -36.0, 1.4), (80.0, -32.0, 1.3), // seen from the grid
     (48.0, 40.0, 1.2), (60.0, 62.0, 1.3), (47.5, 88.0, 1.1), (58.0, 110.0, 1.2), // from the start
-    (62.0, 646.0, 1.2), (48.0, 668.0, 1.1), (62.0, 690.0, 1.25), (47.5, 712.0, 1.0), // on the way to the hotel
-    (66.0, 2096.0, 1.2), (74.0, 2128.0, 1.25), (64.0, 2150.0, 1.05), // over the lemons
 ];
 /// The same for trees, that show how high it is. One is right at the front edge of each cliff.
 const TREES: [(f32, f32, f32); 16] = [

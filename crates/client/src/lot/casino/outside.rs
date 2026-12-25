@@ -30,7 +30,7 @@ pub fn front(house: &mut Shape) {
             breeze(m, v(x, 1.4, z + 0.04), (7.2, 4.3));
             // Somebody left the light on behind it.
             let (l, h) = (x + 0.02, v(0.0, 4.3, 0.0));
-            for (from, to, color) in [(0.0, 1.0, 0xD9692F), (1.0, 6.2, 0xF7A544), (6.2, 7.16, 0xD9692F)] {
+            for (from, to, color) in [(0.0, 1.0, 0x8E4B30), (1.0, 6.2, 0xB9713A), (6.2, 7.16, 0x8E4B30)] {
                 let (a, b) = (v(l + from, 1.4, z + 0.05), v(l + to, 1.4, z + 0.05));
                 m.glowing().quad(a, b, b + h, a + h, color).lit();
             }
@@ -230,15 +230,8 @@ pub fn canopy(house: &mut Shape) {
     let size = MARQUEE;
     signs::board(m, at, size, Corner::Notch(1.1), (0.4, 0.2), BRASS, NIGHT);
     signs::bulbs(m, at + Vec3::Z * 0.03, (size.0 - 0.55, size.1 - 0.55), 0.62, 0.09, &[0xFFF3CF, GOLD]);
-    signs::tube(m, at + Vec3::Z * 0.02, size, Corner::Notch(1.1), 0.52, 0.045, AQUA);
-    // Rays behind the name, as faint as the last sun on glass.
-    signs::rays(m, at + Vec3::Z * 0.015, (size.0 - 2.9, size.1 - 1.5), Vec2::new(0.0, -1.2), 22, 0x27434E);
     neon(m, Face::Script, "The Lucky Lie", at + v(0.0, 0.55, 0.05), 3.3, 13.6, GOLD);
     neon(m, Face::Deco, "OPEN UNTIL YOU BREAK EVEN", at + v(0.0, -1.35, 0.05), 0.72, 13.0, AQUA);
-    m.glowing();
-    for side in [-1.0, 1.0] {
-        signs::icon(m, if side < 0.0 { Icon::Flag } else { Icon::Coin }, at + v(side * 7.7, 0.3, 0.05), 1.1, (GOLD, NIGHT));
-    }
     house.add(&sign, place);
 }
 

@@ -22,9 +22,9 @@ const POST: Rgb = 0x8A5A3C;
 const PAINT: Rgb = 0x2A3A66;
 
 /// Where the fan club meets: at the side of the road, and along it.
-const CLUB: f32 = 1480.0;
+const CLUB: f32 = 1690.0;
 /// Across from it.
-const PICNIC: f32 = 1492.0;
+const PICNIC: f32 = 1702.0;
 /// How high two bales are.
 const HIGH: f32 = 1.0;
 

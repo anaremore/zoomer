@@ -78,9 +78,9 @@ pub fn guests() -> Vec<Seat> {
     on(36, (-9.1, -95.8), poker, Way::Any, Holds::Cup);
     on(37, (-19.9, -84.2), poker, Way::Nod, Holds::Nothing);
     // Whoever believes in the cart, and whoever only wants to have been there. The stand is round and what stops people
-    // is square, so its corners are free.
+    // is square, so its corners are free. Nobody stands where they would hide it from the doors.
     let corner = |a: f32, b: f32| (cart.0 + a * 1.72, cart.1 + b * 1.72);
-    on(38, corner(-1.0, -1.0), cart, Way::Film, Holds::Phone);
+    on(38, corner(1.0, -1.0), cart, Way::Film, Holds::Phone);
     on(39, corner(-1.0, 1.0), cart, Way::Any, Holds::Nothing);
     on(41, corner(1.0, 1.0), cart, Way::Nod, Holds::Nothing);
     // At the only window that is open, and at the one that isn't.

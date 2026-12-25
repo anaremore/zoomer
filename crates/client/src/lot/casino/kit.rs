@@ -2,7 +2,6 @@
 
 use super::*;
 
-pub const CARPET: Rgb = 0xC98E32;
 pub const LEATHER: Rgb = 0xB4563C;
 pub const PLASTER: Rgb = 0xF6DDB4;
 /// The one color in here that nothing outside has: some of the machines glow in it.

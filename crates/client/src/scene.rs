@@ -259,8 +259,8 @@ impl Tints {
 
     pub fn of(road: Road) -> Self {
         match road {
-            // Whitewashed, as everything is there.
-            Road::CoastBends => Self { fields: [0xA9A65A, 0x8E9450], wall: 0xF6EFE0, rail: 0x2F5E9E },
+            // The wall a little darker than white, so that the lines on the road are the lightest thing there.
+            Road::CoastBends => Self { fields: [0xA9A65A, 0x8E9450], wall: 0xE0D3BC, rail: 0x2F5E9E },
             _ => Self::USUAL,
         }
     }

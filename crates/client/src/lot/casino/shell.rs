@@ -105,10 +105,7 @@ fn ceiling(m: &mut Shape, front: f32, back: f32) {
         c + v(x * wide, 0.0, z * deep / 2.0)
     };
     for i in 0..40 {
-        m.tri(c, edge(i), edge(i + 1), if i % 2 == 0 { 0x8E3B3C } else { 0x4A2A48 });
-        let long = if i % 2 == 0 { 0.62 } else { 0.40 };
-        let (a, b) = (c.lerp(edge(i), 0.14), c.lerp(edge(i), long));
-        m.rod(a - Vec3::Y * 0.03, b - Vec3::Y * 0.03, 0.045, 4, BRASS);
+        m.tri(c, edge(i), edge(i + 1), if i % 2 == 0 { 0x7A3540 } else { 0x5A2D46 });
     }
     m.lathe(c - Vec3::Y * 0.22, &[(0.0, 0.0), (1.1, 0.02), (1.3, 0.10), (1.3, 0.22)], 28, |i| if i == 0 { GOLD } else { BRASS });
     let c = (near + far) / 2.0;
@@ -125,12 +122,6 @@ fn ceiling(m: &mut Shape, front: f32, back: f32) {
     // On both sides, as the lamps over the cards hang before the far one.
     let mut name = Shape::new();
     neon(&mut name, Face::Script, "The Lucky Lie", v(0.0, 0.06, 0.05), 1.5, 8.6, GOLD);
-    name.glowing();
-    for side in [-1.0f32, 1.0] {
-        for (y, long) in [(0.26, 2.4), (0.0, 3.1), (-0.26, 2.4)] {
-            name.rod(v(side * 4.6, y, 0.05), v(side * (4.6 + long), y, 0.05), 0.035, 5, if y == 0.0 { ROSE } else { AQUA });
-        }
-    }
     for side in [-1.0f32, 1.0] {
         m.add(&name, Transform::from_xyz(side * wide, (HIGH + high) / 2.0 + 0.12, c).with_rotation(Quat::from_rotation_y(-side * FRAC_PI_2)));
     }
@@ -192,17 +183,7 @@ fn slats(m: &mut Shape) {
     let back = Transform::from_xyz(0.0, 0.0, -BACK);
     row((2.2, 11.9), (4.1, 6.2), back);
     row((13.4, 22.4), (1.4, 6.2), back);
-    let sun = |m: &mut Shape, c: Vec3, size: f32| {
-        for i in 0..24 {
-            let a = i as f32 / 24.0 * TAU;
-            let (way, side) = (v(a.cos(), a.sin(), 0.0), v(-a.sin(), a.cos(), 0.0) * 0.05 * size);
-            let long = [1.0, 0.62, 0.8, 0.62][i % 4] * size;
-            m.tri(c + way * 0.3 * size + side, c + way * 0.3 * size - side, c + way * long, [BRASS, GOLD][i % 2]);
-        }
-        disk(m, c + Vec3::Z * 0.02, 0.34 * size, CLAY);
-        disk(m, c + Vec3::Z * 0.03, 0.26 * size, GOLD);
-    };
-    // The big one is lit, as it is what the aisle of the machines leads to.
+    // It is lit, as it is what the aisle of the machines leads to.
     m.glowing();
     for i in 0..24 {
         let a = i as f32 / 24.0 * TAU;
@@ -215,8 +196,6 @@ fn slats(m: &mut Shape) {
     disk(m, SUN + Vec3::Z * 0.04, 0.54, 0xFFB040);
     m.rod(v(13.5, 6.32, SUN.z + 0.04), v(22.3, 6.32, SUN.z + 0.04), 0.035, 5, 0xFFC24A);
     m.lit();
-    sun(m, v(4.0, 5.3, -BACK + 0.26), 0.8);
-    sun(m, v(10.0, 5.3, -BACK + 0.26), 0.8);
 }
 
 /// Big pictures of what everybody here would rather be doing.

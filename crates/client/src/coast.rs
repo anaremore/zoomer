@@ -356,8 +356,8 @@ fn plan(road: Road) -> &'static [(f32, What)] {
         // Farmers and what they sell, with gaps between them for what `fairway` has there.
         Road::LongDrive => &[
             (103.0, Overlook), (255.0, Stall(0)), (330.0, Vineyard(100.0)), (750.0, Ad(0)), (955.0, Soon(1)), (1055.0, Stall(1)),
-            (1355.0, Ad(1)), (1603.0, Overlook), (1640.0, Vineyard(110.0)), (2080.0, Soon(2)), (2180.0, Stall(2)),
-            (2255.0, Ad(2)), (2330.0, Vineyard(110.0)), (2403.0, Overlook),
+            (1603.0, Overlook), (1640.0, Vineyard(110.0)), (2080.0, Soon(2)), (2180.0, Stall(2)),
+            (2330.0, Vineyard(110.0)), (2403.0, Overlook),
         ],
         // Places to stop, and lemonade next to the lemons. The rest is in `cliffs`.
         Road::CoastBends => &[
