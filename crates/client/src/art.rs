@@ -386,7 +386,7 @@ pub struct Print {
     /// Where the ball is on the screen, which keeps its color.
     pub ball: Vec4,
     /// How much of the other colors is gone, 0..1.
-    pub grey: f32,
+    pub gray: f32,
 }
 
 impl FullscreenMaterial for Print {

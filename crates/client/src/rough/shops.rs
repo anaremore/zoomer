@@ -30,7 +30,7 @@ pub const SHOPS: [Front; 16] = [
     Front { way: 1, face: Face::Slab, name: "SAND TRAP LOANS", under: "EASY TO GET INTO", icon: Icon::Coin, color: AMBER },
     Front { way: 0, face: Face::Tube, name: "CLUB 9 IRON", under: "NO SPIKES ON THE DANCE FLOOR", icon: Icon::Star, color: VIOLET },
     Front { way: 2, face: Face::Script, name: "Lay-Up Mattress", under: "PLAY IT SAFE", icon: Icon::Bed, color: CYAN },
-    Front { way: 0, face: Face::Block, name: "CADDY'S PHONES", under: "UNLOCKED   CRACKED   BOTH", icon: Icon::Phone, color: LIME },
+    Front { way: 0, face: Face::Block, name: "CADDIE'S PHONES", under: "UNLOCKED   CRACKED   BOTH", icon: Icon::Phone, color: LIME },
     Front { way: 1, face: Face::Deco, name: "THE WATER HAZARD", under: "AQUARIUMS AND PLUMBING", icon: Icon::Fish, color: CYAN },
     Front { way: 2, face: Face::Comic, name: "GIMME DISCOUNT", under: "CLOSE ENOUGH IS GOOD ENOUGH", icon: Icon::Ticket, color: AMBER },
     Front { way: 1, face: Face::Fat, name: "Chip Shot Chicken", under: "CRISPY   LOW   SPINNING", icon: Icon::Leg, color: AMBER },

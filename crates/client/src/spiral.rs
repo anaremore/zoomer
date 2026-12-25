@@ -631,7 +631,7 @@ pub fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, stree
     } else {
         let names = [
             ("NOODLE BAR", Face::Block, Icon::Bowl), ("Late Bogey", Face::Script, Icon::Moon), ("MOON COFFEE", Face::Deco, Icon::Cup),
-            ("TYRES & TEA", Face::Stencil, Icon::Tire), ("GOLF ALL NIGHT", Face::Tube, Icon::Flag), ("RECORDS", Face::Deco, Icon::Tire),
+            ("TIRES & TEA", Face::Stencil, Icon::Tire), ("GOLF ALL NIGHT", Face::Tube, Icon::Flag), ("RECORDS", Face::Deco, Icon::Tire),
             ("KAZE HOTEL", Face::Cinema, Icon::Bed), ("Par 5 Curry", Face::Fat, Icon::Bowl), ("ARCADE", Face::Block, Icon::Bolt),
             ("WET SOCKS?", Face::Comic, Icon::Drop),
         ];
@@ -675,7 +675,7 @@ pub fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, stree
             &[
                 (Icon::Umbrella, "STAY IN LANE", "OR DO NOT. KAZE INSURANCE"),
                 (Icon::Bowl, "HOT NOODLES", "FASTER THAN YOU"),
-                (Icon::Tire, "SOFT TYRES", "HARD FACTS"),
+                (Icon::Tire, "SOFT TIRES", "HARD FACTS"),
                 (Icon::Ball, "LOST A BALL?", "WE FOUND FORTY"),
                 (Icon::Bed, "SLEEP HERE", "KAZE HOTEL. MOSTLY QUIET"),
             ],

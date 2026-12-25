@@ -354,7 +354,7 @@ pub fn report(game: &Game, session: &Session, settings: &Settings, names: Names)
         let off = !session.runners.iter().any(|r| r.going);
         vec![again, Button { off, ..Button::new(Id::WatchOthers, "Watch", key) }, clip]
     } else {
-        vec![again, clip, Button::new(Id::QuitToMenu, "Menu", String::new())]
+        vec![again, clip, Button::new(Id::QuitToMenu, "Main menu", String::new())]
     };
     Some(Report {
         headline: if wreck.late { "TIME'S UP" } else { HEADLINES[pick] },

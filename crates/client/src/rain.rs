@@ -1,4 +1,4 @@
-//! What rain looks like: a grey sky, dark asphalt, drops in the air and spray behind the
+//! What rain looks like: a gray sky, dark asphalt, drops in the air and spray behind the
 //! wheels. Nothing on the road is mirrored, as that takes the eye off the ball.
 //!
 //! The drops and the spray hang in the world, never on the camera. With effects reduced

@@ -304,7 +304,7 @@ robbed: You could have ASKED!
 robbed: The brakes are bad anyway! Ha!
 robbed: I know what your plate says!
 robbed: My golf clubs! Not the golf clubs!
-robbed: Mum said this would happen!
+robbed: Mom said this would happen!
 robbed: It's not even paid off!
 robbed: The radio is stuck on polka! Enjoy!
 robbed: I hope the seat is wet!

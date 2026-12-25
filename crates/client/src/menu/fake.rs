@@ -526,7 +526,7 @@ fn serve(
         Status::Connecting if plan.wait <= 0.0 => {
             if plan.join.as_deref() == Some("FULL") {
                 *session = outside(session);
-                session.error = Some("That room is full. Ask your friends for a new code.".into());
+                session.error = Some("That lobby is full. Ask your friends for a new code.".into());
                 return;
             }
             let lobby = listing().lobbies.into_iter().find(|l| plan.join.as_ref() == Some(&l.code));

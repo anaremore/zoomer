@@ -486,7 +486,7 @@ fn four_players_play_a_match() {
     late.ask(Request::Join(bots[0].room().code.clone()));
     bots.push(late);
     run(&mut bots, 5, |b| b[4].session.error.is_some());
-    assert_eq!(bots[4].session.error.as_deref(), Some("That room is full."));
+    assert_eq!(bots[4].session.error.as_deref(), Some("That lobby is full."));
     assert_eq!(bots[4].session.status, Status::Offline);
     bots.pop();
 

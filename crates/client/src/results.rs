@@ -282,7 +282,7 @@ fn buttons(game: &Game, settings: &Settings, names: Names) -> Vec<Button> {
     }
     // Its key has no room beside the leaderboard.
     all.push(button(Id::SaveClip, "Save a clip", String::new()));
-    all.push(button(Id::QuitToMenu, "Menu", String::new()));
+    all.push(button(Id::QuitToMenu, "Main menu", String::new()));
     all
 }
 

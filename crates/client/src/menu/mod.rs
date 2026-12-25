@@ -2659,7 +2659,7 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     }
     match m {
         Move::Back => ctx.back(),
-        // Enter in a field moves on, except that a room code is ready to use.
+        // Enter in a field moves on, except that a lobby code is ready to use.
         Move::Confirm if focus == Id::Say && protocol::clean_say(&ctx.chat.text).is_none() => {}
         Move::Confirm if is_field(focus) && !matches!(focus, Id::Code | Id::Say | Id::FriendCode | Id::Host) && !unlocks => {
             act(ctx, items, Move::Down);

@@ -2328,8 +2328,8 @@ fn camera(
     let rush = if game.ending().is_some() || game.film.shot().is_some() || game.world.foot.is_some() { 0.0 } else { rush };
     let flash = ((game.shake - 0.6) * 1.5).clamp(0.0, 1.0) * effects;
     print.settings = Vec4::new(rush, t % 100.0, flash, effects);
-    print.grey = game.grey;
-    print.ball = if game.grey > 0.0 { ball_on_screen(&game.world, transform, projection) } else { Vec4::ZERO };
+    print.gray = game.gray;
+    print.ball = if game.gray > 0.0 { ball_on_screen(&game.world, transform, projection) } else { Vec4::ZERO };
 }
 
 /// Shows where the ball will go if you hit it as you are driving now.

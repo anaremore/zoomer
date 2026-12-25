@@ -304,7 +304,7 @@ pub static ITEMS: [Item; 111] = [
     item("golden", "Gold spokes", 3_500, Make::Wheels(trim::golden), "Eight of them on every wheel"),
     item("turbofan", "Turbofans", 3_500, Make::Wheels(trim::turbofan), "Flat covers from long races at night"),
     item("citrus", "Orange slices", 2_500, Make::Wheels(trim::citrus), "Freshly squeezed around every bend"),
-    earned("donut", "Doughnuts", Make::Wheels(trim::donut), "With sprinkles. Do not lick"),
+    earned("donut", "Donuts", Make::Wheels(trim::donut), "With sprinkles. Do not lick"),
     item("poke", "Long irons", 14_000, Make::Wheels(trim::poke), "Wires that arrive before you do. Houston style, mind the curb"),
 
     item("glow_teal", "Lagoon glow", 2_500, Make::Glow(&[0x25E0D0]), "The street lights up under you"),

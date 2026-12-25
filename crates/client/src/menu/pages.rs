@@ -919,7 +919,7 @@ fn problem(session: &Session) -> Option<El> {
     Some(el.kids([medium(text, 24.0, CREAM).wrap(590.0)]))
 }
 
-/// Outside any room: open one or join one.
+/// Outside any lobby: open one or join one.
 fn door(v: &View, rows: Rows) -> Vec<El> {
     let listing = &v.session.listing;
     let mut own = panel(490.0).kids([
@@ -938,7 +938,7 @@ fn door(v: &View, rows: Rows) -> Vec<El> {
     if listing.gate == Gate::Open {
         own = own.kids([
             space(10.0),
-            rows.field(Id::Code, "Room code", &v.menu.code, "from a friend", 260.0),
+            rows.field(Id::Code, "Lobby code", &v.menu.code, "from a friend", 260.0),
             if v.menu.code.is_empty() {
                 rows.waiting("Join", 40.0)
             } else {
@@ -1161,7 +1161,7 @@ fn new_lobby(v: &View, rows: Rows) -> Vec<El> {
 
 fn locked(v: &View, rows: Rows) -> Vec<El> {
     let lobby = v.session.listing.lobbies.iter().find(|l| l.code == v.menu.wanted);
-    let name = lobby.map_or(format!("Room {}", v.menu.wanted), |l| l.name.clone());
+    let name = lobby.map_or(format!("Lobby {}", v.menu.wanted), |l| l.name.clone());
     let mut title = line(16.0).kids([padlock(CREAM), bold(name, 27.0, CREAM)]);
     title.node.padding = UiRect::axes(px(16), px(0));
     let mut all = vec![
@@ -1198,7 +1198,7 @@ fn board(v: &View, rows: Rows) -> Vec<El> {
         Id::Plate => ("LICENSE PLATE", v.menu.plate.clone()),
         Id::Server => ("SERVER ADDRESS", v.settings.server.clone()),
         Id::Host => ("SERVER ADDRESS", v.menu.host.clone()),
-        Id::Code => ("ROOM CODE", v.menu.code.clone()),
+        Id::Code => ("LOBBY CODE", v.menu.code.clone()),
         Id::FriendCode => ("FRIEND CODE", v.menu.friend_code.clone()),
         Id::LobbyName => ("LOBBY NAME", v.menu.lobby_name.clone()),
         Id::Password => ("PASSWORD", hidden(&v.menu.password)),
@@ -1456,7 +1456,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let people = panel(660.0).kids([
         line(20.0).kids([
             column(-6.0).kids([
-                medium("Room code", 22.0, DIM),
+                medium("Lobby code", 22.0, DIM),
                 medium(
                     if room.locked { "Friends need the password too" } else { "Tell your friends" },
                     18.0,
@@ -1484,7 +1484,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             },
         ]),
     ])
-    .kids(known.then(|| medium("Others can recognise you by your friend code, also under another name", 17.0, DIM)));
+    .kids(known.then(|| medium("Others can recognize you by your friend code, also under another name", 17.0, DIM)));
 
     let color = me.map_or("", |p| PLAYER_COLORS[p.color as usize % PLAYER_COLORS.len()].0);
     let mut options = panel(660.0).kids([rows.stepper(
@@ -1532,7 +1532,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             el
         }
     }]);
-    options = options.kids([rows.button(Id::Leave, "Leave the room", 30.0)]);
+    options = options.kids([rows.button(Id::Leave, "Leave the lobby", 30.0)]);
 
     let mut side_by_side = line(22.0);
     side_by_side.node.align_items = AlignItems::Start;
@@ -1609,21 +1609,21 @@ pub fn what_next(v: &View, room: &Room, rows: Rows, width: f32) -> El {
     let mut actions = panel(width);
     if v.session.alone {
         return actions.kids([
-            rows.button(Id::Again, "Again", 38.0),
+            rows.button(Id::Again, "Go again", 38.0),
             rows.button(Id::Else, "Change the setup", 34.0),
             rows.button(Id::Leave, "Main menu", 28.0),
         ]);
     }
     actions = if now.you == now.host {
         actions.kids([
-            rows.button(Id::Again, "Same again", 34.0),
+            rows.button(Id::Again, "Go again", 34.0),
             rows.button(Id::Else, "Pick something else", 34.0),
             rows.button(Id::ToLobby, "Back to the lobby", 28.0),
         ])
     } else if !now.hosted() {
         let ready = now.players.iter().any(|p| p.id == now.you && p.ready);
         actions.kids([
-            rows.button(Id::Ready, if ready { "Wait, not yet" } else { "Play again" }, 38.0),
+            rows.button(Id::Ready, if ready { "Wait, not yet" } else { "Go again" }, 38.0),
             rows.button(Id::ToLobby, "Back to the lobby", 28.0),
         ])
     } else {
@@ -1790,7 +1790,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         {
             let mut below = line(22.0);
             below.node.align_items = AlignItems::Start;
-            below = below.kids([actions.kids([friends_button(v, rows, 28.0), rows.button(Id::Leave, "Leave the room", 28.0)])]);
+            below = below.kids([actions.kids([friends_button(v, rows, 28.0), rows.button(Id::Leave, "Leave the lobby", 28.0)])]);
             if v.session.house.chat { below.kids([chat_box(v, rows, 698.0, 124.0)]) } else { below }
         },
     ]
@@ -1819,7 +1819,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     list = list.kids([
         rows.button(Id::OpenSettings, "Settings", 46.0),
         friends_button(v, rows, 46.0),
-        rows.button(Id::QuitToMenu, if online && v.menu.sure == Some(Id::QuitToMenu) { "Really leave?" } else if looks_on { "Leave the lobby" } else if online { if v.session.room.as_ref().is_some_and(|r| r.setup.is_meet()) { "Leave the meet" } else { "Leave the match" } } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
+        rows.button(Id::QuitToMenu, if online && v.menu.sure == Some(Id::QuitToMenu) { "Really leave?" } else if looks_on { "Leave the lobby" } else if online { if v.session.room.as_ref().is_some_and(|r| r.setup.is_meet()) { "Leave the meet" } else { "Leave the match" } } else if v.watching { "Stop watching" } else { "Main menu" }, 46.0),
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" })];
     // Beside the list, because four players and a meet's extra rows are too much below each other.
@@ -1846,7 +1846,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     if online {
         let meet = v.session.room.as_ref().filter(|r| r.setup.is_meet());
         // Those who went straight in have never seen it.
-        let code = meet.map(|r| line(14.0).kids([medium("Room code", 22.0, DIM), bold(r.code.to_uppercase(), 34.0, ACCENT)]));
+        let code = meet.map(|r| line(14.0).kids([medium("Lobby code", 22.0, DIM), bold(r.code.to_uppercase(), 34.0, ACCENT)]));
         beside = beside.kids([panel(520.0).kids(code).kids([medium(if closing { table::CLOSES } else if meet.is_some() { "The meet goes on, and friends can drive right in" } else { "The match keeps going" }, 22.0, CREAM)])]);
     }
     let mut both = line(22.0).kids([list, beside.kids(voices_panel)]);

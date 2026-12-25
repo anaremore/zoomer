@@ -148,9 +148,9 @@ pub fn on_top(car: CarKind) -> (Vec3, f32) {
     }
 }
 
-/// Two grey horns on a rail, looking ahead.
+/// Two gray horns on a rail, looking ahead.
 fn horns(car: CarKind) -> Shape {
-    const GREY: Rgb = 0xC9CEDC;
+    const GRAY: Rgb = 0xC9CEDC;
     let mut m = Shape::new();
     m.cube(Vec3::new(0.0, -0.03, 0.0), Vec3::new(0.46, 0.03, 0.05), CHROME);
     if car == CarKind::Police {
@@ -162,8 +162,8 @@ fn horns(car: CarKind) -> Shape {
         let mut one = Shape::new();
         // Its mouth is up here, and looks ahead once it lies down.
         let bell = [(0.030, -0.10), (0.034, 0.0), (0.050, 0.08), (0.085, 0.15), (0.108, 0.19), (0.112, 0.20)];
-        one.lathe(Vec3::ZERO, &bell, 14, |_| GREY);
-        one.lathe(Vec3::ZERO, &[(0.112, 0.20), (0.100, 0.195), (0.070, 0.14), (0.0, 0.10)], 14, |i| [GREY, 0x8A90A6, DARK][i]);
+        one.lathe(Vec3::ZERO, &bell, 14, |_| GRAY);
+        one.lathe(Vec3::ZERO, &[(0.112, 0.20), (0.100, 0.195), (0.070, 0.14), (0.0, 0.10)], 14, |i| [GRAY, 0x8A90A6, DARK][i]);
         // What makes the noise, and its cap.
         one.lathe(Vec3::ZERO, &[(0.0, -0.17), (0.055, -0.17), (0.058, -0.09), (0.030, -0.08)], 12, |_| 0x5C6178);
         one.lathe(Vec3::ZERO, &[(0.022, 0.13), (0.026, 0.165), (0.0, 0.18)], 10, |_| 0xF0BE3C);

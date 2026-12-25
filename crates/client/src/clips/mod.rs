@@ -67,7 +67,7 @@ pub struct Kept {
     notes: Vec<Note>,
     signals: Signals,
     emotes: Emotes,
-    /// Shaking, scraping, and how grey it is.
+    /// Shaking, scraping, and how gray it is.
     feel: [f32; 3],
     /// We only watched somebody else.
     onlooker: bool,
@@ -192,7 +192,7 @@ pub fn keep(
             notes: tape.take().collect(),
             signals: *signals,
             emotes: emotes.clone(),
-            feel: [game.shake, game.scraping, game.grey],
+            feel: [game.shake, game.scraping, game.gray],
             onlooker: game.onlooker,
             seed: game.seed,
             density: game.density,

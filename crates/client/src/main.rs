@@ -236,7 +236,7 @@ pub struct Game {
     /// What lies between two steps, for the picture.
     glide: glide::Glide,
     /// How black and white the world is, 0..1, as a ghost sees it.
-    pub grey: f32,
+    pub gray: f32,
     pub tally: finale::Tally,
     /// What the mode itself pays, on top of that.
     pub purse: purse::Purse,
@@ -330,7 +330,7 @@ impl Game {
             guest: None,
             film: default(),
             glide: default(),
-            grey: 0.0,
+            gray: 0.0,
             tally: default(),
             purse: default(),
             chain: default(),
@@ -392,7 +392,7 @@ impl Game {
         (self.thought, self.thinks_in) = default();
         (self.finale, self.wreck, self.tally, self.helped, self.guest) = (None, None, default(), false, None);
         self.purse = default();
-        (self.film, self.grey) = (default(), 0.0);
+        (self.film, self.gray) = (default(), 0.0);
         let setup = sim::Setup {
             road: self.road,
             mode: self.mode,
@@ -1125,8 +1125,8 @@ fn advance(
     }
     game.callouts.tick(dt);
     // Slowly, so that it never flashes.
-    let grey = if game.world.is_ghost() { 1.0 } else { 0.0 };
-    game.grey += (grey - game.grey).clamp(-dt / 0.9, dt / 0.9);
+    let gray = if game.world.is_ghost() { 1.0 } else { 0.0 };
+    game.gray += (gray - game.gray).clamp(-dt / 0.9, dt / 0.9);
     if game.fixed_start && game.intro().is_none() {
         game.restart(game.world.car.kind);
     }
@@ -1425,7 +1425,7 @@ fn advance(
                 game.chain.cut = true;
                 // An ordinary one has no word, like any other near miss.
                 if tight || left < 0.4 {
-                    let what = if tight { "THREADED IT" } else { "LAST SECOND" };
+                    let what = if tight { "SQUEEZED IN" } else { "LAST SECOND" };
                     game.callouts.push(Callout::new(Kind::Cut, what, 1.0).worth(points));
                 }
             }

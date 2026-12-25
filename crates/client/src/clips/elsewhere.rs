@@ -40,7 +40,7 @@ fn end(mut child: Child) -> Result<(), String> {
 /// Nothing about who made it or with what.
 const PLAIN: [&str; 6] = ["-map_metadata", "-1", "-fflags", "+bitexact", "-f", "mp4"];
 
-/// Some distributions leave out what they have no licence for, and that only shows when it is used.
+/// Some distributions leave out what they have no license for, and that only shows when it is used.
 fn can_write() -> Result<(), String> {
     let tiny = ["-f", "lavfi", "-i", "color=s=128x128:d=0.1", "-pix_fmt", "yuv420p", "-c:v", "h264", "-f", "null", "-"];
     end(ffmpeg(&tiny.map(OsStr::new))?)

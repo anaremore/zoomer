@@ -229,8 +229,7 @@ const BANNERS: [(f32, &str, Rgb, Icon); 5] = [
 ];
 
 /// Everybody who paid for a board. None of them exist.
-const SPONSORS: [(Icon, Face, &str, &str, [Rgb; 3]); 10] = [
-    (Icon::Soda, Face::Fat, "19TH HOLE", "SODA", [0x8A3F6A, CREAM, AMBER]),
+const SPONSORS: [(Icon, Face, &str, &str, [Rgb; 3]); 9] = [
     (Icon::Tire, Face::Slab, "BOGEY BRAKES", "ALMOST STOP", [DARK, AMBER, ORANGE]),
     (Icon::Shovel, Face::Script, "Divot & Sons", "TURF REPAIR", [0x3E8A72, CREAM, AMBER]),
     (Icon::Pizza, Face::Fat, "Slice", "PIZZA", [ORANGE, CREAM, AMBER]),

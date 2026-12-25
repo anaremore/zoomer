@@ -167,7 +167,7 @@ fn leave(v: &View, rows: Rows) -> El {
     let mut el = rows.button(Id::Leave, match v.menu.sure == Some(Id::Leave) {
         true => "Really leave?",
         false if v.session.alone => "Give up",
-        false => "Leave the room",
+        false => "Leave the lobby",
     }, 24.0);
     el.node.width = px(230);
     if rows.focused(Id::Leave) { el } else { el.fill(EMPTY.with_alpha(0.55)) }

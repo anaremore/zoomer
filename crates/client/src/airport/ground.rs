@@ -21,7 +21,7 @@ const FIELD: f32 = -0.3;
 /// What the road is painted in at `s`.
 fn painted(s: f32) -> Paint {
     match s {
-        _ if s < HALL.from => hall::KERB,
+        _ if s < HALL.from => hall::CURB,
         _ if s < HALL.to => hall::FLOOR,
         _ if s < HULL.from => apron::TAXIWAY,
         _ if s < HULL.to => hull::DECK,

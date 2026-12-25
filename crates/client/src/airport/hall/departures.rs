@@ -1,4 +1,4 @@
-//! Everything before the hall: the terminal and its kerb on the left, long-stay parking, taxis and a hotel on the right.
+//! Everything before the hall: the terminal and its curb on the left, long-stay parking, taxis and a hotel on the right.
 //! s -210 to 460.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -48,7 +48,7 @@ fn on_road(m: &mut Shape, text: &str, s: f32, (high, long): (f32, f32), color: R
 const BAY: f32 = 30.0;
 const BAYS: usize = 18;
 const FIRST: f32 = -210.0;
-/// The kerb, the columns, the front of glass and the wall behind it all, across the road.
+/// The curb, the columns, the front of glass and the wall behind it all, across the road.
 const CURB: f32 = -18.4;
 const POST: f32 = -23.6;
 const GLASS: f32 = -30.0;
@@ -91,14 +91,14 @@ fn bay(i: usize) -> Shape {
         m.quad(r(k + 1, 0.0), r(k, 0.0), r(k, 0.75), r(k + 1, 0.75), CREAM);
         wall(&mut m, 1.0, REAR, (-t(k) * BAY, -t(k + 1) * BAY), (0.0, 14.9), NIGHT);
     }
-    // Tubes of light under it, over the kerb.
+    // Tubes of light under it, over the curb.
     for k in 0..4 {
         let z = -(k as f32 + 0.5) * BAY / 4.0;
         let y = roof(-20.5, (k as f32 + 0.5) / 4.0) - 0.45;
         m.cube(v(-20.5, y + 0.12, z), v(0.7, 0.2, 5.0), DARK).glowing().cube(v(-20.5, y, z), v(0.5, 0.1, 4.8), LAMP).lit();
     }
     front(&mut m, i);
-    // A lane to stop in, and the kerb.
+    // A lane to stop in, and the curb.
     let mut low = Shape::new();
     low.floor((CURB, -13.82), (-BAY, 0.0), 0.0, 0x545D74);
     for k in 0..5 {
@@ -127,7 +127,7 @@ fn bay(i: usize) -> Shape {
     along(&m, s)
 }
 
-/// It stands at the kerb and holds the roof with four arms.
+/// It stands at the curb and holds the roof with four arms.
 fn column(m: &mut Shape) {
     m.lathe(v(POST, STEP, 0.0), &[(0.95, 0.0), (0.95, 0.7), (0.62, 0.95), (0.46, 5.2), (0.55, 5.7), (0.0, 5.9)], 12, |i| if i < 2 { YELLOW } else { WHITE });
     for (x, z) in [(-16.6, 4.4), (-16.6, -4.4), (-29.0, 3.6), (-29.0, -3.6)] {
@@ -227,7 +227,7 @@ fn shadow(m: &mut Shape, what: usize, color: Rgb) {
 const DESKS: [(usize, Icon, &str); 4] =
     [(0, Icon::Ticket, "CHECK IN"), (4, Icon::Eye, "PASSPORTS"), (12, Icon::Cup, "LAST COFFEE"), (16, Icon::Bell, "COMPLAINTS")];
 
-/// What stands at the kerb and hangs over it.
+/// What stands at the curb and hangs over it.
 fn things(m: &mut Shape, i: usize) {
     let r = |k: i32| rand(i as i32 * 7 + 3, k);
     if let Some(&(_, what, big)) = DESKS.iter().find(|d| d.0 == i) {
@@ -268,7 +268,7 @@ fn things(m: &mut Shape, i: usize) {
     }
 }
 
-/// Those that stop for only a minute, in the lane at the kerb.
+/// Those that stop for only a minute, in the lane at the curb.
 fn cars() -> Shape {
     let mut m = Shape::new();
     for (k, s) in [-172.0, -118.0, -96.0, -64.0, -20.0, 12.0, 28.0, 96.0, 118.0, 168.0, 205.0, 238.0, 290.0].into_iter().enumerate() {
