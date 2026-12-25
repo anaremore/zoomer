@@ -1404,7 +1404,11 @@ impl Shape {
         const SLOTS: u32 = 13;
         let mut seen = vec![u32::MAX; 1 << SLOTS];
         let mut kept: Vec<usize> = Vec::with_capacity(count);
+        // A single corner that is not a number can keep the whole mesh from being drawn on a Mac.
+        let sound = |i: &usize| self.positions[i / 3 * 3..].iter().take(3).all(|p| p.is_finite());
+        debug_assert!((0..count).all(|i| sound(&i)), "a corner of this shape is not a number");
         let indices: Vec<u32> = (0..count)
+            .filter(sound)
             .map(|i| {
                 let it = corner(i);
                 let mixed = it.iter().fold(0_u64, |h, &v| {
