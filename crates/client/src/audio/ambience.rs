@@ -1,5 +1,7 @@
 //! Sounds that are always there: wind, tires, rain, scraping and the sea.
 
+use std::f32::consts::TAU;
+
 use super::{
     dsp::{BLOCK, Noise, Ramp, Sine, Smooth, Svf, lerp, smoothstep},
     mixer::Drive,
@@ -142,7 +144,8 @@ impl Ambience {
         self.scrub_level.aim(scrub * moving);
         self.scrub_band.set(760.0 + 420.0 * fast, 2.2, self.rate);
 
-        self.time += dt;
+        // Both waves below are back at their start by then. Without an end the steps get too small to add after some hours.
+        self.time = (self.time + dt) % (100.0 * TAU);
         let sea = self.sea.tick(1.0 - 0.9 * smoothstep(4.0, 38.0, speed));
         for (i, level) in self.sea_level.iter_mut().enumerate() {
             // Two slow waves that never line up the same way twice.
