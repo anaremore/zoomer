@@ -524,6 +524,8 @@ impl Boards {
         self.server = Some(server.to_owned());
         (self.office, self.desk, self.seat, self.ranked, self.fetching) = (None, None, None, None, None);
         (self.week_again, self.rounds_again) = (0.0, 5.0);
+        // The round that just ended stays with the server it was for.
+        (self.fate, self.latest, self.near, self.among) = (Fate::None, None, None, None);
         self.sent.clear();
         self.unsaved.clear();
         self.look();
@@ -559,9 +561,10 @@ impl Boards {
         }
     }
 
-    /// It may not have it. A round that waits for its verdict has brought one too, and says so itself.
+    /// It may not have it. A round that waits for its verdict has brought one too, as has a seat
+    /// that isn't proven yet, and they say so themselves.
     fn not_carded(&mut self) {
-        if self.sent.is_empty() {
+        if self.sent.is_empty() && self.seat.as_ref().is_none_or(|s| s.1.is_some()) {
             self.carding = None;
         }
     }
@@ -743,13 +746,14 @@ impl Boards {
                         self.throw_away(&name);
                     }
                     self.hand_in(settings);
-                } else if self.fate == Fate::HandingIn && self.latest.as_ref() != Some(&name) {
+                } else if self.fate == Fate::HandingIn && self.latest.as_ref().is_some_and(|l| *l != name && self.waiting().contains(l)) {
                     // The latest one has waited for this one, and gets its try right away.
                     self.hand_in(settings);
                 }
             }
             News::Card(true) => self.carded(),
-            News::Card(false) => self.not_carded(),
+            // It was sent alone, so a round on its way has another one.
+            News::Card(false) => self.carding = None,
             News::Proven(yes) => {
                 if let Some(seat) = &mut self.seat {
                     seat.1 = Some(yes);
@@ -1133,6 +1137,28 @@ mod tests {
         assert!(b.sent.contains_key("b.round"));
         says(&mut b, "b.round", Verdict::Later);
         assert!(b.sent.is_empty() && b.waiting().len() == 2);
+        // Without the latest, the others have time.
+        b.hand_in(&hides);
+        (b.latest, b.fate) = (Some("gone.round".into()), Fate::HandingIn);
+        says(&mut b, "b.round", Verdict::Later);
+        assert!(b.sent.is_empty());
+
+        // A round whose card still has the name is with the judge when the server doesn't take the new one.
+        (b.card, b.carding) = (public.clone(), None);
+        b.sent.insert("a.round".into(), 1);
+        b.new_card(&hides);
+        b.hear(News::Card(false), &hides);
+        says(&mut b, "a.round", counts);
+        assert!(b.card == public);
+
+        // A seat waits for the verdict of a round, which says nothing about the card of the seat.
+        b.card = None;
+        b.seat = Some((("ABCD".into(), Default::default()), None));
+        b.new_card(&hides);
+        b.sent.insert("b.round".into(), 1);
+        says(&mut b, "b.round", Verdict::Later);
+        b.hear(News::Proven(true), &hides);
+        assert!(b.card.is_some());
         let _ = std::fs::remove_dir_all(folder);
     }
 }

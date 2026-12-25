@@ -447,13 +447,14 @@ impl Store {
         Ok(place)
     }
 
-    /// How a player wants to be shown from now on. Those we don't know stay unknown.
-    pub fn card(&mut self, player: Id, card: &Card) -> Result<()> {
+    /// How a player wants to be shown from now on, and whether they are. Those we don't know stay unknown.
+    pub fn card(&mut self, player: Id, card: &Card) -> Result<bool> {
         self.db.execute(
             "UPDATE players SET name = ?2, shown = ?3, at = ?4 WHERE id = ?1 AND at < ?4",
             params![player.0, card.name, card.shown as u8, card.at as i64],
         )?;
-        Ok(())
+        let shown = "SELECT EXISTS (SELECT 1 FROM players WHERE id = ?1 AND name = ?2 AND shown = ?3)";
+        Ok(self.db.query_row(shown, params![player.0, card.name, card.shown as u8], |r| r.get(0))?)
     }
 
     /// Throws out what is over: old weeks, the rounds behind them, and those who left.

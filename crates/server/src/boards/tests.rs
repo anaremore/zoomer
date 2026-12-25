@@ -411,6 +411,8 @@ async fn how_somebody_is_shown_always_counts() {
     let round = robin.sign_recording(&by_bot(setup(&visit.week().await, CarKind::Coupe))).unwrap();
     let days = now() + 2 * CLOCKS;
     let shown = |shown, later| card("Robin", shown, days + later).sign(&robin).unwrap();
+    // Nobody knows them yet, so the game has to say it again: a round with an older card may follow.
+    assert_eq!(visit.ask(Ask::Card(shown(Shown::Hidden, 1))).await, Some(Reply::Card(false)));
     assert!(matches!(visit.hand_in(round.clone(), shown(Shown::Name, 0)).await, Verdict::Counts { best: true, .. }));
     assert_eq!(visit.listing(board(true)).await.rows[0].name, "Robin");
     // For the server they are at least a second apart, as they are for the player.
@@ -418,7 +420,10 @@ async fn how_somebody_is_shown_always_counts() {
     assert!(matches!(visit.hand_in(round, shown(Shown::Hidden, 1)).await, Verdict::Counts { best: false, .. }));
     assert_eq!(visit.listing(board(true)).await.rows[0].name, "");
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    assert_eq!(visit.ask(Ask::Card(shown(Shown::Name, 2))).await, Some(Reply::Card(true)));
+    // The clock is right again. What was signed before that doesn't count, and isn't said to.
+    let right = |shown, at| Ask::Card(card("Robin", shown, at).sign(&robin).unwrap());
+    assert_eq!(visit.ask(right(Shown::Name, now())).await, Some(Reply::Card(true)));
+    assert_eq!(visit.ask(right(Shown::Hidden, now() - 60)).await, Some(Reply::Card(false)));
     assert_eq!(visit.listing(board(true)).await.rows[0].name, "Robin");
     table.close().await;
 }

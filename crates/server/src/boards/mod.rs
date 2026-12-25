@@ -353,7 +353,8 @@ impl Clerk {
                 let _ = tell.send(round.map_or(Reply::Later, |r| Reply::Round(number, r)));
             }
             Job::Card(card, tell) => {
-                let taken = open_card(&card).is_some_and(|(id, card)| self.with(|s| s.card(id, &card)).is_some());
+                // Otherwise the game tells it again. A result with an older card may still be on its way.
+                let taken = open_card(&card).is_some_and(|(id, card)| self.with(|s| s.card(id, &card)) == Some(true));
                 let _ = tell.send(Reply::Card(taken));
             }
             Job::HandIn { from, round, card, tell } => {
@@ -468,10 +469,13 @@ fn said(added: Added) -> Verdict {
 }
 
 /// A card that is properly signed, with a name as names are here. One from far in the future is
-/// taken for one of tomorrow: that clock is wrong, and later cards have to count again.
+/// taken for one of right now: that clock is wrong, and later cards have to count again.
 fn open_card(card: &[u8]) -> Option<(Id, Card)> {
     let (id, mut card) = Card::open(card).ok()?;
-    card.at = card.at.min(now() + CLOCKS);
+    let now = now();
+    if card.at > now + CLOCKS {
+        card.at = now;
+    }
     (clean_name(&card.name) == card.name).then_some((id, card))
 }
 
