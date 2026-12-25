@@ -350,7 +350,9 @@ async fn a_true_round_counts_and_nothing_else_does() {
     let mut fresh = 0;
     let stolen = play(round.setup, |_| {
         fresh += 1;
-        Input { run: fresh < COUNTDOWN_TICKS, ..inputs.take() }
+        // Somebody whose car broke down really runs, and would never arrive without it.
+        let input = inputs.take();
+        Input { run: input.run || fresh < COUNTDOWN_TICKS, ..input }
     });
     assert_eq!(stolen.claim, round.claim);
     assert!(stolen.encode() != body);

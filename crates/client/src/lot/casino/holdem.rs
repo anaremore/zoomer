@@ -105,7 +105,8 @@ pub fn lies(t: &Table, me: Option<usize>, hole: Option<[Card; 2]>) -> Vec<Lie> {
 
 /// What stands over a seat, and whether it is their turn.
 pub fn label(t: &Table, at: usize, session: &Session) -> Option<(String, bool)> {
-    let seat = t.seats[at].as_ref()?;
+    // There are more signs than seats: the last ones belong to the machines.
+    let seat = t.seats.get(at)?.as_ref()?;
     let who = called(seat, session);
     let did = match (t.stage, seat.did) {
         (Stage::Over, _) if seat.paid > 0 => format!("+{}", thousands(seat.paid as u32)),
