@@ -1612,7 +1612,7 @@ pub fn what_next(v: &View, room: &Room, rows: Rows, width: f32) -> El {
 
 fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let golf = room.setup.mode == Mode::Golf;
-    let (putts, endless, chase) = (room.setup.is_putt(), room.setup.is_cut_up(), room.setup.is_getaway());
+    let (putts, endless, chase, tug) = (room.setup.is_putt(), room.setup.is_cut_up(), room.setup.is_getaway(), room.setup.tug);
     let cell = |width: f32, el: El| {
         El::new(Node { width: px(width), justify_content: JustifyContent::End, ..default() }).kids([el])
     };
@@ -1638,8 +1638,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             cell(120.0, small("Style")),
             cell(150.0, small("Score")),
         ]
-    } else if endless || chase {
-        vec![cell(190.0, small(if chase { "Points" } else { "Best run" }))]
+    } else if endless || chase || tug {
+        vec![cell(190.0, small(if tug { "Goals" } else if chase { "Points" } else { "Best run" }))]
     } else {
         vec![cell(150.0, small("Time"))]
     };
@@ -1649,10 +1649,11 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let sorted = ranking(&room.players, room.setup.mode);
     let winner = sorted.first().filter(|p| p.result.is_some_and(|r| r.holed));
     let table = sorted.iter().enumerate().map(|(i, p)| {
-        let finished = p.result.filter(|r| r.holed);
+        // Both of a team have won, and the others have goals as well.
+        let finished = p.result.filter(|r| r.holed || tug);
         // Only the winner's row stands out.
-        let first = finished.is_some() && i == 0;
-        let place = finished.map_or("-".into(), |_| (i + 1).to_string());
+        let first = if tug { p.result.is_some_and(|r| r.holed) } else { finished.is_some() && i == 0 };
+        let place = if tug { String::new() } else { finished.map_or("-".into(), |_| (i + 1).to_string()) };
         // Choosing one of the others leads to more about them.
         let id = Id::Person(p.id);
         let (cream, dim) = (rows.ink(id, CREAM), rows.ink(id, DIM));
@@ -1673,6 +1674,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         let value = |t: String| medium(t, 28.0, cream);
         let best = |t: String| bold(t, 36.0, if first { rows.ink(id, ACCENT) } else { cream });
         let cells = match finished {
+            Some(r) if tug => vec![cell(190.0, best(r.points.to_string()))],
+            None if tug => vec![medium("Left", 24.0, dim)],
             None if p.deaths >= sim::LIVES => vec![medium("DNF, out of lives", 24.0, dim)],
             None if endless || chase => vec![medium("No points", 24.0, dim)],
             None => vec![medium("Did not finish", 24.0, dim)],
@@ -1702,6 +1705,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     });
     let cards: Vec<El> = cards.collect();
     let title = match winner {
+        Some(_) if tug => if sorted.iter().any(|p| p.id == room.you && p.result.is_some_and(|r| r.holed)) { "YOU WIN!" } else { "THEY WIN" }.into(),
+        None if tug => "ALL SQUARE".into(),
         Some(p) if p.id == room.you => "YOU WIN!".into(),
         Some(p) => format!("{} wins", p.name).to_uppercase(),
         None if endless || chase => "NOBODY SCORED".into(),
@@ -1717,7 +1722,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         })
         .map(|text| medium(text, 24.0, ACCENT).inset())
         .collect();
-    if !putts && !endless && !chase && !v.settings.owns(here) && !sorted.iter().any(|p| p.result.is_some_and(|r| r.won == Some(here))) {
+    if !putts && !endless && !chase && !tug && !v.settings.owns(here) && !sorted.iter().any(|p| p.result.is_some_and(|r| r.won == Some(here))) {
         let hint = format!("Still out there: {}. Steal it, then finish in it", here.spec().name);
         prize.push(medium(hint, 24.0, DIM).inset());
     }
@@ -1727,7 +1732,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     if v.session.alone {
         return vec![
             bold(&title, if title.chars().count() > 14 { 70.0 } else { 88.0 }, CREAM).shadow(5.0),
-            panel(width).kids([header]).kids(table).kids([space(2.0), medium("All rounds together. Crime paid for whoever is on top.", 20.0, DIM).inset()]),
+            panel(width).kids([header]).kids(table).kids([space(2.0), medium(if tug { "First to three goals. If it is level, it goes by whose half the ball is in." } else { "All rounds together. Crime paid for whoever is on top." }, 20.0, DIM).inset()]),
             actions,
         ];
     }
@@ -1744,6 +1749,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                     "Score is time plus 5 seconds a stroke. Style takes strokes off. Lowest wins."
                 } else if endless {
                     "Everybody's best single run"
+                } else if tug {
+                    "First to three goals. If it is level, it goes by whose half the ball is in."
                 } else if chase {
                     "All rounds together. Crime paid for whoever is on top."
                 } else {

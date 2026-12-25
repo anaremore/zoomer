@@ -65,7 +65,7 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   course and counts who wins. `ROAD`, `PLAYERS`, `SKILL`, `DENSITY` and `KIND` (the robber's car) pick what to play.
   `cargo run -- --net-alone --road 0 --net-shots DIR --net-rounds 2` plays rounds by itself, with pictures of what happens.
 - Tug of War, a giant ball between two teams, isn't in any menu yet, and servers don't allow it: `cargo run --release -- --tug` is a
-  grey rehearsal against three bots, and `--trouble 75,20,0,1` makes the way to the server as bad as that (ms each way, up to
+  match against three bots, and `--trouble 75,20,0,1` makes the way to the server as bad as that (ms each way, up to
   so many more, ms of silence every 9 s, percent lost). `--net-alone --tug --net-shots DIR` plays by itself. The ball, the pushes
   and what the server believes of them are in `crates/sim/src/tug.rs`. After any change there:
   `cargo test --release -p zoomer tug_on_all_lines -- --ignored --nocapture`, and
@@ -73,6 +73,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   how often it turns, and who rolls over. `RUNS`, `SECONDS`, `KIND` and `SKILL` pick what to play, `TRACE=7` shows that one.
   `tug_matches` there plays whole matches: how long a ball takes, who wins, and whether one alone has a chance against two.
   What a goal is worth and when it is over is in `sim::tug` too, who is on which side in `crates/server/src/rooms/tug.rs`.
+  What it looks like is in `crates/client/src/tug`: `stage.rs` what stands on the road, `board.rs` the score and the mark that
+  points at the ball, and `crane.rs` how the camera gets out of the ball's way.
 - Car Meet, the lot in front of a mall: everything solid there is in the tables at the top of `crates/sim/src/meet.rs`, who comes and
   goes is in `crates/server/src/rooms/lot.rs`, and what it looks like in `crates/client/src/lot`. It is in neither `Road::ALL` nor
   `Road::EVERY`: `cargo run -- --road 10 --race`.

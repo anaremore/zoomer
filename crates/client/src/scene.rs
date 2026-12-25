@@ -44,6 +44,7 @@ use crate::{
     signals::Signals,
     steel::{footing, hazard, lattice},
     track::{at, facing, heading, lying, on_road},
+    tug::{Crane, middle, outside},
     wear,
 };
 
@@ -1176,7 +1177,7 @@ pub fn spawn_world(
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
-    let mut bends = built.road.into_iter().peekable();
+    let (mut bends, mut signs) = (built.road.into_iter().peekable(), Vec::new());
     for (i, start) in chunks(own) {
         let shared = (look.scenery[variant(i)].clone(), along(road, start));
         match bends.next_if(|b| b.0 == i) {
@@ -1191,8 +1192,11 @@ pub fn spawn_world(
             }
         }
         if i.rem_euclid(6) == 3 && (start - COURSE_LENGTH).abs() > 150.0 {
-            spawn(look.sign.clone(), along(road, start));
+            signs.push(along(road, start));
         }
+    }
+    for place in signs {
+        commands.spawn((Ground, crate::tug::Overhead, Mesh3d(look.sign.clone()), MeshMaterial3d(look.ink.clone()), place));
     }
     let mut pieces = built.pieces;
     for i in 0..pieces.len() {
@@ -1601,21 +1605,24 @@ fn start_lamps(game: Res<Game>, mut lamps: Query<(&StartLamp, &mut Visibility)>,
 
 /// The camera on the way round the cars on the grid: where it is, what it looks at and
 /// how wide it sees. Ends exactly where `last` is, right behind the car.
-fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3), arrivals: bool) -> (Vec3, Vec3, f32) {
+fn intro_shot(w: &sim::World, left: f32, last: (Vec3, Vec3), arrivals: bool) -> (Vec3, Vec3, f32) {
+    let (road, car) = (w.road, &w.car);
+    // In a Tug of War half of them look back up the road.
+    let way = w.tug.as_ref().map_or(1.0, |_| sim::tug::way(w.me.into()));
     let done = 1.0 - (left / sim::INTRO).clamp(0.0, 1.0);
     let part = |from: f32, to: f32| ((done - from) / (to - from)).clamp(0.0, 1.0);
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-    let (front, middle) = if road == Road::CutUp { (car.s, 0.0) } else { (sim::GRID, sim::TEE_X + LANE_WIDTH / 2.0) };
-    let spot = |x: f32, y: f32, ahead: f32| at(road, x, y, front + ahead);
+    let (front, middle) = if road == Road::CutUp || w.tug.is_some() { (car.s, 0.0) } else { (sim::GRID, sim::TEE_X + LANE_WIDTH / 2.0) };
+    let spot = |x: f32, y: f32, ahead: f32| at(road, x * way, y, front + ahead * way);
     // The driver's face, and a point this far from it: right, up and ahead.
     let (spec, seat) = (car.kind.spec(), garage::fit(car.kind).eye);
     let face = |x: f32, y: f32, ahead: f32| {
-        at(road, car.x + seat.x + x, seat.y + y, car.s - seat.z + ahead)
+        at(road, car.x + (seat.x + x) * way, seat.y + y, car.s + (ahead - seat.z) * way)
     };
     if arrivals && done < 0.50 {
         // Somebody makes an entrance: all of the grid from the front, until everybody stands.
         let t = part(0.0, 0.50);
-        let (eye, aim) = (spot(middle + 4.4 - 1.4 * t, 1.5 + 0.7 * t, 12.5 - 1.5 * t), spot((middle + car.x) / 2.0, 3.2 - 1.9 * ease(t), -5.0));
+        let (eye, aim) = (spot(middle + 4.4 - 1.4 * t, 1.5 + 0.7 * t, 12.5 - 1.5 * t), spot((middle + car.x * way) / 2.0, 3.2 - 1.9 * ease(t), -5.0));
         return (eye, aim, 54.0 - 8.0 * ease(t));
     }
     if done < 0.36 {
@@ -1629,10 +1636,14 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3), arrival
         // the outside, because there is a car on its other side. No further out than the
         // center line, or oncoming traffic would drive through the camera.
         let t = part(if arrivals { 0.50 } else { 0.36 }, 0.68);
-        let side = if car.x < middle { -1.0 } else { 1.0 };
+        let side = if car.x * way < middle { -1.0 } else { 1.0 };
         let out = side * (spec.half_width + 0.95) - seat.x;
         let eye = face(out, 0.25, -13.0).lerp(face(out, 0.15, 2.6), 1.0 - (1.0 - t).powi(2));
         (eye, face(0.0, -0.25, 1.5 * (1.0 - t)), 44.0)
+    } else if w.tug.is_some() {
+        // From over the ball, with the goal behind it, back to the car.
+        let t = ease(part(0.72, 1.0));
+        (spot(7.0, 10.0, 38.0).lerp(last.0, t), spot(0.0, 4.0, sim::tug::APART + sim::tug::GOAL).lerp(last.1, t), 50.0)
     } else {
         // Down over the waiting traffic to behind the car.
         let t = ease(part(0.68, 1.0));
@@ -2128,7 +2139,7 @@ fn camera(
     mut sky: Single<&mut Transform, (With<SkyDome>, Without<Sea>)>,
     mut sea: Single<&mut Transform, (With<Sea>, Without<Eye>)>,
     mut smooth: Local<(f32, f32, f32, f32)>,
-    (mut foot, mut caddie, mut climber, mut last): (Local<crate::foot::View>, Local<palace::View>, Local<quarry::View>, Local<Vec3>),
+    (mut foot, mut caddie, mut climber, mut crane, mut last): (Local<crate::foot::View>, Local<palace::View>, Local<quarry::View>, Local<Crane>, Local<Vec3>),
 ) {
     let car = &game.world.car;
     let view = view(&game, &settings);
@@ -2136,7 +2147,7 @@ fn camera(
     let (x, fov, look, glance) = &mut *smooth;
     let road = game.world.road;
     if game.film.cut {
-        (*foot, *caddie, *fov) = default();
+        (*foot, *caddie, *crane, *fov) = default();
     }
     // Follow smoothly, but jump when a respawn changes lanes.
     let step = if game.film.cut || (car.x - *x).abs() > 3.0 { 1.0 } else { (dt * 9.0).min(1.0) };
@@ -2190,6 +2201,10 @@ fn camera(
         let reach = back.hypot(height - 0.9);
         eye = middle + turned * Vec3::new(0.0, rise.sin(), rise.cos()) * reach;
         aim = aim.lerp(middle, (glance_at.length() / 0.6).min(1.0));
+    }
+    let giant = middle(&game.world);
+    if let Some(ball) = giant {
+        (eye, aim) = crane.lift(ball, at(road, *x, up + 0.9, car.s), (eye, aim), true, dt);
     }
     // Over the ground, and under whatever hangs over the road.
     if road == Road::PuttPalace {
@@ -2249,7 +2264,7 @@ fn camera(
         let (eye, aim, wide) = if road == Road::PuttPalace {
             palace::intro(left / sim::INTRO, (eye, aim))
         } else {
-            intro_shot(road, car, left, (eye, aim), arrivals.0)
+            intro_shot(&game.world, left, (eye, aim), arrivals.0)
         };
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
@@ -2281,6 +2296,9 @@ fn camera(
         **transform = Transform::from_translation(at(road, x, y, s))
             .looking_at(at(road, to_x, to_y, to_s), Vec3::Y);
         fov = wide;
+    }
+    if let Some(ball) = giant.filter(|_| still.0.is_none()) {
+        transform.translation = outside(ball, transform.translation, view.on_board());
     }
     // At the putting course it ends under the beach: some of the felt lies lower than the sea.
     let x = if road == Road::PuttPalace { -palace::SHORE - SEA_HALF } else { transform.translation.x };

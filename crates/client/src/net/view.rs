@@ -830,7 +830,7 @@ fn tags(
         node.left = px(spot.x - size.x / 2.0);
         node.top = px(spot.y - size.y);
         for (_, mut border) in plates.iter_mut().filter(|p| p.0.0 == tag.0) {
-            border.set_if_neq(BorderColor::all(color(COLORS[color_of(&session, r.id)])));
+            border.set_if_neq(BorderColor::all(if game.world.tug.is_some() { crate::tug::color(r.slot.into()) } else { color(COLORS[color_of(&session, r.id)]) }));
         }
         for (_, mut node) in bubbles.iter_mut().filter(|b| b.0.0 == tag.0) {
             let display = if phrase.is_some() { Display::Flex } else { Display::None };

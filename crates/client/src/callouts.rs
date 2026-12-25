@@ -296,7 +296,7 @@ fn show(
     let moves = settings.effects.strength() >= 1.0;
     let dt = time.delta_secs().min(0.05);
     // The board of Getaway hangs lower than the strip with the ball.
-    let rows = if w.chase.is_some() { 1 } else { 2 };
+    let rows = if w.chase.is_some() || w.tug.is_some() { 1 } else { 2 };
 
     for (mut sheet, _, mut image, _, mut seen) in &mut sheets {
         if sheet.id.is_some_and(|id| !up.iter().any(|up| up.id == id)) {

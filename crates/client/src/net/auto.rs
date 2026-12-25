@@ -10,7 +10,7 @@
 //!   when asked. With `--net-shots` it takes pictures of all of it.
 //! - `--net-alone`: starts a round of Getaway at home instead, against `--net-bots N` (3). `--net-rounds N` ends it
 //!   after so many. `--getaway` makes it Getaway for the host of a lobby.
-//! - `--tug`: a Tug of War, so far a grey rehearsal. By itself it is for a person, at home against `--net-bots N` (3); with
+//! - `--tug`: a Tug of War. By itself it is for a person, at home against `--net-bots N` (3); with
 //!   `--net-alone` or `--net-create` the bot plays it as well.
 //! - `--trouble 75,20,0,1`: makes the way to the server at home as bad as that. See `Trouble`.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
@@ -710,9 +710,11 @@ fn pictures(
         }
     }
     if let Some(tug) = w.tug.as_ref().filter(|_| session.status == Status::Playing) {
-        // Every goal, the next ball on its way down, and how it ended.
+        // Every goal, the next ball on its way down, and how it ended. And between that: pushing, with the ball behind us, and far from it.
+        let (ball, way) = (tug.shown(), w.car.heading().cos().signum());
+        let (ahead, aside) = ((ball.s - w.car.s) * way, (ball.x - w.car.x).abs());
         let up = tug.game.drops.saturating_sub(w.tick) / sim::TICK_RATE;
-        let what = if tug.game.over.is_some() { Some("over") } else if (4..6).contains(&up) { Some("goal") } else if tug.game.is_up(w.tick) && up == 0 { Some("falls") } else { None };
+        let what = if tug.game.over.is_some() { Some("over") } else if (4..6).contains(&up) { Some("goal") } else if tug.game.is_up(w.tick) && up == 0 { Some("falls") } else if up == 2 { Some("waits") } else if up > 0 || w.tick < sim::GO_TICK { None } else if tug.is_pushed(w.tick, 12) && ahead > 3.0 { Some("push") } else if (-7.0..-3.0).contains(&ahead) && aside < 1.6 { Some("behind") } else if aside < 6.0 && ahead.abs() < 2.0 { Some("beside") } else if ahead < -16.0 { Some("lost") } else if ahead > 32.0 { Some("far") } else { None };
         let name = what.map(|what| format!("ball-{}-{what}", tug.kickoff + 1)).filter(|n| !green.contains(n));
         if let Some(name) = name {
             println!("net: {name} at {:.0} s, {:?}", w.clock, tug.game);

@@ -419,7 +419,7 @@ fn text(
     let part = session.room.as_ref().and_then(|r| r.night).filter(|_| session.status == Status::Playing);
     let part = part.map_or(String::new(), |n| format!("{}   ", crate::menu::part_number(&n)));
     let helps = labels.iter().any(|(label, _, seen)| matches!(label, Label::Help) && seen.get());
-    let chase = crate::getaway::announce(&game, &session, names, advice.as_deref()).or_else(|| crate::tug::announce(&game));
+    let chase = crate::getaway::announce(&game, &session, names, advice.as_deref()).or_else(|| crate::tug::announce(&game, advice.as_deref()));
     for (label, (text, marked), seen) in &mut labels {
         let new = match label {
             // Long, and hardly ever on the screen.
@@ -882,7 +882,7 @@ fn panels(
     help.set_if_neq(show(*pinned));
     let endless = game.world.is_cut_up() || game.world.is_meet() || game.world.chase.is_some() || game.world.tug.is_some();
     // Cut Up counts in a way of its own, and mini golf is quiet between two holes.
-    style.set_if_neq(show(!game.world.is_cut_up() && !game.world.is_meet() && (game.world.putt.is_none() || game.purse.total() > 0.0)));
-    combo.set_if_neq(show(game.world.combo > 1 && !game.world.is_cut_up()));
+    style.set_if_neq(show(!game.world.is_cut_up() && !game.world.is_meet() && game.world.tug.is_none() && (game.world.putt.is_none() || game.purse.total() > 0.0)));
+    combo.set_if_neq(show(game.world.combo > 1 && !game.world.is_cut_up() && game.world.tug.is_none()));
     ordinary.iter_mut().for_each(|mut v| _ = v.set_if_neq(show(!endless)));
 }

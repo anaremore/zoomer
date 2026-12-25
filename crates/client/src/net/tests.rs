@@ -563,6 +563,8 @@ fn four_players_play_a_match() {
 struct Pulled {
     /// The largest 5% of the corrections begin here, for each of them, in meters.
     corrected: Vec<f32>,
+    /// How much the ball trembles on the screen of each of them, as its usual change of speed in m/s².
+    shaken: Vec<f32>,
     /// The same for how far their screens are apart.
     apart: f32,
     /// Share of the time in which a car that pushes doesn't touch it.
@@ -618,8 +620,19 @@ fn pull(players: &[(CarKind, Trouble)], rails: bool) -> Pulled {
         let far = |a: &(f32, f32, u8)| all.iter().map(|b| (a.0 - b.0).hypot(a.1 - b.1)).fold(0.0, f32::max);
         apart.push(all.iter().map(far).fold(0.0, f32::max));
     }
+    let shaken = |b: &Bot| {
+        // From one picture to the next.
+        let at = |tick: u32| b.pushes.seen.get(&tick).copied();
+        let all: Vec<f32> = (from..from + SECONDS as u32 * sim::TICK_RATE).step_by(4).filter_map(|t| {
+            let (a, b, c) = (at(t - 4)?, at(t)?, at(t + 4)?);
+            let more = |a: f32, b: f32, c: f32| (a - 2.0 * b + c) * 3600.0;
+            (a.2 == c.2).then(|| more(a.0, b.0, c.0).powi(2) + more(a.1, b.1, c.1).powi(2))
+        }).collect();
+        (all.iter().sum::<f32>() / all.len().max(1) as f32).sqrt()
+    };
     let share = |a: u32, b: u32| a as f32 / b.max(1) as f32;
     Pulled {
+        shaken: bots.iter().map(shaken).collect(),
         corrected: bots.iter().map(|b| worst(b.pushes.corrected.clone())).collect(),
         apart: worst(apart),
         off: bots.iter().map(|b| share(b.pushes.off, b.pushes.pushing)).collect(),
@@ -677,7 +690,7 @@ fn tug_on_all_lines() {
             scope.spawn(move || {
                 let p = pull(players, rails);
                 let list = |all: &[f32], much: f32| all.iter().map(|v| format!("{:.1}", v * much)).collect::<Vec<_>>().join(" ");
-                println!("{name:24} {} corrections {} cm, apart {:.2} m, off {} %, pushed {} %, moved {:.1} m", if rails { "straight" } else { "free    " }, list(&p.corrected, 100.0), p.apart, list(&p.off, 100.0), list(&p.pushed, 100.0), p.moved);
+                println!("{name:24} {} corrections {} cm, shaken {} m/s², apart {:.2} m, off {} %, pushed {} %, moved {:.1} m", if rails { "straight" } else { "free    " }, list(&p.corrected, 100.0), list(&p.shaken, 1.0), p.apart, list(&p.off, 100.0), list(&p.pushed, 100.0), p.moved);
             });
         }
     });
