@@ -9,7 +9,7 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Ink, Rgb, Shape, scatter},
-    cliffs::{CHALK, COBALT, CREAM, LEMON, PANE, PURPLE, SEA, TERRACES, TRACK, WHITE, cushion, land, lemon_tree, pane, stand, stand_to, v},
+    cliffs::{CHALK, COBALT, LEMON, PANE, PURPLE, SEA, TERRACES, TRACK, WHITE, cushion, land, lemon_tree, pane, stand, stand_to, v},
     crowd::{Holds, Seat, Way},
     lettering::Face,
     people::Character,
@@ -241,11 +241,10 @@ pub fn lido(m: &mut Shape) {
     for x in [1.0, 6.0, 11.0] {
         m.rod(v(x, FLOOR + 2.0, -5.2), v(x, FLOOR + 10.0, -5.2), 0.2, 6, WHITE);
     }
-    // Both lines are for somebody at full speed.
+    // For somebody at full speed.
     let c = v(6.2, FLOOR + 8.4, -4.8);
-    board(m, c, (17.0, 7.0), Corner::Round(0.6), (0.35, 0.3), WHITE, COBALT);
-    write(m, Face::Deco, "LIDO", c + v(0.0, 1.35, 0.05), 4.0, 13.0, WHITE);
-    write(m, Face::Slab, "WATER HAZARD", c + v(0.0, -1.95, 0.05), 2.5, 15.4, CREAM);
+    board(m, c, (13.0, 4.6), Corner::Round(0.6), (0.35, 0.3), WHITE, COBALT);
+    write(m, Face::Deco, "LIDO", c + v(0.0, 0.0, 0.05), 4.2, 11.0, WHITE);
     for (x, z, color) in [(0.6, 2.4, LEMON), (4.6, 3.2, COBALT), (8.4, 2.2, LEMON), (11.2, 3.6, COBALT)] {
         let mut it = Shape::new();
         table(&mut it, color);
@@ -354,11 +353,10 @@ fn car(m: &mut Shape, color: Rgb) {
 /// What it says at the station below.
 fn lie(m: &mut Shape) {
     for x in [-4.2, 4.2] {
-        m.rod(v(x, -1.0, -0.3), v(x, 6.0, -0.3), 0.2, 6, WHITE);
+        m.rod(v(x, -1.0, -0.3), v(x, 5.3, -0.3), 0.2, 6, WHITE);
     }
-    board(m, v(0.0, 4.6, 0.0), (12.0, 4.6), Corner::Round(0.45), (0.25, 0.22), WHITE, COBALT);
-    write(m, Face::Slab, "UPHILL LIE", v(0.0, 5.55, 0.05), 2.1, 10.6, WHITE);
-    write(m, Face::Slab, "EVERY 40 SECONDS", v(0.0, 3.4, 0.05), 1.6, 10.8, CREAM);
+    board(m, v(0.0, 4.6, 0.0), (12.0, 2.3), Corner::Round(0.45), (0.25, 0.22), WHITE, COBALT);
+    write(m, Face::Slab, "UPHILL LIE", v(0.0, 4.6, 0.05), 2.1, 10.6, WHITE);
 }
 
 /// The cars, and the trees on the terraces.

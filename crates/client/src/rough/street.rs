@@ -656,18 +656,18 @@ pub fn finish(race: bool) -> Shape {
                 m.floor((x, x + size), (z, z + size), 0.02, if (i + row) % 2 == 0 { PAINT } else { DARK });
             }
         }
-        // A bedsheet with a checkered edge between two poles.
+        // A bedsheet with a checkered edge between two poles, low enough to leave the sign behind it alone.
         for i in 0..36 {
-            let (x, y) = (-HALF_ROAD + 0.4 + i as f32 * 0.7, 7.0 + (i as f32 * 0.5).sin() * 0.12);
+            let (x, y) = (-HALF_ROAD + 0.4 + i as f32 * 0.7, 4.8 + (i as f32 * 0.5).sin() * 0.12);
             for row in 0..2 {
                 let color = if (i + row) % 2 == 0 { PAINT } else { DARK };
                 m.cube(v(x + 0.35, y + row as f32 * 1.75, 0.0), v(0.7, 0.35, 0.06), color);
             }
             m.cube(v(x + 0.35, y + 0.875, 0.0), v(0.7, 1.4, 0.05), CREAM);
         }
-        write(&mut m, Face::Hand, "THAT'S THE BLOCK. SLOW DOWN.", v(0.0, 7.9, 0.06), 2.1, 20.0, DARK);
+        write(&mut m, Face::Hand, "THAT'S THE BLOCK", v(0.0, 5.7, 0.06), 2.1, 20.0, DARK);
         for side in [-1.0, 1.0] {
-            m.rod(v(side * (HALF_ROAD + 0.8), 0.0, 0.0), v(side * (HALF_ROAD + 0.8), 9.4, 0.0), 0.14, 7, 0x6B4A45);
+            m.rod(v(side * (HALF_ROAD + 0.8), 0.0, 0.0), v(side * (HALF_ROAD + 0.8), 7.2, 0.0), 0.14, 7, 0x6B4A45);
         }
     } else {
         let len = sim::FUNNEL_LENGTH;

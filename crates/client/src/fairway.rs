@@ -11,11 +11,10 @@ use sim::Road;
 use crate::{
     art::{Ink, Rgb, Shape, Surface, build_all, scatter},
     coast::{self, wind_pine},
-    country::sign,
     lettering::Face,
     place::{Drift, bush, olive, table},
     scene::{DARK, Ground, PAINT, ground, near_pine, tree, trunk},
-    signs::{Corner, Icon, board, write},
+    signs::{Corner, board, write},
     track::{at, facing},
 };
 
@@ -175,7 +174,7 @@ pub fn along(hundred: i32) -> usize {
     const FIRST: i32 = -4;
     const ALL: [u8; 36] = [
         9, 3, 11, 11, // behind the start and beside it, where nothing is larger than the tee
-        2, 1, 4, 0, 8, 11, 11, 6, 1, 11, // the tee, vines and the mills
+        2, 1, 4, 0, 11, 11, 11, 6, 1, 11, // the tee, vines and the mills
         3, 2, 11, 11, 9, 11, 1, 5, 0, 11, 11, // the island, sunflowers and the restaurant
         2, 10, 0, 4, 7, 11, 2, 11, 11, // the hall of pines and the clubhouse
         5, 9,
@@ -518,9 +517,6 @@ pub fn halfway_house(m: &mut Shape) {
         }
         m.add(&it, Transform::from_xyz(0.0, roof + 4.5, z).with_rotation(Quat::from_rotation_y(turn)));
     }
-    // Large enough for whoever does 200.
-    m.cube(v(0.0, DECK + 0.95, deep + 0.3), v(31.0, 2.0, 0.4), ORANGE);
-    write(m, Face::Slab, "HOT SAND WEDGES", v(0.0, DECK + 0.95, deep + 0.56), 2.4, 29.0, CREAM);
     let mut it = Shape::new();
     sandwich(&mut it);
     m.add(&it, Transform::from_xyz(18.0, 20.0, 0.6).with_rotation(Quat::from_rotation_y(-0.25)).with_scale(v(1.05, 1.7, 1.05)));
@@ -697,7 +693,6 @@ pub fn build() -> Vec<Shape> {
         one(island_green, stand(-58.0, SEA, 930.0, 0.12)),
         one(halfway_house, stand(0.0, 0.0, 1545.0, 0.0)),
         one(sunflowers, stand(0.0, 0.0, FIELD.0, 0.0)),
-        one(|m| _ = m.add(&sign(&["THEY ALL FACE", "THE PIN"], 7.0, 0.95, Icon::Flag), Transform::IDENTITY), stand(19.0, -0.05, FIELD.0 - 14.0, -0.45)),
         one(needles, stand(0.0, 0.0, HALL.0, 0.0)),
         one(clubhouse, stand(49.0, 2.6, 2852.0, -0.72)),
         one(members, stand(22.6, -0.05, 2784.0, -0.3).with_scale(Vec3::splat(1.3))),

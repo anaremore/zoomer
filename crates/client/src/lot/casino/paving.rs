@@ -325,8 +325,8 @@ fn fairway(m: &mut Shape, tee: (f32, f32), hole: (f32, f32)) {
     let x = |i: i32| mix(-half, half, i as f32 / ACROSS as f32);
     for row in 0..5 {
         let (a, b) = (row as f32 / 5.0, (row + 1) as f32 / 5.0);
+        let color = if row % 2 == 0 { 0x34806A } else { 0x2F7560 };
         for i in (0..ACROSS).step_by(2) {
-            let color = if (i / 4 + row) % 2 == 0 { 0x3E9070 } else { 0x2F7560 };
             m.quad(p(x(i), a, LINE), p(x(i + 2), a, LINE), p(x(i + 2), b, LINE), p(x(i), b, LINE), color);
         }
         for side in [-1.0f32, 1.0] {
@@ -339,21 +339,13 @@ fn fairway(m: &mut Shape, tee: (f32, f32), hole: (f32, f32)) {
 
 /// The house on the asphalt, as large as a bus, and driven over since it was painted.
 fn crest(m: &mut Shape, (x, s): (f32, f32)) {
-    let p = |i: i32, r: f32, y: f32| {
+    let p = |i: i32, r: f32| {
         let a = i as f32 / 40.0 * TAU;
-        v(x + a.cos() * r, y, -s + a.sin() * r)
+        v(x + a.cos() * r, LINE, -s + a.sin() * r)
     };
     for i in 0..40 {
-        m.tri(v(x, LINE, -s), p(i + 1, 4.3, LINE), p(i, 4.3, LINE), 0x2B5F60);
-        for (r, thick, color) in [(4.3, 0.28, BRASS), (4.58, 0.8, 0x8E4638), (5.38, 0.2, PAINT)] {
-            m.quad(p(i + 1, r, LINE), p(i + 1, r + thick, LINE), p(i, r + thick, LINE), p(i, r, LINE), color);
-        }
-        if i % 2 == 0 {
-            // Sixteen rays would be a sun, twenty are a clubhouse.
-            m.tri(p(i, 1.0, WORD - 0.001), p(i + 1, 4.1, WORD - 0.001), p(i, 4.1, WORD - 0.001), 0x38777A);
-            let c = p(i, 4.98, WORD);
-            m.floor((c.x - 0.13, c.x + 0.13), (c.z - 0.13, c.z + 0.13), WORD, GOLD);
-        }
+        m.tri(v(x, LINE, -s), p(i + 1, 5.3), p(i, 5.3), 0x2B5F60);
+        m.quad(p(i + 1, 5.3), p(i + 1, 5.58), p(i, 5.58), p(i, 5.3), PAINT);
     }
     let mut flag = Shape::new();
     flag.surface(Surface::Wet);

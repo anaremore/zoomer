@@ -1340,20 +1340,6 @@ pub fn palace(m: &mut Shape) {
         it.cube(v(x, 5.0, 8.05), v(1.7, 4.0, 0.3), if k % 4 == 1 { GLASS } else { 0xFFD98C });
     }
     it.lit();
-    // The name, above the gate of the last hole when seen from its tee.
-    let (y, z, w, h) = (31.5, 10.4, 70.0, 13.0);
-    it.cube(v(0.0, y, z - 0.4), v(w + 1.4, h + 1.4, 0.6), LEMON).cube(v(0.0, y, z), v(w, h, 0.6), 0x3A2466);
-    for x in [-26.0, -9.0, 9.0, 26.0] {
-        it.rod(v(x, 19.0, z - 0.8), v(x, y, z - 0.8), 0.5, 6, LEMON);
-    }
-    it.glowing();
-    words(&mut it, "PUTT PALACE", v(0.0, y, z + 0.4), 9.6, w - 6.0, 0xFFE08A);
-    for k in 0..=34 {
-        let x = (k as f32 / 34.0 - 0.5) * (w + 0.6);
-        for y in [y - h / 2.0 - 0.3, y + h / 2.0 + 0.3] {
-            it.sphere(v(x, y, z + 0.5), Vec3::splat(0.62), (4, 6), |_, _| BULB);
-        }
-    }
-    it.lit();
+    // No name here: it would hide the balls or stand behind the last gate, and it is on the hill and over the entrance.
     m.add(&it, throne().with_scale(Vec3::splat(1.35)));
 }
