@@ -2160,7 +2160,7 @@ impl Party {
 
     fn finish(&mut self, id: u8, f: Finish, now: u32, config: &Config) -> Result<(), Refusal> {
         let mode = self.setup.mode;
-        let last_call = self.time_limits(config).1;
+        let (longest, last_call) = self.time_limits(config);
         let Phase::Playing { number, start, deadline } = self.phase else { return Ok(()) };
         // There every hole is told by itself, and a highway without an end has no finish.
         if self.is_putt() || self.setup.is_cut_up() || self.setup.is_getaway() || self.setup.is_meet() {
@@ -2207,8 +2207,9 @@ impl Party {
         seat.result = Some(Score { finish: f, holed: true, won, points: 0 });
         // Bots let people play to the end.
         if deadline.is_none() && !bot {
-            let limit = last_call;
-            let deadline = Some(finished_at.saturating_add(limit));
+            let end = finished_at.saturating_add(last_call);
+            // An evening has to go on.
+            let deadline = Some(if self.tonight.is_some() { end.min(GO_TICK + longest) } else { end });
             self.phase = Phase::Playing { number, start, deadline };
         }
         self.end_if_done();
@@ -4757,6 +4758,16 @@ mod tests {
         assert_eq!((room.phase, room.setup.event(), room.night), (Phase::Lobby, Event::PARTY, None));
         assert_eq!(room.players.iter().map(|p| (p.wins, protocol::total(&p.points))).collect::<Vec<_>>(), [(0, 0), (0, 0), (1, 0)]);
         assert!(tray.take().is_empty(), "none of it is for a leaderboard");
+    }
+
+    /// Whoever finishes late gives the others time, but no more than there is for the event.
+    #[test]
+    fn an_event_of_an_evening_ends_on_time() {
+        let mut t = Table::evening(2);
+        t.drive(0, 145).unwrap();
+        t.finish(0, 0).unwrap();
+        let Phase::Playing { deadline: Some(end), .. } = t.room().phase else { panic!("{:?}", t.room().phase) };
+        assert_eq!(end, GO_TICK + 150 * TICK_RATE);
     }
 
     #[test]
