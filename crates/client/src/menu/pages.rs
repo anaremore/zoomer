@@ -2037,7 +2037,7 @@ fn person(v: &View, rows: Rows) -> Vec<El> {
     let friend = matches!(bond, Some(Bond::Friend { .. }));
     let relation = match bond {
         None if who.code.is_none() => "This player hasn't shown who they are, so you can't ask or block them.",
-        None | Some(Bond::Declined(_)) => "Not a friend of yours.",
+        None | Some(Bond::Declined(..)) => "Not a friend of yours.",
         Some(Bond::Friend { .. }) if spot.is_some() || who.seat.is_some() => "Your friend.",
         Some(Bond::Friend { .. }) => "Your friend, but not here right now.",
         Some(Bond::Asked(_)) => "You asked. There is no answer yet.",
@@ -2108,7 +2108,7 @@ fn person(v: &View, rows: Rows) -> Vec<El> {
     }
     all = match bond {
         Some(Bond::Wants(_)) => all.kids([rows.button(Id::SayYes, "Yes, be friends", 46.0), rows.button(Id::SayNo, "No", 36.0)]),
-        None | Some(Bond::Declined(_)) if who.code.is_some() => all.kids([rows.button(Id::Ask, "Ask to be friends", 46.0)]),
+        None | Some(Bond::Declined(..)) if who.code.is_some() => all.kids([rows.button(Id::Ask, "Ask to be friends", 46.0)]),
         _ => all,
     };
     let hosts = seat.is_some() && room.is_some_and(|r| r.you == r.host);
