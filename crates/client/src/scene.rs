@@ -24,9 +24,10 @@ use crate::{
     bikes::{self, Stance},
     art::{Ink, LAMPS, Lamp, Lamps, Print, Rgb, Shape, Sky, Surface, build_all, calmly, lamplight, lit_by, scatter},
     courses::{self, Less, Stage},
-    airport, cliffs, cup, palace, quarry, rides, studio,
+    airport, cliffs, cup, palace, quarry, ragdoll::Falls, rides, studio,
     epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
     fairway,
+    foot::Key,
     garage,
     input::Controls,
     legends::{self, tricks},
@@ -2158,7 +2159,7 @@ fn camera(
     settings: Res<Settings>,
     controls: Res<Controls>,
     time: Res<Time<Real>>,
-    (still, arrivals, doors, playing, golfer): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<crate::lot::rooftop::tee::Golfer>),
+    (still, arrivals, doors, playing, golfer, falls): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<crate::lot::rooftop::tee::Golfer>, Res<Falls>),
     mut camera: Single<
         (&mut Transform, &mut Projection, Option<&mut MotionBlur>, &mut Print),
         (With<Eye>, Without<SkyDome>),
@@ -2279,7 +2280,8 @@ fn camera(
         }
     }
     if let Some(walker) = &game.world.foot {
-        **transform = foot.behind(&game.world, walker, controls.orbit, dt);
+        let walker = falls.lies(Key::Me, walker, game.world.life).unwrap_or(*walker);
+        **transform = foot.behind(&game.world, &walker, controls.orbit, dt);
         transform.translation += jitter * 0.4;
     }
     let eyes = doors.eyes().filter(|_| settings.view.on_board());

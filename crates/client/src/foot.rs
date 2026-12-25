@@ -371,8 +371,10 @@ fn tumble(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, robbe
         if matches!(life, Life::Ghost { .. }) {
             continue;
         }
+        // Whoever won't get up again flies as far as they fly, because it is all the same to the rules. The film has seen that.
+        let free = matches!(life, Life::Dying(_)) && !game.film.is_rolling();
         // Too far off, and it is as if they had been put somewhere else.
-        let lost = |f: &ragdoll::Fall| f.up.is_some() || Vec2::new(f.doll.hips().x - walker.x, f.doll.from - f.doll.hips().z - walker.s).length() > 14.0;
+        let lost = |f: &ragdoll::Fall| f.up.is_some() || !free && Vec2::new(f.doll.hips().x - walker.x, f.doll.from - f.doll.hips().z - walker.s).length() > 14.0;
         if falls.of(key).is_none_or(|f| lost(f)) {
             if falls.of(key).is_none() && falls.all.len() >= ragdoll::MOST {
                 continue;
@@ -391,12 +393,12 @@ fn tumble(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, robbe
             falls.begin(key, doll, t);
         }
         let Some(fall) = falls.of(key) else { continue };
-        if t + 0.15 < fall.since {
+        if t + 0.15 < fall.since && !free {
             fall.doll.knock(Vec3::new(walker.vx, walker.vy, -walker.vs));
         }
         fall.since = t;
-        let tie = ragdoll::tie(&fall.doll, &walker);
-        falls.go(key, w, dt.max(0.0), Some(tie), sim::GRAVITY);
+        let tie = (!free).then(|| ragdoll::tie(&fall.doll, &walker));
+        falls.go(key, w, dt.max(0.0), tie, sim::GRAVITY);
         if !game.film.is_replay() && let Some(fall) = falls.of(key) {
             thud(fall, &game, &mut play);
         }

@@ -39,6 +39,8 @@ const ROLLS: f32 = 8.0;
 const STILL: (f32, f32) = (0.3, 0.3);
 /// What they can be away from where they should be without being pulled there, in meters.
 const SLACK: f32 = 0.35;
+/// The hardest that anything but a hit changes their way in the air, m/s², and how soon it may stop them there, 1/s.
+const STEERS: (f32, f32) = (9.0, 2.0);
 /// A ledge that is higher than this is a wall.
 const LEDGE: f32 = 0.5;
 
@@ -223,6 +225,8 @@ pub struct Doll {
     /// Seconds since a vehicle last held them up, and since it last sent them flying.
     held: f32,
     kicked: f32,
+    /// Seconds since they last touched anything.
+    aloft: f32,
     /// The hardest hit of the last frame, m/s.
     pub hit: f32,
     on_ground: bool,
@@ -258,7 +262,7 @@ impl Doll {
         let turns = (over + Vec3::new(some(), some() * 1.6, some()) * 1.8) * wild;
         let middle = (p[HIP] + p[HIP + 1] + p[SHOULDER] + p[SHOULDER + 1]) / 4.0;
         let v = p.map(|p| vel + turns.cross(p - middle));
-        Self { build: Build::of(frame), from, p, v, left: 0.0, age: 0.0, still: 0.0, asleep: false, flails: wild, beat: some() * 3.0, out_of: None, held: 9.0, kicked: 9.0, hit: 0.0, on_ground: false }
+        Self { build: Build::of(frame), from, p, v, left: 0.0, age: 0.0, still: 0.0, asleep: false, flails: wild, beat: some() * 3.0, out_of: None, held: 9.0, kicked: 9.0, aloft: 9.0, hit: 0.0, on_ground: false }
     }
 
     pub fn hips(&self) -> Vec3 {
@@ -279,7 +283,6 @@ impl Doll {
         self.p
     }
 
-    #[cfg(test)]
     pub fn shift(&mut self, by: Vec3) {
         self.p.iter_mut().for_each(|p| *p += by);
     }
@@ -415,6 +418,7 @@ impl Doll {
             }
             self.v[i] = v.clamp_length_max(FASTEST);
         }
+        self.aloft = if touches { 0.0 } else { self.aloft + h };
         // Whoever is hit hard hops up and aside instead of being pushed along by the bumper.
         if let Some((coming, i)) = worst.filter(|w| w.0 > 5.0 && self.kicked > 0.35)
             && let Some(t) = &metal[i]
@@ -494,6 +498,14 @@ impl Doll {
             if hips.y < top + 0.4 && self.velocity().y < 7.0 {
                 pull.y += gravity + 45.0;
             }
+        }
+        if self.aloft > 0.05 {
+            // Nobody turns round in the air with nothing there, wherever the rules have stopped them.
+            let going = flat(self.velocity());
+            let ahead = unit(going, Vec3::ZERO);
+            let along = pull.dot(ahead);
+            pull += ahead * (along.max(-going.length() * STEERS.1) - along);
+            pull = pull.clamp_length_max(STEERS.0);
         }
         pull
     }

@@ -2260,7 +2260,6 @@ fn script() -> Vec<Step> {
         Check("all the way back", |w| page(w) == Some(Page::Main)),
         // Solo play and pause.
         UP,
-        UP,
         ENTER,
         ENTER,
         Check("solo starts", |w| page(w).is_none() && !game(w).paused && !game(w).hands_off),

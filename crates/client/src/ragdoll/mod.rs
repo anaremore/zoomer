@@ -9,7 +9,7 @@ mod doll;
 mod tests;
 
 use bevy::prelude::*;
-use sim::{Body, CarKind, Kind, Road, Walker, World, over_hole, putt};
+use sim::{Act, Body, CarKind, Kind, Life, Road, Walker, World, over_hole, putt};
 
 pub use doll::{Block, Doll, Tie};
 
@@ -27,6 +27,8 @@ const NEAR: usize = 12;
 /// Seconds between two looks at who is around, and how far those reach.
 const LOOKS: f32 = 0.12;
 const AROUND: f32 = 40.0;
+/// How far the hips are over where the rules have somebody who flies.
+const OVER: f32 = 0.3;
 /// How long it takes from lying about to getting up.
 const RISES: f32 = 0.45;
 
@@ -99,6 +101,25 @@ impl Falls {
             blocks.add(w.ride, Kind::Own(w.car.kind), &w.car.body(), 0.0);
         }
         it.doll.go(dt, &Course { w, from: it.doll.from }, &blocks.all[..blocks.count], tie, gravity);
+        if tie.is_none() && !it.doll.asleep {
+            // The rules keep the others out of what moves on the course.
+            let (hips, vel) = (it.doll.hips(), it.doll.velocity());
+            let was = Walker { y: hips.y, vx: vel.x, vy: vel.y, vs: -vel.z, ..Walker::at(hips.x, it.doll.from - hips.z, 0.0) };
+            let mut now = was;
+            (0..4).for_each(|_| w.keep_clear(&mut now));
+            if (now.x, now.s) != (was.x, was.s) {
+                it.doll.shift(Vec3::new(now.x - was.x, 0.0, was.s - now.s));
+                it.doll.knock(Vec3::new(now.vx, now.vy, -now.vs));
+            }
+        }
+    }
+
+    /// Where somebody really ended up who won't get up again. The rules only know about where that is, and nothing
+    /// depends on it: see `foot::tumble`.
+    pub fn lies(&self, key: Key, w: &Walker, life: Life) -> Option<Walker> {
+        let it = self.all.iter().find(|f| f.key == key && f.up.is_none()).filter(|_| matches!(life, Life::Dying(_)) && matches!(w.act, Act::Tumbling(_)))?;
+        let (hips, vel) = (it.doll.hips(), it.doll.velocity());
+        Some(Walker { x: hips.x, y: hips.y - OVER, s: it.doll.from - hips.z, vx: vel.x, vy: vel.y, vs: -vel.z, ..*w })
     }
 
     /// How somebody is drawn, and how much of that has given way to getting up, 0..1.
@@ -131,7 +152,7 @@ pub fn throw(road: Road, frame: Frame, pose: &Pose, place: Transform, (x, s): (f
 
 /// Where the rules have a player who flies, as their doll sees it.
 pub fn tie(doll: &Doll, w: &Walker) -> Tie {
-    Tie { at: Vec3::new(w.x, w.y + 0.3, doll.from - w.s), vel: Vec3::new(w.vx, w.vy, -w.vs) }
+    Tie { at: Vec3::new(w.x, w.y + OVER, doll.from - w.s), vel: Vec3::new(w.vx, w.vy, -w.vs) }
 }
 
 struct Blocks {

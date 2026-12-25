@@ -587,11 +587,7 @@ impl World {
         } else {
             w.go(self.road, self.traffic.hole);
         }
-        if self.road == Road::MovieStudio || self.road.is_meet() {
-            studio::keep_off_boards(&mut w, self.road, self.tick);
-        } else if self.road == Road::FinalApproach {
-            airport::keep_aside(&mut w, self.beat(self.tick));
-        }
+        self.keep_clear(&mut w);
         // Whoever is done with a hole is in nobody's way.
         if !self.putt.is_some_and(|round| round.watching) {
             self.dodge(&mut w, events);
@@ -638,6 +634,15 @@ impl World {
         w.safe = w.safe.max(0.1);
         let needed = if w.robbing { THROW_OUT_SECONDS } else { ENTER_SECONDS };
         (t >= needed && keeper == Some(self.me) && far(to) < 0.8).then_some(vehicle)
+    }
+
+    /// Keeps somebody out of what stands or moves on this course by itself.
+    pub fn keep_clear(&self, w: &mut Walker) {
+        if self.road == Road::MovieStudio || self.road.is_meet() {
+            studio::keep_off_boards(w, self.road, self.tick);
+        } else if self.road == Road::FinalApproach {
+            airport::keep_aside(w, self.beat(self.tick));
+        }
     }
 
     /// Everything on wheels near the player, against the player.
