@@ -50,6 +50,11 @@ pub struct Wreck {
     style: u32,
     /// The match ended, and not the run.
     late: bool,
+    /// No other run comes after it, as the time of the match is up.
+    pub last: bool,
+    /// It was a truck, and how far they had come: the traffic and the wreck go on.
+    truck: bool,
+    driven: f32,
 }
 
 impl Wreck {
@@ -65,7 +70,11 @@ impl Wreck {
             }
             settings.style_points = settings.style_points.saturating_add(style);
         }
-        Self { age: 0.0, points, before, style, late: best.is_some() && w.crashes == 0 }
+        let late = best.is_some() && w.crashes == 0;
+        let truck = w.traffic.vehicles.iter().enumerate().any(|(i, v)| {
+            v.kind == sim::Kind::Truck && w.vehicle(i).is_some_and(|b| (b.s - w.car.s).abs() < 14.0 && (b.x - w.car.x).abs() < 3.6)
+        });
+        Self { age: 0.0, points, before, style, late, last: late, truck, driven: w.driven_in_run() as f32 }
     }
 }
 
@@ -304,7 +313,7 @@ pub fn is_told(game: &Game) -> bool {
 
 /// Whether its buttons can be pressed. Until then any press for one of them just begins the next run.
 pub fn may_choose(game: &Game) -> bool {
-    is_told(game) && game.wreck.is_some_and(|it| !it.late && it.age >= CHOOSE)
+    is_told(game) && game.wreck.is_some_and(|it| !it.last && it.age >= CHOOSE)
 }
 
 /// How far the card has slid in, and its points have counted up.
@@ -331,10 +340,7 @@ pub fn report(game: &Game, session: &Session, settings: &Settings, names: Names)
     let (w, run, wreck) = (&game.world, game.world.cut?, game.wreck?);
     const HEADLINES: [&str; 5] = ["WRECKED", "OUT OF ROOM", "THAT WAS A TRUCK", "NO GAP THERE", "CALL A TOW"];
     // Only true if it was one.
-    let truck = w.traffic.vehicles.iter().enumerate().any(|(i, v)| {
-        v.kind == sim::Kind::Truck && w.vehicle(i).is_some_and(|b| (b.s - w.car.s).abs() < 14.0 && (b.x - w.car.x).abs() < 3.6)
-    });
-    let pick = if truck { 2 } else { [0, 1, 3, 4][wreck.points as usize % 4] };
+    let pick = if wreck.truck { 2 } else { [0, 1, 3, 4][wreck.points as usize % 4] };
     let (new, compared) = match wreck.before {
         _ if game.is_watching() => (false, format!("{}'s run", game.shows().unwrap_or("Somebody"))),
         None => (false, "The computer drove".into()),
@@ -347,7 +353,7 @@ pub fn report(game: &Game, session: &Session, settings: &Settings, names: Names)
     let clip = Button::new(Id::SaveClip, "Save a clip", String::new());
     let buttons = if game.is_watching() {
         vec![Button::new(Id::QuitToMenu, "Back to the leaderboards", String::new())]
-    } else if wreck.late {
+    } else if wreck.last {
         vec![]
     } else if w.is_guided() {
         let key = names.one(Action::Camera).filter(|_| names.device == Device::Keyboard).unwrap_or_default();
@@ -362,7 +368,7 @@ pub fn report(game: &Game, session: &Session, settings: &Settings, names: Names)
         new,
         compared,
         facts: [
-            ("Distance", settings.units.course(w.driven_in_run() as f32)),
+            ("Distance", settings.units.course(wreck.driven)),
             ("Time", format!("{minutes}:{seconds:02}")),
             ("Best multiplier", format!("x{}", Run::times(run.best_combo))),
             ("Near misses", thousands(w.near_misses)),
@@ -399,7 +405,7 @@ pub fn card(it: &Report, focus: Option<Id>) -> El {
     all = all.kids(it.facts.iter().map(|(name, value)| fact(name, value.clone(), CREAM)));
     all = all.kids((it.style > 0).then(|| fact("For the shop", format!("+{} style points", thousands(it.style)), ACCENT)));
     if it.buttons.is_empty() {
-        all = all.kids([rule(), medium("That was the last one", 23.0, CREAM)]);
+        all = all.kids([rule(), medium("That was the last one. Results are next", 23.0, CREAM)]);
     } else {
         let mut buttons = column(6.0).kids(results::all_buttons(&it.buttons, 1, Rows(focus)));
         buttons.node.margin = UiRect::top(px(14));

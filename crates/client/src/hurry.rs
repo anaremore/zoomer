@@ -8,6 +8,7 @@ use sim::Phase;
 use crate::{
     Game, card, getaway, highway,
     audio::{Play, shots},
+    clips::Told,
     hud::{ACCENT, CREAM, PINK},
     net::{Session, Status},
 };
@@ -63,5 +64,6 @@ fn tick(game: Res<Game>, session: Res<Session>, mut last: Local<u32>, mut play: 
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, tick.after(crate::net::Receive));
+    // Not while a clip has its own world in the place of ours, nor before what it played is thrown away.
+    app.add_systems(Update, tick.in_set(Told));
 }

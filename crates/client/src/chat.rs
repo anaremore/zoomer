@@ -248,7 +248,7 @@ fn show(
         if node.display != display {
             node.display = display;
         }
-        paper.set_if_neq(BackgroundColor(PANEL.with_alpha(0.8 * share)));
+        paper.set_if_neq(BackgroundColor(PANEL.with_alpha(PANEL.alpha() * share)));
     }
     for (row, mut text, mut color) in &mut names {
         let Some((l, share)) = line(row.0) else { continue };

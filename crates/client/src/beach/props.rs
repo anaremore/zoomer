@@ -638,14 +638,14 @@ fn overhead(plot: &mut Plot) {
     arrow(&mut m, v(10.2, 8.05, 0.23), 0.0, INK_BLUE);
     plot.at(s).add(&m, Transform::from_translation(at(ROAD, 0.0, 0.0, s)).with_rotation(facing(ROAD, s, 0.0)));
     // Arrows on boards where the road bends around the cove.
-    for s in [COVE + 235.0, COVE + 330.0] {
+    for s in [COVE + 180.0, COVE + 290.0] {
         for k in 0..3 {
             let mut it = Shape::new();
-            signs::bend(&mut it, v(0.0, 1.6, 0.05), (2.6, 1.2), true);
-            for x in [-0.9, 0.9] {
-                it.rod(v(x, 0.0, -0.06), v(x, 1.2, -0.06), 0.05, 5, WHITE);
+            signs::bend(&mut it, v(0.0, 2.0, 0.06), (2.7, 2.0), true);
+            for x in [-1.0, 1.0] {
+                it.rod(v(x, 0.0, -0.12), v(x, 2.8, -0.12), 0.07, 5, WHITE);
             }
-            plot.put(&it, Side::Town, 2.0, SIDEWALK, s + k as f32 * 9.0, -0.5);
+            plot.put(&it, Side::Town, 2.0, SIDEWALK, s + k as f32 * 15.0, -0.5);
         }
     }
 }

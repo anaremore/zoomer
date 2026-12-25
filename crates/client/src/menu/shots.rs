@@ -386,6 +386,11 @@ fn hurries(w: &mut World, seconds: u32) {
     w.resource_mut::<Game>().world.tick = sim::GO_TICK + sim::chase::ROUND - seconds * sim::TICK_RATE;
 }
 
+/// The round of Getaway is over, or goes on.
+fn rounds_off(w: &mut World, how: Option<sim::chase::Ending>) {
+    w.resource_mut::<Game>().world.chase.iter_mut().for_each(|chase| chase.ending = how);
+}
+
 /// On the last hole, with the ball about to drop.
 fn drop_in(w: &mut World, strokes: &[u32; 9]) {
     let world = &mut w.resource_mut::<Game>().world;
@@ -2833,6 +2838,9 @@ fn cut_up() -> Vec<Step> {
         Check("below it is the clip", |w| focus(w) == Some(Id::SaveClip)),
         Pad(pad::RIGHT),
         Check("beside that the menu", |w| focus(w) == Some(Id::QuitToMenu)),
+        Do(|w| w.resource_mut::<Controls>().device = Device::Gamepad),
+        Wait(0.2),
+        Shot("cut-up-end-gamepad"),
         // The dial of a wheel.
         Pad(22),
         Pad(22),
@@ -2899,6 +2907,11 @@ fn cut_up() -> Vec<Step> {
         Wait(1.7),
         Key(KeyCode::Enter),
         Check("Enter goes again, and does not open the chat", |w| game(w).wreck.is_none() && !w.resource::<Chat>().open),
+        Do(|w| crash(w, 300)),
+        Do(|w| w.resource_mut::<Session>().time_left = Some(0.0)),
+        Wait(1.7),
+        Check("no button for another run once the time is up", |w| page(w) == Some(Page::Finish) && focus(w).is_none()),
+        Shot("cut-up-match-over"),
         Do(|w| {
             w.write_message(Request::Leave);
         }),
@@ -2948,6 +2961,10 @@ fn getaway() -> Vec<Step> {
             crate::hurry::left(game(w), w.resource::<Session>()).is_some_and(|left| (6.0..10.0).contains(&left))
         }),
         Shot("getaway-hurry"),
+        Do(|w| rounds_off(w, Some(sim::chase::Ending::Busted))),
+        Wait(0.2),
+        Shot("getaway-over"),
+        Do(|w| rounds_off(w, None)),
         Key(KeyCode::Escape),
         Wait(0.5),
         Check("there is a pause at home, without starting again", |w| page(w) == Some(Page::Pause) && game(w).paused),

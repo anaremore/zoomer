@@ -74,6 +74,9 @@ pub fn watch(controls: Res<Controls>, mut session: ResMut<Session>, mut game: Re
     // Our world may just have got to another lap.
     session.bypass_change_detection().rebase(&game.world);
     let game = &mut *game;
+    if game.world.is_guided() && !may_go_again(game, &session) && let Some(wreck) = &mut game.wreck {
+        wreck.last = true;
+    }
     if !may_go_again(game, &session) && !(game.onlooker && game.world.phase == sim::Phase::Done) {
         return;
     }
@@ -148,16 +151,18 @@ fn board(
     mut commands: Commands,
     (game, session, settings, controls, menu): (Res<Game>, Res<Session>, Res<Settings>, Res<Controls>, Res<Menu>),
     (fonts, key_names, time): (Res<Fonts>, Res<Labels>, Res<Time<Real>>),
-    mut looked: Local<(f32, Option<u8>)>,
+    mut looked: Local<(f32, Option<u8>, Option<u32>)>,
     mut shown: Local<Option<(El, Entity)>>,
 ) {
     let room = in_match(&game, &session).filter(|_| !menu.open && game.intro().is_none());
     // Any change lays the whole page out again, so not in every frame.
     let now = time.elapsed_secs();
-    if room.is_some() && shown.is_some() && now < looked.0 + LOOK && looked.1 == game.spectates {
+    // The clock goes with its ticks.
+    let second = time_left(&game, &session).map(|left| left.ceil() as u32);
+    if room.is_some() && shown.is_some() && now < looked.0 + LOOK && (looked.1, looked.2) == (game.spectates, second) {
         return;
     }
-    *looked = (now, game.spectates);
+    *looked = (now, game.spectates, second);
     let page = room.map(|room| {
         let mut side = column(0.0);
         (side.node.position_type, side.node.right, side.node.top) = (PositionType::Absolute, px(28), px(24));

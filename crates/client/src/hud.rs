@@ -701,7 +701,7 @@ fn back(
         let says = texts.iter_many(inside).flatten().any(|t| !t.is_empty()) || marked.iter_many(inside).flatten().any(|m| !m.text.is_empty());
         // One sheet is enough where all of the announcement lies on one.
         let bare = around.get(parent.0).is_ok_and(|c| c.0.alpha() == 0.0);
-        let new = if says && bare { PANEL.with_alpha(0.7) } else { Color::NONE };
+        let new = if says && bare { PANEL } else { Color::NONE };
         color.set_if_neq(BackgroundColor(new));
     }
 }
