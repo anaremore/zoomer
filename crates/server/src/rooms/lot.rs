@@ -84,8 +84,6 @@ impl Party {
             seat.settled.drain(..old);
         }
         if self.pit.is_none() && self.parlor.is_none() {
-            // The next meet has a clock of its own.
-            self.bunker = slots::Bunker::default();
             self.lobby();
             return true;
         }

@@ -1584,6 +1584,8 @@ impl Party {
         self.closing = false;
         self.traffic = None;
         (self.green, self.robbery) = (None, None);
+        // The next meet has a clock of its own.
+        (self.pit, self.parlor, self.bunker) = (None, None, slots::Bunker::default());
         self.seats.retain(|s| !s.gone);
         for seat in &mut self.seats {
             seat.ready = false;
@@ -4677,7 +4679,10 @@ mod tests {
         assert!(t.room().poker.unwrap().seats[1].is_some_and(|s| !s.bot && s.player == id && s.plays));
         t.say(0, ToServer::Remove(id)).unwrap();
         t.wait(0.25);
-        assert!(t.room().players.len() == 1 && t.room().poker.unwrap().seats[1].is_some_and(|s| s.bot && s.plays && s.did != Did::Fold));
+        let seats = t.room().poker.unwrap().seats;
+        assert!(t.room().players.len() == 1 && seats[1].is_some_and(|s| s.bot && s.plays && s.did != Did::Fold));
+        // It is none of those who sit there already.
+        assert!((0..4).all(|at| at == 1 || seats[at].is_none_or(|s| Some(s.player) != seats[1].map(|s| s.player))), "{seats:?}");
     }
 
     #[test]

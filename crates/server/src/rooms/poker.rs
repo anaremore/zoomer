@@ -16,7 +16,8 @@ const SHOWN: u32 = 13 * SECOND / 2;
 const GAVE_UP: u32 = 5 * SECOND / 2;
 /// Whoever sleeps through so many turns gets up.
 const ASLEEP: u8 = 2;
-/// How many computer players there are to choose from. The game knows their names.
+/// How many computer players there are to choose from. The game knows their names, and that of one more, who only plays
+/// for somebody who was sent away.
 const BOTS: u8 = 3;
 /// What the house keeps of a pot that was played for: a twentieth, and never more than this.
 const RAKE: u32 = 25;
@@ -167,7 +168,7 @@ impl Parlor {
     /// The host has sent them away, which must not decide the hand: the computer plays it to its end for them.
     pub fn play_for(&mut self, player: u8, now: u32) {
         let Some(at) = self.table.seat_of(player).filter(|at| self.plays_on(*at)) else { return };
-        let name = (0..BOTS).find(|b| !self.table.seats.iter().flatten().any(|s| s.bot && s.player == *b)).unwrap_or(0);
+        let name = (0..BOTS).find(|b| !self.table.seats.iter().flatten().any(|s| s.bot && s.player == *b)).unwrap_or(BOTS);
         if let Some(seat) = &mut self.table.seats[at] {
             (seat.bot, seat.player) = (true, name);
         }
