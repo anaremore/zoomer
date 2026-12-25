@@ -5,7 +5,8 @@
 //! a whole word comes from how far every place is from its letters (`grown`), so it closes what is narrow, and is one
 //! piece, which is cheaper than a rim for each letter.
 //!
-//! What is over the glass of a machine is drawn where it is there: x from its middle, y from the floor.
+//! What is over the glass of a machine is drawn where it is there: x from its middle, y from the floor. The names of
+//! the house and of the mall are made in the same way, only larger.
 
 use std::collections::BTreeMap;
 
@@ -26,7 +27,7 @@ const RED: Rgb = 0xD2452E;
 
 type Dot = (f32, f32);
 /// The outline of a piece, counter-clockwise. Around a hole it goes the other way.
-type Ring = Vec<Vec2>;
+pub type Ring = Vec<Vec2>;
 
 // ------------------------------------------------------------------- Outlines
 
@@ -283,10 +284,10 @@ fn cut(rings: &[Ring]) -> Vec<[Vec2; 3]> {
 // ------------------------------------------------------------------- Letters
 
 /// One letter: its outline and the holes in it.
-type Letter = Vec<Ring>;
+pub type Letter = Vec<Ring>;
 
-/// The letters of a line as the font has them, capitals one high, on y 0.
-fn line(face: Face, text: &str) -> Vec<Letter> {
+/// The letters of a line as the font has them, capitals one high, on y 0. See `finely` for `round`.
+fn line(face: Face, text: &str, round: f32) -> Vec<Letter> {
     let rings = |edges: &[(Vec2, Vec2)]| {
         let mut all: Letter = Vec::new();
         for (i, &(a, b)) in edges.iter().enumerate() {
@@ -300,8 +301,8 @@ fn line(face: Face, text: &str) -> Vec<Letter> {
         all.retain(|r| r.len() > 2);
         all
     };
-    let high = finely(face, "H").iter().flatten().map(|e| e.0.y).fold(0.0, f32::max);
-    finely(face, text).iter().map(|edges| rings(edges).into_iter().map(|r| r.into_iter().map(|p| p / high).collect()).collect()).collect()
+    let high = finely(face, "H", round).iter().flatten().map(|e| e.0.y).fold(0.0, f32::max);
+    finely(face, text, round).iter().map(|edges| rings(edges).into_iter().map(|r| r.into_iter().map(|p| p / high).collect()).collect()).collect()
 }
 
 fn bounds(letter: &[Ring]) -> (Vec2, Vec2) {
@@ -309,9 +310,9 @@ fn bounds(letter: &[Ring]) -> (Vec2, Vec2) {
 }
 
 /// Letters side by side by their outlines, thicker than in the font, from 0 to 1 along x.
-fn word(face: Face, text: &str, gap: f32, fat: f32) -> Vec<Letter> {
+pub fn word(face: Face, text: &str, gap: f32, fat: f32) -> Vec<Letter> {
     let mut x = 0.0;
-    let mut all: Vec<Letter> = line(face, text).into_iter().map(|letter| {
+    let mut all: Vec<Letter> = line(face, text, 2.5).into_iter().map(|letter| {
         let letter: Letter = letter.iter().map(|r| wider(r, fat)).collect();
         let (low, high) = bounds(&letter);
         let at = x - low.x;
@@ -324,7 +325,7 @@ fn word(face: Face, text: &str, gap: f32, fat: f32) -> Vec<Letter> {
 }
 
 /// Moves every corner. Long sides are cut first, so that they bend as well.
-fn bent(letters: &[Letter], longest: f32, to: impl Fn(Vec2) -> Vec2) -> Vec<Letter> {
+pub fn bent(letters: &[Letter], longest: f32, to: impl Fn(Vec2) -> Vec2) -> Vec<Letter> {
     letters.iter().map(|letter| letter.iter().map(|ring| {
         let all: Ring = (0..ring.len()).flat_map(|i| {
             let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
@@ -346,24 +347,24 @@ fn askew(letter: &mut Letter, degrees: f32, by: Dot) {
 
 /// How a piece is made: its front, its sides, how far its edges are slanted, and whether it has a light of its own.
 #[derive(Clone, Copy)]
-struct Stuff {
+pub struct Stuff {
     face: Rgb,
     side: Rgb,
     slant: f32,
     glows: bool,
 }
 
-const fn lit(face: Rgb, side: Rgb, slant: f32) -> Stuff {
+pub const fn lit(face: Rgb, side: Rgb, slant: f32) -> Stuff {
     Stuff { face, side, slant, glows: false }
 }
 
 /// Its front is of glass with a lamp behind it, as with the letters of a real sign. The edges are not.
-const fn glows(face: Rgb, side: Rgb, slant: f32) -> Stuff {
+pub const fn glows(face: Rgb, side: Rgb, slant: f32) -> Stuff {
     Stuff { face, side, slant, glows: true }
 }
 
-struct Maker {
-    m: Shape,
+pub struct Maker {
+    pub m: Shape,
     /// How far off outlines may be.
     fine: f32,
     /// For whoever is far away: no slanted edges, and nothing small.
@@ -371,11 +372,11 @@ struct Maker {
     /// Hangs so high that nobody ever sees its top.
     overhead: bool,
     /// Can be seen from behind.
-    backs: bool,
+    pub backs: bool,
 }
 
 impl Maker {
-    fn new(fine: f32, plain: bool) -> Self {
+    pub fn new(fine: f32, plain: bool) -> Self {
         Self { m: Shape::new(), fine: if plain { fine * 4.5 } else { fine }, plain, overhead: false, backs: false }
     }
 
@@ -389,7 +390,7 @@ impl Maker {
     }
 
     /// Pieces with holes, from `back` to `front`.
-    fn solid(&mut self, rings: &[Ring], (back, front): (f32, f32), it: Stuff) {
+    pub fn solid(&mut self, rings: &[Ring], (back, front): (f32, f32), it: Stuff) {
         let slant = if self.plain { 0.0 } else { it.slant };
         let rings: Vec<Ring> = rings.iter().map(|r| simpler(r, self.fine * 0.6)).filter(|r| r.len() > 2).collect();
         let inner: Vec<Ring> = if slant > 0.0 { rings.iter().map(|r| wider(r, -slant)).collect() } else { rings.clone() };
@@ -444,7 +445,7 @@ impl Maker {
 
     /// Nearly all that a sign costs. So an edge is one slope from the back to the front: light where it looks up, and as
     /// dark as the sides everywhere else.
-    fn letters(&mut self, word: &[Letter], (back, front): (f32, f32), it: Stuff) {
+    pub fn letters(&mut self, word: &[Letter], (back, front): (f32, f32), it: Stuff) {
         let slant = if self.plain { 0.0 } else { it.slant * 0.8 };
         for letter in word {
             let rings: Vec<Ring> = letter.iter().map(|r| simpler(r, self.fine * 0.6)).filter(|r| r.len() > 2).collect();
@@ -538,7 +539,7 @@ fn mulligan(k: &mut Maker) {
     let plate = lit(0x7A2338, 0x4A1428, 0.0);
     // Low letters are taller than in the font, and what hangs down hangs less, so that it reads from far away.
     let tall = |y: f32| if y > 0.5 { 0.64 + (y - 0.5) * 0.80 } else if y > 0.0 { y * 1.28 } else { y * 0.45 };
-    let hand: Vec<Letter> = line(Face::Script, "Mulligan").iter().map(|l| l.iter().map(|r| wider(&simpler(r, 0.016), 0.030)).collect()).collect();
+    let hand: Vec<Letter> = line(Face::Script, "Mulligan", 2.5).iter().map(|l| l.iter().map(|r| wider(&simpler(r, 0.016), 0.030)).collect()).collect();
     let (low, high) = bounds(&hand.concat());
     let hand = bent(&hand, 0.2, |p| {
         let t = (p.x - low.x) / (high.x - low.x);
@@ -1005,6 +1006,78 @@ pub fn bulbs(left: bool) -> Vec<(Vec3, f32)> {
     let first = (0..all.len()).min_by(|&i, &j| near(&all[i]).total_cmp(&near(&all[j]))).unwrap_or(0);
     let count = all.len();
     all.into_iter().enumerate().map(|(i, at)| { let k = (i + count - first) % count; (at, k.min(count - k) as f32) }).collect()
+}
+
+// ------------------------------------------------------------------- The house
+
+/// The outline of a board for the name of a place, that much around all of its words. It has no holes.
+pub fn board_around(words: &[&[Letter]], by: f32) -> Vec<Ring> {
+    let all: Vec<Ring> = words.iter().flat_map(|w| w.iter()).flatten().cloned().collect();
+    let mut edge = grown(&grown(&all, by + 0.8, 0.05), -0.8, 0.05);
+    edge.retain(|r| area(r) > 0.0);
+    edge
+}
+
+/// Signed by hand, as `The Lucky Lie` is everywhere, and going uphill. What is said under it is written into the corner that
+/// the tail of the y leaves free. Around the middle of the sign, the front of its board at z 0.
+struct House {
+    name: Vec<Letter>,
+    the: Vec<Letter>,
+    under: Ring,
+}
+
+/// Where the line under the name is, and how wide.
+const UNDER: (Vec2, f32) = (Vec2::new(4.15, -1.62), 6.3);
+
+fn house() -> House {
+    let hand = |text: &str, (left, right): Dot, foot: f32, high: f32| {
+        let all: Vec<Letter> = line(Face::Script, text, 0.6).iter().map(|l| l.iter().map(|r| wider(&simpler(r, 0.004), 0.022)).collect()).collect();
+        let (low, top) = bounds(&all.concat());
+        bent(&all, 0.3, |p| {
+            let x = mix(left, right, (p.x - low.x) / (top.x - low.x));
+            // What hangs down hangs less.
+            Vec2::new(x, foot + x * 0.045 + if p.y < 0.0 { p.y * 0.72 } else { p.y } * high)
+        })
+    };
+    let (c, half) = (UNDER.0, UNDER.1 / 2.0);
+    House { name: hand("Lucky Lie", (-7.7, 7.7), -0.75, 3.35), the: hand("The", (-4.75, -1.60), 2.02, 1.05), under: rect((c.x - half, c.x + half), (c.y - 0.22, c.y + 0.22)) }
+}
+
+impl House {
+    fn edge(&self, by: f32) -> Vec<Ring> {
+        board_around(&[&self.name, &self.the, &[vec![self.under.clone()]]], by)
+    }
+}
+
+pub fn lucky_lie() -> Shape {
+    let it = house();
+    let mut k = Maker { backs: true, ..Maker::new(0.020, false) };
+    k.solid(&it.edge(0.86), (-0.44, -0.08), lit(BRASS, 0x9A6420, 0.0));
+    k.backs = false;
+    k.solid(&it.edge(0.70), (-0.08, 0.0), lit(NIGHT, NIGHT, 0.0));
+    k.letters(&it.name, (0.0, 0.56), glows(GOLD, 0xB06A1A, 0.065));
+    k.letters(&it.the, (0.0, 0.34), glows(0xFFF1CC, 0xA8763A, 0.05));
+    k.m.glowing();
+    write(&mut k.m, Face::Deco, "OPEN UNTIL YOU BREAK EVEN", UNDER.0.extend(0.03), 0.50, UNDER.1, AQUA);
+    name_lamps().into_iter().enumerate().for_each(|(i, at)| signs::lamp(&mut k.m, at, 0.09, [0xFFF3CF, GOLD][i % 2]));
+    k.m.lit();
+    k.m
+}
+
+/// Where the bulbs around it are. They are even in number, as every other one shines.
+pub fn name_lamps() -> Vec<Vec3> {
+    let line = house().edge(0.42).remove(0);
+    let long = |i: usize| line[i].distance(line[(i + 1) % line.len()]);
+    let all: f32 = (0..line.len()).map(long).sum();
+    let count = (all / 0.90 / 2.0).round() as usize * 2;
+    let (mut lamps, mut gone) = (Vec::new(), 0.0);
+    for i in 0..line.len() {
+        while lamps.len() < count && gone + long(i) >= all / count as f32 * lamps.len() as f32 {
+            lamps.push(line[i].lerp(line[(i + 1) % line.len()], (all / count as f32 * lamps.len() as f32 - gone) / long(i)).extend(0.03));
+        }
+        gone += long(i);
+    }
+    lamps
 }
 
 // ------------------------------------------------------------------- The bunker

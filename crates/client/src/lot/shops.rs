@@ -1,7 +1,7 @@
 //! The mall and its shops, the gas station, and what is sold and played on the lot. Everything is built with its
 //! front at z = 0, facing +z.
 
-use super::*;
+use super::{casino::logos::{Maker, bent, board_around, glows, lit, word}, *};
 use crate::{
     rough::{rooms::{Pane, room}, shops::{awning, block, door, frame, hollow}},
     scene::{CHROME, DARK, GLASS, TEAL},
@@ -174,19 +174,26 @@ fn entrance(m: &mut Shape) {
     for y in [2.5, 4.6, 6.4] {
         m.cube(v(0.0, y, 0.22), v(14.6, 0.16, 0.16), PLUM);
     }
-    // The sign: a flag for the icon, and a tube around all of it.
-    let front = v(0.0, h - 2.85, 1.24);
-    signs::board(m, front, (w - 1.0, 5.0), Corner::Round(0.9), (0.2, 0.16), AMBER, 0x201C44);
-    signs::tube(m, front + Vec3::Z * 0.02, (w - 1.0, 5.0), Corner::Round(0.9), 0.42, 0.08, VIOLET);
-    neon(m, Face::Script, "Fairway", front + v(0.0, 0.75, 0.05), 4.6, 14.0, CYAN);
-    neon(m, Face::Deco, "M  A  L  L", front + v(0.0, -1.45, 0.05), 1.75, 12.0, WARM);
-    m.glowing();
-    for side in [-1.0, 1.0] {
-        signs::icon(m, if side < 0.0 { Icon::Flag } else { Icon::Car }, front + v(side * 8.6, 0.1, 0.04), 1.9, (AMBER, 0x201C44));
-    }
-    m.lit();
+    name(m, v(0.0, h, 1.2));
     m.cube(v(0.0, h - 6.6, 1.5), v(8.4, 0.75, 0.2), PLUM);
     neon(m, Face::Tube, "OPEN LATE   PARK ANYWHERE", v(0.0, h - 6.6, 1.63), 0.55, 7.8, LIME);
+}
+
+/// The name of the place, over its doors. It climbs like the ball of somebody who has hit it well, and comes down behind the
+/// edge of the roof. `at` is the middle of that edge.
+fn name(m: &mut Shape, at: Vec3) {
+    let mut k = Maker::new(0.034, false);
+    k.backs = true;
+    let hill = |x: f32| 1.0 - (x / 9.0).powi(2);
+    let fairway = bent(&word(Face::Fat, "Fairway", 0.04, 0.035), 0.05, |p| {
+        let x = (p.x - 0.5) * 18.0;
+        Vec2::new(x, -3.55 + 0.75 * hill(x) + x * 0.03 + p.y * (2.75 + 0.35 * hill(x)))
+    });
+    let mall = bent(&word(Face::Block, "MALL", 0.42, 0.0), 1.0, |p| Vec2::new((p.x - 0.5) * 7.4, -5.25 + p.y * 1.35));
+    k.solid(&board_around(&[&fairway, &mall], 0.34), (-0.1, 0.42), lit(0x201C44, 0x2C2760, 0.0));
+    k.letters(&fairway, (0.42, 1.30), glows(CYAN, 0x1F7C92, 0.10));
+    k.letters(&mall, (0.42, 0.90), glows(WARM, 0xB08552, 0.05));
+    m.add(&k.m, Transform::from_translation(at));
 }
 
 /// What stands out on the lot: the gas station, the pizza truck and the booth.

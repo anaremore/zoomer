@@ -221,25 +221,17 @@ pub fn canopy(house: &mut Shape) {
     // The name, on two legs above the edge towards the street.
     let place = marquee();
     house.add(&dusk::painted(m), Transform::IDENTITY);
-    let (mut sign, at) = (Shape::new(), Vec3::ZERO);
-    let m = &mut sign;
+    let mut sign = logos::lucky_lie();
     for x in [-6.0, 6.0] {
         // They end in the roof, or one would see them from below.
-        m.rod(v(x, -2.82, -0.2), v(x, -1.0, -0.2), 0.14, 8, BRASS);
+        sign.rod(v(x, -3.06, -0.25), v(x, -0.6, -0.25), 0.14, 8, BRASS);
     }
-    let size = MARQUEE;
-    signs::board(m, at, size, Corner::Notch(1.1), (0.4, 0.2), BRASS, NIGHT);
-    signs::bulbs(m, at + Vec3::Z * 0.03, (size.0 - 0.55, size.1 - 0.55), 0.62, 0.09, &[0xFFF3CF, GOLD]);
-    neon(m, Face::Script, "The Lucky Lie", at + v(0.0, 0.55, 0.05), 3.3, 13.6, GOLD);
-    neon(m, Face::Deco, "OPEN UNTIL YOU BREAK EVEN", at + v(0.0, -1.35, 0.05), 0.72, 13.0, AQUA);
     house.add(&sign, place);
 }
 
-/// How big the name over the roof is, and where: larger than life.
-pub const MARQUEE: (f32, f32) = (18.0, 4.8);
-
+/// Where the name over the roof is: larger than life.
 pub fn marquee() -> Transform {
-    Transform::from_xyz(0.0, casino::CANOPY.3 + 5.3, -casino::CANOPY.1 - 1.0).with_scale(Vec3::splat(1.4))
+    Transform::from_xyz(0.0, casino::CANOPY.3 + 5.65, -casino::CANOPY.1 - 1.0).with_scale(Vec3::splat(1.4))
 }
 
 /// The fountain, the big sign, palms, and the desk where one could leave the keys.
