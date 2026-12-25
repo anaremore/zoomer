@@ -1,5 +1,5 @@
-//! The four kinds of machines in the casino: what they are called, what they look like, who stands on top, and what they
-//! have to say. The reels are the same in all of them.
+//! The four kinds of machines in the casino, and Top Dollah: what they are called, what they look like, who stands on top,
+//! and what they have to say. The reels are the same in all but his.
 
 use super::*;
 
@@ -15,7 +15,7 @@ pub struct Character {
     pub trim: Rgb,
     pub glow: Rgb,
     /// What it says when nothing was won.
-    lines: [&'static str; 8],
+    lines: &'static [&'static str],
 }
 
 pub const ALL: [Character; 4] = [
@@ -24,7 +24,7 @@ pub const ALL: [Character; 4] = [
         body: 0x2E7D78,
         trim: 0xD99B2B,
         glow: GOLD,
-        lines: [
+        lines: &[
             "Another pull. We will not tell the handicap committee.",
             "That spin sliced straight into the parking lot.",
             "Take a mulligan. Your bumper already took three.",
@@ -40,7 +40,7 @@ pub const ALL: [Character; 4] = [
         body: 0xC96E4B,
         trim: 0xE8A838,
         glow: 0xFF9A4A,
-        lines: [
+        lines: &[
             "Hook is warm. Leave the transmission in neutral.",
             "That spin had the traction of bald summer tires.",
             "We charge extra if it is stuck in a sand trap.",
@@ -56,7 +56,7 @@ pub const ALL: [Character; 4] = [
         body: 0xD99B2B,
         trim: 0x4A4440,
         glow: AQUA,
-        lines: [
+        lines: &[
             "Digging deeper rarely fixes a bad lie.",
             "You found the only sand trap in a paved lot.",
             "Low gear, high hopes, zero forward progress.",
@@ -72,7 +72,7 @@ pub const ALL: [Character; 4] = [
         body: 0x35809A,
         trim: 0xDDD0BA,
         glow: LIGHT,
-        lines: [
+        lines: &[
             "Sign here. The house already measured your trunk.",
             "Your credit score just missed a two-foot putt.",
             "That spin is now property of the desert.",
@@ -85,21 +85,43 @@ pub const ALL: [Character; 4] = [
     },
 ];
 
+/// There is only one of these, see `sim::casino::DOLLAH`.
+static TOP: Character = Character {
+    name: "Top Dollah",
+    body: 0xFBF0DC,
+    trim: 0xFFB838,
+    glow: 0xFFE49A,
+    lines: &[
+        "Pull quietly. I am asleep.",
+        "Leather seats. Rubber luck.",
+        "I would lend you some. I won't.",
+        "The top is down. So are you.",
+    ],
+};
+
+/// Which of the kinds a machine is: 0 to 3 in turn, and 4 for Top Dollah.
+pub fn kind(machine: usize) -> usize {
+    if machine == casino::DOLLAH { ALL.len() } else { machine % ALL.len() }
+}
+
 pub fn of(machine: usize) -> &'static Character {
-    &ALL[machine % ALL.len()]
+    ALL.get(kind(machine)).unwrap_or(&TOP)
 }
 
 /// What a machine says about a pull, if it can be bothered. It never asks for another one.
 pub fn remark(machine: usize, pull: u32, stops: [u8; 3], brings: u32) -> Option<&'static str> {
-    use protocol::slots::{REEL, Symbol};
-    let count = |what: Symbol| stops.iter().filter(|s| REEL[usize::from(**s) % 20] == what).count();
+    use protocol::slots::{Symbol, shown};
+    let count = |what: Symbol| shown(machine, stops).into_iter().filter(|s| *s == what).count();
     if count(Symbol::Albatross) == 2 {
         return Some("Two albatrosses. The third one saw you drive.");
+    }
+    if brings == 1 {
+        return Some("Lemon law. Money back.");
     }
     if brings >= 15 {
         return Some(["The house is thrilled for you. Truly.", "Well played. It was not, but well played.", "Somebody call the valet. This one can tip."][pull as usize % 3]);
     }
-    (brings == 0 && pull.is_multiple_of(3)).then(|| of(machine).lines[(pull / 3) as usize % 8])
+    (brings == 0 && pull.is_multiple_of(3)).then(|| of(machine).lines).map(|all| all[(pull / 3) as usize % all.len()])
 }
 
 /// The cabinet, without its glass. The front is towards +z.
@@ -111,7 +133,7 @@ pub fn cabinet(m: &mut Shape, machine: usize) {
     m.cube(v(0.0, 0.93, 0.0), v(0.9, 0.1, 0.34), who.trim);
     m.cube(v(0.0, 0.3, -0.04), v(0.5, 0.16, 0.12), CHROME);
     let front = -0.045;
-    match machine % 4 {
+    match kind(machine) {
         0 => {
             // Diamonds as on a sweater, and shoulders in steps.
             for i in 0..5 {
@@ -141,7 +163,7 @@ pub fn cabinet(m: &mut Shape, machine: usize) {
             m.rod(v(-0.41, 2.26, -0.16), v(0.41, 2.26, -0.16), 0.022, 5, who.trim);
             m.quad(v(-0.25, 0.50, front), v(0.25, 0.50, front), v(0.29, 0.74, front), v(-0.29, 0.74, front), STEEL);
         }
-        _ => {
+        3 => {
             for i in 0..5 {
                 m.cube(v(-0.36 + i as f32 * 0.18, 0.62, -0.04), v(0.05, 0.34, 0.03), who.trim);
             }
@@ -151,6 +173,7 @@ pub fn cabinet(m: &mut Shape, machine: usize) {
             let back = Vec3::Z * -0.10;
             m.tri(b + back, a + back, c + back, who.trim).quad(a, c, c + back, a + back, who.trim).quad(c, b, b + back, c + back, who.trim);
         }
+        _ => {}
     }
     m.glowing();
     signs::sheet(m, v(0.0, 1.98, -0.195), (0.78, 0.38), Corner::Round(0.02), who.glow);
@@ -172,7 +195,7 @@ pub fn lever_at() -> Vec3 {
     v(0.475, 1.05, -0.24)
 }
 
-/// A gear lever, from where it turns.
+/// A gear lever, from where it turns. That of Top Dollah is like the first.
 pub fn lever(kind: usize) -> Shape {
     let mut m = Shape::new();
     let long = [0.50, 0.56, 0.46, 0.52][kind % 4];

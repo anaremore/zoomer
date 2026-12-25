@@ -586,10 +586,12 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let (cart, home) = room::prize();
     commands.spawn((tag.clone(), Mesh3d(meshes.add(cart.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Turn { home, speed: 0.3 })));
     for lever in [false, true] {
-        let shapes = [0, 1, 2, 3].map(|kind| meshes.add(room::moving(kind, lever).build()));
-        for machine in 0..casino::MACHINES {
+        // Nobody stands on top of the last one.
+        let kinds = &[0, 1, 2, 3, casino::DOLLAH][..if lever { 5 } else { 4 }];
+        let shapes: Vec<_> = kinds.iter().map(|machine| meshes.add(room::moving(*machine, lever).build())).collect();
+        for machine in 0..if lever { casino::MACHINES } else { casino::DOLLAH } {
             let part = reels::Part { machine, lever };
-            commands.spawn((tag.clone(), Mesh3d(shapes[machine % 4].clone()), MeshMaterial3d(ink.clone()), reels::part_at(machine, lever), part));
+            commands.spawn((tag.clone(), Mesh3d(shapes[characters::kind(machine)].clone()), MeshMaterial3d(ink.clone()), reels::part_at(machine, lever), part));
         }
     }
     let it = casino::FOUNTAIN;

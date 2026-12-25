@@ -191,6 +191,10 @@ All of it works alone too.
   sevens 75. Of 100 points, 94 come back in the long run. Three flags open the Bunker: you get 50 points and pick one of three
   traps for the bulldozer. There are more points in one, an old boot in another, and a golden ball in the third, with which
   you may dig again, up to three times. When somebody wins big, the whole room hears it.
+- **Top Dollah:** there is only one, at the end of the machines towards the door. 25 points a pull as well, and up to 95 of 100 come
+  back. Three car keys, and Dollah rolls up in his own driveway. Hit him twice: a putt moves him one place, a drive two, up or
+  down with even chances. Where he stops is what you get, 100 to 2,000 points. Whoever pulls nothing for a minute and
+  a half gives up the seat.
 - **It never costs more than you want:** nobody can lose more than 2,000 points in twelve hours. Whoever can't pay for a hand
   any more gets 300 from the house, once in 20 hours.
 - **It is only ever style points.** They can't be bought, sold or turned into anything but paint and hats. If you would rather

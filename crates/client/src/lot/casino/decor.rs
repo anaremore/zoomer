@@ -207,7 +207,7 @@ fn lounge(m: &mut Shape) {
     m.cube(v(SCREEN.x, 2.42, -SCREEN.s), v(SCREEN.half_width * 2.0 + 0.3, 0.1, 0.42), BRASS);
 }
 
-/// The aisle of the machines: sand on the floor, towers at the ends of the island, and ribs overhead.
+/// The aisle of the machines: sand on the floor, a tower at the far end of the island, and ribs overhead.
 fn bunker(m: &mut Shape) {
     patch(m, (18.4, 21.6), (78.4, 103.6), 0.024, 0x2E7D78);
     patch(m, (18.6, 21.4), (78.6, 103.4), 0.031, 0xD9B06C);
@@ -220,23 +220,30 @@ fn bunker(m: &mut Shape) {
             m.quad(v(x(k), 0.037, z + 0.07 + wave(k)), v(x(k + 1), 0.037, z + 0.07 + wave(k + 1)), v(x(k + 1), 0.037, z + wave(k + 1)), v(x(k), 0.037, z + wave(k)), 0xC79A55);
         }
     }
-    for (it, turn) in ENDS.into_iter().zip([0.0, PI]) {
-        let mut t = Shape::new();
-        let (w, d) = (it.half_width * 2.0, it.half_length * 2.0);
-        t.block((0.0, 0.18), (w / 2.0 + 0.04, -d / 2.0 - 0.04, d / 2.0 + 0.04), (w / 2.0 + 0.04, -d / 2.0 - 0.04, d / 2.0 + 0.04), WALNUT);
-        t.block((0.18, 2.55), (w / 2.0, -d / 2.0, d / 2.0), (w / 2.0, -d / 2.0, d / 2.0 - 0.12), CLAY);
-        t.block((2.55, 2.70), (w / 2.0 + 0.10, -d / 2.0 - 0.1, d / 2.0 + 0.1), (w / 2.0 + 0.10, -d / 2.0 - 0.1, d / 2.0 + 0.1), BRASS);
-        for x in [-0.72, 0.72] {
-            t.cube(v(x, 1.36, d / 2.0 - 0.03), v(0.09, 2.3, 0.10), BRASS);
-        }
-        signs::board(&mut t, v(0.0, 1.82, d / 2.0 + 0.10), (1.30, 1.0), Corner::Round(0.12), (0.12, 0.05), BRASS, NIGHT);
-        write(&mut t, Face::Slab, "TOP PRIZE", v(0.0, 2.04, d / 2.0 + 0.12), 0.17, 1.1, LIGHT);
-        neon(&mut t, Face::Slab, "5,500", v(0.0, 1.70, d / 2.0 + 0.12), 0.36, 1.1, GOLD);
-        write(&mut t, Face::Road, "THREE FLAGS OPEN", v(0.0, 0.98, d / 2.0 + 0.02), 0.12, 1.3, CREAM);
-        write(&mut t, Face::Road, "THE BUNKER", v(0.0, 0.80, d / 2.0 + 0.02), 0.16, 1.3, GOLD);
-        m.add(&t, stand(it.x, 0.0, it.s, turn));
-        agave(m, v(it.x, 2.68, -it.s), 0.7, it.s as i32);
+    // Around Top Dollah, whose front is where the one of a tower would be.
+    let it = ENDS[0];
+    let mut t = Shape::new();
+    t.cube(v(0.0, 1.35, -0.33), v(1.9, 2.7, 0.34), 0xFBF0DC);
+    for side in [-1.0, 1.0] {
+        t.cube(v(side * 0.74, 1.35, 0.12), v(0.42, 2.7, 0.56), 0xFBF0DC);
     }
+    m.add(&t, stand(it.x, 0.0, it.s, 0.0));
+    let it = ENDS[1];
+    let mut t = Shape::new();
+    let (w, d) = (it.half_width * 2.0, it.half_length * 2.0);
+    t.block((0.0, 0.18), (w / 2.0 + 0.04, -d / 2.0 - 0.04, d / 2.0 + 0.04), (w / 2.0 + 0.04, -d / 2.0 - 0.04, d / 2.0 + 0.04), WALNUT);
+    t.block((0.18, 2.55), (w / 2.0, -d / 2.0, d / 2.0), (w / 2.0, -d / 2.0, d / 2.0 - 0.12), CLAY);
+    t.block((2.55, 2.70), (w / 2.0 + 0.10, -d / 2.0 - 0.1, d / 2.0 + 0.1), (w / 2.0 + 0.10, -d / 2.0 - 0.1, d / 2.0 + 0.1), BRASS);
+    for x in [-0.72, 0.72] {
+        t.cube(v(x, 1.36, d / 2.0 - 0.03), v(0.09, 2.3, 0.10), BRASS);
+    }
+    signs::board(&mut t, v(0.0, 1.82, d / 2.0 + 0.10), (1.30, 1.0), Corner::Round(0.12), (0.12, 0.05), BRASS, NIGHT);
+    write(&mut t, Face::Slab, "TOP PRIZE", v(0.0, 2.04, d / 2.0 + 0.12), 0.17, 1.1, LIGHT);
+    neon(&mut t, Face::Slab, "5,500", v(0.0, 1.70, d / 2.0 + 0.12), 0.36, 1.1, GOLD);
+    write(&mut t, Face::Road, "THREE FLAGS OPEN", v(0.0, 0.98, d / 2.0 + 0.02), 0.12, 1.3, CREAM);
+    write(&mut t, Face::Road, "THE BUNKER", v(0.0, 0.80, d / 2.0 + 0.02), 0.16, 1.3, GOLD);
+    m.add(&t, stand(it.x, 0.0, it.s, PI));
+    agave(m, v(it.x, 2.68, -it.s), 0.7, it.s as i32);
     for z in [84.5f32, 91.0, 97.5] {
         m.cube(v(20.6, 4.75, z), v(6.6, 0.30, 0.28), PALM);
         m.cube(v(20.6, 4.58, z), v(6.6, 0.07, 0.34), BRASS);

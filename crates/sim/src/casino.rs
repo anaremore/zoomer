@@ -58,23 +58,32 @@ pub const POKER: Solid = solid(-14.5, -90.0, 1.9, 1.15, 0.9);
 pub const POKER_STOOLS: [(f32, f32); 4] = [(-15.6, -91.75), (-15.6, -88.25), (-13.4, -88.25), (-13.4, -91.75)];
 /// Machines: against the wall on the right, and back to back in front of it.
 pub const SLOTS: [Solid; 2] = [solid(23.4, -91.0, 0.6, 12.0, 2.3), solid(16.6, -91.0, 0.9, 8.0, 2.3)];
-/// One after the other along the wall, then on both sides of the island.
-pub const MACHINES: usize = 17 + 12 + 12;
+/// One after the other along the wall, then on both sides of the island. The last one stands at its end towards the
+/// door, where it belongs to nobody but Dollah.
+pub const DOLLAH: usize = 17 + 12 + 12;
+pub const MACHINES: usize = DOLLAH + 1;
 /// Where the regulars sit.
 pub const TAKEN: [usize; 7] = [1, 2, 5, 8, 9, 13, 15];
 
-/// Where a machine stands, and towards which side of the room it looks.
-pub fn machine(i: usize) -> (f32, f32, f32) {
+/// Where a machine stands, and which way it looks: to a side, or towards the door.
+pub fn machine(i: usize) -> (f32, f32, (f32, f32)) {
     let ([wall, island], along) = (SLOTS, |of: Solid, i: usize, count: f32| of.s - of.half_length + (i as f32 + 0.5) / count * of.half_length * 2.0);
     match i {
-        0..17 => (wall.x - wall.half_width + 0.1, along(wall, i, 17.0), -1.0),
-        17..29 => (island.x - 0.12, along(island, i - 17, 12.0), -1.0),
-        _ => (island.x + 0.12, along(island, i - 29, 12.0), 1.0),
+        0..17 => (wall.x - wall.half_width + 0.1, along(wall, i, 17.0), (-1.0, 0.0)),
+        17..29 => (island.x - 0.12, along(island, i - 17, 12.0), (-1.0, 0.0)),
+        DOLLAH => (ENDS[0].x, ENDS[0].s - ENDS[0].half_length, (0.0, -1.0)),
+        _ => (island.x + 0.12, along(island, i - 29, 12.0), (1.0, 0.0)),
     }
 }
 
 /// Its stool, this far in front of it.
 pub const SEAT: f32 = 0.62;
+
+/// Where its stool is.
+pub fn seat(i: usize) -> (f32, f32) {
+    let (x, s, (dx, ds)) = machine(i);
+    (x + dx * SEAT, s + ds * SEAT)
+}
 
 /// The one of these places that is nearest, and not further away than that.
 fn nearest(all: impl Iterator<Item = (usize, (f32, f32))>, from: (f32, f32), reach: f32) -> Option<usize> {
@@ -91,10 +100,7 @@ fn nearest(all: impl Iterator<Item = (usize, (f32, f32))>, from: (f32, f32), rea
 
 /// The machine somebody on foot is in front of, if nobody of the house sits there.
 pub fn machine_at(x: f32, s: f32) -> Option<usize> {
-    let stools = (0..MACHINES).filter(|i| !TAKEN.contains(i)).map(|i| {
-        let (at, along, side) = machine(i);
-        (i, (at + side * SEAT, along))
-    });
+    let stools = (0..MACHINES).filter(|i| !TAKEN.contains(i)).map(|i| (i, seat(i)));
     nearest(stools, (x, s), 1.0)
 }
 
@@ -118,7 +124,7 @@ pub fn rails() -> impl Iterator<Item = Solid> {
 pub const BENCHES: [Solid; 2] = [solid(-7.7, -102.2, 0.7, 1.5, 0.95), solid(7.7, -102.2, 0.7, 1.5, 0.95)];
 pub const COFFEE: Solid = solid(-16.3, -105.0, 0.8, 0.42, 0.45);
 pub const SCREEN: Solid = solid(-20.7, -97.8, 2.1, 0.2, 2.5);
-/// The towers at both ends of the island of machines, and the piers beside the way out.
+/// What stands at both ends of the island of machines, Top Dollah towards the door and a tower, and the piers beside the way out.
 pub const ENDS: [Solid; 2] = [solid(16.6, -99.6, 0.95, 0.5, 2.7), solid(16.6, -82.4, 0.95, 0.5, 2.7)];
 pub const PIERS: [Solid; 2] = [solid(-6.9, -106.8, 0.6, 0.35, 4.6), solid(6.9, -106.8, 0.6, 0.35, 4.6)];
 
@@ -192,4 +198,21 @@ pub fn ceiling(x: f32, s: f32) -> f32 {
 pub fn stool(x: f32, s: f32) -> Option<usize> {
     let all = [STOOLS, POKER_STOOLS].concat();
     nearest((0..all.len()).map(|i| (i, all[i])), (x, s), 1.7)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everybody_can_get_to_top_dollah_and_nobody_of_the_house_does() {
+        let (x, s) = seat(DOLLAH);
+        assert!((x - 16.6).abs() < 1e-3 && (s + 100.72).abs() < 1e-3 && !TAKEN.contains(&DOLLAH));
+        // Straight to it from the door, and no other machine is nearer.
+        for step in 0..10 {
+            let s = s - step as f32 * 0.1;
+            assert!(machine_at(x, s) == Some(DOLLAH) && !solids().any(|o| (x - o.x).abs() < o.half_width + 0.3 && (s - o.s).abs() < o.half_length + 0.3), "{s}");
+        }
+        assert!((0..DOLLAH).all(|i| { let (x, s) = seat(i); machine_at(x, s) != Some(DOLLAH) }));
+    }
 }

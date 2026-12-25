@@ -46,7 +46,7 @@
 //! - `packed=5`: everybody else is around the car, that many meters apart, or with `alone` nowhere to be seen
 //! - `table=1`: cards are on the table in the casino, where the player sits, and so does everybody in `with`. 1 is our
 //!   turn, 2 is the end of the round and 3 is before it. With 4 all of them play the slots, 5 has
-//!   the bunker open, and 6 shows what was in it
+//!   the bunker open, and 6 shows what was in it. 9 is Top Dollah, and 10 his driveway
 //! - `film=62`: that many seconds into the program of the drive-in
 //! - `tee=MAT,AIM,POWER,WHEN`: hits a ball off the roof of The Loft from there, so many seconds before the picture
 //! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap
@@ -505,8 +505,13 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             room.you = 0;
             if card.table > 3 {
                 // Three albatrosses for the player, and nothing for whoever sits beside them.
-                room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], bunker: None }).collect();
-                if card.table > 6 {
+                room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], bunker: None, roll: None }).collect();
+                if card.table > 8 {
+                    use protocol::slots::Roll;
+                    let roll = (card.table > 9).then_some(Roll { hits: 0, at: 4, until: 0 });
+                    let play = &mut room.slots[0];
+                    (play.machine, play.stops, play.roll) = (sim::casino::DOLLAH as u8, if card.table > 9 { [2, 1, 1] } else { [0; 3] }, roll);
+                } else if card.table > 6 {
                     // Pulled shortly before the picture: a line that is lost, or one that is good for a few laps.
                     let pulled = rack.frame as f32 > (card.after - 2.9) * RATE as f32;
                     (room.slots[0].stops, room.slots[0].pull) = (if card.table == 7 { [1, 3, 7] } else { [3, 8, 12] }, 99 + u32::from(pulled));

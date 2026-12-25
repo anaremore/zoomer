@@ -339,6 +339,8 @@ fn obey(
                     "sit" => Wish::Sit(second.and_then(|n| n.parse().ok()).unwrap_or(0)),
                     "rise" => Wish::Rise,
                     "dig" => Wish::Dig(second.and_then(|n| n.parse().ok()).unwrap_or(0)),
+                    "putt" => Wish::Putt(second.and_then(|n| n.parse().ok()).unwrap_or(0)),
+                    "drive" => Wish::Drive(second.and_then(|n| n.parse().ok()).unwrap_or(0)),
                     _ => Wish::Pull,
                 };
                 requests.write(Request::Slots(wish));

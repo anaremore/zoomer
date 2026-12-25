@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster};
-use protocol::slots::{Bunker, ENTRY, FINDS, Find, Play, REEL, STAKE, Symbol, THREE, opens, pays};
-use sim::casino::{SEAT, machine};
+use protocol::slots::{Bunker, DRIVE, ENTRY, FINDS, Find, HITS, PUTT, Play, ROLLS, Roll, SPOTS, STAKE, Symbol, THREE, THREE_THERE, TWO_THERE, opens, pays, reel as strip, rolls, starts};
+use sim::{TICK_RATE, casino::{DOLLAH, machine}};
 
 use super::*;
 use crate::{audio::{Interlude, Play as Sound, casino as sounds, shows}, callouts::{Callout, Kind}, finale::thousands, net::{Session, Status}, scene::{Draw, Eye, Look}, signs::disk};
@@ -46,13 +46,8 @@ pub fn plays<'a>(game: &Game, session: &'a Session) -> &'a [Play] {
 
 /// The middle of its front on the floor, turned towards whoever plays.
 pub fn place(i: usize) -> Transform {
-    let (x, s, side) = machine(i);
-    stand(x, 0.0, s, side * FRAC_PI_2)
-}
-
-pub fn stool(i: usize) -> (f32, f32) {
-    let (x, s, side) = machine(i);
-    (x + side * SEAT, s)
+    let (x, s, (dx, ds)) = machine(i);
+    stand(x, 0.0, s, dx.atan2(-ds))
 }
 
 /// About 0.15 wide and high, for whoever looks along -z at it.
@@ -97,6 +92,20 @@ pub fn symbol(m: &mut Shape, what: Symbol, at: Vec3, size: f32) {
             disk(m, p(0.0, 0.040), 0.034 * size, INK);
             disk(m, front(0.0, 0.040), 0.028 * size, 0xFFFFFF);
         }
+        // Only what they are, until they are drawn.
+        Symbol::Dollah | Symbol::Fins | Symbol::Dice | Symbol::Bag | Symbol::Key | Symbol::Lemon => {
+            let (word, color) = match what {
+                Symbol::Dollah => ("DOLLAH", GOLD),
+                Symbol::Fins => ("FINS", 0xFF4F78),
+                Symbol::Dice => ("DICE", 0x2A93A0),
+                Symbol::Bag => ("BAG", CLAY),
+                Symbol::Key => ("KEY", CREAM),
+                _ => ("LEMON", 0xE6E04A),
+            };
+            disk(m, p(0.0, 0.0), 0.074 * size, INK);
+            disk(m, front(0.0, 0.0), 0.067 * size, color);
+            write(m, Face::Slab, word, front(0.0, 0.0) + Vec3::Z * 0.0015, 0.045 * size, 0.115 * size, INK);
+        }
     }
 }
 
@@ -107,13 +116,13 @@ fn on_drum(reel: usize, above: f32) -> Option<Transform> {
 }
 
 /// The three reels of a machine at which nobody sits, for the middle of its glass.
-pub fn still(m: &mut Shape, stops: [usize; 3]) {
+pub fn still(m: &mut Shape, machine: usize, stops: [usize; 3]) {
     for (reel, stop) in stops.into_iter().enumerate() {
         for by in -1..=1i32 {
             let Some(at) = on_drum(reel, by as f32) else { continue };
             let mut one = Shape::new();
             one.glowing();
-            symbol(&mut one, REEL[(stop as i32 + by).rem_euclid(20) as usize], Vec3::ZERO, 1.0);
+            symbol(&mut one, strip(machine, reel)[(stop as i32 + by).rem_euclid(20) as usize], Vec3::ZERO, 1.0);
             m.add(&one, at);
         }
     }
@@ -150,8 +159,9 @@ struct Spins {
 
 /// Every mesh that a machine needs while somebody plays it.
 struct Kit {
-    symbols: [Handle<Mesh>; 6],
-    front: Handle<Mesh>,
+    symbols: [Handle<Mesh>; Symbol::ALL.len()],
+    /// Of the many, and of Top Dollah.
+    front: [Handle<Mesh>; 2],
     bulbs: [Handle<Mesh>; 2],
     board: Handle<Mesh>,
     ring: Handle<Mesh>,
@@ -172,8 +182,8 @@ impl Kit {
             meshes.add(m.build())
         };
         Self {
-            symbols: THREE.map(|(what, _)| one(&|m| symbol(m, what, Vec3::ZERO, 1.0))),
-            front: one(&|m| _ = m.add(&panel(), Transform::IDENTITY)),
+            symbols: Symbol::ALL.map(|what| one(&|m| symbol(m, what, Vec3::ZERO, 1.0))),
+            front: [false, true].map(|top| one(&|m| _ = m.add(&panel(top), Transform::IDENTITY))),
             bulbs: [0, 1].map(|k| one(&|m| _ = m.add(&lights(k), Transform::IDENTITY))),
             board: one(&board),
             ring: one(&|m| oval(m, Vec3::ZERO, (0.108, 0.080), GOLD)),
@@ -229,13 +239,14 @@ fn spin(
     let dt = time.delta_secs().min(0.05);
     for play in plays {
         // The machines of others are heard from where they are.
+        let which = usize::from(play.machine);
         let mut heard = |shot| plays_sound.write(Sound(near(shot, place(play.machine.into()).translation + Vec3::Y * 1.4, &eye)));
         let it = there.entry(play.player).or_insert_with(|| {
             let ink = MeshMaterial3d(look.ink.clone());
             let part = |mesh: &Handle<Mesh>, shown: Visibility| (Mesh3d(mesh.clone()), ink.clone(), Transform::default(), shown, NotShadowCaster, RenderLayers::layer(0));
             let root = commands.spawn((place(play.machine.into()), Visibility::default())).id();
             let glass = commands.spawn((in_front(), Visibility::default(), ChildOf(root))).id();
-            commands.spawn((part(&kit.front, Visibility::Inherited), ChildOf(root)));
+            commands.spawn((part(&kit.front[usize::from(which == DOLLAH)], Visibility::Inherited), ChildOf(root)));
             let lights = [0, 1].map(|k| commands.spawn((part(&kit.bulbs[k], Visibility::Hidden), ChildOf(glass))).id());
             let symbols = (0..15).map(|_| commands.spawn((part(&kit.symbols[0], Visibility::Hidden), ChildOf(glass))).id()).collect();
             let bunker = commands.spawn((part(&kit.board, Visibility::Hidden), ChildOf(glass))).id();
@@ -258,10 +269,11 @@ fn spin(
             }
         }
         if comes(SEEN) {
-            match pays(play.stops) {
-                0 if opens(play.stops) => _ = heard(sounds::opens()),
-                0 => {}
-                1..15 => _ = heard(shows::coins()),
+            match pays(which, play.stops) {
+                0 if opens(which, play.stops) || starts(which, play.stops) => _ = heard(sounds::opens()),
+                // The stake is back, which is no win.
+                0 | 1 => {}
+                2..15 => _ = heard(shows::coins()),
                 15..70 => _ = (heard(shows::coins()), heard(shows::till())),
                 times => {
                     // Everybody hears it, wherever they are.
@@ -272,12 +284,12 @@ fn spin(
                     news = Some(format!("JACKPOT\n{who} won {} points", thousands(times * STAKE)));
                 }
             }
-            if (15..BIG).contains(&pays(play.stops)) {
+            if (15..BIG).contains(&pays(which, play.stops)) {
                 heard(sounds::honks());
             }
         }
         // Now and then a lost line is towed away, one symbol after the other.
-        let lost = pays(play.stops) == 0 && !opens(play.stops);
+        let lost = pays(which, play.stops) == 0 && !opens(which, play.stops) && !starts(which, play.stops);
         let truck = (lost && play.pull % 3 == 1).then(|| -0.42 + (it.age - TOWS) * TOWING).filter(|x| *x > -0.42);
         if truck.is_some() && comes(TOWS + 0.02) {
             heard(sounds::tows());
@@ -287,12 +299,12 @@ fn spin(
             let reel = i / 5;
             let now = at(reel, it.from[reel], it.play.stops[reel], it.age);
             let nearest = now.round();
-            let which = nearest as i32 + i as i32 % 5 - 2;
-            let to = on_drum(reel, which as f32 - now);
+            let place_on = nearest as i32 + i as i32 % 5 - 2;
+            let to = on_drum(reel, place_on as f32 - now);
             shown.set_if_neq(if to.is_some() { Visibility::Inherited } else { Visibility::Hidden });
             let Some(mut to) = to else { continue };
             // The one on the line hangs on the hook, once the truck has come by.
-            if let Some(x) = truck.filter(|_| which as f32 == now) {
+            if let Some(x) = truck.filter(|_| place_on as f32 == now) {
                 let hook = x - 0.155 - 0.125 * reel as f32;
                 if hook > to.translation.x {
                     let swings = (it.age * 9.0 + reel as f32).sin();
@@ -300,8 +312,8 @@ fn spin(
                 }
             }
             place.set_if_neq(to);
-            let what = REEL[which.rem_euclid(20) as usize];
-            let kind = &kit.symbols[THREE.iter().position(|t| t.0 == what).unwrap_or(0)];
+            let what = strip(which, reel)[place_on.rem_euclid(20) as usize];
+            let kind = &kit.symbols[Symbol::ALL.iter().position(|s| *s == what).unwrap_or(0)];
             if mesh.0 != *kind {
                 mesh.0 = kind.clone();
             }
@@ -361,7 +373,7 @@ fn spin(
         if let Some(x) = truck {
             let bump = (it.age * 21.0).sin() * 0.002;
             set(it.guest, Some(Transform::from_xyz(x, bump, 0.034).with_scale(edge(x))), Some(&kit.truck));
-        } else if (0.0..LAPS).contains(&laps) && pays(play.stops) >= 15 {
+        } else if (0.0..LAPS).contains(&laps) && pays(which, play.stops) >= 15 {
             // Donuts, as well as a golf cart can.
             let a = laps / LAPS * TAU * 2.0;
             let grows = (laps.min(LAPS - laps) / 0.25).clamp(0.05, 1.0);
@@ -371,13 +383,13 @@ fn spin(
         } else {
             set(it.guest, None, None);
         }
-        // What the bunker brought is said when it closes.
-        let brings = pays(it.play.stops) * STAKE;
-        let fresh = brings > 0 && (SEEN..SEEN + 4.0).contains(&it.age);
+        // What the bunker brought is said when it closes. Two lemons only give back the stake, which is no win.
+        let brings = pays(which, it.play.stops) * STAKE;
+        let fresh = brings > STAKE && (SEEN..SEEN + 4.0).contains(&it.age);
         if fresh {
             won.all.push((it.play, brings));
         }
-        let good = brings > 0 || opens(it.play.stops);
+        let good = brings > STAKE || opens(which, it.play.stops) || starts(which, it.play.stops);
         won.moods.push((usize::from(it.play.machine), it.age, good));
         // Each goes on three times in two seconds, which nobody's eyes mind.
         let on = (it.age * 3.0) as usize % 2;
@@ -448,7 +460,7 @@ fn in_front() -> Transform {
 }
 
 /// Clean reels over the painted ones, and what everything brings.
-fn panel() -> Shape {
+fn panel(top_dollah: bool) -> Shape {
     let mut glass_plate = Shape::new();
     glass_plate.glowing();
     let sharp = Corner::Round(0.012);
@@ -468,6 +480,18 @@ fn panel() -> Shape {
     let top = v(0.0, 1.98, -0.168);
     signs::sheet(&mut m, top, (0.80, 0.42), Corner::Round(0.02), GOLD);
     signs::sheet(&mut m, top + Vec3::Z * 0.003, (0.77, 0.39), Corner::Round(0.015), 0x2B2140);
+    if top_dollah {
+        let three = THREE_THERE.map(|(what, times)| (what, 3, thousands(times * STAKE)));
+        let two = TWO_THERE.map(|(what, times)| (what, 2, if times > 1 { thousands(times * STAKE) } else { "MONEY BACK".into() }));
+        for (i, (what, count, text)) in three.into_iter().chain([(Symbol::Key, 3, "DRIVEWAY".into())]).chain(two).enumerate() {
+            let cell = top + v(-0.34 + (i % 2) as f32 * 0.36, 0.140 - (i / 2) as f32 * 0.093, 0.006);
+            for k in 0..count {
+                symbol(&mut m, what, cell + v(k as f32 * 0.058, 0.0, 0.0), 0.36);
+            }
+            write(&mut m, Face::Slab, &text, cell + v(0.240, 0.0, 0.0), 0.062, 0.125, LIGHT);
+        }
+        return m;
+    }
     for (i, (what, times)) in THREE.into_iter().enumerate() {
         let cell = top + v(-0.34 + (i % 2) as f32 * 0.36, 0.125 - (i / 2) as f32 * 0.125, 0.006);
         for k in 0..3 {
@@ -612,6 +636,27 @@ pub fn told(sand: &Bunker, since: f32) -> String {
     }
 }
 
+// ---------------------------------------------------------------------- The driveway
+
+/// When the keys have turned and Dollah lies there, in seconds after the pull, and how long he rolls after a hit.
+pub const ROLLED_UP: f32 = 3.6;
+pub const ROLLING: f32 = ROLLS as f32 / TICK_RATE as f32;
+
+/// Where Dollah is and what may happen, for the words below, so many seconds after he was hit.
+pub fn told_there(roll: &Roll, since: f32) -> (String, String) {
+    let points = |at: usize| thousands(SPOTS[at % SPOTS.len()] * STAKE);
+    let at = usize::from(roll.at);
+    if roll.hits > 0 && since < ROLLING {
+        return ("He rolls".into(), String::new());
+    }
+    if roll.hits >= HITS {
+        return (format!("{} points. He is asleep already", points(at)), String::new());
+    }
+    let ends = |far: usize| format!("{} or {}", points(rolls(at, far, false)), points(rolls(at, far, true)));
+    let asks = if roll.hits + 1 < HITS { "How hard?" } else { "Last shot" };
+    (format!("Dollah is at {}. {asks}", points(at)), format!("Putt: {}.  Drive: {}", ends(PUTT), ends(DRIVE)))
+}
+
 // --------------------------------------------------------------- Figures and levers
 
 /// Moves on a machine: the figure on top, or its lever.
@@ -623,7 +668,7 @@ pub struct Part {
 
 /// Where it is while nothing happens.
 pub fn part_at(machine: usize, lever: bool) -> Transform {
-    let at = if lever { characters::lever_at() } else { v(0.0, if machine % 4 == 3 { 2.24 } else { 2.26 }, -0.40) };
+    let at = if lever { characters::lever_at() } else { v(0.0, if characters::kind(machine) == 3 { 2.24 } else { 2.26 }, -0.40) };
     place(machine) * Transform::from_translation(at)
 }
 

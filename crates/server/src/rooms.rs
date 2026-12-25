@@ -660,7 +660,10 @@ impl Rooms {
             }
         };
         let party = self.rooms.get_mut(&code).expect("found above");
-        party.touched = now;
+        (party.touched, party.now) = (now, now);
+        if let Some(step) = party.step_now() {
+            party.bunker.back(player, step);
+        }
         let room = party.view();
         let seat = party.seat(player).expect("seated above");
         (seat.touched, seat.away, seat.from) = (now, false, from);
@@ -4366,6 +4369,45 @@ mod tests {
         // Whoever comes in later hears nothing of it.
         let new = t.enter("New", join(&t.room().code, "")).unwrap();
         assert!(last(&t, new).settled.is_none() && t.room().settled.is_none());
+    }
+
+    #[test]
+    fn a_machine_waits_for_whoever_loses_the_line() {
+        use protocol::slots::{Bunker, Roll, Wish};
+        let mut t = Table::new(3);
+        t.wait(10.0);
+        let setup = Setup { road: sim::Road::Casino.index(), ..t.room().setup };
+        t.say(0, ToServer::Setup(setup)).unwrap();
+        t.start();
+        for (who, machine) in [sim::casino::DOLLAH as u8, 3, 4].into_iter().enumerate() {
+            t.say(who, ToServer::Slots(Wish::Sit(machine))).unwrap();
+        }
+        let code = t.seats[0].0.code.clone();
+        let party = t.rooms.rooms.get_mut(&code).unwrap();
+        // All three have a second left.
+        let until = party.step_now().unwrap() + TICK_RATE;
+        let sand = Some(Bunker { dig: 0, won: 2, picked: None, until });
+        let plays = &mut party.bunker.plays;
+        (plays[0].roll, plays[1].bunker, plays[2].bunker) = (Some(Roll { hits: 0, at: 4, until }), sand, sand);
+        for who in [0, 1] {
+            let key = t.seats[who].0.clone();
+            t.rooms.disconnected(t.now, &key);
+        }
+        t.wait(5.0);
+        let plays = t.room().slots;
+        assert!(plays[0].roll == Some(Roll { hits: 0, at: 4, until }) && plays[1].bunker == sand && plays[2].bunker != sand, "{plays:?}");
+        // They are back, and have time to decide.
+        let back = [0, 1].map(|who| {
+            let token = t.seat(who).token;
+            t.enter("Back", Enter::Resume { code: code.clone(), token }).unwrap()
+        });
+        t.wait(10.0);
+        let plays = &t.party().bunker.plays;
+        assert!(plays[0].roll.is_some_and(|r| r.hits == 0) && plays[1].bunker.is_some_and(|b| b.picked.is_none()), "{plays:?}");
+        t.say(back[0], ToServer::Slots(Wish::Putt(0))).unwrap();
+        t.say(back[1], ToServer::Slots(Wish::Dig(2))).unwrap();
+        let plays = &t.party().bunker.plays;
+        assert!(plays[0].roll.is_some_and(|r| r.hits == 1) && plays[1].bunker.is_some_and(|b| b.picked.is_some()), "{plays:?}");
     }
 
     /// The same for mini golf: what is on the cards of three bots, hole by hole. The person may give

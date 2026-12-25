@@ -178,7 +178,7 @@ fn machine(m: &mut Shape, i: i32) {
         glass(m, (x - 0.11, x + 0.11), (1.16, 1.58), 0.01, 0xFFF6E0);
     }
     let mut reels = Shape::new();
-    reels::still(&mut reels, [r(1), r(2), r(3)]);
+    reels::still(&mut reels, i as usize, [r(1), r(2), r(3)]);
     m.add(&reels, reels::glass());
     m.lit();
 }
@@ -475,8 +475,8 @@ pub fn prize() -> (Shape, Transform) {
 }
 
 /// What moves on the machines: the figure on top and the lever, as the lamps show them, and where each belongs.
-pub fn moving(kind: usize, lever: bool) -> Shape {
-    let at = reels::part_at(kind, lever);
+pub fn moving(machine: usize, lever: bool) -> Shape {
+    let (kind, at) = (characters::kind(machine), reels::part_at(machine, lever));
     let mut there = Shape::new();
     there.add(&if lever { characters::lever(kind) } else { characters::figure(kind) }, at);
     let mut back = Shape::new();
