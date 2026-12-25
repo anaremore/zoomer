@@ -29,15 +29,13 @@ pub fn slots(m: &mut Shape) {
         }
         m.add(&one, reels::place(i));
     }
-    let island = SLOTS[1];
     spine(m);
-    // What the corner is called. Further back than the middle, where a column would hide it from whoever comes in.
-    let s = island.s + 5.5;
-    // It looks at the doors as well, not only across the room.
-    let name = stand(island.x, 4.20, s, -FRAC_PI_2 + 0.42);
-    m.add(&logos::bunker(), name);
-    for along in [-3.0, 3.0] {
-        let at = name * v(along, 0.2, 0.0);
+    // What the corner is called, over the sand: for whoever walks in there, and a little for the doors, where it must
+    // not be over the car that one can win.
+    let name = stand(20.2, 3.95, -87.8, -0.22);
+    m.add(&logos::bunker(), name.with_scale(v(0.72, 0.72, 0.42)));
+    for along in [-2.2, 2.2] {
+        let at = name * v(along, 0.1, 0.0);
         m.rod(at, at.with_y(HIGH), 0.04, 5, BRASS);
     }
 }
@@ -111,7 +109,7 @@ pub fn bunker(m: &mut Shape) {
             m.quad(v(x(k), 0.037, z + 0.07 + wave(k)), v(x(k + 1), 0.037, z + 0.07 + wave(k + 1)), v(x(k + 1), 0.037, z + wave(k + 1)), v(x(k), 0.037, z + wave(k)), 0xC79A55);
         }
     }
-    // At the other end there is Top Dollah: see `dollah`.
+    // At the other end there is Top Dollah: see `dollah`. This one is plain, or there would be two top prizes.
     {
         let (it, turn) = (ENDS[1], PI);
         let mut t = Shape::new();
@@ -122,12 +120,6 @@ pub fn bunker(m: &mut Shape) {
         for x in [-0.72, 0.72] {
             t.cube(v(x, 1.36, d / 2.0 - 0.03), v(0.09, 2.3, 0.10), BRASS);
         }
-        signs::board(&mut t, v(0.0, 1.82, d / 2.0 + 0.10), (1.30, 1.0), Corner::Round(0.12), (0.12, 0.05), BRASS, NIGHT);
-        write(&mut t, Face::Slab, "TOP PRIZE", v(0.0, 2.04, d / 2.0 + 0.12), 0.17, 1.1, LIGHT);
-        neon(&mut t, Face::Slab, "5,500", v(0.0, 1.70, d / 2.0 + 0.12), 0.36, 1.1, GOLD);
-        signs::board(&mut t, v(0.0, 0.885, d / 2.0 + 0.012), (1.30, 0.46), Corner::Round(0.06), (0.03, 0.03), BRASS, NIGHT);
-        write(&mut t, Face::Road, "THREE FLAGS OPEN", v(0.0, 0.99, d / 2.0 + 0.03), 0.15, 1.15, LIGHT);
-        neon(&mut t, Face::Road, "THE BUNKER", v(0.0, 0.80, d / 2.0 + 0.03), 0.20, 1.15, GOLD);
         m.add(&t, stand(it.x, 0.0, it.s, turn));
         agave(m, v(it.x, 2.68, -it.s), 0.7, it.s as i32);
     }
@@ -155,17 +147,11 @@ pub fn stage(m: &mut Shape) {
         m.sphere(foot + v(a.cos() * 1.97, 0.26, a.sin() * 1.97), Vec3::splat(0.045), (4, 6), |_, _| LIGHT);
     }
     m.lit();
-    // Low over the cart, and turned to the doors, so that one reads the name of the corner over it.
-    let mut sign = Shape::new();
-    signs::board(&mut sign, Vec3::ZERO, (3.9, 0.58), Corner::Notch(0.14), (0.10, 0.07), BRASS, NIGHT);
-    neon(&mut sign, Face::Deco, "MAKE A HOLE IN ONE, WIN IT", Vec3::Z * 0.04, 0.40, 3.6, GOLD);
-    let gate = stand(PRIZE.x, 2.68, PRIZE.s, -0.55);
-    // From both sides, as one also comes from the cage.
-    for turn in [0.0, PI] {
-        m.add(&sign, gate * Transform::from_rotation(Quat::from_rotation_y(turn)) * Transform::from_xyz(0.0, 0.0, 0.06));
-    }
-    for x in [-1.72, 1.72] {
-        let at = gate * v(x, 0.0, 0.0);
-        m.rod(at.with_y(0.42), at, 0.045, 8, BRASS);
+    // How it is won, small and to one side of it. A golden cart is its own sign.
+    let easel = stand(PRIZE.x + 0.47, 0.42, PRIZE.s - 1.68, -0.62);
+    let words = [(Face::Road, "MAKE A HOLE IN ONE", 0.085, 0.155, CREAM), (Face::Road, "WIN IT", -0.085, 0.190, CREAM)];
+    m.add(&sign((1.06, 0.44), Corner::Round(0.05), &words), easel * Transform::from_xyz(0.0, 0.50, 0.0).with_rotation(Quat::from_rotation_x(-0.20)));
+    for (x, z) in [(-0.38, -0.02), (0.38, -0.02), (0.0, -0.42)] {
+        m.rod(easel * v(x, 0.0, z), easel * v(x * 0.7, 0.66, -0.20), 0.022, 5, BRASS);
     }
 }

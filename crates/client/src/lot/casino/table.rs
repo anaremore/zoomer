@@ -123,6 +123,8 @@ fn brings(settings: &Settings, now: u64) -> Result<u32, String> {
 
 /// Seconds from one pull to the next. The server counts from when it hears of one, so a little is left over.
 const PULL: f32 = slots::TURN as f32 / TICK_RATE as f32 + 0.05;
+/// For how long everybody hears what Dollah has to say about where he lies, before he can be hit again.
+const SAYS: f32 = 1.6;
 /// How long the buttons rest after a choice if the table doesn't change, how long somebody has to say once more that they
 /// want to get up, and how long it says why they had to.
 const RESTS: f32 = 2.0;
@@ -161,6 +163,8 @@ pub struct Playing {
     spun: f32,
     due: Option<u32>,
     won: Option<u32>,
+    /// Since when that is counted up, in seconds.
+    counted: f32,
     /// The pull that was taken from the points and whose bunker or driveway was not paid yet, if it leads to one. Then that
     /// one as it was last told: which pull, and how many stakes.
     owes: Option<u32>,
@@ -193,6 +197,16 @@ impl Playing {
 
     pub fn sits(&self) -> bool {
         self.chair.is_some()
+    }
+
+    /// The left and the right end of the machine that the player sits at.
+    pub fn sides(&self) -> Option<[Vec3; 2]> {
+        Some(reels::sides(self.chair?.checked_sub(MACHINES)?))
+    }
+
+    /// Whether Dollah lies there and can be hit.
+    pub fn may_hit(&self) -> bool {
+        self.roll.is_some_and(|r| r.hits < slots::HITS && if r.hits == 0 { self.spun > reels::ROLLED_UP } else { self.roll_age > reels::ROLLING + SAYS })
     }
 
     /// Where the server has them, if it is known, and whether the connection is gone. Returns the stool that they have to get
@@ -241,6 +255,7 @@ impl Playing {
     fn at_machine(&mut self, play: Option<&slots::Play>, settings: &mut Settings, now: u64, dt: f32) {
         let before = (self.spun, self.roll_age);
         self.spun += dt;
+        self.counted += dt;
         if let Some(play) = play.filter(|p| self.pull != Some(p.pull)) {
             // The number at the machine when somebody sits down is of nobody's pull.
             if self.pull.replace(play.pull).is_some() {
@@ -255,7 +270,7 @@ impl Playing {
         }
         if (self.spun > reels::SEEN || play.is_none()) && let Some(due) = self.due.take() {
             settle(settings, due as i32, now);
-            self.won = Some(due);
+            (self.won, self.counted) = (Some(due), self.spun - reels::SEEN);
             // The bunker and the driveway have their own words.
             let line = play.filter(|p| p.bonus().is_none()).and_then(|p| characters::remark(p.machine.into(), p.pull, p.stops, due / slots::STAKE));
             if let Some(line) = line {
@@ -266,29 +281,33 @@ impl Playing {
         let ended = play.and_then(|p| p.last).or(self.bonus.filter(|_| play.is_none()));
         if let Some((pull, stakes)) = ended && self.owes.take_if(|p| *p == pull).is_some() {
             settle(settings, (stakes * slots::STAKE) as i32, now);
-            self.won = Some(stakes * slots::STAKE);
+            // His sign has begun with it when he stopped. The bunker has shown all of it before.
+            (self.won, self.counted) = (Some(stakes * slots::STAKE), if self.roll.is_some() { self.roll_age - reels::ROLLING } else { 60.0 });
         }
         self.bonus = play.and_then(|p| Some((p.pull, p.bonus()?)));
         let (sand, roll) = (play.and_then(|p| p.bunker), play.and_then(|p| p.roll));
         self.sand_age += dt;
         self.roll_age += dt;
-        if sand != self.sand {
+        // More time to decide is no news: whoever has the line back gets that.
+        if sand.map(reels::dug) != self.sand.map(reels::dug) {
             if sand.is_some_and(|s| s.picked.is_none()) {
                 self.pick = 1;
             }
-            (self.sand, self.sand_age) = (sand, 0.0);
+            self.sand_age = 0.0;
         }
+        self.sand = sand;
         // What he says to it, once everybody has seen where he is.
         if let Some((roll, pull)) = self.roll.zip(self.pull) {
-            let seen = if roll.hits == 0 { before.0 < reels::ROLLED_UP && self.spun >= reels::ROLLED_UP } else { before.1 < reels::ROLLING && self.roll_age >= reels::ROLLING };
+            let seen = if roll.hits == 0 { before.0 < reels::SEEN && self.spun >= reels::SEEN } else { before.1 < reels::ROLLING && self.roll_age >= reels::ROLLING };
             if seen {
                 (self.said, self.age) = (characters::says(pull, &roll).into(), 0.0);
             }
         }
-        if roll != self.roll {
+        if roll.map(|r| r.hits) != self.roll.map(|r| r.hits) {
             // Every hit begins with a putt.
-            (self.roll, self.roll_age, self.pick) = (roll, 0.0, 0);
+            (self.roll_age, self.pick) = (0.0, 0);
         }
+        self.roll = roll;
         if play.is_none() {
             (self.pull, self.won) = (None, None);
         }
@@ -413,13 +432,17 @@ pub fn play(
     (me.sure, me.out_age) = ((me.sure - dt).max(0.0), me.out_age + dt);
     let play = reels::plays(&game, &session).iter().find(|p| p.player == you);
     let stool = table.and_then(|t| t.chair_of(you)).or_else(|| Some(CHAIRS + poker?.seat_of(you)?)).or_else(|| Some(MACHINES + usize::from(play?.machine)));
-    if me.stool == Some(DOLLAH) && stool.is_none() && !me.up && table.is_some() {
-        (me.out, me.out_age) = ("Nobody pulled for a while, so Dollah is free again".into(), 0.0);
+    const GONE: &str = "Your seat was given up while the connection was gone";
+    // Not if the meet is over, which everybody is told anyway.
+    let goes_on = game.world.road == Road::Casino && session.status == Status::Playing && session.room.is_some();
+    if me.stool == Some(DOLLAH) && stool.is_none() && !me.up && goes_on {
+        let why = if me.lost { GONE } else { "Nobody pulled for a while, so Dollah is free again" };
+        (me.out, me.out_age) = (why.into(), 0.0);
     }
     if let Some(old) = me.stool.filter(|old| stool.is_none() && !me.up && *old < MACHINES && if *old < CHAIRS { table.is_some() } else { poker.is_some() }) {
         // Nobody asked them, so at least they are told.
         let why = if me.lost {
-            "Your seat was given up while the connection was gone"
+            GONE
         } else if old >= CHAIRS && settings.on_table < poker::BIG {
             "You're out of chips. Sit down again to bring some more"
         } else {
@@ -573,8 +596,7 @@ pub fn play(
     let takes = c.confirm || keys.just_pressed(KeyCode::Space);
     if me.chair >= Some(MACHINES) {
         if let Some(roll) = me.roll {
-            let rests = if roll.hits == 0 { me.spun > reels::ROLLED_UP } else { me.roll_age > reels::ROLLING };
-            if roll.hits < slots::HITS && rests && let Some(club) = choose(&mut me, &[true; 2], by, takes, clicked, &keys, &mut sounds).filter(|_| me.wait == 0.0) {
+            if me.may_hit() && let Some(club) = choose(&mut me, &[true; 2], by, takes, clicked, &keys, &mut sounds).filter(|_| me.wait == 0.0) {
                 requests.write(Request::Slots(if club == 0 { slots::Wish::Putt(roll.hits) } else { slots::Wish::Drive(roll.hits) }));
                 (me.wait, me.pick) = (0.5, club);
             }
@@ -711,7 +733,7 @@ pub fn eyes(me: &Playing, behind: Transform, glance: Vec2) -> Option<Transform> 
     let there = if chair >= MACHINES {
         let at = reels::place(chair - MACHINES);
         // His is half as large again.
-        let (eye, to) = if chair == DOLLAH { (v(0.0, 1.66, 1.78), v(0.0, 1.60, -0.10)) } else { (v(0.0, 1.62, 1.80), v(0.0, 1.53, -0.2)) };
+        let (eye, to) = if chair == DOLLAH { (v(0.0, 1.66, 1.78), v(0.0, 1.57, -0.10)) } else { (v(0.0, 1.62, 1.80), v(0.0, 1.53, -0.2)) };
         let aim = Transform::from_translation(at * eye).looking_at(at * to, Vec3::Y);
         let look = Quat::from_rotation_y(-glance.x.clamp(-0.8, 0.8)) * aim.rotation * Quat::from_rotation_x(glance.y.clamp(-0.3, 0.3));
         aim.with_rotation(look)
@@ -1165,7 +1187,7 @@ fn board(
     let want = match (table, holdem::table(&game, &session).zip(seat.filter(|s| *s < poker::SEATS))) {
         (Some(t), _) => Some(page(t, you, bar, game.world.tick)),
         (_, Some((t, at))) => Some(poker_page(t, at, bar, &session, game.world.tick)),
-        _ if machine => Some(machine_page(bar)),
+        _ if machine => Some(machine_page(bar, game.world.tick)),
         _ if !me.sits() && !menu.open && !me.out.is_empty() && me.out_age < TELLS => Some(bottom().kids([paper(medium(me.out.clone(), 21.0, WORDS))])),
         _ => None,
     };
@@ -1225,21 +1247,28 @@ impl<'a> Bar<'a> {
     }
 
     /// Everything at the bottom of the screen.
-    fn show(self, title: String, row: Vec<El>, hint: String, leaves: bool) -> El {
+    fn show(self, title: String, mut row: Vec<El>, hint: String, leaves: bool) -> El {
         let mut all = bottom();
         // At a machine that takes the place of the title for a moment, or it would lie over the reels.
         let tells = self.me.out_age < TELLS && !self.me.out.is_empty();
-        let says = !tells && self.me.age < 4.5 && !self.me.said.is_empty();
+        // While he waits to be hit there is only what one has to know for that, or it would cover his two real buttons.
+        let says = !tells && self.me.age < 4.5 && !self.me.said.is_empty() && !self.me.may_hit();
         let instead = says && self.me.bonus.is_none() && self.me.chair.is_some_and(|c| c >= MACHINES);
+        let mut lines = Vec::new();
         if tells {
-            all = all.kids([paper(medium(self.me.out.clone(), 21.0, WORDS))]);
+            lines.push(paper(medium(self.me.out.clone(), 21.0, WORDS)));
         } else if says {
             let who = self.me.chair.and_then(|c| c.checked_sub(MACHINES)).map_or("Dealer", |i| characters::of(i).name);
-            all = all.kids([paper(medium(format!("{who}: {}", self.me.said), 21.0, WORDS))]);
+            lines.push(paper(medium(format!("{who}: {}", self.me.said), 21.0, WORDS)));
         }
         if !title.is_empty() && !instead {
-            all = all.kids([paper(bold(title, 27.0, WORDS))]);
+            lines.push(paper(bold(title, 27.0, WORDS)));
         }
+        // His buttons are where the first line would be.
+        if self.me.chair == Some(DOLLAH) && !row.is_empty() {
+            row.splice(0..0, lines.pop());
+        }
+        all = all.kids(lines);
         if !row.is_empty() {
             all = all.kids([line(10.0).kids(row)]);
         }
@@ -1251,6 +1280,9 @@ impl<'a> Bar<'a> {
         });
         if leaves || !hint.is_empty() {
             all = all.kids([line(8.0).kids((!hint.is_empty()).then(|| paper(medium(hint, 19.0, WORDS)))).kids(rise)]);
+        }
+        if self.me.roll.is_some() {
+            return all;
         }
         all.kids([paper(medium(format!("{} style points     {} left to lose tonight", crate::finale::thousands(self.points), crate::finale::thousands(self.limit)), 18.0, DIM))])
     }
@@ -1292,31 +1324,36 @@ fn no_more(points: u32, least: u32) -> String {
     why.into()
 }
 
-fn machine_page(bar: Bar) -> El {
+fn machine_page(bar: Bar, tick: u32) -> El {
     let me = bar.me;
+    // The house goes on by itself then.
+    let left = |until: u32| seconds(until, tick).map_or(String::new(), |s| format!("   {s}"));
     if let Some(sand) = me.sand.filter(|_| me.spun > reels::SEEN) {
         let title = reels::told(&sand, me.sand_age);
         if sand.picked.is_some() {
             return bar.show(title, Vec::new(), String::new(), false);
         }
+        let title = title + &left(sand.until);
         let row = ["Left", "Middle", "Right"].into_iter().enumerate().map(|(i, name)| chip(i as u8, name.into(), i == me.picks(), true)).collect();
         return bar.show(title, row, format!("{} Choose     {} Dig", bar.sides(), bar.confirm()), true);
     }
     if let Some(roll) = me.roll.filter(|_| me.spun > reels::SEEN) {
-        if roll.hits == 0 && me.spun < reels::ROLLED_UP {
-            return bar.show("Three keys. Dollah rolls up".into(), Vec::new(), String::new(), false);
+        if !me.may_hit() {
+            return bar.show(reels::told_there(&roll, me.roll_age), Vec::new(), String::new(), false);
         }
-        let (title, ends) = reels::told_there(&roll, me.roll_age);
-        if ends.is_empty() {
-            return bar.show(title, Vec::new(), String::new(), false);
-        }
-        let row = ["Putt", "Drive"].into_iter().enumerate().map(|(i, name)| chip(i as u8, name.into(), i == me.pick, true)).collect();
-        return bar.show(title, row, format!("{ends}     {} Choose     {} Hit him", bar.sides(), bar.confirm()), true);
+        let asks = if roll.hits + 1 < slots::HITS { "How hard?" } else { "Last shot" };
+        // Each in the color of the rings where he can end with it.
+        let clubs = [("Putt", slots::PUTT, AQUA), ("Drive", slots::DRIVE, super::kit::ROSE)].into_iter().enumerate().map(|(i, (name, far, rim))| {
+            let mut el = chip(i as u8, format!("{name}  {}", reels::ends(&roll, far)), i == me.pick, true).edge(Color::srgb_u8((rim >> 16) as u8, (rim >> 8) as u8, rim as u8));
+            el.node.border = UiRect::all(px(3));
+            el
+        });
+        return bar.show(format!("{asks}{}", left(roll.until)), clubs.collect(), format!("{} Choose     {} Hit him", bar.sides(), bar.confirm()), true);
     }
     if me.due.is_none() && bar.most < slots::STAKE {
         return bar.show(no_more(bar.points, slots::STAKE), Vec::new(), String::new(), true);
     }
-    let counts = me.won.is_some_and(|points| points > 0 && glass::counts(me.spun - reels::SEEN, points / slots::STAKE));
+    let counts = me.won.is_some_and(|points| points > 0 && glass::counts(me.counted, points / slots::STAKE));
     // Nor does what one has give it away.
     let bar = Bar { points: bar.points.saturating_sub(me.won.filter(|_| counts).unwrap_or(0)), ..bar };
     let title = match me.won {
@@ -1325,6 +1362,8 @@ fn machine_page(bar: Bar) -> El {
         Some(0) => format!("Straight into the sand. {} points a spin", slots::STAKE),
         // That the stake is back is said above.
         Some(slots::STAKE) | None => format!("{} points a spin", slots::STAKE),
+        // One number is enough, and the machine shows it.
+        Some(_) if counts => "It is still counting".into(),
         Some(points) => format!("You win {} points", crate::finale::thousands(points)),
     };
     let ready = me.due.is_none() && me.spun > PULL;
@@ -1407,6 +1446,61 @@ mod tests {
         assert_eq!(s.style_points, 320);
     }
 
+    #[test]
+    fn a_hand_is_paid_once_whether_anybody_saw_it_end_or_not() {
+        let hand = |round: u32, paid: i32| Settled { round, paid };
+        let mut me = Playing::default();
+        let news = |me: &mut Playing, last: &[(u8, Settled)]| me.news(1, last, 1).iter().map(|h| h.paid).collect::<Vec<_>>();
+        // Nobody else's, and each of their own only the first time it is there.
+        let mut last = vec![(2, hand(7, 500)), (1, hand(7, -100))];
+        assert_eq!((news(&mut me, &last), news(&mut me, &last)), (vec![-100], vec![]));
+        // Two more ended while the line was gone, and the oldest one is forgotten by then.
+        last = vec![(1, hand(8, 300)), (1, hand(9, -50))];
+        assert_eq!((news(&mut me, &last), news(&mut me, &last)), (vec![300, -50], vec![]));
+        last.push((1, hand(10, 25)));
+        assert_eq!((news(&mut me, &last), news(&mut me, &last)), (vec![25], vec![]));
+        // Then the meet is closed with one more, and the next one forgets the rounds of this one.
+        let settled = [hand(9, -50), hand(10, 25), hand(11, 75)];
+        assert_eq!(me.news_after(&settled), [hand(11, 75)]);
+        assert_eq!(news(&mut me, &[(1, hand(90, 5))]), [5]);
+        assert!(me.news_after(&settled).is_empty());
+    }
+
+    #[test]
+    fn hands_that_nobody_saw_end_are_told_after_why_the_seat_is_gone() {
+        let mut me = Playing::default();
+        me.tell(&[]);
+        assert!(me.out.is_empty());
+        me.out = "Your seat is free again".into();
+        me.tell(&[1500, -300]);
+        assert_eq!(me.out, "Your seat is free again. Your last 2 hands brought 1,200 points");
+        me.out_age = 1.0;
+        me.tell(&[-50]);
+        assert_eq!((me.out.as_str(), me.out_age), ("Your hand cost 50 points", 0.0));
+    }
+
+    #[test]
+    fn whoever_gets_up_without_a_connection_says_it_again() {
+        let mut me = Playing::default();
+        me.seated(Some(1), true);
+        me.up = true;
+        assert!(me.seated(Some(1), true).is_none() && !me.sits());
+        // Once, and their cards stay there without them until the hand is over.
+        assert_eq!((me.seated(Some(1), false), me.seated(Some(1), false)), (Some(1), None));
+        assert!(!me.sits() && me.up);
+        me.seated(None, false);
+        assert!(!me.up);
+    }
+
+    #[test]
+    fn poker_says_why_not() {
+        let t = 1_000_000_000;
+        let with = |points: u32, lost: u32, gift: u64| brings(&Settings { style_points: points, evening: Evening { since: t, gift, lost }, ..Settings::default() }, t + 60);
+        // Nothing left is enough if the house helps.
+        assert_eq!((with(0, 0, 0), with(100, 0, t), with(5_000, 0, t)), (Ok(300), Ok(100), Ok(1_000)));
+        assert!(with(0, 0, t).unwrap_err().contains("you have 0") && with(75, 0, 0).unwrap_err().contains("you have 75"));
+        assert!(with(5_000, LIMIT - 75, t).unwrap_err().contains("only lose 75 more") && with(5_000, LIMIT, t).unwrap_err().contains("limit"));
+    }
     #[test]
     fn a_machine_takes_and_pays_everything_once() {
         use protocol::slots::{Bunker, Play, Roll};

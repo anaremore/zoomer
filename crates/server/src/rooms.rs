@@ -4574,8 +4574,11 @@ mod tests {
         t.rooms.disconnected(t.now, &key);
         // A hand at the other table had ended before that, and the seat there is free again.
         let before = protocol::cards::Settled { round: 5, paid: 100 };
-        t.rooms.rooms.values_mut().next().unwrap().pit.get_or_insert_default().table.last.push((ids[2], before));
+        let party = t.rooms.rooms.values_mut().next().unwrap();
+        party.pit.get_or_insert_default().table.last.push((ids[2], before));
+        party.bunker.plays.push(protocol::slots::Play { player: ids[1], ..Default::default() });
         t.say(0, ToServer::CloseMeet).unwrap();
+        assert!(t.party().bunker.plays.is_empty(), "no machine goes on in the next meet");
         let (host, other) = (last(&t, 0), last(&t, 1));
         assert!(host.phase == Phase::Lobby && host.poker.is_none() && other.poker.is_none());
         let end = |room: &Room| *room.settled.last().unwrap();

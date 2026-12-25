@@ -503,7 +503,8 @@ impl Maker {
 /// What a sign turns around, and what it shrinks to: the middle of its name.
 const MIDDLE: [Vec3; 4] = [Vec3::new(0.0, 2.026, 0.0), Vec3::new(0.0, 2.075, 0.0), Vec3::new(0.0, 2.05, 0.0), Vec3::new(0.0, 2.05, 0.0)];
 
-/// The name over a machine. `part` 0 is what stands still, 1 is the club, which answers a pull.
+/// The name over a machine. `part` 0 is what stands still, and 1 what stirs when something is won: the truck, the jaw that
+/// has the letter, and the club, which answers a pull as well. The cup has somebody on top for that.
 pub fn name(kind: usize, part: usize, plain: bool) -> Shape {
     // Handwriting is all curves, so it has to do with fewer corners.
     let mut k = Maker::new(if kind == 0 { 0.0034 } else { 0.0022 }, plain);
@@ -513,10 +514,12 @@ pub fn name(kind: usize, part: usize, plain: bool) -> Shape {
             money(&mut k);
             tow(&mut k);
         }
+        (1, _) => cab(&mut k),
         (2, 0) => {
             buster(&mut k);
             digs(&mut k);
         }
+        (2, _) => jaw(&mut k),
         (3, 0) => closure(&mut k),
         (3, _) => club(&mut k),
         _ => {}
@@ -572,8 +575,7 @@ fn money(k: &mut Maker) {
 
 /// A tired truck with its own name on the bed.
 fn tow(k: &mut Maker) {
-    const BODY: Rgb = 0xE2603F;
-    let (deep, yellow, dark) = (0xA83A32, 0xFFC53A, lit(0x3A1E3C, 0x2A1430, 0.006));
+    let (yellow, dark) = (0xFFC53A, lit(0x3A1E3C, 0x2A1430, 0.006));
     let all: Vec<Letter> = bent(&word(Face::Stencil, "TOW", 0.05, 0.02), 1.0, |p| Vec2::new(-0.375 + 0.475 * p.x, 2.088 + p.y * 0.225));
     let all: Vec<Letter> = all.iter().map(|l| l.iter().map(|r| uphill(r)).collect()).collect();
     k.plate(&[&all], 0.020, (-0.200, -0.100), dark);
@@ -587,10 +589,19 @@ fn tow(k: &mut Maker) {
     let hook = Vec2::new(-0.395, 2.075);
     k.m.rod((hook + Vec2::Y * 0.030).extend(-0.046), end.extend(-0.046), 0.0075, 5, STEEL);
     k.piece(&stroke(&[(hook.x, hook.y + 0.035), (hook.x + 0.002, hook.y - 0.020), (hook.x + 0.032, hook.y - 0.050), (hook.x + 0.062, hook.y - 0.030), (hook.x + 0.060, hook.y)], &[0.020, 0.026, 0.026, 0.026, 0.010], true), (-0.060, -0.032), lit(0xE8A838, 0xA8641A, 0.004));
-    // The cab: a round old thing that wants to go to bed.
-    let cab = uphill(&blob(&[(0.125, 2.075), (0.125, 2.250), (0.140, 2.395), (0.185, 2.440), (0.275, 2.432), (0.318, 2.335), (0.345, 2.265), (0.430, 2.245), (0.466, 2.205), (0.470, 2.090), (0.400, 2.062), (0.200, 2.060)]));
-    k.piece(&cab, (-0.160, -0.060), lit(BODY, deep, 0.016));
     k.piece(&uphill(&rect((0.130, 0.495), (2.052, 2.092))), (-0.150, -0.046), lit(STEEL, 0x4C5663, 0.006));
+    for x in [0.215, 0.405] {
+        let c = uphill(&[Vec2::new(x, 2.058)])[0].into();
+        let sides = if k.plain { 10 } else { 18 };
+        k.piece(&oval(c, (0.052, 0.052), sides), (-0.110, -0.024), lit(RUBBER, 0x2A2430, 0.010));
+        k.piece(&oval(c, (0.026, 0.026), 10), (-0.024, -0.016), lit(BRIGHT, STEEL, 0.004));
+    }
+}
+
+/// The cab on it: a round old thing that wants to go to bed.
+fn cab(k: &mut Maker) {
+    let cab = uphill(&blob(&[(0.125, 2.075), (0.125, 2.250), (0.140, 2.395), (0.185, 2.440), (0.275, 2.432), (0.318, 2.335), (0.345, 2.265), (0.430, 2.245), (0.466, 2.205), (0.470, 2.090), (0.400, 2.062), (0.200, 2.060)]));
+    k.piece(&cab, (-0.160, -0.060), lit(0xE2603F, 0xA83A32, 0.016));
     // Its window is an eye, with a lid that can hardly be held up.
     let eye = uphill(&blob(&[(0.182, 2.270), (0.184, 2.372), (0.214, 2.402), (0.262, 2.396), (0.300, 2.330), (0.318, 2.268), (0.250, 2.262)]));
     k.piece(&wider(&eye, 0.009), (-0.070, -0.054), lit(INK, INK, 0.0));
@@ -599,12 +610,6 @@ fn tow(k: &mut Maker) {
     k.piece(&within(&wider(&eye, 0.011), &uphill(&poly(&[(0.10, 2.272), (0.40, 2.352), (0.40, 2.50), (0.10, 2.50)]))), (-0.054, -0.036), lit(0xE8A838, 0xA8641A, 0.004));
     let light = uphill(&[Vec2::new(0.446, 2.190)])[0];
     k.ball(light.extend(-0.066), Vec3::new(0.022, 0.028, 0.020), if k.plain { (3, 6) } else { (6, 10) }, LIGHT);
-    for x in [0.215, 0.405] {
-        let c = uphill(&[Vec2::new(x, 2.058)])[0].into();
-        let sides = if k.plain { 10 } else { 18 };
-        k.piece(&oval(c, (0.052, 0.052), sides), (-0.110, -0.024), lit(RUBBER, 0x2A2430, 0.010));
-        k.piece(&oval(c, (0.026, 0.026), 10), (-0.024, -0.016), lit(BRIGHT, STEEL, 0.004));
-    }
 }
 
 /// Two words in the ground. The upper one has a gap.
@@ -631,13 +636,20 @@ fn stones() -> Vec<Letter> {
     all
 }
 
-/// An excavator that hasn't had breakfast.
+/// The paint of the excavator, and its shade.
+const DIGGER: (Rgb, Rgb) = (0xF0B02E, 0xA8641A);
+
+/// The middle of the upper end of what it has in its jaw.
+fn bite(letter: &[Ring]) -> Vec2 {
+    let (low, high) = bounds(letter);
+    Vec2::new((low.x + high.x) / 2.0, high.y)
+}
+
+/// The arm of an excavator that hasn't had breakfast.
 fn digs(k: &mut Maker) {
-    let (yellow, deep) = (0xF0B02E, 0xA8641A);
-    let n = stones().remove(2);
-    let (low, high) = bounds(&n);
-    let q = |x: f32, y: f32| ((low.x + high.x) / 2.0 + x, high.y + y);
-    let arm = lit(yellow, deep, 0.012);
+    let c = bite(&stones().remove(2));
+    let q = |x: f32, y: f32| (c.x + x, c.y + y);
+    let arm = lit(DIGGER.0, DIGGER.1, 0.012);
     // From behind the words, over the top, and down.
     k.piece(&poly(&[(0.300, 1.98), (0.420, 1.98), (0.470, 2.33), (0.432, 2.565), (0.352, 2.655), (0.275, 2.600), (0.330, 2.520), (0.358, 2.330)]), (-0.215, -0.155), arm);
     let p = q(0.082, 0.070);
@@ -645,7 +657,14 @@ fn digs(k: &mut Maker) {
     for (c, front) in [((0.372, 2.605), -0.080), (p, -0.036)] {
         k.piece(&oval(c, (0.032, 0.032), 10), (-0.150, front), lit(0x4C5663, 0x3A3F4A, 0.006));
     }
-    // The jaw is before what it holds.
+}
+
+/// Its jaw is before what it holds.
+fn jaw(k: &mut Maker) {
+    let (yellow, deep) = DIGGER;
+    let n = stones().remove(2);
+    let c = bite(&n);
+    let q = |x: f32, y: f32| (c.x + x, c.y + y);
     k.solid(&n, (-0.105, -0.066), glows(0xF6E3BC, 0xB08A5A, 0.0080));
     k.piece(&blob(&[q(-0.170, 0.000), q(-0.155, 0.080), q(-0.085, 0.130), q(0.010, 0.135), q(0.095, 0.105), q(0.120, 0.040), q(0.080, -0.010), q(0.0, 0.004), q(-0.08, -0.008)]), (-0.110, -0.040), lit(yellow, deep, 0.016));
     for i in 0..5 {
@@ -702,10 +721,23 @@ fn club(k: &mut Maker) {
 const LIST: Vec3 = Vec3::new(0.0, 1.905, -0.100);
 const WIDE: (f32, f32) = (0.850, 0.262);
 
-/// Where each of the lines that `THREE` names is in the list, around its middle, and how large.
+/// Which line of the list that is: those that `THREE` names, then two sevens, and two albatrosses or one.
+pub fn line_of(shown: [Symbol; 3]) -> Option<usize> {
+    let count = |what: Symbol| shown.iter().filter(|s| **s == what).count();
+    let three = THREE.iter().position(|(what, _)| count(*what) == 3);
+    three.or(match (count(Symbol::Albatross), count(Symbol::Seven)) { (2, _) => Some(7), (_, 2) => Some(6), (1, _) => Some(8), _ => None })
+}
+
+/// Which of the frames goes around that line.
+pub fn framed(line: usize) -> usize {
+    match line { 0 => 0, 7 | 8 => 2, _ => 1 }
+}
+
+/// Where each of these lines is in the list, around its middle, and how large.
 fn row(line: usize) -> ((f32, f32), (f32, f32)) {
     match line {
         0 => ((-0.281, 0.0), (0.262, 0.236)),
+        7 | 8 => ((-0.281, -0.0525 - (line - 7) as f32 * 0.0400), (0.226, 0.036)),
         _ => ((if line % 2 == 1 { -0.010 } else { 0.273 }, 0.079 - ((line - 1) / 2) as f32 * 0.079), (0.268, 0.074)),
     }
 }
@@ -722,9 +754,9 @@ pub fn won(line: usize) -> Transform {
     Transform::from_translation(LIST + v(x, y, 0.026))
 }
 
-/// The frame itself. The best line is much higher than the others, so it has one of its own.
-pub fn frame(m: &mut Shape, line: usize) {
-    let (_, (w, h)) = row(line);
+/// The frame itself, see `framed`.
+pub fn frame(m: &mut Shape, which: usize) {
+    let (_, (w, h)) = row([0, 1, 7][which]);
     signs::rim(m, Vec3::ZERO, (w + 0.010, h + 0.010), Corner::Round(0.016), 0.0, 0.012, RED);
     signs::rim(m, Vec3::Z * 0.004, (w + 0.006, h + 0.006), Corner::Round(0.016), 0.0, 0.006, LIGHT);
 }
@@ -749,9 +781,12 @@ pub fn list(m: &mut Shape, kind: usize) {
         let bunker = what == Symbol::Flag;
         let text = if bunker { "BUNKER".into() } else { crate::finale::thousands(times * STAKE) };
         if i == 0 {
-            symbol(m, finish, what, at(x, y + 0.052, 2), 0.66);
-            write(m, Face::Slab, &text, at(x, y - 0.041, 4), 0.086, w * 0.84, GOLD);
-            write(m, Face::Slab, &format!("2 = {}   1 = {}", fewer(what, 2), fewer(what, 1)), at(x, y - 0.094, 4), 0.040, w * 0.90, LIGHT);
+            symbol(m, finish, what, at(x, y + 0.064, 2), 0.52);
+            write(m, Face::Slab, &text, at(x, y - 0.008, 4), 0.084, w * 0.84, GOLD);
+            for (line, text, count) in [(7, "TWO", 2), (8, "ONE", 1)] {
+                let ((x, y), (w, _)) = row(line);
+                write(m, Face::Slab, &format!("{text}  {}", fewer(what, count)), at(x, y, 4), 0.055, w * 0.92, LIGHT);
+            }
             continue;
         }
         symbol(m, finish, what, at(x - 0.080, y, 2), 0.40);
@@ -823,25 +858,24 @@ pub fn plugin(app: &mut App) {
 
 pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: &Ground) {
     for kind in 0..4 {
-        // Only the club moves by itself.
-        for part in 0..if kind == 3 { 2 } else { 1 } {
+        for part in 0..if kind == 0 { 1 } else { 2 } {
             for (plain, from, to) in [(false, 0.0, FAR), (true, FAR, 300.0)] {
-                let at = sits(kind, part, 0.0, None);
+                let at = sits(kind, part, 0.0, 0.0);
                 let (mut there, mut back) = (Shape::new(), Shape::new());
                 there.add(&name(kind, part, plain), at);
                 back.add(&lamplight(&there), Transform::from_matrix(at.to_matrix().inverse()));
                 let mesh = meshes.add(back.build());
                 for machine in (0..casino::MACHINES).filter(|i| characters::kind(*i) == kind) {
                     let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
-                    commands.spawn((tag.clone(), Mesh3d(mesh.clone()), MeshMaterial3d(ink.clone()), sits(machine, part, 0.0, None), range, NotShadowCaster, Sign { machine, part, small: 0.0 }));
+                    commands.spawn((tag.clone(), Mesh3d(mesh.clone()), MeshMaterial3d(ink.clone()), sits(machine, part, 0.0, 0.0), range, NotShadowCaster, Sign { machine, part, small: 0.0 }));
                 }
             }
         }
     }
 }
 
-/// Where a name is: how small it has become, and how long ago somebody pulled.
-fn sits(machine: usize, part: usize, small: f32, pulled: Option<f32>) -> Transform {
+/// Where a name is: how small it has become, and how far its other part has stirred, from 0 to 1.
+fn sits(machine: usize, part: usize, small: f32, stirred: f32) -> Transform {
     let kind = characters::kind(machine);
     let small = small * small * (3.0 - 2.0 * small);
     // What stands highest gets smallest: whoever sits there sees no further up.
@@ -851,10 +885,24 @@ fn sits(machine: usize, part: usize, small: f32, pulled: Option<f32>) -> Transfo
     if part == 0 {
         return home;
     }
-    // Every pull is a stroke.
-    let turn = pulled.map_or(0.0, |age| 0.22 * ((age / 0.7).min(1.0) * PI).sin());
+    // The truck jumps on its wheels, and the jaw tries to get the letter out.
+    if kind != 3 {
+        return home * Transform::from_xyz(0.0, [0.0, 0.028, 0.040][kind] * stirred, 0.0);
+    }
+    let turn = 0.22 * stirred;
     let pivot = (LIES - MIDDLE[kind].truncate()).extend(0.0);
     home * Transform::from_translation(pivot) * Transform::from_rotation(Quat::from_rotation_z(turn)) * Transform::from_translation(-pivot)
+}
+
+/// Once for a small win, twice for a good one, and three times for all there is. For the club every pull is a stroke, too.
+fn stirs(mood: &reels::Mood) -> f32 {
+    let stroke = |t: f32| if (0.0..1.0).contains(&t) { (t * PI).sin() } else { 0.0 };
+    let pulls = if characters::kind(mood.machine) == 3 { stroke(mood.age / 0.7) } else { 0.0 };
+    let wins = mood.win.map_or(0.0, |(size, since)| {
+        let (t, times) = (since / 0.8, match size { glass::Size::Small => 1.0, glass::Size::Good => 2.0, glass::Size::Jackpot => 3.0 });
+        if t < times { stroke(t.fract()) } else { 0.0 }
+    });
+    pulls.max(wins)
 }
 
 /// A name makes room for the list as soon as somebody sits down.
@@ -864,12 +912,12 @@ fn moves(time: Res<Time<Real>>, game: Res<Game>, won: Res<reels::Won>, mut all: 
         return;
     }
     for (mut it, mut place) in &mut all {
-        let pulled = won.pulled(it.machine);
-        let to = f32::from(pulled.is_some());
+        let mood = won.moods.iter().find(|m| m.machine == it.machine);
+        let to = f32::from(mood.is_some());
         if it.small != to {
             it.small += (to - it.small).clamp(-time.delta_secs() * 2.8, time.delta_secs() * 2.8);
         }
-        place.set_if_neq(sits(it.machine, it.part, it.small, pulled));
+        place.set_if_neq(sits(it.machine, it.part, it.small, mood.map_or(0.0, stirs)));
     }
     for (list, mut shown) in &mut lists {
         let free = all.iter().any(|(it, _)| it.machine == list.0 && it.small > 0.9);
@@ -882,7 +930,7 @@ fn moves(time: Res<Time<Real>>, game: Res<Game>, won: Res<reels::Won>, mut all: 
 pub fn shown(kind: usize, played: bool) -> Shape {
     let mut m = Shape::new();
     for part in 0..2 {
-        m.add(&name(kind, part, false), Transform::from_matrix(reels::place(kind).to_matrix().inverse()) * sits(kind, part, f32::from(played), None));
+        m.add(&name(kind, part, false), Transform::from_matrix(reels::place(kind).to_matrix().inverse()) * sits(kind, part, f32::from(played), 0.0));
     }
     m
 }
@@ -988,7 +1036,7 @@ fn half() -> Shape {
     k.backs = false;
     // In the light of the room: he on his mast is the star.
     k.letters(&name, (0.320, 0.560), lit(GOLD, 0xB06A1A, 0.036));
-    // The first word is on the flag, where the hole would be.
+    // Where the hole would be.
     k.m.rod(v(-3.42, -0.50, 0.400), v(-3.36, 1.02, 0.400), 0.030, 8, PAPER);
     k.ball(v(-3.358, 1.04, 0.400), Vec3::splat(0.055), (6, 10), GOLD);
     let cloth = |x: f32| 0.045 * ((x + 3.36) * 4.6).sin();
@@ -997,9 +1045,6 @@ fn half() -> Shape {
     flag.extend((0..=6).rev().map(|i| i as f32 / 6.0).map(|t| Vec2::new(-3.360 + 1.02 * t, 0.960 + cloth(-3.360 + 1.02 * t))));
     k.backs = true;
     k.piece(&flag, (0.380, 0.420), lit(0x2F9A5C, 0x1F7348, 0.012));
-    k.backs = false;
-    let the = bent(&word(Face::Slab, "THE", 0.07, 0.02), 0.05, |p| { let x = -3.285 + 0.700 * p.x; Vec2::new(x, 0.560 + cloth(x) + p.y * 0.280) });
-    k.letters(&the, (0.420, 0.465), lit(LIGHT, side, 0.010));
     // The sand lies before the feet of the letters. Below it is the same left and right, so that both halves meet.
     // Not even the corners may differ there, so none is left out.
     (k.backs, k.fine) = (true, 0.0);

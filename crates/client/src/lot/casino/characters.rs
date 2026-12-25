@@ -137,7 +137,8 @@ pub fn remark(machine: usize, pull: u32, stops: [u8; 3], brings: u32) -> Option<
     if Size::of(brings) >= Some(Size::Good) {
         return Some(["The house is thrilled for you. Truly.", "Well played. It was not, but well played.", "Somebody call the valet. This one can tip."][pull as usize % 3]);
     }
-    (brings == 0 && pull.is_multiple_of(3)).then(|| of(machine).lines[(pull / 3) as usize % 8])
+    // Dollah has fewer of them.
+    (brings == 0 && pull.is_multiple_of(3)).then(|| of(machine).lines).map(|all| all[(pull / 3) as usize % all.len()])
 }
 
 /// The front of the lower half, where the belly is.
@@ -699,6 +700,14 @@ pub fn figure() -> Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_machine_has_words_for_every_pull() {
+        for machine in 0..casino::MACHINES {
+            let said = (0..48).filter(|pull| remark(machine, *pull, [1, 2, 3], 0).is_some()).count();
+            assert_eq!(said, 16, "machine {machine}");
+        }
+    }
 
     /// `cargo test -p zoomer what_a_machine_costs -- --ignored --nocapture`
     #[test]

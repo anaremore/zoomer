@@ -72,6 +72,8 @@ impl Party {
             seat.settled.drain(..old);
         }
         (self.pit, self.parlor) = (None, None);
+        // The next meet has a clock of its own.
+        self.bunker = slots::Bunker::default();
     }
 
     /// The host sends everybody back to the lobby.

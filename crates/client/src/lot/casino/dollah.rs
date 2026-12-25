@@ -7,7 +7,7 @@
 use protocol::slots::{LOT, SPOTS, STAKE, Symbol::{self, *}, THREE_THERE as THREE, TWO_THERE as TWO};
 use sim::casino::DOLLAH;
 
-use super::{glass::{FLOOR, NEXT, ROUND, STRIP, Size, lamp, on_drum, out}, kit::*, reels::Won, symbols::{Finish, INK, Pen}, *};
+use super::{glass::{DIGITS, FLOOR, NEXT, ROUND, STRIP, Size, lamp, on_drum, out}, kit::*, reels::Won, symbols::{Finish, INK, Pen}, *};
 use crate::finale::thousands;
 
 const IVORY: Rgb = 0xFBF0DC;
@@ -59,23 +59,6 @@ fn spotlit(there: &Shape) -> Shape {
     out
 }
 
-/// The light on what turns around at its place: as much on every side, or his bright one would go around with him. Only
-/// from above there is more.
-fn from_all_sides(it: &Shape, home: Transform) -> Shape {
-    const TURNS: usize = 6;
-    let lit: Vec<Vec<_>> = (0..TURNS).map(|k| {
-        let mut there = Shape::new();
-        there.add(it, home * Transform::from_rotation(Quat::from_rotation_y(k as f32 / TURNS as f32 * TAU)));
-        spotlit(&there).faces().collect()
-    }).collect();
-    let mut out = Shape::new();
-    for (i, mut face) in it.faces().enumerate() {
-        face.colors = std::array::from_fn(|k| std::array::from_fn(|c| lit.iter().map(|all| all[i].colors[k][c]).sum::<f32>() / TURNS as f32));
-        out.put(&face);
-    }
-    out
-}
-
 pub fn machine(m: &mut Shape) {
     body(m);
     nose(m);
@@ -122,6 +105,8 @@ enum What {
 
 /// The pages of Dollah on his tee: rolled up, three on the way, and then his eyes open.
 const OPENS: [(f32, f32); 7] = [(0.0, 1.2), (0.28, 1.2), (0.55, 1.2), (0.80, 1.2), (1.0, 1.2), (1.0, 0.66), (1.0, 0.42)];
+/// The one on which he sleeps: his shell is never quite closed, as somebody has to see who that is.
+const NAPS: usize = 2;
 /// The page on which he stands.
 const STANDS: usize = OPENS.len();
 /// How many pages there are for the lids, from wide open to asleep.
@@ -130,19 +115,14 @@ const LIDS: usize = 9;
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: &Ground) {
     let tee = place() * on_the_tee();
     let mut add = |what: What, home: Transform, pages: Vec<Shape>| {
-        let turns = matches!(what, What::Himself);
         let pages: Vec<_> = pages.iter().map(|page| {
             let (mut there, mut back) = (Shape::new(), Shape::new());
-            if turns {
-                back.add(&from_all_sides(page, home), Transform::IDENTITY);
-            } else {
-                there.add(page, home);
-                back.add(&spotlit(&there), Transform::from_matrix(home.to_matrix().inverse()));
-            }
+            there.add(page, home);
+            back.add(&spotlit(&there), Transform::from_matrix(home.to_matrix().inverse()));
             meshes.add(back.build())
         }).collect();
         // As they are while nobody is near: half asleep, with one part of the lamps on and nothing won.
-        let (page, shown) = match what { What::Himself => (0, true), What::Lids => (LIDS / 2, true), What::Lamps(turn) => (0, turn == 0), What::Heap => (0, false) };
+        let (page, shown) = match what { What::Himself => (NAPS, true), What::Lids => (LIDS / 2, true), What::Lamps(turn) => (0, turn == 0), What::Heap => (0, false) };
         let shown = if shown { Visibility::Inherited } else { Visibility::Hidden };
         commands.spawn((tag.clone(), Mesh3d(pages[page].clone()), MeshMaterial3d(ink.clone()), home, shown, Lives { what, pages }, bevy::light::NotShadowCaster));
     };
@@ -160,35 +140,38 @@ fn smooth(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Every 14 seconds he unrolls, looks at the door for three, and rolls up again.
+/// How far to one side he looks: only from there one sees how long his nose is.
+const ASIDE: f32 = 0.80;
+
+/// He naps with his nose out, wakes up for six seconds, rolls up, and turns over to the other side. That takes 14 seconds.
 fn on_his_tee(t: f32) -> (usize, Transform) {
-    const TURNS: f32 = 8.0;
+    const ROUND: f32 = 14.0;
+    let side = if (t / ROUND) as u32 % 2 == 0 { ASIDE } else { -ASIDE };
+    let t = t % ROUND;
     let page = match t {
-        ..8.6 => 0,
-        ..8.8 => 1,
-        ..9.0 => 2,
-        ..9.2 => 3,
-        ..9.7 => 4,
-        ..10.1 => 5,
-        ..11.2 => 6,
+        ..6.2 => NAPS,
+        ..6.4 => 3,
+        ..6.9 => 4,
+        ..7.3 => 5,
+        ..9.4 => 6,
         // Both eyes shut for a moment. It is late, it always is.
-        ..11.4 => 5,
-        ..11.55 => 4,
-        ..11.75 => 5,
-        ..12.7 => 6,
-        ..13.0 => 5,
-        ..13.4 => 4,
-        ..13.6 => 3,
-        ..13.8 => 2,
-        ..13.9 => 1,
-        _ => 0,
+        ..9.6 => 5,
+        ..9.75 => 4,
+        ..9.95 => 5,
+        ..11.9 => 6,
+        ..12.2 => 5,
+        ..12.5 => 4,
+        ..12.7 => 3,
+        ..12.9 => 2,
+        ..13.0 => 1,
+        ..13.8 => 0,
+        _ => 1,
     };
-    // Once around and back to where the door is, then a shiver, as whoever sits in there wakes up.
-    let shakes = ((t - 8.05) * 24.0).sin() * 0.030 * f32::from((8.05..8.6).contains(&t));
-    let looks = 0.16 * (((t - 9.9) * 1.9).sin()) * smooth((t - 9.7) / 0.5) * smooth((12.9 - t) / 0.5);
-    let grows = 0.035 * ((t - 8.6) / 0.9).clamp(0.0, 1.0) * (((t - 8.6) * 7.0).sin() * (1.0 - (t - 8.6) / 0.9).max(0.0));
-    let turn = Quat::from_rotation_y(TAU * smooth(t / TURNS) + looks) * Quat::from_rotation_z(shakes);
-    (page, Transform::from_rotation(turn).with_scale(v(1.0 - grows, 1.0 + grows, 1.0 - grows)))
+    // Over to the other side the long way, as a ball does.
+    let turn = side + (TAU - 2.0 * side) * smooth((t - 12.9) / 1.0);
+    let looks = 0.14 * ((t - 7.0) * 1.9).sin() * smooth((t - 6.9) / 0.5) * smooth((12.1 - t) / 0.5);
+    let grows = 0.035 * ((t - 6.2) / 0.9).clamp(0.0, 1.0) * ((t - 6.2) * 7.0).sin() * (1.0 - (t - 6.2) / 0.9).max(0.0) + 0.010 * (t * 1.6).sin() * smooth((6.0 - t) / 0.4);
+    (page, Transform::from_rotation(Quat::from_rotation_y(turn + looks)).with_scale(v(1.0 - grows, 1.0 + grows, 1.0 - grows)))
 }
 
 /// He nods off, and catches himself. The lids go from 0, wide open, to 1.
@@ -220,7 +203,7 @@ pub fn lives(time: Res<Time<Real>>, game: Res<Game>, won: Res<Won>, mut all: Que
                 let (page, by) = match (jackpot, large) {
                     // Up on his feet, both paws in the air, until the song is over. Then he remembers how tired he is.
                     (Some(since), _) if since < 8.4 => {
-                        let page = match since { ..0.15 => 1, ..0.3 => 3, ..0.5 => 6, ..7.6 => STANDS, ..8.0 => 5, _ => 3 };
+                        let page = match since { ..0.15 => 2, ..0.3 => 3, ..0.5 => 6, ..7.6 => STANDS, ..8.0 => 5, _ => 3 };
                         let up = smooth((since - 0.5) / 0.5) * smooth((7.6 - since) / 0.4);
                         let sways = (since * 2.4).sin() * 0.09 * up;
                         let hop = (((since - 0.5) / 0.45).clamp(0.0, 1.0) * PI).sin() * 0.16;
@@ -228,10 +211,10 @@ pub fn lives(time: Res<Time<Real>>, game: Res<Game>, won: Res<Won>, mut all: Que
                     }
                     // Or he has a look at who that was.
                     (_, Some((_, since))) if since < 4.0 => {
-                        let page = match since { ..0.15 => 1, ..0.3 => 2, ..0.45 => 3, ..0.7 => 5, ..3.2 => 6, ..3.4 => 5, ..3.6 => 4, ..3.8 => 2, _ => 1 };
-                        (page, Transform::from_rotation(Quat::from_rotation_z((since * 3.0).sin() * 0.06 * smooth((3.4 - since) / 0.6))))
+                        let page = match since { ..0.3 => 2, ..0.45 => 3, ..0.7 => 5, ..3.2 => 6, ..3.4 => 5, ..3.6 => 4, ..3.8 => 3, _ => 2 };
+                        (page, Transform::from_rotation(Quat::from_rotation_y(ASIDE) * Quat::from_rotation_z((since * 3.0).sin() * 0.06 * smooth((3.4 - since) / 0.6))))
                     }
-                    _ => on_his_tee(t % 14.0),
+                    _ => on_his_tee(t),
                 };
                 place.set_if_neq(home * by);
                 page
@@ -612,7 +595,7 @@ fn bumper(m: &mut Shape) {
     write(m, Face::Road, "NO RUSH", v(-0.655, 0.238, 0.184), 0.086, 0.285, VELVET);
 }
 
-/// Rose leather with two real buttons, for later: a putter and a driver.
+/// Rose leather with two real buttons: a putter and a driver.
 fn dashboard(m: &mut Shape) {
     let profile = [(0.02, 0.930), (0.135, 0.938), (0.172, 0.958), (0.176, 0.985), (0.158, 1.012), (0.015, 1.128), (-0.015, 1.140), (-0.06, 1.142), (-0.12, 1.120)];
     let w = 0.845;
@@ -630,12 +613,12 @@ fn dashboard(m: &mut Shape) {
     for (i, x) in [-0.655f32, -0.485, -0.315].into_iter().enumerate() {
         dial(&mut on, v(x, 0.0, 0.0), 0.068, i);
     }
-    button(&mut on, v(-0.085, 0.0, 0.0), (0.20, 0.115), IVORY, IVORY_SHADE);
-    button(&mut on, v(0.215, 0.0, 0.0), (0.32, 0.130), GOLD, OLD_GOLD);
-    on.glowing();
-    club(&mut on, v(-0.085, 0.0, 0.036), 0.060, false, VELVET);
-    club(&mut on, v(0.215, 0.0, 0.036), 0.066, true, VELVET);
-    on.lit();
+    for (hard, (x, size, club_size, top, side)) in [false, true].map(|hard| (hard, KNOBS[usize::from(hard)])) {
+        button(&mut on, v(x, 0.0, 0.0), size, top, side);
+        on.glowing();
+        club(&mut on, v(x, 0.0, 0.036), club_size, hard, VELVET);
+        on.lit();
+    }
     // The key is in it. Who would dare.
     on.lathe_z(v(0.485, 0.0, 0.0), &[(0.048, -0.01), (0.048, 0.012), (0.034, 0.018), (0.0, 0.018)], 14, |i| [OLD_GOLD, GOLD, SHINE][i]);
     on.cube(v(0.485, 0.0, 0.034), v(0.014, 0.046, 0.036), CHROMES[2]);
@@ -644,6 +627,27 @@ fn dashboard(m: &mut Shape) {
         on.lathe_z(v(x, 0.0, 0.0), &[(0.044, -0.01), (0.044, 0.020), (0.036, 0.032), (0.018, 0.034), (0.0, 0.028)], 14, |i| [CHROMES[2], CHROMES[1], CHROMES[2], CHROMES[0]][i]);
     }
     m.add(&on, on_the_slope());
+}
+
+/// Where on the slope the two are, how large they and the clubs on them are, and their colors.
+const KNOBS: [(f32, (f32, f32), f32, Rgb, Rgb); 2] = [(-0.085, (0.20, 0.115), 0.060, IVORY, IVORY_SHADE), (0.215, (0.32, 0.130), 0.066, GOLD, OLD_GOLD)];
+
+/// One of them while it is the one: a larger cap over it, with a rim in the color of the places where he can end with it.
+pub fn knob(m: &mut Shape, hard: bool) {
+    let (_, (w, h), size, top, side) = KNOBS[usize::from(hard)];
+    let rim = if hard { ROSE } else { AQUA };
+    let corner = Corner::Round(0.034);
+    let ring = |by: f32, z: f32| (corner.inside(by), (w - by * 2.0, h - by * 2.0), Vec3::Z * z);
+    funnel(m, ring(-0.008, -0.004), ring(-0.008, 0.026), |_| side);
+    funnel(m, ring(-0.008, 0.026), ring(0.008, 0.032), |_| rim);
+    let (inner, less, c) = ring(0.008, 0.032);
+    signs::sheet(m, c, less, inner, signs::fade(top, 0xFFFFFF, 0.45));
+    club(m, Vec3::Z * 0.038, size, hard, VELVET);
+}
+
+/// Where that is, from 0, all the way down, to 1.
+pub fn knob_at(hard: bool, up: f32) -> Transform {
+    on_the_slope() * Transform::from_xyz(KNOBS[usize::from(hard)].0, 0.0, 0.008 + 0.026 * up)
 }
 
 /// In the middle of the slope of the dashboard.
@@ -745,7 +749,7 @@ fn windscreen(m: &mut Shape) {
     signs::rim(m, front + Vec3::Z * 0.006, (REELS.0 + 0.036, REELS.1 + 0.036), Corner::Round(0.066), 0.0, 0.016, GOLD);
     let mut inside = Shape::new();
     inside.glowing();
-    drums(&mut inside);
+    drums(&mut inside, None);
     // A line on which nothing is won: a bag, a key and a ride.
     for (reel, stop) in STILL.into_iter().enumerate() {
         for by in -1..=1i32 {
@@ -780,7 +784,8 @@ pub fn on_reel(reel: usize, above: f32) -> Option<Transform> {
 }
 
 /// The three drums without symbols, for the middle of his glass: the only dark ones in the room, with a line of gold.
-pub fn drums(m: &mut Shape) {
+/// A win turns them to gold like those of `glass::drums`.
+pub fn drums(m: &mut Shape, win: Option<Size>) {
     const ROWS: i32 = 6;
     let last = (FLOOR.1 / 2.0 / ROUND).asin();
     let at = |i: i32| (i as f32 / ROWS as f32 * 2.0 - 1.0) * last;
@@ -794,7 +799,12 @@ pub fn drums(m: &mut Shape) {
         for reel in 0..3 {
             let x = (reel as f32 - 1.0) * NEXT;
             row(i, (x - STRIP / 2.0, x + STRIP / 2.0), 0.0, signs::fade(GOLD, DARK, 0.15 + dark * 0.6));
-            row(i, (x - STRIP / 2.0 + 0.004, x + STRIP / 2.0 - 0.004), 0.004, signs::fade(0x402452, DARK, dark));
+            let color = match win {
+                Some(Size::Good | Size::Jackpot) if matches!(i, 2 | 3) => 0xFFE27C,
+                Some(Size::Jackpot) => signs::fade(0xF79A2E, 0xB4501E, dark),
+                _ => signs::fade(0x402452, DARK, dark),
+            };
+            row(i, (x - STRIP / 2.0 + 0.004, x + STRIP / 2.0 - 0.004), 0.004, color);
         }
     }
     for x in [-NEXT / 2.0, NEXT / 2.0] {
@@ -807,7 +817,7 @@ pub fn drums(m: &mut Shape) {
 const STILL: [i32; 3] = [9, 1, 8];
 
 /// Where the lists are, and how large.
-const LISTS: (f32, Vec2) = (0.722, Vec2::new(0.212, 0.700));
+const LISTS: (f32, Vec2) = (0.722, Vec2::new(0.232, 0.700));
 
 /// What a line brings, always in view beside the reels.
 fn prices(m: &mut Shape, right: bool) {
@@ -816,17 +826,17 @@ fn prices(m: &mut Shape, right: bool) {
     signs::sheet(m, c, size, Corner::Round(0.028), 0x3C2250);
     signs::rim(m, c + Vec3::Z * 0.004, size, Corner::Round(0.028), 0.0, 0.007, OLD_GOLD);
     let three = |i: usize| (THREE[i].0, 3, thousands(THREE[i].1 * STAKE));
-    let two = |i: usize| (TWO[i].0, 2, if TWO[i].1 == 1 { "MONEY BACK".into() } else { thousands(TWO[i].1 * STAKE) });
+    let two = |i: usize| (TWO[i].0, 2, if TWO[i].1 == 1 { format!("{STAKE} BACK") } else { thousands(TWO[i].1 * STAKE) });
     let rows = if right { [(Key, 3, "DRIVE".into()), three(4), two(0), two(1)] } else { [three(0), three(1), three(2), three(3)] };
     for (i, (what, times, text)) in rows.into_iter().enumerate() {
         let y = 0.2575 - i as f32 * 0.1705;
         if i > 0 {
-            m.quad(c + v(-0.085, y + 0.083, 0.005), c + v(0.085, y + 0.083, 0.005), c + v(0.085, y + 0.087, 0.005), c + v(-0.085, y + 0.087, 0.005), 0x7A4A6C);
+            m.quad(c + v(-0.095, y + 0.083, 0.005), c + v(0.095, y + 0.083, 0.005), c + v(0.095, y + 0.087, 0.005), c + v(-0.095, y + 0.087, 0.005), 0x7A4A6C);
         }
-        symbol(m, what, c + v(-0.022, y + 0.028, 0.005), 0.57);
-        write(m, Face::Slab, &format!("x{times}"), c + v(0.074, y + 0.024, 0.005), 0.046, 0.05, 0xE8C9D8);
+        symbol(m, what, c + v(-0.030, y + 0.028, 0.005), 0.57);
+        write(m, Face::Slab, &format!("x{times}"), c + v(0.080, y + 0.024, 0.005), 0.060, 0.06, LIGHT);
         let first = !right && i == 0;
-        write(m, Face::Slab, &text, c + v(0.0, y - 0.053, 0.005), if first { 0.062 } else { 0.053 }, 0.185, if first || text == "DRIVE" { GOLD } else { LIGHT });
+        write(m, Face::Slab, &text, c + v(0.0, y - 0.053, 0.005), if first { 0.066 } else { 0.060 }, 0.200, if first || text == "DRIVE" { GOLD } else { LIGHT });
     }
 }
 
@@ -847,28 +857,38 @@ pub fn won(line: usize) -> Transform {
 
 /// The frame itself.
 pub fn frame(m: &mut Shape) {
-    signs::rim(m, Vec3::ZERO, (0.208, 0.168), Corner::Round(0.024), 0.0, 0.014, DARK);
-    signs::rim(m, Vec3::Z * 0.004, (0.204, 0.164), Corner::Round(0.022), 0.0, 0.009, SHINE);
+    signs::rim(m, Vec3::ZERO, (0.228, 0.168), Corner::Round(0.024), 0.0, 0.014, DARK);
+    signs::rim(m, Vec3::Z * 0.004, (0.224, 0.164), Corner::Round(0.022), 0.0, 0.009, SHINE);
 }
 
 /// Where the number is in the header, and what covers it while there is another one to count. From the drums that turn.
 const COUNTS: Vec3 = Vec3::new(0.205, 2.245, -0.110);
+/// How high the number in the header is, the usual one and the one that is won, and how wide at most.
+const LARGE: (f32, f32) = (0.345, 0.98);
 
-pub fn counter(m: &mut Shape) {
+pub fn counter(m: &mut Shape, text: &str) {
     let mut it = Shape::new();
     it.glowing();
     signs::sheet(&mut it, COUNTS - Vec3::Y * 0.008, (0.950, 0.368), Corner::Round(0.050), VELVET);
-    write(&mut it, Face::Slab, "YOU WIN", COUNTS + v(0.0, 0.140, 0.006), 0.078, 0.80, LIGHT);
+    write(&mut it, Face::Slab, text, COUNTS + v(0.0, 0.146, 0.006), 0.078, 0.80, LIGHT);
     m.add(&it, Transform::from_matrix(reels::in_front(DOLLAH).to_matrix().inverse()));
 }
 
-/// `glass::counted_at` for the header.
-pub fn counted_at(text: &str, i: usize) -> Option<(usize, Transform)> {
-    const LARGE: f32 = 3.0;
-    let (what, x) = super::glass::spaced(text, i)?;
+/// One of `glass::DIGITS` like those of the top prize. Returns how wide it is.
+pub fn digit(m: &mut Shape, what: usize) -> f32 {
+    signs::shaded(m, Face::Fat, &DIGITS[what..=what], Vec3::ZERO, LARGE.0, f32::MAX, (GOLD, signs::fade(GOLD, 0x1E1838, 0.78)))
+}
+
+/// `glass::counted_at` for the header, where every character is as wide as `wide` says.
+pub fn counted_at(text: &str, i: usize, wide: impl Fn(usize) -> f32) -> Option<(usize, Transform)> {
+    let of = |text: &str| text.chars().filter_map(|c| DIGITS.find(c)).map(&wide).sum::<f32>();
+    let what = DIGITS.find(text.chars().nth(i)?)?;
+    let x = of(&text[..i]) + (wide(what) - of(text)) / 2.0;
+    // As narrow as the top prize has to be.
+    let k = (LARGE.1 / of(&thousands(THREE[0].1 * STAKE))).min(1.0);
     let front = reels::in_front(DOLLAH);
-    let at = COUNTS + v(x, if text[i..].starts_with(',') { -0.004 } else { 0.0 } - 0.012, 0.004) * v(LARGE, LARGE, 1.0);
-    Some((what, Transform::from_translation((at - front.translation) / front.scale).with_scale(v(LARGE, LARGE, 1.0) / front.scale)))
+    let at = COUNTS + v(x * k, 0.012, 0.004);
+    Some((what, Transform::from_translation((at - front.translation) / front.scale).with_scale(v(k, (k / 0.86).min(1.0), 1.0) / front.scale)))
 }
 
 /// Where his portrait is, and how large. Its lids are in `lids`.
@@ -883,7 +903,7 @@ fn header(m: &mut Shape) {
     print(m, PORTRAIT.0, |m| portrait(&mut Pen { m, finish: &PIN, at: Vec3::ZERO, size: PORTRAIT.1 }));
     m.lit();
     signs::neon(m, Face::Slab, "TOP PRIZE", at + v(0.205, 0.158, 0.008), 0.078, 0.80, LIGHT);
-    signs::neon(m, Face::Fat, &thousands(THREE[0].1 * STAKE), at + v(0.205, 0.012, 0.008), 0.345, 0.98, GOLD);
+    signs::neon(m, Face::Fat, &thousands(THREE[0].1 * STAKE), at + v(0.205, 0.012, 0.008), LARGE.0, LARGE.1, GOLD);
     m.glowing();
     write(m, Face::Road, "PLEASE DO NOT WAKE HIM", at + v(0.205, -0.153, 0.008), 0.098, 0.98, SHINE);
     m.lit();
@@ -1055,35 +1075,30 @@ pub fn lever() -> Shape {
 
 // ------------------------------------------------------------------- Dollah
 
+/// Under the edges of his shell.
+const SEAM: Rgb = 0xA8661C;
+
 /// On his back in his shell, around the middle of the ball that he is, looking along +z: how far that is open, and how far
 /// his eyes are closed.
 fn curled(open: f32, lids: f32) -> Shape {
     let mut m = Shape::new();
-    // His shell goes around like the parts of an orange, each a little over the next.
-    const PARTS: usize = 9;
-    let from = 0.62 * open;
+    // His shell goes around like the parts of an orange, each a step over the next. Open, the first ones stand up behind
+    // his head like a collar.
+    const PARTS: usize = 7;
+    let from = 0.80 * open;
     let long = (TAU - from * 1.55) / PARTS as f32;
     for k in 0..PARTS {
         let begin = from + k as f32 * long;
+        let up = 1.0 + open * [0.15, 0.10, 0.05].get(k).unwrap_or(&0.0);
         // Around the x axis from the front over the top, wide in the middle and nothing at its ends.
         let point = |a: f32, b: f32, r: f32| {
             let (way, side) = (v(0.0, a.sin(), a.cos()), b);
-            (way * side.cos() + Vec3::X * side.sin()) * r * BALL
+            (way * side.cos() + Vec3::X * side.sin()) * r * up * BALL
         };
-        let rows: Vec<Vec<Vec3>> = [(0.0, 0.955), (0.06, 1.0), (0.5, 1.012), (0.94, 1.022), (1.0, 0.955)].map(|(t, r)| {
+        let rows: Vec<Vec<Vec3>> = [(0.0, 0.955), (0.07, 0.995), (0.5, 1.018), (0.86, 1.040), (1.0, 0.955)].map(|(t, r)| {
             (0..=8).map(|i| mix(-1.22, 1.22, i as f32 / 8.0)).map(|b| point(begin + t * long, b, r)).collect()
         }).to_vec();
-        m.skin(&rows, |i, _| Some([OLD_GOLD, GOLD, GOLD, OLD_GOLD][i]));
-        for (row, t) in [(0usize, 0.30f32), (1, 0.70)] {
-            for i in 0..5 - row {
-                let b = (i as f32 - (4 - row) as f32 / 2.0) * 0.44;
-                let c = point(begin + t * long, b, 1.030);
-                let turn = Quat::from_rotation_arc(Vec3::Z, c.normalize());
-                let mut dent = Shape::new();
-                disk_of(&mut dent, Vec3::ZERO, 0.028, 6, 0xC98420);
-                m.add(&dent, Transform::from_translation(c).with_rotation(turn));
-            }
-        }
+        m.skin(&rows, |i, _| Some(if matches!(i, 0 | 3) { SEAM } else if k % 2 == 0 { GOLD } else { 0xF2A62C }));
     }
     // Both ends of him, where the parts meet.
     for side in [-1.0f32, 1.0] {
@@ -1094,7 +1109,9 @@ fn curled(open: f32, lids: f32) -> Shape {
     if open > 0.0 {
         // His belly is behind the gap, and then there is the face. It comes from further in.
         egg(&mut m, Vec3::ZERO, Vec3::splat(BALL * 0.93), (6, 11), 0xF6DDB4);
-        m.add(&head(lids), Transform::from_xyz(0.0, 0.085 * open, mix(0.02, 0.300, open)).with_rotation(Quat::from_rotation_x(mix(0.5, 0.10, open))).with_scale(Vec3::splat(mix(0.62, 1.28, open))));
+        // Nose first, and his ears stand up long before he does.
+        let out = (open * 1.6).min(1.0);
+        m.add(&head(lids), Transform::from_xyz(0.0, 0.11 * out, mix(0.02, 0.240, out)).with_rotation(Quat::from_rotation_x(mix(0.5, 0.06, open))).with_scale(Vec3::splat(mix(0.62, 1.14, out))));
         for side in [-1.0f32, 1.0].into_iter().filter(|_| open > 0.7) {
             // He holds on to himself.
             paw(&mut m, Transform::from_xyz(side * 0.235, -0.215, 0.340).with_rotation(Quat::from_rotation_z(side * 0.5) * Quat::from_rotation_x(0.9)));
@@ -1106,7 +1123,7 @@ fn curled(open: f32, lids: f32) -> Shape {
 /// His head from where the neck begins, looking along +z. `lids` is how far his eyes are closed.
 fn head(lids: f32) -> Shape {
     let mut m = Shape::new();
-    let bones = [(0.0, 0.02, -0.13, 0.0), (0.0, 0.025, -0.11, 0.090), (0.0, 0.030, -0.03, 0.165), (0.0, 0.020, 0.06, 0.168), (0.0, -0.015, 0.15, 0.128), (0.0, -0.055, 0.24, 0.086), (0.0, -0.080, 0.33, 0.066), (0.0, -0.088, 0.385, 0.052), (0.0, -0.088, 0.405, 0.0)];
+    let bones = [(0.0, 0.02, -0.13, 0.0), (0.0, 0.025, -0.11, 0.090), (0.0, 0.030, -0.03, 0.165), (0.0, 0.020, 0.06, 0.168), (0.0, -0.012, 0.15, 0.122), (0.0, -0.048, 0.24, 0.080), (0.0, -0.080, 0.33, 0.056), (0.0, -0.104, 0.42, 0.042), (0.0, -0.116, 0.490, 0.033), (0.0, -0.117, 0.512, 0.0)];
     worm(&mut m, &bones.map(|(x, y, z, r)| (v(x, y, z), r)), 14, |i| if i < 4 { GOLD } else { 0xF4C878 });
     // A plate on his forehead, in three steps.
     for (k, (z, y, r)) in [(-0.045, 0.045, 0.172), (0.020, 0.062, 0.158), (0.075, 0.062, 0.128)].into_iter().enumerate() {
@@ -1115,8 +1132,7 @@ fn head(lids: f32) -> Shape {
         }).to_vec();
         m.skin(&rows, |i, _| Some(if i == 0 { OLD_GOLD } else { [GOLD, SHINE, GOLD][k] }));
     }
-    egg(&mut m, v(0.0, -0.070, 0.395), v(0.052, 0.042, 0.036), (8, 14), 0x8E2A4A);
-    egg(&mut m, v(-0.014, -0.048, 0.420), v(0.013, 0.009, 0.008), (4, 8), 0xFFB9C6);
+    egg(&mut m, v(0.0, -0.106, 0.505), v(0.028, 0.024, 0.022), (6, 12), 0x8E2A4A);
     for side in [-1.0f32, 1.0] {
         // Eyes as large as his house, and lids as heavy as his wallet.
         let c = v(side * 0.090, 0.060, 0.150);
@@ -1126,7 +1142,9 @@ fn head(lids: f32) -> Shape {
         eye.glowing();
         disk_of(&mut eye, v(0.0, 0.0, 0.0), 0.036, 14, INK);
         disk_of(&mut eye, v(0.010, 0.014, 0.005), 0.011, 8, PAPER);
-        m.add(&eye, Transform::from_translation(c + turn * v(-side * 0.012, -0.022, 0.068)).with_rotation(turn * Quat::from_rotation_x(0.22)));
+        if lids < 0.9 {
+            m.add(&eye, Transform::from_translation(c + turn * v(-side * 0.012, -0.022, 0.068)).with_rotation(turn * Quat::from_rotation_x(0.22)));
+        }
         let mut cover = Shape::new();
         let low = mix(1.2, -0.75, lids);
         let rows: Vec<Vec<Vec3>> = (0..=6).map(|i| {
@@ -1145,7 +1163,7 @@ fn head(lids: f32) -> Shape {
         fan(&mut flat, v(0.0, 0.118, 0.0345), &inside, ROSE);
         m.add(&flat, Transform::from_xyz(side * 0.085, 0.150, -0.050).with_rotation(Quat::from_rotation_z(-side * 0.30) * Quat::from_rotation_x(-0.10)));
         // A smile that costs nothing.
-        worm(&mut m, &[(v(side * 0.030, -0.128, 0.372), 0.0), (v(side * 0.052, -0.124, 0.330), 0.0085), (v(side * 0.082, -0.108, 0.245), 0.0095), (v(side * 0.112, -0.070, 0.175), 0.0085), (v(side * 0.118, -0.048, 0.160), 0.0)], 6, |_| 0x7A3A22);
+        worm(&mut m, &[(v(side * 0.030, -0.132, 0.440), 0.0), (v(side * 0.047, -0.114, 0.330), 0.0080), (v(side * 0.070, -0.092, 0.245), 0.0095), (v(side * 0.104, -0.066, 0.175), 0.0085), (v(side * 0.114, -0.046, 0.158), 0.0)], 6, |_| 0x7A3A22);
     }
     m
 }
@@ -1171,17 +1189,10 @@ fn stands() -> Shape {
         let ((y0, r0), (y1, r1)) = (two[0], two[1]);
         // Open in front, where the belly is.
         let row = |y: f32, r: f32| -> Vec<Vec3> { (0..=18).map(|i| mix(-0.98, PI + 0.98, i as f32 / 18.0)).map(|a| c + v(a.cos() * r, y, -a.sin() * r * 0.96)).collect() };
-        m.skin(&[row(y0 - 0.012, r0 * 0.93), row(y0 - 0.012, r0 + 0.022), row(y1, r1 + 0.008)], |i, _| Some(if i == 0 { OLD_GOLD } else if k % 2 == 0 { GOLD } else { 0xF2A62C }));
-        for i in 0..5 {
-            let a = (i as f32 + 0.5 + (k % 2) as f32 * 0.5) / 5.5 * PI;
-            let way = v(a.cos(), 0.0, -a.sin());
-            let mut dent = Shape::new();
-            disk_of(&mut dent, Vec3::ZERO, 0.021, 8, 0xC98420);
-            m.add(&dent, Transform::from_translation(c + way * v(1.0, 0.0, 0.96) * ((r0 + r1) / 2.0 + 0.024) + Vec3::Y * (y0 + y1) / 2.0).with_rotation(Quat::from_rotation_arc(Vec3::Z, way)));
-        }
+        m.skin(&[row(y0 - 0.012, r0 * 0.93), row(y0 - 0.012, r0 + 0.022), row(y1, r1 + 0.008)], |i, _| Some(if i == 0 { SEAM } else if k % 2 == 0 { GOLD } else { 0xF2A62C }));
     }
     scarf(m, c + v(0.0, 0.262, 0.045));
-    m.add(&head(0.10), Transform::from_translation(c + v(0.0, 0.420, 0.090)).with_rotation(Quat::from_rotation_x(-0.12)));
+    m.add(&head(0.10), Transform::from_translation(c + v(0.0, 0.420, 0.090)).with_rotation(Quat::from_rotation_y(ASIDE) * Quat::from_rotation_x(-0.10)));
     worm(m, &[(c + v(0.0, -0.20, -0.20), 0.075), (c + v(0.04, -0.25, -0.33), 0.055), (c + v(0.14, -0.22, -0.43), 0.036), (c + v(0.22, -0.12, -0.46), 0.018), (c + v(0.24, -0.06, -0.46), 0.0)], 10, |i| if i % 2 == 0 { GOLD } else { OLD_GOLD });
     for side in [-1.0f32, 1.0] {
         worm(m, &[(c + v(side * 0.16, 0.13, 0.08), 0.060), (c + v(side * 0.27, 0.13, 0.13), 0.052), (c + v(side * 0.345, 0.22, 0.16), 0.045), (c + v(side * 0.360, 0.33, 0.17), 0.040)], 10, |_| GOLD);
@@ -1227,8 +1238,6 @@ fn leaning(dots: &[Dot], c: Dot, turn: f32) -> Vec<Dot> {
 
 /// In the middle of a box of `symbols::BOX` times `size`, for whoever looks along -z at it.
 pub fn symbol(m: &mut Shape, what: Symbol, at: Vec3, size: f32) {
-    // The bag is the tallest, and leans.
-    let size = if what == Bag { size * 0.90 } else { size };
     print(m, at, |m| {
         let pen = &mut Pen { m, finish: &PIN, at: Vec3::ZERO, size };
         match what {
@@ -1435,43 +1444,29 @@ fn dice(pen: &mut Pen) {
     }
 }
 
-/// Thirteen clubs, and one of them is from the car.
+/// Two clubs, and an exhaust pipe that he calls his third.
 fn bag(pen: &mut Pen) {
-    let c = (0.004, -0.012);
-    let t = -0.24f32;
-    let on = |dots: &[Dot]| leaning(dots, c, t);
-    // What looks out of it: a wood, an iron, and an exhaust that is still warm.
-    for (a, b) in [((-0.020, 0.02), (-0.026, 0.066)), ((0.000, 0.02), (0.002, 0.072))] {
-        let line = on(&[a, b]);
-        pen.bar(0, line[0], line[1], 0.0100, SHINE);
-        pen.bar(1, line[0], line[1], 0.0048, 0xC9D2D6);
+    let on = |dots: &[Dot]| leaning(dots, (0.003, -0.006), -0.13);
+    for (x, high) in [(-0.0165f32, 0.066f32), (0.0035, 0.056)] {
+        let line = on(&[(x, 0.0), (x, high)]);
+        pen.bar(0, line[0], line[1], 0.0125, SHINE);
+        pen.bar(1, line[0], line[1], 0.0060, 0xC9D2D6);
     }
-    pen.piece(1, &on(&[(-0.050, 0.060), (-0.044, 0.050), (-0.024, 0.052), (-0.020, 0.066), (-0.028, 0.080), (-0.044, 0.078)]), 0x35C9BE);
-    pen.flat(3, &on(&[(-0.046, 0.066), (-0.028, 0.068), (-0.032, 0.076), (-0.042, 0.075)]), 0xA6F0E4);
-    pen.piece(1, &on(&[(-0.008, 0.066), (0.010, 0.068), (0.012, 0.086), (0.002, 0.092), (-0.010, 0.080)]), 0xDDE6E6);
-    let pipe = on(&[(0.022, 0.015), (0.022, 0.050), (0.038, 0.066)]);
-    for (layer, w, color) in [(0, 0.0250, SHINE), (1, 0.0180, 0x9FB0B8), (2, 0.0065, PAPER)] {
+    // A wood with its big head, an iron with a flat one.
+    pen.piece(2, &on(&[(-0.044, 0.066), (-0.036, 0.056), (-0.011, 0.056), (-0.010, 0.072), (-0.018, 0.083), (-0.034, 0.082)]), 0x35C9BE);
+    pen.piece(2, &on(&[(-0.001, 0.048), (0.011, 0.048), (0.025, 0.058), (0.027, 0.074), (0.020, 0.077)]), 0xDDE6E6);
+    let pipe = on(&[(0.0215, 0.0), (0.0215, 0.032), (0.036, 0.043)]);
+    for (layer, w, color) in [(0, 0.0215, SHINE), (1, 0.0150, 0x9FB0B8)] {
         pen.bar(layer, pipe[0], pipe[1], w, color);
         pen.bar(layer, pipe[1], pipe[2], w, color);
     }
-    let end = on(&[(0.040, 0.068)])[0];
-    pen.round(3, end, (0.0105, 0.0085), 12, INK);
-    for (x, y, r) in [(0.074, 0.056, 0.0100), (0.087, 0.067, 0.0130), (0.078, 0.076, 0.0085)] {
-        pen.round(1, (x, y), (r, r), 12, 0xE9DDEB);
-    }
-    // The strap, then the bag.
-    let mid = on(&[(0.036, -0.022)])[0];
-    pen.bow(0, mid, (-100.0, 75.0), (0.0190, 0.0340), 8, SHINE);
-    pen.bow(1, mid, (-96.0, 71.0), (0.0220, 0.0310), 8, 0x8C4A2E);
-    let body = on(&[(-0.030, -0.070), (0.030, -0.070), (0.037, 0.018), (-0.037, 0.018)]);
-    pen.piece(3, &body, 0xDD4A32);
-    pen.flat(5, &on(&[(0.012, -0.070), (0.030, -0.070), (0.037, 0.018), (0.016, 0.018)]), 0x9E2B2C);
-    pen.flat(5, &on(&[(-0.028, -0.052), (-0.021, -0.052), (-0.026, 0.012), (-0.034, 0.012)]), 0xFF8F6E);
-    pen.piece(6, &on(&[(-0.018, -0.052), (0.018, -0.052), (0.020, -0.014), (-0.020, -0.014)]), 0xF2A42C);
-    pen.flat(8, &on(&[(-0.018, -0.028), (0.019, -0.028), (0.020, -0.014), (-0.020, -0.014)]), 0xFFD677);
-    pen.round(9, on(&[(0.0, -0.030)])[0], (0.0050, 0.0050), 8, VELVET);
-    pen.piece(6, &on(&[(-0.042, 0.010), (0.042, 0.010), (0.044, 0.026), (-0.044, 0.026)]), IVORY);
-    pen.piece(6, &on(&[(-0.034, -0.078), (0.034, -0.078), (0.033, -0.064), (-0.033, -0.064)]), IVORY);
+    pen.round(3, pipe[2], (0.0085, 0.0070), 12, INK);
+    // The bag is narrow, and its strap goes across it.
+    pen.piece(4, &on(&[(-0.0270, -0.076), (0.0270, -0.076), (0.0315, 0.018), (-0.0315, 0.018)]), 0xDD4A32);
+    pen.flat(6, &on(&[(0.0120, -0.076), (0.0270, -0.076), (0.0315, 0.018), (0.0160, 0.018)]), 0x9E2B2C);
+    pen.flat(7, &on(&[(-0.0308, 0.002), (-0.0300, -0.014), (0.0275, -0.066), (0.0283, -0.049)]), 0xFFD677);
+    pen.piece(8, &on(&[(-0.0335, 0.012), (0.0335, 0.012), (0.0340, 0.022), (-0.0340, 0.022)]), 0x7A1E28);
+    pen.piece(8, &on(&[(-0.0290, -0.082), (0.0290, -0.082), (0.0285, -0.073), (-0.0285, -0.073)]), 0x7A1E28);
 }
 
 /// Three of them, and somebody has to drive him home.
@@ -1548,7 +1543,12 @@ fn lemon(pen: &mut Pen) {
 /// How wide and high the board is that covers the reels, in the space of the glass.
 pub const BOARD: (f32, f32) = (0.728, 0.440);
 /// How large he is on it.
-pub const ROLLED: f32 = 0.0335;
+pub const ROLLED: f32 = 0.0390;
+/// How far in front of the board the rings are, and how far he is: everything that is painted on it lies behind them.
+const RINGS: f32 = 0.076;
+const ROLLS: f32 = 0.084;
+/// How much further back a ring is that lies around another one.
+pub const UNDER: f32 = 0.008;
 
 /// Where a spot is on the board: the street below, then up to the right, around the bend, and back to the garage.
 fn spot(i: usize) -> Vec3 {
@@ -1666,8 +1666,6 @@ fn garage(m: &mut Shape, at: Vec3) {
     quad((-0.040, 0.040), (-0.034, 0.040), 0.0, 0xFFD27A);
     quad((-0.069, 0.069), (0.056, 0.070), -0.004, 0x7A3A22);
     quad((-0.066, 0.066), (0.058, 0.068), 0.0, ROSE);
-    // His slippers wait on a shelf.
-    quad((-0.036, 0.036), (0.020, 0.023), 0.004, OLD_GOLD);
 }
 
 /// Where it all ends, one way or another: a mailbox, and the curb.
@@ -1685,10 +1683,10 @@ fn street(m: &mut Shape) {
 
 /// Around a spot, in this color: `AQUA` where a putt can end and `ROSE` where a drive can.
 pub fn mark(m: &mut Shape, color: Rgb) {
-    print(m, Vec3::Z * 0.056, |m| {
+    print(m, Vec3::Z * RINGS, |m| {
         let pen = &mut Pen { m, finish: &PIN, at: Vec3::ZERO, size: 1.0 };
-        pen.bow(0, (0.0, 0.0), (0.0, 360.0), (0.0195, 0.0350), 24, DARK);
-        pen.bow(1, (0.0, 0.0), (0.0, 360.0), (0.0220, 0.0325), 24, color);
+        pen.bow(0, (0.0, 0.0), (0.0, 360.0), (0.0230, 0.0348), 24, DARK);
+        pen.bow(1, (0.0, 0.0), (0.0, 360.0), (0.0253, 0.0325), 24, color);
     });
 }
 
@@ -1701,35 +1699,43 @@ pub fn on_his_way(now: f32, to: f32) -> Transform {
 
 /// What he was just hit with, up in the sky, for everybody who looks on.
 pub fn told(m: &mut Shape, hard: bool) {
-    let at = v(-0.050, 0.186, 0.066);
+    let at = v(-0.050, 0.186, RINGS);
     signs::sheet(m, at, (0.190, 0.056), Corner::Round(0.018), DARK);
     write(m, Face::Slab, if hard { "DRIVE" } else { "PUTT" }, at + Vec3::Z * 0.006, 0.046, 0.165, if hard { ROSE } else { AQUA });
 }
 
-/// Dollah on his way, in the middle of a spot, to be turned around his own middle: dents, ears, and one closed eye.
+/// Dollah on his way, in the middle of a spot, to be turned around his own middle: the one from the portrait, rolled up.
 pub fn rolled(m: &mut Shape) {
-    print(m, Vec3::Z * 0.066, ball);
+    print(m, Vec3::Z * ROLLS, ball);
 }
 
 fn ball(m: &mut Shape) {
     let pen = &mut Pen { m, finish: &PIN, at: Vec3::ZERO, size: 1.0 };
     let r = ROLLED;
-    // Ears that never quite fit in.
-    for (x, turn) in [(0.010, -0.12f32), (0.023, -0.55)] {
-        for (layer, k, color) in [(0, 1.0, DARK), (1, 0.72, ROSE)] {
-            let ear = leaning(&[(-0.0085 * k, 0.0), (0.0085 * k, 0.0), (0.0090 * k, 0.012), (0.0, 0.0225 * mix(1.0, k, 0.5)), (-0.0090 * k, 0.012)], (x, 0.026 - x * 0.35), turn);
-            pen.flat(layer, &ear, color);
+    // One ear and the end of his nose never quite fit in.
+    let ear = |k: f32| leaning(&[(-0.0080 * k, 0.0), (0.0080 * k, 0.0), (0.0100 * k, 0.013), (0.0, 0.029 * mix(1.0, k, 0.4)), (-0.0100 * k, 0.013)], (0.018, 0.029), -0.42);
+    let nose = [(0.014, -0.030), (0.030, -0.012), (0.0585, -0.0265), (0.0600, -0.0335), (0.0540, -0.0370)];
+    for (layer, by, color) in [(0, 0.0070, PAPER), (1, EDGE, LINE)] {
+        pen.round(layer, (0.0, 0.0), (r + by, r + by), 24, color);
+        pen.flat(layer, &wide(&ear(1.0), by), color);
+        pen.flat(layer, &wide(&nose, by), color);
+    }
+    pen.flat(2, &ear(1.0), 0xFFD468);
+    pen.flat(3, &ear(0.60), 0xFF6F90);
+    // His bands, bent around him.
+    pen.round(4, (0.0, 0.0), (r, r), 24, LINE);
+    let on = |k: f32, up: f32| -> Dot { leaning(&[(k * up.cos() * r * 0.97, up.sin() * r * 0.97)], (0.0, 0.0), 0.30)[0] };
+    let edges = [-1.0f32, -0.62, -0.20, 0.24, 0.64, 1.0];
+    for (i, two) in edges.windows(2).enumerate() {
+        let (from, to) = (two[0] + if i > 0 { 0.045 } else { 0.0 }, two[1] - if i < 4 { 0.045 } else { 0.0 });
+        for k in 0..8 {
+            let up = |k: i32| (k as f32 / 8.0 - 0.5) * PI;
+            pen.flat(5, &[on(from, up(k)), on(to, up(k)), on(to, up(k + 1)), on(from, up(k + 1))], if i % 2 == 0 { 0xF0A02C } else { 0xFFC94A });
         }
     }
-    pen.round(1, (0.0, 0.0), (r + 0.0030, r + 0.0030), 24, DARK);
-    pen.round(2, (0.0, 0.0), (r, r), 24, GOLD);
-    pen.bow(3, (0.0, 0.0), (120.0, 330.0), (r - 0.0075, r - 0.0005), 12, 0xE0922A);
-    for (a, far) in [(72.0f32, 0.80), (106.0, 0.78), (140.0, 0.78), (174.0, 0.78), (208.0, 0.78), (242.0, 0.78), (276.0, 0.80), (123.0, 0.44), (174.0, 0.40), (225.0, 0.44)] {
-        pen.round(4, (Vec2::from_angle(a.to_radians()) * r * far).into(), (0.0034, 0.0034), 8, 0xA8620F);
-    }
-    pen.flat(4, &[(0.000, -0.016), (0.018, -0.022), (0.029, -0.008), (0.028, 0.008), (0.016, 0.019), (0.000, 0.014), (-0.006, 0.0)], 0xFFEDB8);
-    pen.bow(5, (0.0110, 0.0050), (200.0, 340.0), (0.0046, 0.0076), 6, INK);
-    pen.round(5, (0.0225, -0.0075), (0.0056, 0.0046), 10, 0x8E2A4A);
+    pen.flat(6, &wide(&nose, EDGE), LINE);
+    pen.flat(7, &nose, 0xFFD468);
+    pen.round(8, (0.0575, -0.0310), (0.0064, 0.0060), 10, 0xA82E54);
 }
 
 /// The board with everything on it, as it would be with him on one of its spots: where a putt ends and where a drive does.
@@ -1755,7 +1761,7 @@ fn sample(m: &mut Shape, at: usize) {
 pub fn all(played: bool) -> Shape {
     let mut m = Shape::new();
     if played {
-        sample(&mut m, 4);
+        sample(&mut m, 7);
         m.add(&stands(), Transform::from_xyz(2.0, 0.0, 0.0));
         m.add(&curled(0.0, 1.0), Transform::from_xyz(4.0, 0.0, 0.0));
     } else {
@@ -1801,6 +1807,16 @@ mod tests {
         let moves = lids(0.5).triangles() + (0..3).map(|turn| runs(turn).triangles()).max().unwrap_or(0) + curled(1.0, 0.62).triangles() + moving(true).triangles() + moving(false).triangles();
         println!("lids {}, lamps {:?}, heap {:?}, all of it while nobody plays {}", lids(0.5).triangles(), [0, 1, 2].map(|turn| runs(turn).triangles()), [false, true].map(|full| heap(full).triangles()), lit.triangles() + moves);
         assert!(lit.triangles() + moves <= 25_000);
+    }
+
+    #[test]
+    fn no_ring_is_behind_the_garage() {
+        let mut board = Shape::new();
+        print(&mut board, Vec3::ZERO, land);
+        // The spots themselves are inside of them.
+        let far = |p: &Vec3| (0..SPOTS.len()).map(|i| spot(i).truncate().distance(p.truncate())).fold(f32::MAX, f32::min);
+        let deep = board.faces().filter(|f| f.at.iter().any(|p| far(p) > 0.022)).map(|f| f.at[0].z).fold(0.0, f32::max);
+        assert!(deep + 0.002 < RINGS - UNDER, "{deep}");
     }
 
     #[test]

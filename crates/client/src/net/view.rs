@@ -26,6 +26,7 @@ use crate::{
     flame,
     garage,
     hud::ACCENT,
+    lot::casino::table::Playing,
     menu::INK,
     plate::Plate,
     rides,
@@ -782,7 +783,7 @@ fn tags(
     camera: Single<(&Camera, &Transform), With<Eye>>,
     mut tags: Query<(&Tag, &mut Node, &ComputedNode, &mut Visibility)>,
     mut plates: Query<(&NameBox, &mut BorderColor)>,
-    (voice, emotes, scale): (Res<Voice>, Res<Emotes>, Res<UiScale>),
+    (voice, emotes, scale, me): (Res<Voice>, Res<Emotes>, Res<UiScale>, Res<Playing>),
     mut icons: Query<(&TalkIcon, &mut Node), (Without<Tag>, Without<Bubble>)>,
     mut bubbles: Query<(&Bubble, &mut Node), Without<Tag>>,
     mut texts: Query<(&TagText, &mut Text)>,
@@ -790,6 +791,8 @@ fn tags(
 ) {
     let (camera, eye) = *camera;
     let view = GlobalTransform::from(*eye);
+    // The machine that the player sits at, from its left to its right.
+    let machine = me.sides().map(|ends| ends.map(|at| camera.world_to_viewport(&view, at).map_or(0.0, |p| p.x / scale.0)));
     for (tag, mut node, size, mut visible) in &mut tags {
         let phrase = session.remotes.get(tag.0).and_then(|r| {
             let last = session.chat.iter().rfind(|l| l.from == r.id && l.phrase)?;
@@ -814,13 +817,21 @@ fn tags(
         // Nobody knows who that is.
         let hidden = game.world.chase.is_some_and(|c| !c.in_sight);
         let place = place.filter(|(r, _)| !(hidden && game.world.chase.is_some_and(|c| c.robber == r.id)));
+        // Whoever plays wants to see the reels, and only who has something to say.
+        let talks = |id: u8| voice.is_talking(id) && voice.gain(id) > 0.0;
+        let place = place.filter(|(r, _)| machine.is_none() || phrase.is_some() || emotes.picture(r.id).is_some() || talks(r.id));
         let Some((r, spot)) = place else {
             visible.set_if_neq(Visibility::Hidden);
             continue;
         };
         visible.set_if_neq(Visibility::Inherited);
         let size = size.size() * size.inverse_scale_factor();
-        node.left = px(spot.x - size.x / 2.0);
+        // Beside the machine, not over it.
+        let left = match machine {
+            Some([from, to]) if spot.x + size.x / 2.0 > from && spot.x - size.x / 2.0 < to => if spot.x < (from + to) / 2.0 { from - size.x } else { to },
+            _ => spot.x - size.x / 2.0,
+        };
+        node.left = px(left);
         node.top = px(spot.y - size.y);
         for (_, mut border) in plates.iter_mut().filter(|p| p.0.0 == tag.0) {
             border.set_if_neq(BorderColor::all(color(COLORS[color_of(&session, r.id)])));
@@ -832,7 +843,7 @@ fn tags(
             }
         }
         for (_, mut node) in icons.iter_mut().filter(|i| i.0.0 == tag.0) {
-            let display = if voice.is_talking(r.id) && voice.gain(r.id) > 0.0 { Display::Flex } else { Display::None };
+            let display = if talks(r.id) { Display::Flex } else { Display::None };
             if node.display != display {
                 node.display = display;
             }

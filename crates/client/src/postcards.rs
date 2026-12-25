@@ -528,7 +528,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
                         let hits = usize::from(since > 6.0) + usize::from(since > 10.0);
                         let at = |hits: usize| clubs[..hits].iter().fold(begins, |at, far| rolls(at, *far, up));
                         let before = hits.saturating_sub(1);
-                        play.roll = Some(Roll { hits: hits as u8, at: at(hits) as u8, from: at(before) as u8, hard: hits > 0 && clubs[before] == DRIVE, until: 0 });
+                        play.roll = Some(Roll { hits: hits as u8, at: at(hits) as u8, from: at(before) as u8, hard: hits > 0 && clubs[before] == DRIVE, until: game.world.tick + 9 * sim::TICK_RATE });
                     }
                 } else if card.table > 6 {
                     let pulled = rack.frame as f32 > (card.after + card.pulls.unwrap_or(if card.clip > 0.0 { -2.0 } else { -2.9 })) * RATE as f32;
