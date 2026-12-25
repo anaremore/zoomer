@@ -11,6 +11,7 @@ could change theirs, so play on servers of people you trust.
 | GitHub | A question for the newest version. It has nothing in it about you, though GitHub sees your IP address as any website does. | Soon after the start and every 6 hours, never during a round. Settings, Player, "Look for newer versions" turns it off. |
 | The server you typed in | Your name, car, looks and plate, where you drive, results, chat, and your voice if you turned it on | While you play with others |
 | The same server | Rounds you play alone, signed by your game, with your name | When such a round starts or ends. Settings, Player, "You on the leaderboards" hides your name or keeps you off them. |
+| The same server | A question for this week's traffic and for the best results on a course, with your player ID so that it finds your row | When you open "Today's drive" or the leaderboards |
 | The same server | The friend codes of your friends, and where you are | While the game runs, if you have friends in the list. "Appear offline" hides where you are. |
 
 Without a server address the game only ever talks to GitHub. The name starts as "Player". The game never takes the
@@ -32,7 +33,8 @@ name of your computer or of your account on it.
 
 It is off until you turn it on. Then you hold a button to talk, unless you choose "Just speak". While others hear you, a
 mark in the corner says so. The microphone is only open while somebody else is in your lobby, or on the settings page for voice.
-Everybody in the lobby hears you, and in a match those the host chose: everyone, those nearby or nobody. The mark says how many that is. Neither the
+Everybody in the lobby hears you, and in a match those the host chose: everyone, those nearby or nobody.
+In Getaway all of the police hear the robber, and each other, also with "Nearby only". The mark says how many hear you. Neither the
 game nor the server records anything.
 
 ## What a server keeps

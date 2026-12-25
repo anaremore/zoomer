@@ -437,6 +437,9 @@ pub enum Surface {
     Ball,
     /// The sides of a dimple in it, too small for a highlight of their own: that would only flicker.
     Bowl,
+    /// Painted as the lamps of a room show it, whatever the sun does. How much of their light a corner gets is added
+    /// to the number, 0..0.95, and prints three tones with a hard edge. See `lot::casino::light`.
+    Lamplit,
 }
 
 impl Surface {
@@ -456,6 +459,7 @@ impl Surface {
             Surface::Felt => 11.0,
             Surface::Ball => 12.0,
             Surface::Bowl => 13.0,
+            Surface::Lamplit => 14.0,
         }
     }
 }
@@ -618,6 +622,16 @@ impl Shape {
     pub fn bend(&mut self, from: usize, way: impl Fn(Vec3) -> Vec3) {
         for (normal, at) in self.normals.iter_mut().zip(&self.positions).skip(from) {
             *normal = way(*at).normalize_or(*normal);
+        }
+    }
+
+    /// Has all faces after the first `from` corners that look down look straight down, however they were bent. The low sun
+    /// would shine through the crowns above a road otherwise, right where they should be darkest.
+    pub fn under(&mut self, from: usize) {
+        for (normals, at) in self.normals.chunks_mut(3).zip(self.positions.chunks(3)).skip(from / 3) {
+            if (at[1] - at[0]).cross(at[2] - at[0]).normalize_or_zero().y < -0.2 {
+                normals.fill(Vec3::NEG_Y);
+            }
         }
     }
 

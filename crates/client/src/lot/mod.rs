@@ -422,6 +422,8 @@ enum How {
     Drive { from: Vec3, to: Vec3, phase: f32 },
     /// There for a second and gone for a second.
     Blink { odd: bool },
+    /// Lamps that run: there for less than a second, each in its turn.
+    Run { turn: usize, of: usize },
     /// Across the desert behind the street, with the wind.
     Roll,
     Dance { step: fn(f32) -> rig::Pose, phase: f32 },
@@ -503,6 +505,7 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
                 *place = Transform::from_translation(from.lerp(to, t)).looking_to(to - from, Vec3::Y);
             }
             How::Blink { odd } => place.scale = Vec3::splat(if (now as i32 % 2 == 1) == odd { 1.0 } else { 0.0 }),
+            How::Run { turn, of } => place.scale = Vec3::splat(if (now * 1.6) as usize % of == turn { 1.0 } else { 0.0 }),
             How::Roll => {
                 const FAR: f32 = 120.0;
                 let x = (now * 2.4).rem_euclid(FAR * 2.0) - FAR;

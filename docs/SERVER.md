@@ -205,7 +205,7 @@ or go back to a backup.
 
 To look after the records, also while the server is running:
 
-    zoomer-server --boards FILE list                  # the top 10 of every board, with numbers
+    zoomer-server --boards FILE list                  # the top 10 of every board, with numbers, cars and motorcycles apart
     zoomer-server --boards FILE strike NUMBER         # takes one record away
     zoomer-server --boards FILE strike-player NUMBER  # everything by that player, now and later
 

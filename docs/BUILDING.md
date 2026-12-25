@@ -19,7 +19,7 @@ data, broken updates, or games that no longer agree. Nothing that anybody sees o
 `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
 `--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up, `--menu-part getaway` through Getaway,
-`--menu-part party` through an evening of Party Night, `--menu-part downhill` through Downhill,
+`--menu-part party` through an evening of Party Night, `--menu-part downhill` through Downhill, `--menu-part today` through today's drive,
 and `--menu-part rest` through all but mini golf. `--menu-part ends` shows only the ends of rounds,
 best with `--size 3440x1440` and the like. Text that runs over the edge of its box or of the screen is a failure.
 `--postcards scripts/cards.txt --into DIR` photographs every course, and `python scripts/course_cards.py DIR`
@@ -97,6 +97,10 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   heard, and `credits.rs` what the screen behind the hole says.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
+- Today's drive: the cards are `DECK` in `crates/client/src/daily.rs`, and the date alone decides which one it is. Two versions with
+  other cards would split the players, so only change them in a release that raises `RULES` or `VERSION`. After that, and after
+  changes to the rules, a course or a car, `cargo test --release -p zoomer daily -- --ignored --nocapture` has the bot drive
+  every card three times and prints how long it took. If it doesn't get to the end of one, change that card and not the test.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
   To add something, add one entry after the last of its kind, with its shape in `trim.rs`,
   `people/parts.rs`, `people/glasses.rs`, `people/moves.rs`, `audio/horn.rs` or `epic`.
@@ -183,7 +187,7 @@ of about 13 minutes, and the lines beginning with `night:` have to be the same i
 
     ZOOMER_WAVS=<folder> ZOOMER_SAID=<48 kHz mono WAV> cargo test -p zoomer voices_takes -- --ignored
 
-writes what they are like when somebody passes, far away, in a tunnel and so on, with each of the three settings.
+writes what they are like when somebody passes, far away, in a tunnel, after a crash and so on, with each of the three settings.
 `voices_cost` prints how long that takes. Where voices come from is in `audio/around.rs`, what is done to them in `audio/voices.rs`.
 
 ## Sounds of Putt Palace

@@ -175,13 +175,22 @@ fn picture(event: Event, width: f32, height: f32) -> El {
 /// Who would like to play it.
 fn wishers(room: Option<&Room>, event: Event, wide: f32) -> Vec<El> {
     let all = room.into_iter().flat_map(|r| &r.players).filter(|p| p.suggests == Some(event));
-    all.map(|p| {
-        // The longest names don't fit on a narrow card.
-        let name = pages::shorten(&p.name, if wide < 250.0 { 12 } else { 16 });
-        let mut el = line(6.0).fill(INK.with_alpha(0.85)).kids([dot(13.0, pages::player_color(p.color)), bold(name, 16.0, CREAM)]);
+    let all: Vec<_> = all.collect();
+    let tag = |kids: Vec<El>| {
+        let mut el = line(6.0).fill(INK.with_alpha(0.85)).kids(kids);
         el.node.padding = UiRect::axes(px(8), px(1));
         el.node.align_self = AlignSelf::Start;
         el
+    };
+    // Neither the longest names nor more than two of them fit on a narrow card.
+    let narrow = wide < 250.0;
+    if narrow && all.len() > 2 {
+        let dots = all.iter().map(|p| dot(13.0, pages::player_color(p.color)));
+        return vec![tag(dots.chain([bold(format!("{} want this", all.len()), 16.0, CREAM)]).collect())];
+    }
+    all.iter().map(|p| {
+        let name = pages::shorten(&p.name, if narrow { 12 } else { 16 });
+        tag(vec![dot(13.0, pages::player_color(p.color)), bold(name, 16.0, CREAM)])
     }).collect()
 }
 
@@ -201,12 +210,17 @@ fn card(rows: Rows, event: Event, chosen: bool, room: Option<&Room>, on_it: bool
     let id = Id::Event(event);
     let mut names = column(3.0).kids(wishers(room, event, wide));
     (names.node.position_type, names.node.left, names.node.top) = (PositionType::Absolute, px(6), px(6));
-    let mut label = line(8.0).kids([bold(event_name(event), letters, rows.ink(id, if chosen { ACCENT } else { CREAM }))]);
-    (label.node.height, label.node.padding) = (px(38), UiRect::axes(px(10), px(0)));
+    let narrow = wide < 250.0;
+    let mut name = event_name(event);
+    if narrow {
+        // Shorter, because in a small window the letters are wide for their size.
+        name = name.replacen(" on ", ": ", 1).replacen(" at ", ": ", 1).replacen(": The ", ": ", 1);
+    }
+    let mut label = line(8.0).kids([bold(name, letters, rows.ink(id, if chosen { ACCENT } else { CREAM }))]);
+    (label.node.height, label.node.padding) = (px(38), UiRect::axes(px(if narrow { 5 } else { 10 }), px(0)));
     let mut above = picture(event, wide - 8.0, high).kids([names]);
     if on_it {
         label.node.height = px(26);
-        label.node.padding = UiRect::axes(px(5), px(0));
         (label.node.position_type, label.node.left, label.node.right, label.node.bottom) = (PositionType::Absolute, px(0), px(0), px(0));
         above = above.kids([label.fill(if rows.focused(id) { ACCENT } else { INK.with_alpha(0.85) })]);
     } else {
@@ -332,7 +346,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
         .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", mode_of(s), house.modes.into(), 7))))
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])
         .kids([low(if host && house.voice { rows.choice(Id::Hear, "Voices in the match", hear) } else { fact("Voices in the match", hear.into()) })])
-        .kids(house.voice.then(|| medium(pages::hear_note(room.hear), 20.0, DIM).inset()))
+        .kids(house.voice.then(|| medium(pages::hear_note(room.hear, chase), 20.0, DIM).inset()))
         .kids((house.bots && !meet).then(|| low(if host { rows.choice(Id::Bots, "Bots", &bots) } else { fact("Bots", bots) })))
         .kids([space(6.0)])
         .kids((!host).then(|| medium(if room.hosted() { "The host can change these." } else { "They are the same every time in this lobby." }, 20.0, DIM).inset()))

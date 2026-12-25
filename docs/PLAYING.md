@@ -83,6 +83,31 @@ in every mode, for driving close and for doing well at what the mode is about:
   there at the arrest, for closing in from two sides and for loot that falls out.
 - **Downhill:** seconds in a slipstream, giant balls that only just missed you, and a run without touching anything.
 
+## Today's drive
+
+One card a day, in the main menu: a course, a car, the weather and the traffic, the same for everybody. If you don't own
+the car, it is lent to you and goes back after.
+
+- It changes at midnight UTC, and the page says in how many hours that is.
+- You can try as often as you like, and your best of the day stays. It has nothing to do with your bests on that course.
+- The first finish of a day pays 500 style points, in any time and at any place, also without a server.
+- With a server the round counts for this week's leaderboards. The places are those of the week with that car, so there
+  is no winner of the day.
+- The traffic is that of the week, which is known from Monday. Whoever wants to practice can.
+- A round of more than 15 minutes pays too, but is too long for the leaderboards.
+- Nobody counts the days you miss.
+
+## Leaderboards
+
+In the main menu, and at the end of a round that counts. The page opens on what you play and on the kind of vehicle you
+drive.
+
+- **Ranking** says who is compared: **Cars**, **Motorcycles**, or **One vehicle**, which you choose in the row below it.
+- Motorcycles slip between two lanes, so they never stand among the cars, in rounds played alone and in matches. If you
+  drive both, you have a place on both.
+- The places at the end of a round are among cars after a round in a car, and among riders after one on a motorcycle.
+- What counts is the vehicle you started with.
+
 ## On foot
 
 Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out
@@ -133,6 +158,8 @@ computer players or in a lobby. A round takes two minutes at most.
 - The button for the lob (**Ctrl**, LB) puts spikes on the road in front of the robber, once a round for all of the police.
 - Out of sight of the police, another car hides the robber for a while. Nobody knows what they drive until then.
 - Points are for every second in freedom and for bags that got away, or for arrests, bags and staying close.
+  While the robber hides, the points of the police stand still, as they would tell who is near. They are added
+  once the robber is seen again or the round is over.
 
 ## Car Meet
 
@@ -295,9 +322,15 @@ everyone. For the match the host picks one of these, and everybody gets a line i
 - **Nearby only**: voices fade with distance. Those who are done or only watch talk among themselves.
 - **Off**: nobody is heard until the match is over.
 
+Whoever has a bad crash is cut off for about a second, once in eight seconds at most.
+
+In Getaway the police share a radio and hear each other everywhere, also with "Nearby only". The robber is always on it:
+all of the police hear them, but not how far away or in which direction. Only the horns on a car's roof tell that. The robber
+hears the police by the rule above. A robber who hides is neither shown nor heard from where they are.
+
 "Voice effects" in the settings is for your ears alone. Choose Headphones or Speakers, whichever you use,
 or Off to have every voice clean and in the middle. Quiet and loud people are brought to about the same loudness by themselves.
-The small microphone on the screen says how many hear you. Left and right on a player in
+The small microphone on the screen says how many hear you, and for the police in "Nearby only" that the robber may. Left and right on a player in
 the lobby or the pause menu turn them up and down, and choosing them has a button to mute them.
 
 Voices are Opus at 24 kbit/s over a WebSocket of their own (`/voice`), so the game never

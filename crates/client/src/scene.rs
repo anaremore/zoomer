@@ -23,15 +23,14 @@ use crate::{
     flame::{self, Fire},
     bikes::{self, Stance},
     art::{Ink, LAMPS, Lamp, Lamps, Print, Rgb, Shape, Sky, Surface, build_all, calmly, lamplight, lit_by, scatter},
-    coast,
     courses::{self, Less, Stage},
-    airport, cup, palace, quarry, rides, studio,
+    airport, cliffs, cup, palace, quarry, rides, studio,
     epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
+    fairway,
     garage,
     input::Controls,
     legends::{self, tricks},
     panels,
-    place,
     people::{Character, seat},
     plate::Plate,
     preview,
@@ -61,8 +60,6 @@ pub const SEA: Rgb = 0x1F6A78;
 const PINE: Rgb = 0x2F5B4C;
 const PINE_LIGHT: Rgb = 0x41735A;
 const TRUNK: Rgb = 0x6B3F45;
-const ROCK: Rgb = 0xB97A62;
-const ROOF: Rgb = 0xC65A3A;
 pub const DARK: Rgb = 0x241D3A;
 pub const GLASS: Rgb = 0x2E2A4C;
 pub const CHROME: Rgb = 0xDCCDBE;
@@ -182,7 +179,8 @@ pub struct Look {
     pub wears: [Wear; sim::PLAYERS],
     /// And what is written on its plate.
     pub plates: [Plate; sim::PLAYERS],
-    /// Pieces of straight road, shared along the course.
+    /// Pieces of straight road with what is beside them, shared along the course. Those of Long Drive, which are
+    /// there from the start: see `Shared` for others.
     road: Handle<Mesh>,
     scenery: Vec<Handle<Mesh>>,
     sign: Handle<Mesh>,
@@ -233,7 +231,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, in_front).chain(), aim_line).chain().in_set(Draw),
         )
         // Where the light changes along the way, it goes by where the camera is by now.
         .add_systems(Update, (relight.after(crate::flyover::fly), lamps_on).after(Draw));
@@ -247,20 +245,45 @@ const START_GATE: f32 = 22.0;
 /// Long pieces are cut this often, so they can follow a bend.
 const SLICES: usize = 20;
 
+/// The colors of whatever is beside the asphalt of an ordinary road.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Tints {
+    /// By turns from the verge to the horizon.
+    pub fields: [Rgb; 2],
+    pub wall: Rgb,
+    pub rail: Rgb,
+}
+
+impl Tints {
+    pub const USUAL: Self = Self { fields: [GRASS, GRASS_DARK], wall: CONCRETE, rail: CHROME };
+
+    pub fn of(road: Road) -> Self {
+        match road {
+            // Whitewashed, as everything is there.
+            Road::CoastBends => Self { fields: [0xA9A65A, 0x8E9450], wall: 0xF6EFE0, rail: 0x2F5E9E },
+            _ => Self::USUAL,
+        }
+    }
+}
+
 /// 100 m of road with verges and railings, centered on x = 0 and running from
 /// z = 0 to z = -100. The same mesh is reused along the straights.
 pub fn road_chunk() -> Shape {
+    road_chunk_in(Tints::USUAL)
+}
+
+fn road_chunk_in(tints: Tints) -> Shape {
     let mut m = Shape::new();
     for i in 0..SLICES {
         let size = CHUNK / SLICES as f32;
-        road_slice(&mut m, (-(i as f32 + 1.0) * size, -(i as f32) * size));
+        road_slice(&mut m, (-(i as f32 + 1.0) * size, -(i as f32) * size), tints);
     }
     road_details(&mut m);
     m.as_ground();
     m
 }
 
-fn road_slice(m: &mut Shape, z: (f32, f32)) {
+fn road_slice(m: &mut Shape, z: (f32, f32), Tints { fields, wall, rail: metal }: Tints) {
     m.floor((-HALF_ROAD - 0.4, HALF_ROAD + 0.4), z, 0.0, ASPHALT);
     for lane in 0..LANES {
         for side in [-0.85, 0.85] {
@@ -284,13 +307,13 @@ fn road_slice(m: &mut Shape, z: (f32, f32)) {
     // Low concrete walls with a rail on the sea side.
     for side in [-1.0, 1.0] {
         let x = side * (HALF_ROAD + 0.25);
-        m.block_at(x, (0.0, 0.75), (0.28, z.0, z.1), (0.14, z.0, z.1), CONCRETE);
+        m.block_at(x, (0.0, 0.75), (0.28, z.0, z.1), (0.14, z.0, z.1), wall);
     }
     let rail = -(HALF_ROAD + 0.25);
-    m.cube(Vec3::new(rail, 1.12, (z.0 + z.1) / 2.0), Vec3::new(0.09, 0.09, z.1 - z.0), CHROME);
+    m.cube(Vec3::new(rail, 1.12, (z.0 + z.1) / 2.0), Vec3::new(0.09, 0.09, z.1 - z.0), metal);
 
     // Sea side: verge, beach, water.
-    m.floor((-19.0, -HALF_ROAD - 0.4), z, -0.05, GRASS);
+    m.floor((-19.0, -HALF_ROAD - 0.4), z, -0.05, fields[0]);
     m.quad(
         Vec3::new(-34.0, -3.2, z.1),
         Vec3::new(-19.0, -0.05, z.1),
@@ -302,7 +325,7 @@ fn road_slice(m: &mut Shape, z: (f32, f32)) {
     // Runs on under the water, which is one sheet for the whole course.
     m.floor((-48.0, -37.0), z, -3.6, SAND);
     // Land side: verge, then rolling fields in stripes.
-    m.floor((HALF_ROAD + 0.4, 24.0), z, -0.05, GRASS);
+    m.floor((HALF_ROAD + 0.4, 24.0), z, -0.05, fields[0]);
     let mut from = (24.0, -0.05);
     for (i, to) in [(44.0, 1.5), (74.0, 3.0), (120.0, 9.0), (190.0, 15.0), (420.0, 24.0)]
         .into_iter()
@@ -313,7 +336,7 @@ fn road_slice(m: &mut Shape, z: (f32, f32)) {
             Vec3::new(to.0, to.1, z.1),
             Vec3::new(to.0, to.1, z.0),
             Vec3::new(from.0, from.1, z.0),
-            if i % 2 == 0 { GRASS_DARK } else { GRASS },
+            fields[(i + 1) % 2],
         );
         from = to;
     }
@@ -363,8 +386,8 @@ pub fn ordinary(road: Road) -> Vec<Mesh> {
     let pieces = (-3..34).map(|i| i as f32 * CHUNK).filter(|s| !own.contains(&(s + 1.0)));
     let mut all: Vec<Mesh> = pieces
         .flat_map(|s| {
-            let mut whole = road_chunk();
-            whole.add(&scenery_chunk((scatter((s / CHUNK) as i32, 77) * 12.0) as i32 % 12), Transform::IDENTITY);
+            let mut whole = road_chunk_in(Tints::of(road));
+            whole.add(&verge(road, beside(road, (s / CHUNK) as i32)), Transform::IDENTITY);
             [bent(&whole, road, s)]
         })
         .collect();
@@ -400,7 +423,7 @@ pub fn floor_at(x: f32) -> f32 {
 }
 
 /// Umbrella pine, cypress, or bush.
-fn tree(m: &mut Shape, base: Vec3, size: f32, kind: usize) {
+pub fn tree(m: &mut Shape, base: Vec3, size: f32, kind: usize) {
     match kind {
         0 => {
             let h = 5.5 * size;
@@ -436,14 +459,19 @@ fn tree(m: &mut Shape, base: Vec3, size: f32, kind: usize) {
     }
 }
 
+/// A trunk through these places, as thick as it says at each of them and without a step anywhere.
+pub fn trunk(m: &mut Shape, line: &[(Vec3, f32)], sides: usize) {
+    let ring = |&(c, r): &(Vec3, f32)| (0..=sides).map(|i| c + Quat::from_rotation_y((i % sides) as f32 / sides as f32 * std::f32::consts::TAU) * Vec3::X * r).collect();
+    m.skin(&line.iter().map(ring).collect::<Vec<_>>(), |_, _| Some(TRUNK));
+}
+
 /// An umbrella pine for the first row, where one sees what holds it up. About as many faces as three plain ones.
 pub fn near_pine(m: &mut Shape, base: Vec3, size: f32, seed: i32) {
     let r = |i: i32| scatter(seed, i + 400);
     let lean = Vec3::new(r(0) - 0.5, 0.0, r(1) - 0.5) * size;
     let fork = base + Vec3::Y * 4.0 * size + lean * 0.6;
     let top = base + Vec3::Y * 5.6 * size + lean;
-    m.rod(base - Vec3::Y, base + Vec3::Y * 1.9 * size, 0.29 * size, 6, TRUNK);
-    m.rod(base + Vec3::Y * 1.75 * size, fork, 0.23 * size, 6, TRUNK);
+    trunk(m, &[(base - Vec3::Y, 0.31 * size), (base + Vec3::Y * 1.8 * size, 0.27 * size), (fork, 0.21 * size)], 6);
     for i in 0..5 {
         let way = Quat::from_rotation_y(i as f32 * 1.257 + r(2) * 3.0) * Vec3::X;
         let out = (1.7 + r(i + 10) * 0.7) * size;
@@ -461,117 +489,6 @@ pub fn near_pine(m: &mut Shape, base: Vec3, size: f32, seed: i32) {
     m.surface(Surface::Leaves).sphere(c, Vec3::new(1.9, 0.85, 1.8) * size, (4, 8), |_, _| PINE_LIGHT);
     m.bend(from, |p| (p - c) * Vec3::new(1.0, 3.0, 1.0));
     m.lit();
-}
-
-/// A house with a tiled roof. Its front looks at whoever comes along the road, and one side at the road.
-pub fn house(m: &mut Shape, p: Vec3, (w, h, d): (f32, f32, f32), seed: i32) {
-    let r = |i: i32| scatter(seed, i + 500);
-    let v = Vec3::new;
-    let paint = [TEAL, PINE, 0x5C8FB8, ROOF][(r(0) * 3.99) as usize];
-    let wall = coast::PLASTER[(r(1) * 4.99) as usize];
-    m.block_at(p.x, (p.y, p.y + h), (w, p.z - d, p.z + d), (w, p.z - d, p.z + d), wall);
-    // A darker foot, and the edge that the roof lies on.
-    m.block_at(p.x, (p.y, p.y + 0.9), (w + 0.12, p.z - d - 0.12, p.z + d + 0.12), (w + 0.12, p.z - d - 0.12, p.z + d + 0.12), CONCRETE);
-    let (lo, hi) = (p.y + h, p.y + h + 1.7);
-    m.block_at(p.x, (lo - 0.22, lo), (w + 0.35, p.z - d - 0.35, p.z + d + 0.35), (w + 0.5, p.z - d - 0.5, p.z + d + 0.5), PAINT);
-    m.block_at(p.x, (lo, hi), (w + 0.6, p.z - d - 0.6, p.z + d + 0.6), (0.15, p.z - d - 0.4, p.z + d + 0.4), ROOF);
-    // Rows of tiles, as ribs down the side that is seen from the road.
-    let ribs = 7;
-    for i in 0..ribs {
-        let z = p.z + (i as f32 / (ribs - 1) as f32 - 0.5) * 2.0 * (d + 0.3);
-        m.rod(v(p.x - w - 0.6, lo + 0.02, z), v(p.x - 0.15, hi + 0.02, z), 0.11, 4, 0xA94A32);
-    }
-    m.cube(v(p.x, hi + 0.04, p.z), v(0.5, 0.2, d * 2.0 + 0.9), 0xA94A32);
-    // The chimney, with a lid on it.
-    let c = v(p.x - w * 0.45, lo + 1.3, p.z - d * 0.4);
-    m.cube(c, v(0.8, 2.4, 0.8), wall);
-    m.cube(c + Vec3::Y * 1.3, v(1.1, 0.22, 1.1), ROOF);
-    let mut window = |at: Vec3, front: bool| {
-        // Along the wall, and out of it.
-        let (along, out) = if front { (Vec3::X, Vec3::Z) } else { (Vec3::Z, Vec3::NEG_X) };
-        let size = |a: f32, y: f32, o: f32| (along * a + out * o).abs() + Vec3::Y * y;
-        m.cube(at + out * 0.04, size(1.1, 1.5, 0.12), PAINT);
-        m.cube(at + out * 0.10, size(0.8, 1.2, 0.12), GLASS);
-        m.cube(at + out * 0.16, size(0.09, 1.16, 0.10), PAINT);
-        m.cube(at + out * 0.16 - Vec3::Y * 0.8, size(1.4, 0.14, 0.32), CONCRETE);
-        for side in [-1.0, 1.0] {
-            m.cube(at + along * side * 0.86 + out * 0.09, size(0.52, 1.44, 0.14), paint);
-        }
-    };
-    let rows = if h > 5.4 { 2 } else { 1 };
-    for row in 0..rows {
-        let y = if rows == 1 { h * 0.62 } else { 2.0 + row as f32 * 2.7 };
-        for k in [-0.5, 0.5] {
-            window(v(p.x - w, p.y + y, p.z + d * k), false);
-            if row > 0 || k > 0.0 || rows == 1 {
-                window(v(p.x + w * k, p.y + y, p.z + d), true);
-            }
-        }
-    }
-    if rows == 2 {
-        // The door, under a little roof of its own.
-        let at = v(p.x - w * 0.5, p.y + 1.55, p.z + d);
-        m.cube(at, v(1.5, 2.6, 0.16), PAINT);
-        m.cube(at - Vec3::Y * 0.08, v(1.15, 2.4, 0.28), paint);
-        m.block_at(at.x, (at.y + 1.45, at.y + 1.62), (1.1, at.z, at.z + 1.0), (1.1, at.z, at.z + 0.7), ROOF);
-    }
-}
-
-/// Trees, rocks and houses beside one stretch of road, all in one mesh.
-fn scenery_chunk(seed: i32) -> Shape {
-    let mut m = Shape::new();
-    let r = |n: i32| scatter(seed, n);
-    // Regular pines near the road give a strong sense of speed.
-    for i in 0..3 {
-        let z = -(i as f32 * 33.0 + r(i) * 12.0);
-        let x = 17.5 + r(i + 10) * 5.0;
-        let (at, size) = (Vec3::new(x, -0.05, z), 1.0 + r(i + 20) * 0.5);
-        match (r(i + 30) * 1.7) as usize {
-            0 => near_pine(&mut m, at, size, seed * 7 + i),
-            kind => tree(&mut m, at, size, kind),
-        }
-        if r(i + 40) > 0.45 {
-            let x = -(15.5 + r(i + 50) * 3.0);
-            tree(&mut m, Vec3::new(x, -0.05, z - 14.0), 0.8 + r(i + 60) * 0.5, 2);
-        }
-    }
-    for i in 0..9 {
-        let x = 28.0 + r(i + 100).powi(2) * 150.0;
-        let z = -r(i + 120) * CHUNK;
-        let kind = if r(i + 140) < 0.5 { 0 } else { 1 };
-        tree(&mut m, Vec3::new(x, ground(x), z), 1.0 + r(i + 160) * 0.9, kind);
-    }
-    if r(200) > 0.72 {
-        // Pine on the beach side, framing the sun.
-        near_pine(&mut m, Vec3::new(-17.0, -0.05, -r(201) * 80.0), 1.35, seed * 7 + 5);
-    }
-    for i in 0..3 {
-        let c = Vec3::new(-36.0 - r(i + 210) * 40.0, -3.4, -r(i + 220) * CHUNK);
-        let s = 0.8 + r(i + 230) * 2.4;
-        m.sphere(c, Vec3::new(1.5, 1.0, 1.2) * s, (4, 6), |_, _| ROCK);
-    }
-    if r(300) > 0.45 {
-        for i in 0..1 + (r(301) * 3.0) as i32 {
-            let x = 48.0 + r(i + 310) * 60.0;
-            let p = Vec3::new(x, ground(x) - 0.4, -(15.0 + r(i + 320) * 70.0));
-            let (w, h, d) = (3.2 + r(i + 330) * 2.0, 4.0 + r(i + 340) * 3.0, 4.0);
-            house(&mut m, p, (w, h, d), seed * 5 + i);
-        }
-    } else if seed % 5 == 0 {
-        // A club house with a bell tower.
-        for (i, (x, z, h)) in [(63.0, -36.0, 6.6), (60.0, -66.0, 4.6)].into_iter().enumerate() {
-            house(&mut m, Vec3::new(x, ground(x) - 0.4, z), (4.4, h, 5.4), seed * 5 + i as i32);
-        }
-        coast::bell_tower(&mut m, Vec3::new(57.0, ground(57.0), -51.0), seed);
-    }
-    // Olive trees in a loose row, where there are no pines.
-    for i in 0..if seed % 3 == 1 { 5 } else { 0 } {
-        let x = 27.0 + r(i + 400) * 12.0;
-        let mut olive = Shape::new();
-        place::olive(&mut olive, 1.2 + r(i + 410) * 0.5, seed * 9 + i);
-        m.add(&olive, Transform::from_xyz(x, ground(x) - 0.05, -(8.0 + i as f32 * 20.0 + r(i + 420) * 8.0)).with_rotation(Quat::from_rotation_y(r(i + 430) * 6.0)));
-    }
-    m
 }
 
 /// Road gantry with a plain sign showing chevrons.
@@ -962,7 +879,7 @@ fn setup(
     commands.insert_resource(Look {
         sky,
         road: meshes.add(road_chunk().build()),
-        scenery: (0..12).map(|i| meshes.add(scenery_chunk(i).build())).collect(),
+        scenery: build_all((0..VERGES).map(|i| move || verge(Road::LongDrive, i).build())).into_iter().map(|mesh| meshes.add(mesh)).collect(),
         sign: meshes.add(gantry().build()),
         finish: meshes.add(finish()),
         race_finish: meshes.add(race_finish().build()),
@@ -1037,6 +954,7 @@ fn lamps_on(game: Res<Game>, lamps: Res<Lamps>, mut buffers: ResMut<Assets<Shade
 struct Built {
     /// The road by its pieces, and what is beside it if that bends too. The rest is shared.
     road: Vec<(i32, Mesh, Option<Mesh>)>,
+    shared: Option<Shared>,
     pieces: Vec<BuiltPiece>,
     finish: Option<Mesh>,
     /// What an endless road begins with.
@@ -1061,9 +979,41 @@ fn chunks(own: std::ops::Range<f32>) -> impl Iterator<Item = (i32, f32)> {
     (first..last).map(|i| (i, i as f32 * CHUNK)).filter(move |(_, start)| !own.contains(&(start + 1.0)))
 }
 
-/// Which of the shared pieces of scenery stands there.
-fn variant(i: i32) -> usize {
-    (scatter(i, 77) * 12.0) as usize % 12
+/// How many different pieces of scenery a road has.
+const VERGES: usize = 12;
+
+/// Which of them stands beside this hundred of the road.
+fn beside(road: Road, hundred: i32) -> usize {
+    match road {
+        Road::LongDrive => fairway::along(hundred),
+        Road::CoastBends => cliffs::along(hundred),
+        _ => (scatter(hundred, 77) * VERGES as f32) as usize % VERGES,
+    }
+}
+
+/// One of the pieces of scenery of a road.
+fn verge(road: Road, which: usize) -> Shape {
+    match road {
+        Road::CoastBends => cliffs::verge(which),
+        _ => fairway::verge(which),
+    }
+}
+
+/// Whether signs hang over the road there.
+fn has_gantry(road: Road, hundred: i32, start: f32) -> bool {
+    let hides_something = match road {
+        // The restaurant.
+        Road::LongDrive => hundred == 15,
+        Road::CoastBends => true,
+        _ => false,
+    };
+    hundred.rem_euclid(6) == 3 && (start - COURSE_LENGTH).abs() > 150.0 && !hides_something
+}
+
+/// What the straights of a road share, if they look different from those of Long Drive.
+struct Shared {
+    road: Mesh,
+    scenery: Vec<Mesh>,
 }
 
 fn build_course(road: Road, mode: Mode) -> Built {
@@ -1072,16 +1022,20 @@ fn build_course(road: Road, mode: Mode) -> Built {
         // The road around the hole.
         let to_hole = COURSE_LENGTH - start;
         if mode == Mode::Golf && (to_hole == 0.0 || to_hole == CHUNK) {
-            let mut around = road_chunk();
+            let mut around = road_chunk_in(Tints::of(road));
             around.punch(Vec3::Z * -to_hole, HOLE_HALF_SIZE);
             return Some((i, bent(&around, road, start), None));
         }
         // Straights share a dozen meshes between them.
         let straight = (0..=10).all(|k| road.curvature(start + k as f32 * 10.0) == 0.0);
-        let bend = || (i, bent(&road_chunk(), road, start), Some(bent(&scenery_chunk(variant(i) as i32), road, start)));
+        let bend = || (i, bent(&road_chunk_in(Tints::of(road)), road, start), Some(bent(&verge(road, beside(road, i)), road, start)));
         (!straight).then(bend)
     });
     let bends = bends.collect();
+    let shared = (road == Road::CoastBends).then(|| Shared {
+        road: road_chunk_in(Tints::of(road)).build(),
+        scenery: build_all((0..VERGES).map(|i| move || verge(road, i).build())),
+    });
     let mut pieces = build();
     build_all(pieces.iter_mut().map(|piece| || _ = piece.shape.as_ground()));
     if mode == Mode::Golf && road != Road::PuttPalace && own.contains(&COURSE_LENGTH) {
@@ -1122,7 +1076,7 @@ fn build_course(road: Road, mode: Mode) -> Built {
     let pieces = pieces.collect();
     let finish = finish.map(|finish| finish(mode)).filter(|f| !f.is_empty()).map(|f| f.build());
     let highway = if road == Road::CutUp { crate::highway::prepare() } else { vec![] };
-    Built { road: bends, pieces, finish, highway }
+    Built { road: bends, shared, pieces, finish, highway }
 }
 
 /// The next course, made behind the menus while the last one is still there.
@@ -1177,20 +1131,24 @@ pub fn spawn_world(
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
     let mut bends = built.road.into_iter().peekable();
+    let (straight, scenery) = match built.shared {
+        Some(it) => (meshes.add(it.road), it.scenery.into_iter().map(|mesh| meshes.add(mesh)).collect()),
+        None => (look.road.clone(), look.scenery.clone()),
+    };
     for (i, start) in chunks(own) {
-        let shared = (look.scenery[variant(i)].clone(), along(road, start));
+        let shared = (scenery[beside(road, i)].clone(), along(road, start));
         match bends.next_if(|b| b.0 == i) {
-            Some((_, bend, beside)) => {
+            Some((_, bend, trees)) => {
                 spawn(meshes.add(bend), Transform::default());
-                let (mesh, place) = beside.map_or(shared, |mesh| (meshes.add(mesh), Transform::default()));
+                let (mesh, place) = trees.map_or(shared, |mesh| (meshes.add(mesh), Transform::default()));
                 spawn(mesh, place);
             }
             None => {
-                spawn(look.road.clone(), shared.1);
+                spawn(straight.clone(), shared.1);
                 spawn(shared.0, shared.1);
             }
         }
-        if i.rem_euclid(6) == 3 && (start - COURSE_LENGTH).abs() > 150.0 {
+        if has_gantry(road, i, start) {
             spawn(look.sign.clone(), along(road, start));
         }
     }
@@ -2096,6 +2054,40 @@ fn ball_on_screen(w: &sim::World, eye: &Transform, projection: &Projection) -> V
     Vec4::new(across, down(ball.y + 1.4 + size * 1.5), down(ball.y), (BALL_RADIUS + 0.3 + size) * share)
 }
 
+/// Where a building or a rock over the road is that the ball flies behind: along the road, from, to, and between which
+/// heights that far right of the middle.
+type Over = (f32, f32, f32, fn(f32) -> Option<(f32, f32)>);
+
+fn over(road: Road) -> Option<Over> {
+    match road {
+        Road::LongDrive => Some(fairway::HOUSE),
+        Road::CoastBends => Some(cliffs::EYE),
+        _ => None,
+    }
+}
+
+/// Behind those the marker comes to the near side, just as large and in the same place of the picture, or whoever has hit
+/// a high ball would lose it there.
+fn in_front(game: Res<Game>, eye: Single<&Transform, (With<Eye>, Without<BallMarker>)>, mut marker: Single<&mut Transform, With<BallMarker>>) {
+    let Some((s, front, back, solid)) = over(game.world.road) else { return };
+    let home = along(game.world.road, s).compute_affine().inverse();
+    let (from, to) = (home.transform_point3(eye.translation), home.transform_point3(marker.translation));
+    // The sight of it goes in at one side and has to come out at the other.
+    if marker.scale.x == 0.0 || from.z < front + 2.0 || to.z > front {
+        return;
+    }
+    let at = |z: f32| from.lerp(to, (from.z - z) / (from.z - to.z));
+    let (a, b) = (at(front), at(back.max(to.z)));
+    // As much of the arrow as is over its tip.
+    let high = marker.scale.x;
+    let hidden = [a, a.lerp(b, 0.5), b].into_iter().any(|p| solid(p.x).is_some_and(|(low, top)| p.y + high > low && p.y < top));
+    if hidden {
+        let share = (from.z - front - 1.5) / (from.z - to.z);
+        marker.translation = eye.translation.lerp(marker.translation, share);
+        marker.scale *= share;
+    }
+}
+
 /// The marker grows with distance so it stays readable, and hides up close.
 fn marker_size(w: &sim::World) -> f32 {
     let along = (w.ball.pos.s - w.car.s).abs();
@@ -2298,6 +2290,9 @@ fn camera(
     if road == Road::FinalApproach {
         airport::seen_from(transform.translation);
     }
+    if road == Road::Casino {
+        crate::lot::casino::light::seen_from(transform.translation);
+    }
     if let Projection::Perspective(p) = &mut **projection {
         p.near = if view.on_board() { 0.04 } else { 0.1 };
         p.fov = fov.to_radians().min(1.6);
@@ -2347,6 +2342,44 @@ mod tests {
                 let start = std::time::Instant::now();
                 let built = if quietly { calmly(|| build_course(road, Mode::Golf)) } else { build_course(road, Mode::Golf) };
                 println!("{road:?}: {:?}, quietly: {quietly}, {} pieces", start.elapsed(), built.pieces.len());
+            }
+        }
+    }
+
+    /// `cargo test --release -p zoomer courses_weigh -- --ignored --nocapture`
+    #[test]
+    #[ignore = "only prints how many faces stand along every 100 m"]
+    fn courses_weigh() {
+        use bevy::ecs::world::CommandQueue;
+        for road in [Road::LongDrive, Road::CoastBends, Road::BeachBoulevard] {
+            // By the hundred: the pieces, the ordinary road with what is beside it, and what was brought to life.
+            let mut faces = std::collections::BTreeMap::<i32, [usize; 3]>::new();
+            let hundred = |p: Vec3| {
+                let guess = (0..33).map(|i| i as f32 * CHUNK).min_by_key(|s| (at(road, 0.0, 0.0, *s).distance(p) * 10.0) as i32).unwrap_or(0.0);
+                (crate::track::on_road(road, p, guess).1 / CHUNK).floor() as i32
+            };
+            let Stage { own, build, liven, .. } = courses::stage(road);
+            let pieces = build();
+            for f in pieces.iter().flat_map(|piece| piece.shape.faces()) {
+                faces.entry(hundred(f.at[0])).or_default()[0] += 1;
+            }
+            for (i, _) in chunks(own) {
+                faces.entry(i).or_default()[1] += road_chunk().triangles() + verge(road, beside(road, i)).triangles();
+            }
+            let mut world = World::new();
+            world.init_resource::<Assets<StandardMaterial>>();
+            let mut meshes = Assets::<Mesh>::default();
+            let mut queue = CommandQueue::default();
+            liven(&mut Commands::new(&mut queue, &world), &mut meshes, &Handle::default(), Ground);
+            queue.apply(&mut world);
+            for (mesh, place) in world.query::<(&Mesh3d, &Transform)>().iter(&world) {
+                let Some(mesh) = meshes.get(&mesh.0) else { continue };
+                faces.entry(hundred(place.translation)).or_default()[2] += mesh.indices().map_or(0, |i| i.len() / 3);
+            }
+            faces.retain(|i, _| (-3..34).contains(i));
+            println!("{road:?}, {} pieces, {} faces", pieces.len(), pieces.iter().map(|p| p.shape.triangles()).sum::<usize>());
+            for (i, [a, b, c]) in &faces {
+                println!("  {:5} {a:7} {b:6} {c:6} {:7}", i * 100, a + b + c);
             }
         }
     }

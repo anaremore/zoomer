@@ -5,8 +5,8 @@
 //! only so fast, so for a tenth of a second that is a good guess. When the next
 //! message shows that the guess was off, the difference is blended away.
 
-use protocol::{BOOSTING, Body, CRASHED, Car, HORN, Haunt, Pose, SIREN, State};
-use sim::{CarKind, GO_TICK, Life, Road, TICK_RATE, Vec3};
+use protocol::{Act, BOOSTING, Body, CRASHED, Car, HORN, Haunt, Pose, SIREN, State};
+use sim::{CarKind, GO_TICK, Life, Part, Road, TICK_RATE, Vec3};
 
 use super::Remote;
 
@@ -27,6 +27,8 @@ pub struct Track {
     off: Pose,
     /// In Cut Up, since when and where there is a wreck, in cm.
     wreck: Option<(u32, i32)>,
+    /// The step of their last bad crash.
+    crash: u32,
 }
 
 /// The speed and direction of travel both flip once a car has spun past sideways,
@@ -44,6 +46,28 @@ fn less(a: Pose, b: Pose) -> Pose {
         y: a.y - b.y,
         lies: false,
         flies: false,
+    }
+}
+
+/// Whether somebody was thrown off, wrecked or left with a broken car between these two, which is more than a bump.
+fn is_bad_crash(old: &State, new: &State, road: Road) -> bool {
+    // After a gap it may have been long ago.
+    if old.tick == 0 || new.tick - old.tick > TICK_RATE {
+        return false;
+    }
+    match (old.body, new.body) {
+        (Body::Driving(_) | Body::OnFoot(_), Body::Dying(..)) => true,
+        // Not by a fist, which only knocks down those on foot.
+        (Body::Driving(_), Body::OnFoot(foot)) => foot.act == Act::Tumbling,
+        (Body::Driving(was), Body::Driving(is)) => {
+            let (before, now) = (old.damage.0, new.damage.0);
+            // An engine that gives up by itself takes nothing else with it.
+            let hit = || Part::ALL.iter().any(|p| *p != Part::Engine && now.level(*p) > before.level(*p));
+            // On the putting course that is only how a car falls into a hole.
+            let crashed = is.flags & !was.flags & CRASHED != 0 && road != Road::PuttPalace;
+            crashed || old.ride == new.ride && now.is_stuck() && !before.is_stuck() && hit()
+        }
+        _ => false,
     }
 }
 
@@ -66,7 +90,7 @@ impl Track {
     }
 
     fn new(state: State) -> Self {
-        Self { state, off: Pose::default(), wreck: None }
+        Self { state, off: Pose::default(), wreck: None, crash: 0 }
     }
 
     /// How their run of Cut Up goes: its points, and whether it is still on.
@@ -128,6 +152,9 @@ impl Track {
         // Out of a car or into one is a step to the side that needs no blending.
         let same = std::mem::discriminant(&self.state.body) == std::mem::discriminant(&state.body);
         let same_run = self.state.run.number == state.run.number;
+        if is_bad_crash(&self.state, &state, road) {
+            self.crash = state.tick;
+        }
         self.state = state;
         if road == Road::CutUp {
             let old = self.wreck.filter(|_| same_run);
@@ -186,6 +213,7 @@ impl Track {
             horn: flags & HORN != 0,
             siren: flags & SIREN != 0,
             crashed: flags & CRASHED != 0,
+            crash: self.crash,
             foot,
             life: match self.state.body {
                 Body::Dying(..) => Life::Dying(self.state.tick),
@@ -202,6 +230,26 @@ impl Track {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bump_is_no_bad_crash() {
+        let state = |tick: u32, flags: u8, broken: &[(Part, u8)]| {
+            let mut damage = sim::Damage::default();
+            broken.iter().for_each(|(part, level)| damage.set(*part, *level));
+            State { tick, damage: protocol::Damage(damage), body: Body::Driving(Car { flags, ..Car::default() }), ..State::default() }
+        };
+        let on_foot = |act: Act| State { body: Body::OnFoot(protocol::Foot { act, ..Default::default() }), ..state(110, 0, &[]) };
+        let bad = |old: &State, new: &State| is_bad_crash(old, new, Road::LongDrive);
+        let fine = state(100, 0, &[]);
+        assert!(!bad(&fine, &state(110, 0, &[(Part::Nose, 2)])), "a bump");
+        assert!(!bad(&fine, &state(110, 0, &[(Part::Engine, sim::WORST)])), "too many revs");
+        assert!(bad(&fine, &state(110, 0, &[(Part::Engine, sim::WORST), (Part::Nose, 2)])));
+        assert!(bad(&fine, &state(110, CRASHED, &[])) && !bad(&state(100, CRASHED, &[]), &state(110, CRASHED, &[])));
+        assert!(!is_bad_crash(&fine, &state(110, CRASHED, &[]), Road::PuttPalace), "into a hole");
+        assert!(bad(&fine, &on_foot(Act::Tumbling)) && !bad(&fine, &on_foot(Act::Leaving)));
+        assert!(!bad(&State { tick: 100, ..on_foot(Act::Free) }, &on_foot(Act::Tumbling)), "a fist");
+        assert!(!bad(&fine, &state(5000, CRASHED, &[])), "long ago");
+    }
 
     #[test]
     fn whoever_comes_towards_us_does() {

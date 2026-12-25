@@ -14,6 +14,7 @@ use bevy::{
     ui::UiGlobalTransform,
     window::PrimaryWindow,
 };
+use protocol::Class;
 use sim::{CarKind, Mode, Phase};
 
 use super::{Id, Knob, Menu, Page, Spot, Tab, fake, goods::Filter};
@@ -39,6 +40,10 @@ use crate::{
 /// As long as they get.
 const WELCOME: &str =
     "Tuesdays are for races. Be kind, wave at the bus, and mind the hole on the left after the last bend.";
+
+/// Noon on 25 December 2026, in seconds since 1970.
+const FRIDAY: u64 = 1_798_200_000;
+const DAY: u64 = 24 * 60 * 60;
 
 enum Step {
     Wait(f32),
@@ -72,30 +77,35 @@ pub fn add(app: &mut App, folder: String) {
     // In two parts, which can run at the same time.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
     // The ends of rounds are also a part of their own, to have a quick look at them in every size.
-    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "ends" | "courses" | "logo")) { vec![] } else { script() };
-    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "courses" | "logo")) {
+    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "ends" | "courses" | "logo" | "today")) { vec![] } else { script() };
+    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "courses" | "logo" | "today")) {
         steps.extend(ends());
+    }
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "downhill" | "logo")) {
+        steps.extend(today());
     }
     if part.as_deref() == Some("courses") {
         steps.extend(courses());
     } else if part.as_deref() == Some("logo") {
         steps.extend(logo());
-    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up" | "getaway" | "party" | "downhill")) {
+    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "today" | "cut-up" | "getaway" | "party" | "downhill")) {
         steps.extend(mini_golf());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "getaway" | "party" | "downhill" | "logo")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "getaway" | "party" | "downhill" | "logo" | "today")) {
         steps.extend(cut_up());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "party" | "downhill" | "logo")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "party" | "downhill" | "logo" | "today")) {
         steps.extend(getaway());
     }
     // Also as a part of its own.
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "downhill" | "logo")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "downhill" | "logo" | "today")) {
         steps.extend(party_night());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "logo")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "logo" | "today")) {
         steps.extend(downhill());
     }
+    // Pictures don't depend on the date.
+    steps.insert(0, Do(|w| w.resource_mut::<Boards>().clock = Some(FRIDAY)));
     app.insert_resource(Script {
         folder,
         steps: steps.into_iter(),
@@ -147,7 +157,9 @@ fn logo() -> Vec<Step> {
 /// As if the server had said so of the round that just ended.
 fn ranks(w: &mut World, week: u32, always: u32) {
     let verdict = protocol::Verdict::Counts { best: true, week: Some((week, 300)), always: Some((always, 1000)) };
-    w.resource_mut::<Boards>().fate = crate::boards::Fate::Said(verdict);
+    let mut boards = w.resource_mut::<Boards>();
+    // The last one with the longest word there is for them.
+    (boards.fate, boards.rode) = (crate::boards::Fate::Said(verdict), week > 100);
 }
 
 fn page(w: &World) -> Option<Page> {
@@ -614,20 +626,46 @@ fn script() -> Vec<Step> {
         LEFT,
         Check("and back to the bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
         ESC,
-        // Leaderboards.
+        // Leaderboards, past the drive of the day.
+        Key(KeyS),
         Key(KeyS),
         Key(KeyS),
         Key(KeyS),
         ENTER,
         Check("the leaderboards open on what I play", |w| {
             let c = w.resource::<Boards>().choice;
-            page(w) == Some(Page::Records) && focus(w) == Some(Id::Kind) && c.mode == Mode::Race && c.density == 2
+            page(w) == Some(Page::Records) && focus(w) == Some(Id::Kind) && c.mode == Mode::Race && c.density == 2 && c.class == Class::of(settings(w).car.index())
         }),
         Shot("records-race"),
         RIGHT,
         Check("and those of matches are apart", |w| !w.resource::<Boards>().choice.solo),
         Shot("records-matches"),
         LEFT,
+        Do(|w| w.resource_mut::<Boards>().choice.class = Class::Cars),
+        Click(Id::Class, 0.95),
+        Release,
+        Check("motorcycles have a ranking of their own", |w| w.resource::<Boards>().choice.class == Class::Bikes),
+        Wait(0.3),
+        Shot("records-motorcycles"),
+        Pad(pad::RIGHT),
+        DOWN,
+        Check("so has every vehicle, starting with one's own", |w| {
+            focus(w) == Some(Id::Car) && w.resource::<Boards>().choice.class == Class::One(settings(w).car.index())
+        }),
+        // The longest name and every row there can be.
+        Do(|w| {
+            let mut boards = w.resource_mut::<Boards>();
+            boards.choice = crate::boards::Choice { road: sim::Road::BeachBoulevard, rules: sim::RULES - 1, ..boards.choice }.only(CarKind::ShotCaller);
+        }),
+        Wait(0.3),
+        Shot("records-one-vehicle"),
+        // The buttons of a wheel, on from the last one to the first.
+        Pad(19),
+        Check("a wheel steps through the vehicles", |w| w.resource::<Boards>().choice.class == Class::One(CarKind::GARAGE[0].index())),
+        Do(|w| {
+            let mut boards = w.resource_mut::<Boards>();
+            boards.choice = crate::boards::Choice { road: sim::Road::from_index(1), rules: sim::RULES, class: Class::Cars, ..boards.choice };
+        }),
         Click(Id::Crowd, 0.95),
         Release,
         Check("or only those of friends", |w| w.resource::<Boards>().choice.friends),
@@ -2101,6 +2139,10 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Room) && room.is_some_and(|r| (r.setup.mode, r.setup.road) == (Mode::Race, sim::Road::MidnightSpiral))
         }),
         Shot("room-others-at-results"),
+        Wait(4.0),
+        Check("everybody is back from the results", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.players.iter().all(|p| !p.reading))
+        }),
         Click(Id::Events, 0.5),
         Release,
         Click(Id::Event(protocol::Event { mode: protocol::Mode::Race, road: sim::Road::Rooftop.index() }), 0.5),
@@ -2121,10 +2163,6 @@ fn script() -> Vec<Step> {
         Release,
         Click(Id::Event(protocol::Event { mode: protocol::Mode::Race, road: 0 }), 0.5),
         Release,
-        Wait(4.0),
-        Check("everybody is back from the results", |w| {
-            w.resource::<Session>().room.as_ref().is_some_and(|r| r.players.iter().all(|p| !p.reading))
-        }),
         // As if we had come during their match, with the longest names and many wins.
         Do(|w| {
             let mut session = w.resource_mut::<Session>();
@@ -2177,6 +2215,7 @@ fn script() -> Vec<Step> {
         ESC,
         Check("all the way back", |w| page(w) == Some(Page::Main)),
         // Solo play and pause.
+        UP,
         UP,
         ENTER,
         ENTER,
@@ -2392,6 +2431,9 @@ fn ends() -> Vec<Step> {
         Do(|w| ends_with(w, End { before: Some(-0.4), fate: Fate::Kept, style: [812.0, 0.0, 0.0], ..default() })),
         Wait(6.0),
         Shot("end-waiting"),
+        Do(|w| ends_with(w, End { time: 901, ..default() })),
+        Wait(6.0),
+        Shot("end-too-long"),
         Do(|w| ends_with(w, End { road: sim::Road::RoughSide, before: Some(-12.6), prize: Some(CarKind::ShotCaller), fate: Fate::Said(Verdict::Waiting(3)), ..default() })),
         Wait(6.0),
         Shot("end-car-won"),
@@ -2421,6 +2463,7 @@ fn ends() -> Vec<Step> {
             let longest = shop::ITEMS.iter().max_by_key(|i| i.name.len());
             w.resource_mut::<Game>().earned.extend(longest.into_iter().chain(shop::find("shark")));
             w.resource_mut::<Settings>().style_points = 88_888_888;
+            w.resource_mut::<Boards>().rode = true;
         }),
         Wait(6.0),
         Shot("end-longest"),
@@ -2487,7 +2530,7 @@ fn ends() -> Vec<Step> {
         Wait(0.5),
         Check("the leaderboard is the one of this round", |w| {
             let c = w.resource::<Boards>().choice;
-            page(w) == Some(Page::Records) && c.mode == Mode::Race && c.road == sim::Road::LongDrive && c.density == 1
+            page(w) == Some(Page::Records) && c.mode == Mode::Race && c.road == sim::Road::LongDrive && c.density == 1 && c.class == Class::of(settings(w).car.index())
         }),
         Key(Escape),
         Check("and home from there", |w| page(w) == Some(Page::Main) && game(w).bot),
@@ -2496,6 +2539,181 @@ fn ends() -> Vec<Step> {
         Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Solo)),
         Wait(0.5),
     ]
+}
+
+/// What the drive of the day has to leave alone.
+#[derive(Resource, PartialEq)]
+struct Own(crate::MatchSetup, CarKind, crate::bests::Bests, Vec<crate::MatchSetup>);
+
+impl Own {
+    fn of(s: &Settings) -> Self {
+        Self(s.solo, s.car, s.bests.clone(), s.recent.clone())
+    }
+}
+
+/// Over the line in the drive of the day, so that it pays. The end comes in a later frame.
+fn crosses(w: &mut World, seconds: u32) {
+    let mut g = w.resource_mut::<Game>();
+    g.world.played = seconds * sim::TICK_RATE;
+    g.world.clock = seconds as f32;
+    g.staged.push(sim::Event::Finished);
+}
+
+/// The round is still the one that everybody has today.
+fn is_the_same(w: &World) -> bool {
+    let g = game(w);
+    let Some(d) = g.daily else { return false };
+    let seed = w.resource::<Boards>().layout_of(d.week).map(|l| l.seed(d.road, d.card.mode, d.card.density));
+    Some(g.seed) == seed && (g.road, g.mode, g.density) == (d.road, d.card.mode, usize::from(d.card.density)) && g.world.car.kind == d.card.car
+}
+
+fn paid_today(w: &World) -> bool {
+    game(w).finale.is_some_and(|f| f.parts().contains(&("today's drive", 500)))
+}
+
+/// The drive of the day, from the main menu and back.
+fn today() -> Vec<Step> {
+    use KeyCode::{ArrowDown, ArrowUp, Enter, Escape, KeyM, KeyN, KeyR, KeyT, KeyV, KeyX};
+    fn at(w: &mut World, day: u64) {
+        w.resource_mut::<Boards>().clock = Some(FRIDAY + day * DAY);
+    }
+    fn counts_today(w: &World) -> bool {
+        w.resource::<Boards>().today(&w.resource::<Menu>().today, settings(w), false).is_ok()
+    }
+    let mut steps = vec![
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            (s.server, s.car, s.units, s.daily, s.shown) = ("golf.example.com".into(), CarKind::Coupe, default(), default(), default());
+            s.solo = crate::MatchSetup { mode: Mode::Golf, road: sim::Road::RoughSide, density: 0, ..default() };
+            let own = Own::of(&s);
+            w.insert_resource(own);
+            w.resource_mut::<Menu>().focus = Some(Id::Solo);
+        }),
+        Key(ArrowDown),
+        Check("the drive of the day is right below solo play", |w| focus(w) == Some(Id::Today)),
+        Shot("main-today"),
+        Key(Enter),
+        Wait(0.3),
+        Check("its page opens on Start, with its own car", |w| {
+            let menu = w.resource::<Menu>();
+            page(w) == Some(Page::Today) && focus(w) == Some(Id::StartToday) && menu.today.card.name == "Flat out" && menu.car(settings(w)) == (CarKind::Scooter, false)
+        }),
+        Check("and it counts", counts_today),
+        Wait(3.5),
+        Check("its course is behind the menu", |w| game(w).world.road == sim::Road::LongDrive && game(w).world.mode == Mode::Race),
+        Shot("today"),
+        Do(|w| w.resource_mut::<Settings>().server.clear()),
+        Wait(0.3),
+        Check("without a server it is just for fun", |w| !counts_today(w)),
+        Shot("today-no-server"),
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            (s.server, s.shown) = ("golf.example.com".into(), identity::boards::Shown::Off);
+        }),
+        Wait(0.3),
+        Check("and for those who left the boards", |w| !counts_today(w)),
+        Shot("today-left"),
+        Do(|w| w.resource_mut::<Settings>().shown = default()),
+        // Midnight, with the page open. The widest name.
+        Do(|w| at(w, 1)),
+        Wait(1.0),
+        Check("a new day brings a new drive", |w| page(w) == Some(Page::Today) && w.resource::<Menu>().today.card.name == "Muscle memory"),
+        Wait(3.0),
+        Shot("today-widest"),
+        Do(|w| at(w, 4)),
+        Wait(1.0),
+        Check("some cars are lent", |w| !settings(w).owns(w.resource::<Menu>().today.card.car)),
+        Wait(3.0),
+        Shot("today-lent"),
+        Do(|w| at(w, 0)),
+        Wait(1.0),
+        Click(Id::TodayBoard, 0.5),
+        Release,
+        Wait(0.3),
+        Check("its board is that of the week with the same car", |w| {
+            let c = w.resource::<Boards>().choice;
+            page(w) == Some(Page::Records) && c.class == Class::One(CarKind::Scooter.index()) && c.road == sim::Road::LongDrive && c.mode == Mode::Race && c.ago == Some(0)
+        }),
+        Shot("today-board"),
+        Key(Escape),
+        Wait(0.3),
+        Check("and home from there, to the same place", |w| page(w) == Some(Page::Main) && focus(w) == Some(Id::Today)),
+        Key(Enter),
+        Wait(0.3),
+        Key(Enter),
+        Wait(1.0),
+        Check("one press starts it, from the introduction on", |w| {
+            page(w).is_none() && game(w).intro().is_some() && !game(w).bot && is_the_same(w)
+        }),
+        Shot("today-intro"),
+        Key(Enter),
+        Wait(0.5),
+        Check("which can be skipped", |w| game(w).intro().is_none() && is_the_same(w)),
+        Wait(3.5),
+    ];
+    for key in [KeyN, KeyT, KeyM, KeyV, KeyX] {
+        steps.extend([Key(key), Wait(0.3), Check("nothing about it can be changed on the road", is_the_same)]);
+    }
+    steps.extend([
+        Shot("today-same"),
+        Do(|w| crosses(w, 98)),
+        Do(over_and_out),
+        Wait(6.0),
+        Check("the first finish pays", paid_today),
+        Check("and is the best of the day", |w| {
+            let best = settings(w).daily.best(20_812);
+            best.is_some_and(|b| b.abs_diff(98 * sim::TICK_RATE) < sim::TICK_RATE) && game(w).mark.is_some_and(|m| m.before.is_none())
+        }),
+        Shot("today-end-first"),
+        Do(|w| {
+            let mut boards = w.resource_mut::<Boards>();
+            boards.pretend_end(counts(true, (12, 41), (57, 230)), Some((2, "W".repeat(16), 9_000)));
+            boards.among = Some((3, 9));
+        }),
+        Wait(0.5),
+        Shot("today-end-place"),
+        Key(ArrowDown),
+        Check("no other course comes after it", |w| focus(w) == Some(Id::ThisBoard)),
+        Key(ArrowUp),
+        Key(Enter),
+        Wait(4.0),
+        Check("again is the same drive", |w| page(w).is_none() && game(w).world.phase != Phase::Done && is_the_same(w)),
+        Key(KeyR),
+        Wait(4.0),
+        Check("also with its key", is_the_same),
+        Do(|w| crosses(w, 110)),
+        Do(over_and_out),
+        Do(|w| {
+            let mut boards = w.resource_mut::<Boards>();
+            boards.pretend_end(counts(false, (12, 41), (57, 230)), None);
+            boards.among = Some((3, 9));
+        }),
+        Wait(6.0),
+        Check("the second finish pays nothing more, and the best stays", |w| {
+            let best = settings(w).daily.best(20_812);
+            !paid_today(w) && best.is_some_and(|b| b < 100 * sim::TICK_RATE) && game(w).mark.is_some_and(|m| m.before == best)
+        }),
+        Check("what the player has set up, drives and did best is as it was", |w| *w.resource::<Own>() == Own::of(settings(w))),
+        Shot("today-end-again"),
+        Click(Id::ThisBoard, 0.5),
+        Release,
+        Wait(0.5),
+        Check("from there its board opens too", |w| page(w) == Some(Page::Records) && w.resource::<Boards>().choice.class == Class::One(CarKind::Scooter.index())),
+        Key(Escape),
+        Wait(0.5),
+        Check("back from the drive of the day", |w| page(w) == Some(Page::Main) && game(w).bot && game(w).daily.is_none()),
+        Shot("main-today-done"),
+        Do(|w| {
+            let mut boards = w.resource_mut::<Boards>();
+            boards.pretend_end(default(), None);
+            boards.among = None;
+            let mut s = w.resource_mut::<Settings>();
+            (s.daily, s.solo) = default();
+            w.resource_mut::<Menu>().focus = Some(Id::Solo);
+        }),
+        Wait(0.5),
+    ]);
+    steps
 }
 
 /// The page for solo play with every course, at three places along each. The pictures on the cards of the events are cut from these.

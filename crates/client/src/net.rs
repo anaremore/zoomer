@@ -142,6 +142,8 @@ pub struct Room {
     pub tees: Vec<protocol::tees::Shot>,
     /// What we hold there.
     pub hole: Option<[protocol::cards::Card; 2]>,
+    /// How our hand ended when the last meet was closed.
+    pub settled: Option<protocol::cards::Settled>,
 }
 
 /// The lobby we were in last, for as long as the game runs.
@@ -253,6 +255,8 @@ pub struct Remote {
     pub horn: bool,
     pub siren: bool,
     pub crashed: bool,
+    /// The step of their last bad crash, 0 before the first one.
+    pub crash: u32,
     /// Out of the car. `car` is then where they are.
     pub foot: Option<sim::Walker>,
     /// Whether they are flying out of a crash, or a ghost and on what.

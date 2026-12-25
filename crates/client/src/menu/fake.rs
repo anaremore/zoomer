@@ -137,6 +137,7 @@ struct Plan {
 /// Leaderboards with something on every board but those of matches in the rain.
 fn records(mut boards: ResMut<Boards>, mut game: ResMut<Game>, mut next: ResMut<NextState<Screen>>) {
     let query = protocol::Query { me: None, ..boards.query() };
+    let cars: Vec<_> = CarKind::GARAGE.map(CarKind::index).into_iter().filter(|c| query.class.has(*c)).collect();
     let row = |i: u32| {
         let name = ["WWWWWWWWWWWWWWWW", "Mika", "", "Bruno", "Jo"][i as usize % 5];
         protocol::Row {
@@ -144,7 +145,7 @@ fn records(mut boards: ResMut<Boards>, mut game: ResMut<Game>, mut next: ResMut<
             number: i.into(),
             name: name.into(),
             tag: if name.is_empty() { [0; 4] } else { [i as u8 * 7, 0xc4, 0, 0] },
-            car: (i % 5) as u8,
+            car: cars[i as usize % cars.len()],
             ticks: 14_000 + 311 * i,
             strokes: if query.board.mode == protocol::Mode::Golf { 6 } else { 0 },
             style_strokes: 0,
@@ -381,6 +382,7 @@ fn serve(
                     slots: Vec::new(),
                     tees: Vec::new(),
                     hole: None,
+                    settled: None,
                     bots: *bots,
                 });
                 session.house.chat = false;
@@ -583,6 +585,7 @@ fn serve(
                 slots: Vec::new(),
                     tees: Vec::new(),
                 hole: None,
+                settled: None,
                 bots: protocol::Bots { count: if permanent { 3 } else { 0 }, skill: protocol::Skill::Normal },
             });
             say(session, if you == 0 { 2 } else { 0 }, "Who brings the snacks?");

@@ -48,7 +48,7 @@ pub use output::{FILM_RATE, Take};
 use shots::Shot;
 use traffic::Near;
 pub use caddie::gladness;
-pub use around::who_hears;
+pub use around::{hidden, hushed, who_hears};
 pub use voices::{Packet, VoiceEffects};
 
 /// Every rule event, forwarded once per occurrence.
@@ -334,7 +334,7 @@ fn describe(
     let ear = around::Ear::new(&game, &session, eye.iter().next().map_or(Vec3::X, |t| t.right().as_vec3()));
     let state = State {
         drive,
-        near: nearest(w),
+        near: nearest(w, around::hidden(&game).and_then(|id| session.remotes.iter().find(|r| r.id == id))),
         others: ear.others(&game, &session),
         speakers: ear.speakers(&game, &session, &voice, &emotes),
         voice_effects: settings.voice_effects,
@@ -359,16 +359,17 @@ fn describe(
     }
 }
 
-/// The closest vehicles, nearest first.
-fn nearest(w: &sim::World) -> [Option<Near>; traffic::VOICES] {
+/// The closest vehicles, nearest first. A robber who hides sounds like all the others.
+fn nearest(w: &sim::World, hidden: Option<&crate::net::Remote>) -> [Option<Near>; traffic::VOICES] {
     let mut near = [None; traffic::VOICES];
     for (i, v) in w.traffic.vehicles.iter().enumerate() {
         // Wrecks have stopped making noise.
         if w.loose_at(i).is_some_and(|l| l.wrecked.is_some()) {
             continue;
         }
-        let Some(body) = w.vehicle(i) else { continue };
-        let ds = body.s - w.car.s;
+        let hides = hidden.filter(|r| r.ride == i as u32 && r.foot.is_none() && !r.crashed);
+        let Some((x, s, vs)) = w.vehicle(i).map(|b| (b.x, b.s, b.vs)).or(hides.map(|r| (r.car.x, r.car.s, r.velocity.1))) else { continue };
+        let ds = s - w.car.s;
         if ds.abs() > traffic::REACH {
             continue;
         }
@@ -379,8 +380,8 @@ fn nearest(w: &sim::World) -> [Option<Near>; traffic::VOICES] {
         };
         // The nearest part of a long truck is what is heard.
         let ds = ds - ds.clamp(-1.0, 1.0) * v.kind.size().2.min(ds.abs()) * 0.5;
-        let closing = w.car.velocity_s() - body.vs;
-        let mut next = Some(Near { id: i as u32, size, dx: body.x - w.car.x, ds, closing });
+        let closing = w.car.velocity_s() - vs;
+        let mut next = Some(Near { id: i as u32, size, dx: x - w.car.x, ds, closing });
         for slot in &mut near {
             let farther = |a: &Option<Near>, b: &Option<Near>| match (a, b) {
                 (Some(a), Some(b)) => a.ds.abs() > b.ds.abs(),

@@ -45,6 +45,7 @@ use crate::{
     audio::Venue,
     airport, beach, coast, country,
     crowd::Seat,
+    fairway,
     highway, hill, lot, palace, place, quarry, rain, rough, scene,
     scene::Ground,
     spiral, studio,
@@ -148,7 +149,10 @@ pub fn stage(road: Road) -> Stage {
     match road {
         Road::LongDrive => Stage {
             build: country::build,
-            liven: |commands, meshes, ink, tag| coast::sails(Road::LongDrive, commands, meshes, ink, tag),
+            liven: |commands, meshes, ink, tag| {
+                coast::sails(Road::LongDrive, commands, meshes, ink, tag.clone());
+                fairway::liven(commands, meshes, ink, tag);
+            },
             crowd: country::fans,
             ..Stage::plain()
         },
@@ -301,6 +305,7 @@ pub fn hour(w: &World) -> Hour {
         Road::MovieStudio => studio::hour(),
         Road::Downhill => hill::hour(w),
         Road::FinalApproach => airport::hour(),
+        Road::Casino => lot::casino::light::hour(),
         _ => 0,
     };
     (w.road, w.weather, hour)
@@ -314,6 +319,7 @@ pub fn look((road, weather, hour): Hour) -> CourseLook {
         Road::MovieStudio => studio::look(hour),
         Road::Downhill => hill::look(hour),
         Road::FinalApproach => airport::look(hour),
+        Road::Casino => lot::casino::light::look(hour),
         _ => stage(road).look,
     };
     let look = look.under(weather);

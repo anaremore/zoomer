@@ -77,6 +77,11 @@ impl Purse {
         }
     }
 
+    /// The first finish of today's drive.
+    pub fn today(&mut self) {
+        self.add("today's drive", crate::daily::BONUS);
+    }
+
     fn pays(&mut self, what: &'static str, points: f32) -> Said {
         self.add(what, points);
         Some((format!("{}  +{points:.0}", what.to_uppercase()), 1.2))
@@ -173,7 +178,8 @@ impl Purse {
                 self.unseen = w.tick + PATIENCE;
                 return self.pays("lost them", LOST_THEM);
             }
-        } else if now.bags < was.bags && w.rival(now.robber).is_some_and(|b| near(b, NEAR)) {
+        // Being paid would show that the robber who hides is right here.
+        } else if now.in_sight && now.bags < was.bags && w.rival(now.robber).is_some_and(|b| near(b, NEAR)) {
             return self.pays("loot", LOOT * f32::from(was.bags - now.bags));
         }
         None

@@ -2,7 +2,7 @@
 
 use bevy::{prelude::*, text::FontSize};
 use sim::{
-    COMBO_SECONDS, COURSE_LENGTH, HOLE_MAX_SPEED, LIVES, Life, MAX_STYLE_STROKES, Mode, Phase, SKIP_AFTER,
+    COMBO_SECONDS, COURSE_LENGTH, HOLE_MAX_SPEED, LIVES, Life, MAX_STYLE_STROKES, Mode, Phase, Road, SKIP_AFTER,
     STROKE_SECONDS, STYLE_PER_STROKE,
 };
 
@@ -48,6 +48,8 @@ enum Label {
     Help,
     /// The event of Party Night, and its silly rule.
     Party,
+    /// How to sprint, where there are signs to read in the middle of the screen.
+    Tip,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -90,10 +92,10 @@ struct Letterbox;
 #[derive(Component)]
 struct Announcement;
 
-/// Has something dark behind it in mini golf, where signs and flags stand behind the words.
+/// Has something dark behind it in mini golf and in the casino, where signs and flags stand behind the words.
 #[derive(Component)]
 struct Backed {
-    /// Only on a golf course: elsewhere there's no backdrop.
+    /// Only there: elsewhere there's no backdrop.
     golf: bool,
 }
 
@@ -355,6 +357,16 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         ],
     ));
     commands.spawn((
+        ChildOf(whole),
+        Node { position_type: PositionType::Absolute, width: percent(100), top: percent(82), justify_content: JustifyContent::Center, ..default() },
+        children![(
+            Backed { golf: false },
+            Node { padding: UiRect::axes(px(14), px(3)), border_radius: BorderRadius::all(px(9)), ..default() },
+            BackgroundColor(Color::NONE),
+            children![(Label::Tip, Marked { waits: true, ..Marked::new("", Style { size: 22.0, heavy: false, color: CREAM, shadow: 0.0, center: true, wrap: true }) })],
+        )],
+    ));
+    commands.spawn((
         hud(),
         Node { position_type: PositionType::Absolute, left: px(28), top: px(149), ..default() },
         children![(
@@ -373,6 +385,12 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     ));
 }
 
+/// Whether there is somebody to be told what can be done on foot. Nobody on a stool has any use for it: it would lie
+/// over the cards and the reels. The controls alone don't tell, as they sit nowhere while the game plays by itself.
+fn walks(watches: bool, sits: bool, at_table: bool) -> bool {
+    !(watches || sits || at_table)
+}
+
 fn text(
     game: Res<Game>,
     settings: Res<Settings>,
@@ -380,17 +398,27 @@ fn text(
     (controls, key_names, golfer): (Res<Controls>, Res<Labels>, Res<tee::Golfer>),
     mut labels: Query<(&Label, AnyOf<(&mut Text, &mut Marked)>, &InheritedVisibility)>,
     // Nobody has to be told twice how to sprint.
-    mut has_sprinted: Local<bool>,
+    (mut has_sprinted, mut told, mut last, seated): (Local<bool>, Local<u32>, Local<u32>, Res<table::Playing>),
 ) {
     let units = settings.units;
     let w = &game.world;
     let online = session.status == Status::Playing;
     let names = Names::new(&controls, &settings, &key_names);
     let confirm = names.confirm();
-    let best = settings.bests.get(Kind::of(w, game.density)).map(bests::seconds);
+    let best = game.daily.map_or_else(|| settings.bests.get(Kind::of(w, game.density)), |d| settings.daily.best(d.day));
+    let best = best.map(bests::seconds);
     let race = w.mode == Mode::Race;
     *has_sprinted |= w.foot.is_some_and(|f| f.act == sim::Act::Free && f.vx.hypot(f.vs) > sim::JOG * 1.2);
-    let advice = crate::foot::prompt(&game, names, *has_sprinted).filter(|_| !game.is_watching() && !controls.sits);
+    let advice = crate::foot::prompt(&game, names, *has_sprinted).filter(|_| walks(game.is_watching(), controls.sits, seated.sits()));
+    // In the casino that hint would lie over the signs, so it has a place further down, and goes by itself.
+    let tip = advice.is_some() && w.road == Road::Casino && crate::foot::prompt(&game, names, true).is_none();
+    let (tip, advice) = if tip { (advice, None) } else { (None, advice) };
+    // Counted in steps of the world, as nobody reads while everything still loads.
+    let steps = w.tick.saturating_sub(std::mem::replace(&mut *last, w.tick)).min(sim::TICK_RATE);
+    if tip.is_some() {
+        *told += steps;
+        *has_sprinted |= *told > 6 * sim::TICK_RATE;
+    }
     let advice = table::prompt(&game, &session, &settings, names).or_else(|| tee::prompt(&game, &golfer, names)).or(advice);
     let whose = game.shows().map(|who| format!("{who}'s round"));
     let whose = whose.or_else(|| Some(format!("Trying {}", crate::shop::tried(settings.trial?)?)));
@@ -426,6 +454,7 @@ fn text(
             // The list of all buttons may be this high.
             Label::Party if helps => String::new(),
             Label::Party => party_line(&game, &session),
+            Label::Tip => tip.clone().unwrap_or_default(),
             Label::Message if !(game.callouts.is_up() && w.phase == Phase::Playing && w.chase.is_some_and(|c| c.ending.is_none())) && let Some([Some(text), _]) = &chase => text.clone(),
             Label::Detail if let Some([_, Some(text)]) = &chase => text.clone(),
             _ if w.putt.is_some() && let Some(text) = putts(*label, &game, settings.units, waits.as_ref(), advice.as_deref()) => text,
@@ -480,7 +509,7 @@ fn text(
             ),
             Label::Message => match w.phase {
                 _ if game.paused => "PAUSED".into(),
-                Phase::Ready(_) if game.intro().is_some() => w.road.name().to_uppercase(),
+                Phase::Ready(_) if game.intro().is_some() => game.daily.map_or(w.road.name(), |d| d.card.name).to_uppercase(),
                 Phase::Ready(left) => format!("{:.0}", left.ceil()),
                 Phase::Done if race => "FINISH!".into(),
                 Phase::Done => "IN THE HOLE!".into(),
@@ -497,6 +526,12 @@ fn text(
                 _ if game.paused => "Click the window to keep playing".into(),
                 // Said again right before it starts, when everybody looks.
                 Phase::Ready(_) if game.intro().is_none() && let Some(silly) = game.silly => silly.rule.text().into(),
+                Phase::Ready(_) if game.intro().is_some() && let Some(d) = game.daily => {
+                    let what = if race { "Race".into() } else { format!("Golf   par {}", w.road.par()) };
+                    let counts = if game.week.is_some() && settings.shown != identity::boards::Shown::Off { "for this week's leaderboards" } else { "just for fun" };
+                    let (road, length, car) = (w.road.name(), units.course(COURSE_LENGTH), w.car.kind.spec().name);
+                    format!("{road}   {what}   {length}   {car}\n{}\nToday's drive, {counts}\n{confirm} to skip", d.card.line)
+                }
                 Phase::Ready(_) if game.intro().is_some() && w.is_cut_up() => {
                     let steps = if game.evening == protocol::Evening::Part { protocol::PARTY_CUT_UP } else { protocol::CUT_UP };
                     format!("{part}Cut Up   {} minutes   {}", steps / 60 / sim::TICK_RATE, w.car.kind.spec().name)
@@ -636,7 +671,7 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
 }
 
 fn back(game: Res<Game>, texts: Query<&Text>, marked: Query<&Marked>, mut backs: Query<(&Children, &Backed, &mut BackgroundColor)>) {
-    let golf = game.world.putt.is_some();
+    let golf = game.world.putt.is_some() || game.world.road == Road::Casino;
     for (inside, backed, mut color) in &mut backs {
         let says = texts.iter_many(inside).flatten().any(|t| !t.is_empty()) || marked.iter_many(inside).flatten().any(|m| !m.text.is_empty());
         let new = if says && !game.paused && (golf || !backed.golf) { PANEL.with_alpha(0.7) } else { Color::NONE };
@@ -690,6 +725,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let bike = game.world.car.kind.is_bike();
     let shown = |a: &Action| match a.group() {
         _ if *a == Action::Card => putts,
+        _ if game.daily.is_some() && crate::ANOTHER.contains(a) => false,
         _ if matches!(a, Action::Trick | Action::LeanBack | Action::LeanAhead) => bike && !putts,
         // Bikes have neither, and tricks are on the same buttons.
         _ if matches!(a, Action::GearDown | Action::GearUp | Action::Siren) && bike => false,
@@ -877,4 +913,16 @@ fn panels(
     style.set_if_neq(show(!game.world.is_cut_up() && !game.world.is_meet() && (game.world.putt.is_none() || game.purse.total() > 0.0)));
     combo.set_if_neq(show(game.world.combo > 1 && !game.world.is_cut_up()));
     ordinary.iter_mut().for_each(|mut v| _ = v.set_if_neq(show(!endless)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::walks;
+
+    #[test]
+    fn hints_for_walking_go_with_a_seat_and_come_back_after_it() {
+        // On foot, on a stool as a player and in a picture, up again, at the mat on the roof, and as somebody who looks on.
+        let told = [(false, false, false), (false, true, true), (false, false, true), (false, false, false), (false, true, false), (true, false, false)];
+        assert_eq!(told.map(|(watches, sits, table)| walks(watches, sits, table)), [true, false, false, true, false, false]);
+    }
 }

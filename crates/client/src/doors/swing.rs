@@ -14,7 +14,7 @@ use crate::{
     Game,
     bikes,
     art::Shape,
-    audio::{GameEvent, Play, shots},
+    audio::{GameEvent, Play, hushed, shots},
     clips::Cast,
     foot::Key,
     legends::drivers::Star,
@@ -543,7 +543,7 @@ fn hang(
             (swing.side, swing.share) = (m.side, 0.0);
         }
         if swing.side == m.side {
-            sound(w, m.vehicle, swing.share, want, &mut play);
+            sound(&game, m.vehicle, swing.share, want, &mut play);
             (swing.share, swing.held) = (want, true);
         }
     }
@@ -554,7 +554,7 @@ fn hang(
         } else {
             swing.share - dt / SLAM
         };
-        sound(w, vehicle, swing.share, want.max(0.0), &mut play);
+        sound(&game, vehicle, swing.share, want.max(0.0), &mut play);
         swing.share = want.max(0.0);
     }
     // Which entity stands for each car now.
@@ -620,7 +620,8 @@ fn hang(
 }
 
 /// The catch when it opens, and the thump when it falls shut.
-fn sound(w: &World, vehicle: u32, from: f32, to: f32, play: &mut MessageWriter<Play>) {
+fn sound(game: &Game, vehicle: u32, from: f32, to: f32, play: &mut MessageWriter<Play>) {
+    let w = &game.world;
     let (opens, shuts) = (from <= 0.0 && to > 0.0, from > 0.0 && to <= 0.0);
     if !opens && !shuts {
         return;
@@ -631,6 +632,9 @@ fn sound(w: &World, vehicle: u32, from: f32, to: f32, play: &mut MessageWriter<P
     let mine = w.foot.is_none() && w.ride == vehicle;
     let b = if mine { w.car.body() } else { w.anywhere(vehicle).unwrap_or(w.car.body()) };
     let away = (b.s - w.car.s).abs();
+    if hushed(game, vehicle, away) {
+        return;
+    }
     let (side, faint) = ((b.x - w.car.x) / (3.0 + away * 0.3), 1.0 / (1.0 + away / 30.0));
     let shot = match door.map(|d| d.way) {
         Some(super::Way::Sliding) => shots::sliding_door(shuts),

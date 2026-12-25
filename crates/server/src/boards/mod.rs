@@ -26,7 +26,7 @@ use identity::{
     boards::{Card, Shown, week_of},
     digest_of,
 };
-use protocol::{Board, Query, Reply, Unfit, Verdict, Who, clean_name};
+use protocol::{Board, Class, Query, Reply, Unfit, Verdict, Who, clean_name};
 use sim::{COUNTDOWN_TICKS, CarKind, Outcome, RULES, Recording, Setup};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
@@ -479,13 +479,14 @@ pub fn tend(args: &[String]) -> Result<String, String> {
     match what.as_str() {
         "list" => {
             let mut text = String::new();
-            for (board, rows) in store.overview(10).map_err(say)? {
+            for (board, class, rows) in store.overview(10).map_err(say)? {
                 let b = board;
                 text += &format!(
-                    "{}, {:?}, {}, traffic {}, damage {}, {:?}, rules {}\n",
+                    "{}, {:?}, {}, {}, traffic {}, damage {}, {:?}, rules {}\n",
                     sim::Road::from_index(b.road).name(),
                     b.mode,
                     if b.solo { "solo" } else { "matches" },
+                    if class == Class::Bikes { "motorcycles" } else { "cars" },
                     ["light", "medium", "heavy", "none"].get(usize::from(b.density)).unwrap_or(&"?"),
                     sim::Harm::from_index(b.damage).name(),
                     sim::Weather::ALL[usize::from(b.weather).min(1)],

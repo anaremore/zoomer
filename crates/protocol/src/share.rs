@@ -14,6 +14,9 @@ const SEND_EVERY: u32 = TICK_RATE / 60;
 const SEND_WAITING: u32 = TICK_RATE / 15;
 /// Our ball flies by itself, so others need to hear about it less often.
 const BALL_EVERY: u32 = TICK_RATE / 10;
+/// In m/s. No shot is as fast, but a ball that is caught between a car and the wall springs from one to the other and gets
+/// faster each time, until no server believes it.
+const FASTEST_BALL: f32 = 225.0;
 /// Give up on an answer after this long, on top of the round trip.
 const NO_ANSWER: u32 = 2 * TICK_RATE;
 
@@ -198,6 +201,11 @@ impl Share {
     /// Our own news, if it is time for some.
     /// `mark` counts our shoves and hits, over all matches. `end` is when time is up.
     pub fn play(&mut self, world: &mut World, mark: &mut u16, signals: u8, hit: bool, end: Option<u32>) -> Option<Play> {
+        let v = &mut world.ball.vel;
+        let share = FASTEST_BALL / (v.x * v.x + v.y * v.y + v.s * v.s).sqrt().max(FASTEST_BALL);
+        if share < 1.0 {
+            (v.x, v.y, v.s) = (v.x * share, v.y * share, v.s * share);
+        }
         let last = Self::is_last(world, end);
         let every = if world.tick < sim::GO_TICK { SEND_WAITING } else { SEND_EVERY };
         // The first touch goes out at once.
@@ -296,7 +304,8 @@ impl Motion {
         let run = w.cut.map_or(Run::default(), |run| Run { number: run.number, points: w.points() });
         let state = |body| State { tick: w.tick, ride: w.ride as u16, damage, deaths: w.deaths, run, body };
         if let Some(walker) = &w.foot {
-            let foot = Foot::of(walker);
+            // A car that comes by may have pushed them into the barrier, which only the next step puts right.
+            let foot = Foot::of(&sim::Walker { x: w.road.keep_in(walker.x, walker.s, 0.0), ..*walker });
             return state(match w.life {
                 Life::Alive => Body::OnFoot(foot),
                 Life::Dying(_) => {
