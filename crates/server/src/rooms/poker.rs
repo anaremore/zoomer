@@ -306,9 +306,10 @@ impl Parlor {
         self.table.stage = Stage::Over;
     }
 
-    /// Whether a hand is being played, or everybody still looks at who has won it.
+    /// Whether a hand is being played, or everybody still looks at who has won it. Nobody waits for one among bots.
     pub fn is_on(&self, now: u32) -> bool {
         match self.table.stage {
+            _ if self.table.seats.iter().flatten().all(|s| s.bot) => false,
             Stage::Empty => false,
             Stage::Bets { .. } => true,
             Stage::Over => now < self.table.until,

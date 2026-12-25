@@ -47,7 +47,7 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   and `--example putt_cup` shows which balls drop into the cup and what the tide of hole 8 does.
   How hard they are for people is a question for the bots: `cargo test --release -p server --lib nine_holes -- --ignored --nocapture`
   plays them with all three skills in some seconds, and says what took how many strokes and why. See `bots/putt/tests.rs`.
-  It is not in `Road::ALL` until it is finished, so no menu has it: `cargo run -- --road 5`.
+  It is not in `Road::ALL`, as it is only for mini golf and has a card of its own among the events: `cargo run -- --road 5`.
   Its look is in `crates/client/src/palace` and is built from the holes, so what changes there changes here too: `ground.rs`
   is the felt and the walls, `props.rs` what stands on a hole, `tee.rs` its tee, `park.rs` the land around it, `shows.rs`
   what moves, and `quirks.rs` the small surprises. A hole gets its theme by name: see `Theme`.

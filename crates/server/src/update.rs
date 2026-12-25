@@ -302,7 +302,8 @@ fn memory(place: &Place) -> Memory {
 
 /// Something here is in the way, such as a full disk. Without this the server would stop for the same again and again.
 fn put_off(place: &Place) {
-    if let Err(e) = fs::write(place.work().join("put-off"), "") {
+    // Windows may leave an empty file as old as it was when it is emptied again.
+    if let Err(e) = fs::write(place.work().join("put-off"), "later") {
         eprintln!("could not write down that the update has to wait: {e}");
     }
 }

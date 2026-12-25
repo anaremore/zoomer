@@ -235,6 +235,8 @@ pub struct Boards {
     card: Option<(u64, Shown, String)>,
     /// A card on its way.
     carding: Option<(u64, Shown, String)>,
+    /// What a server that doesn't know us had no use for. Only something new is told again.
+    unknown: Option<(Shown, String)>,
     /// So that two cards never have the same time.
     last_at: u64,
     /// Seconds since 1970 instead of the system's, so that pictures don't depend on the date.
@@ -528,7 +530,7 @@ impl Boards {
         self.unsaved.clear();
         self.look();
         self.week = self.read("week.note").and_then(|n| Week::open(&n).ok()).map(|n| n.1);
-        self.carding = None;
+        (self.carding, self.unknown) = (None, None);
         self.card = self.read("card").and_then(|c| String::from_utf8(c).ok()).and_then(|c| {
             let mut parts = c.splitn(3, ' ');
             let at = parts.next()?.parse().ok()?;
@@ -538,11 +540,16 @@ impl Boards {
         self.last_at = self.card.as_ref().map_or(0, |c| c.0);
     }
 
+    /// How we want to be shown. A hidden name stays at home.
+    fn wanted(settings: &Settings) -> (Shown, String) {
+        let name = if settings.shown == Shown::Name { &*settings.player_name } else { "" };
+        (settings.shown, clean_name(name))
+    }
+
     fn new_card(&mut self, settings: &Settings) -> Card {
         self.last_at = self.now().max(self.last_at + 1);
-        // A hidden name stays at home.
-        let name = if settings.shown == Shown::Name { &*settings.player_name } else { "" };
-        let card = Card { at: self.last_at, shown: settings.shown, name: clean_name(name) };
+        let (shown, name) = Self::wanted(settings);
+        let card = Card { at: self.last_at, shown, name };
         // If another one is still on its way, only what that says is sure to get there. The rest is
         // told again: see `run`.
         if self.carding.as_ref().is_none_or(|c| (c.1, &c.2) == (card.shown, &card.name)) {
@@ -727,6 +734,7 @@ impl Boards {
                     return;
                 }
                 let sent = self.sent.remove(&name);
+                self.unknown = None;
                 // For any other round the server may not even have looked at the card.
                 if matches!(verdict, Verdict::Counts { .. }) {
                     self.carded();
@@ -751,7 +759,13 @@ impl Boards {
             }
             News::Card(true) => self.carded(),
             // It was sent alone, so a round on its way has another one.
-            News::Card(false) => self.carding = None,
+            News::Card(false) => {
+                let refused = self.carding.take().map(|c| (c.1, c.2));
+                // What is under way there may still make us known.
+                if self.sent.is_empty() && self.seat.is_none() {
+                    self.unknown = refused;
+                }
+            }
             News::Proven(yes) => {
                 if let Some(seat) = &mut self.seat {
                     seat.1 = Some(yes);
@@ -860,7 +874,7 @@ pub fn run(
         b.hand_in(&settings);
         // Only if this server knows us. Otherwise there is nothing to change there.
         let told = b.card.as_ref().filter(|c| c.1 != settings.shown || c.1 == Shown::Name && c.2 != clean_name(&settings.player_name));
-        if told.is_some() && b.carding.is_none() && !editing && b.player.is_some() {
+        if told.is_some() && b.carding.is_none() && !editing && b.player.is_some() && b.unknown != Some(Boards::wanted(&settings)) {
             let card = b.new_card(&settings);
             b.ask(Job::Card(card));
         }
@@ -890,7 +904,7 @@ pub fn run(
         && b.seat_again <= 0.0
     {
         (b.seat_again, b.seat_pause) = (b.seat_pause, b.seat_pause * 4.0);
-        b.seat = Some((place.clone(), None));
+        (b.seat, b.unknown) = (Some((place.clone(), None)), None);
         let card = b.new_card(&settings);
         b.ask(Job::Prove { code: place.0, token: place.1, card });
     }

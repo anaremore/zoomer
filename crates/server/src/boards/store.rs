@@ -547,6 +547,10 @@ impl Store {
             "DELETE FROM runs WHERE player IN (SELECT id FROM players WHERE shown = 2 AND at < ?1)",
             [now.saturating_sub(REGRET) as i64],
         )?;
+        old.execute(
+            "DELETE FROM traces WHERE player IN (SELECT id FROM players WHERE shown = 2 AND at < ?1)",
+            [now.saturating_sub(REGRET) as i64],
+        )?;
         // Of weeks that are over, only what is somebody's best of all time.
         old.execute(
             "DELETE FROM runs WHERE (week < ?1 OR board < ?2) AND EXISTS (

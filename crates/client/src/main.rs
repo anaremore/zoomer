@@ -1093,7 +1093,7 @@ fn menu_keys(
         if controls.newly(Action::Bot) {
             game.bot = !game.bot;
         }
-    } else if !menu.open && highway::may_go_again(&game, &session) && (controls.newly(Action::Again) || focused && controls.confirm && !menu.chooses && *finished > highway::AGAIN) {
+    } else if !menu.open && highway::may_go_again(&game, &session) && (controls.newly(Action::Again) || again && !menu.chooses) {
         let near = highway::nearest(&game, &session);
         game.go_again(near);
     }

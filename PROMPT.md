@@ -783,7 +783,8 @@ below). Sharing between servers is still a plan.
   as IDs cost nothing to make. Keep only what the boards need, so storage is bounded.
   Run it apart from the matches, at low priority, and pause it when the server is busy.
   Test all of this with forged, altered, repeated, oversized and endless input.
-- A change to the rules or a course starts a new board, and the old one stays readable.
+- A change to the rules or a course starts a new board. The server keeps the best of the old one,
+  but the game no longer shows it.
 - Players can hide their name, or take themselves off the boards.
 - This is the first thing the server has to keep on disk. Start with one file database on
   one server and backups. Sharing between servers comes after identity works.

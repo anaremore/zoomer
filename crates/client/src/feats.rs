@@ -383,7 +383,7 @@ fn show(
     notices: Query<&Visibility, With<crate::friends::Strip>>,
     mut sounds: MessageWriter<GameEvent>,
 ) {
-    let ending = !menu.open && game.ending().is_some();
+    let ending = !menu.open && (game.ending().is_some() || game.wreck.is_some());
     let place = |mut node: Node| {
         (node.left, node.right) = if ending { (px(28), auto()) } else { (auto(), px(28)) };
         (node.top, node.bottom) = if menu.open || ending { (auto(), px(5)) } else { (px(215), auto()) };

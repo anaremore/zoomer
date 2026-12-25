@@ -73,7 +73,8 @@ A new course takes an hour and a family that are not in this table, and adds its
   about 2.7 x 2 m, seen from 120 m. They look the same on every course, as a warning is known without thinking. A street
   whose bends one can see doesn't need them.
 - **Only a landmark, a finish or the name of a place may shout**, with bulbs and rays too. Its neighbors are calm boards.
-- **Letters are flat on their board.** Thick ones with real depth are for THE BUNKER and the machines of the casino.
+- **Letters are flat on their board.** Thick ones with real depth are for THE BUNKER, the
+  machines of the casino, and the names of Fairway Mall and The Lucky Lie.
 - **No real brands, people or cars** on anything.
 - **A drawing is not the thing.** Outlines, highlights and shadows of a drawn logo become steps, depth and the game's
   own light. A star sign that looks like a sticker is not done. A machine one stands before has a body of its own.

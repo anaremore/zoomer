@@ -1,11 +1,11 @@
 ## What is new
 
-- Car Meet: a mall, a drive-in, a rooftop and a casino to walk around in with friends. Style points only, never money.
-- A new course through an airport, Final Approach. Coast Bends, Quarry Drop and Midnight Spiral look new.
-- Today's drive: one round a day, the same for everybody.
+- Car Meet: a mall, a drive-in, a rooftop and a casino, for style points only, never money.
+- Final Approach, a new course through an airport. Three older courses look new.
+- Today's drive: one card a day, the same for everybody. Try as often as you like.
 - Watch the best rounds on the leaderboards. Motorcycles have their own.
-- Wheel: boost is on Cross now, the horn on R2, lob on L2, and the paddles shift. Gamepad: right trigger sprints, B punches.
-- New rules, so leaderboards and best times start afresh. Rounds that were not sent before the update don't count.
+- Wheel: Cross boosts, R2 honks, L2 lobs, paddles shift. On foot, RT runs and B punches.
+- New rules: leaderboards and bests start afresh, and rounds not sent by now don't count.
 
 ## Downloads
 

@@ -100,16 +100,18 @@ fn read(
         KeyCode::SuperRight,
     ]);
     if !chat.open {
-        // Where there are buttons, Enter is for them.
-        let mut opens = if menu.chooses { vec![] } else { vec![KeyCode::Enter, KeyCode::NumpadEnter] };
+        // Where there are buttons, Enter is for them, and in Cut Up already as they come.
+        let buttons = menu.chooses || highway::is_told(&game) && highway::may_go_again(&game, &session);
+        let mut opens = if buttons { vec![] } else { vec![KeyCode::Enter, KeyCode::NumpadEnter] };
         opens.extend(keys_for(&settings, Action::Chat));
         // Alt+Enter and the like are not for us.
         let opened = !shortcut && keys.any_just_pressed(opens.iter().copied()) && !game.hands_off;
         if !opened {
             typed.clear();
             let phrase = (0..6).find(|i| controls.newly(Action::Phrase(*i)));
-            // The same buttons choose at the table.
-            if let Some(phrase) = phrase.filter(|_| !game.hands_off && !playing.sits()) {
+            // The same buttons choose at the table, and those of a gamepad on a card.
+            let chooses = playing.sits() || menu.chooses && controls.device != Device::Keyboard;
+            if let Some(phrase) = phrase.filter(|_| !game.hands_off && !chooses) {
                 requests.write(Request::Say(Say::Phrase(phrase)));
             }
             return;

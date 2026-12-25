@@ -37,7 +37,7 @@ Read this before you add a page, a message, a line of text or a sound. How the w
 - Score top left, course in the middle at the top, style or the clock of a round top right, speed
   bottom right. The road ahead stays free. Cut Up has no end to show, so its points and multiplier are at the top in
   the middle. Its bar stays at x1, as it shows how far the next step is.
-- What you just did comes up in the sky: three at most, the newest largest, for 0.8 to 2.6 seconds. The same feat again adds to
+- What you just did comes up in the sky: two at most, the newest largest, for 0.8 to 2.6 seconds. The same feat again adds to
   the one that is up. Nothing tells the same news in a second place.
 - Text over the world has the dark paper of the panels behind it (`PANEL`). Only words of 44 pixels and more do with a shadow.
 - A clock that runs out is amber from 30 s and pink from 10 s, and ticks for the last ten. See `hurry.rs`.
