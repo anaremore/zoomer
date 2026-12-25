@@ -251,16 +251,11 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Show, &mut 
 // ------------------------------------------------------ What is heard and flies
 
 /// What the loudspeakers say, once in a round.
-const CALLS: [(f32, &str); 4] =
-    [(390.0, "LUGGAGE ON THE BELT"), (890.0, "JET BLAST FROM THE LEFT"), (1580.0, "RAMP BEHIND THE PLANE"), (2090.0, "RUNWAY 18. FINAL APPROACH")];
-/// Which of them is about the runway.
-const RUNWAY: usize = 3;
+const CALLS: [(f32, &str); 2] = [(890.0, "JET BLAST FROM THE LEFT"), (1580.0, "RAMP BEHIND THE PLANE")];
 /// And every time a jet comes in, to those who are here, between so many seconds before it touches down.
 const BEHIND: &str = "TRAFFIC BEHIND YOU\nIT HAS WINGS";
 const CALLED: (f32, f32) = (2050.0, 2650.0);
 const COMES: (f32, f32) = (-4.0, -3.0);
-/// Right before and while that is read, the runway is not announced as well.
-const SPOKEN: (f32, f32) = (-6.5, -1.3);
 
 /// Whether the jet can still catch somebody here who goes on like this, so many seconds after it touches down. It is about
 /// as high as a car when it is a hundred meters past where it lifts off.
@@ -424,8 +419,7 @@ pub fn warn(
     let words = if near && (COMES.0..COMES.1).contains(&t) {
         (!told.jet).then_some((None, BEHIND))
     } else {
-        let quiet = |i: usize| i == RUNWAY && near && (SPOKEN.0..SPOKEN.1).contains(&t);
-        CALLS.iter().enumerate().find(|(i, (s, _))| told.calls & 1 << i == 0 && (*s..*s + 40.0).contains(&here) && !quiet(*i)).map(|(i, call)| (Some(i), call.1))
+        CALLS.iter().enumerate().find(|(i, (s, _))| told.calls & 1 << i == 0 && (*s..*s + 40.0).contains(&here)).map(|(i, call)| (Some(i), call.1))
     };
     if playing && let Some((which, words)) = words {
         match which {

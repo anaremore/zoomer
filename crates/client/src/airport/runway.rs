@@ -201,28 +201,8 @@ fn approach() -> Shape {
 
 fn signs() -> Shape {
     let mut m = Shape::new();
-    m.add(&props::standing(SIGN, 3.4, Icon::Flag, "RUNWAY 18", "PLEASE REPLACE ALL DIVOTS"), turned(-24.5, 0.0, 2212.0, 0.2));
-    m.add(&props::standing(SIGN, 3.4, Icon::Ticket, "NOW BOARDING ALL ROWS", "MIND THE GAP. IT IS 60 METERS"), turned(-24.0, 0.0, 2668.0, 0.2));
+    m.add(&props::standing(SIGN, 3.4, Icon::Flag, "RUNWAY 18", ""), turned(-24.5, 0.0, 2212.0, 0.2));
     m.add(&props::standing(SIGN, 3.4, Icon::Eye, "OBJECTS IN MIRROR", "ARE LANDING"), turned(24.0, 0.0, 2468.0, -0.2));
-    // What flies here, and why.
-    let ads = [
-        (2790.0, 1.0, Airline::Mulligan, BLUE, YELLOW, "ALWAYS A SECOND TRY"),
-        (2744.0, -1.0, Airline::Divot, 0x3F7A46, 0xF6EBD2, "WE LEAVE A MARK"),
-    ];
-    for (s, side, line, back, bright, small) in ads {
-        let mut it = Shape::new();
-        board(&mut it, v(0.0, 7.4, 0.0), (17.0, 7.0), Corner::Round(0.5), (0.6, 0.22), CREAM, back);
-        it.add(&jet::emblem(line), Transform::from_xyz(-5.4, 7.5, 0.06).with_scale(Vec3::splat(1.5)));
-        write(&mut it, Face::Road, line.name(), v(2.6, 8.6, 0.06), 4.6, 10.0, bright);
-        write(&mut it, Face::Road, small, v(2.6, 5.9, 0.06), 2.1, 10.0, CREAM);
-        let mut rear = Shape::new();
-        props::back(&mut rear, (17.0, 7.0), 0.6, if side > 0.0 { "YOUR BALL IS BEHIND YOU" } else { "" });
-        it.add(&rear, Transform::from_xyz(0.0, 7.4, 0.0));
-        for x in [-6.0, 6.0] {
-            it.cube(v(x, 2.2, -1.15), v(0.5, 9.4, 0.5), STEEL);
-        }
-        m.add(&it, turned(side * 41.0, FIELD, s, -side * 0.42));
-    }
     m
 }
 
@@ -377,7 +357,7 @@ fn tower() -> Shape {
     all.add(&m, turned(TOWER.0, 0.0, TOWER.1, -0.95));
     // What they say all day.
     for (turn, s) in [(0.0, 15.6), (PI, 15.6)] {
-        let it = props::sign((19.0, 4.2), Icon::Flag, "CLEARED TO CHIP", "PUTT WHEN READY");
+        let it = props::sign((19.0, 4.2), Icon::Flag, "CLEARED TO CHIP", "");
         all.add(&it, turned(TOWER.0, 0.0, TOWER.1, -0.80 + turn) * Transform::from_xyz(0.0, s, 3.0));
     }
     all
@@ -393,7 +373,7 @@ fn arch(w: f32, h: f32, z: f32) -> Vec<Vec3> {
 const SHED: (f32, f32, f32) = (28.0, 19.5, 44.0);
 
 /// The shell of a hangar, its front at z = 0. Whatever happens to the doors is up to who asks.
-fn hangar(color: Rgb, trim: Rgb, (big, small): (&str, &str)) -> Shape {
+fn hangar(color: Rgb, trim: Rgb, name: &str) -> Shape {
     let (w, h, deep) = SHED;
     let mut m = Shape::new();
     let rows: Vec<Vec<Vec3>> = (0..=6).map(|i| arch(w, h, -deep + deep * i as f32 / 6.0)).collect();
@@ -408,7 +388,7 @@ fn hangar(color: Rgb, trim: Rgb, (big, small): (&str, &str)) -> Shape {
     for j in 0..18 {
         m.tri(v(0.0, 0.0, -deep), back[j + 1], back[j], color);
     }
-    let mut it = props::sign((24.0, 4.2), Icon::Tire, big, small);
+    let mut it = props::sign((24.0, 4.2), Icon::Tire, name, "");
     it.cube(v(-8.0, -2.4, -0.4), v(0.5, 1.6, 0.4), STEEL).cube(v(8.0, -2.4, -0.4), v(0.5, 1.6, 0.4), STEEL);
     m.add(&it, Transform::from_xyz(0.0, h + 2.9, -0.6));
     m
@@ -419,7 +399,7 @@ const TO_ROAD: f32 = -FRAC_PI_2;
 
 fn hangar_with_nose() -> Shape {
     let (w, h, _) = SHED;
-    let mut m = hangar(0x8FA9B8, BLUE, ("SLICE AND SONS", "WE REPAIR WHAT YOU PARK"));
+    let mut m = hangar(0x8FA9B8, BLUE, "SLICE AND SONS");
     let (w, h) = (w - 2.2, h - 2.0);
     let edge = arch(w, h, -0.7);
     for j in 0..18 {
@@ -456,7 +436,7 @@ fn hangar_with_nose() -> Shape {
 /// And one whose plane is longer than it is.
 fn hangar_with_tail() -> Shape {
     let (w, h, deep) = SHED;
-    let mut m = hangar(0xC79A62, ORANGE, ("BOGEY AIR", "FITS WHERE IT TOUCHES"));
+    let mut m = hangar(0xC79A62, ORANGE, "BOGEY AIR");
     m.indoors();
     let rows: Vec<Vec<Vec3>> = (0..=4).map(|i| arch(w - 2.2, h - 2.0, -deep * i as f32 / 4.02)).collect();
     m.skin(&rows, |i, _| Some(if i % 2 == 0 { 0x9FB4B8 } else { 0x93A9AE }));
@@ -600,7 +580,7 @@ fn practice() -> Shape {
     let mut wreck = Shape::new();
     wreck.add(&small_plane(ORANGE), Transform::from_xyz(0.0, 4.6, 0.0).with_rotation(Quat::from_rotation_z(0.2) * Quat::from_rotation_x(-1.05)).with_scale(Vec3::splat(1.5)));
     m.add(&wreck, turned(-61.0, FIELD, 2446.0, 0.8));
-    m.add(&props::standing((12.0, 2.8), 2.4, Icon::Flag, "HOLE IN ONE", "PILOT IS FINE. PLANE IS SCENERY"), turned(-44.0, FIELD, 2466.0, 0.45));
+    m.add(&props::standing((12.0, 2.8), 2.4, Icon::Flag, "HOLE IN ONE", ""), turned(-44.0, FIELD, 2466.0, 0.45));
     // Carts that nobody has seen come down.
     for (x, s, turn, color) in [(-60.0, 2562.0, 0.6, MINT), (-70.0, 2424.0, 2.0, CREAM), (-104.0, 2700.0, -0.5, YELLOW)] {
         m.add(&cart(color), turned(x, FIELD, s, turn));
@@ -843,12 +823,6 @@ fn spotters() -> Shape {
     let mut m = Shape::new();
     for (side, s) in SPOTS {
         m.add(&planks(side, 26.0), there(0.0, 0.0, s));
-        if side < 0.0 {
-            m.add(&props::sign((14.0, 2.8), Icon::Plane, "PLANE SPOTTERS", "THAT IS ONE"), turned(side * 20.6, 5.0, s - 12.0, -side * 0.4));
-            for x in [-4.0, 4.0] {
-                m.add(Shape::new().cube(v(x, 1.8, -0.5), v(0.3, 3.8, 0.3), STEEL), turned(side * 20.6, 0.0, s - 12.0, -side * 0.4));
-            }
-        }
         // They have been here since yesterday.
         for (i, z) in [-7.0f32, 4.0].into_iter().enumerate() {
             m.add(&camper([MINT, YELLOW, ORANGE, 0x5F8FD0][i + if side > 0.0 { 2 } else { 0 }]), turned(side * 25.5, 0.0, s + z, side * (0.2 + i as f32 * 0.5)));
@@ -918,7 +892,7 @@ fn gate_nineteen() -> Shape {
     for x in [-24.0, -8.0, 8.0, 24.0] {
         it.rod(v(x, 0.0, 3.4), v(x - 2.4, 12.6, 4.4), 0.24, 6, CREAM).rod(v(x, 0.0, 3.4), v(x + 2.4, 12.6, 4.4), 0.24, 6, CREAM);
     }
-    it.add(&props::sign((30.0, 4.6), Icon::Cup, "GATE 19", "THE BAR IS OPEN"), Transform::from_xyz(0.0, 16.4, 4.4));
+    it.add(&props::sign((30.0, 4.6), Icon::Cup, "GATE 19", ""), Transform::from_xyz(0.0, 16.4, 4.4));
     for x in [-10.0, 10.0] {
         it.cube(v(x, 13.8, 4.0), v(0.5, 1.4, 0.5), STEEL);
     }
@@ -1028,9 +1002,6 @@ pub fn finish(mode: Mode) -> Shape {
         board(&mut it, v(0.0, (low + high) / 2.0, 0.5), (14.0, 3.5), Corner::Round(0.3), (0.28, 0.2), YELLOW, DARK);
         write(it.glowing(), Face::Fat, "FINISH", v(0.0, (low + high) / 2.0, 0.56), 3.9, 12.6, WHITE);
         it.lit();
-        if turn == 0.0 {
-            it.add(&props::sign((15.0, 2.8), Icon::Car, "WELCOME", "TO WHERE YOU PARKED"), Transform::from_xyz(0.0, high + 1.75, 0.42));
-        }
         m.add(&it, Transform::from_rotation(Quat::from_rotation_y(turn)));
     }
     m

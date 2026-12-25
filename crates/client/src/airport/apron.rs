@@ -354,7 +354,7 @@ fn horizon() -> Shape {
 /// The frame around the engine, and the sign over it.
 fn test() -> Shape {
     let mut m = poles();
-    let sign = props::sign((15.6, 3.0), Icon::Bell, "ENGINE TEST", "IT IS ONLY CLEARING ITS THROAT");
+    let sign = props::sign((15.6, 3.0), Icon::Bell, "ENGINE TEST", "");
     m.add(&places::test_stand(&sign, 13.5, 17.0), there(-20.0, 0.0, MOUTH.2));
     m.add(&vehicles::generator(), turned(-31.0, 0.0, 1147.0, 0.3));
     // A thick cable from it to the engine.

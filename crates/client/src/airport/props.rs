@@ -17,7 +17,8 @@ use crate::{
 /// As large as most signs here are.
 pub const SIGN: (f32, f32) = (17.0, 3.2);
 
-/// A sign as they hang in airports, around its middle: a picture on yellow, a big line, and a small one that is no help.
+/// A sign as they hang in airports, around its middle: a picture on yellow, and a line. One
+/// drives past nearly all of them, so only what cannot do without it has a `small` one.
 pub fn sign((w, h): (f32, f32), which: Icon, big: &str, small: &str) -> Shape {
     let mut m = Shape::new();
     board(&mut m, Vec3::ZERO, (w, h), Corner::Round(h * 0.08), (0.4, h * 0.05), CREAM, DARK);

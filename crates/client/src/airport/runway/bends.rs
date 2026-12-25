@@ -81,7 +81,7 @@ fn freight() -> Shape {
         props::prism(&mut m, &[(a, high), (b, high), (b, high + 3.4), (b - 0.5, high + 3.4)], (-deep - 0.3, 0.5), if i % 2 == 0 { CREAM } else { 0xEADFC4 });
         m.surface(Surface::Glass).cube(v(b + 0.02, high + 1.8, -deep / 2.0), v(0.1, 2.0, deep - 2.0), GLASS).lit();
     }
-    m.add(&props::sign((30.0, 3.4), Icon::Ticket, "AIR MAIL", "SLOWER THAN WALKING"), Transform::from_xyz(-8.0, high - 1.55, 0.75));
+    m.add(&props::sign((30.0, 3.4), Icon::Ticket, "AIR MAIL", ""), Transform::from_xyz(-8.0, high - 1.55, 0.75));
     m
 }
 

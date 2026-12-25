@@ -202,14 +202,6 @@ fn hold(from: f32, to: f32) -> Shape {
         }
     }
     m.add(&cargo, Transform::IDENTITY);
-    // Rules of the house, over the cargo.
-    let rules = [(20.0, 1.0, "NO SMOKING. NO SLICING."), (40.0, -1.0, "PLEASE STOW YOUR DRIVER"), (80.0, -1.0, "SMILE, IT IS MORNING")];
-    for (d, side, says) in rules.into_iter().filter(|r| r.0 >= from && r.0 < to) {
-        let mut words = Shape::new();
-        words.indoors();
-        write(&mut words, Face::Stencil, says, Vec3::ZERO, 1.5, 8.2, BLUE);
-        m.add(&words, Transform::from_xyz(side * 15.12, 7.0, -(d + 5.45)).with_rotation(Quat::from_rotation_y(-side * FRAC_PI_2)));
-    }
     m
 }
 
@@ -304,8 +296,7 @@ fn face() -> Shape {
     let mut words = Shape::new();
     crate::signs::board(&mut words, Vec3::ZERO, (21.5, 3.9), crate::signs::Corner::Round(0.5), (0.5, 0.16), YELLOW, DARK);
     words.glowing();
-    write(&mut words, Face::Fat, "THE FAT SHOT", v(0.0, 0.55, 0.06), 3.1, 19.6, 0xFFFDF2);
-    write(&mut words, Face::Road, "HEAVY, AND A LITTLE SHORT", v(0.0, -1.28, 0.06), 1.05, 19.0, YELLOW);
+    write(&mut words, Face::Fat, "THE FAT SHOT", v(0.0, 0.0, 0.06), 3.5, 19.6, 0xFFFDF2);
     m.add(&words, Transform::from_xyz(0.0, 13.95, 0.65));
     // Hazard stripes on both posts, at the height of a driver.
     for side in [-1.0f32, 1.0] {
@@ -685,7 +676,7 @@ fn before() -> Shape {
 /// What stands behind it in the morning: whatever has been let out so far, and where the rest has gone.
 fn behind() -> Shape {
     let mut m = Shape::new();
-    m.add(&props::standing(SIGN, 3.2, Icon::Ticket, "LOST LUGGAGE", "FOUND BY YOU"), turned(-25.5, 0.0, 1672.0, 0.22));
+    m.add(&props::standing(SIGN, 3.2, Icon::Ticket, "LOST LUGGAGE", ""), turned(-25.5, 0.0, 1672.0, 0.22));
     for side in [-1.0f32, 1.0] {
         for i in 0..3 {
             let color = [ORANGE, CREAM, MINT, BLUE][(i * 2 + (side > 0.0) as usize) % 4];

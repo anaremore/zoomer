@@ -259,7 +259,7 @@ fn light(which: usize) -> CourseLook {
 pub fn samples() -> Vec<(&'static str, Shape)> {
     use crate::signs::Icon;
     let mut all = vec![
-        ("sign", props::standing(props::SIGN, 3.0, Icon::Wave, "JET BLAST", "HOLD ON TO YOUR TEE")),
+        ("sign", props::standing(props::SIGN, 3.0, Icon::Wave, "JET BLAST", "")),
         ("container", props::container(BLUE)),
         ("tug", props::tug(YELLOW)),
         ("train", props::train(2, 3)),
