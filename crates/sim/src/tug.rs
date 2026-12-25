@@ -15,7 +15,7 @@ const MASS: f32 = 4.0;
 /// Where it lies at first.
 pub const MIDDLE: f32 = 1500.0;
 /// How far from it everybody starts.
-const APART: f32 = 60.0;
+pub const APART: f32 = 60.0;
 /// How far the goals are from the middle, and the ends of the road behind them. As the ball is hard fought for, it takes
 /// half a minute that far: with 320 m hardly anybody ever scored.
 pub const GOAL: f32 = 120.0;
@@ -28,11 +28,15 @@ pub const NEXT: u32 = 7 * TICK_RATE;
 const AT_LEAST: u32 = 20 * TICK_RATE;
 /// With as many goals it goes by whose half the ball lies in, if it is so many meters from the middle.
 const YARD: f32 = 5.0;
+/// The next ball falls in the half of whoever leads, so many meters from the middle for every goal between them.
+const LEAD: f32 = 30.0;
+/// A ball that is held from both sides slips out to the side: how fast, and after so many steps.
+const SLIPS: (f32, u32) = (5.0, 3 * TICK_RATE);
 /// Whoever is alone against two gives the ball so many tenths of what they push. With 15 they won one match in five.
 const ALONE: u8 = 20;
 /// How high the next ball hangs, and how long it falls.
 const HIGH: f32 = 45.0;
-const FALLS: f32 = 1.6;
+pub const FALLS: f32 = 1.6;
 /// What rolling costs it: kN, and kN for every m/s.
 pub const ROLLING: (f32, f32) = (2.0, 4.0);
 /// The road is hollow for it, so it comes back to the middle: this much at the wall, and less on the way there (m/s²).
@@ -68,8 +72,9 @@ const COUNTS_ON: u32 = TICK_RATE * 2 / 5;
 const HOLDS: u32 = TICK_RATE * 3 / 20;
 /// Steps of our own pushes that we remember.
 const KEPT: usize = 480;
-/// How fast corrections fade on the screen, per second, and from how far on it jumps.
-const FADE: f32 = 5.0;
+/// How fast corrections go away on the screen, per second, and from how far on it jumps. Like a spring that never swings
+/// past, so that neither the ball nor its speed jumps: when they only faded, it trembled three times as much.
+const SOFT: f32 = 10.0;
 const FAR: f32 = 8.0;
 /// The server believes what the car can do, saved up for so many seconds at most, as pushes tremble.
 const SAVED: f32 = 0.1;
@@ -328,6 +333,8 @@ struct Books {
     ram: f32,
     /// How much boost they have used.
     spent: f32,
+    /// The step of their last push.
+    pushed: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -344,7 +351,9 @@ pub struct Tug {
     /// What our own car has given it, now and at some steps before.
     sum: Pair,
     given: Vec<(u32, Pair)>,
-    /// On the server: what of everybody's sums was in it at some steps before.
+    /// On the server: for how many steps it has been stuck between the teams.
+    stuck: u32,
+    /// And what of everybody's sums was in it at some steps before.
     guessed: Vec<[Pair; PLAYERS]>,
     /// How our car sped up by itself in this step (m/s²), and what that is for the ball over a moment (kN).
     engine: Pair,
@@ -353,8 +362,9 @@ pub struct Tug {
     rams: f32,
     /// The last step of a touch.
     touched: Option<u32>,
-    /// What is left to fade of corrections.
+    /// What is left of corrections, and how fast that changes.
     nudge: Pair,
+    drift: Pair,
 }
 
 impl Tug {
@@ -404,7 +414,24 @@ impl Tug {
         }
         // As `hear_of_tug` fills it.
         let books = std::array::from_fn(|i| Books { spent: if team(i) == by { self.books[i].spent } else { 0.0 }, ..Books::default() });
-        *self = Self { kickoff: self.kickoff.wrapping_add(1), game, books, ..Self::default() };
+        // The next ball falls in the half of whoever leads.
+        let s = MIDDLE - LEAD * (f32::from(game.goals[0]) - f32::from(game.goals[1]));
+        let ball = Giant { s, ..Giant::default() };
+        *self = Self { ball, kickoff: self.kickoff.wrapping_add(1), game, books, ..Self::default() };
+    }
+
+    /// A ball that is held from both sides and doesn't move slips out to the side. Two equal cars would stand there for all
+    /// of the match, and this favors neither.
+    fn slip(&mut self, tick: u32) {
+        let pushes = |of: usize| (0..PLAYERS).any(|i| team(i) == of && self.books[i].pushed + TICK_RATE / 2 > tick);
+        let held = self.ball.vs.abs() < 0.6 && self.ball.vx.abs() < 1.0 && pushes(0) && pushes(1);
+        self.stuck = if held { self.stuck + 1 } else { 0 };
+        if self.stuck > SLIPS.1 {
+            // Where it is off the middle already, or else to one side after the other.
+            let side = if self.ball.x.abs() > 0.5 { self.ball.x } else if tick / TICK_RATE % 2 == 0 { 1.0 } else { -1.0 };
+            self.ball.vx += SLIPS.0.signed_like(side);
+            self.stuck = 0;
+        }
     }
 
     /// What they are guessed to have done counts as said already.
@@ -500,8 +527,9 @@ impl World {
             let much = tug.game.help_for(self.me.into());
             tug.ball.step(self.road, (push.0 * much, push.1 * much), &mut others);
         }
-        let keep = 1.0 - FADE * DT;
-        tug.nudge = (tug.nudge.0 * keep, tug.nudge.1 * keep);
+        let back = |n: f32, v: f32| v - (SOFT.squared() * n + 2.0 * SOFT * v) * DT;
+        tug.drift = (back(tug.nudge.0, tug.drift.0), back(tug.nudge.1, tug.drift.1));
+        tug.nudge = plus(tug.nudge, tug.drift, DT);
         self.tug = Some(tug);
         self.mind_ends((MIDDLE - END, MIDDLE + END), events);
     }
@@ -529,7 +557,7 @@ impl World {
         }
         tug.game = now.game;
         (tug.heard, tug.hands) = (Some(now.tick), now.hands);
-        let before = tug.shown();
+        let (before, drift) = (tug.shown(), tug.drift);
         let mut ball = now.ball;
         let mut was = tug.given_by(now.tick).unwrap_or(applied);
         let late = tick.saturating_sub(now.tick);
@@ -546,7 +574,9 @@ impl World {
         }
         tug.ball = ball;
         let off = (before.x - ball.x, before.s - ball.s);
-        tug.nudge = if off.0.long_side(off.1) < FAR { off } else { (0.0, 0.0) };
+        let near = off.0.long_side(off.1) < FAR;
+        tug.nudge = if near { off } else { (0.0, 0.0) };
+        tug.drift = if near { (before.vx + drift.0 - ball.vx, before.vs + drift.1 - ball.vs) } else { (0.0, 0.0) };
     }
 
     // ------------------------------------------------------------- On the server
@@ -563,6 +593,7 @@ impl World {
         let mut hands = Hands::of(&tug.hands, &tug.game, |_| true);
         tug.ball.step(road, (0.0, 0.0), &mut hands);
         tug.credit(&hands);
+        tug.slip(tick);
         // To know later what was guessed for this step.
         tug.guessed.resize(KEPT, [(0.0, 0.0); PLAYERS]);
         tug.guessed[tick as usize % KEPT] = tug.hands.map(|h| h.applied);
@@ -624,6 +655,7 @@ impl World {
         let (mut fine, mut lean, mut heavy) = ((0.0, 0.0), (0.0, 0.0), 0.0);
         if let Some((strength, weight, n)) = there {
             if dot(new, n) > 0.0 {
+                books.pushed = now;
                 let size = new.0.long_side(new.1);
                 let most = size.min(books.room);
                 books.room -= most;
@@ -687,7 +719,7 @@ mod tests {
         let game = after(&mut w, 1, MIDDLE + GOAL + 0.1);
         assert_eq!((game.goals, game.drops, game.over), ([1, 0], w.tick + NEXT, None));
         let tug = w.tug.clone().unwrap();
-        assert_eq!((tug.ball, tug.kickoff), (Giant::default(), 1));
+        assert_eq!((tug.ball, tug.kickoff), (Giant { s: MIDDLE - LEAD, ..Giant::default() }, 1));
         // Nobody can push one that is up, nor with what they did to the last one.
         let body = Body { x: 0.0, y: 0.0, s: MIDDLE - 4.0, yaw: 0.0, vx: 0.0, vs: 5.0, spin: 0.0, half_width: 1.0, half_length: 2.2, mass: 1.4 };
         let push = |w: &mut World, kickoff: u8| {
@@ -719,6 +751,17 @@ mod tests {
         after(&mut w, 1, MIDDLE + GOAL + 0.1);
         assert_eq!(after(&mut w, NEXT + AT_LEAST - 1, MIDDLE).over, None);
         assert_eq!(after(&mut w, 1, MIDDLE).over, Some(Ending::Won(0)));
+
+        // One that both teams hold slips out from between them, but not if only one team is there.
+        for teams in [1, 2] {
+            let mut w = host();
+            for _ in 0..=SLIPS.1 + 1 {
+                let now = w.tick;
+                w.tug.as_mut().unwrap().books[..teams].iter_mut().for_each(|b| b.pushed = now);
+                w.step_traffic(&mut Vec::new());
+            }
+            assert_eq!(w.tug.as_ref().unwrap().ball.vx.abs() > 4.0, teams == 2);
+        }
 
         // One against two gets help, and against nobody has won, but only if somebody was there.
         let mut w = host();

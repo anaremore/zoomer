@@ -2,11 +2,11 @@
 
 use super::*;
 use super::pursuit::{Aim, facing, go};
-use crate::tug::{MIDDLE, RADIUS, Tug, way};
+use crate::tug::{RADIUS, Tug, way};
 
 /// Seconds that it takes to turn round in front of a ball that rolls this way.
 const ROUND: f32 = 4.0;
-/// How far behind the middle they wait for the next ball.
+/// How far behind that place they wait for the next ball.
 const WAITS: f32 = 15.0;
 
 pub(super) fn decide(w: &World, tug: &Tug) -> Input {
@@ -19,7 +19,7 @@ pub(super) fn decide(w: &World, tug: &Tug) -> Input {
     if tug.game.over.is_some() {
         return Input { brake: f32::from(car.speed > 0.5), ..Input::default() };
     }
-    if tug.game.is_up(w.tick) && let Some(waits) = wait(w, mine) {
+    if tug.game.is_up(w.tick) && let Some(waits) = wait(w, ball.s, mine) {
         return waits;
     }
     // How far the ball is ahead, the way we push, and how fast it comes.
@@ -53,9 +53,9 @@ pub(super) fn decide(w: &World, tug: &Tug) -> Input {
     go(w, &Aim { way: if back { -mine } else { mine }, line, most })
 }
 
-/// On one's own half, facing the middle, until the ball is down. None for whoever has to turn round first.
-fn wait(w: &World, mine: f32) -> Option<Input> {
-    let left = (MIDDLE - w.car.s) * mine - WAITS;
+/// Behind the place where the ball comes down, facing it. None for whoever has to turn round first.
+fn wait(w: &World, s: f32, mine: f32) -> Option<Input> {
+    let left = (s - w.car.s) * mine - WAITS;
     if left < 0.0 || facing(&w.car) != mine {
         return None;
     }
