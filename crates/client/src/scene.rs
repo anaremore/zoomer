@@ -1172,8 +1172,7 @@ pub fn spawn_world(
                     lamps.push(*lamp);
                 }
             }
-            // Every dot of the ground looks at all of them, so those whose light doesn't get here go. Nothing is wet enough to
-            // mirror them, see `Palette::wet`.
+            // Every dot of the ground looks at all of them, so those whose light doesn't get here go.
             let (low, high) = pieces[i].bounds;
             lamps.retain(|it| it.place.xz().distance(it.place.xz().clamp(low.xz(), high.xz())) < it.reach);
             list = Some(lit.0.len());

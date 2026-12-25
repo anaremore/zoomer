@@ -126,7 +126,7 @@ const CONFETTI: [Rgb; 5] = [0xF7CD66, TEAL, ORANGE, CREAM, 0xB99AE8];
 
 pub fn run(
     time: Res<Time<Real>>,
-    game: Res<Game>,
+    (game, settings): (Res<Game>, Res<Settings>),
     mut sheets: Query<(&Sheet, &mut Transform)>,
     mut air: ResMut<Puffs>,
     mut play: MessageWriter<Play>,
@@ -147,7 +147,7 @@ pub fn run(
             play.write(Play(shots::snap(true)));
         }
         // From both sides of the hole, over all of the road.
-        *due += if now < 2.6 { dt * 90.0 } else { 0.0 };
+        *due += if now < 2.6 && settings.effects.throws_paper() { dt * 90.0 } else { 0.0 };
         while *due >= 1.0 {
             *due -= 1.0;
             let (way, turn) = (air.any_way(), air.chance() * PI);

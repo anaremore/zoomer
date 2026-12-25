@@ -316,7 +316,7 @@ pub fn sheet(game: &Game, settings: &Settings, boards: Option<&Boards>, names: N
         putts: w.putt.is_some(),
         full: finale.applause().is_some(),
         cut: finale.cut(),
-        confetti: settings.effects != crate::Effects::Off,
+        confetti: settings.effects.throws_paper(),
         whose,
     })
 }

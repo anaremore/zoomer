@@ -15,6 +15,7 @@ use crate::{
     net::{Request, Session, Status},
     people::{Character, gestures::{self, Gesture}, rig::{self, Person, Pose}, stage::PLACE},
     preview::LAYER,
+    settings::Settings,
 };
 
 /// Size in the menus. The picture is twice as fine.
@@ -108,7 +109,7 @@ fn scenery(ends: usize) -> Shape {
 fn show(
     mut commands: Commands,
     (time, groove, mut session): (Res<Time<Real>>, Res<Groove>, ResMut<Session>),
-    mut shows: ResMut<Shows>,
+    (settings, mut shows): (Res<Settings>, ResMut<Shows>),
     mut booth: Single<&mut Camera, With<Booth>>,
     (mut meshes, mut inks): (ResMut<Assets<Mesh>>, ResMut<Assets<Ink>>),
     old: Query<Entity, With<Prop>>,
@@ -153,7 +154,7 @@ fn show(
             let fan = put(&mut commands, &mut meshes, rig::figure(&looks, &pose), Transform::from_translation(at));
             commands.entity(fan).insert(Fan(at, scatter(n, 5)));
         }
-        for i in 0..CONFETTI {
+        for i in 0..if settings.effects.throws_paper() { CONFETTI } else { 0 } {
             let color = [0xFFC928, 0xFF1E8C, 0x22D3C5, 0xFFF6E4][i as usize % 4];
             let mut scrap = Shape::new();
             scrap.cube(Vec3::ZERO, Vec3::new(0.09, 0.012, 0.13), color);

@@ -803,13 +803,7 @@ pub(super) fn build(plot: &mut Plot) {
         });
     }
     plot.clear.push((1.0, 1914.0, 1936.0));
-    // What they throw on the wet street: signs, and light from under a roof.
-    for (side, s, y, color) in [
-        (1.0, 175.0, 4.6, LIME), (-1.0, 330.0, 8.0, VIOLET), (1.0, 700.0, 4.6, AMBER), (-1.0, 1060.0, 9.0, CYAN),
-        (1.0, 1058.0, 5.3, LIME), (1.0, 1480.0, 5.0, CYAN), (1.0, 2600.0, 5.0, LIME), (-1.0, 2650.0, 4.6, CYAN),
-    ] {
-        plot.mirrored((side * (FRONT - 0.3), y, s), color);
-    }
+    // Light from under a roof, on the street.
     for (x, s, reach) in [(17.6, 1058.0, 8.0), (20.5, 1480.0, 15.0), (18.6, 2594.5, 9.0), (18.6, 2605.5, 9.0)] {
         plot.lamp((x, 5.0, s), WARM, 0.4, reach);
     }
@@ -852,7 +846,6 @@ pub(super) fn build(plot: &mut Plot) {
                         which = (which + 5) % SHOPS.len();
                     }
                     last = which;
-                    plot.mirrored((side * (FRONT - 0.3), 4.8, s + long / 2.0), SHOPS[which].color);
                 }
                 3 => plot.clear.push((side, s - 3.0, s + long + 3.0)),
                 _ => {}

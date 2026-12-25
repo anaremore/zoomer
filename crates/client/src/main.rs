@@ -650,6 +650,11 @@ impl Effects {
         }
     }
 
+    /// Whether paper flies when there is something to celebrate.
+    pub fn throws_paper(self) -> bool {
+        self != Effects::Off
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Effects::Full => "full",

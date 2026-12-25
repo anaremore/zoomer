@@ -76,7 +76,7 @@ fn theme(lap: i64) -> Theme {
 fn light(theme: Theme) -> CourseLook {
     match theme {
         Theme::Coast => CourseLook::sunset(),
-        // As dry as the mountain at night: pools of light under the lamps, and no reflections.
+        // As dry as the mountain at night: pools of light under the lamps.
         Theme::City => CourseLook::night(),
         Theme::Canyon => {
             use crate::art::tone;

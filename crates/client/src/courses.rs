@@ -26,11 +26,10 @@
 //!
 //! **Light at night.** Shapes made with `Shape::glowing` ignore light, haze and ink, so they
 //! read as lamps and neon. Ground made with `Surface::Wet` is lit by the `lamps` of its
-//! piece: each one throws a pool of light with a hard edge, and is mirrored in the wet as a
-//! streak that reaches for the camera. A piece may list up to `art::LAMPS` of them; those of
-//! the pieces next to it are added by themselves if there is room. Streaks need no extra
-//! shapes. `Palette::wet` sets how much sky the wet ground shows; leave its last number at 0
-//! and use `Surface::Lit` for a dry road.
+//! piece: each one throws a pool of light with a hard edge. No lamp and no sign is ever
+//! mirrored in the road, as that takes the eye off the ball. A piece may list up to
+//! `art::LAMPS` of them; those of the pieces next to it are added by themselves if there is
+//! room. `Palette::wet` sets how much sky the ground shows; leave its last number at 0.
 //!
 //! Hot pink belongs to the ball and pure red to tail lights, so neon uses other colors.
 
@@ -89,7 +88,7 @@ impl CourseLook {
 /// Part of a course that stands still, in world space.
 pub struct Piece {
     pub shape: Shape,
-    /// What lights and is mirrored in its `Surface::Wet` ground.
+    /// What lights its `Surface::Wet` ground.
     pub lamps: Vec<Lamp>,
     /// For a course with long views: from how far away a simpler version is drawn, in
     /// meters, and which. Nearest first.
@@ -322,9 +321,7 @@ pub fn look((road, weather, hour): Hour) -> CourseLook {
         Road::Casino => lot::casino::light::look(hour),
         _ => stage(road).look,
     };
-    let look = look.under(weather);
-    // A lot full of lamps that are mirrored in it is hard to look at, in the rain too.
-    if road.is_meet() { CourseLook { palette: Palette { wet: Vec4::ZERO, ..look.palette }, ..look } } else { look }
+    look.under(weather)
 }
 
 pub fn music((road, _, hour): Hour) -> Venue {

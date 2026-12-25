@@ -129,7 +129,7 @@ pub fn warn(
     if w.road != Road::QuarryDrop {
         return;
     }
-    let mut near = false;
+    let (mut near, mut shake) = (false, 0.0_f32);
     for (i, &(x, s)) in BLASTS.iter().enumerate() {
         let (away, since) = (s - w.car.s, since_blast(i, w.tick));
         let just = |at: u32| (since + BLAST_EVERY - at) % BLAST_EVERY < passed;
@@ -137,6 +137,7 @@ pub fn warn(
         let side = (x - w.car.x) / (3.0 + away.abs() * 0.3);
         if just(0) && away.abs() < 400.0 {
             play.write(Play(shots::blast().placed(side, faint)));
+            shake = shake.max(0.6 * (1.0 - away.abs() / 90.0));
         }
         // Two calls before each.
         if (just(BLAST_EVERY - BLAST_WARNING) || just(BLAST_EVERY - BLAST_WARNING / 2)) && (-30.0..300.0).contains(&away) {
@@ -144,7 +145,11 @@ pub fn warn(
             near |= just(BLAST_EVERY - BLAST_WARNING) && (10.0..230.0).contains(&away);
         }
     }
-    if near && w.phase == Phase::Playing {
+    let near = near && w.phase == Phase::Playing;
+    if shake > 0.0 {
+        game.jolt(shake);
+    }
+    if near {
         game.say("BLASTING AHEAD: KEEP RIGHT", 1.6);
     }
 }

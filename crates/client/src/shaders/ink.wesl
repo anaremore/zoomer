@@ -71,25 +71,17 @@ struct Lamps {
 @if(!GHOST)
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var<storage, read> all_lamps: array<Lamps>;
 
-// Light on wet ground: a pool under each lamp with a hard edge, and its reflection, a
-// streak that reaches for whoever looks at it, broken up by ripples.
+// Light on wet ground: a pool under each lamp with a hard edge. No lamp is mirrored.
 @if(!GHOST)
 fn wet_ground(mine: u32, base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     var color = base;
-    let from_eye = world.xz - eye.xz;
-    let away = length(from_eye);
     let up = max(eye.y - world.y, 0.0);
     // The sky in it, more so at a glance.
     let glance = 1.0 - up / max(length(world - eye), 0.01);
     color = mix(color, look.wet.rgb, look.wet.a * smoothstep(0.80, 1.0, glance));
-    // Ripples are bands across the view that get longer further out.
-    let band = floor(log2(max(away, 1.0)) * 13.0);
-    let ripple = hash(vec2<f32>(band, 5.0)) - 0.5;
-    let gap = hash(vec2<f32>(band, 9.0));
     for (var i = 0u; i < u32(all_lamps[mine].count.x); i++) {
         let place = all_lamps[mine].list[i * 2u];
         let tint = all_lamps[mine].list[i * 2u + 1u];
-        let from_lamp = distance(world, place.xyz);
         if tint.a > 0.0 {
             let d = length(world.xz - place.xz) / tint.a;
             if d < 1.0 && abs(place.y - world.y) < 14.0 {
@@ -97,29 +89,6 @@ fn wet_ground(mine: u32, base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixe
                 color += (base * 2.2 + 0.03) * tint.rgb * pool;
             }
         }
-        if look.wet.a <= 0.0 {
-            continue;
-        }
-        let to_lamp = place.xz - eye.xz;
-        let far = length(to_lamp);
-        let height = place.y - world.y;
-        if height < 0.3 || far < 1.0 || far > 230.0 {
-            continue;
-        }
-        let way = to_lamp / far;
-        let along = dot(from_eye, way);
-        // Where a mirror would show it. Rough water smears it along the view.
-        let mirror = far * up / (up + height);
-        let stretch = along / max(mirror, 0.1);
-        if along < 0.5 || along > far || stretch < 0.45 {
-            continue;
-        }
-        let across = from_eye.x * way.y - from_eye.y * way.x + ripple * (0.25 + along * 0.012);
-        let wide = (place.w * along / far + 0.05) * (0.75 + 0.5 * gap);
-        let tail = 1.0 - smoothstep(1.0, 3.4, stretch);
-        let head = smoothstep(0.45, 0.80, stretch);
-        let on = step(abs(across), wide) * step(0.92 - 0.95 * head * tail, gap);
-        color = mix(color, tint.rgb, on * 1.13 * look.wet.a * (1.0 - smoothstep(120.0, 230.0, far)));
     }
     return color;
 }
