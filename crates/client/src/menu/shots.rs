@@ -2448,6 +2448,18 @@ fn ends() -> Vec<Step> {
         Wait(0.5),
         Check("what was unlocked is on the card", |w| game(w).earned.len() == 1 && w.resource::<crate::feats::News>().0.is_empty()),
         Shot("end-unlocked"),
+        // Unlocked on the road, and then over the line as in a real round.
+        Do(|w| {
+            ends_with(w, End::default());
+            let mut g = w.resource_mut::<Game>();
+            g.recorder = None;
+            g.world.phase = Phase::Playing;
+            w.resource_mut::<crate::feats::News>().0.extend(shop::find("move_swing"));
+        }),
+        Wait(1.0),
+        Check("what was unlocked while driving waits for the card", |w| {
+            game(w).world.phase == Phase::Done && game(w).earned.iter().any(|i| i.key == "move_swing")
+        }),
         Do(|w| ends_with(w, End { mode: Mode::Golf, time: 143, strokes: 11, before: Some(4.0), style: [2600.0, 1400.0, 1300.0], ..default() })),
         Wait(1.2),
         Shot("end-golf-hole"),

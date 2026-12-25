@@ -402,7 +402,10 @@ fn show(
     }
     // It is something in the shop, so it can wait until the round is over.
     let drives = !menu.open && matches!(game.world.phase, Phase::Ready(_) | Phase::Playing) && !game.world.is_meet() && game.wreck.is_none();
-    if news.0.is_empty() || drives {
+    // The end itself only begins one frame after the last one of the round.
+    let g = &*game;
+    let ends = !menu.open && g.world.phase == Phase::Done && g.finale.is_none() && g.wreck.is_none() && !g.onlooker && !g.backdrop;
+    if news.0.is_empty() || drives || ends {
         return;
     }
     // At the end of a round played alone the card has a line for it.
