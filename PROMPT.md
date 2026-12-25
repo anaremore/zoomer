@@ -791,7 +791,7 @@ below). Sharing between servers is still a plan.
 
 ### What exists
 - The setup page says before a solo round whether it will count, and why not if it won't.
-  "This week's" traffic counts, "Different" and "The same" are for fun. The world is set to its
+  The traffic pattern "Weekly leaderboard" counts, "New every round" and "Keep the last one" are for fun. The world is set to its
   start when the introduction ends. This changed nothing in the rules.
 - The layout comes from one signed random number a week, hashed with course, mode and
   traffic. Damage and weather have boards apart but share the layout. Weeks begin on Monday

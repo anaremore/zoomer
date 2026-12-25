@@ -325,7 +325,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     } else {
         choice(Id::Density, "Traffic", pages::density_name(s), house.traffic.into(), protocol::SPACINGS.len())
     }];
-    rules.extend((host && !s.is_putt() && !cut_up && !hill && !meet).then(|| rows.choice(Id::Pattern, "Traffic each round", pages::pattern(v))));
+    rules.extend((host && !s.is_putt() && !cut_up && !hill && !meet).then(|| pages::each_round(rows, s, pages::pattern(v))));
     let chase = s.is_getaway();
     if chase || meet {
         rules.push(choice(Id::Weather, "Weather", s.weather.name(), house.weather.into(), Forecast::ALL.len()));

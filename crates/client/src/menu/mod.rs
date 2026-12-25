@@ -29,7 +29,7 @@ use sim::{CarKind, Help, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
 
 use crate::{
-    Effects, Game, SPACINGS,
+    Effects, Game, NO_TRAFFIC, SPACINGS,
     audio::{UiSound, VoiceEffects},
     binds::{Action, Labels, Names, OPTIONS_BUTTON, Press},
     boards::Boards,
@@ -1430,8 +1430,8 @@ impl Ctx<'_> {
                     let next = order[(place + by).rem_euclid(order.len() as i32) as usize];
                     s.evening = default();
                     if s.is_apart() {
-                        let road = MatchSetup { road: default(), contact: false, chase: false, ..*s };
-                        *s = MatchSetup { seed: s.seed, ..usual.unwrap_or(road) };
+                        // Nothing is known from before if the game was closed there. Its empty road is not what anybody chose.
+                        *s = MatchSetup { seed: s.seed, ..usual.unwrap_or_default() };
                     }
                     if next == 5 {
                         (s.road, s.contact, s.evening) = (default(), false, protocol::Evening::Whole);
@@ -1479,6 +1479,8 @@ impl Ctx<'_> {
                     s.contact = s.road.contact();
                     if let Some(back) = back.filter(|_| !s.is_putt()) {
                         (s.mode, s.density) = (back.mode, back.density);
+                    } else if was.is_putt() && !s.is_putt() && s.density == NO_TRAFFIC {
+                        s.density = MatchSetup::default().density;
                     }
                 });
                 self.menu.remember(was);

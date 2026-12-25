@@ -274,7 +274,7 @@ impl Boards {
             _ if settings.solo.is_putt() && !sim::Road::ALL.contains(&settings.solo.road) => Err("Just for fun: mini golf has no leaderboard yet. It will be for golf carts only"),
             _ if settings.solo.is_putt() && !settings.solo.carts => Err("Just for fun: here only rounds in the golf cart count for the leaderboards"),
             _ if settings.server.is_empty() => Err("Just for fun: the leaderboards are on a server, and you have none yet"),
-            _ if !settings.weekly => Err("Just for fun: only this week's traffic counts for the leaderboards"),
+            _ if !settings.weekly => Err("Just for fun. To count, set Traffic pattern to Weekly leaderboard"),
             _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards, in Settings, Player"),
             _ if bot => Err("Just for fun: the computer drives"),
             None if closed || self.problem.is_some() => Err("Just for fun: there is no word from the leaderboards, so no traffic of the week"),

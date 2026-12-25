@@ -352,6 +352,27 @@ fn spilled(w: &World) -> Vec<String> {
             found.push(text.0.clone());
         }
     }
+    // A button can stick out while its words don't.
+    let Some(mut buttons) = w.try_query::<(Entity, &Spot, &ComputedNode, &UiGlobalTransform, &InheritedVisibility)>() else { return found };
+    for (entity, spot, node, at, seen) in buttons.iter(w) {
+        let Spot::Item(id) = spot else { continue };
+        let (left, right) = (at.translation.x - node.size.x / 2.0, at.translation.x + node.size.x / 2.0);
+        let mut up = w.get::<ChildOf>(entity).map(|c| c.0);
+        while seen.get() && let Some(e) = up {
+            if w.get::<Node>(e).is_some_and(|n| n.overflow != Overflow::visible()) {
+                break;
+            }
+            let filled = w.get::<BackgroundColor>(e).is_some_and(|b| b.0.alpha() > 0.05);
+            if filled && let (Some(node), Some(at)) = (w.get::<ComputedNode>(e), w.get::<UiGlobalTransform>(e)) {
+                let half = node.size.x / 2.0 + 2.5;
+                if left < at.translation.x - half || right > at.translation.x + half {
+                    found.push(format!("the button {id:?}"));
+                    break;
+                }
+            }
+            up = w.get::<ChildOf>(e).map(|c| c.0);
+        }
+    }
     found
 }
 
@@ -589,6 +610,9 @@ fn script() -> Vec<Step> {
         UP,
         RIGHT,
         Check("traffic is heavy", |w| settings(w).solo.density == 2),
+        RIGHT,
+        Shot("setup-empty"),
+        LEFT,
         UP,
         RIGHT,
         Check("mode is race", |w| settings(w).solo.mode == Mode::Race),
@@ -3038,6 +3062,12 @@ fn downhill() -> Vec<Step> {
         Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
         Key(KeyCode::ArrowLeft),
         Check("the Car Meet is the last mode", |w| settings(w).solo.is_meet() && settings(w).solo.mode == Mode::Race),
+        // As after closing the game here: nothing is known from before.
+        Do(|w| w.resource_mut::<Menu>().usual = None),
+        Key(KeyCode::ArrowRight),
+        Check("its empty road doesn't stay for other modes", |w| !settings(w).solo.is_meet() && settings(w).solo.density == 1 && settings(w).solo.harm == sim::Harm::Normal),
+        Do(|w| w.resource_mut::<Settings>().solo.road = sim::Road::CoastBends),
+        Key(KeyCode::ArrowLeft),
         Wait(3.0),
         Shot("meet-setup"),
         Check("and the car behind the menu stays parked", |w| game(w).world.car.speed.abs() < 0.5),

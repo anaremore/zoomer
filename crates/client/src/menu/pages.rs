@@ -11,7 +11,7 @@ use super::{
     ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring, talking},
 };
 use crate::{
-    SPACINGS,
+    NO_TRAFFIC, SPACINGS,
     binds::{Action, Names},
     boards::{Boards, few},
     card,
@@ -325,7 +325,13 @@ fn course_facts(setup: &MatchSetup, units: Units) -> String {
 }
 
 pub fn pattern(v: &View) -> &'static str {
-    if v.settings.same_traffic { "The same" } else { "Different" }
+    if v.settings.same_traffic { "Keep the last one" } else { "New every round" }
+}
+
+/// Which traffic it is. On an empty road there is nothing to choose, and it must not sound as if there were.
+pub fn each_round(rows: Rows, setup: &MatchSetup, value: &str) -> El {
+    const LABEL: &str = "Traffic pattern";
+    if setup.density == NO_TRAFFIC { fact(LABEL, "Empty road".into()) } else { rows.choice(Id::Pattern, LABEL, value) }
 }
 
 /// Rows that take up less room, where there are many.
@@ -383,7 +389,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     } else {
         house_rules([
             rows.choice(Id::Density, "Traffic", density_name(s)),
-            rows.choice(Id::Pattern, "Traffic each round", if v.settings.weekly { "This week's" } else { pattern(v) }),
+            each_round(rows, s, if v.settings.weekly { "Weekly leaderboard" } else { pattern(v) }),
             rows.choice(Id::Harm, "Damage", s.harm.name()),
             rows.choice(Id::Weather, "Weather", s.weather.name()),
         ])
@@ -776,9 +782,9 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         (None, _) => list.kids(note("Looking...")),
         (Some(l), _) if l.rows.is_empty() && c.friends => list.kids(note("None of your friends are on this board yet, or they hide their name.")),
         (Some(l), _) if l.rows.is_empty() && c.solo && c.class == Class::Bikes => {
-            list.kids(note("No motorcycle is on this board yet. Ride one with this week's traffic to be the first."))
+            list.kids(note("No motorcycle is on this board yet. Ride one for the weekly leaderboard to be the first."))
         }
-        (Some(l), _) if l.rows.is_empty() && c.solo => list.kids(note("Nobody is on this board yet. Play solo with this week's traffic to be the first.")),
+        (Some(l), _) if l.rows.is_empty() && c.solo => list.kids(note("Nobody is on this board yet. Play solo for the weekly leaderboard to be the first.")),
         (Some(l), _) if l.rows.is_empty() && !b.takes_matches() => list.kids(note("This server does not keep the results of matches.")),
         (Some(l), _) if l.rows.is_empty() => list.kids(note("Nobody has finished a match like this yet.")),
         _ => list.kids(shown),

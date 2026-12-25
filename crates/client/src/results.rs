@@ -473,7 +473,13 @@ pub fn all_buttons(buttons: &[Button], wide: usize, rows: Rows) -> Vec<El> {
     let wide = wide.min(buttons.len());
     let mut all: Vec<El> = buttons[..wide].iter().enumerate().map(|(i, b)| button(b, rows, if i == 0 { 35.0 } else { 27.0 }, Some(INNER))).collect();
     if buttons.len() > wide {
-        let rest = buttons[wide..].iter().map(|b| button(b, rows, 27.0, None));
+        // Three of them only fit in smaller type.
+        let (size, edge) = if buttons.len() - wide > 2 { (24.0, 10.0) } else { (27.0, 16.0) };
+        let rest = buttons[wide..].iter().map(|b| {
+            let mut el = button(b, rows, size, None);
+            el.node.padding = UiRect::axes(px(edge), px(0));
+            el
+        });
         all.push(El::new(Node { width: px(INNER), column_gap: px(6), ..default() }).kids(rest));
     }
     all
