@@ -178,7 +178,7 @@ pub fn stage(road: Road) -> Stage {
             ..Stage::plain()
         },
         Road::MidnightSpiral => Stage {
-            look: CourseLook::night(),
+            look: spiral::look(),
             music: Venue::Drift,
             own: spiral::OWN,
             build: spiral::build,

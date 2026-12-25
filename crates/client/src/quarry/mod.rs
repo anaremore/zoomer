@@ -1,8 +1,8 @@
 //! Quarry Drop: ledges and jumps down into an old stone quarry, with a teal pond at the bottom.
 //!
-//! `ground` makes the rock, the ledges and the roads out of `sim::quarry`, `machines` and `digger` are what works here, `props`
-//! is everything else that stands about, and `shows` is what moves. Heights and places of ledges are never
-//! written down here.
+//! `ground` makes the rock, the ledges and the roads out of `sim::quarry`, `machines` and `digger` are what works here,
+//! `giants` are the few things as big as a house that one drives towards, `props` is everything else that stands about,
+//! and `shows` is what moves. Heights and places of ledges are never written down here.
 
 use bevy::prelude::*;
 use sim::{
@@ -17,6 +17,7 @@ use crate::{
 
 pub mod benches;
 pub mod digger;
+pub mod giants;
 mod ground;
 pub mod machines;
 pub mod props;

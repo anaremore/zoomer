@@ -5,7 +5,9 @@
 
 pub mod dogleg;
 mod kana;
+pub mod night;
 pub mod pass;
+pub use night::animate as animate_night;
 
 use std::f32::consts::{PI, TAU};
 use std::ops::Range;
@@ -17,7 +19,7 @@ use sim::{BACKSTOP, COURSE_LENGTH, HALF_ROAD, LANE_WIDTH, LANES, Mode, Road};
 use crate::{
     Game,
     art::{Ink, Lamp, Rgb, Shape, Surface, scatter},
-    courses::{Less, Piece},
+    courses::{CourseLook, Less, Piece},
     crowd::{Holds, Rows, Seat, Way, beside},
     lettering::{Face, letters_in},
     signs::{self, Corner, Front, Icon},
@@ -55,8 +57,13 @@ const DECK: [Rgb; 2] = [0x4B4A78, 0x474673];
 const CONCRETE: [Rgb; 3] = [0x7C7AA6, 0x74729E, 0x8482AE];
 const PAVING: [Rgb; 2] = [0x57527F, 0x4F4A76];
 const WALLS: [Rgb; 7] = [0x5E5890, 0x4C4A80, 0x74649A, 0x40467C, 0x86789E, 0x54648E, 0x6A5080];
-const EARTH: [Rgb; 3] = [0x34416A, 0x303C62, 0x394870];
-const CEDAR: [Rgb; 3] = [0x2B5468, 0x25495E, 0x336074];
+/// From the hollows up. Lighter than the trees, so that they stand out from it.
+const EARTH: [Rgb; 3] = [0x2F4E64, 0x35586E, 0x3C627A];
+/// What holds the slopes along the mountain road, and the stones on top of it.
+const WALL: Rgb = 0x4A4C7A;
+const CAP: Rgb = 0x8482AE;
+/// Those in front are darker than those behind, like layers of a print.
+const CEDAR: [[Rgb; 3]; 2] = [[0x1D3F52, 0x1A394C, 0x224659], [0x34637A, 0x2F5B72, 0x3A6B80]];
 const MAPLE: [Rgb; 3] = [0xE08A34, 0xD0702C, 0xEBAA48];
 const TRUNK: Rgb = 0x4C3A5C;
 const TIMBER: Rgb = 0x5C4258;
@@ -161,7 +168,7 @@ fn land(p: Vec2) -> (f32, f32) {
     let rough = noise(p / 120.0) * 0.7 + noise(p / 47.0 + Vec2::splat(9.0)) * 0.3;
     let ridge = noise(p / 170.0 + Vec2::splat(31.0));
     let hills = (rough - 0.44) * 130.0 * smooth(10.0, 95.0, near) + (30.0 + 190.0 * ridge * ridge) * smooth(80.0, 330.0, near);
-    (height / total + hills * wild / total, near)
+    (height / total + hills * wild / total - 17.0 * night::gorge(p), near)
 }
 
 fn far_from_road(p: Vec2) -> f32 {
@@ -392,6 +399,9 @@ fn road(plot: &mut Plot) {
     }
 }
 
+/// A wall lower than this has no light along it.
+const LOW: f32 = 1.3;
+
 /// The barrier along the edge, which is where cars and the ball bounce back.
 fn edges(plot: &mut Plot) {
     let mut fence = Shape::new();
@@ -417,7 +427,12 @@ fn edges(plot: &mut Plot) {
             } else if s < RAMP.0 {
                 plot.put(&fence, x, 0.0, s, 0.0);
             } else {
-                // A steel rail in the mountains, with reflectors.
+                // A steel rail in the mountains, with reflectors, and light along it where there is no wall for that.
+                if let Some(color) = night::light(side, s + 2.5).filter(|_| verge(16.0, shoulder(side, s)).min(verge(16.0, shoulder(side, s + 5.0))) < LOW) {
+                    plot.at(s).glowing();
+                    plot.beam((x - 0.03, x + 0.03), (0.84, 0.91), (s, s + 5.0), color);
+                    plot.at(s).surface(Surface::Lit);
+                }
                 plot.beam((x - 0.05, x + 0.05), (0.42, 0.80), (s, s + 5.0), 0xB9BCD8);
                 plot.beam((x - 0.09, x + 0.09), (0.56, 0.66), (s, s + 5.0), 0x8B8EB4);
                 let c = at(ROAD, x + side * 0.1, 0.35, s);
@@ -1184,10 +1199,10 @@ fn tower(plot: &mut Plot) {
 
 // ---------------------------------------------------------------------- The mountain
 
-fn cedar(m: &mut Shape, size: f32, seed: i32) {
+fn cedar(m: &mut Shape, size: f32, seed: i32, behind: bool) {
     m.surface(Surface::Lit).column(v(0.0, -1.5, 0.0), 4.0 * size, (0.3 * size, 0.2 * size), 5, TRUNK);
     m.surface(Surface::Leaves);
-    let color = any(&CEDAR, rand(seed, 1));
+    let color = any(&CEDAR[usize::from(behind)], rand(seed, 1));
     for i in 0..4 {
         let t = i as f32 / 4.0;
         let wide = (2.5 - 1.7 * t) * (0.9 + 0.25 * rand(seed, i + 2));
@@ -1238,7 +1253,7 @@ fn pagoda(m: &mut Shape) {
 
 fn mountain(plot: &mut Plot) {
     // The strip along the road: a wall where the hill is cut, a slope where it falls away.
-    let columns = [HALF_ROAD + 0.6, 15.6, 16.0, 18.5, 22.0, 26.0, VERGE, VERGE + 1.5];
+    let columns = [HALF_ROAD + 0.6, 15.6, 16.0, 16.7, 18.5, 22.0, 26.0, VERGE, VERGE + 1.5];
     let mut s = RAMP.1 - 5.0;
     let mut n = 0;
     while s < TO {
@@ -1250,24 +1265,30 @@ fn mountain(plot: &mut Plot) {
                     let y = if x > VERGE { ends[i] - 5.0 } else { verge(x, ends[i]) };
                     at(ROAD, side * x, y, [s, next][i])
                 };
+                let high = verge(16.0, ends[0]).min(verge(16.0, ends[1]));
                 let color = match k {
+                    0 | 3.. if night::littered(s) && rand(n as i32, k as i32 + side as i32) < 0.7 => any(&[0xA8482E, 0xC9622C, 0x8E3B34], rand(n as i32, k as i32 + 60)),
                     0 => PAVING[n % 2],
-                    1 => CONCRETE[(n / 2) % 3],
+                    1 => WALL,
+                    2 if high > 0.4 => CAP,
                     _ => EARTH[(rand(n as i32 / 2, k as i32) * 3.0) as usize % 3],
                 };
                 let q = [p(x[0], 0), p(x[1], 0), p(x[1], 1), p(x[0], 1)];
                 let m = plot.at(s);
-                if side > 0.0 { m.quad(q[0], q[1], q[2], q[3], color) } else { m.quad(q[1], q[0], q[3], q[2], color) };
-            }
-            // Beams in a grid hold the cut slope.
-            let high = verge(16.0, ends[0]);
-            if high > 2.0 && n % 2 == 0 {
-                let (a, b) = (at(ROAD, side * 15.5, 0.0, s), at(ROAD, side * 15.9, high, s));
-                plot.at(s).rod(a, b, 0.16, 4, CONCRETE[2]);
-            }
-            if high > 2.0 {
-                let (a, b) = (at(ROAD, side * 15.75, high * 0.55, s), at(ROAD, side * 15.75, verge(16.0, ends[1]) * 0.55, next));
-                plot.at(s).rod(a, b, 0.16, 4, CONCRETE[2]);
+                if side < 0.0 {
+                    m.quad(q[1], q[0], q[3], q[2], color);
+                } else {
+                    m.quad(q[0], q[1], q[2], q[3], color);
+                }
+                // On the outside of a bend one line of light runs under the top of the wall, and what it falls on has its color.
+                let Some(light) = night::light(side, s + 2.5).filter(|_| k == 1 && high >= LOW) else { continue };
+                m.glowing();
+                for (low, top, out, color) in [(0.62, 1.0, 0.03, signs::fade(WALL, light, 0.18)), (0.85, 0.91, 0.07, light)] {
+                    let p = |t: f32, i: usize| at(ROAD, side * (15.6 + 0.4 * t - out), verge(16.0, ends[i]) * t, [s, next][i]);
+                    let q = [p(low, 0), p(top, 0), p(top, 1), p(low, 1)];
+                    if side < 0.0 { m.quad(q[1], q[0], q[3], q[2], color) } else { m.quad(q[0], q[1], q[2], q[3], color) };
+                }
+                m.surface(Surface::Lit);
             }
         }
         s = next;
@@ -1278,12 +1299,15 @@ fn mountain(plot: &mut Plot) {
     let (low, high) = (low - Vec2::splat(330.0), high + Vec2::splat(330.0));
     const CELL: f32 = 16.0;
     let count = ((high - low) / CELL).ceil().as_ivec2();
+    // In the city the land is flat and stays. Where the road down comes past the same height it has to dive all the same,
+    // or it lies on the road.
+    let level = at(ROAD, 0.0, 0.0, 1995.0).xz();
     let points: Vec<Vec3> = (0..=count.y)
         .flat_map(|j| (0..=count.x).map(move |i| (i, j)))
         .map(|(i, j)| {
             let p = low + Vec2::new(i as f32, j as f32) * CELL;
             let (h, d) = land(p);
-            v(p.x, h - 0.1 - 6.0 * (1.0 - smooth(18.0, VERGE + 4.0, d)) * smooth(2.0, 6.0, h.abs()), p.y)
+            v(p.x, h - 0.1 - 6.0 * (1.0 - smooth(18.0, VERGE + 4.0, d)) * smooth(2.0, 6.0, h.abs()).max(1.0 - smooth(100.0, 140.0, p.distance(level))), p.y)
         })
         .collect();
     for j in 0..count.y {
@@ -1294,12 +1318,14 @@ fn mountain(plot: &mut Plot) {
             let near = ROUTE.iter().min_by(|a, b| a.0.distance_squared(middle.xz()).total_cmp(&b.0.distance_squared(middle.xz())));
             let s = near.map_or(0.0, |r| r.3);
             let flat = q.iter().all(|p| p.y.abs() < 0.6);
-            let color = if flat { PAVING[1] } else { any(&EARTH, scatter(i, j)) };
+            // By height, so that the hills have layers instead of a pattern of squares.
+            let band = ((middle.y + 90.0 + 7.0 * noise(middle.xz() / 60.0)) / 11.0) as usize;
+            let color = if flat { PAVING[1] } else { EARTH[[0, 1, 2, 1][band % 4]] };
             plot.at(s).quad(q[0], q[1], q[2], q[3], color);
         }
     }
     // Trees, up to where the haze takes them.
-    for i in 0..1900 {
+    for i in 0..1450 {
         let r = |k: i32| rand(i + 5000, k);
         let s = mix(PASS.0 - 40.0, TO - 5.0, r(1));
         let side = if r(2) < 0.5 { -1.0 } else { 1.0 };
@@ -1313,10 +1339,10 @@ fn mountain(plot: &mut Plot) {
             continue;
         }
         let mut tree = Shape::new();
-        if by_road && r(4) < 0.62 {
+        if by_road && r(4) < 0.62 && night::red_leaves(s) {
             maple(&mut tree, 0.9 + r(5) * 0.6, i);
         } else {
-            cedar(&mut tree, 0.9 + r(5) * 0.8, i);
+            cedar(&mut tree, 0.9 + r(5) * 0.8, i, x.abs() > 60.0);
         }
         plot.put(&tree, x, ground_at(x, s), s, r(6) * TAU);
     }
@@ -1328,37 +1354,25 @@ fn mountain(plot: &mut Plot) {
     while s < PASS.1 {
         let bend = ROAD.curvature(s);
         let side = if bend.abs() > 0.002 { -bend.signum() } else if n % 2 == 0 { -1.0 } else { 1.0 };
-        plot.put(&lamp, side * 14.7, 0.0, s, inward(side));
-        plot.lamp(side * 11.5, 8.0, s, AMBER, 0.7, 13.0);
+        if !night::has_own_lamps(s) {
+            plot.put(&lamp, side * 14.7, 0.0, s, inward(side));
+            plot.lamp(side * 11.5, 8.0, s, AMBER, 0.7, 13.0);
+        }
         s += 27.0;
         n += 1;
     }
-    // Lit towers on the hills, to aim for on the way down.
-    for (x, s, size) in [(-62.0, 1636.0, 1.25), (74.0, 2338.0, 1.5), (-66.0, 2508.0, 1.1)] {
-        let mut it = Shape::new();
-        pagoda(&mut it);
-        plot.put_scaled(&it, x, ground_at(x, s) - 0.5, s, 0.4, size);
+    // A sign for those who look, in a frame of old beams with a little roof, as it is the country.
+    let mut it = Shape::new();
+    for x in [-3.4, 3.4] {
+        it.rod(v(x, -6.0, 0.0), v(x, 3.4, 0.0), 0.12, 6, TIMBER);
     }
-    // Signs for those who look.
-    for (s, side, icon, text, small) in [
-        (1500.0, 1.0, Icon::Moon, "SLIDE KINDLY", "THE MOUNTAIN IS ASLEEP"),
-        (1990.0, -1.0, Icon::Mountain, "GRAVITY HELPS", "PLEASE HELP IT BACK"),
-        (2405.0, -1.0, Icon::Cup, "LAST COFFEE", "ALSO THE FIRST"),
-        (2800.0, 1.0, Icon::Spring, "HOT SPRINGS", "NO BALLS IN THE BATH"),
-    ] {
-        let mut it = Shape::new();
-        for x in [-2.6, 2.6] {
-            it.rod(v(x, -6.0, 0.0), v(x, 3.4, 0.0), 0.12, 6, TIMBER);
-        }
-        // In a frame of old beams with a little roof, as it is the country.
-        for y in [2.0, 4.95] {
-            it.cube(v(0.0, y, 0.0), v(8.6, 0.24, 0.5), TIMBER);
-        }
-        it.block((5.07, 5.5), (4.7, -0.7, 0.8), (4.3, -0.05, 0.1), 0x3E3A62);
-        signs::night(&mut it, v(0.0, 3.47, 0.3), (7.9, 2.6), icon, (text, small), (AMBER, CYAN));
-        it.surface(Surface::Lit);
-        plot.put(&it, side * 18.6, ground_at(side * 15.0, s).max(0.0) + 1.6, s, side * -0.3);
+    for y in [2.0, 4.95] {
+        it.cube(v(0.0, y, 0.0), v(10.4, 0.24, 0.5), TIMBER);
     }
+    it.block((5.07, 5.5), (5.6, -0.7, 0.8), (5.2, -0.05, 0.1), 0x3E3A62);
+    signs::night(&mut it, v(0.0, 3.47, 0.3), (9.8, 2.6), Icon::Moon, ("SLIDE KINDLY", ""), (AMBER, CYAN));
+    it.surface(Surface::Lit);
+    plot.put(&it, 18.6, ground_at(15.0, 1500.0).max(0.0) + 1.6, 1500.0, -0.3);
 }
 
 // ------------------------------------------------------------------------ The valley
@@ -1542,6 +1556,13 @@ pub fn finish(mode: Mode) -> Shape {
 const AFAR: [(f32, Less); 2] = [(200.0, Less::Faces(0.03)), (550.0, Less::Faces(0.25))];
 
 /// Everything that stands still.
+/// The painted skyline is lower than elsewhere, so that the mountains hide it: the city is where one drives through it.
+pub fn look() -> CourseLook {
+    let mut look = CourseLook::night();
+    look.palette.land.w = 0.6;
+    look
+}
+
 pub fn build() -> Vec<Piece> {
     let mut plot = Plot::new();
     road(&mut plot);
@@ -1550,6 +1571,7 @@ pub fn build() -> Vec<Piece> {
     ramp(&mut plot);
     mountain(&mut plot);
     pass::build(&mut plot);
+    night::build(&mut plot);
     valley(&mut plot);
     for piece in &mut plot.pieces {
         piece.afar = &AFAR;
@@ -1571,7 +1593,7 @@ const CROWDS: [(f32, f32, i32); 10] = [
     (232.0, -1.0, 9),
     (505.0, 1.0, 9),
     (1640.0, -1.0, 10),
-    (1885.0, 1.0, 11),
+    (1900.0, 1.0, 11),
     (2130.0, -1.0, 11),
     (2340.0, 1.0, 9),
     (2512.0, -1.0, 10),
@@ -1621,7 +1643,8 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             train.surface(Surface::Lit);
         }
     }
-    commands.spawn((tag, Mesh3d(meshes.add(train.build())), MeshMaterial3d(ink.clone()), Transform::default(), Train { phase: 0.0 }));
+    commands.spawn((tag.clone(), Mesh3d(meshes.add(train.build())), MeshMaterial3d(ink.clone()), Transform::default(), Train { phase: 0.0 }));
+    night::liven(commands, meshes, ink, tag);
 }
 
 /// Of the first meter and a half behind the rail.

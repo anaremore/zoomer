@@ -6,7 +6,7 @@ use sim::{
     quarry::{BLASTS, BLAST_REACH, Below, EDGE, JUMPS, Jump, LOADS_END, SIDE, floor},
 };
 
-use super::{CREAM, DARK, ORANGE, PAINT, RED, ROAD, benches, machines, rand, there, v};
+use super::{CREAM, DARK, ORANGE, PAINT, RED, ROAD, benches, giants, machines, rand, there, v};
 use crate::{
     art::{Rgb, Shape, build_all},
     courses::Piece,
@@ -231,7 +231,8 @@ fn growth(from: f32, to: f32) -> Shape {
         i += 1;
         // Only where fields begin beside the road, not where it looks down on the next round.
         let deep = -ROAD.elevation(s);
-        if s > 1480.0 {
+        // The big wheel is there to be seen.
+        if s > 1480.0 || (290.0..400.0).contains(&s) {
             continue;
         }
         let x = -HALF_ROAD - 9.0 - deep * 0.55 - r(1).powi(2) * 42.0;
@@ -254,7 +255,7 @@ fn growth(from: f32, to: f32) -> Shape {
 pub fn heavy() -> Shape {
     let mut m = Shape::new();
     // Its heap lies away from the road.
-    m.add(&machines::works(), Transform::from_translation(at(ROAD, -64.0, 12.0, 325.0)).with_rotation(Quat::from_rotation_y(-2.3)).with_scale(Vec3::splat(1.5)));
+    m.add(&machines::works(), Transform::from_translation(at(ROAD, -52.0, -ROAD.elevation(640.0), 640.0)).with_rotation(Quat::from_rotation_y(-2.3)).with_scale(Vec3::splat(1.5)));
     // Cut blocks, stacked as they are sold.
     for (x, s, high) in [(-21.0, -96.0, 3), (-23.0, -70.0, 2), (-20.5, -42.0, 3)] {
         for y in 0..high {
@@ -298,6 +299,7 @@ pub fn build() -> Vec<Piece> {
         m
     }));
     jobs.extend(benches::build());
+    jobs.extend(giants::build());
     for i in 0..9 {
         let from = -300.0 + i as f32 * 200.0;
         jobs.push(Box::new(move || growth(from, from + 200.0)));

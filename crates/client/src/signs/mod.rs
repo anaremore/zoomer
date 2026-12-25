@@ -345,6 +345,10 @@ pub fn night(m: &mut Shape, at: Vec3, (w, h): (f32, f32), what: Icon, (big, smal
     // The words have the rest of it to themselves.
     let (left, right) = (x + h * 0.36, w / 2.0 - h * 0.24);
     let (c, room) = ((left + right) / 2.0, right - left);
+    if small.is_empty() {
+        neon(m, Face::Tube, big, front + Vec3::new(c, 0.0, 0.02), h * 0.66, room, WARM);
+        return;
+    }
     neon(m, Face::Tube, big, front + Vec3::new(c, h * 0.13, 0.02), h * 0.56, room, WARM);
     neon(m, Face::Tube, small, front + Vec3::new(c, -h * 0.2, 0.02), h * 0.32, room * 0.96, color);
 }

@@ -1,12 +1,12 @@
-//! What moves in the quarry: excavators, stones on the belts, and blasts.
+//! What moves in the quarry: excavators, stones on the belts, the giants, and blasts.
 
 use bevy::{camera::visibility::VisibilityRange, prelude::*};
 use sim::{
-    Phase, Road, TICK_RATE,
+    Mode, Phase, Road, TICK_RATE,
     quarry::{BLASTS, BLAST_EVERY, BLAST_WARNING, Below, JUMPS, floor, since_blast},
 };
 
-use super::{CREAM, ORANGE, RED, ROAD, benches, digger, rand, there, v};
+use super::{CREAM, ORANGE, RED, ROAD, benches, digger, giants::{self, Moves}, ground, rand, there, v};
 use crate::{
     Game,
     art::{Ink, Shape},
@@ -25,6 +25,11 @@ pub enum Show {
     Lamp(usize),
     /// Dust and stones of a blast: which one, and which bit.
     Dust(usize, i32),
+    /// Turns around its own z axis, by so many radians a second.
+    Turn(Transform, f32),
+    /// The big flag, which moves as a whole, and its pole. Not in golf: there the only flag is that of the hole.
+    Sway(Transform),
+    Pole(Transform),
 }
 
 /// Meters a second.
@@ -38,7 +43,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let mut both = |shape: Shape| [meshes.add(shape.build()), meshes.add(shape.merged(0.14).build())];
     let (tracks, house) = (both(digger::tracks()), both(digger::house()));
     // On the rim, by how far from the edge and where along the road, and two down by the pond.
-    let rim = [(8.0, 30.0, -1.4), (5.0, 215.0, -1.0), (6.0, 640.0, -1.6), (4.0, 1120.0, -1.3), (8.0, -150.0, -1.2)].map(|(out, s, turn)| {
+    let rim = [(8.0, 30.0, -1.4), (4.0, 1120.0, -1.3), (8.0, -150.0, -1.2)].map(|(out, s, turn)| {
         let deep = -ROAD.elevation(s);
         there(-19.6 - deep * 0.55 - out, deep, s) * Transform::from_rotation(Quat::from_rotation_y(turn))
     });
@@ -68,12 +73,23 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             }
         }
     }
-    // Over the road too.
-    for (s, ..) in benches::BRIDGES {
-        let count = 9;
-        for i in 0..count {
-            let ends = [benches::SPAN.0, benches::SPAN.1].map(|x| at(ROAD, x, benches::BELT + 0.45, s));
-            spawn(one.clone(), Transform::from_translation(ends[0]), Show::Stone(ends[0], ends[1], (i as f32 + rand(i, s as i32) * 0.5) / count as f32));
+    for (shape, place, moves) in giants::alive() {
+        spawn(meshes.add(shape.build()), place, match moves {
+            Moves::Turn(speed) => Show::Turn(place, speed),
+            Moves::Sway => Show::Sway(place),
+            Moves::Pole => Show::Pole(place),
+        });
+    }
+    // White water on its way down, thin and long.
+    let mut streak = Shape::new();
+    streak.lathe(Vec3::ZERO, &[(0.0, -2.3), (0.44, -1.0), (0.3, 0.8), (0.0, 2.3)], 5, |_| 0xFFFFFF);
+    let streak = meshes.add(streak.build());
+    let along = there(0.0, 0.0, ground::GUSH).rotation;
+    for (k, (from, to)) in giants::drops().into_iter().enumerate() {
+        for i in 0..7 {
+            let off = along * v(0.0, 0.0, (i as f32 / 6.0 - 0.5) * (20.0 - k as f32 * 1.1) + rand(i, k as i32) - 0.5);
+            let place = Transform::from_translation(from + off).with_rotation(along * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
+            spawn(streak.clone(), place, Show::Stone(from + off, to + off, rand(i, k as i32 + 50)));
         }
     }
     let lamp = meshes.add(puff(RED, true));
@@ -138,6 +154,7 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Show, &mut 
         return;
     }
     let now = time.elapsed_secs();
+    let race = f32::from(game.world.mode == Mode::Race);
     let blast = |i: usize| since_blast(i, game.world.tick) as f32 / TICK_RATE as f32;
     for (show, mut t) in &mut things {
         match *show {
@@ -157,6 +174,12 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Show, &mut 
                 let on = left < BLAST_WARNING as f32 / TICK_RATE as f32 && (left * if left < 1.5 { 6.0 } else { 3.0 }).fract() > 0.45;
                 t.scale = Vec3::splat(if on { 0.75 } else { 0.0 });
             }
+            Show::Turn(place, speed) => t.rotation = place.rotation * Quat::from_rotation_z((now * speed) % std::f32::consts::TAU),
+            Show::Sway(place) => {
+                t.rotation = place.rotation * Quat::from_rotation_y((now * std::f32::consts::TAU / 5.0).sin() * 0.1 - 0.12);
+                t.scale = place.scale * race;
+            }
+            Show::Pole(place) => t.scale = place.scale * race,
             Show::Dust(i, k) => {
                 let age = blast(i);
                 let r = |n: i32| rand(k + i as i32 * 40, n);

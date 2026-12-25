@@ -1,5 +1,5 @@
 //! What is lit along the mountain road, so that there is something to see and to aim for between
-//! the city and the valley.
+//! the city and the valley: a net, shelters and signs. The big places are in `night`.
 
 use super::*;
 use crate::steel::{footing, lattice};
@@ -7,33 +7,30 @@ use crate::steel::{footing, lattice};
 const STEEL: Rgb = 0x6B6A96;
 const DIM: Rgb = 0x46446C;
 const NAVY: Rgb = 0x1E3C5C;
-const NET: Rgb = 0x8494C8;
+const NET_COLOR: Rgb = 0x8494C8;
 const VERMILION: Rgb = 0xD9583B;
 const CREAM: Rgb = 0xFFF0C8;
-const MINT: Rgb = 0x5CF0A8;
 
-/// Driving ranges on the outside of two bends: from, to and the side.
-const RANGES: [(f32, f32, f32); 2] = [(1812.0, 1884.0, 1.0), (2432.0, 2504.0, -1.0)];
-/// Between two poles of a net.
-const BAY: f32 = 18.0;
-const NET_AT: f32 = 17.6;
+/// The net before the driving range, which `night` builds: from and to, on the right.
+pub const NET: (f32, f32) = (1822.0, 1897.0);
+/// Between two poles of it.
+const BAY: f32 = 25.0;
+pub const NET_AT: f32 = 17.6;
 /// Shelters with machines, all where the road is straight. Middle and side.
-const SHELTERS: [(f32, f32); 4] = [(1757.0, -1.0), (1999.0, 1.0), (2251.0, 1.0), (2614.0, -1.0)];
-/// Gates at the foot of the way up to each pagoda.
-const GATES: [(f32, f32); 3] = [(1652.0, -1.0), (2338.0, 1.0), (2522.0, -1.0)];
+const SHELTERS: [(f32, f32); 2] = [(1757.0, -1.0), (2614.0, -1.0)];
+/// The gate at the foot of the way up to the quiet pagoda.
+const GATES: [(f32, f32); 1] = [(2338.0, 1.0)];
 
 /// Whether a tree there would stand in the way of something here.
 pub fn taken(x: f32, s: f32) -> bool {
     let right = |side: f32| x * side > 0.0;
-    RANGES.iter().any(|&(a, b, side)| right(side) && x.abs() < 40.0 && (a - 6.0..b + 4.0).contains(&s))
+    night::taken(x, s)
         || GATES.iter().any(|&(at, side)| right(side) && x.abs() < 34.0 && (s - at).abs() < 7.0)
         || SHELTERS.iter().any(|&(at, side)| right(side) && x.abs() < 21.0 && (s - at).abs() < 7.0)
 }
 
 pub(super) fn build(plot: &mut Plot) {
-    for (i, (from, to, side)) in RANGES.into_iter().enumerate() {
-        range(plot, (from, to), side, i as i32);
-    }
+    net(plot, NET, 1.0);
     for (i, (s, side)) in SHELTERS.into_iter().enumerate() {
         let mut it = Shape::new();
         shelter(&mut it, i as i32);
@@ -45,24 +42,14 @@ pub(super) fn build(plot: &mut Plot) {
         torii(&mut it);
         plot.put(&it, side * 19.0, ground_at(side * 18.0, s), s, inward(side));
     }
-    for (s, big, small) in [
-        (1773.0, "PAR 4 PASS  1200 M", "DRIFT FOR EAGLE"),
-        (2236.0, "BOGEY HAIRPINS  300 M", "KEEP BOTH HANDS ON THE CLUB"),
-        (2600.0, "VALLEY GREEN  400 M", "NO SHANKING INTO THE CEDARS"),
-    ] {
-        let mut it = Shape::new();
-        gantry(&mut it, big, small);
-        plot.put(&it, 0.0, 0.0, s, 0.0);
-    }
-    for (x, s) in [(-46.0, 1940.0), (52.0, 2300.0), (-48.0, 2668.0)] {
-        let mut it = Shape::new();
-        mast(&mut it);
-        plot.put(&it, x, ground_at(x, s) - 0.5, s, 0.3);
-    }
+    // One of these is enough. One is past it before the tower in the quiet bend is in full view.
+    let mut it = Shape::new();
+    gantry(&mut it, "BOGEY HAIRPINS");
+    plot.put(&it, 0.0, 0.0, 2212.0, 0.0);
 }
 
 /// A net on tall poles that keeps the balls of a driving range off the road, or most of them.
-fn range(plot: &mut Plot, (from, to): (f32, f32), side: f32, seed: i32) {
+fn net(plot: &mut Plot, (from, to): (f32, f32), side: f32) {
     let high = 19.0;
     let bays = ((to - from) / BAY).round() as i32;
     let foot = |i: i32| {
@@ -92,40 +79,19 @@ fn range(plot: &mut Plot, (from, to): (f32, f32), side: f32, seed: i32) {
         let p = |t: f32, y: f32| base.lerp(next, t) + Vec3::Y * y;
         let m = plot.at(s);
         for y in [2.4, 6.4, 10.4, 14.4, 18.4] {
-            m.rod(p(0.0, y), p(1.0, y), 0.055, 4, NET);
+            m.rod(p(0.0, y), p(1.0, y), 0.09, 4, NET_COLOR);
         }
         for t in 1..5 {
-            m.rod(p(t as f32 / 5.0, 2.4), p(t as f32 / 5.0, 18.4), 0.045, 4, NET);
+            m.rod(p(t as f32 / 5.0, 2.4), p(t as f32 / 5.0, 18.4), 0.07, 4, NET_COLOR);
         }
         // What it has caught so far.
         m.glowing();
         for k in 0..4 {
-            let r = |c: i32| rand(seed * 50 + i * 5 + k, c);
+            let r = |c: i32| rand(i * 5 + k, c);
             m.sphere(p(0.1 + 0.8 * r(1), 3.0 + 14.0 * r(2)), Vec3::splat(0.2), (4, 6), |_, _| CREAM);
         }
         m.surface(Surface::Lit);
     }
-    // The sign stands out from the first pole, for whoever comes up the road.
-    let mut sign = Shape::new();
-    let (w, h) = (3.0, 7.6);
-    signs::board(&mut sign, Vec3::ZERO, (w, h), Corner::Round(0.25), (0.4, 0.14), DARK, NAVY);
-    sign.glowing();
-    signs::rim(&mut sign, v(0.0, 0.0, 0.03), (w, h), Corner::Round(0.25), 0.12, 0.13, CYAN);
-    for (text, y, size, color) in [("24H", 2.75, 1.25, AMBER), ("NIGHT", 1.55, 0.95, CREAM), ("RANGE", 0.55, 0.95, CREAM), ("PAR 3", -2.95, 0.8, MINT)] {
-        signs::write(&mut sign, Face::Road, text, v(0.0, y, 0.04), size, w - 0.6, color);
-    }
-    // A ball on its tee.
-    signs::disk(&mut sign, v(0.0, -0.85, 0.05), 0.62, CREAM);
-    signs::sheet(&mut sign, v(0.0, -1.5, 0.045), (0.62, 0.16), Corner::Round(0.07), AMBER);
-    sign.tri(v(-0.13, -1.56, 0.045), v(0.0, -2.4, 0.045), v(0.13, -1.56, 0.045), AMBER);
-    sign.surface(Surface::Lit);
-    for y in [-2.4, 2.4] {
-        sign.cube(v(side * 1.75, y, -0.2), v(0.9, 0.16, 0.16), STEEL);
-    }
-    let base = foot(0);
-    let place = base + facing(ROAD, from, 0.0) * v(-side * 2.1, 8.6, 0.25);
-    plot.at(from).add(&sign, Transform::from_translation(place).with_rotation(facing(ROAD, from, 0.0)));
-    plot.lamp(side * 12.5, 8.0, from + 1.0, CYAN, 0.8, 10.0);
 }
 
 /// A roof with four machines under it, and lanterns. The front is +z.
@@ -171,7 +137,7 @@ fn shelter(m: &mut Shape, seed: i32) {
 }
 
 /// Across the whole road, with a lit board in its middle.
-fn gantry(m: &mut Shape, big: &str, small: &str) {
+fn gantry(m: &mut Shape, line: &str) {
     let x = 15.1;
     for side in [-1.0, 1.0] {
         for z in [-0.4, 0.4] {
@@ -189,49 +155,12 @@ fn gantry(m: &mut Shape, big: &str, small: &str) {
     signs::board(m, c, (w, h), Corner::Round(0.3), (0.3, 0.16), DARK, NAVY);
     m.glowing();
     signs::rim(m, c + Vec3::Z * 0.02, (w, h), Corner::Round(0.3), 0.14, 0.13, CYAN);
-    signs::write(m, Face::Road, big, c + v(0.0, 0.42, 0.03), 1.45, w - 1.2, CREAM);
-    signs::write(m, Face::Road, small, c + v(0.0, -0.82, 0.03), 0.72, w - 1.2, AMBER);
-    m.surface(Surface::Lit);
-}
-
-/// A red and white mast with a lamp on top that one sees from everywhere.
-fn mast(m: &mut Shape) {
-    const RED: Rgb = 0xE2453C;
-    let (high, parts) = (36.0, 6);
-    let wide = |t: f32| mix(2.6, 0.45, t);
-    let corner = |k: usize, t: f32| {
-        let (x, z) = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)][k % 4];
-        v(x * wide(t), high * t, z * wide(t))
-    };
-    for i in 0..parts {
-        let (a, b) = (i as f32 / parts as f32, (i + 1) as f32 / parts as f32);
-        let color = if i % 2 == 0 { RED } else { 0xE6E2F0 };
-        for k in 0..4 {
-            m.rod(corner(k, a), corner(k, b), 0.17, 5, color);
-            m.rod(corner(k, a), corner(k + 1, b), 0.08, 4, color);
-            m.rod(corner(k, b), corner(k + 1, b), 0.09, 4, color);
-        }
-    }
-    for k in 0..4 {
-        m.rod(corner(k, 0.0) - Vec3::Y * 5.0, corner(k, 0.0), 0.2, 5, CONCRETE[1]);
-    }
-    m.rod(v(0.0, high - 0.5, 0.0), v(0.0, high + 4.0, 0.0), 0.12, 5, STEEL);
-    // Dishes that listen to the city and to the valley.
-    for (y, turn) in [(24.0, 0.4), (28.0, 2.9)] {
-        let mut dish = Shape::new();
-        dish.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.9, 0.25), (1.35, 0.7), (0.9, 0.35), (0.0, 0.12)], 10, |_| PAINT);
-        m.add(&dish, Transform::from_xyz(0.0, y, 0.0).with_rotation(Quat::from_rotation_y(turn) * Quat::from_rotation_x(PI / 2.0)).with_translation(Quat::from_rotation_y(turn) * v(0.0, 0.0, 1.3) + Vec3::Y * y));
-    }
-    m.glowing();
-    m.sphere(v(0.0, high + 4.2, 0.0), Vec3::splat(0.7), (6, 9), |_, _| 0xFF5C52);
-    for k in [0, 2] {
-        m.sphere(corner(k, 0.5) * v(1.1, 1.0, 1.1), Vec3::splat(0.36), (4, 7), |_, _| 0xFF5C52);
-    }
+    signs::write(m, Face::Road, line, c + Vec3::Z * 0.03, 2.0, w - 1.2, CREAM);
     m.surface(Surface::Lit);
 }
 
 /// A gate to walk through and two stone lanterns, facing +z.
-fn torii(m: &mut Shape) {
+pub(super) fn torii(m: &mut Shape) {
     for x in [-2.7, 2.7] {
         m.rod(v(x * 1.08, -3.5, 0.0), v(x, 6.0, 0.0), 0.33, 9, VERMILION);
         m.column(v(x * 1.05, -0.3, 0.0), 0.7, (0.5, 0.46), 9, DARK);
@@ -268,8 +197,7 @@ pub fn samples() -> Vec<(&'static str, Shape)> {
     };
     vec![
         ("shelter", made(&|m| shelter(m, 0))),
-        ("pass gantry", made(&|m| gantry(m, "PAR 4 PASS", "DRIFT FOR EAGLE"))),
-        ("mast", made(&mast)),
+        ("pass gantry", made(&|m| gantry(m, "BOGEY HAIRPINS"))),
         ("torii", made(&torii)),
     ]
 }

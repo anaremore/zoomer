@@ -231,7 +231,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, in_front).chain(), aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, (crate::spiral::animate, crate::spiral::animate_night).chain(), crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, in_front).chain(), aim_line).chain().in_set(Draw),
         )
         // Where the light changes along the way, it goes by where the camera is by now.
         .add_systems(Update, (relight.after(crate::flyover::fly), lamps_on).after(Draw));
@@ -2056,34 +2056,41 @@ fn ball_on_screen(w: &sim::World, eye: &Transform, projection: &Projection) -> V
 
 /// Where a building or a rock over the road is that the ball flies behind: along the road, from, to, and between which
 /// heights that far right of the middle.
-type Over = (f32, f32, f32, fn(f32) -> Option<(f32, f32)>);
+pub type Over = (f32, f32, f32, fn(f32) -> Option<(f32, f32)>);
 
-fn over(road: Road) -> Option<Over> {
+fn over(road: Road) -> &'static [Over] {
     match road {
-        Road::LongDrive => Some(fairway::HOUSE),
-        Road::CoastBends => Some(cliffs::EYE),
-        _ => None,
+        Road::LongDrive => &[fairway::HOUSE],
+        Road::CoastBends => &[cliffs::EYE],
+        Road::MidnightSpiral => &crate::spiral::night::CROWNS,
+        Road::QuarryDrop => &quarry::giants::OVER,
+        _ => &[],
     }
 }
 
 /// Behind those the marker comes to the near side, just as large and in the same place of the picture, or whoever has hit
 /// a high ball would lose it there.
 fn in_front(game: Res<Game>, eye: Single<&Transform, (With<Eye>, Without<BallMarker>)>, mut marker: Single<&mut Transform, With<BallMarker>>) {
-    let Some((s, front, back, solid)) = over(game.world.road) else { return };
-    let home = along(game.world.road, s).compute_affine().inverse();
-    let (from, to) = (home.transform_point3(eye.translation), home.transform_point3(marker.translation));
-    // The sight of it goes in at one side and has to come out at the other.
-    if marker.scale.x == 0.0 || from.z < front + 2.0 || to.z > front {
+    let (sight, high) = (marker.translation, marker.scale.x);
+    if high == 0.0 {
         return;
     }
-    let at = |z: f32| from.lerp(to, (from.z - z) / (from.z - to.z));
-    let (a, b) = (at(front), at(back.max(to.z)));
-    // As much of the arrow as is over its tip.
-    let high = marker.scale.x;
-    let hidden = [a, a.lerp(b, 0.5), b].into_iter().any(|p| solid(p.x).is_some_and(|(low, top)| p.y + high > low && p.y < top));
-    if hidden {
-        let share = (from.z - front - 1.5) / (from.z - to.z);
-        marker.translation = eye.translation.lerp(marker.translation, share);
+    // How much of the way to it is before the first thing that hides it.
+    let hides = |&(s, front, back, solid): &Over| {
+        let home = along(game.world.road, s).compute_affine().inverse();
+        let (from, to) = (home.transform_point3(eye.translation), home.transform_point3(sight));
+        // The sight of it goes in at one side and has to come out at the other.
+        if from.z < front + 2.0 || to.z > front {
+            return None;
+        }
+        let at = |z: f32| from.lerp(to, (from.z - z) / (from.z - to.z));
+        let (a, b) = (at(front), at(back.max(to.z)));
+        // As much of the arrow as is over its tip.
+        let hidden = (0..=8).map(|i| a.lerp(b, i as f32 / 8.0)).any(|p| solid(p.x).is_some_and(|(low, top)| p.y + high > low && p.y < top));
+        hidden.then(|| (from.z - front - 1.5) / (from.z - to.z))
+    };
+    if let Some(share) = over(game.world.road).iter().filter_map(hides).min_by(f32::total_cmp) {
+        marker.translation = eye.translation.lerp(sight, share);
         marker.scale *= share;
     }
 }
@@ -2342,7 +2349,7 @@ mod tests {
     #[ignore = "only prints how many faces stand along every 100 m"]
     fn courses_weigh() {
         use bevy::ecs::world::CommandQueue;
-        for road in [Road::LongDrive, Road::CoastBends, Road::BeachBoulevard] {
+        for road in [Road::LongDrive, Road::CoastBends, Road::MidnightSpiral, Road::BeachBoulevard, Road::QuarryDrop] {
             // By the hundred: the pieces, the ordinary road with what is beside it, and what was brought to life.
             let mut faces = std::collections::BTreeMap::<i32, [usize; 3]>::new();
             let hundred = |p: Vec3| {
