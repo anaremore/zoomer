@@ -2,7 +2,7 @@
 //! steps of the match: players can't come back early, or be alive without having waited.
 
 use protocol::{Act, Body, CRASHED, Car, State};
-use sim::{AFTERMATH, COURSE_LENGTH, DEADLY, HAUNT, LIVES, SKIP_AFTER, TICK_RATE};
+use sim::{AFTERMATH, COURSE_LENGTH, DEADLY, GO_TICK, HAUNT, LIVES, SKIP_AFTER, TICK_RATE};
 
 /// How long somebody may take to hear that they have died, in steps.
 const UNHEARD: u32 = 3 * TICK_RATE;
@@ -71,8 +71,8 @@ impl Lives {
     pub fn after(&self, last: u32, new: &State) -> Option<(Self, bool)> {
         let mut now = *self;
         if new.deaths > self.deaths {
-            // It happened since then, and once at most.
-            let from = last.max(self.back_at()?);
+            // It happened since then, and once at most. Nobody dies before the start.
+            let from = last.max(self.back_at()?).max(GO_TICK);
             if new.deaths - self.deaths > 1 || from > new.tick {
                 return None;
             }

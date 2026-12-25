@@ -2238,7 +2238,17 @@ impl Party {
         let ball_got_there = reach(ball.ball.s, seat.ball_since(finished_at), MAX_BALL_SPEED);
         let got_there = match mode {
             Mode::Golf => helped || !ball.ball.teed || ball_got_there,
-            _ => reach(seat.starts_from() as i32, seat.last.tick.max(GO_TICK), fastest),
+            _ => {
+                // On foot they only get into what we have already let them have.
+                let fastest = match seat.last.body {
+                    Body::OnFoot(foot) => {
+                        let car = traffic.and_then(|t| t.kind(seat.wants.filter(|v| t.keeper(*v) == Some(seat.slot))?));
+                        car.map_or(0, |c| seat.speed_in(c)).max(foot.pace()).max(MAX_FOOT_SPEED)
+                    }
+                    _ => fastest,
+                };
+                reach(seat.starts_from() as i32, seat.last.tick.max(GO_TICK), fastest)
+            }
         };
         if !got_there {
             return Ok(());
@@ -2347,6 +2357,7 @@ impl Party {
             // Somebody else's car may have hit their ball on.
             let shared = s.mode == Mode::Golf && seat.ball.number > 0;
             let others = self.seats.iter().filter(|o| shared && o.playing).flat_map(|o| &o.drove);
+            // All that they were really in, so none has to be guessed.
             let cars = seat.drove.iter().chain(others).copied();
             let setup = sim::Setup {
                 road: sim::Road::from_index(s.road),
@@ -2357,7 +2368,7 @@ impl Party {
                 weather,
                 seed: s.seed,
             };
-            if finish.helped || card.shown == Shown::Off || !is_possible(setup, &claim, cars, shared || seat.drove.len() > 1) {
+            if finish.helped || card.shown == Shown::Off || !is_possible(setup, &claim, cars, false) {
                 continue;
             }
             let board = protocol::Board {
@@ -2574,16 +2585,20 @@ impl Seat {
             Body::OnFoot(foot) => (foot.x, foot.s, foot.pace()),
             _ => return false,
         };
-        let steps = new.tick.saturating_sub(self.last.tick) as i64;
-        let driven = steps.min(new.tick.saturating_sub(self.lives.back_at().unwrap_or(0)) as i64);
+        let steps = driven_for(self.last.tick, new.tick);
+        let since = |tick: u32| steps.min(new.tick.saturating_sub(tick).into());
+        // If they have died since we last heard from them, they also drove before that.
+        let up = self.lives.back_at().unwrap_or(0).max(self.last.tick).max(GO_TICK);
+        let alive = since(up);
+        let driven = if new.deaths > self.lives.deaths { since(up.saturating_add(sim::SKIP_AFTER + sim::HAUNT)) } else { alive };
         let along = |speed: i64, steps: i64| gained(speed, &self.last, new, road) * steps / TICK_RATE as i64;
         // Where the ghost can have got to until then, and from there in the car.
         let ridden = match self.last.body {
-            Body::Ghost(g) if g.on.is_none() => along(if self.strayed { STRAYS } else { 11_00 }, steps),
-            _ => along(MAX_CAR_SPEED, steps),
+            Body::Ghost(g) if g.on.is_none() => along(if self.strayed { STRAYS } else { 11_00 }, steps - alive),
+            _ => along(MAX_CAR_SPEED, steps - alive),
         };
         let most = (COURSE_LENGTH - sim::SHORT_OF_FINISH) as i64 * 100;
-        let from = (self.position() + ridden + 12_00).min(most + 1_00);
+        let from = (self.position() + ridden + along(MAX_CAR_SPEED, alive - driven) + 12_00).min(most + 1_00);
         new.tick > self.last.tick
             && new.tick <= now.saturating_add(EARLY_TICKS)
             && on_course(road, x, s)
@@ -2698,8 +2713,12 @@ impl Seat {
     }
 
     fn car_speed(&self) -> i64 {
+        self.speed_in(self.driving)
+    }
+
+    fn speed_in(&self, car: CarKind) -> i64 {
         // A hill pulls at everything alike.
-        let most = if self.downhill { sim::downhill::FASTEST } else { self.driving.spec().boost_top_speed };
+        let most = if self.downhill { sim::downhill::FASTEST } else { car.spec().boost_top_speed };
         (most * 100.0) as i64 + SPARE_SPEED
     }
 
@@ -3772,6 +3791,29 @@ mod tests {
     fn back(last: &State, tick: u32, s: i32) -> State {
         let Body::Ghost(g) = last.body else { panic!("{last:?}") };
         State { tick, damage: Default::default(), body: Body::Driving(Car { x: g.foot.x, s, ..Car::default() }), ..*last }
+    }
+
+    /// Whoever died while we heard nothing has had no more time than anybody else.
+    #[test]
+    fn a_death_in_a_gap_gets_nobody_ahead() {
+        let mut t = Table::new(2);
+        t.setup(Mode::Race);
+        t.start();
+        let died = |t: &mut Table, who: usize, tick: u32, s: i32| {
+            t.go(tick);
+            let state = back(&ghost(&t.last(who), 0, 0, None), tick, s);
+            t.say(who, play(State { deaths: 1, ..state })).unwrap();
+            t.last(who).tick == tick
+        };
+        assert!(!died(&mut t, 0, GO_TICK + 3 * TICK_RATE / 2, 2000_00));
+        while t.last(1).tick < GO_TICK + 5 * TICK_RATE {
+            t.drive(1, 1).unwrap();
+        }
+        let (crash, tick) = (t.last(1).position(), t.last(1).tick + 14 * TICK_RATE);
+        assert!(died(&mut t, 1, tick, crash));
+        assert_eq!((t.seat(1).strikes, t.seat(1).lives.is_alive()), (0, true));
+        // Nor is the way there counted twice.
+        assert!(!died(&mut t, 0, tick, 2200_00));
     }
 
     #[test]
