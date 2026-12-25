@@ -984,7 +984,8 @@ impl Kit {
     /// The torso in 8 rows and 14 sides, and round shoulders.
     fn shirt(&mut self, color: impl Fn(usize, usize) -> Rgb) {
         let f = self.frame;
-        let mut rings: Vec<Ring> = vec![(-0.05, f.waist.0 + 0.012, f.waist.1 + 0.012, 0.0)];
+        // Tucked in, and not just as wide as the trousers there: both would shine through each other.
+        let mut rings: Vec<Ring> = vec![(-0.05, f.waist.0 - 0.012, f.waist.1 - 0.012, 0.0)];
         rings.extend((1..=8).map(|i| {
             let t = i as f32 / 8.0;
             let (x, z) = girth(&f, t);

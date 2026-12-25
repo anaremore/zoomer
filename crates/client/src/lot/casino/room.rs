@@ -27,6 +27,12 @@ pub fn build() -> Shape {
     signs_about(&mut m);
     hung(&mut m);
     people::left_behind(&mut m);
+    // What nobody ever sees: the tops of beams, the bottoms of what stands on the floor, and backs against a wall.
+    m.take(|f| {
+        let (way, high) = (f.way(), f.at.iter().fold(f32::MIN, |high, p| high.max(p.y)));
+        let against = |out: f32, wall: f32| out > 0.9 && f.at.iter().all(|p| (p.dot(way.round()) - wall).abs() < 0.25);
+        way.y > 0.9 && high > 5.5 || way.y < -0.9 && high < 0.3 || against(way.x.abs(), ROOM) || against(-way.z, BACK) || against(way.z, -FRONT - 0.8)
+    });
     // Small enough everywhere for the light to change along it.
     let glows = m.take(|f| f.colors[0][3] == 0.0);
     let mut m = lamplight(&light::fine(&m));
@@ -129,6 +135,9 @@ mod tests {
             println!("{name}: {} drawn, {} once lit", m.triangles() + glows, light::fine(&m).triangles() + glows);
         }
         println!("room: {}", build().triangles());
+        for rough in [0.0f32, 0.001, 0.002, 0.004, 0.008, 0.012] {
+            println!("at {rough}: {:?}", super::super::crowd().into_iter().map(|all| all.into_iter().map(|s| s.simpler(rough).triangles()).sum::<usize>()).collect::<Vec<_>>());
+        }
         for stand in super::super::crowd() {
             let all: usize = stand.iter().map(Seat::triangles).sum();
             println!("{} people: {all}", stand.len());

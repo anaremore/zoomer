@@ -74,6 +74,10 @@ fn pattern(m: &mut Shape) {
             }
             let odd = (i + k) % 2 != 0;
             for n in 0..20 {
+                let ends = [p(n, 0.80, 0.0), p(n + 1, 0.80, 0.0), p(n, 1.04, 0.0), p(n + 1, 1.04, 0.0)];
+                if covers.iter().any(|(x, z)| ends.iter().chain([&c]).all(|e| (x.0..x.1).contains(&e.x) && (z.0..z.1).contains(&e.z))) {
+                    continue;
+                }
                 m.tri(p(n, 0.0, 0.0), p(n + 1, 1.04, 0.0), p(n, 1.04, 0.0), if odd { LEAF } else { SHADOW });
                 m.quad(p(n + 1, 0.86, 0.004), p(n + 1, 0.93, 0.004), p(n, 0.93, 0.004), p(n, 0.86, 0.004), LINE);
             }

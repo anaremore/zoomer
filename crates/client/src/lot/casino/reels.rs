@@ -509,7 +509,7 @@ fn panel(kind: usize) -> Shape {
         if side > 0.0 { glass_plate.tri(a, c, b, RED) } else { glass_plate.tri(b, c, a, RED) };
     }
     for (x, y) in around() {
-        disk(&mut glass_plate, v(x, y, 0.010), 0.011, 0xB07A3A);
+        disk(&mut glass_plate, v(x, y, 0.010), 0.013, 0xE8A64E);
     }
     // Its name between the list and the reels, as the list covers the painted one, and its color below them.
     let mut strip = |y: f32, high: f32, color: Rgb| signs::sheet(&mut glass_plate, v(0.0, y, -0.012), (0.80, high), Corner::Round(0.014), color);

@@ -398,7 +398,7 @@ fn text(
     (controls, key_names, golfer): (Res<Controls>, Res<Labels>, Res<tee::Golfer>),
     mut labels: Query<(&Label, AnyOf<(&mut Text, &mut Marked)>, &InheritedVisibility)>,
     // Nobody has to be told twice how to sprint.
-    (mut has_sprinted, mut told, time, seated): (Local<bool>, Local<f32>, Res<Time>, Res<table::Playing>),
+    (mut has_sprinted, mut told, mut last, seated): (Local<bool>, Local<u32>, Local<u32>, Res<table::Playing>),
 ) {
     let units = settings.units;
     let w = &game.world;
@@ -413,9 +413,11 @@ fn text(
     // In the casino that hint would lie over the signs, so it has a place further down, and goes by itself.
     let tip = advice.is_some() && w.road == Road::Casino && crate::foot::prompt(&game, names, true).is_none();
     let (tip, advice) = if tip { (advice, None) } else { (None, advice) };
-    if tip.is_some() && !game.paused {
-        *told += time.delta_secs();
-        *has_sprinted |= *told > 6.0;
+    // Counted in steps of the world, as nobody reads while everything still loads.
+    let steps = w.tick.saturating_sub(std::mem::replace(&mut *last, w.tick)).min(sim::TICK_RATE);
+    if tip.is_some() {
+        *told += steps;
+        *has_sprinted |= *told > 6 * sim::TICK_RATE;
     }
     let advice = table::prompt(&game, &session, &settings, names).or_else(|| tee::prompt(&game, &golfer, names)).or(advice);
     let whose = game.shows().map(|who| format!("{who}'s round"));

@@ -110,15 +110,16 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     }));
     // Whoever has just come, or can't make up their mind to go in: at the ropes, beside the carpet, and at the posts.
     for (i, (x, s, turn, way)) in [
-        (6.95f32, -112.2f32, -0.5f32, Way::Any), (11.2, -112.7, 0.6, Way::Nod), (-5.3, -111.2, -FRAC_PI_2, Way::Any), (-6.3, -111.1, FRAC_PI_2, Way::Wave),
+        (6.95f32, -112.2f32, -0.5f32, Way::Any), (12.5, -112.7, 0.6, Way::Nod), (-5.3, -111.2, -FRAC_PI_2, Way::Any), (-6.3, -111.1, FRAC_PI_2, Way::Wave),
         (-7.2, -109.3, PI, Way::Film), (6.9, -109.5, PI - 0.4, Way::Film),
     ].into_iter().enumerate() {
         let seat = Seat::new(who(i as i32 + 110), stand(x, 0.0, s, turn), way);
         near.push(if i == 1 || i == 2 { seat.with(Holds::Cup) } else { seat });
     }
-    near.push(Seat::new(who(75), stand(casino::VALET.x, 0.0, casino::VALET.s + 0.95, PI), Way::Wave));
+    // Beside the bill, not in front of it.
+    near.push(Seat::new(who(75), stand(casino::VALET.x + 1.3, 0.0, casino::VALET.s + 0.9, PI), Way::Wave));
     // One walks and drives close by all of them, so that they only lose what their shape doesn't need.
-    vec![outside.into_iter().map(|it| it.simpler(0.012)).chain(near.into_iter().map(|it| it.simpler(0.005))).collect(), people::guests()]
+    vec![outside.into_iter().map(|it| it.simpler(0.015)).chain(near.into_iter().map(|it| it.simpler(0.008))).collect(), people::guests()]
 }
 
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {

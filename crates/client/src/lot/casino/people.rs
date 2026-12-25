@@ -45,27 +45,28 @@ pub fn guests() -> Vec<Seat> {
     for (k, i) in TAKEN.into_iter().enumerate() {
         all.push(Seat::new(who(k as i32), reels::place(i) * Transform::from_xyz(0.0, 0.62, SEAT), Way::Play));
     }
-    for (k, i) in [0, 1, 3, 4, 5, 7, 8].into_iter().enumerate() {
+    for (k, i) in [0, 1, 3, 4, 6, 8].into_iter().enumerate() {
         let x = BAR.x - BAR.half_width + 0.9 + i as f32 * 1.78;
         // Two of them talk to each other instead of to the bottles.
-        let turn = [0.0, 0.0, -0.9, 0.0, 0.9, 0.25, 0.0][k];
+        let turn = [0.0, 0.0, -0.9, 0.9, 0.0, 0.25][k];
         all.push(Seat::new(who(k as i32 + 20), stand(x, 0.78, BAR.s - 1.05, turn), Way::Sit).with(Holds::Cup));
     }
     // Two who had enough, and some who wait for somebody else to have it.
-    for (k, (n, a)) in [(0, 0.5f32), (0, 2.3), (0, 4.0), (0, 5.1), (1, 1.2), (1, 3.6), (1, 5.4)].into_iter().enumerate() {
+    for (k, (n, a)) in [(0, 0.5f32), (0, 2.3), (0, 4.0), (1, 1.2), (1, 5.4)].into_iter().enumerate() {
         let it = SOFAS[n];
-        let at = stand(it.x + a.sin() * 1.28, 0.5, it.s - a.cos() * 1.28, a + PI);
+        let at = stand(it.x + a.sin() * 1.28, 0.53, it.s - a.cos() * 1.28, a + PI);
         let seat = Seat::new(who(k as i32 + 40), at, Way::Sit);
         all.push(if k % 2 == 0 { seat.with(Holds::Cup) } else { seat });
     }
     for (k, (n, along)) in [(0, -0.7f32), (0, 0.9), (1, 0.75), (1, -0.1)].into_iter().enumerate() {
         let (it, way) = (BENCHES[n], -BENCHES[n].x.signum());
-        all.push(Seat::new(who(k as i32 + 50), stand(it.x + way * 0.25, 0.5, it.s + along, -way * FRAC_PI_2), Way::Sit));
+        all.push(Seat::new(who(k as i32 + 50), stand(it.x + way * 0.25, 0.52, it.s + along, -way * FRAC_PI_2), Way::Sit));
     }
     let (cards, poker, cart) = ((TABLE.x, TABLE.s), (POKER.x, POKER.s), (PRIZE.x, PRIZE.s));
     let window = (CAGE.x - 2.2, CAGE.s);
     let mut on = |k: i32, at: (f32, f32), looks: (f32, f32), way: Way, holds: Holds| {
-        let seat = Seat::new(who(k), towards(at, 0.0, looks), way);
+        // On top of the carpets, or their shoes would be in them.
+        let seat = Seat::new(who(k), towards(at, 0.035, looks), way);
         all.push(if way == Way::Film { seat } else { seat.with(holds) });
     };
     // Nobody can bump into a guest, so they stand where one hardly walks: in corners, or close to something solid. The
@@ -84,7 +85,7 @@ pub fn guests() -> Vec<Seat> {
     on(41, corner(1.0, 1.0), cart, Way::Nod, Holds::Nothing);
     // At the only window that is open, and at the one that isn't.
     on(61, (window.0 + 0.1, window.1 - 1.72), window, Way::Any, Holds::Nothing);
-    on(62, (window.0 - 0.95, window.1 - 1.78), window, Way::Nod, Holds::Nothing);
+    on(73, (window.0 - 0.95, window.1 - 1.78), window, Way::Nod, Holds::Nothing);
     on(63, (window.0 + 4.3, window.1 - 1.75), (window.0 + 4.4, window.1), Way::Call, Holds::Nothing);
     // Two in front of the sun, and the one who takes the picture beside the cage.
     on(64, (16.7, BACK - 0.75), (14.0, -74.4), Way::Any, Holds::Cup);
@@ -100,10 +101,10 @@ pub fn guests() -> Vec<Seat> {
     on(72, (BAR.x + BAR.half_width + 0.62, BAR.s - 0.35), (BAR.x + 5.0, BAR.s - 1.1), Way::Any, Holds::Cup);
     // THERE IS NO GOLF IN HERE, says the sign.
     let golfer = Character::from_text("body=round; skin=rosy:peach; hair=horseshoe:brown; face=moustache:brown; top=argyle:plum/amber; bottoms=checks:amber/plum; shoes=golf:cream/brown; gloves=golf:cream");
-    all.push(Seat::new(golfer, stand(PUTTS.0, 0.0, PUTTS.1 - 0.52, 0.0), Way::Putt).wearing(Joint::HandR, putter()));
+    all.push(Seat::new(golfer, stand(PUTTS.0, 0.02, PUTTS.1 - 0.52, 0.0), Way::Putt).wearing(Joint::HandR, putter()));
     staff_about(&mut all);
     // One stands right beside them: only what their shape doesn't need goes.
-    all.into_iter().map(|it| it.simpler(0.004)).collect()
+    all.into_iter().map(|it| it.simpler(0.002)).collect()
 }
 
 /// Those who work here, but don't deal.
@@ -123,7 +124,7 @@ fn staff_about(all: &mut Vec<Seat>) {
         (-7.95, -79.75, 2.3, "body=tall; skin=plain:copper; hair=short:black; face=moustache:black"),
         (-18.15, -97.3, 0.6, "body=compact; skin=plain:umber; hair=curls:black; glasses=round:black"),
     ] {
-        all.push(Seat::new(uniform(rest), stand(x, 0.0, s, turn), Way::Serve).wearing(Joint::HandR, drinks()));
+        all.push(Seat::new(uniform(rest), stand(x, 0.02, s, turn), Way::Serve).wearing(Joint::HandR, drinks()));
     }
 }
 
