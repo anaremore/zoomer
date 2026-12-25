@@ -962,6 +962,9 @@ struct Built {
     people: Vec<crate::crowd::Made>,
 }
 
+/// Lower than this many meters it is flat ground, which has nothing under it to throw a shadow on.
+const FLAT: f32 = 1.0;
+
 struct BuiltPiece {
     lamps: Vec<Lamp>,
     /// The box around it.
@@ -970,6 +973,8 @@ struct BuiltPiece {
     /// The whole of it, and simpler ones for further away. Each in one part or two, the second
     /// for ground with lamps, with their heights.
     versions: Vec<Vec<Option<(Mesh, f32)>>>,
+    /// What throws the shadows of all of it, if nothing that is seen does.
+    shade: Vec<Mesh>,
     /// Painted as the lamps of a room show it. No sun gets in, so it neither looks at the sun's shadows nor throws any:
     /// the house around it does.
     lamplit: bool,
@@ -1054,9 +1059,12 @@ fn build_course(road: Road, mode: Mode) -> Built {
             }
         }
     }
+    // The city is full of what is too small for its shadow to be seen, even up close. So the first of its simpler versions
+    // throws them all, with no more than that takes: further away than that one is drawn there are no shadows. Its night never ends.
+    let light = (road == Road::MidnightSpiral).then(|| courses::stage(road).look.light_from);
     // The whole of each up close, then simpler ones for further away.
-    let versions = pieces.iter().flat_map(|piece| [None].into_iter().chain(piece.afar.iter().map(|a| Some(a.1))).map(move |less| (piece, less)));
-    let mut built = build_all(versions.map(|(piece, less)| {
+    let versions = pieces.iter().flat_map(|piece| [None].into_iter().chain(piece.afar.iter().map(|a| Some(a.1))).enumerate().map(move |(i, less)| (piece, i, less)));
+    let mut built = build_all(versions.map(|(piece, i, less)| {
         move || {
             let far = less.map(|less| match less {
                 Less::Faces(least) => piece.shape.from_afar(least),
@@ -1070,16 +1078,23 @@ fn build_course(road: Road, mode: Mode) -> Built {
                 let (low, high) = part.bounds();
                 (part.build(), high.y - low.y)
             };
-            whole.iter().map(|part| (!part.is_empty()).then(|| mesh(part))).collect::<Vec<_>>()
+            let meshes = whole.iter().map(|part| (!part.is_empty()).then(|| mesh(part))).collect::<Vec<_>>();
+            let tall = whole.iter().zip(&meshes).filter(|(_, mesh)| mesh.as_ref().is_some_and(|m| m.1 >= FLAT));
+            let shade = light.filter(|_| i == 1).map(|from| tall.filter_map(|(part, _)| part.shade(from)).collect::<Vec<_>>());
+            (meshes, shade)
         }
     }))
     .into_iter();
-    let pieces = pieces.into_iter().map(|piece| BuiltPiece {
-        versions: built.by_ref().take(piece.afar.len() + 1).collect(),
-        lamplit: piece.shape.is_lamplit(),
-        bounds: piece.shape.bounds(),
-        lamps: piece.lamps,
-        afar: piece.afar,
+    let pieces = pieces.into_iter().map(|piece| {
+        let (versions, shade): (Vec<_>, Vec<_>) = built.by_ref().take(piece.afar.len() + 1).unzip();
+        BuiltPiece {
+            versions,
+            shade: shade.into_iter().flatten().flatten().collect(),
+            lamplit: piece.shape.is_lamplit(),
+            bounds: piece.shape.bounds(),
+            lamps: piece.lamps,
+            afar: piece.afar,
+        }
     });
     let pieces = pieces.collect();
     let finish = finish.map(|finish| finish(mode)).filter(|f| !f.is_empty()).map(|f| f.build());
@@ -1180,7 +1195,12 @@ pub fn spawn_world(
             lit.0.push(lamps);
         }
         let versions = std::mem::take(&mut pieces[i].versions);
+        for shade in std::mem::take(&mut pieces[i].shade) {
+            commands.spawn((Ground, Mesh3d(meshes.add(shade)), MeshMaterial3d(look.ink.clone()), Transform::default(), RenderLayers::layer(SHADE)));
+        }
         let piece = &pieces[i];
+        // See `build_course`.
+        let shaded = road == Road::MidnightSpiral;
         let versions: Vec<Vec<_>> = versions
             .into_iter()
             .map(|parts| parts.into_iter().map(|part| part.map(|(mesh, height)| (meshes.add(mesh), height))).collect())
@@ -1200,13 +1220,10 @@ pub fn spawn_world(
                     it.insert(range.clone());
                 }
                 let next = versions.get(i + 1).and_then(|v| v.get(k)?.as_ref());
-                // The city is full of what is too small for its shadow to be seen, even up close.
-                let simpler = blunt || road == Road::MidnightSpiral && i == 0 && next.is_some();
-                // Flat ground has nothing under it to throw a shadow on.
-                if simpler || *height < 1.0 || piece.lamplit {
+                if blunt || *height < FLAT || piece.lamplit || shaded {
                     it.insert(NotShadowCaster);
                 }
-                if simpler && let Some((mesh, 1.0..)) = next {
+                if blunt && let Some((mesh, FLAT..)) = next {
                     commands.spawn((Ground, Mesh3d(mesh.clone()), MeshMaterial3d(look.ink.clone()), Transform::default(), range.clone(), RenderLayers::layer(SHADE)));
                 }
             }
