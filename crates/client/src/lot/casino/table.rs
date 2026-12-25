@@ -569,7 +569,7 @@ pub fn play(
         sounds.write(UiSound::Move);
     }
     me.mouse = at.unwrap_or(me.mouse);
-    let clicked = me.over.filter(|_| mouse.just_pressed(MouseButton::Left));
+    let clicked = me.over.filter(|_| c.click);
     // Held down, those for the bet go on.
     me.pressed = if mouse.pressed(MouseButton::Left) && matches!(me.over, Some(LESS | MORE)) { me.pressed + dt } else { 0.0 };
     let goes_on = me.pressed > 0.4 && (me.pressed / 0.09) as u32 != ((me.pressed - dt) / 0.09) as u32;

@@ -77,8 +77,8 @@ with it. Everything can be left out:
   like are those of all five. It takes 10 to 15 minutes, and no event longer than `match_minutes`.
 - The mode `downhill` is four rounds down a hill without engines, in cars that the server draws. It needs no `course` and is
   a race there. Contact is always on, damage off, and it takes 8 to 12 minutes, whatever `match_minutes` says.
-- The mode `car meet` is a parking lot to hang out in. Its `course` is `Fairway Mall`, unless it says `The Lucky Lie`. That one
-  has blackjack, poker and slots for style points, dealt by the server. It has no traffic and no damage, and `match_minutes`
+- The mode `car meet` is a parking lot to hang out in. Its `course` is `Fairway Mall`, unless it says `The Lucky Lie`,
+  `The Driving Range` or `The Loft`. The Lucky Lie has blackjack, poker and slots for style points, dealt by the server. It has no traffic and no damage, and `match_minutes`
   doesn't matter there. It begins with one person, whoever comes later joins at once, and it is over when nobody is left. Whoever neither
   moves, talks nor plays anything there for `idle_minutes` is let go.
 - The course `Putt Palace` is nine holes of mini golf. It is always golf without traffic, whatever
@@ -220,8 +220,7 @@ Friends need `"address"` in `ZOOMER_CONFIG`, for the same reason as the leaderbo
 of matches. `/health` says `friends on` or `friends off`. With `ZOOMER_BOARDS` a question
 waits up to 30 days for somebody who isn't there. Without it both have to be there at some time. The
 server keeps no lists of friends. Keeping blocked players out of a lobby needs `"address"` too, as without it the
-server doesn't know who anybody is. From this version on the file of the leaderboards has a new layout. It is changed
-by itself at the first start, and older servers can't open it after that, so make a backup before.
+server doesn't know who anybody is.
 
 ## How it stays in sync
 

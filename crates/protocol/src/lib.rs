@@ -1140,7 +1140,7 @@ impl Room {
             && self.table.as_ref().is_none_or(cards::Table::is_sane)
             && self.poker.as_ref().is_none_or(poker::Table::is_sane)
             && self.settled.len() <= cards::SETTLED && self.settled.iter().all(cards::Settled::is_sane)
-            && self.slots.len() <= MAX_PLAYERS
+            && self.slots.len() <= MAX_PLAYERS && self.slots.iter().all(slots::Play::is_sane)
             && self.tees.len() <= MAX_PLAYERS
             && self.players.iter().all(|p| p.card.is_sane() && p.suggests.is_none_or(|e| e.is_valid()))
             && self.players.iter().all(|p| p.color < COLORS && (p.slot as usize) < MAX_PLAYERS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
@@ -1344,7 +1344,7 @@ mod tests {
             heist: Some(Heist { round: 7, of: 8, robber: 3 }),
             hole: Some([cards::Card(51); 2]),
             settled: vec![cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }; cards::SETTLED],
-            slots: vec![slots::Play { player: u8::MAX, machine: u8::MAX, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }), last: Some((u32::MAX, 36)), roll: Some(slots::Roll { hits: 2, at: 9, from: 8, hard: true, until: u32::MAX }) }; MAX_PLAYERS],
+            slots: vec![slots::Play { player: u8::MAX, machine: sim::casino::DOLLAH as u8, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }), last: Some((u32::MAX, 36)), roll: Some(slots::Roll { hits: 2, at: 9, from: 8, hard: true, until: u32::MAX }) }; MAX_PLAYERS],
             tees: vec![tees::Shot { player: u8::MAX, count: u32::MAX, drive: tees::Drive { mat: 3, aim: -127, power: u8::MAX } }; MAX_PLAYERS],
             poker: Some(poker::Table {
                 last: vec![(u8::MAX, cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }); 3 * MAX_PLAYERS],
@@ -1519,6 +1519,13 @@ mod tests {
         let bytes = encode_greeting(&greeting);
         assert!(bytes.len() < MAX_TO_CLIENT - 100, "{}", bytes.len());
         assert_eq!(decode_greeting(&bytes), Ok(greeting));
+
+        let ill = |change: fn(&mut slots::Play)| {
+            let mut room = room();
+            change(&mut room.slots[0]);
+            decode_to_client(&encode(&ToClient::Room(room))) == Err(Error::Malformed)
+        };
+        assert!(ill(|p| p.roll.as_mut().unwrap().at = 10) && ill(|p| p.last = Some((1, 1000))) && ill(|p| p.machine = u8::MAX) && ill(|p| p.bunker.as_mut().unwrap().dig = 3));
 
         let wild = ToServer::Suggest(Some(Event { mode: Mode::Race, road: 200 }));
         assert_eq!(decode_to_server(&encode(&wild)), Err(Error::Malformed));

@@ -9,7 +9,7 @@ could change theirs, so play on servers of people you trust.
 | To | What | When |
 | --- | --- | --- |
 | GitHub | A question for the newest version. It has nothing in it about you, though GitHub sees your IP address as any website does. | Soon after the start and every 6 hours, never during a round. Settings, Player, "Look for newer versions" turns it off. |
-| The server you typed in | Your name, car, looks and plate, where you drive, results, chat, and your voice if you turned it on | While you play with others |
+| The server you typed in | Your name, car, looks and plate, where you drive, results, your bets in the casino, chat, and your voice if you turned it on | While you play with others |
 | The same server | Rounds you play alone, signed by your game, with your name | When such a round starts or ends. Settings, Player, "You on the leaderboards" hides your name or keeps you off them. |
 | The same server | A question for this week's traffic and for the best results on a course, with your player ID so that it finds your row | When you open "Today's drive" or the leaderboards |
 | The same server | The friend codes of your friends, and where you are | While the game runs, if you have friends in the list. "Appear offline" hides where you are. |
@@ -20,7 +20,7 @@ name of your computer or of your account on it.
 ## What others see
 
 - **In your lobby:** your name, looks and results. Your friend code stays the same, so people you played with can
-  recognise you under another name.
+  recognise you under another name. At a casino table they see what you bet and win.
 - **Everybody on the server:** the list of lobbies, with their names. Yours is called after you unless you type
   something else.
 - **Friends:** whether you are playing, and in which lobby. They don't see who your other friends are.
@@ -46,6 +46,7 @@ game nor the server records anything.
 | That you want to be left off the boards | Up to a year |
 | Friend requests and answers, with your name | Until the other game picks them up, 30 days at most |
 | Chat | The last 20 lines, in memory only, until the lobby ends |
+| Bets and hands in the casino | In memory only, until the lobby ends |
 | Wins of the evening | In memory only, until the lobby ends |
 | Whom you blocked | In memory only, while you are in a lobby, and not as a list of names or codes. The server can only tell whether somebody it meets there is one of them |
 | Voice, positions, IP addresses | In memory only, while they are needed |

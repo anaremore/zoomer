@@ -157,6 +157,10 @@ pub struct Controls {
     away: bool,
     /// Buttons that have been held since then. They count once they were let go.
     stale: Vec<usize>,
+    /// The left mouse button went down, and not only to bring the window back to the front.
+    pub click: bool,
+    /// Seconds for which a click still counts as that.
+    returns: f32,
     /// How far every action is pressed on each device, 0..1.
     now: [[f32; Action::ALL.len()]; 3],
     /// Pressed in this frame, on any of them.
@@ -192,6 +196,8 @@ impl Controls {
             before: Vec::new(),
             away: false,
             stale: Vec::new(),
+            click: false,
+            returns: 0.0,
             now: [[0.0; Action::ALL.len()]; 3],
             new: [false; Action::ALL.len()],
             turn: 0.0,
@@ -255,6 +261,12 @@ impl Controls {
         if away || was {
             self.new = [false; Action::ALL.len()];
         }
+    }
+
+    /// The window and the button may be told of in two frames, whichever comes first.
+    fn clicks(&mut self, down: bool, dt: f32) {
+        self.click = down && !self.away && self.returns == 0.0;
+        self.returns = if self.away { RETURNS } else { (self.returns - dt).max(0.0) };
     }
 
     /// Sorts what is pressed by what the player wants it to do.
@@ -360,6 +372,8 @@ impl Pedals {
     }
 }
 
+/// How long after the window came back to the front a click is not for the game, in seconds.
+const RETURNS: f32 = 0.1;
 /// How far the mouse is pulled to lean all the way.
 const MOUSE_LEANS: f32 = 160.0;
 
@@ -381,6 +395,7 @@ pub fn read(
     // Runs without anybody have no wheel, and never have the window in front.
     let away = c.link.is_some() && !window.iter().any(|w| w.focused);
     c.hear(away, &keys, &settings);
+    c.clicks(mouse.just_pressed(MouseButton::Left), time.delta_secs());
     let pressed = |b: usize| c.wheel.buttons.contains(&b) && !c.before.contains(&b);
     if !game.hands_off {
         let before = settings.wheel_strength;
@@ -500,7 +515,7 @@ pub fn read(
             run: c.holds(Action::Run),
             jump: c.newly(Action::Jump),
             fix: c.holds(Action::Fix),
-            punch: c.newly(Action::Punch) || mouse.just_pressed(MouseButton::Left),
+            punch: c.newly(Action::Punch) || c.click,
             ..Input::default()
         }
     } else if game.world.car.kind.is_bike() {
@@ -802,5 +817,19 @@ mod tests {
         hear(&mut c, false, &[pad::A], 0.0);
         hear(&mut c, false, &[pad::RIGHT_STICK, pad::A], 0.0);
         assert!(c.newly(Action::Talk) && c.holds(Action::Talk) && !c.wheel.buttons.contains(&pad::A));
+    }
+
+    #[test]
+    fn the_click_that_brings_the_window_back_presses_nothing() {
+        let mut c = Controls::new(false);
+        let mut click = |away: bool, down: bool| {
+            c.away = away;
+            c.clicks(down, 1.0 / 60.0);
+            c.click
+        };
+        assert!(click(false, true) && !click(false, false) && !click(true, true));
+        // In the same frame, and in the one after.
+        assert!(!click(false, true) && !click(false, true));
+        assert!((0..6).all(|_| !click(false, false)) && click(false, true));
     }
 }

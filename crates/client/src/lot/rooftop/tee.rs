@@ -234,7 +234,7 @@ pub fn prompt(game: &Game, me: &Golfer, names: Names) -> Option<String> {
 }
 
 /// Reads what the player wants. Runs after the controls, and takes them from the walker.
-pub fn play(time: Res<Time<Real>>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, (game, session): (Res<Game>, Res<Session>), mut c: ResMut<Controls>, mut me: ResMut<Golfer>, mut sounds: MessageWriter<UiSound>) {
+pub fn play(time: Res<Time<Real>>, keys: Res<ButtonInput<KeyCode>>, (game, session): (Res<Game>, Res<Session>), mut c: ResMut<Controls>, mut me: ResMut<Golfer>, mut sounds: MessageWriter<UiSound>) {
     let dt = time.delta_secs().min(0.1);
     let me = &mut *me;
     if me.plays() && (!is_here(&game) || game.world.foot.is_none() || game.world.phase != Phase::Playing || session.watching) {
@@ -266,7 +266,7 @@ pub fn play(time: Res<Time<Real>>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<B
     me.aim = (me.aim + c.raw.steer * dt * if me.rises.is_some() { 0.12 } else { 0.55 }).clamp(-WIDE, WIDE);
     // The gas does it too, for those whose hands are on a wheel.
     let gas = c.raw.throttle > 0.5;
-    let taps = c.confirm || keys.just_pressed(KeyCode::Space) || mouse.just_pressed(MouseButton::Left) || gas && !me.held;
+    let taps = c.confirm || keys.just_pressed(KeyCode::Space) || c.click || gas && !me.held;
     me.held = gas;
     if let Some(t) = &mut me.rises {
         *t += dt;

@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
-use sim::casino::DOLLAH;
+use sim::casino::{DOLLAH, MACHINES};
 
 /// What every pull costs.
 pub const STAKE: u32 = 25;
@@ -16,6 +16,8 @@ pub const ENTRY: u32 = 2;
 /// What points and the golden ball bring in each dig. The third thing down there is an old boot, and only after a
 /// golden ball there is another dig. On average that is eight stakes, see the test.
 pub const FINDS: [[u32; 2]; 3] = [[4, 6], [6, 8], [10, 20]];
+/// More than that nobody brings home from there, in stakes.
+pub const MOST: u32 = ENTRY + 6 + 8 + 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Symbol {
@@ -189,6 +191,13 @@ pub struct Play {
 }
 
 impl Play {
+    pub fn is_sane(&self) -> bool {
+        usize::from(self.machine) < MACHINES
+            && self.bunker.is_none_or(|b| usize::from(b.dig) < FINDS.len() && b.won <= MOST && b.picked.is_none_or(|(trap, _)| trap < 3))
+            && self.roll.is_none_or(|r| r.hits <= HITS && [r.at, r.from].iter().all(|s| usize::from(*s) < SPOTS.len()))
+            && self.last.is_none_or(|(_, stakes)| stakes <= SPOTS[SPOTS.len() - 1])
+    }
+
     /// How many stakes the open bunker or driveway would bring if it ended now.
     pub fn bonus(&self) -> Option<u32> {
         self.bunker.map(|b| b.won).or(self.roll.map(|r| r.brings()))
