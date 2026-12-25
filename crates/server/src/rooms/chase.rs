@@ -51,6 +51,9 @@ impl Party {
 
     /// Everybody's place on the grid: the robber's comes first.
     pub(super) fn order(&self) -> Vec<u8> {
+        if self.setup.is_tug() {
+            return self.sides();
+        }
         let mut ids: Vec<u8> = self.seats.iter().filter(|s| s.playing).map(|s| s.id).collect();
         if let Some(robbery) = &self.robbery {
             ids.sort_by_key(|id| *id != robbery.heist.robber);

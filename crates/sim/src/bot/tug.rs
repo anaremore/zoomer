@@ -2,10 +2,12 @@
 
 use super::*;
 use super::pursuit::{Aim, facing, go};
-use crate::tug::{RADIUS, Tug, way};
+use crate::tug::{MIDDLE, RADIUS, Tug, way};
 
 /// Seconds that it takes to turn round in front of a ball that rolls this way.
 const ROUND: f32 = 4.0;
+/// How far behind the middle they wait for the next ball.
+const WAITS: f32 = 15.0;
 
 pub(super) fn decide(w: &World, tug: &Tug) -> Input {
     if w.crashed > 0.0 || w.foot.is_some() {
@@ -14,6 +16,12 @@ pub(super) fn decide(w: &World, tug: &Tug) -> Input {
     let (car, ball, mine) = (&w.car, tug.shown(), way(w.me.into()));
     let spec = car.kind.spec();
     let nose = spec.half_length;
+    if tug.game.over.is_some() {
+        return Input { brake: f32::from(car.speed > 0.5), ..Input::default() };
+    }
+    if tug.game.is_up(w.tick) && let Some(waits) = wait(w, mine) {
+        return waits;
+    }
     // How far the ball is ahead, the way we push, and how fast it comes.
     let (ahead, comes) = ((ball.s - car.s) * mine, -ball.vs * mine);
     let right_way = facing(car) == mine;
@@ -43,6 +51,20 @@ pub(super) fn decide(w: &World, tug: &Tug) -> Input {
     // Slow enough at the end of it to swing round there and not much later.
     let most = if back { (2.0 * 9.0 * (lead - ahead).max(0.0) + (14.0 + comes.max(0.0)).squared()).sqrt() } else { 14.0 };
     go(w, &Aim { way: if back { -mine } else { mine }, line, most })
+}
+
+/// On one's own half, facing the middle, until the ball is down. None for whoever has to turn round first.
+fn wait(w: &World, mine: f32) -> Option<Input> {
+    let left = (MIDDLE - w.car.s) * mine - WAITS;
+    if left < 0.0 || facing(&w.car) != mine {
+        return None;
+    }
+    if left < 2.0 {
+        return Some(Input { brake: f32::from(w.car.speed > 0.5), ..Input::default() });
+    }
+    // Side by side, not in line.
+    let line = Some((if w.me / 2 == 0 { 1.85 } else { -1.85 } * mine, 0.2));
+    Some(go(w, &Aim { way: mine, line, most: (2.0 * 7.0 * left).sqrt() }))
 }
 
 /// At a point on the ball a little off its middle, so that it rolls back to the middle of the road.

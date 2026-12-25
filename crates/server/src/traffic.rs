@@ -202,6 +202,11 @@ impl Traffic {
         self.world.hear_effort(slot.into(), effort, car);
     }
 
+    /// How many of each team push the giant ball, and how many have left.
+    pub fn teams(&mut self, play: [usize; 2], left: [usize; 2]) {
+        self.world.teams_of_tug(play, left);
+    }
+
     /// How the giant ball lies, if there is one.
     pub fn tug(&self) -> Option<protocol::Tug> {
         self.world.tug_stand().map(|s| protocol::Tug::of(&s))

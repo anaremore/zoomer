@@ -11,11 +11,28 @@ use crate::*;
 pub const RADIUS: f32 = 2.8;
 /// Tonnes. So light that those who come back to it can turn it round: with 8 whoever pushed first went on pushing. But
 /// with less, four cars on slow lines make it rattle.
-const MASS: f32 = 3.5;
+const MASS: f32 = 4.0;
 /// Where it lies at first.
 pub const MIDDLE: f32 = 1500.0;
 /// How far from it everybody starts.
 const APART: f32 = 60.0;
+/// How far the goals are from the middle, and the ends of the road behind them. As the ball is hard fought for, it takes
+/// half a minute that far: with 320 m hardly anybody ever scored.
+pub const GOAL: f32 = 120.0;
+pub const END: f32 = GOAL + 60.0;
+/// So many goals win at once. After so many steps whoever has more does.
+pub const ENOUGH: u8 = 3;
+pub const LASTS: u32 = 240 * TICK_RATE;
+/// The next ball falls so many steps after a goal: time for everybody to drive back. And it is played for so long at least.
+pub const NEXT: u32 = 7 * TICK_RATE;
+const AT_LEAST: u32 = 20 * TICK_RATE;
+/// With as many goals it goes by whose half the ball lies in, if it is so many meters from the middle.
+const YARD: f32 = 5.0;
+/// Whoever is alone against two gives the ball so many tenths of what they push. With 15 they won one match in five.
+const ALONE: u8 = 20;
+/// How high the next ball hangs, and how long it falls.
+const HIGH: f32 = 45.0;
+const FALLS: f32 = 1.6;
 /// What rolling costs it: kN, and kN for every m/s.
 pub const ROLLING: (f32, f32) = (2.0, 4.0);
 /// The road is hollow for it, so it comes back to the middle: this much at the wall, and less on the way there (m/s²).
@@ -86,6 +103,11 @@ pub fn way(slot: usize) -> f32 {
     if slot % 2 == 0 { 1.0 } else { -1.0 }
 }
 
+/// The team of a place on the grid: 0 pushes down the road.
+pub fn team(slot: usize) -> usize {
+    slot % 2
+}
+
 /// What a car weighs here, in tonnes. With their real weights trucks would decide every match.
 pub fn weight(kind: CarKind) -> f32 {
     1.4 * (kind.spec().mass / 1.4).cube_root()
@@ -149,9 +171,10 @@ impl Giant {
         });
         loop {
             let (mut all, mut mass) = (push, (MASS, MASS));
-            for ((hand, n), _) in hands.0.iter().zip(&ns).zip(&on).filter(|h| *h.1) {
-                all = plus(all, hand.lean, seconds);
-                mass = (mass.0 + hand.weight * n.0.squared(), mass.1 + hand.weight * n.1.squared());
+            for i in (0..PLAYERS).filter(|&i| on[i]) {
+                let (hand, n, much) = (&hands.0[i], ns[i], hands.2[i]);
+                all = plus(all, hand.lean, seconds * much);
+                mass = (mass.0 + hand.weight * much * n.0.squared(), mass.1 + hand.weight * much * n.1.squared());
             }
             let (vx, vs) = (self.vx + all.0 / mass.0, self.vs + all.1 / mass.1);
             let speed = vx.long_side(vs);
@@ -180,13 +203,13 @@ impl Giant {
     }
 }
 
-/// Those who lean on it, and what each of them gives it while it moves.
-struct Hands([Hand; PLAYERS], [Pair; PLAYERS]);
+/// Those who lean on it, what each of them gives it while it moves, and how much of that it gets.
+struct Hands([Hand; PLAYERS], [Pair; PLAYERS], [f32; PLAYERS]);
 
 impl Hands {
-    fn of(all: &[Hand; PLAYERS], leans: impl Fn(usize) -> bool) -> Self {
+    fn of(all: &[Hand; PLAYERS], game: &Game, leans: impl Fn(usize) -> bool) -> Self {
         let hand = |i: usize| if leans(i) { all[i] } else { Hand::default() };
-        Self(std::array::from_fn(hand), [(0.0, 0.0); PLAYERS])
+        Self(std::array::from_fn(hand), [(0.0, 0.0); PLAYERS], std::array::from_fn(|i| game.help_for(i)))
     }
 }
 
@@ -237,6 +260,52 @@ pub struct Hand {
     pub weight: f32,
 }
 
+/// How a match ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    Won(u8),
+    Draw,
+}
+
+/// How the match stands, by team.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Game {
+    pub goals: [u8; 2],
+    /// The step at which the ball comes down. Before that nobody can touch it.
+    pub drops: u32,
+    /// How many tenths of what they push the ball gets.
+    pub help: [u8; 2],
+    pub over: Option<Ending>,
+}
+
+impl Default for Game {
+    fn default() -> Self {
+        Self { goals: [0; 2], drops: 0, help: [10; 2], over: None }
+    }
+}
+
+impl Game {
+    fn help_for(&self, slot: usize) -> f32 {
+        f32::from(self.help[team(slot)]) / 10.0
+    }
+
+    /// Whether the ball is out of everybody's reach.
+    pub fn is_up(&self, tick: u32) -> bool {
+        tick < self.drops
+    }
+
+    /// Whoever would win if it were over now.
+    fn leads(&self, ball: &Giant) -> Ending {
+        let far = ball.s - MIDDLE;
+        match self.goals[0].cmp(&self.goals[1]) {
+            std::cmp::Ordering::Greater => Ending::Won(0),
+            std::cmp::Ordering::Less => Ending::Won(1),
+            _ if far.abs() > YARD => Ending::Won(u8::from(far < 0.0)),
+            _ => Ending::Draw,
+        }
+    }
+}
+
 /// How the server says it stands at one step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stand {
@@ -244,6 +313,7 @@ pub struct Stand {
     pub ball: Giant,
     pub hands: [Hand; PLAYERS],
     pub kickoff: u8,
+    pub game: Game,
 }
 
 /// What only the server knows about a player.
@@ -264,6 +334,9 @@ struct Books {
 pub struct Tug {
     pub ball: Giant,
     pub kickoff: u8,
+    pub game: Game,
+    /// The team that scored last, as far as we have seen it.
+    pub lately: Option<u8>,
     pub hands: [Hand; PLAYERS],
     books: [Books; PLAYERS],
     /// The step of the server's last word.
@@ -290,6 +363,19 @@ impl Tug {
         Giant { x: self.ball.x + self.nudge.0, s: self.ball.s + self.nudge.1, ..self.ball }
     }
 
+    /// How far it still has to fall, in meters.
+    pub fn height(&self, tick: f32) -> f32 {
+        let left = (self.game.drops as f32 - tick) / TICK_RATE as f32;
+        // Faster and faster, like anything that falls.
+        let gone = (1.0 - left / FALLS).clamp(0.0, 1.0);
+        if left > 0.0 { HIGH * (1.0 - gone * gone) } else { 0.0 }
+    }
+
+    /// Seconds left to play, below 0 if this is the last ball. `go` is the step at which play began.
+    pub fn left(&self, tick: u32, go: u32) -> f32 {
+        ((go + LASTS) as f32 - tick as f32) / TICK_RATE as f32
+    }
+
     /// What of it is in the way of somebody who turns round.
     pub(crate) fn body(&self) -> Body {
         let b = self.shown();
@@ -304,6 +390,21 @@ impl Tug {
     /// What we had given it by then. If that is forgotten, the server knows about it.
     fn given_by(&self, tick: u32) -> Option<Pair> {
         self.given.get(tick as usize % KEPT).filter(|g| g.0 == tick).map(|g| g.1)
+    }
+
+    /// It is through a goal. The next one hangs over the middle.
+    fn score(&mut self, tick: u32) {
+        let by = usize::from(self.ball.s < MIDDLE);
+        let mut game = Game { drops: tick + NEXT, ..self.game };
+        game.goals[by] += 1;
+        if game.goals[by] >= ENOUGH {
+            // This one stays where it is.
+            self.game = Game { over: Some(Ending::Won(by as u8)), drops: self.game.drops, ..game };
+            return;
+        }
+        // As `hear_of_tug` fills it.
+        let books = std::array::from_fn(|i| Books { spent: if team(i) == by { self.books[i].spent } else { 0.0 }, ..Books::default() });
+        *self = Self { kickoff: self.kickoff.wrapping_add(1), game, books, ..Self::default() };
     }
 
     /// What they are guessed to have done counts as said already.
@@ -323,7 +424,7 @@ impl Tug {
 
     /// The others, who are guessed to go on leaning on it so many steps after the last word.
     fn others(&self, me: usize, since: u32) -> Hands {
-        Hands::of(&self.hands, |i| i != me && since <= COUNTS_ON)
+        Hands::of(&self.hands, &self.game, |i| i != me && since <= COUNTS_ON)
     }
 }
 
@@ -337,11 +438,12 @@ impl World {
     }
 
     /// Our own car against the ball, and then the ball rolls.
-    pub(crate) fn push_giant(&mut self) {
+    pub(crate) fn push_giant(&mut self, events: &mut Vec<Event>) {
         let Some(mut tug) = self.tug.take() else { return };
         let engine = std::mem::take(&mut tug.engine);
         let (mut push, mut wish) = ((0.0, 0.0), (0.0, 0.0));
-        if self.can_be_touched() {
+        let up = tug.game.is_up(self.tick) || tug.game.over.is_some();
+        if self.can_be_touched() && !up {
             let (kind, mut mine) = (self.car.kind, self.car.body());
             let (spec, weight) = (kind.spec(), weight(kind));
             let touch = Touch::of(&mine, spec.height, &tug.shown());
@@ -394,10 +496,14 @@ impl World {
         }
         tug.given[self.tick as usize % KEPT] = (self.tick, tug.sum);
         let mut others = tug.others(self.me.into(), tug.heard.map_or(u32::MAX, |at| self.tick.saturating_sub(at)));
-        tug.ball.step(self.road, push, &mut others);
+        if !up {
+            let much = tug.game.help_for(self.me.into());
+            tug.ball.step(self.road, (push.0 * much, push.1 * much), &mut others);
+        }
         let keep = 1.0 - FADE * DT;
         tug.nudge = (tug.nudge.0 * keep, tug.nudge.1 * keep);
         self.tug = Some(tug);
+        self.mind_ends((MIDDLE - END, MIDDLE + END), events);
     }
 
     /// What to tell the server about it.
@@ -411,24 +517,31 @@ impl World {
         let (me, tick, road) = (usize::from(self.me) % PLAYERS, self.tick, self.road);
         let Some(tug) = self.tug.as_mut().filter(|t| t.heard.is_none_or(|at| now.tick > at)) else { return };
         let applied = now.hands[me].applied;
-        if tug.kickoff != now.kickoff {
-            // Another ball, to which nobody has done anything.
-            *tug = Tug { ball: now.ball, kickoff: now.kickoff, engine: tug.engine, ..Tug::default() };
-        } else if tug.heard.is_none() && tug.sum == (0.0, 0.0) {
-            // Back in the middle of a match: what we did before counts.
-            tug.sum = applied;
-            tug.given.clear();
+        let back = tug.heard.is_none() && tug.sum == (0.0, 0.0);
+        if tug.kickoff != now.kickoff || back {
+            let by = (0..2).find(|&i| tug.heard.is_some() && now.game.goals[i] > tug.game.goals[i]);
+            if by.is_some_and(|by| by != team(me)) {
+                // Whoever let it in has a full tank again.
+                self.boost = 1.0;
+            }
+            // Another ball, to which nobody has done anything. Or back in the middle of a match: what we did before counts.
+            *tug = Tug { ball: now.ball, kickoff: now.kickoff, engine: tug.engine, sum: applied, lately: by.map(|b| b as u8), ..Tug::default() };
         }
+        tug.game = now.game;
         (tug.heard, tug.hands) = (Some(now.tick), now.hands);
         let before = tug.shown();
         let mut ball = now.ball;
         let mut was = tug.given_by(now.tick).unwrap_or(applied);
         let late = tick.saturating_sub(now.tick);
         // What we gave it and nobody there had heard of.
-        ball.catch_up(plus(was, applied, -1.0), late as f32 * DT, &mut tug.others(me, 0));
+        let much = tug.game.help_for(me);
+        let mine = |to: Pair, from: Pair| ((to.0 - from.0) * much, (to.1 - from.1) * much);
+        ball.catch_up(mine(was, applied), late as f32 * DT, &mut tug.others(me, 0));
         for at in now.tick + 1..=now.tick + late.min(KEPT as u32) {
             let sum = tug.given_by(at).unwrap_or(was);
-            ball.step(road, plus(sum, was, -1.0), &mut tug.others(me, at - now.tick));
+            if !tug.game.is_up(at) && tug.game.over.is_none() {
+                ball.step(road, mine(sum, was), &mut tug.others(me, at - now.tick));
+            }
             was = sum;
         }
         tug.ball = ball;
@@ -438,21 +551,37 @@ impl World {
 
     // ------------------------------------------------------------- On the server
 
-    /// The ball rolls on, pushed by those of whom there was word lately.
+    /// The ball rolls on, pushed by those of whom there was word lately, and the referee has a look.
     pub(crate) fn roll_giant(&mut self) {
-        let (tick, road) = (self.tick, self.road);
-        let Some(tug) = &mut self.tug else { return };
+        let (tick, road, go) = (self.tick, self.road, self.go);
+        let Some(tug) = self.tug.as_mut().filter(|t| t.game.over.is_none() && !t.game.is_up(tick)) else { return };
         for (hand, books) in tug.hands.iter_mut().zip(&tug.books) {
             if tick.saturating_sub(books.last.tick) > COUNTS_ON {
                 hand.lean = (0.0, 0.0);
             }
         }
-        let mut hands = Hands::of(&tug.hands, |_| true);
+        let mut hands = Hands::of(&tug.hands, &tug.game, |_| true);
         tug.ball.step(road, (0.0, 0.0), &mut hands);
         tug.credit(&hands);
         // To know later what was guessed for this step.
         tug.guessed.resize(KEPT, [(0.0, 0.0); PLAYERS]);
         tug.guessed[tick as usize % KEPT] = tug.hands.map(|h| h.applied);
+        if (tug.ball.s - MIDDLE).abs() >= GOAL {
+            tug.score(tick);
+        }
+        if tick >= (go + LASTS).max(tug.game.drops + AT_LEAST) {
+            tug.game.over = tug.game.over.or(Some(tug.game.leads(&tug.ball)));
+        }
+    }
+
+    /// Says how many of each team play, and how many it has lost for good. Whoever is alone against two gets help, and
+    /// against nobody there is no match.
+    pub fn teams_of_tug(&mut self, play: [usize; 2], left: [usize; 2]) {
+        let Some(game) = self.tug.as_mut().map(|t| &mut t.game).filter(|g| g.over.is_none()) else { return };
+        game.help = [0, 1].map(|i| if play[i] == 1 && play[1 - i] == 2 { ALONE } else { 10 });
+        if let Some(gone) = (0..2).find(|&i| play[i] == 0 && left[i] > 0) {
+            game.over = Some(Ending::Won(1 - gone as u8));
+        }
     }
 
     /// Takes in what a player says. `car` is theirs at that step as far as we know, if they sit in it and it
@@ -460,7 +589,7 @@ impl World {
     /// honest player on a bad line isn't blamed.
     pub fn hear_effort(&mut self, slot: usize, effort: Effort, car: Option<(CarKind, Body, bool)>) {
         let now = self.tick;
-        let Some(tug) = self.tug.as_mut().filter(|t| t.kickoff == effort.kickoff && slot < PLAYERS) else { return };
+        let Some(tug) = self.tug.as_mut().filter(|t| t.kickoff == effort.kickoff && slot < PLAYERS && t.game.over.is_none() && !t.game.is_up(effort.tick)) else { return };
         let (books, hand, ball) = (&mut tug.books[slot], tug.hands[slot], tug.ball);
         if effort.tick <= books.last.tick {
             return;
@@ -524,20 +653,82 @@ impl World {
         let push = plus(plus(applied, hand.applied, -1.0), refused, -1.0);
         tug.hands[slot] = Hand { applied, lean, weight: heavy * INERT };
         // The others take part in that.
-        let mut hands = Hands::of(&tug.hands, |i| i != slot);
-        tug.ball.catch_up(push, late, &mut hands);
+        let mut hands = Hands::of(&tug.hands, &tug.game, |i| i != slot);
+        let much = tug.game.help_for(slot);
+        tug.ball.catch_up((push.0 * much, push.1 * much), late, &mut hands);
         tug.credit(&hands);
     }
 
     /// How it stands, for everybody.
     pub fn tug_stand(&self) -> Option<Stand> {
-        self.tug.as_ref().map(|t| Stand { tick: self.tick, ball: t.ball, hands: t.hands, kickoff: t.kickoff })
+        self.tug.as_ref().map(|t| Stand { tick: self.tick, ball: t.ball, hands: t.hands, kickoff: t.kickoff, game: t.game })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The server's world, and how it stands after so many steps with the ball put somewhere first.
+    fn after(w: &mut World, steps: u32, s: f32) -> Game {
+        w.tug.as_mut().unwrap().ball.s = s;
+        (0..steps).for_each(|_| w.step_traffic(&mut Vec::new()));
+        w.tug.as_ref().unwrap().game
+    }
+
+    #[test]
+    fn goals_count_the_next_ball_falls_later_and_the_last_one_decides() {
+        let host = || {
+            let mut w = World::host(1, SPACINGS[NO_TRAFFIC as usize], Road::LongDrive, Mode::Race).with_tug();
+            w.tick = w.go;
+            w
+        };
+        let mut w = host();
+        let game = after(&mut w, 1, MIDDLE + GOAL + 0.1);
+        assert_eq!((game.goals, game.drops, game.over), ([1, 0], w.tick + NEXT, None));
+        let tug = w.tug.clone().unwrap();
+        assert_eq!((tug.ball, tug.kickoff), (Giant::default(), 1));
+        // Nobody can push one that is up, nor with what they did to the last one.
+        let body = Body { x: 0.0, y: 0.0, s: MIDDLE - 4.0, yaw: 0.0, vx: 0.0, vs: 5.0, spin: 0.0, half_width: 1.0, half_length: 2.2, mass: 1.4 };
+        let push = |w: &mut World, kickoff: u8| {
+            let effort = Effort { tick: w.tick, sum: (0.0, 5.0), lean: (0.0, 20.0), kickoff };
+            w.hear_effort(0, effort, Some((CarKind::Coupe, body, false)));
+            w.tug.as_ref().unwrap().ball.vs
+        };
+        assert_eq!((push(&mut w, 1), push(&mut w, 0)), (0.0, 0.0));
+        after(&mut w, NEXT, MIDDLE);
+        assert!(push(&mut w, 0) == 0.0 && push(&mut w, 1) > 0.0);
+        let game = after(&mut w, 1, MIDDLE - GOAL - 0.1);
+        assert_eq!(game.goals, [1, 1]);
+        for _ in 0..2 {
+            after(&mut w, NEXT, MIDDLE);
+            after(&mut w, 1, MIDDLE - GOAL - 0.1);
+        }
+        assert_eq!(w.tug.as_ref().unwrap().game.over, Some(Ending::Won(1)));
+
+        // When time is up: more goals, or whose half it lies in.
+        for (goals, s, over) in [([1, 0], -100.0, Ending::Won(0)), ([1, 1], -100.0, Ending::Won(1)), ([0, 0], 6.0, Ending::Won(0)), ([2, 2], 4.0, Ending::Draw)] {
+            let mut w = host();
+            w.tug.as_mut().unwrap().game.goals = goals;
+            assert_eq!(after(&mut w, LASTS - 1, MIDDLE).over, None);
+            assert_eq!(after(&mut w, 1, MIDDLE + s).over, Some(over));
+        }
+        // But a ball that has just come down is played for a while.
+        let mut w = host();
+        after(&mut w, LASTS - TICK_RATE, MIDDLE);
+        after(&mut w, 1, MIDDLE + GOAL + 0.1);
+        assert_eq!(after(&mut w, NEXT + AT_LEAST - 1, MIDDLE).over, None);
+        assert_eq!(after(&mut w, 1, MIDDLE).over, Some(Ending::Won(0)));
+
+        // One against two gets help, and against nobody has won, but only if somebody was there.
+        let mut w = host();
+        w.teams_of_tug([1, 2], [1, 0]);
+        assert_eq!(w.tug.as_ref().unwrap().game.help, [ALONE, 10]);
+        w.teams_of_tug([1, 0], [0, 0]);
+        assert_eq!((w.tug.as_ref().unwrap().game.help, w.tug.as_ref().unwrap().game.over), ([10; 2], None));
+        w.teams_of_tug([1, 0], [0, 1]);
+        assert_eq!(w.tug.as_ref().unwrap().game.over, Some(Ending::Won(0)));
+    }
 
     /// What each car can do with it alone. For reading.
     #[test]

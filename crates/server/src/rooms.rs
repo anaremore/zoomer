@@ -248,6 +248,8 @@ struct Party {
     green: Option<Green>,
     /// The match of Getaway.
     robbery: Option<chase::Robbery>,
+    /// The step at which a Tug of War was over.
+    tugged: Option<u32>,
     pit: Option<cards::Pit>,
     parlor: Option<poker::Parlor>,
     bunker: slots::Bunker,
@@ -472,6 +474,7 @@ impl Rooms {
             contact: Contact::default(),
             green: None,
             robbery: None,
+            tugged: None,
             pit: None,
             parlor: None,
             bunker: slots::Bunker::default(),
@@ -1226,7 +1229,7 @@ impl Party {
                 bot: s.bot.is_some(),
                 deaths: s.lives.deaths,
                 card: s.round.card,
-                best: if self.robbery.is_some() { s.loot } else { s.run.finished() },
+                best: if self.setup.is_tug() { self.goals_of(s) } else if self.robbery.is_some() { s.loot } else { s.run.finished() },
                 points: s.points,
                 result: s.result,
             })
@@ -1416,7 +1419,7 @@ impl Party {
 
     /// A match, one event of an evening, or one round of Getaway. False if there is none left.
     fn set_off(&mut self, now: u64) -> bool {
-        self.starts = None;
+        (self.starts, self.tugged) = (None, None);
         for seat in &mut self.seats {
             (seat.playing, seat.watching) = (!seat.away, false);
         }
@@ -1641,6 +1644,7 @@ impl Party {
         if self.setup.is_cut_up() {
             self.drive_highway(tick);
         } else {
+            self.count_sides();
             let Some(mut traffic) = self.traffic.take() else { return };
             let cars = self.seats.iter().filter_map(|s| s.obstacle(traffic.road(), tick)).collect();
             traffic.busy(self.seats.iter().filter(|s| s.playing && !s.gone).filter_map(Seat::busy));
@@ -2303,6 +2307,9 @@ impl Party {
         }
         if self.robbery.is_some() {
             return self.keep_chasing(tick, now);
+        }
+        if self.setup.is_tug() {
+            return self.keep_tugging(tick);
         }
         let hurried = self.hurry(tick);
         let Phase::Playing { deadline, .. } = self.phase else { return true };
@@ -4302,7 +4309,118 @@ mod tests {
         all
     }
 
-    /// What becomes of the giant ball without any goals. `RUNS` of `SECONDS` each, `KIND` puts all into one car, `SKILL`,
+    /// Whole matches of Tug of War: how long, the goals of both teams, and every goal with its second.
+    fn tug_match(run: u32, people: u8, bots: u8) -> (Table, String, f32, Vec<(f32, u8)>) {
+        let skill = Skill::ALL[run as usize % 2 + 1];
+        let config = Config { house: House::default().with_tug(), ..Config::default() };
+        let (mut t, mut crew, hired, code) = with_bots(Mode::Tug, 0, Bots { count: bots, skill }, config);
+        for i in 0..usize::from(people) {
+            t.enter(&format!("P{i}"), join(&code, "")).unwrap();
+            // They sit there and let a bot play.
+            crew.hire(Hired { key: t.seats[i].0.clone(), outbox: t.seats[i].1.clone(), who: (run as usize + i) % bots::CAST.len(), skill });
+        }
+        for i in 0..usize::from(people) {
+            t.say(i, ToServer::Ready(true)).unwrap();
+        }
+        let (mut goals, mut before) = (Vec::new(), [0; 2]);
+        for _ in 0..60 * 420 {
+            t.now += SECOND / 60;
+            t.rooms.tick(t.now);
+            hired.try_iter().for_each(|h| crew.hire(h));
+            let rooms = std::cell::RefCell::new(&mut t.rooms);
+            crew.work(t.now, |key, message| rooms.borrow_mut().receive(t.now, key, message), |key| panic!("{key:?} gave up"));
+            let party = &t.rooms.rooms[&code];
+            let Some(tug) = party.tug_so_far() else {
+                if party.card.is_some() {
+                    break;
+                }
+                continue;
+            };
+            let clock = (tug.tick as f32 - GO_TICK as f32) / TICK_RATE as f32;
+            for team in 0..2 {
+                if tug.goals[team] > before[team] {
+                    goals.push((clock, team as u8));
+                }
+            }
+            before = tug.goals;
+            if tug.over.is_some() && party.tugged.is_some() {
+                let clock = (party.tugged.unwrap() - GO_TICK) as f32 / TICK_RATE as f32;
+                (0..60 * 6).for_each(|_| {
+                    t.now += SECOND / 60;
+                    t.rooms.tick(t.now);
+                });
+                return (t, code, clock, goals);
+            }
+        }
+        panic!("it never ends");
+    }
+
+    #[test]
+    fn a_tug_of_war_ends_and_both_of_a_team_have_won() {
+        let (t, code, clock, goals) = tug_match(3, 2, 2);
+        let party = &t.rooms.rooms[&code];
+        let card = party.card.as_ref().unwrap();
+        println!("{clock} s, {goals:?}, {:?}", card.players.iter().map(|p| (p.slot, p.bot, p.result.unwrap().holed, p.result.unwrap().points, p.wins)).collect::<Vec<_>>());
+        assert!(card.players.len() == 4 && card.players.iter().all(|p| p.playing) && party.seats.iter().all(|s| s.strikes == 0));
+        let of = |team: u8| card.players.iter().filter(move |p| p.slot % 2 == team);
+        for team in 0..2 {
+            // Two people play against each other, each with a bot.
+            assert_eq!(of(team).filter(|p| p.bot).count(), 1);
+            let scored = goals.iter().filter(|g| g.1 == team).count() as u32;
+            assert!(of(team).all(|p| p.result.unwrap().points == scored));
+        }
+        let won = |team: u8| of(team).filter(|p| p.result.unwrap().holed && p.wins == 1).count();
+        assert!(matches!((won(0), won(1)), (2, 0) | (0, 2)), "a draw, or half a team");
+    }
+
+    /// How matches of bots go: how long a ball and a match last, how close it is, and whether one alone has a chance.
+    #[test]
+    #[ignore = "takes a while"]
+    fn tug_matches() {
+        let get = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u32>().ok());
+        let runs = get("RUNS").unwrap_or(40);
+        for (people, bots, name) in [(1, 3, "2 against 2"), (1, 1, "1 against 1"), (1, 2, "2 against 1")] {
+            let (next, done) = (std::sync::atomic::AtomicU32::new(0), std::sync::Mutex::new(Vec::new()));
+            std::thread::scope(|scope| {
+                for _ in 0..6 {
+                    scope.spawn(|| {
+                        loop {
+                            let run = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            if run >= runs {
+                                break;
+                            }
+                            let (t, code, clock, goals) = tug_match(run, people, bots);
+                            let won = t.rooms.rooms[&code].card.as_ref().unwrap().players.iter().find(|p| p.result.is_some_and(|r| r.holed)).map(|p| p.slot % 2);
+                            done.lock().unwrap().push((clock, goals, won));
+                        }
+                    });
+                }
+            });
+            let done = done.into_inner().unwrap();
+            let n = done.len() as f32;
+            let count = |f: &dyn Fn(&(f32, Vec<(f32, u8)>, Option<u8>)) -> bool| done.iter().filter(|d| f(d)).count() as f32 / n * 100.0;
+            // From when a ball is down to the goal.
+            let mut points: Vec<f32> = done.iter().flat_map(|d| d.1.iter().enumerate().map(|(i, g)| g.0 - if i == 0 { 0.0 } else { d.1[i - 1].0 + 9.0 })).collect();
+            points.sort_by(f32::total_cmp);
+            let lead = |goals: &[(f32, u8)]| {
+                let (mut by, mut first, mut swaps) = (0_i32, 0, 0);
+                for g in goals {
+                    by += if g.1 == 0 { 1 } else { -1 };
+                    if by != 0 && by.signum() != first {
+                        swaps += i32::from(first != 0);
+                        first = by.signum();
+                    }
+                }
+                swaps
+            };
+            let at = |share: usize| points.get(points.len() * share / 100).copied().unwrap_or(f32::NAN);
+            println!("{name}: a match {:.0} s, {:.1} goals, a ball {:.0} s (10% {:.0}, 90% {:.0}), three goals {:.0}%, team 0 wins {:.0}%, draws {:.0}%, the lead changes {:.0}%",
+                done.iter().map(|d| d.0).sum::<f32>() / n, points.len() as f32 / n, at(50), at(10), at(90),
+                count(&|d| [0, 1].iter().any(|t| d.1.iter().filter(|g| g.1 == *t).count() == 3)), count(&|d| d.2 == Some(0)), count(&|d| d.2.is_none()), count(&|d| lead(&d.1) > 0));
+        }
+    }
+
+    /// What becomes of the giant ball. `RUNS` of `SECONDS` each, `KIND` puts all into one car, `SKILL`,
     /// and `TRACE=run` shows one of them twice a second.
     #[test]
     #[ignore = "takes a while"]

@@ -1,7 +1,7 @@
 //! Tug of War: how hard everybody pushes, and where that got the ball. See `sim::tug`.
 
 use serde::{Deserialize, Serialize};
-use sim::{PLAYERS, tug::{Giant, Hand, Stand}};
+use sim::{PLAYERS, tug::{Ending, Game, Giant, Hand, Stand}};
 
 /// What a player's car does to the ball, at the step of the `State` it comes with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +41,13 @@ pub struct Tug {
     /// How heavy their cars are in that, in steps of 20 kg.
     pub weight: [u8; PLAYERS],
     pub kickoff: u8,
+    /// By team: goals, and how many tenths of what they push the ball gets.
+    pub goals: [u8; 2],
+    pub help: [u8; 2],
+    /// The step at which the ball comes down.
+    pub drops: u32,
+    /// The team that has won, or 2 for nobody.
+    pub over: Option<u8>,
 }
 
 impl Tug {
@@ -56,6 +63,10 @@ impl Tug {
             lean: stand.hands.map(|h| (half(h.lean.0), half(h.lean.1))),
             weight: stand.hands.map(|h| (h.weight * 50.0).round() as u8),
             kickoff: stand.kickoff,
+            goals: stand.game.goals,
+            help: stand.game.help,
+            drops: stand.game.drops,
+            over: stand.game.over.map(|o| if let Ending::Won(team) = o { team } else { 2 }),
         }
     }
 
@@ -69,6 +80,12 @@ impl Tug {
             ball: Giant { x: m(self.place.0), s: self.place.1 as f32 / 100.0, vx: m(self.speed.0), vs: m(self.speed.1) },
             hands: std::array::from_fn(hand),
             kickoff: self.kickoff,
+            game: Game {
+                goals: self.goals,
+                drops: self.drops,
+                help: self.help,
+                over: self.over.map(|o| if o < 2 { Ending::Won(o) } else { Ending::Draw }),
+            },
         }
     }
 }

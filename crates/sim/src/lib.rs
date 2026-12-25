@@ -1646,7 +1646,7 @@ impl World {
         }
         if self.tug.is_some() {
             // It goes on until the server says so.
-            return self.push_giant();
+            return self.push_giant(events);
         }
         if self.chase.is_some() {
             // It is over when the referee says so.

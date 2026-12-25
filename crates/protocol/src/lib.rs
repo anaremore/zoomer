@@ -595,7 +595,7 @@ pub struct Player {
     /// Of mini golf. Empty on the other courses.
     pub card: Card,
     /// Of Cut Up: the best run so far, without the one that is still going. In Getaway the points of
-    /// all rounds before this one.
+    /// all rounds before this one, and in a Tug of War the goals of their team.
     pub best: u32,
     /// Of Party Night, for each event so far.
     pub points: [u8; EVENTS],
@@ -640,8 +640,8 @@ impl Score {
     /// Whoever comes first in this order has won.
     pub fn order(&self, other: &Self, mode: Mode, road: sim::Road) -> std::cmp::Ordering {
         let score = match mode {
-            // Of all the races only Cut Up and Getaway go by points.
-            _ if matches!(mode, Mode::Golf | Mode::Getaway) || road == sim::Road::CutUp => self.total(road).total_cmp(&other.total(road)),
+            // Of all the races only Cut Up, Getaway and Tug of War go by points.
+            _ if matches!(mode, Mode::Golf | Mode::Getaway | Mode::Tug) || road == sim::Road::CutUp => self.total(road).total_cmp(&other.total(road)),
             _ => std::cmp::Ordering::Equal,
         };
         other.holed.cmp(&self.holed).then(score).then(self.finish.ticks.cmp(&other.finish.ticks))
@@ -1514,6 +1514,10 @@ mod tests {
                 lean: [(i8::MIN, i8::MIN); 4],
                 weight: [u8::MAX; 4],
                 kickoff: u8::MAX,
+                goals: [u8::MAX; 2],
+                help: [u8::MAX; 2],
+                drops: u32::MAX,
+                over: Some(u8::MAX),
             }),
         }
     }
@@ -1570,7 +1574,7 @@ mod tests {
         // After minutes of pushing, 60 times a second.
         let effort = Effort { sum: (-90_000, 700_000), lean: (-90, 240), kickoff: 3 };
         let hand = (-90_000, 700_000);
-        let tug = Tug { tick: 60_000, place: (-1020, 182_000), speed: (-400, 2200), applied: [hand; 4], lean: [(-12, 24); 4], weight: [140; 4], kickoff: 3 };
+        let tug = Tug { tick: 60_000, place: (-1020, 182_000), speed: (-400, 2200), applied: [hand; 4], lean: [(-12, 24); 4], weight: [70; 4], kickoff: 3, goals: [2, 1], help: [10, 15], drops: 60_000, over: None };
         let (up, down) = (encode(&effort).len(), encode(&tug).len());
         println!("giant ball: {up} B up, {down} B down");
         assert!(up < 16 && down < 60, "{up} {down}");

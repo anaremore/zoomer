@@ -434,10 +434,14 @@ impl World {
             spikes.used = true;
             self.go_flat(events);
         }
-        let end = if self.car.s > 0.0 { ENDS.1 } else { ENDS.0 };
-        let way = end.sign();
+        self.mind_ends(ENDS, events);
+    }
+
+    /// Nobody gets past the ends of a road that is closed there.
+    pub(crate) fn mind_ends(&mut self, ends: (f32, f32), events: &mut Vec<Event>) {
+        let (end, way) = if self.car.s > (ends.0 + ends.1) / 2.0 { (ends.1, 1.0) } else { (ends.0, -1.0) };
         if let Some(w) = &mut self.foot {
-            w.s = w.s.clamp(ENDS.0 + 0.5, ENDS.1 - 0.5);
+            w.s = w.s.clamp(ends.0 + 0.5, ends.1 - 0.5);
             return;
         }
         let nose = self.car.kind.spec().half_length;
