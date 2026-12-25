@@ -1153,6 +1153,7 @@ fn script() -> Vec<Step> {
         Do(|w| w.resource_mut::<Settings>().car = CarKind::Coupe),
         Wait(1.0),
         Shot("shop-buddy"),
+        Do(|w| w.resource_mut::<Settings>().car = CarKind::Scooter),
         LEFT,
         LEFT,
         LEFT,
