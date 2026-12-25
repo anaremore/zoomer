@@ -402,17 +402,21 @@ fn start(bots: &mut [Bot]) {
 /// Everybody is on the grid, in a place of their own, and stays there until the go.
 fn check_grid(bots: &mut [Bot]) {
     run(bots, 6, |b| b.iter().all(|b| b.world.as_ref().unwrap().tick > 600));
+    let mut seen = None;
     for bot in bots.iter() {
         let w = bot.world.as_ref().unwrap();
         assert!(w.intro_left().is_some());
         let mut places = vec![(bot.room().you, w.car.x, w.car.s)];
         places.extend(bot.session.remotes.iter().map(|r| (r.id, r.car.x, r.car.s)));
-        places.sort_by_key(|p| p.0);
         assert_eq!(places.len(), 4, "all visible in the introduction");
-        for (slot, p) in places.iter().enumerate() {
-            let (x, s) = sim::grid(slot);
-            assert!((p.1 - x).abs() < 0.02 && (p.2 - s).abs() < 0.02, "{places:?}");
-        }
+        let order: Vec<u8> = (0..4)
+            .map(|slot| {
+                let (x, s) = sim::grid(slot);
+                let here = places.iter().find(|p| (p.1 - x).abs() < 0.02 && (p.2 - s).abs() < 0.02);
+                here.unwrap_or_else(|| panic!("nobody in place {slot}: {places:?}")).0
+            })
+            .collect();
+        assert_eq!(*seen.get_or_insert(order.clone()), order, "chance decides, but it is the same for everybody");
     }
     run(bots, 8, |b| {
         for b in b.iter() {

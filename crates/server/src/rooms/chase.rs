@@ -3,6 +3,8 @@
 //! The referee is `sim::chase::Case`. It gets to see where everybody is, as far as we believe them,
 //! and nobody ever tells us that they were busted or got away.
 
+use std::cmp::Reverse;
+
 use protocol::{Heist, Pursuit};
 use sim::chase::{Case, Someone};
 
@@ -49,11 +51,19 @@ impl Party {
         true
     }
 
-    /// Everybody's place on the grid: the robber's comes first.
+    /// Everybody's place on the grid: the robber's comes first. On a road the back row has further to go, so chance
+    /// decides who gets it at first, and then whoever came last starts in front and the winner at the back.
     pub(super) fn order(&self) -> Vec<u8> {
         let mut ids: Vec<u8> = self.seats.iter().filter(|s| s.playing).map(|s| s.id).collect();
         if let Some(robbery) = &self.robbery {
             ids.sort_by_key(|id| *id != robbery.heist.robber);
+        } else if !self.setup.is_meet() && !self.setup.is_putt() {
+            // Tests have to know who stands where.
+            if !cfg!(test) {
+                super::night::shuffle(&mut ids);
+            }
+            // Behind them whoever is new, so that nobody gets to the front by leaving and coming back.
+            ids.sort_by_key(|id| Reverse(self.ranked.iter().position(|r| r == id).map_or(-1, |at| at as i32)));
         }
         ids
     }

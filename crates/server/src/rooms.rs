@@ -292,6 +292,8 @@ struct Party {
     card: Option<Room>,
     /// What those have won who left, for when they come back.
     wins: Vec<(Who, u8)>,
+    /// Who played the last match, from the first to the last. The next one starts the other way round.
+    ranked: Vec<u8>,
     /// Those the host has removed.
     barred: Vec<Barred>,
     /// Somebody is back who wasn't there, and nobody was told yet.
@@ -510,6 +512,7 @@ impl Rooms {
             starts: None,
             card: None,
             wins: Vec::new(),
+            ranked: Vec::new(),
             barred: Vec::new(),
             stale: false,
             tray: self.tray.clone(),
@@ -1550,6 +1553,7 @@ impl Party {
         self.chat.clear();
         self.barred.clear();
         self.wins.clear();
+        self.ranked.clear();
         (self.starts, self.card, self.tonight) = (None, None, None);
         self.lobby();
         if let Some(p) = &self.preset {
@@ -2292,6 +2296,7 @@ impl Party {
             return;
         }
         if playing && self.seats.iter().all(|s| !s.playing || s.result.is_some()) {
+            self.ranked = self.ranking();
             if self.tonight.is_some() {
                 return self.event_over();
             }
@@ -5229,6 +5234,29 @@ mod tests {
     }
 
     use protocol::{Rule, Stage};
+
+    #[test]
+    fn whoever_came_last_starts_in_front_of_the_next_match() {
+        let mut t = Table::new(4);
+        let slots = |t: &Table, who: &[usize]| who.iter().map(|i| t.seat(*i).slot).collect::<Vec<_>>();
+        t.start();
+        // The one who doesn't get to the end is behind everybody.
+        t.event(&[1, 3, 0]);
+        t.start();
+        assert_eq!(slots(&t, &[2, 0, 3, 1]), [0, 1, 2, 3]);
+        t.event(&[2, 0, 3, 1]);
+        // Leaving and coming back is no way to the front.
+        let code = t.seats[0].0.code.clone();
+        t.say(1, ToServer::Leave).unwrap();
+        let again = t.enter("P1", join(&code, "")).unwrap();
+        t.say(again, ToServer::Ready(true)).unwrap();
+        for i in [2, 3] {
+            t.say(i, ToServer::Back).unwrap();
+            t.say(i, ToServer::Ready(true)).unwrap();
+        }
+        t.say(0, ToServer::Start).unwrap();
+        assert_eq!(slots(&t, &[3, 0, 2, again]), [0, 1, 2, 3]);
+    }
 
     #[test]
     fn an_evening_has_points_and_whoever_is_last_picks_the_next_rule() {
