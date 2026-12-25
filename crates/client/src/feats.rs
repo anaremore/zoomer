@@ -368,7 +368,7 @@ const SHOWN_FOR: f32 = 6.0;
 
 /// The message about something that was earned, and since when it is up.
 #[derive(Component)]
-struct Unlocked(f32);
+pub struct Unlocked(f32);
 
 /// Never over the road, nor over anything else to read: in the sky on the right at a meet,
 /// below the picture at the end of a round, and in the corner of a page.
@@ -380,6 +380,7 @@ fn show(
     mut game: ResMut<Game>,
     mut news: ResMut<News>,
     mut shown: Query<(Entity, &mut Unlocked, &mut Node, &mut UiTransform)>,
+    notices: Query<&Visibility, With<crate::friends::Strip>>,
     mut sounds: MessageWriter<GameEvent>,
 ) {
     let ending = !menu.open && game.ending().is_some();
@@ -405,7 +406,9 @@ fn show(
     // The end itself only begins one frame after the last one of the round.
     let g = &*game;
     let ends = !menu.open && g.world.phase == Phase::Done && g.finale.is_none() && g.wreck.is_none() && !g.onlooker && !g.backdrop;
-    if news.0.is_empty() || drives || ends {
+    // News of a friend is in the same corner.
+    let taken = notices.iter().any(|seen| *seen != Visibility::Hidden);
+    if news.0.is_empty() || drives || ends || taken {
         return;
     }
     // At the end of a round played alone the card has a line for it.

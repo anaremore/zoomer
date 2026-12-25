@@ -575,7 +575,7 @@ fn keep(time: Res<Time<Real>>, mut exit: MessageReader<AppExit>, mut friends: Re
 
 /// The part that also runs with the pretend server.
 pub fn notices(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(Update, (hush.after(crate::net::Receive).after(run).before(crate::menu::drive), show));
+    app.add_systems(Startup, setup).add_systems(Update, (hush.after(crate::net::Receive).after(run).before(crate::menu::drive), show.before(crate::clips::Told)));
 }
 
 pub fn run(
@@ -665,8 +665,9 @@ fn hush(friends: Res<Friends>, settings: Res<Settings>, mut session: ResMut<Sess
 
 // ----------------------------------------------------------------- Notices
 
+/// Where news of a friend is told, one at a time.
 #[derive(Component)]
-struct Strip;
+pub struct Strip;
 #[derive(Component)]
 struct Words;
 
@@ -704,6 +705,7 @@ fn show(
     time: Res<Time<Real>>,
     mut friends: ResMut<Friends>,
     strip: Single<(&mut Visibility, &mut Node), With<Strip>>,
+    unlocked: Query<(), With<crate::feats::Unlocked>>,
     mut words: Single<&mut Text, With<Words>>,
     mut sounds: MessageWriter<UiSound>,
     mut now: Local<Option<(Notice, f32)>>,
@@ -723,6 +725,8 @@ fn show(
     }
     while on
         && now.is_none()
+        // That is in the same corner, and gone in a moment.
+        && unlocked.is_empty()
         && let Some(notice) = friends.notices.pop_front()
     {
         if friends.holds(&notice) {
