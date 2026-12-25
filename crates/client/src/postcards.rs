@@ -784,6 +784,10 @@ fn take(
             let s = game.world.car.s + s;
             game.world.foot = Some(sim::Walker { y: game.world.ground(x, s), ..sim::Walker::at(x, s, 0.0) });
         }
+        if let Some([.., help]) = card.trick.first() {
+            // Another one than they ride off with would not count.
+            settings.handling = sim::Help::ALL[*help as usize % 3];
+        }
         if card.act == "intro" {
             game.world.show_intro();
         }

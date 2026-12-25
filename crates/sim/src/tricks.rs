@@ -389,6 +389,40 @@ mod tests {
         }
     }
 
+    /// Whoever turns over in the air with one kind of help lands with it, whatever they choose on the way down.
+    #[test]
+    fn another_choice_of_help_counts_once_the_bike_stands() {
+        for then in [Help::Sim, Help::Relaxed] {
+            let mut w = riding(CarKind::DirtBike, Road::MovieStudio, 2224.0, 42.0);
+            w.played = TICK_RATE;
+            let turns = Input { trick: true, throttle: 1.0, help: Help::Sim, ..Input::default() };
+            does(&mut w, turns, 0.3, false);
+            assert!(w.car.balance().flying);
+            assert!(does(&mut w, Input { help: then, ..Input::default() }, 1.3, false).1, "{then:?}");
+        }
+        // The same goes for a walk around the bike, and then it does count.
+        let mut w = riding(CarKind::DirtBike, Road::LongDrive, 500.0, 0.0);
+        let sim = Input { help: Help::Sim, ..Input::default() };
+        does(&mut w, sim, 1.5, false);
+        does(&mut w, Input { door: true, ..sim }, DT, false);
+        assert!(w.foot.is_some());
+        does(&mut w, Input::default(), 1.0, false);
+        assert_eq!(w.riding, Some(Help::Sim));
+        (w.foot, w.car.speed) = (None, 25.0);
+        does(&mut w, Input { help: Help::Relaxed, throttle: 1.0, ..Input::default() }, 0.5, false);
+        assert_eq!(w.riding, Some(Help::Sim));
+        w.car.speed = 0.0;
+        does(&mut w, Input { help: Help::Relaxed, ..Input::default() }, 0.5, false);
+        assert_eq!(w.riding, Some(Help::Relaxed));
+        // And after a fall that puts them back on the road, though it rolls then.
+        let mut w = riding(CarKind::DirtBike, Road::Downhill, 500.0, 25.0);
+        w.played = TICK_RATE;
+        does(&mut w, sim, DT, false);
+        w.throw_off(crate::Blow::default(), &mut Vec::new());
+        does(&mut w, Input::default(), 3.0, false);
+        assert_eq!((w.riding, w.foot.is_none(), w.car.speed > 1.0), (Some(Help::Normal), true, true));
+    }
+
     #[test]
     fn leaning_with_the_stick_lifts_either_wheel() {
         for kind in BIKES {

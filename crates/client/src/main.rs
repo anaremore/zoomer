@@ -1210,7 +1210,7 @@ fn advance(
         }
         let bot = game.bot.then(|| putter.unwrap_or(game.thought));
         let drive = match &mut game.actor {
-            _ if i >= due.steered => default(),
+            _ if i >= due.steered => sim::Input { help: controls.drive.help, ..default() },
             Some(actor) => actor.drive(&mut game.world),
             None => match &mut game.watching {
                 Some(w) => w.inputs.take(),

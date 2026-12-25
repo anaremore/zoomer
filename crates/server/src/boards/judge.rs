@@ -17,7 +17,7 @@ use protocol::{Board, Unfit, Verdict};
 use sim::{Recording, TICK_RATE};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::store::mark;
+use super::store::{MARKS, mark};
 use crate::limits::{Bucket, network};
 
 /// Rounds that wait, and how much memory they may take.
@@ -244,7 +244,7 @@ impl Judge {
             let start = Instant::now();
             while start.elapsed() < SLICE {
                 for _ in 0..16 {
-                    if playback.world.tick % TICK_RATE == 0 {
+                    if playback.world.tick % (TICK_RATE / MARKS) == 0 {
                         trace.extend(mark(&playback.world.car));
                     }
                     if let Some(result) = playback.step() {

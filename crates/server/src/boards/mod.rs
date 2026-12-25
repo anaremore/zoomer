@@ -338,7 +338,8 @@ impl Clerk {
         };
         let verdict = self.with(|s| s.add(&run)).map_or(Verdict::Later, said);
         if verdict == Verdict::Refused(Unfit::Copy) {
-            self.judge.lied(case.from, Some(case.player), Instant::now());
+            // The player only loses this round, in case it was an accident after all.
+            self.judge.lied(case.from, None, Instant::now());
         }
         let _ = case.tell.send(verdict);
     }

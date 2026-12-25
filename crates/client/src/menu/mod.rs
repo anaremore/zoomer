@@ -2735,6 +2735,7 @@ pub fn draw(
             updates: &updates,
             watching: game.is_watching(),
             meets: game.world.is_meet(),
+            rides: game.world.car.kind.is_bike() && game.world.phase != sim::Phase::Done && !game.backdrop && !game.is_watching(),
             keeps: if game.world.is_meet() { crate::keeps_car(&game.world) } else { None },
             sheet: sheet.as_ref(),
             draft: &chat.text,

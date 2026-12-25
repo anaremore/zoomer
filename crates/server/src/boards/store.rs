@@ -27,6 +27,8 @@ const KEEP_OLD: u32 = 1000;
 const KEEP_PAST: u32 = 100;
 /// The best of this week, the last one and of all time can be watched.
 const WATCHED: usize = 10;
+/// Traces kept of one board for a week, which is far more than can be watched.
+const TRACES: u32 = 100;
 /// Bytes of rounds for watching, all together.
 const REPLAYS: i64 = 256 << 20;
 /// Hard limit for the file, in pages of 4 kB: 768 MB. Then nothing new is taken.
@@ -113,7 +115,7 @@ pub struct Proof {
     /// Of the round without its signature. The same round never counts twice.
     pub digest: [u8; 32],
     pub signed: Vec<u8>,
-    /// Where the car was, second by second. See `is_copy`.
+    /// Where the car was, four times a second. See `is_copy`.
     pub trace: Vec<u8>,
 }
 
@@ -178,6 +180,18 @@ fn among(class: Class) -> String {
 
 const THIS_RULES: i64 = (sim::RULES as i64) << 24;
 
+/// So many steps of a trace there are in each second. Between fewer the way from one to the next is not straight enough.
+pub const MARKS: u32 = 4;
+const EACH: usize = MARKS as usize;
+/// `is_copy` looks between two steps at so many places.
+const PARTS: i32 = 10;
+/// How much sooner or later than somebody else the same round may have been driven, in such places: 5 seconds.
+const LAGS: i32 = 5 * MARKS as i32 * PARTS;
+/// Whoever steers less than this many seconds shows no hand of their own. Flat out in a lane is the same for everyone.
+const STEERED: usize = 10;
+/// Moving this many cm to a side within a second is steering.
+const STEERS: i32 = 50;
+
 /// One step of a trace: across the road in cm, and along it in 10 cm.
 pub fn mark(car: &sim::Car) -> [u8; 4] {
     let x = (car.x * 100.0) as i16;
@@ -186,19 +200,76 @@ pub fn mark(car: &sim::Car) -> [u8; 4] {
     [x[0], x[1], s[0], s[1]]
 }
 
-/// Whether two rounds are really the same one. Everybody can get the round behind a top
-/// record, change something that makes no difference, and sign it as their own. Nobody
-/// drives like somebody else to within a hand's breadth for a whole round, except on an empty
-/// road, where flat out is the same for everyone. There the first of them stays in front.
-fn is_copy(a: &[u8], b: &[u8]) -> bool {
-    let (a, b) = (a.chunks_exact(4), b.chunks_exact(4));
-    let longest = a.len().max(b.len());
-    let place = |m: &[u8]| (i32::from(i16::from_le_bytes([m[0], m[1]])), i32::from(u16::from_le_bytes([m[2], m[3]])));
-    let same = a.zip(b).filter(|(a, b)| {
-        let (a, b) = (place(a), place(b));
-        (a.0 - b.0).abs() <= 30 && (a.1 - b.1).abs() <= 15
-    });
-    longest > 0 && same.count() * 10 >= longest * 9
+type Trace = Vec<(i32, i32)>;
+
+fn read(trace: &[u8]) -> Trace {
+    trace.chunks_exact(4).map(|m| (i16::from_le_bytes([m[0], m[1]]).into(), u16::from_le_bytes([m[2], m[3]]).into())).collect()
+}
+
+/// At which steps of a trace somebody steered.
+fn steered(trace: &Trace) -> Vec<bool> {
+    (0..trace.len()).map(|i| i >= EACH && (trace[i].0 - trace[i - EACH].0).abs() > STEERS).collect()
+}
+
+/// How close to each other two rounds are the same, across the road in cm.
+/// Nobody drives through traffic like somebody else to within a hand's breadth for a whole round. On an
+/// empty road the best line is much the same for everyone, so it takes half of that there.
+fn hand(density: u8) -> i32 {
+    if density == sim::NO_TRAFFIC { 15 } else { 30 }
+}
+
+/// And how close if only half of a round is the same. Hardly any two drivers come that near for so long.
+const SAME: i32 = 5;
+
+/// Whether two rounds are really the same one, perhaps begun a little later. Everybody can get the round
+/// behind a top record, change a little of it, and sign it as their own.
+/// `steers` belongs to `new`.
+fn is_copy(old: &Trace, new: &Trace, steers: &[bool], hand: i32) -> bool {
+    let (turns, rest): (Vec<usize>, Vec<usize>) = (0..new.len()).partition(|i| steers[*i]);
+    if turns.len() < STEERED * EACH {
+        return false;
+    }
+    let all: Vec<_> = (0..new.len()).collect();
+    // One in ten may differ, of the whole round and of its turns.
+    let (most, most_turns) = (old.len().max(new.len()) / 10, turns.len() / 10);
+    (-LAGS..=LAGS).any(|lag| {
+        let differs = |i: usize, hand: i32| {
+            let place = i as i32 * PARTS + lag;
+            // Before the beginning there is nothing.
+            let step = |place: i32| usize::try_from(place.div_euclid(PARTS)).ok().and_then(|step| old.get(step));
+            let part = place.rem_euclid(PARTS);
+            !step(place).zip(step(place + PARTS - 1)).is_some_and(|(a, b)| {
+                let between = |a: i32, b: i32| (a * (PARTS - part) + b * part) / PARTS;
+                (between(a.0, b.0) - new[i].0).abs() <= hand && (between(a.1, b.1) - new[i].1).abs() <= 15
+            })
+        };
+        // The turns first: they tell two rounds apart soonest, however long both stand still somewhere.
+        // And from the end, as all beginnings are alike.
+        let few = |marks: &[usize], most: usize| {
+            let missed = marks.iter().rev().filter(|i| differs(**i, hand)).take(most + 1).count();
+            (missed <= most).then_some(missed)
+        };
+        let whole = || few(&turns, most_turns).is_some_and(|missed| missed <= most && few(&rest, most - missed).is_some());
+        // Or only half of it, with nothing different in between. That half has the middle in it.
+        let half = |marks: &[usize]| {
+            let (before, after) = marks.split_at(marks.partition_point(|i| *i < new.len() / 2));
+            let from = before.iter().rev().find(|i| differs(**i, SAME)).map_or(0, |i| i + 1);
+            let to = after.iter().find(|i| differs(**i, SAME)).map_or(new.len(), |i| *i);
+            (to - from) * 2 >= new.len() && turns.iter().filter(|i| (from..to).contains(i)).count() >= STEERED * EACH
+        };
+        whole() || half(&turns) && half(&all)
+    })
+}
+
+#[cfg(test)]
+pub fn is_same(old: &[u8], new: &[u8], density: u8) -> bool {
+    let new = read(new);
+    is_copy(&read(old), &new, &steered(&new), hand(density))
+}
+
+#[cfg(test)]
+pub fn is_known_again(trace: &[u8]) -> bool {
+    is_same(trace, trace, 0)
 }
 
 impl Store {
@@ -392,11 +463,16 @@ impl Store {
         }
         let board = pack(&run.board);
         let new = self.db.transaction()?;
-        if let Some(proof) = run.proof.as_ref().filter(|_| run.board.density != sim::NO_TRAFFIC) {
-            let mut find = new.prepare_cached("SELECT trace FROM traces WHERE board = ?1 AND week = ?2 AND player != ?3")?;
-            let mut others = find.query(params![board, run.week, run.player.0])?;
+        if let Some(proof) = &run.proof {
+            // Without a hit a round goes the same with every setting for damage, and on an empty road in every week.
+            let [a, b, c] = sim::Harm::ALL.map(|harm| pack(&Board { damage: harm.index(), ..run.board }));
+            let (from, to) = if run.board.density == sim::NO_TRAFFIC { (0, u32::MAX) } else { (run.week, run.week) };
+            let trace = read(&proof.trace);
+            let (steers, hand) = (steered(&trace), hand(run.board.density));
+            let mut find = new.prepare_cached("SELECT trace FROM traces WHERE board IN (?1, ?2, ?3) AND week BETWEEN ?4 AND ?5 AND player != ?6")?;
+            let mut others = find.query(params![a, b, c, from, to, run.player.0])?;
             while let Some(other) = others.next()? {
-                if is_copy(other.get_ref(0)?.as_blob().unwrap_or_default(), &proof.trace) {
+                if is_copy(&read(other.get_ref(0)?.as_blob().unwrap_or_default()), &trace, &steers, hand) {
                     return Ok(Added::Copy);
                 }
             }
@@ -429,6 +505,12 @@ impl Store {
                 new.execute(
                     "INSERT INTO traces(board, week, player, trace) VALUES(?1, ?2, ?3, ?4)",
                     params![board, run.week, run.player.0, proof.trace],
+                )?;
+                // Whoever has most of them loses their oldest, so nobody pushes off those of others.
+                new.execute(
+                    "DELETE FROM traces WHERE (SELECT count(*) FROM traces WHERE board = ?1 AND week = ?2) > ?3 AND rowid = (
+                         SELECT min(rowid) FROM traces WHERE board = ?1 AND week = ?2 GROUP BY player ORDER BY count(*) DESC, 1 LIMIT 1)",
+                    params![board, run.week, TRACES],
                 )?;
             }
             forget_others(&new, board, Some(run.week), &watched)?;
@@ -488,7 +570,13 @@ impl Store {
             let watched = watched(&old, board, &[When::Week(week), When::Week(last), When::Always])?;
             forget_others(&old, board, None, &watched)?;
         }
-        old.execute("DELETE FROM traces WHERE week < ?1", [week.saturating_sub(WEEKS)])?;
+        // On an empty road a round goes the same in every week, so it is known again as long as it can be watched.
+        old.execute(
+            "DELETE FROM traces WHERE week < ?1 AND NOT EXISTS (
+                 SELECT 1 FROM runs JOIN replays ON run = number
+                 WHERE runs.board = traces.board AND runs.week = traces.week AND runs.player = traces.player)",
+            [week.saturating_sub(WEEKS)],
+        )?;
         // Whoever has nothing here is forgotten, but not that somebody left or was struck.
         old.execute(
             "DELETE FROM players WHERE struck = 0 AND (shown < 2 OR at < ?1) AND NOT EXISTS (SELECT 1 FROM runs WHERE player = id)",
