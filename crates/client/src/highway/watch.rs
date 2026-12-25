@@ -13,6 +13,7 @@ use crate::{
     clips::Told,
     finale::thousands,
     hud::{ACCENT, CREAM, DIM, PANEL},
+    hurry,
     input::Controls,
     menu::{
         Menu,
@@ -34,6 +35,11 @@ pub fn plugin(app: &mut App) {
 
 fn in_match<'a>(game: &Game, session: &'a Session) -> Option<&'a Room> {
     session.room.as_ref().filter(|_| session.status == Status::Playing && game.world.is_cut_up() && game.world.is_guided())
+}
+
+/// Seconds that are left of a match that is on.
+pub fn time_left(game: &Game, session: &Session) -> Option<f32> {
+    in_match(game, session).and(session.time_left).filter(|_| game.world.tick >= sim::GO_TICK)
 }
 
 /// Whether a run that is over can be followed by another one in this match.
@@ -110,10 +116,10 @@ fn standings(game: &Game, session: &Session, room: &Room) -> El {
     };
     let mut all: Vec<_> = room.players.iter().filter(|p| p.playing).map(|p| (p, p.best.max(run(p.id).0), run(p.id).1)).collect();
     all.sort_by_key(|(p, points, _)| (std::cmp::Reverse(*points), p.id));
-    let left = session.time_left.map_or(0, |t| t.ceil() as u32);
+    let left = session.time_left.unwrap_or(0.0);
     let ready = game.world.tick < sim::GO_TICK;
-    let clock = if ready { "Best run wins".into() } else { format!("{}:{:02}", left / 60, left % 60) };
-    let top = line(10.0).kids([medium(if ready { "" } else { "Best run wins" }, 19.0, DIM), spring(), bold(clock, 25.0, if left <= 30 && !ready { ACCENT } else { CREAM })]);
+    let clock = if ready { "Best run wins".into() } else { hurry::clock(left) };
+    let top = line(10.0).kids([medium(if ready { "" } else { "Best run wins" }, 19.0, DIM), spring(), bold(clock, if ready { 25.0 } else { 31.0 }, if ready { CREAM } else { hurry::ink(left) })]);
     let rows = all.into_iter().map(|(p, points, going)| {
         let ink = if going { CREAM } else { DIM };
         let name = El::new(Node { max_width: px(150), overflow: Overflow::clip(), ..default() });

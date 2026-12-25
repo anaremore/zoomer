@@ -381,6 +381,11 @@ fn late(w: &mut World, seconds: u32) {
     }
 }
 
+/// So many seconds are left of a round of Getaway.
+fn hurries(w: &mut World, seconds: u32) {
+    w.resource_mut::<Game>().world.tick = sim::GO_TICK + sim::chase::ROUND - seconds * sim::TICK_RATE;
+}
+
 /// On the last hole, with the ball about to drop.
 fn drop_in(w: &mut World, strokes: &[u32; 9]) {
     let world = &mut w.resource_mut::<Game>().world;
@@ -2870,6 +2875,15 @@ fn getaway() -> Vec<Step> {
         Wait(2.5),
         Check("Start begins the first round, with us as the robber", |w| page(w).is_none() && game(w).world.is_robber()),
         Shot("getaway"),
+        Do(|w| hurries(w, 28)),
+        Wait(0.5),
+        Shot("getaway-soon"),
+        Do(|w| hurries(w, 9)),
+        Wait(0.5),
+        Check("the last seconds are the same clock as everywhere", |w| {
+            crate::hurry::left(game(w), w.resource::<Session>()).is_some_and(|left| (6.0..10.0).contains(&left))
+        }),
+        Shot("getaway-hurry"),
         Key(KeyCode::Escape),
         Wait(0.5),
         Check("there is a pause at home, without starting again", |w| page(w) == Some(Page::Pause) && game(w).paused),

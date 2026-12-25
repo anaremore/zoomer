@@ -77,6 +77,7 @@ mod hexed;
 mod highway;
 mod hill;
 mod hud;
+mod hurry;
 #[cfg(any(windows, target_os = "macos"))]
 mod icon;
 mod input;
@@ -849,7 +850,7 @@ fn main() -> AppExit {
             (scene::plugin, skids::plugin, shade::plugin, brakes::plugin, flame::plugin, rain::plugin),
             (cargo::plugin, bass::plugin, lot::casino::table::plugin, lot::drive_in::screen::plugin, lot::rooftop::tee::plugin),
             mirror::plugin,
-            (hud::plugin, badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
+            ((hud::plugin, hurry::plugin), badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
             (people::plugin, podium::plugin),
             preview::plugin,
             flyover::plugin,

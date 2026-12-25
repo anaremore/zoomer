@@ -437,12 +437,6 @@ pub fn bell() -> Shot {
     Shot::new([a, b, c, d, e, f]).important(0.1)
 }
 
-/// A second less. The last three are higher.
-pub fn hurry(left: u32) -> Shot {
-    let f = if left <= 3 { 1174.7 } else if left % 2 == 0 { 880.0 } else { 740.0 };
-    Shot::new([warm(if left <= 3 { 0.20 } else { 0.14 }, f, 0.028).attack(0.001), tone(0.05, f * 2.7, 0.012), noise(0.09, 2400.0, 1.2, 0.006)]).important(0.0)
-}
-
 /// A sheet of paper lands on the table.
 pub fn paper() -> Shot {
     Shot::new([

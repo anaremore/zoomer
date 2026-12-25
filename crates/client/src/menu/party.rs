@@ -13,6 +13,7 @@ use super::{
 };
 use crate::{
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
+    hurry,
     net::{Player, Room},
     podium,
 };
@@ -143,7 +144,9 @@ fn name_of(room: &Room, id: u8) -> Option<&Player> {
 /// How long until it goes on.
 fn clock(v: &View, text: &str) -> El {
     let left = v.session.night_left.unwrap_or(0.0).ceil();
-    line(12.0).kids([medium(text, 23.0, DIM), wide_cell(54.0, bold(format!("{left:.0}"), 44.0, ACCENT))])
+    // Only whoever has to pick is in a hurry.
+    let ink = if hurry::picks(v.session) { hurry::ink(left) } else { ACCENT };
+    line(12.0).kids([medium(text, 23.0, DIM), wide_cell(54.0, bold(format!("{left:.0}"), 44.0, ink))])
 }
 
 /// Names shout, but only as loud as there is room for.

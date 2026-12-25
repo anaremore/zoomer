@@ -3,12 +3,13 @@
 use bevy::{prelude::*, text::FontSize};
 use sim::{GO_TICK, HALF_ROAD, Phase, TICK_RATE, chase::{BAGS, Ending, PULL_UP, SPIKES_AT, VAN_X}};
 
-use super::{Round, clock};
+use super::Round;
 use crate::{
     Game,
     binds::{Action, Names},
     clips::Told,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
+    hurry::{self, clock},
     menu::{
         Menu,
         pages::player_color,
@@ -282,7 +283,7 @@ fn standings(
         let top = line(10.0).kids([
             medium(format!("Round {} of {}", heist.round + 1, heist.of), 19.0, DIM),
             spring(),
-            bold(clock(left), 25.0, if left <= 20 { ACCENT } else { CREAM }),
+            bold(clock(left), 31.0, hurry::ink(left)),
         ]);
         let rows = all.into_iter().map(|p| {
             let name = El::new(Node { max_width: px(150), overflow: Overflow::clip(), ..default() });

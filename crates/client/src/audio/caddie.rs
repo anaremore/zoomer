@@ -135,7 +135,6 @@ pub struct Caddie {
     sinking: bool,
     /// Whose cars stand on their noses in the cup.
     stuck: Vec<u8>,
-    hurry: u32,
     card: bool,
     won: Option<bool>,
     /// Sounds that come later, and in how many seconds.
@@ -213,7 +212,7 @@ impl Caddie {
             if self.hole.is_none() {
                 self.gull = 4.0;
             }
-            (self.hole, self.ticks, self.sinking, self.hurry) = (Some(round.hole), ticks, false, 0);
+            (self.hole, self.ticks, self.sinking) = (Some(round.hole), ticks, false);
             self.balls.clear();
             self.stuck.clear();
             self.wet.clear();
@@ -238,7 +237,6 @@ impl Caddie {
         green.water = self.water(scene, hole, rng, out);
         self.pay(dt, out);
         self.car(scene, hole, events, rng, out);
-        self.clock(scene, out);
         self.paper(scene, out);
         for wonder in wonders {
             self.wonder(scene, wonder, rng, out);
@@ -659,17 +657,6 @@ impl Caddie {
             }
         }
         self.stuck = now;
-    }
-
-    /// The last ten seconds on a hole.
-    fn clock(&mut self, scene: &Scene, out: &mut Vec<Shot>) {
-        let w = scene.world;
-        let Some(round) = w.putt.as_ref().filter(|r| !r.done && w.phase == Phase::Playing) else { return };
-        let left = round.left(w.tick).ceil() as u32;
-        if left != self.hurry && (1..=10).contains(&left) {
-            out.push(sounds::hurry(left));
-        }
-        self.hurry = left;
     }
 
     /// The scorecard, and the winner.
