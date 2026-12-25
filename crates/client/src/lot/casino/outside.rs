@@ -3,7 +3,7 @@
 
 use sim::casino::{ARCH, BEDS, FOUNTAIN, OPEN, POLES, PORTS, STAGE};
 
-use super::{dusk::{self, ROSE_TUBE, TEE, UP}, kit::*, *};
+use super::{dusk::{self, TEE, UP}, kit::*, *};
 use crate::signs::disk;
 
 /// The wall of the wings: cool, as everything that shines on it is warm.
@@ -90,7 +90,7 @@ pub fn front(house: &mut Shape) {
     house.cube(v(0.0, TOP - 0.12, z + 1.4), v(ROOM * 2.0 + 0.6, 0.16, 0.14), BRASS);
     for y in [0.08, 0.32] {
         let at = |side: f32| v(side * (ROOM + 0.4), TOP + y, z + 1.68);
-        house.glowing().rod(at(-1.0), at(1.0), 0.07, 5, ROSE_TUBE).lit();
+        house.glowing().rod(at(-1.0), at(1.0), 0.07, 5, GOLD).lit();
     }
     neon(m, Face::Tube, "WALK IN   CRAWL OUT", v(0.0, DOOR_HIGH + 1.4, z + 0.05), 0.8, 10.0, GOLD);
     write(m, Face::Deco, "STYLE POINTS ONLY   NO REAL MONEY", v(0.0, DOOR_HIGH + 0.72, z + 0.05), 0.42, 9.0, CREAM);
@@ -173,7 +173,7 @@ fn tee(m: &mut Shape) {
     for (r, y) in [(1.32, 7.5), (1.82, 7.95)] {
         let p = |i: i32| TEE + v((i as f32 / 20.0 * TAU).cos() * r, y, (i as f32 / 20.0 * TAU).sin() * r);
         for i in 0..20 {
-            m.glowing().rod(p(i), p(i + 1), 0.065, 4, ROSE_TUBE).lit();
+            m.glowing().rod(p(i), p(i + 1), 0.065, 4, AQUA).lit();
         }
     }
 }
@@ -283,7 +283,7 @@ pub fn stands_about(m: &mut Shape) {
         write(&mut face, Face::Slab, "CARDS  POOL  NAPS", v(-0.5, 9.1, 0.47), 0.62, 4.7, NIGHT);
         board(&mut face, 0.3, 7.5, (4.4, 1.3), CLAY, NIGHT);
         neon(&mut face, Face::Tube, "VACANCY", v(0.3, 7.5, 0.47), 0.8, 3.8, AQUA);
-        for (x, y, size, corner, color) in [(0.5, 11.0, (6.4, 2.1), Corner::Round(0.35), ROSE_TUBE), (0.3, 7.5, (4.4, 1.3), Corner::Round(0.35), GOLD)] {
+        for (x, y, size, corner, color) in [(0.5, 11.0, (6.4, 2.1), Corner::Round(0.35), AQUA), (0.3, 7.5, (4.4, 1.3), Corner::Round(0.35), GOLD)] {
             signs::tube(&mut face, v(x, y, 0.425), size, corner, 0.2, 0.05, color);
         }
         m.add(&face, stand(it.x, 0.0, it.s, turn));
@@ -488,7 +488,7 @@ fn ports(m: &mut Shape) {
         m.glowing().rod(v(side * 51.0, 3.93, from + 0.4), v(side * 51.0, 3.93, to - 0.4), 0.06, 5, 0xFFE0A0).lit();
         let mut sign = Shape::new();
         signs::board(&mut sign, Vec3::ZERO, (6.0, 0.8), Corner::Round(0.2), (0.12, 0.08), BRASS, NIGHT);
-        signs::tube(&mut sign, Vec3::Z * 0.005, (6.0, 0.8), Corner::Round(0.2), 0.06, 0.03, if side < 0.0 { AQUA } else { ROSE_TUBE });
+        signs::tube(&mut sign, Vec3::Z * 0.005, (6.0, 0.8), Corner::Round(0.2), 0.06, 0.03, if side < 0.0 { AQUA } else { GOLD });
         write(&mut sign, Face::Deco, if side < 0.0 { "SHADE FOR WINNERS" } else { "RESERVED FOR HIGH ROLLERS" }, v(0.0, 0.0, 0.03), 0.34, 5.4, GOLD);
         m.add(&sign, stand(side * 46.4, 4.25, -137.0, -side * FRAC_PI_2));
     }

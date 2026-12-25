@@ -107,7 +107,7 @@ fn way_in(m: &mut Shape) {
             let t = Vec3::Z * 0.17;
             m.quad(a + t, b + t, c + t, d + t, 0xE8B277).quad(b - t, a - t, d - t, c - t, 0xE8B277);
             m.quad(a - t, b - t, b + t, a + t, 0xB5452F).quad(d + t, c + t, c - t, d - t, 0xB5452F);
-            let color = [ROSE, 0xFF8038, GOLD][i];
+            let color = [0xFF6A30, EMBER, GOLD][i];
             m.glowing().rod(a.lerp(d, -0.12), b.lerp(c, -0.12), 0.045, 5, color).lit();
         }
         for side in [0, 20] {

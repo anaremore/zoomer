@@ -12,7 +12,7 @@ use std::sync::{LazyLock, atomic::{AtomicUsize, Ordering}};
 
 use sim::{casino::{ATRIUM, BAR, BENCHES, CAGE, COFFEE, COLUMNS, CUPS, ENDS, HIGH, PIERS, POKER, PRIZE, SCREEN, SLOTS, SOFAS, TABLE, TUBS, rails}, meet::Solid};
 
-use super::{kit::ROSE, *};
+use super::{kit::EMBER, *};
 use crate::art::{Facet, build_all, linear};
 
 const fn v3(x: f32, y: f32, z: f32) -> Vec3 {
@@ -52,7 +52,7 @@ struct Glow {
 }
 
 /// What the screens of the machines throw on the carpet, one after the other.
-pub const SCREENS: [Rgb; 4] = [ROSE, AQUA, GOLD, 0xFF8038];
+pub const SCREENS: [Rgb; 4] = [EMBER, AQUA, GOLD, EMBER];
 
 static GLOWS: LazyLock<Vec<Glow>> = LazyLock::new(|| {
     let mut all = Vec::new();

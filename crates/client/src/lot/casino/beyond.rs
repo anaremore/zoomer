@@ -1,6 +1,6 @@
 //! What is around the lot: the motel, the pool, the way out, the highway, and a lot of nothing.
 
-use super::{dusk::ROSE_TUBE, *};
+use super::*;
 use crate::signs::disk;
 
 /// The motel, the pool, the highway, and a lot of nothing.
@@ -61,7 +61,7 @@ fn way_out(m: &mut Shape) {
         m.quad(a + deep, b + deep, c + deep, d + deep, PALM).quad(b - deep, a - deep, d - deep, c - deep, PALM);
         m.quad(d + deep, c + deep, c - deep, d - deep, BRASS).quad(a - deep, b - deep, b + deep, a + deep, BRASS);
         for way in [-1.0f32, 1.0] {
-            m.glowing().rod(d + deep * way * 1.1 - Vec3::Y * 0.1, c + deep * way * 1.1 - Vec3::Y * 0.1, 0.045, 4, ROSE_TUBE).lit();
+            m.glowing().rod(d + deep * way * 1.1 - Vec3::Y * 0.1, c + deep * way * 1.1 - Vec3::Y * 0.1, 0.045, 4, GOLD).lit();
         }
     }
     for (turn, text, color) in [(0.0, "The Lucky Lie", GOLD), (PI, "MIND THE ROUGH", AQUA)] {
@@ -79,7 +79,7 @@ fn motel(m: &mut Shape) {
     m.cube(v(0.0, h / 2.0, -d / 2.0 - 1.6), v(w, h, d), STUCCO);
     m.cube(v(0.0, h + 0.2, -d / 2.0 - 0.7), v(w + 0.8, 0.4, d + 2.4), PALM);
     m.cube(v(0.0, h - 0.06, 0.45), v(w + 0.6, 0.14, 0.12), BRASS);
-    m.glowing().rod(v(-w / 2.0, h + 0.2, 0.56), v(w / 2.0, h + 0.2, 0.56), 0.07, 5, ROSE_TUBE).lit();
+    m.glowing().rod(v(-w / 2.0, h + 0.2, 0.56), v(w / 2.0, h + 0.2, 0.56), 0.07, 5, AQUA).lit();
     // A bed under the moon, for those who can't read any more. The sign stands across the roof, so that the lot sees it.
     for x in [-24.0f32, 30.0] {
         for turn in [FRAC_PI_2, -FRAC_PI_2] {

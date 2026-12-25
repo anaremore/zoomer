@@ -52,7 +52,7 @@ fn spine(m: &mut Shape) {
     for turn in [-FRAC_PI_2, FRAC_PI_2] {
         let mut side = Shape::new();
         side.glowing();
-        for (y, color) in [(2.915, GOLD), (2.975, ROSE)] {
+        for (y, color) in [(2.915, GOLD), (2.975, EMBER)] {
             side.rod(v(-long / 2.0, y, 0.05), v(long / 2.0, y, 0.05), 0.02, 5, color);
         }
         m.add(&side, stand(it.x, 0.0, it.s, turn));
@@ -60,7 +60,7 @@ fn spine(m: &mut Shape) {
     // The same light behind those along the wall.
     let wall = SLOTS[0];
     m.glowing();
-    for (y, color) in [(2.36, ROSE), (2.44, GOLD)] {
+    for (y, color) in [(2.36, EMBER), (2.44, GOLD)] {
         m.rod(v(ROOM - 0.22, y, -wall.s - wall.half_length), v(ROOM - 0.22, y, -wall.s + wall.half_length), 0.022, 5, color);
     }
     m.lit();
