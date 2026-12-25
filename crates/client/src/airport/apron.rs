@@ -237,18 +237,14 @@ fn beside_road(from: f32) -> Shape {
             }
         }
     }
-    let signs: [(f32, f32, &str, Option<f32>, bool); 12] = [
+    let signs: [(f32, f32, &str, Option<f32>, bool); 8] = [
         (17.4, 893.0, "TEE 1", Some(PI), false),
         (-16.8, 925.0, "EXIT", Some(FRAC_PI_2), false),
         (15.7, 978.0, "B 4", None, true),
-        (17.4, 1192.0, "SAND", Some(0.0), false),
         (-17.6, 1040.0, "GATES 1-17", Some(PI), false),
-        (16.8, 1176.0, "NOT HERE", None, true),
         (-17.0, 1168.0, "A 19", None, true),
         (17.6, 1272.0, "HOLE 18", Some(FRAC_PI_2), false),
-        (-16.9, 1226.0, "ROUGH", Some(PI), false),
         (17.0, 1330.0, "C 7", None, true),
-        (-17.0, 1328.0, "OTHER GATE", Some(-FRAC_PI_2), false),
         (17.6, 1412.0, "FAT SHOT", Some(FRAC_PI_2), false),
     ];
     for (x, s, text, way, dark) in signs.into_iter().filter(|sign| sign.1 >= from && sign.1 < from + 100.0) {
@@ -360,7 +356,6 @@ fn test() -> Shape {
     let mut m = poles();
     let sign = props::sign((15.6, 3.0), Icon::Bell, "ENGINE TEST", "IT IS ONLY CLEARING ITS THROAT");
     m.add(&places::test_stand(&sign, 13.5, 17.0), there(-20.0, 0.0, MOUTH.2));
-    m.add(&places::plate("DO NOT FEED"), there(MOUTH.0 - 3.6, 1.45, MOUTH.2 - 1.9 + 3.76));
     m.add(&vehicles::generator(), turned(-31.0, 0.0, 1147.0, 0.3));
     // A thick cable from it to the engine.
     let cable: Vec<Vec3> = [(-31.0, 1145.4), (-30.2, 1143.0), (-31.4, 1141.6), (-28.4, 1140.6)].iter().map(|&(x, s)| at(ROAD, x, 0.1, s)).collect();
@@ -456,7 +451,7 @@ fn hangars(i: usize) -> Shape {
 
 fn tanks() -> Shape {
     let mut m = Shape::new();
-    for (i, (x, z, says, color)) in [(146.0, -92.0, "HOT AIR", ORANGE), (172.0, -104.0, "COLD AIR", BLUE), (196.0, -84.0, "STALE", MINT)].into_iter().enumerate() {
+    for (i, (x, z, says, color)) in [(146.0, -92.0, "HOT AIR", ORANGE), (172.0, -104.0, "", BLUE), (196.0, -84.0, "", MINT)].into_iter().enumerate() {
         m.add(&places::tank(says, color), field(x, FAR, z, -1.1 + 0.1 * i as f32));
     }
     for i in 0..9 {

@@ -21,13 +21,14 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// The good ones, in this order. Every other combination is on the page with the rules. A new
 /// kind of match goes in here, and has a card then.
-const EVENTS: [Event; 22] = [
+const EVENTS: [Event; 24] = [
     Event::PARTY,
     event(Race, Road::CarMeet),
     event(Race, Road::Casino),
     event(Race, Road::DriveIn),
     event(Race, Road::Rooftop),
     event(Golf, Road::PuttPalace),
+    event(Golf, Road::FinalApproach),
     event(Golf, Road::MovieStudio),
     event(Golf, Road::QuarryDrop),
     event(Golf, Road::LongDrive),
@@ -40,6 +41,7 @@ const EVENTS: [Event; 22] = [
     event(Race, Road::BeachBoulevard),
     event(Race, Road::QuarryDrop),
     event(Race, Road::MovieStudio),
+    event(Race, Road::FinalApproach),
     event(Race, Road::CutUp),
     event(Race, Road::Downhill),
     event(Getaway, Road::LongDrive),
@@ -341,7 +343,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let all = panel(780.0)
         .kids([
             pages::course_picture(s, 180.0, v.menu.laying_out),
-            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill { fact("Course", s.road.name().into()) } else if meet { if host { rows.choice(Id::Road, "Place", s.road.name()) } else { fact("Place", s.road.name().into()) } } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len() + 1) }),
+            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill { fact("Course", s.road.name().into()) } else if meet { if host { rows.choice(Id::Road, "Place", s.road.name()) } else { fact("Place", s.road.name().into()) } } else { choice(Id::Road, "Course", s.road.name(), house.courses, u16::BITS as usize) }),
         ])
         .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", mode_of(s), house.modes.into(), 7))))
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])

@@ -341,7 +341,9 @@ pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Frame, (f32, f32))> {
             None => return all,
         },
     };
-    for (side, part) in [(-1.0, (0.0, 0.38)), (1.0, (0.62, 1.0))] {
+    // Up in a bus the one on the door is the only one in sight, so what is right behind it has to be in there as well.
+    let (outer, inner) = if kind == CarKind::Bus { (0.1, 0.6) } else { (0.0, 0.38) };
+    for (side, part) in [(-1.0, (outer, inner)), (1.0, (1.0 - inner, 1.0 - outer))] {
         all.push((door.0 * v(side, 1.0, 1.0), glass_of(door.1), part));
     }
     all

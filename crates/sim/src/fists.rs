@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn every_course_lets_people_out_and_use_their_fists_or_does_not() {
-        for road in Road::ALL.into_iter().chain([Road::PuttPalace, Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino, Road::DriveIn, Road::Rooftop, Road::FinalApproach]) {
+        for road in Road::ALL.into_iter().chain([Road::PuttPalace, Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino, Road::DriveIn, Road::Rooftop]) {
             for (mode, chase) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Race, true)] {
                 let (walks, fights) = match road {
                     Road::CutUp | Road::Downhill if mode == Mode::Race && !chase => (false, false),

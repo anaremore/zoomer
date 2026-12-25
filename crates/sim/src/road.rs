@@ -42,7 +42,7 @@ pub enum Road {
     DriveIn,
     /// The top of a parking garage, with golf balls: see `rooftop.rs`.
     Rooftop,
-    /// Across an airport, onto a runway in use: see `airport.rs`. Not in `ALL` and `EVERY` until it is finished.
+    /// Across an airport, onto a runway in use: see `airport.rs`.
     FinalApproach,
 }
 
@@ -139,17 +139,17 @@ const EASE: f32 = 45.0;
 
 impl Road {
     /// Those to choose from.
-    pub const ALL: [Road; 7] = [
+    pub const ALL: [Road; 8] = [
         Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::QuarryDrop,
-        Road::MovieStudio,
+        Road::MovieStudio, Road::FinalApproach,
     ];
     /// Those with ordinary traffic, and a legendary car of their own in it. Their numbers are 0 to 4.
     pub const LEGENDARY: [Road; 5] =
         [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard];
     /// Also the putting course, which nobody can choose until it is finished. The order is that of the menus.
-    pub const EVERY: [Road; 8] = [
+    pub const EVERY: [Road; 9] = [
         Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::PuttPalace,
-        Road::QuarryDrop, Road::MovieStudio,
+        Road::QuarryDrop, Road::MovieStudio, Road::FinalApproach,
     ];
 
     /// Its number, for saving and sending. Not always its place in `EVERY`: see `place`.
@@ -163,7 +163,7 @@ impl Road {
 
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
-        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino, Road::DriveIn, Road::Rooftop, Road::FinalApproach].into_iter().find(|r| r.index() == index) {
+        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino, Road::DriveIn, Road::Rooftop].into_iter().find(|r| r.index() == index) {
             return own;
         }
         Self::EVERY.into_iter().find(|r| r.index() == index).unwrap_or_default()

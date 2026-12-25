@@ -13,7 +13,7 @@ use crate::{
     crowd::{Holds, Seat, Way, beside},
     lettering::Face,
     people::Character,
-    signs::{Corner, Icon, board, disk, fade, hazard, icon, sheet, write},
+    signs::{Corner, Icon, board, disk, fade, icon, sheet, write},
     track::at,
 };
 
@@ -223,23 +223,18 @@ fn shadow(m: &mut Shape, what: usize, color: Rgb) {
     }
 }
 
-/// What the signs under the roof say. One hangs in every other bay.
-const DESKS: [(Icon, &str, &str); 8] = [
-    (Icon::Ticket, "CHECK IN", "YOUR CLUBS FLY SEPARATELY"),
-    (Icon::Ball, "LOST BALLS", "THIRD QUEUE ON THE LEFT"),
-    (Icon::Eye, "PASSPORTS", "AND SCORECARDS, PLEASE"),
-    (Icon::Coin, "EXCESS BAGGAGE", "AND EXCESS SLICE"),
-    (Icon::Cup, "LAST COFFEE", "BEFORE THE NEXT ONE"),
-    (Icon::Bed, "GATE 19", "THEY ARE STILL WAITING"),
-    (Icon::Umbrella, "WEATHER DESK", "IT IS NOT THE WIND"),
-    (Icon::Bell, "COMPLAINTS", "BACK IN FIVE STROKES"),
+/// What the signs under the roof say, and in which bay. Far enough apart that each has the view to itself.
+const DESKS: [(usize, Icon, &str, &str); 4] = [
+    (0, Icon::Ticket, "CHECK IN", "YOUR CLUBS FLY SEPARATELY"),
+    (4, Icon::Eye, "PASSPORTS", "AND SCORECARDS, PLEASE"),
+    (12, Icon::Cup, "LAST COFFEE", "BEFORE THE NEXT ONE"),
+    (16, Icon::Bell, "COMPLAINTS", "BACK IN FIVE STROKES"),
 ];
 
 /// What stands at the kerb and hangs over it.
 fn things(m: &mut Shape, i: usize) {
     let r = |k: i32| rand(i as i32 * 7 + 3, k);
-    if i.is_multiple_of(2) && i != 8 {
-        let (what, big, small) = DESKS[i / 2 % DESKS.len()];
+    if let Some(&(_, what, big, small)) = DESKS.iter().find(|d| d.0 == i) {
         m.add(&props::sign((7.6, 1.9), what, big, small), Transform::from_xyz(-20.0, 7.9, -6.0));
         for x in [-22.6, -17.4] {
             m.rod(v(x, 8.8, -6.2), v(x, roof(x, 0.2), -6.2), 0.07, 4, DARK);
@@ -358,9 +353,8 @@ fn taxi() -> Shape {
 /// Two posts beside the road and a beam over it, whose signs hang this high.
 const HANGS: f32 = 8.4;
 
-/// What the camera has to stay under: the bar, and the signs of both gantries.
-pub const HANGING: [super::Hangs; 4] = [
-    ((-60.5, -59.6), (1.6, 12.8), 5.7),
+/// What the camera has to stay under: the signs of both gantries.
+pub const HANGING: [super::Hangs; 3] = [
     ((-60.5, -59.6), (-14.1, -0.3), 6.7),
     ((-60.5, -59.6), (0.3, 14.1), 6.7),
     ((374.5, 375.4), (-8.6, 8.6), 6.6),
@@ -389,31 +383,13 @@ fn gantry(signs: &[(f32, Shape)]) -> Shape {
     m
 }
 
-/// The bar that hangs in front of every car park, right below a sign on two short chains. This one is no use to anybody
-/// either.
-fn highest() -> Shape {
-    let mut m = Shape::new();
-    for x in [-4.6, 4.6] {
-        m.rod(v(x, 0.1, -0.2), v(x, -0.4, -0.2), 0.06, 4, DARK);
-    }
-    m.cube(v(0.0, -0.72, -0.2), v(11.0, 0.92, 0.3), YELLOW);
-    for side in [-1.0f32, 1.0] {
-        hazard(&mut m, v(side * 4.95, -0.72, -0.04), (0.9, 0.92), (DARK, YELLOW));
-    }
-    write(&mut m, Face::Road, "MAX HEIGHT: PAR", v(0.0, -0.72, -0.03), 1.5, 8.4, DARK);
-    m
-}
-
 fn signs() -> Shape {
     let mut m = Shape::new();
     m.add(&gantry(&[(-7.2, props::sign((13.6, 3.0), Icon::Plane, "DEPARTURES", "ARRIVALS ARE UP TO YOU")), (7.2, props::sign((13.6, 3.0), Icon::Flag, "GATES 1 TO 18", "THE LAST ONE IS GREEN"))]), there(0.0, 0.0, -60.0));
-    m.add(&highest(), there(7.2, HANGS - 1.5, -60.0));
     m.add(&gantry(&[(0.0, props::sign(SIGN, Icon::Ticket, "UNATTENDED LUGGAGE", "IT ATTENDS TO YOU"))]), there(0.0, 0.0, 375.0));
     m.add(&props::standing((15.0, 3.2), 2.6, Icon::Car, "KISS AND DRIVE", "PLEASE FINISH ONE FIRST"), turned(24.5, 0.0, 250.0, -0.35));
     on_road(&mut m, "DROP OFF", -92.0, (2.6, 2.6), LINE);
     on_road(&mut m, "ONLY", -84.0, (2.6, 2.6), LINE);
-    on_road(&mut m, "DO NOT", 60.0, (2.6, 2.6), LINE);
-    on_road(&mut m, "HOOK", 68.0, (2.6, 2.6), LINE);
     on_road(&mut m, "BAGS", 418.0, (2.8, 2.6), YELLOW);
     let p = |x: f32, s: f32| at(ROAD, x, PAINT, s);
     m.quad(p(-0.8, 428.0), p(0.8, 428.0), p(0.8, 435.0), p(-0.8, 435.0), YELLOW).tri(p(-2.1, 435.0), p(2.1, 435.0), p(0.0, 440.0), YELLOW);
@@ -428,7 +404,6 @@ fn signs() -> Shape {
     icon(&mut it, Icon::Plane, v(-w / 2.0 + 1.25, h / 2.0 - 0.92, 0.14), 1.2, (WHITE, BLUE));
     it.glowing();
     write(&mut it, Face::Road, "DEPARTURES", v(-1.0, h / 2.0 - 0.92, 0.14), 1.5, 6.2, WHITE);
-    write(&mut it, Face::Road, "ALL TIMES ARE PAR", v(3.9, h / 2.0 - 0.92, 0.14), 0.62, 3.2, YELLOW);
     m.add(&it, board_at(0.0));
     for x in [-4.0, 4.0] {
         m.add(Shape::new().cube(v(x, h / 2.0 + 0.9, -0.5), v(0.3, 1.5, 0.3), DARK), board_at(0.0));
@@ -543,9 +518,8 @@ fn parking(i: usize) -> Shape {
     }
     m.column(v(x0 + 9.0, y, -20.0), 5.0, (0.16, 0.12), 6, STEEL).cube(v(x0 + 9.0, y + 5.0, -20.0), v(3.0, 0.2, 0.5), DARK);
     m.glowing().cube(v(x0 + 9.0, y + 4.86, -20.0), v(2.6, 0.12, 0.4), LAMP).lit();
-    if i == 1 || i == 3 {
-        let (big, small) = [("LONG STAY", "LEVEL 4 HAS BEEN HERE SINCE MAY"), ("LONGER STAY", "NOBODY REMEMBERS THE LEVEL")][i / 2];
-        m.add(&props::standing((13.0, 3.4), 1.8, Icon::Car, big, small), Transform::from_xyz(x0 + 7.4, y, -5.0));
+    if i == 1 {
+        m.add(&props::standing((13.0, 3.4), 1.8, Icon::Car, "LONG STAY", "LEVEL 4 HAS BEEN HERE SINCE MAY"), Transform::from_xyz(x0 + 7.4, y, -5.0));
     }
     // The wall at both ends.
     if i == 0 || i + 1 == DECKS_LONG {
@@ -648,7 +622,6 @@ fn rank() -> Shape {
     for k in 0..11 {
         m.add(&taxi(), there(16.4, 0.01, 262.0 + k as f32 * 7.4));
     }
-    m.add(&props::standing((8.6, 2.2), 2.4, Icon::Car, "TAXI", "HE KNOWS A SHORTCUT"), turned(23.2, 0.0, 322.0, -0.1));
     m
 }
 
@@ -808,8 +781,7 @@ fn hotel() -> Shape {
     board(&mut words, Vec3::ZERO, (19.0, 5.0), Corner::Round(0.6), (0.6, 0.18), YELLOW, DARK);
     icon(&mut words, Icon::Moon, v(-7.4, 0.0, 0.05), 3.2, (YELLOW, DARK));
     words.glowing();
-    write(&mut words, Face::Script, "The Layover", v(1.7, 0.6, 0.05), 3.6, 13.4, CREAM);
-    write(&mut words, Face::Road, "ROOMS BY THE HOLE", v(1.7, -1.6, 0.05), 1.1, 13.0, YELLOW);
+    write(&mut words, Face::Script, "The Layover", v(1.7, 0.0, 0.05), 3.6, 13.4, CREAM);
     m.add(&words, Transform::from_xyz(0.0, high + 4.4, deep / 2.0 - 3.0));
     for x in [-6.0, 6.0] {
         m.cube(v(x, high + 2.6, deep / 2.0 - 3.8), v(0.4, 5.0, 0.4), STEEL);

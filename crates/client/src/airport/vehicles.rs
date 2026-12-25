@@ -153,8 +153,7 @@ pub fn follow() -> Shape {
     }
     m.cube(v(0.0, 2.35, 0.7), v(2.5, 1.3, 0.2), DARK);
     m.glowing();
-    write(&mut m, Face::Road, "FOLLOW ME", v(0.0, 2.6, 0.82), 0.72, 2.3, YELLOW);
-    write(&mut m, Face::Road, "IF YOU MUST", v(0.0, 2.05, 0.82), 0.42, 2.2, CREAM);
+    write(&mut m, Face::Road, "FOLLOW ME", v(0.0, 2.35, 0.82), 0.8, 2.3, YELLOW);
     m.cube(v(-0.6, 0.75, -2.2), v(0.36, 0.2, 0.06), LAMP).cube(v(0.6, 0.75, -2.2), v(0.36, 0.2, 0.06), LAMP);
     m.lit();
     m

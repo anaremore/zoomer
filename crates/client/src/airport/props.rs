@@ -41,16 +41,13 @@ pub fn sign((w, h): (f32, f32), which: Icon, big: &str, small: &str) -> Shape {
 }
 
 /// What some of the signs say to whoever comes the other way, looks into the mirror, or has turned round for a ball.
-const BEHIND: [(&str, &str); 9] = [
+const BEHIND: [(&str, &str); 6] = [
     ("DEPARTURES", "YOU HAVE JUST LEFT"),
     ("KISS AND DRIVE", "WRONG WAY, RIGHT IDEA"),
     ("JET BLAST", "THAT TICKLED"),
     ("LOST LUGGAGE", "NOT YOURS EITHER"),
-    ("NO SMOKING", "YOUR BALL IS BEHIND YOU"),
     ("RUNWAY 18", "TAKE OFF YOUR HAT"),
-    ("NO STOPPING", "WRONG WAY, RIGHT IDEA"),
     ("OBJECTS IN MIRROR", "HELLO, MIRROR"),
-    ("NOW BOARDING ALL ROWS", "YOUR BALL IS BEHIND YOU"),
 ];
 
 /// The other side of a board that is so thick: a sheet of steel, two ribs, and a brace or a few words between them.

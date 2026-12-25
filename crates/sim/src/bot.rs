@@ -492,7 +492,7 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
         }));
     } else if w.road == Road::FinalApproach {
         // These roll along, and give way as well.
-        others.extend(airport::in_way(car.s, car.speed, way, w.tick).map(|((x, s, half_width, half_length), speed)| Other {
+        others.extend(airport::in_way(car.s, car.speed, way, w.beat(w.tick)).map(|((x, s, half_width, half_length), speed)| Other {
             kind: Kind::Car,
             x,
             s: (s - car.s) * way,

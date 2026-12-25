@@ -1,7 +1,7 @@
 //! Final Approach: from departures over the apron and through a cargo plane onto a runway that is in use.
 //!
 //! The middle of the road belongs to the airport, so traffic only has the outer two lanes on each side. What moves
-//! in the middle depends on nothing but the tick, and so it is the same for everybody.
+//! in the middle depends on nothing but the steps since the start, see `World::beat`, and so it is the same for everybody.
 
 use crate::{exact::Exact, foot::GIRTH, studio::{Block, Ramp, Trick}, *};
 
@@ -31,7 +31,7 @@ pub(crate) const DECKS: [Deck; 2] = [HALL, HULL];
 
 // -------------------------------------------------------------------- Clock
 
-/// Everything that moves here starts over after so many steps.
+/// Everything that moves here starts over after so many steps. What `tick` means in this file is always `World::beat`.
 pub const ROUND: u32 = 24 * TICK_RATE;
 /// The baggage belt, and how fast it runs (m/s).
 pub const BELT: (f32, f32) = (520.0, 808.0);
@@ -228,6 +228,13 @@ pub(crate) fn in_way(s: f32, speed: f32, way: f32, tick: u32) -> impl Iterator<I
 }
 
 impl World {
+    /// The clock of whatever moves here, at this step of the world. It goes by the green light, which comes seven seconds
+    /// earlier without an introduction, so that a ranked round alone meets the same jet as a match.
+    pub fn beat(&self, tick: u32) -> u32 {
+        // The light never comes later than in a match.
+        tick + GO_TICK.saturating_sub(self.go)
+    }
+
     /// Takes the traffic out of the middle of the road.
     pub(crate) fn open_airport(&mut self) {
         self.keep_traffic(|v| v.x.abs() > MIDDLE);
@@ -241,7 +248,7 @@ impl World {
         if self.road != Road::FinalApproach || self.car.fall.y < 0.0 {
             return;
         }
-        let (spec, tick) = (self.car.kind.spec(), self.tick);
+        let (spec, tick) = (self.car.kind.spec(), self.beat(self.tick));
         let (half_width, half_length) = self.car.extent(&spec);
         let size = (half_width, spec.height, half_length);
         let grounded = self.car.fall.y < self.road.floor(self.car.x, self.car.s) + 0.05;
@@ -315,7 +322,7 @@ impl World {
         if self.road != Road::FinalApproach {
             return;
         }
-        let all: Vec<Thing> = things(self.tick).collect();
+        let all: Vec<Thing> = things(self.beat(self.tick)).collect();
         for l in self.loose.iter_mut().filter(|l| !l.is_gone()) {
             let high = self.traffic.vehicles[l.vehicle as usize].kind.size().1;
             let b = &mut l.body;
@@ -465,9 +472,45 @@ mod tests {
     fn empty_road(kind: CarKind, (x, s): (f32, f32), tick: u32) -> World {
         let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(ROAD).with_car(kind);
         w.keep_traffic(|_| false);
+        w.show_intro();
         (w.phase, w.tick, w.invulnerable) = (Phase::Playing, tick, 0.0);
         w.car = Car { x, s, ..Car::new(kind) };
         w
+    }
+
+    /// A ranked round alone starts earlier than a match. What comes along after the green light is the same in both.
+    #[test]
+    fn alone_and_in_a_match_the_same_jet_comes() {
+        let meets = |match_: bool| {
+            let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(ROAD);
+            w.keep_traffic(|_| false);
+            if match_ {
+                w.show_intro();
+            }
+            while w.phase != Phase::Playing {
+                w.step(Input::default(), &mut Vec::new());
+            }
+            // In the way of a wheel, and later a ball in the way of the other, as it would roll off by itself.
+            (w.car.x, w.car.s, w.invulnerable) = (TRACK, 2400.0, 0.0);
+            let start = w.tick;
+            let mut all = Vec::new();
+            for i in 0..ROUND {
+                if i == LANDS - GO_TICK - 10 {
+                    w.ball = Ball { teed: false, ..Ball::resting_at(-TRACK, TOUCHDOWN + 5.0) };
+                }
+                let mut events = Vec::new();
+                w.step(Input::default(), &mut events);
+                let mut ball = w.ball;
+                w.roll(&mut ball, &[], 0);
+                w.ball = ball;
+                all.extend(events.iter().filter(|e| matches!(e, Event::Bump(_))).map(|_| w.tick - start));
+            }
+            (start, all, w.car.x.to_bits(), w.ball.pos.x.to_bits(), w.ball.pos.s.to_bits())
+        };
+        let (alone, together) = (meets(false), meets(true));
+        assert_eq!((alone.0, together.0), (COUNTDOWN_TICKS, GO_TICK));
+        assert!(!alone.1.is_empty() && f32::from_bits(alone.4) > 2550.0, "nothing came: {alone:?}");
+        assert_eq!((alone.1, alone.2, alone.3, alone.4), (together.1, together.2, together.3, together.4));
     }
 
     /// Whoever is beside the middle never meets anything, and there is always room to be.

@@ -154,8 +154,6 @@ pub fn hangar(name: &str, color: Rgb, shut: bool) -> Shape {
             let x = -GATE.0 + (i as f32 + 0.5) * GATE.0 / 4.0;
             m.cube(v(x, GATE.1 / 2.0, -0.7 - 0.3 * (i % 2) as f32), v(GATE.0 / 4.0, GATE.1, 0.3), if i % 2 == 0 { STEEL } else { 0x8893AC });
         }
-        write(&mut m, Face::Stencil, "PLANE TOO LONG", v(0.0, 8.4, -0.5), 3.6, 34.0, CREAM);
-        write(&mut m, Face::Stencil, "PLEASE KNOCK", v(0.0, 4.9, -0.5), 2.2, 34.0, YELLOW);
     } else {
         // Light inside, which is all one sees from the road.
         m.glowing();
@@ -340,14 +338,6 @@ pub fn trees(long: i32, seed: i32) -> Shape {
         let color = [0x2F6650, 0x37725A, 0x2A5C4E][(r(4) * 2.99) as usize];
         m.lathe(v(x, 0.0, r(5) * 12.0), &[(wide * 0.5, 0.0), (wide, high * 0.25), (wide * 0.8, high * 0.6), (0.0, high)], 7, |_| color);
     }
-    m
-}
-
-/// What the engine is good for: a plate on its trailer.
-pub fn plate(says: &str) -> Shape {
-    let mut m = Shape::new();
-    m.cube(v(0.0, 0.0, -0.06), v(3.4, 0.9, 0.1), DARK);
-    write(&mut m, Face::Stencil, says, v(0.0, 0.0, 0.01), 0.62, 3.1, YELLOW);
     m
 }
 

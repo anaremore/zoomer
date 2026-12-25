@@ -26,11 +26,11 @@ const SPAN: f32 = 22.0;
 /// The engines: how far out, how high their undersides are, and half as thick.
 const ENGINE: (f32, f32, f32) = (8.5, 5.9, 1.5);
 
-/// The time in steps, with what has passed since the last one: pictures lie between two steps.
+/// The time in steps as the rules here count them, with what has passed since the last one: pictures lie between two steps.
 pub fn clock(w: &World) -> (u32, f32) {
     let steps = w.time * TICK_RATE as f32;
     let whole = steps.floor();
-    (whole as u32, steps - whole)
+    (w.beat(whole as u32), steps - whole)
 }
 
 /// Seconds since each of the two jets touched down. One of them is always far away, and they take turns. Each stays
@@ -331,6 +331,7 @@ mod tests {
     /// A world at this step, or a part of one later.
     fn at_step(tick: f32) -> World {
         let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(Road::FinalApproach);
+        w.show_intro();
         w.time = tick / TICK_RATE as f32;
         w
     }

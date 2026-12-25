@@ -203,7 +203,7 @@ fn hold(from: f32, to: f32) -> Shape {
     }
     m.add(&cargo, Transform::IDENTITY);
     // Rules of the house, over the cargo.
-    let rules = [(20.0, 1.0, "NO SMOKING. NO SLICING."), (40.0, -1.0, "PLEASE STOW YOUR DRIVER"), (60.0, 1.0, "FASTEN YOUR HAT"), (80.0, -1.0, "SMILE, IT IS MORNING"), (110.0, 1.0, "MIND THE LIGHT")];
+    let rules = [(20.0, 1.0, "NO SMOKING. NO SLICING."), (40.0, -1.0, "PLEASE STOW YOUR DRIVER"), (80.0, -1.0, "SMILE, IT IS MORNING")];
     for (d, side, says) in rules.into_iter().filter(|r| r.0 >= from && r.0 < to) {
         let mut words = Shape::new();
         words.indoors();
@@ -232,14 +232,15 @@ fn load(which: usize) -> Shape {
             m.add(&it, Transform::from_xyz(x, y + STEP, 0.0));
         }
     };
+    // Some say nothing, so that one reads the others.
     match which % 9 {
         0 => stack(&[(-1.9, 0.0, 3.6, 2.6, 0, "GOLF BALLS\nONE MILLION"), (1.9, 0.0, 3.4, 2.2, 1, "GOLF BALLS\nTHE OTHERS"), (0.2, 2.6, 3.4, 1.9, 0, "TEES")]),
         1 => stack(&[(-1.6, 0.0, 4.2, 3.4, 1, "ONE\nPIANO"), (2.4, 0.0, 2.8, 2.6, 0, "THE STOOL")]),
         2 => stack(&[(0.0, 0.0, 7.4, 2.2, 0, "GIRAFFE, LYING DOWN"), (-2.0, 2.2, 2.6, 1.8, 2, "HAY")]),
-        3 => stack(&[(-2.4, 0.0, 2.6, 2.6, 3, "DIVOTS"), (0.4, 0.0, 2.6, 2.6, 3, "DIVOTS"), (3.0, 0.0, 2.0, 2.0, 1, "GLUE"), (-1.0, 2.6, 2.6, 2.4, 3, "DIVOTS")]),
+        3 => stack(&[(-2.4, 0.0, 2.6, 2.6, 3, ""), (0.4, 0.0, 2.6, 2.6, 3, ""), (3.0, 0.0, 2.0, 2.0, 1, ""), (-1.0, 2.6, 2.6, 2.4, 3, "")]),
         4 => stack(&[(-0.6, 0.0, 6.0, 3.8, 1, "WATER HAZARD\nTHIS WAY UP")]),
-        5 => stack(&[(-1.9, 0.0, 3.4, 2.4, 0, "LEFT GLOVES"), (1.9, 0.0, 3.4, 3.0, 2, "RIGHT\nEXCUSES"), (-1.9, 2.4, 3.0, 1.8, 1, "SOCKS")]),
-        6 => stack(&[(0.0, 0.0, 5.6, 2.8, 0, "SAND\nFOR BUNKERS"), (0.8, 2.8, 3.2, 1.8, 0, "MORE SAND")]),
+        5 => stack(&[(-1.9, 0.0, 3.4, 2.4, 0, ""), (1.9, 0.0, 3.4, 3.0, 2, ""), (-1.9, 2.4, 3.0, 1.8, 1, "")]),
+        6 => stack(&[(0.0, 0.0, 5.6, 2.8, 0, ""), (0.8, 2.8, 3.2, 1.8, 0, "")]),
         7 => stack(&[(-1.7, 0.0, 3.6, 3.0, 4, "FRAGILE\nEGO"), (2.0, 0.0, 3.2, 2.2, 0, "MULLIGANS\nUSED")]),
         _ => stack(&[(-0.4, 0.0, 5.4, 2.6, 1, "19TH HOLE\nKEEP UPRIGHT"), (-0.4, 2.6, 2.4, 2.0, 2, "ICE")]),
     }

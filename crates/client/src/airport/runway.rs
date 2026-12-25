@@ -23,7 +23,7 @@ mod bends;
 
 pub const RUNWAY: Paint = Paint { lane: [0x59627A, 0x565F77], middle: [0x626B84, 0x5F6881], line: LINE, verge: 0x4A5268, barrier: [ORANGE, CREAM] };
 
-/// The lamps along the middle of the runway.
+/// Pairs of lamps along the middle of the runway.
 pub const LAMPS: usize = 27;
 
 pub fn lamp_at(i: usize) -> f32 {
@@ -203,23 +203,15 @@ fn signs() -> Shape {
     let mut m = Shape::new();
     m.add(&props::standing(SIGN, 3.4, Icon::Flag, "RUNWAY 18", "PLEASE REPLACE ALL DIVOTS"), turned(-24.5, 0.0, 2212.0, 0.2));
     m.add(&props::standing(SIGN, 3.4, Icon::Ticket, "NOW BOARDING ALL ROWS", "MIND THE GAP. IT IS 60 METERS"), turned(-24.0, 0.0, 2668.0, 0.2));
-    m.add(&props::standing(SIGN, 3.4, Icon::Plane, "NO STOPPING", "THIS MEANS YOU, STUDENT PILOT"), turned(24.0, 0.0, 2292.0, -0.2));
     m.add(&props::standing(SIGN, 3.4, Icon::Eye, "OBJECTS IN MIRROR", "ARE LANDING"), turned(24.0, 0.0, 2468.0, -0.2));
-    m.add(&props::standing((13.0, 3.0), 2.6, Icon::Ball, "END OF RUNWAY", "THE REST IS ROUGH"), turned(-23.0, 0.0, 3052.0, 0.2));
     // What flies here, and why.
     let ads = [
         (2790.0, 1.0, Airline::Mulligan, BLUE, YELLOW, "ALWAYS A SECOND TRY"),
-        (2852.0, 1.0, Airline::Bogey, 0x33405E, YELLOW, "ONE MORE THAN PLANNED"),
         (2744.0, -1.0, Airline::Divot, 0x3F7A46, 0xF6EBD2, "WE LEAVE A MARK"),
-        (2888.0, -1.0, Airline::Wedge, 0x2F7F78, 0xF6EBD2, "UP. THEN DOWN. SOON"),
     ];
     for (s, side, line, back, bright, small) in ads {
         let mut it = Shape::new();
         board(&mut it, v(0.0, 7.4, 0.0), (17.0, 7.0), Corner::Round(0.5), (0.6, 0.22), CREAM, back);
-        if line == Airline::Bogey {
-            // Its stripes are as dark as the board, so they get the yellow of its tail.
-            crate::signs::sheet(&mut it, v(-5.4, 7.5, 0.03), (5.6, 6.0), Corner::Round(0.3), YELLOW);
-        }
         it.add(&jet::emblem(line), Transform::from_xyz(-5.4, 7.5, 0.06).with_scale(Vec3::splat(1.5)));
         write(&mut it, Face::Road, line.name(), v(2.6, 8.6, 0.06), 4.6, 10.0, bright);
         write(&mut it, Face::Road, small, v(2.6, 5.9, 0.06), 2.1, 10.0, CREAM);
@@ -281,23 +273,13 @@ fn behind_the_plane() -> Shape {
         }
         shed.add(&props::heap(9 + i * 3, 6.4, 40 + i as i32), Transform::from_xyz(x, 0.0, 2.6));
     }
-    shed.add(&props::sign((20.0, 3.4), Icon::Umbrella, "LOST AND FOUND", "MOSTLY LOST"), Transform::from_xyz(0.0, 9.3, 0.3));
-    for x in [-7.0, 7.0] {
-        shed.cube(v(x, 7.6, 0.0), v(0.4, 2.0, 0.4), STEEL);
-    }
     m.add(&shed, turned(-37.0, 0.0, 1812.0, 0.75));
     // Tanks.
     for (i, (x, s, r)) in [(36.0, 1800.0, 6.2f32), (50.0, 1812.0, 6.2), (38.0, 1818.0, 6.2)].into_iter().enumerate() {
         let mut it = Shape::new();
         it.lathe(Vec3::ZERO, &[(r, 0.0), (r, 3.2), (r, 4.6), (r, 9.0), (r - 0.4, 9.5), (0.0, 10.6)], 20, |k| if k == 1 { [BLUE, ORANGE, 0x2F7F78][i] } else { CREAM });
-        let mut words = Shape::new();
-        write(&mut words, Face::Road, ["HOT AIR", "COLD AIR", "SPARE AIR"][i], Vec3::ZERO, 3.2, 6.6, BLUE);
-        // Around the tank and not across it.
-        let words = words.refined(1.0).moved(|p| v((p.x / r).sin() * (r + 0.06), p.y, (p.x / r).cos() * (r + 0.06)));
-        it.add(&words, Transform::from_xyz(0.0, 6.8, 0.0));
         m.add(&it, turned(x, 0.0, s, -0.5));
     }
-    m.add(&props::standing((14.0, 3.0), 2.8, Icon::Drop, "NO SMOKING", "NO TOPPING UP. NO TOPPING"), turned(23.5, 0.0, 1880.0, -0.25));
     for i in 0..5 {
         m.add(&props::container([MINT, ORANGE, BLUE, CREAM, YELLOW][i]), turned(-(19.0 + (i % 2) as f32 * 3.8), 0.0, 1768.0 + i as f32 * 3.4, 0.3 * i as f32));
     }
@@ -557,7 +539,7 @@ fn rescue() -> Shape {
     house.block_at(20.0, (0.0, 15.0), (3.2, -9.0, -2.0), (3.0, -8.8, -2.2), 0xD9703A);
     house.block_at(20.0, (15.0, 15.9), (3.6, -9.4, -1.6), (2.4, -8.0, -3.0), CREAM);
     house.surface(Surface::Glass).cube(v(20.0, 12.8, -2.1), v(3.6, 2.0, 0.24), GLASS).lit();
-    house.add(&props::sign((20.0, 3.4), Icon::Bell, "FIRE AND RESCUE", "WE DO NOT DO CATS"), Transform::from_xyz(-3.0, 10.2, 0.2));
+    house.add(&props::sign((20.0, 3.4), Icon::Bell, "FIRE AND RESCUE", ""), Transform::from_xyz(-3.0, 10.2, 0.2));
     m.add(&house, turned(86.0, FIELD + 0.05, 2664.0, TO_ROAD + 0.35));
     let y = FIELD + 0.07;
     for k in 0..3 {
@@ -614,7 +596,6 @@ fn practice() -> Shape {
     patch(&mut m, (-72.0, 2506.0), (19.0, 26.0), 6, 0.10, 0xD9C48E);
     patch(&mut m, (-72.0, 2506.0), (17.4, 24.2), 6, 0.13, 0x5FA9D6);
     patch(&mut m, (-75.0, 2510.0), (10.0, 15.0), 8, 0.16, 0x74B9E2);
-    m.add(&props::standing((13.0, 3.0), 2.2, Icon::Wave, "WATER HAZARD", "SEAPLANES YIELD TO BALLS"), turned(-43.0, FIELD, 2534.0, 0.4));
     // One has hit the sand. There is a flag on it, so it counts.
     let mut wreck = Shape::new();
     wreck.add(&small_plane(ORANGE), Transform::from_xyz(0.0, 4.6, 0.0).with_rotation(Quat::from_rotation_z(0.2) * Quat::from_rotation_x(-1.05)).with_scale(Vec3::splat(1.5)));
@@ -862,9 +843,11 @@ fn spotters() -> Shape {
     let mut m = Shape::new();
     for (side, s) in SPOTS {
         m.add(&planks(side, 26.0), there(0.0, 0.0, s));
-        m.add(&props::sign((14.0, 2.8), Icon::Plane, if side < 0.0 { "PLANE SPOTTERS" } else { "WINDY SEATS" }, if side < 0.0 { "THAT IS ONE" } else { "HATS AT OWN RISK" }), turned(side * 20.6, 5.0, s - 12.0, -side * 0.4));
-        for x in [-4.0, 4.0] {
-            m.add(Shape::new().cube(v(x, 1.8, -0.5), v(0.3, 3.8, 0.3), STEEL), turned(side * 20.6, 0.0, s - 12.0, -side * 0.4));
+        if side < 0.0 {
+            m.add(&props::sign((14.0, 2.8), Icon::Plane, "PLANE SPOTTERS", "THAT IS ONE"), turned(side * 20.6, 5.0, s - 12.0, -side * 0.4));
+            for x in [-4.0, 4.0] {
+                m.add(Shape::new().cube(v(x, 1.8, -0.5), v(0.3, 3.8, 0.3), STEEL), turned(side * 20.6, 0.0, s - 12.0, -side * 0.4));
+            }
         }
         // They have been here since yesterday.
         for (i, z) in [-7.0f32, 4.0].into_iter().enumerate() {
@@ -1040,11 +1023,14 @@ pub fn finish(mode: Mode) -> Shape {
     for y in [low - 0.12, high + 0.12] {
         m.cube(v(0.0, y, 0.0), v(29.4, 0.24, 0.7), YELLOW);
     }
-    for (turn, icon, big, small) in [(0.0, Icon::Car, "WELCOME", "TO WHERE YOU PARKED"), (PI, Icon::Ball, "GOODBYE", "YOU FORGOT SOMETHING")] {
+    for turn in [0.0, PI] {
         let mut it = Shape::new();
         board(&mut it, v(0.0, (low + high) / 2.0, 0.5), (14.0, 3.5), Corner::Round(0.3), (0.28, 0.2), YELLOW, DARK);
         write(it.glowing(), Face::Fat, "FINISH", v(0.0, (low + high) / 2.0, 0.56), 3.9, 12.6, WHITE);
-        it.lit().add(&props::sign((15.0, 2.8), icon, big, small), Transform::from_xyz(0.0, high + 1.75, 0.42));
+        it.lit();
+        if turn == 0.0 {
+            it.add(&props::sign((15.0, 2.8), Icon::Car, "WELCOME", "TO WHERE YOU PARKED"), Transform::from_xyz(0.0, high + 1.75, 0.42));
+        }
         m.add(&it, Transform::from_rotation(Quat::from_rotation_y(turn)));
     }
     m
@@ -1165,6 +1151,9 @@ fn circle() -> Shape {
     m
 }
 
+/// How far beside the middle the lamps are: next to the hatching, where neither its bars nor the player's own car hides them.
+const LAMP_X: f32 = 3.0;
+
 /// Where the wheels are down, with free asphalt between the bars, and what the lamps sit in.
 pub fn hatching() -> Shape {
     let mut m = Shape::new();
@@ -1181,15 +1170,20 @@ pub fn hatching() -> Shape {
         m.quad(p(-edge, s), p(edge, s + 3.0), p(edge, s + 4.4), p(-edge, s + 1.4), YELLOW);
     }
     for i in 0..LAMPS {
-        m.add(Shape::new().column(Vec3::ZERO, 0.06, (0.5, 0.42), 8, 0x4A5268), there(0.0, 0.0, lamp_at(i)));
+        for x in [-LAMP_X, LAMP_X] {
+            m.add(Shape::new().column(Vec3::ZERO, 0.06, (0.56, 0.48), 8, 0x4A5268), there(x, 0.0, lamp_at(i)));
+        }
     }
     m
 }
 
-/// One lamp in the middle of the runway while it is on.
+/// A pair of lamps while they are on. Pale blue, as everything painted around them is yellow.
 pub fn lamp() -> Shape {
     let mut m = Shape::new();
-    m.glowing().sphere(v(0.0, 0.07, 0.0), v(0.36, 0.13, 0.36), (4, 8), |_, _| AMBER);
+    m.glowing();
+    for x in [-LAMP_X, LAMP_X] {
+        m.sphere(v(x, 0.08, 0.0), v(0.46, 0.24, 0.46), (5, 8), |_, _| 0xC4EBFF);
+    }
     m
 }
 

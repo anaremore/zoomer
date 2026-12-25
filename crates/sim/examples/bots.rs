@@ -35,8 +35,8 @@ struct Round {
 
 fn play(kind: CarKind, (road, mode): (Road, Mode), seed: u64, talks: bool) -> Round {
     let mut w = World::with_mode(seed, 80.0, mode).with_road(road).with_car(kind);
-    if road == Road::FinalApproach {
-        // By the same clock as a match, where it matters when the jet comes.
+    if road == Road::FinalApproach && seed % 2 == 0 {
+        // Half of them start like a match and half like a ranked round alone: the jet has to suit both.
         w.show_intro();
     }
     let (mut input, mut r) = (Input::default(), Round::default());
@@ -59,11 +59,12 @@ fn play(kind: CarKind, (road, mode): (Road, Mode), seed: u64, talks: bool) -> Ro
         }
         w.step(input, &mut events);
         if road == Road::FinalApproach {
-            if w.tick % airport::ROUND == airport::LANDS && let Some(at) = r.jets.get_mut((w.tick / airport::ROUND) as usize) {
+            let beat = w.beat(w.tick);
+            if beat % airport::ROUND == airport::LANDS && let Some(at) = r.jets.get_mut((beat / airport::ROUND) as usize) {
                 *at = w.car.s;
             }
             if WATCHED.contains(&w.car.s) {
-                r.there = (if r.there.0 == 0 { w.tick } else { r.there.0 }, w.tick);
+                r.there = (if r.there.0 == 0 { beat } else { r.there.0 }, beat);
             }
         }
         for e in &events {
@@ -150,9 +151,7 @@ fn main() {
     if kinds.is_empty() {
         kinds = CarKind::EVERY.into_iter().filter(|k| everything || k.is_bike()).collect();
     }
-    // The airport is not among them yet.
-    let extra = only.filter(|r| !Road::ALL.contains(r));
-    let roads = Road::ALL.into_iter().chain(extra).filter(move |r| only.map_or(Road::LEGENDARY.contains(r), |road| *r == road));
+    let roads = Road::ALL.into_iter().filter(move |r| only.map_or(Road::LEGENDARY.contains(r), |road| *r == road));
     let boards: Vec<(CarKind, Road, u64)> =
         kinds.iter().flat_map(|k| roads.clone().flat_map(move |r| (1..=rounds).map(move |s| (*k, r, s)))).collect();
     let next = AtomicUsize::new(0);

@@ -296,7 +296,7 @@ impl World {
         if matches!(self.road, Road::MovieStudio | Road::FinalApproach) {
             let (before, tick) = (ball.pos, self.tick - ago);
             let event = ball.step(self.road, DT);
-            let struck = if self.road == Road::MovieStudio { studio::strike(ball, before, tick) } else { airport::strike(ball, before, tick) };
+            let struck = if self.road == Road::MovieStudio { studio::strike(ball, before, tick) } else { airport::strike(ball, before, self.beat(tick)) };
             return (if event == BallEvent::None && struck > 2.0 { BallEvent::Barrier } else { event }, force);
         }
         if self.road == Road::QuarryDrop {

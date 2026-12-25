@@ -71,7 +71,7 @@ with it. Everything can be left out:
   damage of its own, whatever else is asked for. A match always takes 5 minutes there, so
   `match_minutes` doesn't matter.
 - The mode `getaway` has a round of about two minutes for everybody in the lobby, computer opponents too. It is played on
-  any course but Putt Palace, always with contact and normal damage, and `match_minutes` doesn't matter there.
+  Long Drive, Coast Bends, Rough Side, Midnight Spiral or Beach Boulevard, always with contact and normal damage, and `match_minutes` doesn't matter there.
 - The mode `party night` is five short events in a row out of whatever `courses` and `modes` allow, without Getaway and with
   a silly rule for each after the first. It needs no `course` either, and `traffic`, `damage` and the
   like are those of all five. It takes 10 to 15 minutes, and no event longer than `match_minutes`.

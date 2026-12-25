@@ -590,7 +590,7 @@ impl World {
         if self.road == Road::MovieStudio || self.road.is_meet() {
             studio::keep_off_boards(&mut w, self.road, self.tick);
         } else if self.road == Road::FinalApproach {
-            airport::keep_aside(&mut w, self.tick);
+            airport::keep_aside(&mut w, self.beat(self.tick));
         }
         // Whoever is done with a hole is in nobody's way.
         if !self.putt.is_some_and(|round| round.watching) {

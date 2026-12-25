@@ -104,8 +104,8 @@ fn in_front() -> Shape {
 /// Three small hangars right under the way of the jet, which is why their roofs are so low.
 fn hangars() -> Shape {
     let mut m = Shape::new();
-    // Along the road, how far they have opened, and what they say.
-    let row: [(f32, Rgb, Rgb, &str); 3] = [(2090.0, 0xD9703A, YELLOW, "MIND YOUR HEAD"), (2114.0, 0x2F7F78, CREAM, "TWO CAREFUL PILOTS"), (2138.0, 0x3E7CB1, ORANGE, "SOLD AS SEEN")];
+    // Along the road, their colors, and what they say, if anything.
+    let row: [(f32, Rgb, Rgb, &str); 3] = [(2090.0, 0xD9703A, YELLOW, ""), (2114.0, 0x2F7F78, CREAM, "TWO CAREFUL PILOTS"), (2138.0, 0x3E7CB1, ORANGE, "SOLD AS SEEN")];
     for (i, (s, color, trim, says)) in row.into_iter().enumerate() {
         let mut it = Shape::new();
         let (w, h, deep) = (9.6, 7.6, 14.0);
@@ -129,10 +129,12 @@ fn hangars() -> Shape {
             1 => it.add(&small_plane(ORANGE), Transform::from_xyz(0.0, 0.05, 2.4).with_rotation(Quat::from_rotation_y(PI - 0.2))),
             _ => it.add(&props::crate_(v(4.4, 3.0, 2.6), 0xD9AE74, "PLANE\nSOME PARTS"), Transform::from_xyz(-2.2, 0.05, -1.4)).add(&props::crate_(v(3.0, 2.2, 2.4), 0xCF9F63, "WING"), Transform::from_xyz(2.6, 0.05, -0.8)),
         };
-        let mut sign = Shape::new();
-        board(&mut sign, Vec3::ZERO, (11.0, 1.7), Corner::Round(0.2), (0.3, 0.12), CREAM, DARK);
-        write(sign.glowing(), Face::Road, says, v(0.0, 0.0, 0.05), 1.7, 10.0, YELLOW);
-        it.add(&sign, Transform::from_xyz(0.0, h + 0.9, 0.3));
+        if !says.is_empty() {
+            let mut sign = Shape::new();
+            board(&mut sign, Vec3::ZERO, (11.0, 1.7), Corner::Round(0.2), (0.3, 0.12), CREAM, DARK);
+            write(sign.glowing(), Face::Road, says, v(0.0, 0.0, 0.05), 1.7, 10.0, YELLOW);
+            it.add(&sign, Transform::from_xyz(0.0, h + 0.9, 0.3));
+        }
         // Turned a little to whoever comes.
         m.add(&it, turned(-31.0, 0.0, s, FRAC_PI_2 - 0.38));
     }
@@ -200,6 +202,5 @@ fn inside() -> Shape {
             }
         }
     }
-    m.add(&props::standing((14.0, 3.2), 2.6, Icon::Eye, "LOOK UP", "THEN QUICKLY DOWN"), turned(27.5, 0.6, 2097.0, -0.34));
     m
 }

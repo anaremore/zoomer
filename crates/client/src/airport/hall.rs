@@ -90,7 +90,7 @@ pub fn belt() -> Shape {
         strip(&mut m, (a.min(b), a.max(b)), PAINT * 1.4, BELT, STEEL);
     }
     // They come in from the left, and go wherever it is that they go.
-    m.add(&hood(-1.0, "BAG DROP", "HEAVY ONES FIRST"), there(0.0, 0.0, BELT.0));
+    m.add(&hood(-1.0, "BAG DROP", ""), there(0.0, 0.0, BELT.0));
     m.add(&hood(1.0, "BAG LIFT", "SEE YOU IN ANOTHER TOWN"), there(0.0, 0.0, BELT.1));
     m
 }
@@ -118,13 +118,13 @@ const HOOD: (f32, f32) = (4.0, 6.0);
 type Hangs = ((f32, f32), (f32, f32), f32);
 
 /// Everything here that hangs so low that the camera behind a large car would go through it.
-fn hanging() -> [Hangs; 9] {
+fn hanging() -> [Hangs; 7] {
     // The rubber strips of a hood hang a little lower than the rest.
     let hood = |end: f32| ((end - HOOD.1, end + HOOD.1), (-HOOD.0, HOOD.0), HUNG - 0.1);
     // The chute from it to the wall.
     let chute = |end: f32, across: (f32, f32)| ((end - 2.6, end + 2.6), across, 5.95);
-    let [bar, left, right, far] = departures::HANGING;
-    [hood(BELT.0), hood(BELT.1), chute(BELT.0, (-20.0, -4.0)), chute(BELT.1, (4.0, 20.0)), bar, left, right, far, ((CLUBS - 0.5, CLUBS + 0.5), (-7.6, 7.6), 6.5)]
+    let [left, right, far] = departures::HANGING;
+    [hood(BELT.0), hood(BELT.1), chute(BELT.0, (-20.0, -4.0)), chute(BELT.1, (4.0, 20.0)), left, right, far]
 }
 
 /// How high a camera at `x`, `s` may be over the road without being in any of that. It comes down gently on the way there,
@@ -163,8 +163,10 @@ fn hood(side: f32, says: &str, small: &str) -> Shape {
     let mut words = Shape::new();
     crate::signs::board(&mut words, Vec3::ZERO, (7.0, 2.1), crate::signs::Corner::Round(0.2), (0.12, 0.08), DARK, DARK);
     words.glowing();
-    write(&mut words, Face::Road, says, v(0.0, 0.28, 0.05), 1.55, 6.4, YELLOW);
-    write(&mut words, Face::Road, small, v(0.0, -0.68, 0.05), 0.55, 6.4, CREAM);
+    write(&mut words, Face::Road, says, v(0.0, if small.is_empty() { 0.0 } else { 0.28 }, 0.05), 1.55, 6.4, YELLOW);
+    if !small.is_empty() {
+        write(&mut words, Face::Road, small, v(0.0, -0.68, 0.05), 0.55, 6.4, CREAM);
+    }
     m.add(&words, Transform::from_xyz(0.0, if side > 0.0 { OPENS + 1.15 } else { 6.0 }, long + 0.13));
     // The chute stays high above the lanes.
     let p = |x: f32, y: f32| v(side * x, y, 2.4);
@@ -381,15 +383,12 @@ fn chute(which: usize) -> Shape {
 }
 
 /// What the hall has to say. Along the road, on which side, and what, always between two trusses and two chutes.
-const RULES: [(f32, f32, [&str; 2]); 5] = [
+const RULES: [(f32, f32, [&str; 2]); 3] = [
     (489.0, 1.0, ["DO NOT RIDE", "THE BELT"]),
-    (531.0, -1.0, ["THIS SIDE UP", "THE OTHER, TOO"]),
     (589.0, 1.0, ["YOU ARE", "RIDING THE BELT"]),
     (681.0, -1.0, ["NO SLEEPING", "IN THE LUGGAGE"]),
-    (781.0, -1.0, ["LAST CHANCE", "TO REPACK"]),
 ];
-/// Where the sign over the belt is, the room of whoever watches it, the club on the wall, and the slide from the roof.
-const CLUBS: f32 = 660.0;
+/// Where the room is of whoever watches the belt, the club on the wall, and the slide from the roof.
 const BOOTH: f32 = 566.0;
 const CLUB: f32 = 656.0;
 const SLIDE: (f32, f32) = (16.5, 738.0);
@@ -413,13 +412,6 @@ fn words(m: &mut Shape, k: usize) {
     for (at, make) in [(BOOTH, booth as fn() -> Shape), (CLUB, club), (SLIDE.1, slide)] {
         if (s..s + LONG).contains(&at) {
             m.add(&make(), Transform::from_xyz(0.0, 0.0, HALL.from - at));
-        }
-    }
-    if (s..s + LONG).contains(&CLUBS) {
-        let z = HALL.from - CLUBS;
-        m.add(&props::sign((15.0, 2.8), Icon::Drum, "OVERSIZE CLUBS", "SO IS YOUR SWING"), Transform::from_xyz(0.0, 7.9, z));
-        for x in [-5.0, 5.0] {
-            m.rod(v(x, 9.2, z - 0.2), v(x, ROOF, z - 0.2), 0.12, 5, DARK);
         }
     }
 }
@@ -546,14 +538,6 @@ fn front() -> Shape {
         let mut post = Shape::new();
         hazard(&mut post, Vec3::ZERO, (HALL.under, 1.8), (DARK, YELLOW));
         it.add(&post, Transform::from_xyz(side * (open + 0.9), HALL.under / 2.0, 0.62).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
-        // What may not come in.
-        it.cube(v(side * 18.7, 5.6, 0.06), v(3.2, 7.6, 0.2), BLUE);
-        let (what, lines) = if side < 0.0 { (Icon::Drop, ["NO", "WATER", "HAZARDS"]) } else { (Icon::Shovel, ["NO", "SAND", "TRAPS"]) };
-        crate::signs::disk(&mut it, v(side * 18.7, 7.7, 0.17), 1.3, CREAM);
-        crate::signs::icon(&mut it, what, v(side * 18.7, 7.7, 0.19), 1.9, (DARK, CREAM));
-        for (i, line) in lines.into_iter().enumerate() {
-            write(&mut it, Face::Road, line, v(side * 18.7, 5.5 - i as f32 * 1.25, 0.18), 1.3, 2.7, if i == 0 { YELLOW } else { CREAM });
-        }
         // The wings, with doors where vans have been waiting since Tuesday.
         let (a, b) = (WALL + 0.9, 46.0);
         it.cube(v(side * (a + b) / 2.0, 4.5, -9.0), v(b - a, 9.0, 14.0), 0xC9D2DA);
@@ -564,9 +548,6 @@ fn front() -> Shape {
             it.cube(v(x, 3.0, -1.95), v(5.6, 5.4, 0.3), DARK);
             it.glowing().cube(v(x, 2.8, -1.86), v(4.8, 4.6, 0.3), [0xFFD98C, 0xF7C873, 0xFFE3A6][i]).lit();
             it.cube(v(x, 6.0, -1.0), v(6.0, 0.25, 1.9), YELLOW);
-            let mut words = Shape::new();
-            write(&mut words, Face::Road, ["OVERWEIGHT", "OVERNIGHT", "OVER THERE"][i], Vec3::ZERO, 1.35, 5.6, DARK);
-            it.add(&words, Transform::from_xyz(x, 7.3, -1.97));
         }
         // Up on the corner, for the pilots.
         it.cube(v(side * (WALL - 0.6), FRONT + 0.25, -0.6), v(3.4, 0.5, 1.8), YELLOW);
@@ -628,9 +609,6 @@ fn back() -> Shape {
     let mut edge = Shape::new();
     hazard(&mut edge, Vec3::ZERO, (open * 2.0, 0.8), (DARK, YELLOW));
     out.add(&edge, Transform::from_xyz(0.0, HALL.under + 0.4, -0.04).with_rotation(Quat::from_rotation_y(PI)));
-    let mut words = Shape::new();
-    write(&mut words, Face::Road, "BAGS THIS WAY. PEOPLE, TOO", Vec3::ZERO, 1.7, 26.0, CREAM);
-    out.add(&words, Transform::from_xyz(0.0, 11.4, -0.04).with_rotation(Quat::from_rotation_y(PI)));
     for side in [-1.0f32, 1.0] {
         out.cube(v(side * 17.6, 3.0, -0.05), v(4.0, 5.4, 0.2), DARK);
         out.glowing().cube(v(side * 17.6, 2.8, -0.1), v(3.2, 4.6, 0.2), 0xFFD98C).lit();

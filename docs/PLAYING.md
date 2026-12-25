@@ -71,6 +71,18 @@ The Divot is made for this and goes round twice where the others get round once.
 as fast. The Mulligan takes a run-up to lift, but then it is the easiest to hold, and it pays the most. The Putter is short
 and nervous, and pays the least, because nobody takes it seriously.
 
+## The jet on Final Approach
+
+The last 800 m of this course are a runway, and a jet lands on it every 24 seconds. It comes from behind.
+
+- **Where it is:** only in the hatched middle. The outer lanes are always safe, but they have the traffic.
+- **How you know:** a call on the screen, its noise, its shadow, and pale blue lamps beside the hatching that light up ahead of it.
+- **If a wheel touches you:** it pushes you aside, and if you were slower than the jet it takes you along. It never wrecks a car. A
+  ball that it touches flies on down the runway.
+
+Before that, the belt in the baggage hall carries cars and balls along the middle, and the suitcases on it are in the way. On the
+apron a jet engine blows across the road from the left every 12 seconds. It moves a ball in the air a lot more than a car.
+
 ## Style points
 
 They buy things in the shop, and nothing in there makes you faster, except that a bike rides like a bike. You earn them
@@ -81,6 +93,7 @@ in every mode, for driving close and for doing well at what the mode is about:
 - **Putt Palace:** holes in one, strokes under par, putts that went off a wall, and sending somebody else's ball away.
 - **Getaway:** the robber for swapping cars unseen, slipping away and every bag that gets out; the police for being
   there at the arrest, for closing in from two sides and for loot that falls out.
+- **Final Approach:** passing a suitcase on the belt closely, and being between the wheels of the jet when it lifts off.
 - **Downhill:** seconds in a slipstream, giant balls that only just missed you, and a run without touching anything.
 
 ## Today's drive
@@ -133,7 +146,7 @@ from the side can tip a car onto its side or roof, on any road. Tall ones like t
 low and wide ones, and the golf cart sooner than anything. Small knocks only make it rock.
 
 In Movie Studio the fronts of houses that have fallen over are as solid as walls.
-On the roads with ramps and ledges (Quarry Drop, Movie Studio and Downhill) a car also keeps turning in the air the way it
+On the roads with ramps and ledges (Quarry Drop, Movie Studio, Final Approach and Downhill) a car also keeps turning in the air the way it
 left the ground. Drive off a ramp straight and you land on your wheels. Drive off its banked side and the car rolls: a
 little, and it falls back onto its wheels, but too much, and it doesn't.
 

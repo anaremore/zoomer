@@ -6,7 +6,7 @@ use std::f32::consts::PI;
 use bevy::{camera::visibility::VisibilityRange, light::NotShadowCaster, prelude::*};
 use sim::{
     Event, Phase, Road, TICK_RATE,
-    airport::{BAGS, BELT, BLAST, CASES, LIFTS_OFF, MIDDLE, ROUND, SLATS, TOUCHDOWN, TRACK, case, since_touch, spool, wheels, wind},
+    airport::{BAGS, BELT, BLAST, CASES, LIFTS_OFF, MIDDLE, ROLLS, ROUND, SLATS, TOUCHDOWN, TRACK, case, since_touch, spool, wheels, wind},
 };
 
 use super::{BLUE, CREAM, MINT, PAINT, ROAD, YELLOW, apron, hall, hull, jet, props, runway, there, v};
@@ -24,7 +24,7 @@ pub enum Show {
     Slat(usize),
     Case(usize),
     Jet(usize),
-    /// A lamp in the middle of the runway.
+    /// Two lamps beside the hatching on the runway.
     Lamp(usize),
     Fan,
     Glow,
@@ -253,10 +253,21 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Show, &mut 
 /// What the loudspeakers say, once in a round.
 const CALLS: [(f32, &str); 4] =
     [(390.0, "LUGGAGE ON THE BELT"), (890.0, "JET BLAST FROM THE LEFT"), (1580.0, "RAMP BEHIND THE PLANE"), (2090.0, "RUNWAY 18. FINAL APPROACH")];
+/// Which of them is about the runway.
+const RUNWAY: usize = 3;
 /// And every time a jet comes in, to those who are here, between so many seconds before it touches down.
 const BEHIND: &str = "TRAFFIC BEHIND YOU\nIT HAS WINGS";
 const CALLED: (f32, f32) = (2050.0, 2650.0);
 const COMES: (f32, f32) = (-4.0, -3.0);
+/// Right before and while that is read, the runway is not announced as well.
+const SPOKEN: (f32, f32) = (-6.5, -1.3);
+
+/// Whether the jet can still catch somebody here who goes on like this, so many seconds after it touches down. It is about
+/// as high as a car when it is a hundred meters past where it lifts off.
+fn catches(t: f32, (here, fast): (f32, f32)) -> bool {
+    let left = (LIFTS_OFF - TOUCHDOWN) / ROLLS - t;
+    here + fast.max(0.0) * left < LIFTS_OFF + 100.0
+}
 
 /// What was in the suitcases.
 const CLOTHES: [u32; 5] = [CREAM, MINT, YELLOW, BLUE, 0xF0813A];
@@ -301,9 +312,10 @@ pub fn warn(
         events.clear();
         return;
     }
-    let was = std::mem::replace(&mut told.was, w.tick);
-    if w.tick < was {
-        *told = Told { was: w.tick, ..default() };
+    let beat = w.beat(w.tick);
+    let was = std::mem::replace(&mut told.was, beat);
+    if beat < was {
+        *told = Told { was: beat, ..default() };
     }
     if game.film.is_rolling() {
         events.clear();
@@ -315,9 +327,9 @@ pub fn warn(
     let side = |from: f32, away: f32| (from - x) / (3.0 + away.abs() * 0.3);
     for GameEvent(event) in events.read() {
         let (place, fast, away) = match event {
-            Event::Bump(_) if w.foot.is_none() => (hit(w.tick, w.car.x, w.car.s), w.car.speed, 0.0),
+            Event::Bump(_) if w.foot.is_none() => (hit(beat, w.car.x, w.car.s), w.car.speed, 0.0),
             // The rules say the same of a case as of a barrier, and those are far away from it.
-            Event::BallBarrier => (hit(w.tick, w.ball.pos.x, w.ball.pos.s), w.ball.vel.s, w.ball.pos.s - here),
+            Event::BallBarrier => (hit(beat, w.ball.pos.x, w.ball.pos.s), w.ball.vel.s, w.ball.pos.s - here),
             _ => continue,
         };
         if let Some(place) = place.filter(|_| away.abs() < 300.0) {
@@ -326,11 +338,11 @@ pub fn warn(
             play.write(Play(shots::clatter(true).placed(side(0.0, away), faint(away, 40.0))));
         }
     }
-    let passed = w.tick.wrapping_sub(was);
+    let passed = beat.wrapping_sub(was);
     if passed == 0 || passed > TICK_RATE {
         return;
     }
-    let old = w.tick - passed;
+    let old = beat - passed;
 
     // What the tires go over: slats, which rattle, and suitcases that somebody still looks for.
     let car = &w.car;
@@ -361,13 +373,13 @@ pub fn warn(
     let away = mouth.2 - here;
     let (loud, from) = (faint(away, 70.0), side(mouth.0, away));
     if away.abs() < 420.0 {
-        if spool(old) == 0.0 && spool(w.tick) > 0.0 {
+        if spool(old) == 0.0 && spool(beat) > 0.0 {
             play.write(Play(shots::spool().placed(from, loud)));
         }
-        if wind(mouth.2, old) == 0.0 && wind(mouth.2, w.tick) > 0.0 {
+        if wind(mouth.2, old) == 0.0 && wind(mouth.2, beat) > 0.0 {
             play.write(Play(shots::hiss().placed(from, loud)));
         }
-        told.gusts += time.delta_secs().min(0.05) * 30.0 * wind(mouth.2, w.tick);
+        told.gusts += time.delta_secs().min(0.05) * 30.0 * wind(mouth.2, beat);
         while told.gusts >= 1.0 {
             told.gusts -= 1.0;
             let (way, turn) = (air.any_way(), air.chance() * PI);
@@ -389,7 +401,7 @@ pub fn warn(
     }
 
     // The jet: heard before it is seen, and it leaves smoke where it touches down.
-    let (then, t) = (since_touch(old), since_touch(w.tick));
+    let (then, t) = (since_touch(old), since_touch(beat));
     let crosses = |at: f32| then < at && t >= at;
     let away = here - here.clamp(TOUCHDOWN - 120.0, LIFTS_OFF + 180.0);
     if crosses(COMES.0) && away.abs() < 700.0 {
@@ -403,13 +415,17 @@ pub fn warn(
         }
     }
 
-    let comes = (COMES.0..COMES.1).contains(&t);
-    let playing = w.phase == Phase::Playing && !game.paused;
-    let words = if !comes {
+    let fast = if w.foot.is_none() { w.car.velocity_s() } else { 0.0 };
+    let near = (CALLED.0..CALLED.1).contains(&here) && catches(t, (here, fast));
+    if !(COMES.0..COMES.1).contains(&t) {
         told.jet = false;
-        CALLS.iter().enumerate().find(|(i, (s, _))| told.calls & 1 << i == 0 && (*s..*s + 40.0).contains(&here)).map(|(i, call)| (Some(i), call.1))
+    }
+    let playing = w.phase == Phase::Playing && !game.paused;
+    let words = if near && (COMES.0..COMES.1).contains(&t) {
+        (!told.jet).then_some((None, BEHIND))
     } else {
-        (!told.jet && (CALLED.0..CALLED.1).contains(&here)).then_some((None, BEHIND))
+        let quiet = |i: usize| i == RUNWAY && near && (SPOKEN.0..SPOKEN.1).contains(&t);
+        CALLS.iter().enumerate().find(|(i, (s, _))| told.calls & 1 << i == 0 && (*s..*s + 40.0).contains(&here) && !quiet(*i)).map(|(i, call)| (Some(i), call.1))
     };
     if playing && let Some((which, words)) = words {
         match which {
@@ -460,6 +476,7 @@ mod tests {
         let tick = 3 * TICK_RATE;
         let c = case(0, tick);
         let mut w = World::with_mode(1, 100_000.0, Mode::Golf).with_road(ROAD);
+        w.show_intro();
         (w.phase, w.tick, w.car.s) = (Phase::Playing, tick, c.s - 60.0);
         w.ball = Ball { teed: false, ..Ball::resting_at(c.x, c.s - 6.0) };
         w.ball.vel.s = 40.0;
