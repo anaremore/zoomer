@@ -12,30 +12,39 @@ use crate::{
     people::rig::{Joint, Pose},
 };
 
-const WALL: Rgb = 0xF3E6CC;
+const WALL: Rgb = 0xE6D4B2;
 const SPLASH: Rgb = 0x3E8E8A;
 const SEAT: Rgb = 0xC8643E;
 
 /// Lamps: where, how far they reach, and how strong.
 const LAMPS: [(Vec3, f32, f32); 6] = [
     // The ring in the middle, those over the counter, and those over the booths.
-    (Vec3::new(0.0, 4.4, 220.8), 8.6, 1.40), (Vec3::new(-6.5, 4.4, 227.0), 7.0, 1.35), (Vec3::new(0.0, 4.4, 227.0), 7.0, 1.35), (Vec3::new(6.5, 4.4, 227.0), 7.0, 1.35),
+    (Vec3::new(0.0, 4.4, 220.8), 7.0, 1.00), (Vec3::new(-6.5, 4.4, 227.0), 7.0, 1.35), (Vec3::new(0.0, 4.4, 227.0), 7.0, 1.35), (Vec3::new(6.5, 4.4, 227.0), 7.0, 1.35),
     (Vec3::new(-12.4, 3.6, 222.4), 8.0, 1.45), (Vec3::new(12.4, 3.6, 222.4), 8.0, 1.45),
 ];
+
+/// What the ring gives to those who stand at the high tables on both sides of it.
+const ASIDE: [(Vec3, f32, f32); 2] = [(Vec3::new(-6.4, 4.4, 221.9), 6.7, 1.5), (Vec3::new(6.4, 4.4, 221.9), 6.7, 1.5)];
 
 /// What the lamps do to something at `p` that faces `way`, and what the shelf behind the counter adds.
 fn lit(p: Vec3, way: Vec3) -> (f32, Vec3) {
     // Everything has some of the light, the ceiling a little less.
     let mut much = if way.y < -0.5 { 0.38 } else { 0.42 };
-    for (at, reach, strong) in LAMPS {
-        // They have shades: little of it goes up.
-        much += falls(at, reach, p, way) * strong * if p.y > at.y + 0.4 { 0.35 } else { 1.0 };
+    for (at, reach, strong) in LAMPS.into_iter().chain(ASIDE) {
+        // They have shades: nothing of it goes up.
+        much += falls(at, reach, p, way) * strong * ((at.y + 0.55 - p.y) / 0.2).clamp(0.0, 1.0);
+    }
+    if p.y > LAMPS[0].0.y + 0.2 {
+        // Only the bulbs of the ring have none.
+        much += falls(LAMPS[0].0, 3.8, p, way);
     }
     if p.y < 0.06 {
         much -= 0.34 * (1.0 - near(&[COUNTER, ISLAND, BIN], p).min(near(&BOOTHS, p)).min(near(&TABLES, p) + 0.2) / 0.6).max(0.0);
     }
     let shelf: f32 = [-6.0, -2.0, 2.0, 6.0].map(|x| falls(v(x, 1.6, -HOUSE.2 - 1.0), 2.6, p, way)).into_iter().sum();
-    (much, v(1.0, 0.45, 0.07) * shelf)
+    // Not on the boards over it, which are there to be read.
+    let board = p.y > 2.02 && p.z < -HOUSE.2 - 0.41 && way.z < -0.5;
+    (much, v(1.0, 0.45, 0.07) * if board { 0.0 } else { shelf })
 }
 
 /// How far in the camera is, in steps, as in the casino: people are lit by the moon, so they are lit anew in here.
@@ -72,6 +81,23 @@ fn lamplit(m: &Shape) -> Shape {
     lamplight_in(&fine_in(m, lit), lit)
 }
 
+/// The green tiles where no lamp gets to: teal there, as the shade of the room would turn them gray.
+fn cool(m: &Shape) -> Shape {
+    let mut out = Shape::new();
+    for mut face in m.faces() {
+        if face.at.iter().all(|p| p.y < 0.02) {
+            for color in face.colors.iter_mut().filter(|c| c[1] > c[0]) {
+                let shade = ((0.70 - (color[3] - Surface::Lamplit.number())) / 0.12).clamp(0.0, 1.0);
+                for (i, tint) in [0.66, 1.04, 1.20].into_iter().enumerate() {
+                    color[i] *= mix(1.0, tint, shade);
+                }
+            }
+        }
+        out.put(&face);
+    }
+    out
+}
+
 /// The room, which no moon gets into, and the house around it.
 pub fn build() -> [Shape; 2] {
     let mut inside = Shape::new();
@@ -80,7 +106,7 @@ pub fn build() -> [Shape; 2] {
     booths(&mut inside);
     extras(&mut inside);
     let glows = inside.take(|f| f.colors[0][3] == 0.0);
-    let mut inside = lamplit(&inside);
+    let mut inside = cool(&lamplit(&inside));
     glows.iter().for_each(|f| inside.put(f));
     let mut house = Shape::new();
     outside(&mut house);
@@ -104,20 +130,20 @@ fn room(m: &mut Shape) {
     tiles(m, (-w, w), (front, back), 0.85, 0.012, &|a, b| {
         if a == 0 || b == 0 || a == 35 { TERRA } else if (a + b) % 2 == 0 { 0x8CB7A6 } else { 0x7DA998 }
     });
-    // Boards below, plaster above, and a band of teal between them.
+    // Boards below, plaster above, and a band of teal between them. The light of the booths ends within one row.
     let mut wall = |from: Vec3, along: Vec3, long: f32, holes: &[(f32, f32, f32, f32)]| {
-        let count = (long / 0.8).ceil() as i32;
-        let up = [0.0, 1.0, 1.12, 2.0, 3.0, 4.2, HIGH];
+        let count = (long / 0.75).ceil() as i32;
+        let up = [0.0, 1.0, 1.12, 2.0, 3.0, 3.95, 4.15, HIGH];
         let out = along.cross(Vec3::Y);
         for i in 0..count {
             let (a, b) = (long * i as f32 / count as f32, long * (i + 1) as f32 / count as f32);
-            for k in 0..6 {
+            for k in 0..7 {
                 let middle = ((a + b) / 2.0, (up[k] + up[k + 1]) / 2.0);
                 if holes.iter().any(|h| middle.0 > h.0 && middle.0 < h.1 && middle.1 > h.2 && middle.1 < h.3) {
                     continue;
                 }
                 let p = |x: f32, y: f32| from + along * x + Vec3::Y * y + out * if k == 1 { 0.03 } else { 0.0 };
-                m.quad(p(a, up[k]), p(b, up[k]), p(b, up[k + 1]), p(a, up[k + 1]), [SPLASH, BRASS, WALL, WALL, WALL, 0xE8D5B0][k]);
+                m.quad(p(a, up[k]), p(b, up[k]), p(b, up[k + 1]), p(a, up[k + 1]), [SPLASH, BRASS, WALL, WALL, WALL, WALL, 0xE8D5B0][k]);
             }
         }
     };
@@ -130,7 +156,20 @@ fn room(m: &mut Shape) {
     wall(v(-w, 0.0, front + 0.32), Vec3::X, side, &[(1.0, side - 1.0, 1.0, 3.0)]);
     wall(v(DOOR, 0.0, front + 0.32), Vec3::X, side, &[(1.0, side - 1.0, 1.0, 3.0)]);
     wall(v(-DOOR, 0.0, front + 0.32), Vec3::X, DOOR * 2.0, &[(-1.0, 99.0, 0.0, DOOR_HIGH)]);
-    m.quad(v(-w, HIGH, front), v(w, HIGH, front), v(w, HIGH, back), v(-w, HIGH, back), 0xFFF4DE);
+    // Small pieces over the ring, or its light would have corners.
+    let ring = LAMPS[0].0;
+    let (across, along) = ([-w, ring.x - 3.0, ring.x + 3.0, w], [front, ring.z - 3.0, ring.z + 3.0, back]);
+    for a in 0..3 {
+        for b in 0..3 {
+            let parts = if a == 1 && b == 1 { 10 } else { 1 };
+            let p = |i: i32, k: i32| v(mix(across[a], across[a + 1], i as f32 / parts as f32), HIGH, mix(along[b], along[b + 1], k as f32 / parts as f32));
+            for i in 0..parts {
+                for k in 0..parts {
+                    m.quad(p(i, k), p(i + 1, k), p(i + 1, k + 1), p(i, k + 1), 0xFFF4DE);
+                }
+            }
+        }
+    }
     // Beams across and along, and a rail all around.
     for z in [216.6f32, 220.8, 225.0, 229.2] {
         m.cube(v(0.0, HIGH - 0.14, z), v(w * 2.0, 0.28, 0.32), 0xD6C6A8).cube(v(0.0, HIGH - 0.29, z), v(w * 2.0, 0.03, 0.12), BRASS);

@@ -311,8 +311,13 @@ fn bounds(letter: &[Ring]) -> (Vec2, Vec2) {
 
 /// Letters side by side by their outlines, thicker than in the font, from 0 to 1 along x.
 pub fn word(face: Face, text: &str, gap: f32, fat: f32) -> Vec<Letter> {
+    large_word(face, text, 2.5, gap, fat)
+}
+
+/// The same for letters as tall as a car, which need rounder curves. See `finely` for `round`.
+pub fn large_word(face: Face, text: &str, round: f32, gap: f32, fat: f32) -> Vec<Letter> {
     let mut x = 0.0;
-    let mut all: Vec<Letter> = line(face, text, 2.5).into_iter().map(|letter| {
+    let mut all: Vec<Letter> = line(face, text, round).into_iter().map(|letter| {
         let letter: Letter = letter.iter().map(|r| wider(r, fat)).collect();
         let (low, high) = bounds(&letter);
         let at = x - low.x;
@@ -1018,16 +1023,12 @@ pub fn board_around(words: &[&[Letter]], by: f32) -> Vec<Ring> {
     edge
 }
 
-/// Signed by hand, as `The Lucky Lie` is everywhere, and going uphill. What is said under it is written into the corner that
-/// the tail of the y leaves free. Around the middle of the sign, the front of its board at z 0.
+/// Signed by hand, as `The Lucky Lie` is everywhere, and going uphill. Around the middle of the sign, the front of its
+/// board at z 0.
 struct House {
     name: Vec<Letter>,
     the: Vec<Letter>,
-    under: Ring,
 }
-
-/// Where the line under the name is, and how wide.
-const UNDER: (Vec2, f32) = (Vec2::new(4.15, -1.62), 6.3);
 
 fn house() -> House {
     let hand = |text: &str, (left, right): Dot, foot: f32, high: f32| {
@@ -1039,41 +1040,40 @@ fn house() -> House {
             Vec2::new(x, foot + x * 0.045 + if p.y < 0.0 { p.y * 0.72 } else { p.y } * high)
         })
     };
-    let (c, half) = (UNDER.0, UNDER.1 / 2.0);
-    House { name: hand("Lucky Lie", (-7.7, 7.7), -0.75, 3.35), the: hand("The", (-4.75, -1.60), 2.02, 1.05), under: rect((c.x - half, c.x + half), (c.y - 0.22, c.y + 0.22)) }
+    House { name: hand("Lucky Lie", (-7.7, 7.7), -0.75, 3.35), the: hand("The", (-5.10, -2.35), 2.02, 1.05) }
 }
 
 impl House {
     fn edge(&self, by: f32) -> Vec<Ring> {
-        board_around(&[&self.name, &self.the, &[vec![self.under.clone()]]], by)
+        // A little further to both sides, as thick letters seen from there reach over what is behind them.
+        let aside = [-0.35, 0.35].map(|x| self.name.iter().map(|l| l.iter().map(|r| shifted(r, (x, 0.0))).collect()).collect::<Vec<Letter>>());
+        board_around(&[&aside[0], &aside[1], &self.the], by)
     }
 }
 
 pub fn lucky_lie() -> Shape {
     let it = house();
     let mut k = Maker { backs: true, ..Maker::new(0.020, false) };
-    k.solid(&it.edge(0.86), (-0.44, -0.08), lit(BRASS, 0x9A6420, 0.0));
+    k.solid(&it.edge(1.06), (-0.44, -0.08), lit(BRASS, 0x9A6420, 0.0));
     k.backs = false;
-    k.solid(&it.edge(0.70), (-0.08, 0.0), lit(NIGHT, NIGHT, 0.0));
-    k.letters(&it.name, (0.0, 0.56), glows(GOLD, 0xB06A1A, 0.065));
+    k.solid(&it.edge(0.80), (-0.08, 0.0), lit(NIGHT, NIGHT, 0.0));
+    k.letters(&it.name, (0.0, 0.48), glows(GOLD, 0xB06A1A, 0.065));
     k.letters(&it.the, (0.0, 0.34), glows(0xFFF1CC, 0xA8763A, 0.05));
-    k.m.glowing();
-    write(&mut k.m, Face::Deco, "OPEN UNTIL YOU BREAK EVEN", UNDER.0.extend(0.03), 0.50, UNDER.1, AQUA);
-    name_lamps().into_iter().enumerate().for_each(|(i, at)| signs::lamp(&mut k.m, at, 0.09, [0xFFF3CF, GOLD][i % 2]));
+    name_lamps().into_iter().for_each(|at| signs::lamp(&mut k.m, at, 0.11, 0xFFE9B8));
     k.m.lit();
     k.m
 }
 
-/// Where the bulbs around it are. They are even in number, as every other one shines.
+/// Where the bulbs on its rim are. They are even in number, as every other one shines.
 pub fn name_lamps() -> Vec<Vec3> {
-    let line = house().edge(0.42).remove(0);
+    let line = house().edge(0.93).remove(0);
     let long = |i: usize| line[i].distance(line[(i + 1) % line.len()]);
     let all: f32 = (0..line.len()).map(long).sum();
-    let count = (all / 0.90 / 2.0).round() as usize * 2;
+    let count = (all / 1.30 / 2.0).round() as usize * 2;
     let (mut lamps, mut gone) = (Vec::new(), 0.0);
     for i in 0..line.len() {
         while lamps.len() < count && gone + long(i) >= all / count as f32 * lamps.len() as f32 {
-            lamps.push(line[i].lerp(line[(i + 1) % line.len()], (all / count as f32 * lamps.len() as f32 - gone) / long(i)).extend(0.03));
+            lamps.push(line[i].lerp(line[(i + 1) % line.len()], (all / count as f32 * lamps.len() as f32 - gone) / long(i)).extend(-0.07));
         }
         gone += long(i);
     }

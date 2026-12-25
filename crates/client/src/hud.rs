@@ -361,7 +361,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         Node { position_type: PositionType::Absolute, width: percent(100), top: percent(82), justify_content: JustifyContent::Center, ..default() },
         children![(
             Backed { golf: false },
-            Node { padding: UiRect::axes(px(14), px(3)), border_radius: BorderRadius::all(px(9)), ..default() },
+            Node { padding: UiRect::axes(px(14), px(3)), ..default() },
             BackgroundColor(Color::NONE),
             children![(Label::Tip, Marked { waits: true, ..Marked::new("", Style { size: 22.0, heavy: false, color: CREAM, shadow: 0.0, center: true, wrap: true }) })],
         )],

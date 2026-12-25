@@ -36,7 +36,7 @@ fn lamps() -> Vec<Lamp> {
     all.push(lamp(FOUNTAIN.x, 1.0, FOUNTAIN.s, 0x45C8C0, 8.5));
     all.push(lamp(STAGE.0, 5.0, STAGE.1, 0xF0B060, 9.5));
     all.push(lamp(OPEN[0].1, 5.0, OPEN[0].2, BULB, 7.5));
-    all.push(lamp(PYLON.x, 9.0, PYLON.s, 0xE8586E, 9.0));
+    all.push(lamp(PYLON.x, 9.0, PYLON.s, 0x4FE0D4, 9.0));
     all.push(lamp(0.0, 5.0, FROM, BULB, 10.0));
     all
 }

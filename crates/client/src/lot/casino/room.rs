@@ -79,7 +79,7 @@ pub fn moving() -> Vec<(Shape, Transform, How)> {
     for odd in [false, true] {
         let mut lights = Shape::new();
         let mut name = Shape::new();
-        logos::name_lamps().into_iter().enumerate().filter(|(k, _)| (k % 2 == 1) == odd).for_each(|(_, at)| signs::lamp(&mut name, at, 0.125, 0xFFFDF0));
+        logos::name_lamps().into_iter().enumerate().filter(|(k, _)| (k % 2 == 1) == odd).for_each(|(_, at)| signs::lamp(&mut name, at, 0.15, 0xFFFDF0));
         lights.add(&name, marquee());
         for k in (0..28).filter(|k| (k % 2 == 1) == odd) {
             let a = (k as f32 + 0.5) / 28.0 * TAU;
