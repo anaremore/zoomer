@@ -1122,7 +1122,7 @@ fn labels(
     if !*made {
         *made = true;
         for i in 0..LABELS {
-            let node = Node { position_type: PositionType::Absolute, padding: UiRect::axes(px(9), px(1)), border_radius: BorderRadius::all(px(9)), ..default() };
+            let node = Node { position_type: PositionType::Absolute, padding: UiRect::axes(px(9), px(1)), ..default() };
             let paper = El::new(node).fill(PANEL).kids([bold(" ", 21.0, WORDS)]).spawn(&mut commands, &fonts, None, 0.0);
             commands.entity(paper).insert((Worth(i), Visibility::Hidden));
         }
@@ -1264,7 +1264,7 @@ fn bottom() -> El {
 }
 
 fn paper(text: El) -> El {
-    let node = Node { padding: UiRect::axes(px(16), px(4)), border_radius: BorderRadius::all(px(10)), ..default() };
+    let node = Node { padding: UiRect::axes(px(16), px(4)), ..default() };
     El::new(node).fill(PANEL).kids([text])
 }
 
@@ -1349,7 +1349,7 @@ const RISE: u8 = 102;
 
 /// One thing to choose, with the keys or the mouse.
 fn chip(which: u8, text: String, on: bool, can: bool) -> El {
-    let node = Node { padding: UiRect::axes(px(20), px(6)), border: UiRect::all(px(2)), border_radius: BorderRadius::all(px(10)), min_width: px(118), justify_content: JustifyContent::Center, ..default() };
+    let node = Node { padding: UiRect::axes(px(20), px(6)), border: UiRect::all(px(2)), min_width: px(118), justify_content: JustifyContent::Center, ..default() };
     let el = El::new(node).fill(if on { ACCENT } else { PANEL }).edge(if on { ACCENT } else { Color::NONE }).kids([bold(text, 25.0, if on { Color::BLACK } else if can { WORDS } else { DIM.with_alpha(0.35) })]);
     if can { el.spot(Spot::Button(which)) } else { el }
 }
