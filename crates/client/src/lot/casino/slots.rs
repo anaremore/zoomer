@@ -70,7 +70,7 @@ fn spine(m: &mut Shape) {
 pub fn prize() -> (Shape, Transform) {
     let home = Transform::from_xyz(PRIZE.x, 0.42, -PRIZE.s);
     let mut there = Shape::new();
-    there.add(&crate::garage::with_front_wheels(CarKind::GolfCart, GOLD), home);
+    there.add(&crate::garage::empty(CarKind::GolfCart, GOLD), home);
     let mut back = Shape::new();
     back.add(&lamplight(&there), Transform::from_translation(-home.translation));
     (back, home)

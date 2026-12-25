@@ -7,10 +7,11 @@ use crate::{
     bikes, cargo, fleet, legends, panels,
     bodywork::{self, CAB_MIRROR, DOOR_MIRROR, Frame, glass_of},
     art::{Rgb, Shape},
-    people::Arms,
+    people::{Arms, seat},
     rides,
     spiral::dogleg,
     scene::{ACCENT, CHROME, DARK, PAINT, TEAL},
+    shop::Wear,
 };
 
 pub const TAN: Rgb = 0xC98B5A;
@@ -119,7 +120,14 @@ pub fn paint(kind: CarKind) -> Rgb {
     }
 }
 
-/// The car and its wheels, for ones that don't need to steer.
+/// One that nobody sits in, for all to look into: with its posts, its seats and the walls behind the doors.
+pub fn empty(kind: CarKind, paint: Rgb) -> Shape {
+    let mut m = with_front_wheels(kind, paint);
+    m.add(&seat::vacant(kind, paint, Wear::default()), Transform::IDENTITY);
+    m
+}
+
+/// The car and its wheels, for ones that don't need to steer. One can see through it: that takes `empty`, or a driver.
 pub fn with_front_wheels(kind: CarKind, paint: Rgb) -> Shape {
     let mut m = loaded(kind, paint);
     for (place, wheel) in turning(kind) {

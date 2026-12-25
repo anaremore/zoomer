@@ -11,6 +11,8 @@ use sim::{CarKind, Forecast, Harm, Mode, RULES, Road};
 
 use crate::settings::MatchSetup;
 
+/// Whether the main menu leads there. Not yet: it is for many players, and wants a winner of the day.
+pub const OPEN: bool = false;
 const DAY: u64 = 24 * 60 * 60;
 /// Style points for the first finish of a day, at any place and in any time.
 pub const BONUS: f32 = 500.0;

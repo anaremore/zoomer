@@ -51,8 +51,8 @@ impl Party {
         true
     }
 
-    /// Everybody's place on the grid: the robber's comes first. On a road the back row has further to go, so chance
-    /// decides who gets it at first, and then whoever came last starts in front and the winner at the back.
+    /// Everybody's place on the grid: the robber's comes first. On a road the last of four has further to go, so chance
+    /// decides who that is at first, and then whoever came last starts in front and the winner at the back.
     pub(super) fn order(&self) -> Vec<u8> {
         let mut ids: Vec<u8> = self.seats.iter().filter(|s| s.playing).map(|s| s.id).collect();
         if let Some(robbery) = &self.robbery {

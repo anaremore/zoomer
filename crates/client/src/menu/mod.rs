@@ -548,6 +548,8 @@ pub struct Menu {
     pub saves_clip: bool,
     /// The drive of today, always the current one: see `drive`.
     today: Daily,
+    /// Whether the main menu leads to it.
+    dailies: bool,
     /// In place of the page for a round of one's own.
     on_today: bool,
     /// Start was pressed there, and the traffic of the week may still come.
@@ -660,6 +662,7 @@ impl Menu {
             automated,
             // Some day. `drive` puts in the right one before anybody sees it.
             today: Daily::on(20_812),
+            dailies: crate::daily::OPEN,
             on_today: false,
             eager: false,
             arriving: None,

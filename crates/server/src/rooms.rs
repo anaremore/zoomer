@@ -3641,6 +3641,9 @@ mod tests {
         let mut t = Table::new(3);
         t.setup(Mode::Race);
         t.start();
+        // Behind the first one, as other traffic comes through here in the lane on the right.
+        let Body::Driving(car) = &mut t.rooms.rooms.values_mut().next().unwrap().seats[2].last.body else { panic!() };
+        (car.x, car.s) = ((sim::TEE_X * 100.0) as i16, (sim::GRID * 100.0) as i32 - 13_00);
         for who in 0..3 {
             t.drive(who, 1).unwrap();
         }

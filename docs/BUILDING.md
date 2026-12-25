@@ -104,7 +104,7 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   `hull.rs` and `runway.rs` the places, `jet.rs` the planes and `shows.rs` what moves and is heard.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
-- Today's drive: the cards are `DECK` in `crates/client/src/daily.rs`, and the date alone decides which one it is. Two versions with
+- Today's drive is not in the main menu yet: see `OPEN` in `crates/client/src/daily.rs`. The cards are `DECK` there, and the date alone decides which one it is. Two versions with
   other cards would split the players, so only change them in a release that raises `RULES` or `VERSION`. After that, and after
   changes to the rules, a course or a car, `cargo test --release -p zoomer daily -- --ignored --nocapture` has the bot drive
   every card three times and prints how long it took. If it doesn't get to the end of one, change that card and not the test.

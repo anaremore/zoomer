@@ -268,7 +268,7 @@ fn cars(road: Road) -> impl Iterator<Item = Shape> {
         let mut m = Shape::new();
         m.add(&crate::shade::shape(Kind::Own(kind)), place);
         if !hops(kind) {
-            m.add(&garage::with_front_wheels(kind, paint(kind, i)), place);
+            m.add(&garage::empty(kind, paint(kind, i)), place);
         }
         m
     })
@@ -423,13 +423,13 @@ fn drive_by(road: Road, commands: &mut Commands, meshes: &mut Assets<Mesh>, ink:
         commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), place, Moves(how)));
     };
     for (i, (kind, home)) in all(road).into_iter().enumerate().filter(|(_, (kind, _))| hops(*kind)) {
-        thing(commands, garage::with_front_wheels(kind, paint(kind, i)), home, How::Hop { home, axle: kind.spec().half_length * 0.6 });
+        thing(commands, garage::empty(kind, paint(kind, i)), home, How::Hop { home, axle: kind.spec().half_length * 0.6 });
     }
     for i in 0..8 {
         let way = if i % 2 == 0 { 1.0 } else { -1.0 };
         let (kind, paint) = [(CarKind::Coupe, 0x5C8FB8), (CarKind::Pickup, 0xC9C2D6), (CarKind::Muscle, 0x7C8A78), (CarKind::Bus, 0xE0B074)][i % 4];
         let how = How::Pass { over: way * 3.0, speed: way * (11.0 + (i % 3) as f32), phase: i as f32 * 0.137 };
-        thing(commands, garage::with_front_wheels(kind, paint), Transform::default(), how);
+        thing(commands, garage::empty(kind, paint), Transform::default(), how);
     }
 }
 

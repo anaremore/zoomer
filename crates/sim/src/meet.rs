@@ -74,6 +74,11 @@ pub const OPEN: [(CarKind, f32, f32, f32); 9] = [
 pub const ROW: f32 = 51.0;
 pub const SPACE: f32 = 4.0;
 
+/// Where each player starts: two by two, with nothing of any lot in their way.
+pub fn grid(slot: usize) -> (f32, f32) {
+    (TEE_X + (slot % 2) as f32 * LANE_WIDTH, GRID - (slot / 2) as f32 * 13.0)
+}
+
 /// Everything that is in the way at a place for a meet. Nothing on any other road.
 pub fn solids(road: Road) -> impl Iterator<Item = Solid> {
     let mall = (road == Road::CarMeet).then(mall).into_iter().flatten();

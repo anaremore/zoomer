@@ -1264,6 +1264,10 @@ pub fn spawn_world(
     }
 }
 
+/// What is behind the windows of a player's own car while nobody is in it.
+#[derive(Component)]
+struct Seats;
+
 fn spawn_traffic(
     mut commands: Commands,
     game: Res<Game>,
@@ -1271,7 +1275,8 @@ fn spawn_traffic(
     mut club: ResMut<crew::Club>,
     mut meshes: ResMut<Assets<Mesh>>,
     old: Query<Entity, With<TrafficBody>>,
-    mut bodies: Query<(&TrafficBody, &mut Mesh3d)>,
+    mut bodies: Query<(Entity, &TrafficBody, &mut Mesh3d)>,
+    seats: Query<(Entity, &ChildOf), With<Seats>>,
 ) {
     // Players' own cars, which only show once they are out of them.
     let first = game.world.own(0) as usize;
@@ -1294,8 +1299,16 @@ fn spawn_traffic(
             }
         };
         look.own[slot] = Some((v.kind, v.color, wear));
-        for (_, mut body) in bodies.iter_mut().filter(|(b, _)| b.0 == first + slot) {
+        for (entity, _, mut body) in bodies.iter_mut().filter(|(_, b, _)| b.0 == first + slot) {
             body.0 = mesh.clone();
+            seats.iter().filter(|(_, of)| of.parent() == entity).for_each(|(old, _)| commands.entity(old).despawn());
+            let Kind::Own(car) = v.kind else { continue };
+            // As `doors::swing` has it, so nothing changes when a door opens.
+            let (paint, wear) = if rides::from_the_road(car) { (garage::paint(car), Wear::default()) } else { (rides::own_paint(car, v.color), wear) };
+            let inside = seat::vacant(car, paint, wear);
+            if !inside.is_empty() {
+                commands.spawn((Seats, Mesh3d(meshes.add(inside.build())), MeshMaterial3d(look.ink.clone()), ChildOf(entity)));
+            }
         }
     }
     // On the endless road others take their places all the time: see `highway::repaint`.

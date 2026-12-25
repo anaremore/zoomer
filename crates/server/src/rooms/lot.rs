@@ -27,7 +27,7 @@ impl Party {
             let ride = traffic.own(slot.into());
             // Whoever had this place before may have left a car somewhere.
             let news = traffic.drive_off(ride);
-            let (x, s) = sim::grid(slot.into());
+            let (x, s) = sim::meet::grid(slot.into());
             let mut car = sim::Car::new(seat.car);
             (car.x, car.s) = (x, s);
             (seat.playing, seat.watching, seat.reading) = (true, false, false);
