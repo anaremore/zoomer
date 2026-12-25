@@ -1237,21 +1237,29 @@ impl World {
         }
     }
 
-    /// How much help the rider of a bike gets is settled before they ride off: another choice counts once it stands.
-    /// Nobody changes their mind between a jump and the landing.
+    /// How much help there is now, with this choice. That of a bike's rider is settled before they ride off: another
+    /// one counts once it stands. Nobody changes their mind between a jump and the landing.
+    pub fn help(&self, choice: Help) -> Help {
+        let b = self.car.balance();
+        // Some rounds begin rolling.
+        let stands = self.played < TICK_RATE || self.car.speed.abs() < 1.0 && !b.flying && b.pitch == 0.0;
+        match self.riding {
+            // Whoever walks says nothing about it.
+            Some(help) if self.car.kind.is_bike() && (self.foot.is_some() || !stands) => help,
+            _ => choice,
+        }
+    }
+
+    /// The same for all that a player does.
     fn settled(&mut self, input: Input) -> Input {
         if !self.car.kind.is_bike() {
             self.riding = None;
             return input;
         }
-        let b = self.car.balance();
-        // Some rounds begin rolling.
-        let stands = self.played < TICK_RATE || self.car.speed.abs() < 1.0 && !b.flying && b.pitch == 0.0;
-        // Whoever walks says nothing about it.
-        if self.foot.is_none() && (stands || self.riding.is_none()) {
-            self.riding = Some(input.help);
+        let help = self.help(input.help);
+        if self.foot.is_none() {
+            self.riding = Some(help);
         }
-        let help = self.riding.unwrap_or(input.help);
         // These two never go together: see `Pressed::is_sound`.
         Input { help, raw_steering: input.raw_steering && help != Help::Relaxed, ..input }
     }
@@ -1791,6 +1799,8 @@ impl World {
 
     /// Back on the road, facing the ball, in a clear lane that goes that way.
     fn respawn(&mut self) {
+        // They may choose their help again, as it may be rolling already.
+        self.riding = None;
         if let Some(round) = &self.putt {
             let (x, s) = round.row.car(round.hole, self.me.into());
             self.car = Car { x, s, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };

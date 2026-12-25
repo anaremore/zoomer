@@ -27,6 +27,8 @@ const KEEP_OLD: u32 = 1000;
 const KEEP_PAST: u32 = 100;
 /// The best of this week, the last one and of all time can be watched.
 const WATCHED: usize = 10;
+/// Traces kept of one board for a week, which is far more than can be watched.
+const TRACES: u32 = 100;
 /// Bytes of rounds for watching, all together.
 const REPLAYS: i64 = 256 << 20;
 /// Hard limit for the file, in pages of 4 kB: 768 MB. Then nothing new is taken.
@@ -216,32 +218,46 @@ fn hand(density: u8) -> i32 {
     if density == sim::NO_TRAFFIC { 15 } else { 30 }
 }
 
+/// And how close if only half of a round is the same. Hardly any two drivers come that near for so long.
+const SAME: i32 = 5;
+
 /// Whether two rounds are really the same one, perhaps begun a little later. Everybody can get the round
-/// behind a top record, change something that makes no difference, and sign it as their own.
+/// behind a top record, change a little of it, and sign it as their own.
 /// `steers` belongs to `new`.
 fn is_copy(old: &Trace, new: &Trace, steers: &[bool], hand: i32) -> bool {
-    let all = steers.iter().filter(|s| **s).count();
-    // One in ten may differ, of the whole round and of its turns.
-    let (most, most_turns) = (old.len().max(new.len()) / 10, all / 10);
-    if all < STEERED * EACH || old.len().abs_diff(new.len()) > most + (LAGS / PARTS) as usize {
+    let (turns, rest): (Vec<usize>, Vec<usize>) = (0..new.len()).partition(|i| steers[*i]);
+    if turns.len() < STEERED * EACH {
         return false;
     }
+    let all: Vec<_> = (0..new.len()).collect();
+    // One in ten may differ, of the whole round and of its turns.
+    let (most, most_turns) = (old.len().max(new.len()) / 10, turns.len() / 10);
     (-LAGS..=LAGS).any(|lag| {
-        let (mut missed, mut turns) = (0, 0);
-        // From the end, as all beginnings are alike.
-        new.iter().zip(steers).enumerate().rev().all(|(i, (at, steers))| {
+        let differs = |i: usize, hand: i32| {
             let place = i as i32 * PARTS + lag;
             // Before the beginning there is nothing.
             let step = |place: i32| usize::try_from(place.div_euclid(PARTS)).ok().and_then(|step| old.get(step));
             let part = place.rem_euclid(PARTS);
-            let same = step(place).zip(step(place + PARTS - 1)).is_some_and(|(a, b)| {
+            !step(place).zip(step(place + PARTS - 1)).is_some_and(|(a, b)| {
                 let between = |a: i32, b: i32| (a * (PARTS - part) + b * part) / PARTS;
-                (between(a.0, b.0) - at.0).abs() <= hand && (between(a.1, b.1) - at.1).abs() <= 15
-            });
-            missed += usize::from(!same);
-            turns += usize::from(!same && *steers);
-            missed <= most && turns <= most_turns
-        })
+                (between(a.0, b.0) - new[i].0).abs() <= hand && (between(a.1, b.1) - new[i].1).abs() <= 15
+            })
+        };
+        // The turns first: they tell two rounds apart soonest, however long both stand still somewhere.
+        // And from the end, as all beginnings are alike.
+        let few = |marks: &[usize], most: usize| {
+            let missed = marks.iter().rev().filter(|i| differs(**i, hand)).take(most + 1).count();
+            (missed <= most).then_some(missed)
+        };
+        let whole = || few(&turns, most_turns).is_some_and(|missed| missed <= most && few(&rest, most - missed).is_some());
+        // Or only half of it, with nothing different in between. That half has the middle in it.
+        let half = |marks: &[usize]| {
+            let (before, after) = marks.split_at(marks.partition_point(|i| *i < new.len() / 2));
+            let from = before.iter().rev().find(|i| differs(**i, SAME)).map_or(0, |i| i + 1);
+            let to = after.iter().find(|i| differs(**i, SAME)).map_or(new.len(), |i| *i);
+            (to - from) * 2 >= new.len() && turns.iter().filter(|i| (from..to).contains(i)).count() >= STEERED * EACH
+        };
+        whole() || half(&turns) && half(&all)
     })
 }
 
@@ -481,6 +497,12 @@ impl Store {
                     "INSERT INTO traces(board, week, player, trace) VALUES(?1, ?2, ?3, ?4)",
                     params![board, run.week, run.player.0, proof.trace],
                 )?;
+                // Whoever has most of them loses their oldest, so nobody pushes off those of others.
+                new.execute(
+                    "DELETE FROM traces WHERE (SELECT count(*) FROM traces WHERE board = ?1 AND week = ?2) > ?3 AND rowid = (
+                         SELECT min(rowid) FROM traces WHERE board = ?1 AND week = ?2 GROUP BY player ORDER BY count(*) DESC, 1 LIMIT 1)",
+                    params![board, run.week, TRACES],
+                )?;
             }
             forget_others(&new, board, Some(run.week), &watched)?;
             // The oldest go first.
@@ -538,7 +560,13 @@ impl Store {
             let watched = watched(&old, board, &[When::Week(week), When::Week(last), When::Always])?;
             forget_others(&old, board, None, &watched)?;
         }
-        old.execute("DELETE FROM traces WHERE week < ?1", [week.saturating_sub(WEEKS)])?;
+        // On an empty road a round goes the same in every week, so it is known again as long as it can be watched.
+        old.execute(
+            "DELETE FROM traces WHERE week < ?1 AND NOT EXISTS (
+                 SELECT 1 FROM runs JOIN replays ON run = number
+                 WHERE runs.board = traces.board AND runs.week = traces.week AND runs.player = traces.player)",
+            [week.saturating_sub(WEEKS)],
+        )?;
         // Whoever has nothing here is forgotten, but not that somebody left or was struck.
         old.execute(
             "DELETE FROM players WHERE struck = 0 AND (shown < 2 OR at < ?1) AND NOT EXISTS (SELECT 1 FROM runs WHERE player = id)",

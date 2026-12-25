@@ -70,11 +70,11 @@ fn trace(round: &Recording) -> Vec<u8> {
 /// The same round begun a little later is still the same, and what others do on the same road never is.
 #[test]
 fn only_the_same_hand_makes_a_copy() {
-    // The first minute, by somebody who thinks so often and does everything so many steps late.
+    // A round, by somebody who thinks so often and does everything so many steps late.
     let drives = |road, density, every: u32, late: u32, drive: &dyn Fn(&sim::World) -> Input| {
         let mut world = Setup { road, density, seed: 7, ..setup(&Week { number: 1, root: [1; 16] }, CarKind::Coupe) }.world();
         let (mut wanted, mut trace) = (vec![Input::default(); late as usize], Vec::new());
-        while world.phase != Phase::Done && world.played < 60 * sim::TICK_RATE {
+        while world.phase != Phase::Done && world.played < 90 * sim::TICK_RATE {
             if world.tick % (sim::TICK_RATE / MARKS) == 0 {
                 trace.extend(mark(&world.car));
             }
@@ -87,13 +87,21 @@ fn only_the_same_hand_makes_a_copy() {
     let empty = sim::NO_TRAFFIC;
     let on_green = |w: &sim::World| if w.phase == Phase::Playing { bot::drive(w) } else { Input::default() };
     let (first, inputs) = drives(Road::CoastBends, empty, 8, 0, &on_green);
+    let then = |w: &sim::World| inputs.get(w.tick as usize).copied().unwrap_or_default();
     let busy = [8, 24].map(|every| drives(Road::LongDrive, 0, every, 0, &bot::drive).0);
     // Flat out in a lane there is only one way to drive.
     let straight = [0, 10].map(|late| drives(Road::LongDrive, empty, 1, late, &|_| Input { throttle: 1.0, boost: true, ..Input::default() }).0);
     for density in [0, empty] {
         for late in [0, 10, 500] {
-            let again = drives(Road::CoastBends, empty, 1, late, &|w| inputs[w.tick as usize]).0;
+            let again = drives(Road::CoastBends, empty, 1, late, &then).0;
             assert!(is_same(&first, &again, density), "{late} steps later, {density}");
+            // Nor does another line at the very end make it another round.
+            let moved = |w: &sim::World| {
+                let taps = w.tick / sim::TICK_RATE == 60;
+                Input { steer: then(w).steer + if taps { 0.05 } else { 0.0 }, ..then(w) }
+            };
+            let again = drives(Road::CoastBends, empty, 1, late, &moved).0;
+            assert!(is_same(&first, &again, density), "another end, {late} steps later, {density}");
         }
         assert!(!is_same(&busy[0], &busy[1], density) && !is_same(&straight[0], &straight[1], density));
     }
@@ -141,6 +149,28 @@ fn whoever_leaves_is_forgotten() {
     let copy = folder.0.join("copy.db");
     store.back_up(&copy).unwrap();
     assert!(Store::open(&copy, PAGES).is_ok());
+}
+
+/// A record on an empty road is known again however old it is, and whatever others hand in meanwhile.
+#[test]
+fn an_old_record_can_still_not_be_taken() {
+    let folder = Folder::new("old-record");
+    let mut store = Store::open(&folder.file(), PAGES).unwrap();
+    let hand_in = |store: &mut Store, player, ticks, week, aside: i16| {
+        // To and fro across the road all the time, or straight on.
+        let mark = |i: i16| [(aside * (i % 16 - 8).abs()).to_le_bytes(), (i * 100).to_le_bytes()].concat();
+        let proof = Proof { digest: digest_of(&[&u32::to_le_bytes(ticks)]), signed: vec![8; 900], trace: (0..300).flat_map(mark).collect() };
+        let claim = Outcome { ticks, strokes: 0, style_strokes: 0 };
+        let board = Board { density: sim::NO_TRAFFIC, ..board(true) };
+        store.add(&Run { board, claim, proof: Some(proof), ..run(player, 0, week) }).unwrap()
+    };
+    hand_in(&mut store, 1, 9000, 500, 40);
+    for better in 0..120 {
+        assert_ne!(hand_in(&mut store, 2, 19000 - better, 500, 0), Added::Copy);
+    }
+    assert_eq!(hand_in(&mut store, 3, 9001, 500, 40), Added::Copy);
+    store.clean(identity::boards::end_of(509)).unwrap();
+    assert_eq!(hand_in(&mut store, 3, 9002, 509, 40), Added::Copy);
 }
 
 /// `layout-1.db` was written by the server as it was before there were friends. It has five

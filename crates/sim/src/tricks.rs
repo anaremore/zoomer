@@ -414,6 +414,13 @@ mod tests {
         w.car.speed = 0.0;
         does(&mut w, Input { help: Help::Relaxed, ..Input::default() }, 0.5, false);
         assert_eq!(w.riding, Some(Help::Relaxed));
+        // And after a fall that puts them back on the road, though it rolls then.
+        let mut w = riding(CarKind::DirtBike, Road::Downhill, 500.0, 25.0);
+        w.played = TICK_RATE;
+        does(&mut w, sim, DT, false);
+        w.throw_off(crate::Blow::default(), &mut Vec::new());
+        does(&mut w, Input::default(), 3.0, false);
+        assert_eq!((w.riding, w.foot.is_none(), w.car.speed > 1.0), (Some(Help::Normal), true, true));
     }
 
     #[test]

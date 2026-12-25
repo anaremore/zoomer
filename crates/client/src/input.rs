@@ -488,8 +488,9 @@ pub fn read(
     // A steering wheel points the front wheels directly. Thumbs and keys get as much as the
     // tires can use.
     let at_wheel = has_wheel && !left && !right && c.pad_steers.is_none();
-    c.raw.raw_steering = at_wheel && settings.handling != Help::Relaxed;
-    c.raw.help = settings.handling;
+    // On a bike that rolls another choice has to wait, also for how the wheel is read.
+    c.raw.help = game.world.help(settings.handling);
+    c.raw.raw_steering = at_wheel && c.raw.help != Help::Relaxed;
     c.raw.shift_up = c.newly(Action::GearUp);
     c.raw.shift_down = c.newly(Action::GearDown);
     c.raw.door = c.newly(Action::Door);
@@ -498,7 +499,8 @@ pub fn read(
     let waiting = (c.drive.shift_up, c.drive.shift_down);
     let pressed_before = (c.drive.door, c.drive.jump, c.drive.punch);
     c.drive = if game.hands_off {
-        Input::default()
+        // Their choice stays the same meanwhile.
+        Input { help: c.raw.help, ..Input::default() }
     } else if game.world.foot.is_some() {
         // Forward is where the camera looks. Whoever sits at a wheel walks with the pedals.
         let [walk, _] = sticks(&c.pad, &settings);
@@ -516,6 +518,7 @@ pub fn read(
             jump: c.newly(Action::Jump),
             fix: c.holds(Action::Fix),
             punch: c.newly(Action::Punch) || c.click,
+            help: c.raw.help,
             ..Input::default()
         }
     } else if game.world.car.kind.is_bike() {
