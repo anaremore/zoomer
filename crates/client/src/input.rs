@@ -153,6 +153,10 @@ pub struct Controls {
     pub device: Device,
     /// Buttons held in the last frame.
     before: Vec<usize>,
+    /// Another program is in front.
+    away: bool,
+    /// Buttons that have been held since then. They count once they were let go.
+    stale: Vec<usize>,
     /// How far every action is pressed on each device, 0..1.
     now: [[f32; Action::ALL.len()]; 3],
     /// Pressed in this frame, on any of them.
@@ -186,6 +190,8 @@ impl Controls {
             confirm: false,
             device: Device::default(),
             before: Vec::new(),
+            away: false,
+            stale: Vec::new(),
             now: [[0.0; Action::ALL.len()]; 3],
             new: [false; Action::ALL.len()],
             turn: 0.0,
@@ -197,6 +203,11 @@ impl Controls {
     /// Nobody is there, so what the mouse does is for somebody else's window.
     pub fn is_unattended(&self) -> bool {
         self.link.is_none()
+    }
+
+    /// Another program is in front, and the player may be talking to somebody there.
+    pub fn is_away(&self) -> bool {
+        self.away
     }
 
     /// How far something is pressed on one device, 0..1.
@@ -221,6 +232,29 @@ impl Controls {
     /// For automated runs.
     pub fn press(&mut self, action: Action) {
         self.new[action.index()] = true;
+    }
+
+    /// The same as `sort`, but gamepads and wheels are heard whatever is in front. What they press while that is another
+    /// program is for that one. The axes stay as they are, or a pedal would have to be let go before it counts again.
+    fn hear(&mut self, away: bool, keys: &ButtonInput<KeyCode>, settings: &Settings) {
+        let held = std::mem::take(&mut self.wheel.buttons);
+        if away {
+            self.stale = held;
+        } else {
+            self.stale.retain(|b| held.contains(b));
+            self.wheel.buttons = held.into_iter().filter(|b| !self.stale.contains(b)).collect();
+        }
+        self.sort(keys, settings);
+        let was = std::mem::replace(&mut self.away, away);
+        if away {
+            for device in [Device::Gamepad, Device::Wheel] {
+                self.now[device as usize] = [0.0; Action::ALL.len()];
+            }
+        }
+        // A trigger that is still pulled on the way back is no new press either.
+        if away || was {
+            self.new = [false; Action::ALL.len()];
+        }
     }
 
     /// Sorts what is pressed by what the player wants it to do.
@@ -332,7 +366,7 @@ const MOUSE_LEANS: f32 = 160.0;
 pub fn read(
     keys: Res<ButtonInput<KeyCode>>,
     (mouse, moved): (Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>),
-    time: Res<Time<Real>>,
+    (time, window): (Res<Time<Real>>, Query<&Window, With<PrimaryWindow>>),
     mut game: ResMut<Game>,
     chat: Res<Chat>,
     mut settings: ResMut<Settings>,
@@ -344,7 +378,9 @@ pub fn read(
         c.pad = link.pad();
         c.wheel.buttons.extend(held_on(&c.pad));
     }
-    c.sort(&keys, &settings);
+    // Runs without anybody have no wheel, and never have the window in front.
+    let away = c.link.is_some() && !window.iter().any(|w| w.focused);
+    c.hear(away, &keys, &settings);
     let pressed = |b: usize| c.wheel.buttons.contains(&b) && !c.before.contains(&b);
     if !game.hands_off {
         let before = settings.wheel_strength;
@@ -741,5 +777,30 @@ fn effect(game: &Game, input: &Input, settings: &Settings, bass: f32) -> Effect 
             middle: settings.wheel_centering * (1.0 - slides) * (0.15 + 0.85 * down),
             vibration: (0.05 * (w.car.speed.abs() / 70.0).min(1.0) + flapping(w)) * down + game.scraping * 0.8 + 0.10 * bass,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_pressed_in_another_program_does_nothing_here() {
+        let (keys, settings) = (ButtonInput::default(), Settings::default());
+        let hear = |c: &mut Controls, away: bool, held: &[usize], trigger: f32| {
+            c.before.clone_from(&c.wheel.buttons);
+            (c.wheel.buttons, c.pad.triggers) = (held.to_vec(), [0.0, trigger]);
+            c.hear(away, &keys, &settings);
+        };
+        let mut c = Controls::new(false);
+        hear(&mut c, true, &[pad::RIGHT_STICK, pad::A], 1.0);
+        assert!(c.wheel.buttons.is_empty() && c.amount(Action::Talk) == 0.0 && c.amount(Action::Gas) == 0.0);
+        // Still held on the way back: only the gas goes on.
+        hear(&mut c, false, &[pad::RIGHT_STICK, pad::A], 1.0);
+        assert!(c.wheel.buttons.is_empty() && !c.holds(Action::Talk) && !c.newly(Action::Gas) && c.holds(Action::Gas));
+        // Let go of one and pressed again, that one counts.
+        hear(&mut c, false, &[pad::A], 0.0);
+        hear(&mut c, false, &[pad::RIGHT_STICK, pad::A], 0.0);
+        assert!(c.newly(Action::Talk) && c.holds(Action::Talk) && !c.wheel.buttons.contains(&pad::A));
     }
 }

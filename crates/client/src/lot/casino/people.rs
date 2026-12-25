@@ -192,6 +192,15 @@ pub fn staff(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     }
 }
 
+/// The sun doesn't get in here, so nobody would see their shadows. They are put together limb by limb, and all of it hangs from them.
+fn shadeless(mut commands: Commands, new: Query<Entity, Added<Dealer>>, kids: Query<&Children>) {
+    for dealer in &new {
+        for part in kids.iter_descendants(dealer) {
+            commands.entity(part).insert(NotShadowCaster);
+        }
+    }
+}
+
 /// Watches the tables, and moves the two behind them.
 fn deals(time: Res<Time>, (game, session): (Res<Game>, Res<Session>), mut all: Query<(&mut Dealer, &mut Person)>) {
     if game.world.road != Road::Casino || game.paused {
@@ -267,5 +276,5 @@ fn dealing(frame: &Frame, t: f32, yaw: f32, dealt: f32, over: f32) -> Pose {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, deals.after(Draw));
+    app.add_systems(Update, (shadeless, deals).after(Draw));
 }

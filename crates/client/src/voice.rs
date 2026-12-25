@@ -1,5 +1,6 @@
 //! Talking to the others. The microphone is only open while voice is switched on
-//! and there is somebody to hear it, or its settings are being changed.
+//! and there is somebody to hear it, or its settings are being changed. It never is
+//! while another program is in front.
 
 pub mod line;
 pub mod mic;
@@ -277,15 +278,16 @@ fn run(
     }
 
     let place = online.place().filter(|_| settings.voice && session.house.voice);
-    let place = place.map(|(code, token)| Place { server: settings.server.clone(), code, token });
+    // On the server of that room. In the settings may be another one by now, or half of one.
+    let place = place.map(|(code, token)| Place { server: online.server().into(), code, token });
     if voice.line.as_ref().map(|l| &l.place) != place.as_ref() {
         voice.line = place.map(|p| Line::open(p, voice.mouth.clone(), ears.voices.clone(), voice.heard.clone()));
     }
 
     // Nobody would hear it alone, among bots, in a match or on a server without voices.
-    let near = |r: &super::net::Room| r.players.iter().any(|p| p.id != r.you && !p.bot);
+    let near = |r: &super::net::Room| r.players.iter().any(|p| p.id != r.you && !p.bot && !p.has_left());
     let heard = session.house.voice && session.room.as_ref().is_some_and(|r| near(r) && (session.status != Status::Playing || session.watching || r.hear != Hear::Off));
-    let wanted = settings.voice && settings.microphone != NO_MIC && (heard || menu.shows_voice());
+    let wanted = settings.voice && settings.microphone != NO_MIC && !controls.is_away() && (heard || menu.shows_voice());
     let source = match voice.pretend {
         true => Source::Pretend,
         false => Source::Device(settings.microphone.clone()),

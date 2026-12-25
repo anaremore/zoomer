@@ -103,6 +103,9 @@ pub struct Play {
     /// Where the reels stop, or have stopped.
     pub stops: [u8; 3],
     pub bunker: Option<Bunker>,
+    /// The last visit to the bunker that is over: of which pull it was, and how many stakes it brought. For whoever didn't
+    /// see it end.
+    pub last: Option<(u32, u32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

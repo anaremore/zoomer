@@ -13,7 +13,7 @@ use std::sync::{LazyLock, atomic::{AtomicUsize, Ordering}};
 use sim::{casino::{ATRIUM, BAR, BENCHES, CAGE, COFFEE, COLUMNS, CUPS, ENDS, HIGH, PIERS, POKER, PRIZE, SCREEN, SLOTS, SOFAS, TABLE, TUBS, rails}, meet::Solid};
 
 use super::{kit::ROSE, *};
-use crate::art::{Facet, linear};
+use crate::art::{Facet, build_all, linear};
 
 const fn v3(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
@@ -154,17 +154,19 @@ pub fn fine(m: &Shape) -> Shape {
     shared(m, cut_up)
 }
 
-/// The same work for every face, on as many cores as there are, as whoever comes here waits for it.
+/// So many faces are one piece of work. Fewer aren't worth handing to anybody else.
+const SHARE: usize = 2000;
+
+/// The same work for every face, shared out as `build_all` does it, so that it leaves the game alone while that goes on.
 fn shared(m: &Shape, work: fn(&[Facet]) -> Shape) -> Shape {
     let faces: Vec<_> = m.faces().collect();
-    let each = faces.len().div_ceil(std::thread::available_parallelism().map_or(4, |n| n.get())).max(1);
+    if faces.len() <= SHARE {
+        return work(&faces);
+    }
     let mut out = Shape::new();
-    std::thread::scope(|all| {
-        let parts: Vec<_> = faces.chunks(each).map(|some| all.spawn(move || work(some))).collect();
-        for part in parts {
-            out.add(&part.join().expect("only draws"), Transform::IDENTITY);
-        }
-    });
+    for part in build_all(faces.chunks(SHARE).map(|some| move || work(some))) {
+        out.add(&part, Transform::IDENTITY);
+    }
     out
 }
 

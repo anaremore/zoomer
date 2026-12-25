@@ -239,8 +239,12 @@ jobs:
     needs: [check, build, signed]
     runs-on: ubuntu-24.04
     # Only this job may write, and it runs nothing that was downloaded or built.
+    # The other two are for saying where the files come from. Signing for Windows needs the
+    # environment `release`, and this job isn't in it.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -266,6 +270,11 @@ jobs:
             echo "::error::They are not all $TAG, made from $GITHUB_SHA."
             exit 1
           fi
+      # GitHub's word that this run made them from this commit. The owner's tool asks for it before
+      # it signs, as a draft and the sums in it can be changed. Anybody can see their names and sums.
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        with:
+          subject-path: files/*
       - name: Draft
         env:
           GH_TOKEN: ${{ github.token }}

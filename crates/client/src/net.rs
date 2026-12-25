@@ -143,7 +143,7 @@ pub struct Room {
     /// What we hold there.
     pub hole: Option<[protocol::cards::Card; 2]>,
     /// How our hand ended when the last meet was closed.
-    pub settled: Option<protocol::cards::Settled>,
+    pub settled: Vec<protocol::cards::Settled>,
 }
 
 /// The lobby we were in last, for as long as the game runs.
@@ -335,6 +335,8 @@ pub struct Session {
     pub waiting: bool,
     /// We see that match all the same. `status` is `Playing`.
     pub watching: bool,
+    /// We are at a meet, but its place is still being made. `status` stays as it was until then.
+    pub arrives: bool,
     /// The connection dropped and is being restored. `status` stays as it was.
     pub reconnecting: bool,
     /// Seconds until the match ends, once somebody has finished.
@@ -430,9 +432,10 @@ pub enum Request {
     PickRule(u8),
 }
 
-/// The connection, for the few places outside this module that need it.
+/// The connection, for the few places outside this module that need it. Then a meet that we are in already, while its
+/// place is still being made.
 #[derive(Resource, Default)]
-pub struct Online(Client);
+pub struct Online(Client, Option<MatchSetup>);
 
 /// What [`Online::due`] wants from the game this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -486,7 +489,7 @@ impl Online {
     /// late the frame is, so nothing can pass through traffic.
     pub fn due(&mut self, frame: std::time::Instant, world: &mut sim::World) -> Option<Due> {
         let tick = world.tick;
-        if !self.0.owns(tick) {
+        if self.1.is_some() || !self.0.owns(tick) {
             return None;
         }
         let clock = self.0.tick(frame)?;
@@ -544,6 +547,7 @@ fn receive(
     mut game: ResMut<Game>,
     mut screen: ResMut<NextState<Screen>>,
     shown: Res<State<Screen>>,
+    mut ahead: ResMut<crate::scene::Ahead>,
     mut browser: Local<Option<Browser>>,
 ) {
     let session = &mut *session;
@@ -559,7 +563,27 @@ fn receive(
     online.0.dress(&settings);
     let error = session.error.clone();
     let now = time.last_update().unwrap_or_else(std::time::Instant::now);
-    if let Some(setup) = online.0.update(now, session) {
+    let was = session.status;
+    let mut begins = online.0.update(now, session);
+    // The one that had to wait, unless it has ended meanwhile or we have left.
+    if let Some(meet) = online.1.take().filter(|_| online.0.owns(0)) {
+        begins = begins.or(Some(meet));
+        session.status = Status::Playing;
+    }
+    session.arrives = false;
+    // The picture would stand still until the place is made. A meet has no countdown, so nobody misses anything by
+    // coming a moment later: we drive in like everybody who comes late.
+    if let Some(meet) = begins.filter(|s| s.is_meet() && *shown.get() != Screen::Playing).map(|s| s.tidy())
+        && (meet.road, meet.mode) != (game.world.road, game.world.mode)
+        && !ahead.is_ready(meet.road, meet.mode)
+    {
+        online.1 = begins.take();
+        session.arrives = true;
+        session.status = if was == Status::Connecting { was } else { Status::Lobby };
+        session.remotes.clear();
+        session.runners.clear();
+    }
+    if let Some(setup) = begins {
         game.robber = online.0.robber().unwrap_or(protocol::NOBODY);
         game.begin(setup, online.0.car(), auto.on);
         // Everyone sees the introduction, in step with the server's clock.

@@ -1,11 +1,11 @@
 //! Texas hold'em in the casino, at the other table: no limit, blinds of 25 and 50, for up to four. Computer players take the
-//! seats that nobody has. As with blackjack the server deals and decides, and `Seat::paid` is what each game pays or takes.
+//! seats that nobody has. As with blackjack the server deals and decides, and `Table::last` is what each game pays or takes.
 //!
 //! Cards that only one player may see are not in `Table`: they are in `Room::hole`, which everybody gets their own of.
 
 use serde::{Deserialize, Serialize};
 
-use crate::cards::Card;
+use crate::cards::{self, Card, Moment, Settled};
 
 pub const SEATS: usize = 4;
 pub const SMALL: u32 = 25;
@@ -75,6 +75,8 @@ pub struct Table {
     pub raises: u8,
     pub step: u32,
     pub seats: [Option<Seat>; SEATS],
+    /// How the last hands ended, as at the other table. Only for people.
+    pub last: Vec<(u8, Settled)>,
 }
 
 /// What a player wants.
@@ -82,7 +84,14 @@ pub struct Table {
 pub enum Wish {
     /// On that seat with so many points, which is what they can lose. A computer player there gets up, see `Table::is_free`.
     Sit(u8, u32),
+    /// Whoever can still decide something folds with that.
     Rise,
+    /// About the hand, as it was then.
+    Play(Choice, Moment),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Choice {
     Fold,
     /// Or check, if there is nothing to call.
     Call,
@@ -95,7 +104,7 @@ pub enum Wish {
 impl Table {
     pub(crate) fn is_sane(&self) -> bool {
         let fair = |s: &Seat| s.stack <= TOP && s.put <= TOP && s.bet <= TOP && s.paid.unsigned_abs() <= TOP * 4;
-        self.board.len() <= 5 && self.seats.iter().flatten().all(fair)
+        self.board.len() <= 5 && cards::are_sane(&self.last) && self.seats.iter().flatten().all(fair)
     }
 
     /// Where somebody sits.
@@ -134,22 +143,26 @@ impl Table {
         if let Stage::Bets { turn } = self.stage { turn.map(usize::from) } else { None }
     }
 
-    /// How much a wish puts in from this seat. `None` if the rules don't allow it now.
-    pub fn costs(&self, at: usize, wish: Wish) -> Option<u32> {
+    /// How it stands for this seat, if it has to decide now.
+    pub fn moment(&self, at: usize) -> Option<Moment> {
+        (self.turn() == Some(at)).then(|| Moment { round: self.round, part: self.raises, cards: self.board.len() as u8 })
+    }
+
+    /// How much a choice puts in from this seat. `None` if the rules don't allow it now.
+    pub fn costs(&self, at: usize, choice: Choice) -> Option<u32> {
         let seat = self.seats[at].filter(|_| self.turn() == Some(at))?;
         let call = self.to_call(at);
         let raise = |by: u32| {
             let cost = call + by.max(self.step).max(BIG).next_multiple_of(SMALL);
             (self.raises < RAISES && cost < seat.stack).then_some(cost)
         };
-        match wish {
-            Wish::Fold => (call > 0).then_some(0),
-            Wish::Call => Some(call),
-            Wish::Half => raise((self.pot() + call) / 2),
-            Wish::Pot => raise(self.pot() + call),
+        match choice {
+            Choice::Fold => (call > 0).then_some(0),
+            Choice::Call => Some(call),
+            Choice::Half => raise((self.pot() + call) / 2),
+            Choice::Pot => raise(self.pot() + call),
             // Whoever can only just call does that.
-            Wish::AllIn => (seat.stack > call && (self.raises < RAISES || seat.stack < call + BIG)).then_some(seat.stack),
-            Wish::Sit(..) | Wish::Rise => None,
+            Choice::AllIn => (seat.stack > call && (self.raises < RAISES || seat.stack < call + BIG)).then_some(seat.stack),
         }
     }
 }

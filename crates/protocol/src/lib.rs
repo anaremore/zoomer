@@ -53,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 41;
+pub const VERSION: u16 = 42;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -85,7 +85,7 @@ pub const MOVES_AT_ONCE: usize = 20;
 
 /// Largest message either side accepts, in bytes.
 pub const MAX_TO_SERVER: usize = 768;
-pub const MAX_TO_CLIENT: usize = 3000;
+pub const MAX_TO_CLIENT: usize = 3300;
 
 const MAGIC: &[u8; 3] = b"ZMR";
 const HEADER: usize = MAGIC.len() + 2;
@@ -527,9 +527,9 @@ pub struct Room {
     pub poker: Option<poker::Table>,
     /// What the player this is sent to holds at it. Nobody else is told.
     pub hole: Option<[cards::Card; 2]>,
-    /// What the hand brought or took them that was on when the host closed the meet. Stays until the next time, so that
-    /// it also reaches whoever wasn't connected just then.
-    pub settled: Option<cards::Settled>,
+    /// How their last hands at both tables ended when the host closed a meet, the newest last. They stay, so that they also
+    /// reach whoever wasn't connected just then. Each game knows which of them it has paid.
+    pub settled: Vec<cards::Settled>,
     /// Whoever sits at a machine there.
     pub slots: Vec<slots::Play>,
     /// The last golf ball of everybody who has hit one from the roof.
@@ -1128,8 +1128,8 @@ pub fn decode_to_client(bytes: &[u8]) -> Result<ToClient, Error> {
 }
 
 impl Room {
-    /// Safe to use as indexes and to put on the screen.
-    fn is_sane(&self) -> bool {
+    /// Safe to use as indexes and to put on the screen. A game leaves a server that sends anything else.
+    pub fn is_sane(&self) -> bool {
         self.setup.is_valid()
             && self.seats as usize <= MAX_PLAYERS
             // Those who left during a match stay on its card, and others may have their seats already.
@@ -1139,7 +1139,7 @@ impl Room {
             && self.night.is_none_or(|n| n.is_sane())
             && self.table.as_ref().is_none_or(cards::Table::is_sane)
             && self.poker.as_ref().is_none_or(poker::Table::is_sane)
-            && self.settled.is_none_or(|s| s.paid.unsigned_abs() <= poker::TOP * 4)
+            && self.settled.len() <= cards::SETTLED && self.settled.iter().all(cards::Settled::is_sane)
             && self.slots.len() <= MAX_PLAYERS
             && self.tees.len() <= MAX_PLAYERS
             && self.players.iter().all(|p| p.card.is_sane() && p.suggests.is_none_or(|e| e.is_valid()))
@@ -1343,10 +1343,11 @@ mod tests {
             green: Some(Green { hole: 8, since: u32::MAX, until: u32::MAX }),
             heist: Some(Heist { round: 7, of: 8, robber: 3 }),
             hole: Some([cards::Card(51); 2]),
-            settled: Some(cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }),
-            slots: vec![slots::Play { player: u8::MAX, machine: u8::MAX, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }) }; MAX_PLAYERS],
+            settled: vec![cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }; cards::SETTLED],
+            slots: vec![slots::Play { player: u8::MAX, machine: u8::MAX, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }), last: Some((u32::MAX, 36)) }; MAX_PLAYERS],
             tees: vec![tees::Shot { player: u8::MAX, count: u32::MAX, drive: tees::Drive { mat: 3, aim: -127, power: u8::MAX } }; MAX_PLAYERS],
             poker: Some(poker::Table {
+                last: vec![(u8::MAX, cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }); 3 * MAX_PLAYERS],
                 round: u32::MAX,
                 stage: poker::Stage::Bets { turn: Some(3) },
                 until: u32::MAX,
@@ -1368,6 +1369,7 @@ mod tests {
                 }); 4],
             }),
             table: Some(cards::Table {
+                last: vec![(u8::MAX, cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }); 3 * MAX_PLAYERS],
                 round: u32::MAX,
                 stage: cards::Stage::Turn { chair: 3, hand: 1 },
                 until: u32::MAX,

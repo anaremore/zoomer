@@ -11,7 +11,8 @@ use crate::{
     audio::{Play, UiSound, range as sounds, shots::Shot as Sound},
     binds::{Action, Names},
     callouts::{Callout, Kind},
-    clips::Told,
+    clips::{Cast, Told},
+    film::{Named, hide_names},
     input::Controls,
     net::{Request, Session, Status},
     people::{moves, rig::{Frame, Pose}},
@@ -126,6 +127,8 @@ pub struct Golfer {
     /// How long ago each target was hit.
     hit: [f32; 5],
     windows: u32,
+    /// Which meet all of this is from: whether it is one with others, its lobby and its seed.
+    meet: (bool, String, u64),
 }
 
 impl std::fmt::Display for Golfer {
@@ -202,7 +205,11 @@ pub fn club(stands: &Transform, hands: Vec3, t: f32) -> Transform {
 pub struct Clubs(pub Vec<Transform>);
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Golfer>().init_resource::<Clubs>().add_systems(Update, (fly, show, board).chain().after(Draw).in_set(Told));
+    app.init_resource::<Golfer>()
+        .init_resource::<Clubs>()
+        .add_systems(Update, (fly, show, board).chain().after(Draw).in_set(Told))
+        // Also for the credits of Movie Studio, which are written in `Draw`.
+        .add_systems(Update, hide_names.after(Draw).in_set(Cast));
 }
 
 fn is_here(game: &Game) -> bool {
@@ -219,7 +226,7 @@ fn free(game: &Game) -> Option<usize> {
 pub fn prompt(game: &Game, me: &Golfer, names: Names) -> Option<String> {
     if me.plays() {
         return Some(match me.rises {
-            None => format!("{} Swing   {}{} Aim   {} Leave", names.taps(), names.hint(Action::Left), names.hint(Action::Right), names.hint(Action::Door)),
+            None => format!("{} Swing   {} Aim   {} Leave", names.taps(), names.sides(), names.hint(Action::Door)),
             Some(_) => format!("{} Hit it", names.taps()),
         });
     }
@@ -304,6 +311,17 @@ fn fly(
     let dt = if game.paused { 0.0 } else { time.delta_secs().min(0.05) };
     let clock = game.world.tick as f32 / sim::TICK_RATE as f32;
     let online = session.status == Status::Playing;
+    // The next meet of the same lobby begins anew, and everybody counts from one again.
+    let code = session.room.as_ref().map_or("", |r| &r.code);
+    if (me.meet.0, me.meet.1.as_str(), me.meet.2) != (online, code, game.seed) {
+        me.meet = (online, code.into(), game.seed);
+        for ball in me.balls.drain(..) {
+            ball.parts.into_iter().for_each(|p| commands.entity(p).despawn());
+        }
+        me.seen.clear();
+        me.scores.clear();
+        (me.last, me.windows) = (None, 0);
+    }
     let mut new: Vec<(u16, Drive, f32)> = me.sends.take().map(|d| (0, d, SOON)).into_iter().collect();
     if online {
         if let Some((_, drive, _)) = new.first() {
@@ -468,6 +486,8 @@ pub enum Part {
     /// Comes up when that one is hit.
     Cheer(usize, Transform),
     Board(String),
+    /// Who has those points, apart from the rest so that clips can go without.
+    Names(String),
 }
 
 /// The same every time, and a lot of balls to hit for it.
@@ -492,7 +512,10 @@ const TALL: f32 = 1.5;
 
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: &Ground) {
     let mut part = |shape: Shape, place: Transform, part: Part| {
-        commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), place, bevy::light::NotShadowCaster, part));
+        commands
+            .spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), place, bevy::light::NotShadowCaster))
+            .insert_if(Named, || matches!(part, Part::Names(_)))
+            .insert(part);
     };
     let hidden = Transform::from_scale(Vec3::ZERO);
     let mut bar = Shape::new();
@@ -540,6 +563,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     }
     let place = stand(BOARD.x, 0.0, BOARD.s, 0.0);
     part(numbers(&[], 0), place, Part::Board(String::new()));
+    part(who(&[]), place, Part::Names(String::new()));
 }
 
 fn show(game: Res<Game>, me: Res<Golfer>, clubs: Res<Clubs>, mut parts: Query<(&Part, &mut Transform)>) {
@@ -572,32 +596,48 @@ fn show(game: Res<Game>, me: Res<Golfer>, clubs: Res<Clubs>, mut parts: Query<(&
                 let (a, b) = ((since * 3.4).min(1.0) - 1.0, ((SHOWS - since) * 4.0).clamp(0.0, 1.0));
                 if since < SHOWS { there * Transform::from_scale(Vec3::splat(((1.0 + 2.7 * a.powi(3) + 1.7 * a.powi(2)) * b).max(0.0))) } else { hidden }
             }
-            Part::Board(_) => continue,
+            Part::Board(_) | Part::Names(_) => continue,
         };
         place.set_if_neq(to);
     }
 }
 
+/// How far in front of its post the board is written on.
+const FRONT: f32 = 0.36;
+
+/// How high up a line of it is.
+fn row(i: usize) -> f32 {
+    3.32 - i as f32 * 0.44
+}
+
+/// The names on the board.
+fn who(lines: &[(String, Score, Rgb)]) -> Shape {
+    // Those who have been here before anybody.
+    const HOUSE: [&str; 4] = ["PAR", "BOGEY", "SHANK", "NOBODY"];
+    let mut m = Shape::new();
+    for (i, house) in HOUSE.into_iter().enumerate() {
+        let (name, color) = lines.get(i).map_or((house, 0x5F6E7A), |(name, _, color)| (name.as_str(), *color));
+        write(&mut m, Face::Road, name, v(-0.72, row(i), FRONT + 0.01), 0.24, 1.3, color);
+    }
+    m
+}
+
 /// The board with everybody's points, as the numbers on it have been turned.
 fn numbers(lines: &[(String, Score, Rgb)], windows: u32) -> Shape {
     let mut m = Shape::new();
-    let z = 0.36;
+    let z = FRONT;
     write(&mut m, Face::Slab, "ROOFTOP RANGE", v(0.0, 4.02, z), 0.36, 2.9, GOLD);
     write(&mut m, Face::Road, "POINTS       IN A ROW", v(0.62, 3.66, z), 0.15, 1.7, CHALK);
     for i in 0..4 {
-        let y = 3.32 - i as f32 * 0.44;
+        let y = row(i);
         for (x, wide) in [(-0.72f32, 1.42f32), (0.42, 0.72), (1.17, 0.54)] {
             m.quad(v(x - wide / 2.0, y - 0.18, z), v(x + wide / 2.0, y - 0.18, z), v(x + wide / 2.0, y + 0.18, z), v(x - wide / 2.0, y + 0.18, z), 0x1D272F);
         }
-        let Some((name, score, color)) = lines.get(i) else {
-            // Those who have been here before anybody.
-            const HOUSE: [&str; 4] = ["PAR", "BOGEY", "SHANK", "NOBODY"];
-            write(&mut m, Face::Road, HOUSE[i], v(-0.72, y, z + 0.01), 0.24, 1.3, 0x5F6E7A);
+        let Some((_, score, _)) = lines.get(i) else {
             write(&mut m, Face::Slab, "0", v(0.42, y, z + 0.01), 0.26, 0.66, 0x5F6E7A);
             write(&mut m, Face::Slab, "0", v(1.17, y, z + 0.01), 0.26, 0.48, 0x5F6E7A);
             continue;
         };
-        write(&mut m, Face::Road, name, v(-0.72, y, z + 0.01), 0.24, 1.3, *color);
         write(&mut m, Face::Slab, &score.points.to_string(), v(0.42, y, z + 0.01), 0.26, 0.66, CHALK);
         write(&mut m, Face::Slab, &score.streak.to_string(), v(1.17, y, z + 0.01), 0.26, 0.48, GOLD);
     }
@@ -612,7 +652,11 @@ fn board(game: Res<Game>, session: Res<Session>, me: Res<Golfer>, look: Option<R
     }
     let Some(look) = look else { return };
     for (mut part, mesh) in &mut parts {
-        let Part::Board(shown) = &*part else { continue };
+        let (shown, names) = match &*part {
+            Part::Board(shown) => (shown, false),
+            Part::Names(shown) => (shown, true),
+            _ => continue,
+        };
         let mut all: Vec<_> = me.scores.clone();
         all.sort_by_key(|s| std::cmp::Reverse(s.1.points));
         let player = |who: u16| session.room.iter().flat_map(|r| &r.players).find(|p| u16::from(p.id) + 1 == who);
@@ -623,8 +667,9 @@ fn board(game: Res<Game>, session: Res<Session>, me: Res<Golfer>, look: Option<R
         }).collect();
         let now = lines.iter().map(|(name, s, _)| format!("{name} {} {};", s.points, s.streak)).chain([me.windows.to_string()]).collect::<String>();
         if *shown != now {
-            let _ = meshes.insert(&mesh.0, numbers(&lines, me.windows).build());
-            *part = Part::Board(now);
+            let shape = if names { who(&lines) } else { numbers(&lines, me.windows) };
+            let _ = meshes.insert(&mesh.0, shape.build());
+            *part = if names { Part::Names(now) } else { Part::Board(now) };
         }
     }
 }
@@ -632,6 +677,18 @@ fn board(game: Res<Game>, session: Res<Session>, me: Res<Golfer>, look: Option<R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{binds::{DEVICES, Labels}, settings::Settings};
+
+    #[test]
+    fn a_hint_names_a_button_on_every_device() {
+        let (game, labels, settings) = (Game::new(default(), default(), false), Labels::default(), Settings::default());
+        for (device, rises) in DEVICES.into_iter().flat_map(|d| [(d, None), (d, Some(0.5))]) {
+            let me = Golfer { mat: Some(1), rises, ..default() };
+            let names = Names { labels: &labels, settings: &settings, style: default(), rim: default(), device };
+            let hint = prompt(&game, &me, names).unwrap();
+            assert!(!hint.contains("no button"), "{device:?}: {hint}");
+        }
+    }
 
     #[test]
     fn every_target_can_be_hit_from_every_mat() {

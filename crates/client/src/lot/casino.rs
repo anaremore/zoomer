@@ -1,6 +1,7 @@
 //! The Lucky Lie: a casino in the desert at dusk. A motel along the left, a pool on the right, and in the
 //! middle a room one can walk into, which is in `room`. `sim::casino` says where everything solid is.
 
+use bevy::light::NotShadowCaster;
 use sim::casino::{self, BACK, CANOPY, DOOR, DOOR_HIGH, FROM, FRONT, ROOM};
 
 use bevy::camera::visibility::RenderLayers;
@@ -152,23 +153,29 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         ball.lit().sphere(way * 0.696, Vec3::splat(0.037), (3, 6), |_, _| 0xB87A1E);
     }
     people::staff(commands, meshes, ink, &tag);
+    // Nothing in the room is drawn into the sun's shadows, as they can't be seen in there.
     for (shape, home, how) in room::moving() {
-        commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), home, Moves(how)));
+        let is_fan = matches!(how, How::Turn { .. });
+        let mut it = commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), home, Moves(how)));
+        // Everything else that moves is outside, or glows.
+        if is_fan {
+            it.insert(NotShadowCaster);
+        }
     }
     let (cart, home) = slots::prize();
-    commands.spawn((tag.clone(), Mesh3d(meshes.add(cart.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Turn { home, speed: 0.3 })));
+    commands.spawn((tag.clone(), Mesh3d(meshes.add(cart.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Turn { home, speed: 0.3 }), NotShadowCaster));
     for lever in [false, true] {
         let shapes = [0, 1, 2, 3].map(|kind| meshes.add(slots::moving(kind, lever).build()));
         for machine in 0..casino::MACHINES {
             let part = reels::Part { machine, lever };
-            commands.spawn((tag.clone(), Mesh3d(shapes[machine % 4].clone()), MeshMaterial3d(ink.clone()), reels::part_at(machine, lever), part));
+            commands.spawn((tag.clone(), Mesh3d(shapes[machine % 4].clone()), MeshMaterial3d(ink.clone()), reels::part_at(machine, lever), part, NotShadowCaster));
         }
     }
     // Pushed in where nobody sits, so that nobody walks through them: see `reels::Pulled`.
     let stools = [0, 17].map(|machine| meshes.add(slots::pushed_in(machine).build()));
     for machine in (0..casino::MACHINES).filter(|i| !casino::TAKEN.contains(i)) {
         let mesh = stools[usize::from(machine >= 17)].clone();
-        commands.spawn((tag.clone(), Mesh3d(mesh), MeshMaterial3d(ink.clone()), reels::stool_at(machine, 0.0), reels::Pulled { machine, out: 0.0 }));
+        commands.spawn((tag.clone(), Mesh3d(mesh), MeshMaterial3d(ink.clone()), reels::stool_at(machine, 0.0), reels::Pulled { machine, out: 0.0 }, NotShadowCaster));
     }
     let lamps = [None, Some(0), Some(1), Some(2)].map(|turn| (dusk::marquee_lamps(turn), turn));
     for (shape, turn) in lamps {

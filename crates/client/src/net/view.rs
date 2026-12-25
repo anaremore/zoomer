@@ -543,12 +543,13 @@ fn cars(
             yard.get(&mut meshes, what, &r.damage, tires, || trim::loaded(kind, paint, on))
         } else {
             // Theirs, or whatever they took, but broken.
-            let v = game.world.traffic.vehicles[r.ride as usize];
-            let (kind, tint) = if tires { (v.kind, v.color) } else { (sim::Kind::Own(r.kind), color as u32) };
+            // The number of it comes from the server, and needn't be one that is here.
+            let v = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| tires);
+            let (kind, tint) = v.map_or((sim::Kind::Own(r.kind), color as u32), |v| (v.kind, v.color));
             let which = if tires && club.has(r.ride as usize) { r.ride } else { u32::MAX - 1 };
             yard.get(&mut meshes, (kind, tint, which, default()), &r.damage, tires, || match kind {
                 sim::Kind::Own(_) if !tires => garage::loaded(r.kind, COLORS[color]),
-                _ => crate::rough::crew::ride(&game.world, r.ride).unwrap_or_else(|| rides::driven(v.kind, v.color)),
+                _ => crate::rough::crew::ride(&game.world, r.ride).unwrap_or_else(|| rides::driven(kind, tint)),
             })
         };
         if mesh.0 != want {
@@ -660,19 +661,11 @@ fn wheels(
     }
 }
 
-/// Two quick flashes on one side, then the other, like the player's own.
-fn lamps(
-    game: Res<Game>,
-    settings: Res<Settings>,
-    session: Res<Session>,
-    mut lamps: Query<(&Lamp, &mut Transform)>,
-) {
-    let rate = if settings.effects.strength() < 1.0 { 0.6 } else { 1.4 };
-    let beat = (game.world.time * rate).fract() * 2.0;
+/// Like the player's own.
+fn lamps(game: Res<Game>, session: Res<Session>, mut lamps: Query<(&Lamp, &mut Transform)>) {
     for (lamp, mut t) in &mut lamps {
         let siren = session.remotes.get(lamp.0).is_some_and(|r| r.siren);
-        let mine = (beat < 1.0) == (lamp.1 < 0.0);
-        let on = siren && mine && !(0.4..0.55).contains(&beat.fract());
+        let on = siren && scene::flashes(game.world.time, lamp.1);
         let scale = Vec3::splat(f32::from(on));
         if t.scale != scale {
             t.scale = scale;

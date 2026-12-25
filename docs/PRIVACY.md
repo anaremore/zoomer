@@ -33,6 +33,7 @@ name of your computer or of your account on it.
 
 It is off until you turn it on. Then you hold a button to talk, unless you choose "Just speak". While others hear you, a
 mark in the corner says so. The microphone is only open while somebody else is in your lobby, or on the settings page for voice.
+It is closed while another program is in front, also with "Just speak".
 Everybody in the lobby hears you, and in a match those the host chose: everyone, those nearby or nobody.
 In Getaway all of the police hear the robber, and each other, also with "Nearby only". The mark says how many hear you. Neither the
 game nor the server records anything.

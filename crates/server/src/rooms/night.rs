@@ -267,7 +267,7 @@ impl Party {
         self.seats.retain(|s| !s.gone);
         left.into_iter().for_each(|(who, points)| self.keep_points(who, points));
         for seat in &mut self.seats {
-            (seat.ready, seat.watching, seat.showing) = (false, false, false);
+            (seat.ready, seat.watching, seat.showing, seat.loud) = (false, false, false, 0);
         }
         self.phase = Phase::Between;
         (self.traffic, self.green, self.starts) = (None, None, None);
@@ -360,7 +360,8 @@ impl Party {
                 if now < until {
                     return false;
                 }
-                if self.seats.iter().filter(|s| !s.away).count() < 2 {
+                // Whoever has only just lost their line still has their seat, and plays when they are back.
+                if self.seats.iter().filter(|s| !s.away || s.lost.is_some()).count() < 2 {
                     self.end_evening();
                     return true;
                 }

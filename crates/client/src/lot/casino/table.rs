@@ -3,8 +3,8 @@
 
 use std::{collections::HashMap, time::{SystemTime, UNIX_EPOCH}};
 
-use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, window::PrimaryWindow};
-use protocol::{cards::{CHAIRS, Card, LEAST, MOST, STEP, Stage, Table, Wish, natural, total}, poker, slots};
+use bevy::{app::AppExit, camera::visibility::RenderLayers, light::NotShadowCaster, window::{ExitSystems, PrimaryWindow}};
+use protocol::{cards::{CHAIRS, Card, Choice, LEAST, MOST, Moment, STEP, Settled, Stage, Table, Wish, natural, total}, poker, slots};
 use sim::{Act, Phase, TICK_RATE, casino::{POKER_STOOLS, STOOLS, TABLE}};
 
 use super::{characters, holdem, reels, room::{self, HEIGHT}, *};
@@ -17,7 +17,7 @@ use crate::{
     menu::{Menu, ui::{El, Fonts, Spot, bold, column, line, medium}},
     net::{Request, Session, Status},
     scene::{Draw, Eye, Look},
-    settings::Settings,
+    settings::{self, Settings},
     signs::disk,
 };
 
@@ -82,10 +82,26 @@ fn settle(settings: &mut Settings, paid: i32, now: u64) {
     }
 }
 
-/// The house helps whoever can't pay for a single hand.
-fn gift(settings: &mut Settings, now: u64) -> bool {
+/// How hands ended that the player didn't see end.
+pub fn ended(hands: &[i32]) -> String {
+    let what = if hands.len() > 1 { format!("Your last {} hands", hands.len()) } else { "Your hand".into() };
+    let sum: i32 = hands.iter().sum();
+    let points = crate::finale::thousands(sum.unsigned_abs());
+    match sum {
+        0 => format!("{what} ended even"),
+        1.. => format!("{what} brought {points} points"),
+        _ => format!("{what} cost {points} points"),
+    }
+}
+
+/// The house helps whoever can't pay for a single hand. Whether it would now.
+fn gives(settings: &Settings, now: u64) -> bool {
     let broke = settings.style_points < u32::from(LEAST) && settings.evening.left(now) >= GIFT;
-    let gives = broke && now >= settings.evening.gift.saturating_add(AGAIN);
+    broke && now >= settings.evening.gift.saturating_add(AGAIN)
+}
+
+fn gift(settings: &mut Settings, now: u64) -> bool {
+    let gives = gives(settings, now);
     if gives {
         settings.style_points += GIFT;
         settings.evening.gift = now;
@@ -93,24 +109,51 @@ fn gift(settings: &mut Settings, now: u64) -> bool {
     gives
 }
 
+/// With how much the player would sit down at poker, or why they can't.
+fn brings(settings: &Settings, now: u64) -> Result<u32, String> {
+    let (points, left) = (settings.style_points, settings.evening.left(now));
+    let given = if gives(settings, now) { GIFT } else { 0 };
+    holdem::brings((points + given).min(left)).ok_or_else(|| match left {
+        _ if points < holdem::TAKES => format!("Poker takes {} points, and you have {points}", holdem::TAKES),
+        0 => no_more(points, holdem::TAKES),
+        _ => format!("Poker takes {} points, and you can only lose {left} more tonight", holdem::TAKES),
+    })
+}
+
 /// Seconds from one pull to the next. The server counts from when it hears of one, so a little is left over.
 const PULL: f32 = slots::TURN as f32 / TICK_RATE as f32 + 0.05;
+/// How long the buttons rest after a choice if the table doesn't change, how long somebody has to say once more that they
+/// want to get up, and how long it says why they had to.
+const RESTS: f32 = 2.0;
+const SURE: f32 = 4.0;
+const TELLS: f32 = 6.0;
 
 /// What the player is doing at the table.
 #[derive(Resource, Default)]
 pub struct Playing {
     /// The stool, those of poker after the others.
     chair: Option<usize>,
+    /// The same as the server has it.
+    stool: Option<usize>,
     /// They got up while their cards are still on the table.
     up: bool,
+    /// How much longer another press gets them up although they fold with that.
+    sure: f32,
+    /// The connection was gone in the last frame.
+    lost: bool,
+    /// Why they no longer sit there, although they didn't get up, or how a hand ended that they didn't see, and how long ago
+    /// that was.
+    out: String,
+    out_age: f32,
     bet: u16,
     pick: usize,
     /// How far the camera has come over, 0..1, and from right above.
     near: f32,
     above: bool,
-    /// The round that has been paid, at either table and when the last meet was closed, and what lies on the table in this
-    /// one.
-    paid: [Option<u32>; 3],
+    /// The rounds that have been paid, of those that either table still knows about, and of those from the last meets. Then
+    /// what lies on the table in this one.
+    paid: [Vec<u32>; 2],
+    closed: Vec<u32>,
     open: Option<i32>,
     /// The last pull at the machine, how long ago it was, and what it brings once the reels have stopped.
     pull: Option<u32>,
@@ -120,13 +163,16 @@ pub struct Playing {
     /// The bunker as it was last told, and for how long.
     sand: Option<slots::Bunker>,
     sand_age: f32,
+    /// The pull whose visit to the bunker was paid last.
+    dug: Option<u32>,
     /// What the dealer said, and how long ago.
     said: String,
     age: f32,
     /// What it was said about.
     about: Option<(u32, Stage, usize)>,
-    /// Seconds until the next wish, so that the answer to the last one is there.
+    /// Seconds until the next wish, so that the answer to the last one is there, and what the last choice was about.
     wait: f32,
+    asked: Option<Moment>,
     held: [bool; 4],
     /// The button under the mouse, where the mouse was, and for how long one of those for the bet is held.
     over: Option<u8>,
@@ -143,10 +189,78 @@ impl Playing {
     pub fn sits(&self) -> bool {
         self.chair.is_some()
     }
+
+    /// Where the server has them, if it is known, and whether the connection is gone. Returns the stool that they have to get
+    /// up from once more: that they did may have been lost with the connection, and hearing it twice changes nothing.
+    fn seated(&mut self, stool: Option<usize>, lost: bool) -> Option<usize> {
+        let back = std::mem::replace(&mut self.lost, lost) && !lost;
+        self.up &= stool.is_some();
+        self.stool = stool;
+        self.chair = stool.filter(|_| !self.up);
+        stool.filter(|_| back && self.up)
+    }
+
+    /// What the hands brought or took that a table has written down since it was last asked, also those that ended while the
+    /// connection was gone.
+    fn news(&mut self, which: usize, last: &[(u8, Settled)], you: u8) -> Vec<Settled> {
+        let mine = || last.iter().filter(move |l| l.0 == you).map(|l| l.1);
+        let new = mine().filter(|h| !self.paid[which].contains(&h.round)).collect();
+        if !mine().map(|h| h.round).eq(self.paid[which].iter().copied()) {
+            self.paid[which] = mine().map(|h| h.round).collect();
+        }
+        new
+    }
+
+    /// The same for what the server says about the meets before this one, less what was paid at the table.
+    fn news_after(&mut self, settled: &[Settled]) -> Vec<Settled> {
+        let paid = |round: &u32| self.paid.iter().flatten().chain(&self.closed).any(|p| p == round);
+        let new = settled.iter().filter(|h| !paid(&h.round)).copied().collect();
+        if !settled.is_empty() && !settled.iter().map(|h| h.round).eq(self.closed.iter().copied()) {
+            self.closed = settled.iter().map(|h| h.round).collect();
+        }
+        new
+    }
+
+    /// Says how these hands ended, after anything else that they have just been told.
+    fn tell(&mut self, hands: &[i32]) {
+        if hands.is_empty() {
+            return;
+        }
+        let first = if self.out_age == 0.0 && !self.out.is_empty() { format!("{}. ", self.out) } else { String::new() };
+        (self.out, self.out_age) = (first + &ended(hands), 0.0);
+    }
+}
+
+/// To get up from this stool.
+fn rise(stool: usize) -> Request {
+    match stool {
+        0..CHAIRS => Request::Table(Wish::Rise),
+        MACHINES.. => Request::Slots(slots::Wish::Rise),
+        _ => Request::Poker(poker::Wish::Rise),
+    }
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((holdem::plugin, reels::plugin)).init_resource::<Playing>().init_resource::<reels::Won>().add_systems(Update, (deal, labels, board).after(Draw).in_set(Told));
+    app.add_plugins((holdem::plugin, reels::plugin))
+        .init_resource::<Playing>()
+        .init_resource::<reels::Won>()
+        .add_systems(Update, (deal, labels, board).after(Draw).in_set(Told))
+        .add_systems(Last, quit.after(ExitSystems).before(settings::save));
+}
+
+/// Whoever closes the game in the middle of something still pays for it, and gets what they have already won.
+fn quit(mut exit: MessageReader<AppExit>, session: Res<Session>, mut settings: ResMut<Settings>, mut me: ResMut<Playing>) {
+    if exit.read().next().is_none() {
+        return;
+    }
+    let now = now();
+    // As everywhere else, a broken line costs nothing.
+    let stake = me.open.take().filter(|_| !session.reconnecting).map(|stake| -stake);
+    let due = me.due.take().map(|due| due as i32);
+    let sand = me.sand.take().map(|sand| (sand.won * slots::STAKE) as i32);
+    for paid in [stake, due, sand].into_iter().flatten() {
+        settle(&mut settings, paid, now);
+    }
 }
 
 /// The table, for whoever is in the casino.
@@ -155,43 +269,62 @@ fn table<'a>(game: &Game, session: &'a Session) -> Option<&'a Table> {
     session.room.as_ref().filter(|_| here)?.table.as_ref()
 }
 
-/// The stool that the player could sit down on now.
-pub fn free_stool(game: &Game, session: &Session, settings: &Settings) -> Option<usize> {
+/// Whether the player has a place at any table or machine, also if they have got up and the hand isn't over yet.
+fn has_place(game: &Game, session: &Session) -> bool {
+    let Some(you) = session.room.as_ref().map(|r| r.you) else { return false };
+    table(game, session).is_some_and(|t| t.chair_of(you).is_some())
+        || holdem::table(game, session).is_some_and(|t| t.seat_of(you).is_some())
+        || reels::plays(game, session).iter().any(|p| p.player == you)
+}
+
+/// The stool that the player stands in front of, whoever sits there.
+fn stool_near(game: &Game, session: &Session) -> Option<usize> {
     let w = &game.world;
     let foot = w.foot.filter(|f| f.act == Act::Free && w.at_hand().is_none() && w.phase == Phase::Playing)?;
-    if w.road != Road::Casino || session.status != Status::Playing || session.watching || !settings.cards {
+    if w.road != Road::Casino || session.status != Status::Playing || session.watching || has_place(game, session) {
         return None;
     }
-    let chair = casino::stool(foot.x, foot.s).or_else(|| Some(MACHINES + casino::machine_at(foot.x, foot.s)?))?;
-    let machines = reels::plays(game, session);
+    casino::stool(foot.x, foot.s).or_else(|| Some(MACHINES + casino::machine_at(foot.x, foot.s)?))
+}
+
+/// The one that they could sit down on now.
+fn free_stool(game: &Game, session: &Session, settings: &Settings) -> Option<usize> {
+    let chair = stool_near(game, session).filter(|_| settings.cards)?;
     let taken = match chair {
         0..CHAIRS => table(game, session).is_some_and(|t| t.chairs[chair].is_some()),
-        MACHINES.. => machines.iter().any(|p| usize::from(p.machine) == chair - MACHINES),
+        MACHINES.. => reels::plays(game, session).iter().any(|p| usize::from(p.machine) == chair - MACHINES),
         // Whoever plays for the house gets up for people, but not with cards in their hand.
         _ => holdem::table(game, session).is_some_and(|t| !t.is_free(chair - CHAIRS)),
     };
-    let you = session.room.as_ref()?.you;
-    let plays = table(game, session).is_some_and(|t| t.chair_of(you).is_some()) || holdem::table(game, session).is_some_and(|t| t.seat_of(you).is_some()) || machines.iter().any(|p| p.player == you);
-    (!taken && !plays).then_some(chair)
+    (!taken).then_some(chair)
 }
 
-/// What the walker beside a free stool is told.
+/// What the walker beside a stool is told: how to sit down, or why they can't.
 pub fn prompt(game: &Game, session: &Session, settings: &Settings, names: Names) -> Option<String> {
-    let what = match free_stool(game, session, settings)? {
-        0..CHAIRS => "Sit down for blackjack",
-        MACHINES.. => "Play the slots",
-        _ => "Sit down for poker",
+    let near = stool_near(game, session)?;
+    if !settings.cards {
+        return Some("Games are off in Settings, Player".into());
+    }
+    let what = match free_stool(game, session, settings) {
+        Some(0..CHAIRS) => "Sit down for blackjack",
+        Some(MACHINES..) => "Play the slots",
+        Some(_) => match brings(settings, now()) {
+            Ok(_) => "Sit down for poker",
+            Err(why) => return Some(why),
+        },
+        None => return holdem::busy(holdem::table(game, session)?, near.checked_sub(CHAIRS)?, session),
     };
     Some(format!("{} {what}", names.hint(Action::Door)))
 }
 
 /// What one can do about a hand.
-fn options(table: &Table, me: u8, most: u32) -> [(&'static str, Wish, bool); 4] {
+fn options(table: &Table, me: u8, most: u32) -> [(&'static str, Choice, bool); 4] {
     let stake = table.chair_of(me).and_then(|c| table.chairs[c].as_ref()).map_or(0, |c| u32::from(c.stake()));
     let hand = table.asks(me).map_or(0, |h| u32::from(h.stake));
     let more = stake + hand <= most;
-    [("Hit", Wish::Hit, true), ("Stand", Wish::Stand, true), ("Double", Wish::Double, more), ("Split", Wish::Split, more)]
-        .map(|(name, wish, can)| (name, wish, can && table.allows(me, wish)))
+    let then = table.moment(me);
+    [("Hit", Choice::Hit, true), ("Stand", Choice::Stand, true), ("Double", Choice::Double, more), ("Split", Choice::Split, more)]
+        .map(|(name, what, can)| (name, what, can && then.is_some_and(|then| table.allows(me, Wish::Play(what, then)))))
 }
 
 /// Reads what the player wants. Runs between the controls and the rules, and takes the controls from the walker.
@@ -211,11 +344,30 @@ pub fn play(
     let you = session.room.as_ref().map_or(u8::MAX, |r| r.you);
     let (table, poker) = (table(&game, &session), holdem::table(&game, &session));
     (me.wait, me.age) = ((me.wait - dt).max(0.0), me.age + dt);
+    (me.sure, me.out_age) = ((me.sure - dt).max(0.0), me.out_age + dt);
     let play = reels::plays(&game, &session).iter().find(|p| p.player == you);
-    me.chair = table.and_then(|t| t.chair_of(you)).or_else(|| Some(CHAIRS + poker?.seat_of(you)?)).or_else(|| Some(MACHINES + usize::from(play?.machine)));
-    me.up &= me.chair.is_some();
-    if me.up {
-        me.chair = None;
+    let stool = table.and_then(|t| t.chair_of(you)).or_else(|| Some(CHAIRS + poker?.seat_of(you)?)).or_else(|| Some(MACHINES + usize::from(play?.machine)));
+    if let Some(old) = me.stool.filter(|old| stool.is_none() && !me.up && *old < MACHINES && if *old < CHAIRS { table.is_some() } else { poker.is_some() }) {
+        // Nobody asked them, so at least they are told.
+        let why = if me.lost {
+            "Your seat was given up while the connection was gone"
+        } else if old >= CHAIRS && settings.on_table < poker::BIG {
+            "You're out of chips. Sit down again to bring some more"
+        } else {
+            "You let two turns go by, so your seat is free again"
+        };
+        (me.out, me.out_age) = (why.into(), 0.0);
+    }
+    let sat = me.sits();
+    if let Some(stool) = me.seated(stool, session.reconnecting) {
+        requests.write(rise(stool));
+    }
+    if me.sits() && !sat {
+        me.out.clear();
+    }
+    // The table has answered, so there is something new to choose.
+    if me.asked.is_some() && me.asked != table.and_then(|t| t.moment(you)).or_else(|| poker.and_then(|t| t.moment(t.seat_of(you)?))) {
+        (me.asked, me.wait) = (None, 0.0);
     }
     let step = dt / 0.45;
     me.near = (me.near + if me.sits() { step } else { -step }).clamp(0.0, 1.0);
@@ -250,12 +402,13 @@ pub fn play(
     }
     let sand = play.and_then(|p| p.bunker);
     me.sand_age += dt;
+    // What it brought is paid once it closes, also if nobody saw that. Whoever gets up before has what was found so far.
+    let left = me.pull.zip(me.sand).filter(|_| play.is_none()).map(|(pull, sand)| (pull, sand.won));
+    if let Some((pull, won)) = play.and_then(|p| p.last).or(left).filter(|(pull, _)| me.dug != Some(*pull)) {
+        settle(&mut settings, (won * slots::STAKE) as i32, now);
+        (me.dug, me.won) = (Some(pull), Some(won * slots::STAKE));
+    }
     if sand != me.sand {
-        // What it brought is paid once it closes, also for whoever gets up before.
-        if let (Some(old), None) = (me.sand, sand) {
-            settle(&mut settings, (old.won * slots::STAKE) as i32, now);
-            me.won = Some(old.won * slots::STAKE);
-        }
         if sand.is_some_and(|s| s.picked.is_none()) {
             me.pick = 1;
         }
@@ -264,31 +417,38 @@ pub fn play(
     if play.is_none() {
         (me.pull, me.won) = (None, None);
     }
-    // The host has closed the meet, and the server says how the hand ended. The same may have been seen at the table.
-    if let Some(end) = session.room.as_ref().and_then(|r| r.settled) && me.paid[2] != Some(end.round) {
-        if !me.paid.contains(&Some(end.round)) {
-            settle(&mut settings, end.paid, now);
+    let mut missed = Vec::new();
+    // The host has closed the meet, and the server says how the hands ended. The lobby says it as well.
+    for hand in session.room.as_ref().map_or(Vec::new(), |r| me.news_after(&r.settled)) {
+        settle(&mut settings, hand.paid, now);
+        if session.status == Status::Playing || session.arrives {
+            missed.push(hand.paid);
         }
-        (me.paid[2], me.open) = (Some(end.round), None);
     }
+    // The hand that whoever sits there sees in front of them. Any other changes their points without a sign of it.
+    let seen = match me.chair {
+        Some(0..CHAIRS) => table.filter(|t| t.stage == Stage::Paid).map(|t| (0, t.round)),
+        _ => poker.filter(|t| me.sits() && t.stage == poker::Stage::Over).map(|t| (1, t.round)),
+    };
+    for (which, last) in [table.map(|t| &t.last), poker.map(|t| &t.last)].into_iter().enumerate() {
+        for hand in last.map_or(Vec::new(), |last| me.news(which, last, you)) {
+            settle(&mut settings, hand.paid, now);
+            if seen != Some((which, hand.round)) {
+                missed.push(hand.paid);
+            }
+        }
+    }
+    me.tell(&missed);
     let mut down = 0u32;
     if let Some((t, chair)) = table.and_then(|t| Some((t, t.chairs[t.chair_of(you)?].as_ref()?))) {
-        if t.stage == Stage::Paid {
-            if me.paid[0] != Some(t.round) && !chair.hands.is_empty() {
-                settle(&mut settings, chair.paid.into(), now);
-                (me.paid[0], me.open) = (Some(t.round), None);
-            }
-        } else {
+        me.open = None;
+        if t.stage != Stage::Paid {
             me.open = (!chair.hands.is_empty()).then(|| chair.stake().into());
             down = chair.stake().max(chair.bet).into();
         }
     } else if let Some((t, seat)) = poker.and_then(|t| Some((t, t.seats[t.seat_of(you)?].as_ref()?))) {
-        if t.stage == poker::Stage::Over {
-            if me.paid[1] != Some(t.round) && seat.plays {
-                settle(&mut settings, seat.paid, now);
-                (me.paid[1], me.open) = (Some(t.round), None);
-            }
-        } else {
+        me.open = None;
+        if t.stage != poker::Stage::Over {
             me.open = seat.plays.then_some(seat.put as i32);
             down = seat.put;
         }
@@ -312,17 +472,18 @@ pub fn play(
     if !me.sits() {
         if c.newly(Action::Door) && me.wait == 0.0 && let Some(chair) = free_stool(&game, &session, &settings) {
             c.drive.door = false;
-            let given = gift(&mut settings, now);
             let wish = match chair {
                 0..CHAIRS => Some(Request::Table(Wish::Sit(chair as u8))),
                 MACHINES.. => Some(Request::Slots(slots::Wish::Sit((chair - MACHINES) as u8))),
-                _ => holdem::brings(most(&settings, now)).map(|all| Request::Poker(poker::Wish::Sit((chair - CHAIRS) as u8, all))),
+                _ => brings(&settings, now).ok().map(|all| Request::Poker(poker::Wish::Sit((chair - CHAIRS) as u8, all))),
             };
             let Some(wish) = wish else {
-                (me.said, me.age) = ("The blinds are 25 and 50, and you need 100 to sit down.".into(), 0.0);
+                // What it says beside the stool is why.
+                sounds.write(UiSound::Back);
+                me.wait = 0.5;
                 return;
             };
-            if given {
+            if gift(&mut settings, now) {
                 (me.said, me.age) = (format!("{GIFT} points from the house. Try to make them last two hands."), 0.0);
             } else if chair >= MACHINES {
                 me.said.clear();
@@ -359,11 +520,14 @@ pub fn play(
     let goes_on = me.pressed > 0.4 && (me.pressed / 0.09) as u32 != ((me.pressed - dt) / 0.09) as u32;
     let turns = me.over.filter(|_| clicked.is_some() || goes_on);
     if (c.newly(Action::Door) || clicked == Some(RISE)) && me.wait == 0.0 {
-        requests.write(match me.chair {
-            Some(0..CHAIRS) => Request::Table(Wish::Rise),
-            Some(MACHINES..) => Request::Slots(slots::Wish::Rise),
-            _ => Request::Poker(poker::Wish::Rise),
-        });
+        let folds = poker.zip(me.chair.and_then(|c| c.checked_sub(CHAIRS))).is_some_and(|(t, at)| at < poker::SEATS && holdem::folds(t, at));
+        if folds && me.sure == 0.0 {
+            (me.said, me.age, me.sure) = ("Standing up folds. Once more if you mean it.".into(), 0.0, SURE);
+            sounds.write(UiSound::Move);
+            return;
+        }
+        me.sure = 0.0;
+        requests.write(rise(me.chair.unwrap_or_default()));
         me.up = true;
         sounds.write(UiSound::Back);
         me.wait = 0.5;
@@ -394,11 +558,11 @@ pub fn play(
             me.pick = 0;
             return;
         }
-        let all: Vec<(bool, poker::Wish)> = holdem::options(t, seat).into_iter().map(|(_, wish, can)| (can, wish)).collect();
-        if let Some(i) = choose(&mut me, &all.iter().map(|o| o.0).collect::<Vec<_>>(), by, takes, clicked, &keys, &mut sounds).filter(|_| me.wait == 0.0) {
-            requests.write(Request::Poker(all[i].1));
+        let all: Vec<(bool, poker::Choice)> = holdem::options(t, seat).into_iter().map(|(_, what, can)| (can, what)).collect();
+        if let Some(i) = choose(&mut me, &all.iter().map(|o| o.0).collect::<Vec<_>>(), by, takes, clicked, &keys, &mut sounds).filter(|_| me.wait == 0.0) && let Some(then) = t.moment(seat) {
+            requests.write(Request::Poker(poker::Wish::Play(all[i].1, then)));
             sounds.write(UiSound::Confirm);
-            (me.wait, me.pick) = (0.35, 0);
+            (me.asked, me.wait, me.pick) = (Some(then), RESTS, 0);
         }
         return;
     }
@@ -416,7 +580,7 @@ pub fn play(
         }
         Stage::Turn { .. } if t.asks(you).is_some() => {
             let all = options(t, you, most);
-            choose(&mut me, &all.map(|o| o.2), by, takes, clicked, &keys, &mut sounds).map(|i| all[i].1)
+            choose(&mut me, &all.map(|o| o.2), by, takes, clicked, &keys, &mut sounds).and_then(|i| Some(Wish::Play(all[i].1, t.moment(you)?)))
         }
         _ => None,
     };
@@ -424,7 +588,8 @@ pub fn play(
         requests.write(Request::Table(wish));
         sounds.write(UiSound::Confirm);
         // Every hand begins with the usual question.
-        (me.wait, me.pick) = (0.35, 0);
+        me.asked = if let Wish::Play(_, then) = wish { Some(then) } else { None };
+        (me.wait, me.pick) = (if me.asked.is_some() { RESTS } else { 0.35 }, 0);
     }
 }
 
@@ -851,6 +1016,7 @@ fn labels(
     }
     let (camera, eye) = *camera;
     let view = GlobalTransform::from(*eye);
+    let cards = table.map(lies).unwrap_or_default();
     for (label, mut node, size, mut visible, kids, mut paper) in &mut all {
         let seat = label.0.checked_sub(HANDS);
         let theirs = seat.zip(poker).filter(|(at, _)| me.chair != Some(CHAIRS + at)).and_then(|(at, t)| {
@@ -869,7 +1035,7 @@ fn labels(
             let who = t.chairs[chair].as_ref()?;
             let it = who.hands.get(hand).filter(|_| t.stage != Stage::Deal)?;
             let key = (chair as u8, hand as u8, 0);
-            let at = lies(t).into_iter().find(|l| l.0 == key)?.2.translation + inwards(chair).0 * 0.17 + Vec3::Y * 0.05;
+            let at = cards.iter().find(|l| l.0 == key)?.2.translation + inwards(chair).0 * 0.17 + Vec3::Y * 0.05;
             let mut text = worth(&it.cards, who.hands.len() > 1);
             if t.stage == Stage::Paid && hand == 0 {
                 text += &match who.paid { 0 => "   PUSH".into(), p => format!("   {p:+}") };
@@ -958,6 +1124,7 @@ fn board(
         (Some(t), _) => Some(page(t, you, bar, game.world.tick)),
         (_, Some((t, at))) => Some(poker_page(t, at, bar, &session, game.world.tick)),
         _ if machine => Some(machine_page(bar)),
+        _ if !me.sits() && !menu.open && !me.out.is_empty() && me.out_age < TELLS => Some(bottom().kids([paper(medium(me.out.clone(), 21.0, WORDS))])),
         _ => None,
     };
     if shown.as_ref().map(|s| &s.0) == want.as_ref() {
@@ -970,6 +1137,21 @@ fn board(
         let at = el.spawn(&mut commands, &fonts, None, 0.0);
         (el, at)
     });
+}
+
+/// Where the lines at the bottom of the screen go, and one of them.
+fn bottom() -> El {
+    let mut all = column(8.0);
+    all.node.position_type = PositionType::Absolute;
+    all.node.width = percent(100);
+    all.node.bottom = px(26);
+    all.node.align_items = AlignItems::Center;
+    all
+}
+
+fn paper(text: El) -> El {
+    let node = Node { padding: UiRect::axes(px(16), px(4)), border_radius: BorderRadius::all(px(10)), ..default() };
+    El::new(node).fill(PANEL).kids([text])
 }
 
 /// What both tables need to say something about buttons and money.
@@ -989,7 +1171,11 @@ impl<'a> Bar<'a> {
     }
 
     fn sides(self) -> String {
-        if self.device == Device::Keyboard { format!("{} {}", self.names.hint(Action::Left), self.names.hint(Action::Right)) } else { "D-pad".into() }
+        match self.device {
+            Device::Keyboard => format!("{} {}", self.names.hint(Action::Left), self.names.hint(Action::Right)),
+            Device::Gamepad => "D-pad".into(),
+            Device::Wheel => "Arrow pad".into(),
+        }
     }
 
     fn confirm(self) -> String {
@@ -998,16 +1184,10 @@ impl<'a> Bar<'a> {
 
     /// Everything at the bottom of the screen.
     fn show(self, title: String, row: Vec<El>, hint: String, leaves: bool) -> El {
-        let mut all = column(8.0);
-        all.node.position_type = PositionType::Absolute;
-        all.node.width = percent(100);
-        all.node.bottom = px(26);
-        all.node.align_items = AlignItems::Center;
-        let paper = |text: El| {
-            let node = Node { padding: UiRect::axes(px(16), px(4)), border_radius: BorderRadius::all(px(10)), ..default() };
-            El::new(node).fill(PANEL).kids([text])
-        };
-        if self.me.age < 4.5 && !self.me.said.is_empty() {
+        let mut all = bottom();
+        if self.me.out_age < TELLS && !self.me.out.is_empty() {
+            all = all.kids([paper(medium(self.me.out.clone(), 21.0, WORDS))]);
+        } else if self.me.age < 4.5 && !self.me.said.is_empty() {
             let who = self.me.chair.and_then(|c| c.checked_sub(MACHINES)).map_or("Dealer", |i| characters::of(i).name);
             all = all.kids([paper(medium(format!("{who}: {}", self.me.said), 21.0, WORDS))]);
         }
@@ -1163,5 +1343,61 @@ mod tests {
         s.style_points = 20;
         assert!(gift(&mut s, t + EVENING) && !gift(&mut s, t + EVENING + 60));
         assert_eq!(s.style_points, 320);
+    }
+
+    #[test]
+    fn a_hand_is_paid_once_whether_anybody_saw_it_end_or_not() {
+        let hand = |round: u32, paid: i32| Settled { round, paid };
+        let mut me = Playing::default();
+        let news = |me: &mut Playing, last: &[(u8, Settled)]| me.news(1, last, 1).iter().map(|h| h.paid).collect::<Vec<_>>();
+        // Nobody else's, and each of their own only the first time it is there.
+        let mut last = vec![(2, hand(7, 500)), (1, hand(7, -100))];
+        assert_eq!((news(&mut me, &last), news(&mut me, &last)), (vec![-100], vec![]));
+        // Two more ended while the line was gone, and the oldest one is forgotten by then.
+        last = vec![(1, hand(8, 300)), (1, hand(9, -50))];
+        assert_eq!((news(&mut me, &last), news(&mut me, &last)), (vec![300, -50], vec![]));
+        last.push((1, hand(10, 25)));
+        assert_eq!((news(&mut me, &last), news(&mut me, &last)), (vec![25], vec![]));
+        // Then the meet is closed with one more, and the next one forgets the rounds of this one.
+        let settled = [hand(9, -50), hand(10, 25), hand(11, 75)];
+        assert_eq!(me.news_after(&settled), [hand(11, 75)]);
+        assert_eq!(news(&mut me, &[(1, hand(90, 5))]), [5]);
+        assert!(me.news_after(&settled).is_empty());
+    }
+
+    #[test]
+    fn hands_that_nobody_saw_end_are_told_after_why_the_seat_is_gone() {
+        let mut me = Playing::default();
+        me.tell(&[]);
+        assert!(me.out.is_empty());
+        me.out = "Your seat is free again".into();
+        me.tell(&[1500, -300]);
+        assert_eq!(me.out, "Your seat is free again. Your last 2 hands brought 1,200 points");
+        me.out_age = 1.0;
+        me.tell(&[-50]);
+        assert_eq!((me.out.as_str(), me.out_age), ("Your hand cost 50 points", 0.0));
+    }
+
+    #[test]
+    fn whoever_gets_up_without_a_connection_says_it_again() {
+        let mut me = Playing::default();
+        me.seated(Some(1), true);
+        me.up = true;
+        assert!(me.seated(Some(1), true).is_none() && !me.sits());
+        // Once, and their cards stay there without them until the hand is over.
+        assert_eq!((me.seated(Some(1), false), me.seated(Some(1), false)), (Some(1), None));
+        assert!(!me.sits() && me.up);
+        me.seated(None, false);
+        assert!(!me.up);
+    }
+
+    #[test]
+    fn poker_says_why_not() {
+        let t = 1_000_000_000;
+        let with = |points: u32, lost: u32, gift: u64| brings(&Settings { style_points: points, evening: Evening { since: t, gift, lost }, ..Settings::default() }, t + 60);
+        // Nothing left is enough if the house helps.
+        assert_eq!((with(0, 0, 0), with(100, 0, t), with(5_000, 0, t)), (Ok(300), Ok(100), Ok(1_000)));
+        assert!(with(0, 0, t).unwrap_err().contains("you have 0") && with(75, 0, 0).unwrap_err().contains("you have 75"));
+        assert!(with(5_000, LIMIT - 75, t).unwrap_err().contains("only lose 75 more") && with(5_000, LIMIT, t).unwrap_err().contains("limit"));
     }
 }

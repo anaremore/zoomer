@@ -959,16 +959,18 @@ struct Built {
     finish: Option<Mesh>,
     /// What an endless road begins with.
     highway: Vec<(i64, crate::highway::Built)>,
+    people: Vec<crate::crowd::Made>,
 }
 
 struct BuiltPiece {
     lamps: Vec<Lamp>,
-    /// Painted as the lamps of a room show it. No sun gets in, so it throws no shadow: the house around it does.
-    indoors: bool,
     afar: &'static [(f32, Less)],
     /// The whole of it, and simpler ones for further away. Each in one part or two, the second
     /// for ground with lamps, with their heights.
     versions: Vec<Vec<Option<(Mesh, f32)>>>,
+    /// Painted as the lamps of a room show it. No sun gets in, so it neither looks at the sun's shadows nor throws any:
+    /// the house around it does.
+    lamplit: bool,
 }
 
 fn along(road: Road, s: f32) -> Transform {
@@ -1019,7 +1021,7 @@ struct Shared {
 }
 
 fn build_course(road: Road, mode: Mode) -> Built {
-    let Stage { own, build, finish, .. } = courses::stage(road);
+    let Stage { own, build, crowd, finish, .. } = courses::stage(road);
     let bends = chunks(own.clone()).filter_map(|(i, start)| {
         // The road around the hole.
         let to_hole = COURSE_LENGTH - start;
@@ -1072,14 +1074,14 @@ fn build_course(road: Road, mode: Mode) -> Built {
     .into_iter();
     let pieces = pieces.into_iter().map(|piece| BuiltPiece {
         versions: built.by_ref().take(piece.afar.len() + 1).collect(),
-        indoors: piece.shape.is_lamplit(),
+        lamplit: piece.shape.is_lamplit(),
         lamps: piece.lamps,
         afar: piece.afar,
     });
     let pieces = pieces.collect();
     let finish = finish.map(|finish| finish(mode)).filter(|f| !f.is_empty()).map(|f| f.build());
     let highway = if road == Road::CutUp { crate::highway::prepare() } else { vec![] };
-    Built { road: bends, shared, pieces, finish, highway }
+    Built { road: bends, shared, pieces, finish, highway, people: crate::crowd::make(&crowd()) }
 }
 
 /// The next course, made behind the menus while the last one is still there.
@@ -1127,7 +1129,7 @@ pub fn spawn_world(
     if road != Road::CutUp {
         lit.0.clear();
     }
-    let Stage { own, liven, crowd, finish, gate, .. } = courses::stage(road);
+    let Stage { own, liven, finish, gate, .. } = courses::stage(road);
     let built = ahead.take(road, mode);
     highway.begin_with(built.highway);
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
@@ -1191,7 +1193,7 @@ pub fn spawn_world(
                     it.insert(range.clone());
                 }
                 // Flat ground has nothing under it to throw a shadow on.
-                if blunt || *height < 1.0 || piece.indoors {
+                if blunt || *height < 1.0 || piece.lamplit {
                     it.insert(NotShadowCaster);
                 }
                 let next = versions.get(i + 1).and_then(|v| v.get(k)?.as_ref());
@@ -1202,7 +1204,7 @@ pub fn spawn_world(
         }
     }
     liven(&mut commands, &mut meshes, &look.ink, Ground);
-    crate::crowd::fill(&mut commands, &mut meshes, &Ground, &crowd());
+    crate::crowd::fill(&mut commands, &mut meshes, &Ground, built.people);
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place)).id()
     };
@@ -1684,7 +1686,7 @@ fn place(
         && !view(&game, &settings).on_board();
     // Whoever watches others in Cut Up goes along with them.
     let away = w.is_cut_up() && game.spectates.is_some();
-    **visible = if w.foot.is_some() || away || game.onlooker || blink && (w.time * 12.0) as i32 % 2 == 0 {
+    **visible = if w.foot.is_some() || away || game.onlooker || blink && (w.time * 3.0) as i32 % 2 == 0 {
         Visibility::Hidden
     } else {
         Visibility::Inherited
@@ -1806,19 +1808,15 @@ fn aim(mut lamps: Query<(&mut PointLight, &GlobalTransform), With<Headlights>>) 
     }
 }
 
-/// Two quick flashes on one side, then the other. Gentler with effects turned down.
-fn strobe(
-    game: Res<Game>,
-    settings: Res<Settings>,
-    signals: Res<Signals>,
-    mut lamps: Query<(&Strobe, &mut Transform)>,
-) {
-    let rate = if settings.effects.strength() < 1.0 { 0.6 } else { 1.4 };
-    let beat = (game.world.time * rate).fract() * 2.0;
+/// Whether the lamp on this side of any police car shines: first the left one, then the right one. Both together flash
+/// 1.5 times a second, which is as fast as anything here may.
+pub fn flashes(time: f32, side: f32) -> bool {
+    ((time * 0.75).fract() < 0.5) == (side < 0.0)
+}
+
+fn strobe(game: Res<Game>, signals: Res<Signals>, mut lamps: Query<(&Strobe, &mut Transform)>) {
     for (lamp, mut t) in &mut lamps {
-        let mine = (beat < 1.0) == (lamp.0 < 0.0);
-        let on = mine && !(0.4..0.55).contains(&beat.fract());
-        t.scale = Vec3::splat(f32::from(signals.siren && on));
+        t.scale = Vec3::splat(f32::from(signals.siren && flashes(game.world.time, lamp.0)));
     }
 }
 

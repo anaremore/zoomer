@@ -26,7 +26,7 @@ impl Bunker {
                 if free && self.plays.len() < protocol::MAX_PLAYERS {
                     // Each game pays every pull once, by its number.
                     let pull = u32::from_le_bytes(random()) >> 1;
-                    self.plays.push(Play { player, machine, pull, stops: [(); 3].map(|()| cards::pick(REEL.len()) as u8), bunker: None });
+                    self.plays.push(Play { player, machine, pull, stops: [(); 3].map(|()| cards::pick(REEL.len()) as u8), bunker: None, last: None });
                     return true;
                 }
                 false
@@ -73,7 +73,11 @@ impl Bunker {
                 None => _ = self.dig(at, 1, now),
                 Some((trap, finds)) => {
                     let again = finds[usize::from(trap)] == Find::Ball && sand.dig < 2;
-                    self.plays[at].bunker = again.then_some(Sand { dig: sand.dig + 1, picked: None, until: now + PICK, ..sand });
+                    let play = &mut self.plays[at];
+                    play.bunker = again.then_some(Sand { dig: sand.dig + 1, picked: None, until: now + PICK, ..sand });
+                    if !again {
+                        play.last = Some((play.pull, sand.won));
+                    }
                 }
             }
         }
@@ -137,7 +141,9 @@ mod tests {
                     now = sand.until;
                     assert!(!b.step(now - 1) && b.step(now));
                 }
-                won.extend(b.plays[0].bunker.is_none().then_some(sand.won));
+                let play = b.plays[0];
+                assert_eq!(play.last, play.bunker.is_none().then_some((play.pull, sand.won)));
+                won.extend(play.last.map(|l| l.1));
             }
         }
         assert!(won.len() == 200 && won.iter().all(|w| [2, 6, 8, 14, 16, 26, 36].contains(w)));

@@ -8,6 +8,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     thread::JoinHandle,
+    time::Duration,
 };
 
 use bevy::{app::AppExit, prelude::*};
@@ -143,6 +144,16 @@ impl View {
     }
 }
 
+/// What was wrong with the settings file at the start. The main page says it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Trouble {
+    /// Not all of it could be read. The old file goes by this name now, next to the new one.
+    Kept(String),
+    /// It couldn't be read, or was damaged and couldn't be kept under another name. It stays as it is, and nothing is saved
+    /// this time.
+    Locked,
+}
+
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct Settings {
     /// The player has said who they are, which the game asks when it first opens.
@@ -182,6 +193,8 @@ pub struct Settings {
     pub rival: Option<Character>,
     /// Key of what is only tried on for one round. Never saved.
     pub trial: Option<&'static str>,
+    /// Never saved either.
+    pub trouble: Option<Trouble>,
     pub plate: Plate,
     /// Captions with what people say.
     pub drivers_talk: bool,
@@ -285,6 +298,7 @@ impl Default for Settings {
             fresh: Vec::new(),
             rival: None,
             trial: None,
+            trouble: None,
             plate: Plate::default(),
             drivers_talk: true,
             hidden: false,
@@ -856,17 +870,55 @@ impl Settings {
         s
     }
 
+    /// What is in the file. A damaged one is kept under another name before anything is written. One that can't be read may
+    /// be fine, so it stays where it is, and the next start finds it.
     fn load(path: &Path) -> Self {
-        match fs::read(path) {
-            Ok(bytes) => Self::from_text(&String::from_utf8_lossy(&bytes)),
-            Err(e) => {
-                if e.kind() != io::ErrorKind::NotFound {
-                    eprintln!("Could not read {}: {e}", path.display());
+        let mut names = (1..1000).map(|n| format!("settings-damaged-{n}.toml")).map(|name| (path.with_file_name(&name), name));
+        let (found, kept) = match read_patiently(path) {
+            Ok(None) => return Self::default(),
+            Ok(Some(bytes)) => {
+                let found = Self::from_text(&String::from_utf8_lossy(&bytes));
+                if !is_damaged(&bytes) {
+                    return found;
                 }
-                Self::default()
+                // The same one may have been here at the last start already.
+                let free = names.find(|(to, _)| !to.exists() || fs::read(to).is_ok_and(|old| old == bytes));
+                (found, free.filter(|(to, _)| fs::write(to, &bytes).is_ok()))
             }
-        }
+            Err(e) => {
+                eprintln!("Could not read {}: {e}", path.display());
+                (Self::default(), None)
+            }
+        };
+        let trouble = kept.map_or(Trouble::Locked, |(_, name)| Trouble::Kept(name));
+        eprintln!("The settings were damaged or could not be read: {trouble:?}");
+        Self { trouble: Some(trouble), ..found }
     }
+}
+
+/// What is in a file, or nothing if there is none. Backups and virus scanners may hold it for a moment, so this tries
+/// for about a second.
+pub(crate) fn read_patiently(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    let mut tries = 0;
+    loop {
+        match fs::read(path) {
+            Ok(bytes) => return Ok(Some(bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if tries == 20 => return Err(e),
+            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+        tries += 1;
+    }
+}
+
+/// Whether there is something in it that the game never writes, or nothing that it does.
+fn is_damaged(bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else { return true };
+    let name = |line: &str| line.split_once('=').map(|l| l.0.trim().to_string());
+    let usual = Settings::default().to_text();
+    let known: Vec<String> = usual.lines().filter_map(name).collect();
+    let text = text.trim_start_matches('\u{feff}').trim();
+    !text.is_empty() && (text.contains('\0') || !text.lines().filter_map(name).any(|n| known.contains(&n)))
 }
 
 /// As written in the settings file.
@@ -930,15 +982,20 @@ fn write_file(path: &Path, text: &str) -> io::Result<()> {
 
 /// Wait this long after the last change, so dragging a slider saves once.
 const SAVE_DELAY: f32 = 0.6;
+/// And this long after a save that failed.
+const TRY_AGAIN: f32 = 5.0;
 
 #[derive(Resource)]
 pub struct Store {
     /// Missing in automated runs, which must not touch the player's settings.
     path: Option<PathBuf>,
+    /// See `Trouble::Locked`. The path stays, as everything else that a player keeps is next to it.
+    locked: bool,
     saved: Settings,
     seen: Settings,
     wait: f32,
-    writer: Option<JoinHandle<()>>,
+    /// What is being written, and whether that worked.
+    writer: Option<(Settings, JoinHandle<bool>)>,
 }
 
 impl Store {
@@ -947,6 +1004,7 @@ impl Store {
         let settings = path.as_deref().map(Settings::load).unwrap_or_default();
         let store = Self {
             path,
+            locked: settings.trouble == Some(Trouble::Locked),
             saved: settings.clone(),
             seen: settings.clone(),
             wait: 0.0,
@@ -960,24 +1018,33 @@ impl Store {
         self.path.as_deref()?.parent()
     }
 
+    /// Waits for what is being written. If it fails, it is tried again later.
     fn finish(&mut self) {
-        if let Some(writer) = self.writer.take() {
-            let _ = writer.join();
+        let Some((settings, writer)) = self.writer.take() else { return };
+        if writer.join().unwrap_or(false) {
+            self.saved = settings;
+        } else {
+            self.wait = self.wait.max(TRY_AGAIN);
         }
     }
 
     /// Writes on another thread, so a slow disk never causes a stutter.
     fn save(&mut self, settings: &Settings) {
         self.finish();
-        self.saved = settings.clone();
-        let Some(path) = self.path.clone() else { return };
+        let Some(path) = self.path.clone().filter(|_| !self.locked) else {
+            self.saved = settings.clone();
+            return;
+        };
         let mut clean = settings.clone();
         clean.clamp();
-        self.writer = Some(std::thread::spawn(move || {
-            if let Err(e) = write_file(&path, &clean.to_text()) {
+        let writer = std::thread::spawn(move || {
+            let done = write_file(&path, &clean.to_text());
+            if let Err(e) = &done {
                 eprintln!("Could not save {}: {e}", path.display());
             }
-        }));
+            done.is_ok()
+        });
+        self.writer = Some((settings.clone(), writer));
     }
 }
 
@@ -985,7 +1052,7 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Last, save);
 }
 
-fn save(
+pub(crate) fn save(
     settings: Res<Settings>,
     time: Res<Time<Real>>,
     mut store: ResMut<Store>,
@@ -996,22 +1063,25 @@ fn save(
         store.wait = SAVE_DELAY;
     }
     let quitting = exit.read().next().is_some();
-    if store.wait > 0.0 {
-        store.wait -= time.delta_secs();
-        // Never waits for a slow disk: this also happens in the middle of a drive.
-        let busy = store.writer.as_ref().is_some_and(|w| !w.is_finished());
-        if busy && !quitting {
-            store.wait = store.wait.max(0.05);
-        }
-        if store.wait <= 0.0 || quitting {
-            store.wait = 0.0;
-            if *settings != store.saved {
-                store.save(&settings);
-            }
-        }
+    let busy = store.writer.as_ref().is_some_and(|w| !w.1.is_finished());
+    if !busy || quitting {
+        store.finish();
     }
     if quitting {
-        store.finish();
+        // Also right after a save that failed, as this is the last chance.
+        if *settings != store.saved {
+            store.save(&settings);
+            store.finish();
+        }
+    } else if store.wait > 0.0 {
+        store.wait -= time.delta_secs();
+        // Never waits for a slow disk: this also happens in the middle of a drive.
+        if busy {
+            store.wait = store.wait.max(0.05);
+        }
+        if store.wait <= 0.0 && *settings != store.saved {
+            store.save(&settings);
+        }
     }
 }
 
@@ -1045,6 +1115,7 @@ mod tests {
             fresh: vec!["shark".into()],
             rival: Some(Character::random(5)),
             trial: None,
+            trouble: None,
             plate: Plate::new("PUTT-88"),
             drivers_talk: false,
             hidden: true,
@@ -1218,8 +1289,48 @@ mod tests {
         write_file(&path, &unusual().to_text()).unwrap();
         assert_eq!(Settings::load(&path), unusual());
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
-        fs::write(&path, [0xff, 0xfe, 0, 1, 2, b'\n', b'=', 200]).unwrap();
-        assert_eq!(Settings::load(&path), Settings::default());
+        // It is kept once, however often the game starts.
+        let garbage = [0xff, 0xfe, 0, 1, 2, b'\n', b'=', 200];
+        fs::write(&path, garbage).unwrap();
+        for _ in 0..2 {
+            assert_eq!(Settings::load(&path), Settings { trouble: Some(Trouble::Kept("settings-damaged-1.toml".into())), ..default() });
+        }
+        assert_eq!(fs::read(path.with_file_name("settings-damaged-1.toml")).unwrap(), garbage);
+        // One that can't be read at all, which a folder never can, stays where it is.
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert_eq!(Settings::load(&path).trouble, Some(Trouble::Locked));
+        assert!(path.is_dir() && !path.with_file_name("settings-damaged-2.toml").exists());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_locked_file_stays_and_a_failed_save_is_made_up_for() {
+        let folder = std::env::temp_dir().join(format!("zoomer-locked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("settings.toml");
+        let rich = Settings { style_points: 9000, ..default() };
+        write_file(&path, &rich.to_text()).unwrap();
+        let (mut store, mut settings) = Store::open(false);
+        (store.path, store.locked) = (Some(path.clone()), true);
+        settings.music = 0.1;
+        store.save(&settings);
+        store.finish();
+        assert_eq!(Settings::load(&path), rich);
+        assert_eq!(store.folder(), Some(&*folder));
+
+        // There is a file where a folder should be.
+        let blocked = folder.join("deeper");
+        fs::write(&blocked, "").unwrap();
+        (store.path, store.locked, store.saved) = (Some(blocked.join("settings.toml")), false, default());
+        store.save(&settings);
+        store.finish();
+        assert!(store.saved != settings && store.wait == TRY_AGAIN);
+        fs::remove_file(&blocked).unwrap();
+        store.save(&settings);
+        store.finish();
+        assert!(store.saved == settings && Settings::load(&blocked.join("settings.toml")) == settings);
         fs::remove_dir_all(folder).unwrap();
     }
 }

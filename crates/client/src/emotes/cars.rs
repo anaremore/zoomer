@@ -185,11 +185,13 @@ fn hop(shows: Res<Shows>, mut cars: Query<(Entity, &mut Transform, &Children), W
 
 // ---------------------------------------------------------------------- Props
 
-/// When the exhausts bang, and for how long there is fire. Slow enough for people who can't stand flashes.
-const BANGS: [(f32, f32); 7] = [(0.20, 0.10), (0.55, 0.10), (0.90, 0.10), (1.70, 0.10), (2.05, 0.10), (2.40, 0.10), (3.10, 0.70)];
+/// When the exhausts bang, and from when to when there is fire. It burns on between bangs that follow quickly, as some
+/// people can't stand more than 1.5 flashes a second.
+const BANGS: [f32; 7] = [0.20, 0.55, 0.90, 1.70, 2.05, 2.40, 3.10];
+const FIRES: [(f32, f32); 3] = [(0.20, 1.00), (1.70, 2.50), (3.10, 3.80)];
 
 pub fn spits(t: f32) -> bool {
-    BANGS.iter().any(|(at, long)| (*at..at + long).contains(&t))
+    FIRES.iter().any(|(from, to)| (*from..*to).contains(&t))
 }
 
 /// Comes and goes over a time like this, 0..1.
@@ -374,7 +376,7 @@ fn props(
             });
         };
         match trick {
-            Trick::Flames if BANGS.iter().any(|b| now(b.0)) => say(shots::backfire()),
+            Trick::Flames if BANGS.iter().any(|at| now(*at)) => say(shots::backfire()),
             Trick::Speaker if now(0.02) => say(shots::squeal()),
             Trick::Chute if now(0.02) => say(shots::flap()),
             Trick::Picnic if now(CORK) => {

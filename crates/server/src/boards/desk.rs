@@ -64,7 +64,11 @@ pub async fn serve(
             }
             message = timeout(SILENCE.saturating_sub(heard.elapsed()), socket.next()) => match message {
                 Ok(Some(Ok(Message::Binary(bytes)))) => bytes,
-                Ok(Some(Ok(Message::Ping(_) | Message::Pong(_)))) if asks.take(Instant::now()) => continue,
+                Ok(Some(Ok(Message::Ping(_) | Message::Pong(_)))) if asks.take(Instant::now()) => {
+                    // Whoever waits for the judge has nothing else to say.
+                    heard = Instant::now();
+                    continue;
+                }
                 _ => break,
             }
         };

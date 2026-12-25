@@ -171,7 +171,9 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Show, &mut 
             }
             Show::Lamp(i) => {
                 let left = (BLAST_EVERY as f32 / TICK_RATE as f32) - blast(i);
-                let on = left < BLAST_WARNING as f32 / TICK_RATE as f32 && (left * if left < 1.5 { 6.0 } else { 3.0 }).fract() > 0.45;
+                // 1.5 flashes a second, as some people can't stand more. The last one stays on until the blast.
+                let beat = left * 1.5;
+                let on = left < BLAST_WARNING as f32 / TICK_RATE as f32 && (beat < 1.0 || beat.fract() > 0.45);
                 t.scale = Vec3::splat(if on { 0.75 } else { 0.0 });
             }
             Show::Turn(place, speed) => t.rotation = place.rotation * Quat::from_rotation_z((now * speed) % std::f32::consts::TAU),

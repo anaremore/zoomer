@@ -320,15 +320,17 @@ fn obey(
             ("ready", _) => drop(requests.write(Request::SetReady(true))),
             ("close", _) => drop(requests.write(Request::CloseMeet)),
             ("poker", _) => {
-                use protocol::poker::Wish;
+                use protocol::poker::{Choice, Wish};
+                let now = session.room.as_ref().and_then(|r| r.poker.as_ref()?.moment(r.poker.as_ref()?.seat_of(r.you)?));
+                let then = now.unwrap_or(protocol::cards::Moment { round: 0, part: 0, cards: 0 });
                 let wish = match first {
                     "sit" => Wish::Sit(second.and_then(|n| n.parse().ok()).unwrap_or(0), protocol::poker::BRINGS),
-                    "fold" => Wish::Fold,
-                    "half" => Wish::Half,
-                    "pot" => Wish::Pot,
-                    "all" => Wish::AllIn,
+                    "fold" => Wish::Play(Choice::Fold, then),
+                    "half" => Wish::Play(Choice::Half, then),
+                    "pot" => Wish::Play(Choice::Pot, then),
+                    "all" => Wish::Play(Choice::AllIn, then),
                     "rise" => Wish::Rise,
-                    _ => Wish::Call,
+                    _ => Wish::Play(Choice::Call, then),
                 };
                 requests.write(Request::Poker(wish));
                 println!("net: {} points, poker {:?}", settings.style_points, session.room.as_ref().and_then(|r| r.poker.as_ref()));
@@ -351,16 +353,18 @@ fn obey(
                 println!("net: {}, tees {:?}", *golfer, session.room.as_ref().map(|r| &r.tees));
             }
             ("cards", _) => {
-                use protocol::cards::Wish;
+                use protocol::cards::{Choice, Moment, Wish};
+                let now = session.room.as_ref().and_then(|r| r.table.as_ref()?.moment(r.you));
+                let then = now.unwrap_or(Moment { round: 0, part: 0, cards: 0 });
                 let number = second.and_then(|n| n.parse::<u16>().ok()).unwrap_or(0);
                 let wish = match first {
                     "sit" => Wish::Sit(number as u8),
                     "bet" => Wish::Bet(number),
-                    "hit" => Wish::Hit,
-                    "double" => Wish::Double,
-                    "split" => Wish::Split,
+                    "hit" => Wish::Play(Choice::Hit, then),
+                    "double" => Wish::Play(Choice::Double, then),
+                    "split" => Wish::Play(Choice::Split, then),
                     "rise" => Wish::Rise,
-                    _ => Wish::Stand,
+                    _ => Wish::Play(Choice::Stand, then),
                 };
                 requests.write(Request::Table(wish));
                 println!("net: {} points, table {:?}", settings.style_points, session.room.as_ref().and_then(|r| r.table.as_ref()));

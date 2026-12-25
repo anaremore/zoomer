@@ -96,6 +96,19 @@ impl Outbox {
         self.put(|w| w.room = Some(room));
     }
 
+    /// A match begins, or the next round of one, and its clock starts anew. Whatever still waits here is about the old
+    /// one, and would come after the new room and look newer than all that is really new.
+    pub fn new_match(&self) {
+        self.put(|w| {
+            w.emotes.clear();
+            w.states.clear();
+            w.balls.clear();
+            w.moves.clear();
+            w.bumps.clear();
+            (w.pursuit, w.solid, w.quick, w.changes) = (None, 0, 0, false);
+        });
+    }
+
     pub fn notice(&self, notice: Notice) {
         self.put(|w| w.notice = Some(notice));
     }

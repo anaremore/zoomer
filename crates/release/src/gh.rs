@@ -9,6 +9,8 @@ use std::{
 use crate::Result;
 
 const REPOSITORY: &str = "anaremore/zoomer";
+/// What makes the downloads there.
+const WORKFLOW: &str = "anaremore/zoomer/.github/workflows/release.yml";
 
 pub struct Draft {
     pub body: String,
@@ -35,8 +37,17 @@ pub fn draft(tag: &str) -> Result<Draft> {
     Ok(Draft { body: text("body"), commit: text("targetCommitish") })
 }
 
-pub fn commit() -> Option<String> {
-    say("git", &["rev-parse", "HEAD"]).ok().map(|c| c.trim().into())
+/// The one checked out here.
+pub fn commit() -> Result<String> {
+    Ok(say("git", &["rev-parse", "HEAD"])?.trim().into())
+}
+
+/// Whether the release workflow made exactly this file from this commit, on a machine of GitHub's own.
+/// The sums in the draft can't say that, as whoever changes the files there can change them too.
+pub fn verify(file: &Path, commit: &str) -> Result<()> {
+    let file = file.to_string_lossy();
+    let from = ["--repo", REPOSITORY, "--signer-workflow", WORKFLOW, "--source-digest", commit, "--deny-self-hosted-runners"];
+    say("gh", &[&["attestation", "verify", &*file][..], &from].concat()).map(drop)
 }
 
 /// All files of the draft, in a folder that has nothing else in it.

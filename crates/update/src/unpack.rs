@@ -1,7 +1,8 @@
 //! Takes the downloads apart, zip and tar.gz. Only the simplest kind of either, which is what
 //! `scripts/download.sh` makes. Everything else is refused: links, folders outside, odd names.
 //!
-//! What gets here was signed, so this only matters if that ever fails.
+//! What games and servers bring here was signed, so for them this only matters if that ever fails.
+//! The owner's tool looks into the downloads with it before they are signed.
 
 use std::{
     collections::HashSet,
@@ -12,25 +13,65 @@ use std::{
 
 use flate2::read::{DeflateDecoder, GzDecoder};
 
+use crate::{Kind, place::PAPERS};
+
 const MOST_FILES: usize = 100;
 const MOST_BYTES: u64 = 1024 * 1024 * 1024;
 const MOST_NAME: usize = 100;
+
+/// All that is in each download besides `PAPERS`. Windows and others look for libraries next to a program
+/// first, so nothing else may lie there when it starts.
+///
+/// Whoever has this version only takes downloads with exactly these. Once a name here is added, changed or
+/// removed, they can't update by themselves any more.
+const CONTENTS: [(&str, Kind, &[&str]); 6] = [
+    ("Zoomer-linux-x64.tar.gz", Kind::Game, &["zoomer", "zoomer.png"]),
+    (
+        "Zoomer-mac-apple-silicon.zip",
+        Kind::Game,
+        &[
+            "Zoomer.app/Contents/Info.plist",
+            "Zoomer.app/Contents/MacOS/Zoomer",
+            "Zoomer.app/Contents/Resources/Zoomer.icns",
+            "Zoomer.app/Contents/_CodeSignature/CodeResources",
+        ],
+    ),
+    ("Zoomer-server-linux-x64.tar.gz", Kind::Server, &["zoomer-server"]),
+    ("Zoomer-server-mac-apple-silicon.zip", Kind::Server, &["zoomer-server"]),
+    ("Zoomer-server-windows-x64.zip", Kind::Server, &["zoomer-server.exe"]),
+    ("Zoomer-windows-x64.zip", Kind::Game, &["Zoomer.exe"]),
+];
 
 fn bad(why: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("the download can't be unpacked: {why}"))
 }
 
-/// Unpacks into a new folder. All of it is in the folder `top`, or nothing is right.
-pub fn unpack(name: &str, bytes: &[u8], top: &str, into: &Path) -> io::Result<()> {
+/// Unpacks one of `DOWNLOADS` into a new folder, if all that belongs to it is there and nothing else.
+pub fn unpack(download: &str, bytes: &[u8], into: &Path) -> io::Result<()> {
+    let (_, kind, files) = CONTENTS.into_iter().find(|c| c.0 == download).ok_or_else(|| bad("it is none of ours"))?;
+    let known: Vec<String> = files.iter().chain(&PAPERS).map(|file| format!("{}/{file}", kind.folder())).collect();
+    // No name can be there twice.
+    if take_apart(download, bytes, kind.folder(), Some(&known), into)? != known.len() {
+        return Err(bad("something is missing in it"));
+    }
+    Ok(())
+}
+
+/// All of it is in the folder `top`, or nothing is right. Says how many files there were.
+fn take_apart(name: &str, bytes: &[u8], top: &str, known: Option<&[String]>, into: &Path) -> io::Result<usize> {
     fs::create_dir(into)?;
-    let mut out = Out { into, top, names: HashSet::new(), left: MOST_BYTES };
-    if name.ends_with(".zip") { zip(bytes, &mut out) } else { tar(GzDecoder::new(bytes), &mut out) }
+    let mut out = Out { into, top, known, names: HashSet::new(), files: 0, left: MOST_BYTES };
+    if name.ends_with(".zip") { zip(bytes, &mut out) } else { tar(GzDecoder::new(bytes), &mut out) }?;
+    Ok(out.files)
 }
 
 struct Out<'a> {
     into: &'a Path,
     top: &'a str,
+    /// The only files there may be, if that is known.
+    known: Option<&'a [String]>,
     names: HashSet<String>,
+    files: usize,
     left: u64,
 }
 
@@ -55,12 +96,21 @@ impl Out<'_> {
     }
 
     fn folder(&mut self, name: &str) -> io::Result<()> {
-        let parts = self.check(name)?;
-        fs::create_dir_all(self.into.join(parts.join("/")))
+        let path = self.check(name)?.join("/");
+        let holds = |file: &String| file.strip_prefix(&*path).is_some_and(|rest| rest.starts_with('/'));
+        if self.known.is_some_and(|known| !known.iter().any(holds)) {
+            return Err(bad(&format!("{name:?} doesn't belong in it")));
+        }
+        fs::create_dir_all(self.into.join(path))
     }
 
     fn file(&mut self, name: &str, size: u64, from: &mut dyn Read) -> io::Result<()> {
-        let path = self.into.join(self.check(name)?.join("/"));
+        let path = self.check(name)?.join("/");
+        if self.known.is_some_and(|known| !known.contains(&path)) {
+            return Err(bad(&format!("{name:?} doesn't belong in it")));
+        }
+        self.files += 1;
+        let path = self.into.join(path);
         self.left = self.left.checked_sub(size).ok_or_else(|| bad("too large"))?;
         fs::create_dir_all(path.parent().expect("it is in a folder"))?;
         let mut file = fs::File::create_new(path)?;
@@ -132,10 +182,6 @@ fn zip(all: &[u8], out: &mut Out) -> io::Result<()> {
             return Err(bad("it has more than files and folders"));
         }
         let name = std::str::from_utf8(raw).map_err(|_| bad("odd letters"))?;
-        // What macOS notes about files. Nothing needs it.
-        if name.starts_with("__MACOSX/") {
-            continue;
-        }
         if name.ends_with('/') {
             out.folder(name)?;
             continue;
@@ -203,7 +249,7 @@ mod tests {
         let mut try_it = |name: &str, bytes: &[u8]| {
             count += 1;
             let into = base.join(count.to_string());
-            unpack(name, bytes, "Zoomer", &into).map(|()| into)
+            take_apart(name, bytes, "Zoomer", None, &into).map(|_| into)
         };
         let good = try_it("a.zip", &zip_of(&[("Zoomer/", 0o40755, b"", 0), ("Zoomer/a b.txt", 0o100644, b"hello", 5)])).unwrap();
         assert_eq!(fs::read(good.join("Zoomer/a b.txt")).unwrap(), b"hello");
@@ -240,5 +286,31 @@ mod tests {
         }
         assert!(!base.parent().unwrap().join("evil").exists() && !base.join("evil").exists());
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_download_has_all_that_belongs_to_it_and_nothing_else() {
+        let into = std::env::temp_dir().join(format!("zoomer-contents-{}", std::process::id()));
+        for download in crate::DOWNLOADS {
+            let try_it = |names: &[String]| {
+                let _ = fs::remove_dir_all(&into);
+                let bytes = if download.ends_with(".zip") {
+                    zip_of(&names.iter().map(|n| (&**n, 0o100644, &b"x"[..], 1)).collect::<Vec<_>>())
+                } else {
+                    tar_of(&names.iter().map(|n| (&**n, b'0', &b"x"[..])).collect::<Vec<_>>())
+                };
+                unpack(download, &bytes, &into)
+            };
+            let (_, kind, files) = CONTENTS.into_iter().find(|c| c.0 == download).unwrap();
+            let right: Vec<String> = files.iter().chain(&PAPERS).map(|f| format!("{}/{f}", kind.folder())).collect();
+            try_it(&right).unwrap();
+            for more in ["version.dll", "more/x", "Zoomer.app/Contents/MacOS/x.dylib"] {
+                let more = format!("{}/{more}", kind.folder());
+                assert!(try_it(&[&right[..], &[more.clone()]].concat()).is_err(), "{download}: {more}");
+                assert!(!into.join(more).exists());
+            }
+            assert!(try_it(&right[1..]).is_err(), "{download}");
+        }
+        fs::remove_dir_all(into).unwrap();
     }
 }

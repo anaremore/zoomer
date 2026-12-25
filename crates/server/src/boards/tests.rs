@@ -367,6 +367,21 @@ async fn a_true_round_counts_and_nothing_else_does() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_longest_round_there_is_can_be_watched() {
+    let folder = Folder::new("longest");
+    let mut store = Store::open(&folder.file(), PAGES).unwrap();
+    let proof = Proof { digest: [7; 32], signed: vec![8; PROOF + sim::MOST_BYTES], trace: vec![1; 900] };
+    store.add(&Run { board: board(true), week: week_of(now()), proof: Some(proof), ..run(1, 1800, 0) }).unwrap();
+    drop(store);
+    let table = Table::open(&folder).await;
+    let mut visit = table.visit().await;
+    let number = visit.listing(board(true)).await.rows[0].number;
+    let Some(Reply::Round(_, Some(body))) = visit.ask(Ask::Watch(number)).await else { panic!("no round") };
+    assert_eq!(body.len(), sim::MOST_BYTES);
+    table.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn strange_and_endless_visitors_are_shown_out() {
     let folder = Folder::new("strange");
     let table = Table::open(&folder).await;

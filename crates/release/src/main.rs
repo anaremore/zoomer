@@ -89,8 +89,12 @@ fn sign(tag: &str, folder: Option<PathBuf>, news: Option<PathBuf>, key: &Path) -
     };
     // Before anything is downloaded.
     trusted(key::public(key)?)?;
+    let here = gh::commit()?;
 
     let draft = if folder.is_none() { Some(gh::draft(tag)?) } else { None };
+    if let Some(draft) = draft.as_ref().filter(|draft| draft.commit != here) {
+        return Err(format!("The draft was made from commit {}, but here it is {here}. Check out that one first.", draft.commit));
+    }
     let (folder, body) = match (&folder, &draft) {
         (Some(folder), _) => (folder.clone(), None),
         (None, Some(draft)) => (gh::download(tag)?, Some(draft.body.clone())),
@@ -114,19 +118,16 @@ fn sign(tag: &str, folder: Option<PathBuf>, news: Option<PathBuf>, key: &Path) -
     } else {
         println!("\nWhat is new, as players see it:\n{}", manifest.news);
     }
-    if let Some(draft) = &draft {
-        println!("\nThe draft was made from commit {}.", draft.commit);
-        if let Some(here) = gh::commit().filter(|here| *here != draft.commit) {
-            println!("CAREFUL: here it is {here}. Only go on if you know why.");
-        }
-    }
-    println!("\nWith your signature, every game and server that looks for updates takes these files.");
-    if !yes("Sign them?")? {
-        return Err("Nothing was signed.".into());
-    }
+    println!("\nAsking GitHub where they were made...");
+    came_from(&folder, &manifest, &here)?;
     // Whoever got hold of the account may have changed the draft, so nothing of it runs here before
     // Windows has said that it carries the owner's signature.
     try_them(&folder, &manifest)?;
+    println!("\nAll that can be checked here is fine. If you want to try them first, now is the time: they are in {}.", folder.display());
+    println!("With your signature, every game and server that looks for updates takes these files.");
+    if !yes("Sign them?")? {
+        return Err("Nothing was signed.".into());
+    }
     let owner = key::open(key)?;
     trusted(owner.id())?;
     let sealed = manifest.seal(&owner).map_err(|e| e.to_string())?;
@@ -146,7 +147,14 @@ fn sign(tag: &str, folder: Option<PathBuf>, news: Option<PathBuf>, key: &Path) -
     Ok(())
 }
 
-/// The six that belong to a release, and no other downloads.
+/// Where downloads are taken apart. Nothing is there yet.
+fn empty_place() -> PathBuf {
+    let work = std::env::temp_dir().join(format!("zoomer-release-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&work);
+    work
+}
+
+/// The six that belong to a release, and no other downloads. None has anything in it that we don't know.
 fn files(folder: &Path) -> Result<Vec<File>> {
     let mut names: Vec<String> = Vec::new();
     for entry in fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))? {
@@ -171,9 +179,26 @@ fn files(folder: &Path) -> Result<Vec<File>> {
         if sums.as_ref().is_some_and(|s| !s.lines().any(|l| l == line(' ') || l == line('*'))) {
             return Err(format!("{name} isn't the file that SHA256SUMS.txt is about."));
         }
+        let work = empty_place();
+        let inside = update::unpack(&name, &bytes, &work);
+        let _ = fs::remove_dir_all(&work);
+        inside.map_err(|e| format!("{name}: {e}"))?;
         all.push(file);
     }
     Ok(all)
+}
+
+/// All six were made by GitHub from the commit that is checked out here.
+fn came_from(folder: &Path, manifest: &Manifest, commit: &str) -> Result<()> {
+    if cfg!(feature = "trial") {
+        println!("Not asked, as these are for trying it out.");
+        return Ok(());
+    }
+    for file in &manifest.files {
+        gh::verify(&folder.join(&file.name), commit).map_err(|e| format!("{} doesn't seem to be made by GitHub from {commit}: {e}", file.name))?;
+        println!("{} was made by GitHub from {commit}.", file.name);
+    }
+    Ok(())
 }
 
 /// The hash of the name on the certificate that Windows downloads are signed with. The name stays
@@ -214,18 +239,26 @@ fn try_them(folder: &Path, manifest: &Manifest) -> Result<()> {
     let wanted = format!("{}, protocol {}, ", manifest.version, manifest.protocol);
     let release = update::about("").rsplit_once(", release ").and_then(|(_, r)| r.split_once(',')).map_or(String::new(), |(_, trial)| format!(",{trial}"));
     let release = format!(", release {}{release}", manifest.version.tag());
-    let work = std::env::temp_dir().join(format!("zoomer-release-{}", std::process::id()));
     for kind in [Kind::Game, Kind::Server] {
         let Some(name) = kind.download() else { continue };
         let bytes = fs::read(folder.join(&name)).map_err(|e| format!("{name}: {e}"))?;
         if !manifest.files.contains(&File::of(&name, &bytes)) {
             return Err(format!("{name} has changed since it was looked at."));
         }
-        let _ = fs::remove_dir_all(&work);
-        let result = update::unpack(&name, &bytes, kind.folder(), &work).map_err(|e| format!("{name}: {e}")).and_then(|()| {
+        let work = empty_place();
+        let result = update::unpack(&name, &bytes, &work).map_err(|e| format!("{name}: {e}")).and_then(|()| {
             let program = kind.program(&work.join(kind.folder()));
             #[cfg(unix)]
             fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).map_err(|e| e.to_string())?;
+            // By itself in a folder, as Windows looks there first for what a program needs.
+            #[cfg(windows)]
+            let program = {
+                let alone = work.join("alone");
+                fs::create_dir(&alone).map_err(|e| e.to_string())?;
+                let copy = alone.join(kind.thing());
+                fs::copy(&program, &copy).map_err(|e| e.to_string())?;
+                copy
+            };
             #[cfg(all(windows, not(feature = "trial")))]
             signed(&program).map_err(|e| format!("{name}: {e}. It was not started."))?;
             let out = Command::new(&program).arg("--version").output().map_err(|e| format!("{name} doesn't run: {e}"))?;

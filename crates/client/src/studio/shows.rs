@@ -365,7 +365,6 @@ pub fn animate(time: Res<Time>, game: Res<Game>, torn: Res<Torn>, lit: Res<Lit>,
         return;
     }
     let (now, tick) = (time.elapsed_secs(), game.world.tick);
-    let blink = (now * 5.0).fract() < 0.55;
     // Its middle sways to the foot it stands on.
     let highs = [0, 1].map(|i| foot_at(i, tick) / sim::studio::LIFT);
     let sway = (highs[0] - highs[1]) * 0.05;
@@ -381,7 +380,8 @@ pub fn animate(time: Res<Time>, game: Res<Game>, torn: Res<Torn>, lit: Res<Lit>,
                 *t = there(0.0, 0.17 * angle.sin(), FRONTS[i]) * Transform::from_rotation(Quat::from_rotation_x(angle));
             }
             Show::Lamp(i, side) => {
-                let on = blink && is_about_to_fall(i, tick, TICK_RATE * 5 / 4);
+                // A steady light, as some people can't stand quick flashes. The same for the ring.
+                let on = is_about_to_fall(i, tick, TICK_RATE * 5 / 4);
                 *t = there(0.0, 0.0, FRONTS[i])
                     * Transform::from_rotation(Quat::from_rotation_x(fallen(i, tick)))
                     * Transform::from_xyz(side * (FRONT.1 - 0.4), FRONT.0 + 0.5, 0.0).with_scale(Vec3::splat(if on { 0.55 } else { 0.0 }));
@@ -407,7 +407,7 @@ pub fn animate(time: Res<Time>, game: Res<Game>, torn: Res<Torn>, lit: Res<Lit>,
             }
             Show::Ring(i) => {
                 let soon = foot_at(i, tick + TICK_RATE) < 0.1 && foot_at(i, tick) > 3.0;
-                t.scale = Vec3::splat(if soon && blink { 1.0 } else { 0.0 });
+                t.scale = Vec3::splat(if soon { 1.0 } else { 0.0 });
             }
             Show::Mole => *t = body,
             Show::Paper(i) => {

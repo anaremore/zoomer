@@ -73,7 +73,8 @@ impl Tray {
 
     pub fn put(&self, played: Played) {
         let mut words = self.words();
-        if words.len() < MOST_RESULTS {
+        // Judged rounds wait here too, and take no place away from matches.
+        if words.iter().filter(|w| matches!(w, Word::Played(_))).count() < MOST_RESULTS {
             words.push_back(Word::Played(played));
         }
     }
@@ -380,7 +381,8 @@ impl Clerk {
     fn look_at(&mut self, from: IpAddr, signed: Vec<u8>, card: &[u8], tell: &UnboundedSender<Verdict>) -> Result<u16, Verdict> {
         let refuse = |why| Err(Verdict::Refused(why));
         let start = Instant::now();
-        if self.store.is_none() {
+        // With a full disk it couldn't be kept, and would only wait in memory.
+        if self.store.is_none() || self.retry.is_some() {
             return Err(Verdict::Later);
         }
         if !self.judge.admits(from, start) {

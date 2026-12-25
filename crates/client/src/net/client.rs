@@ -80,6 +80,13 @@ pub struct Client {
     wishes: Vec<(Request, Instant)>,
 }
 
+impl super::Online {
+    /// The address of the server that our room is on, whatever the settings say by now.
+    pub fn server(&self) -> &str {
+        &self.0.server
+    }
+}
+
 /// What is asked for in a lobby shows without the server's word for this long.
 const HOPE: Duration = Duration::from_millis(1500);
 /// Seconds that the host counts down.
@@ -133,6 +140,17 @@ fn who_hears(room: &protocol::Room, session: &mut Session) {
     let host = room.players.iter().find(|p| p.id == room.host);
     let (name, color) = host.map_or(("Voices".into(), 0), |p| (p.name.clone(), p.color));
     session.chat.push(Said { number, from: NOBODY, name, color, text: text.into(), phrase: false, at: now });
+}
+
+/// What everybody but the host reads when a meet is over all of a sudden, and what became of their hands.
+fn closed(you: u8, before: &protocol::Room, room: &protocol::Room) -> String {
+    let host = room.players.iter().find(|p| p.id == room.host).map_or("The host", |p| &p.name);
+    // Those that they saw end at the table are no news.
+    let mine = |last: &[(u8, protocol::cards::Settled)], hand| last.contains(&(you, hand));
+    let seen = |hand| before.table.as_ref().is_some_and(|t| mine(&t.last, hand)) || before.poker.as_ref().is_some_and(|t| mine(&t.last, hand));
+    let hands: Vec<i32> = room.settled.iter().filter(|s| !before.settled.contains(s) && !seen(**s) && s.paid != 0).map(|s| s.paid).collect();
+    let how = if hands.is_empty() { String::new() } else { format!(". {}", crate::lot::casino::table::ended(&hands)) };
+    format!("{host} has closed the meet{how}")
 }
 
 /// The match our world belongs to. Lasts until everyone is back in the lobby.
@@ -723,7 +741,7 @@ impl Client {
             slots: room.slots.clone(),
             tees: room.tees.clone(),
             hole: room.hole,
-            settled: room.settled,
+            settled: room.settled.clone(),
             setup,
             green: room.green,
             night: room.night,
@@ -772,6 +790,10 @@ impl Client {
         let (setup, phase) = (from_wire(&room.setup), room.phase);
         if self.room.as_ref().is_some_and(|old| old.code == room.code && old.hear != room.hear) {
             who_hears(&room, session);
+        }
+        let met = |old: &protocol::Room| old.code == room.code && old.setup.is_meet() && matches!(old.phase, Phase::Playing { .. });
+        if let Some(old) = self.room.as_ref().filter(|old| met(old) && phase == Phase::Lobby && room.host != self.you) {
+            session.error = Some(closed(self.you, old, &room));
         }
         self.room = Some(room);
         self.show_room(session);

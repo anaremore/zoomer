@@ -12,6 +12,8 @@ use std::{
 use identity::friends::{Code, Letter};
 use protocol::{MAX_FRIENDS, clean_name};
 
+use crate::settings::read_patiently;
+
 /// Open questions, those of others, and everyone in the file.
 const MOST_ASKED: usize = 20;
 const MOST_REQUESTS: usize = 50;
@@ -75,9 +77,9 @@ fn made_up() -> Number {
 impl Book {
     pub fn open(folder: &Path) -> Self {
         let path = folder.join("friends.txt");
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Self { path: Some(path), ..Self::default() },
+        let bytes = match read_patiently(&path) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Self { path: Some(path), ..Self::default() },
             Err(e) => {
                 eprintln!("Could not read the list of friends, so it stays as it is: {e}");
                 return Self::default();
@@ -97,20 +99,22 @@ impl Book {
         book
     }
 
-    /// Writes it if something changed: a new file first, which then takes the place of the old.
+    /// Writes it if something changed: a new file first, which then takes the place of the old. If that fails, the next
+    /// call tries again.
     pub fn save(&mut self) {
-        if !std::mem::take(&mut self.changed) {
+        if !self.changed {
             return;
         }
         let Some(path) = &self.path else { return };
         let fresh = path.with_extension(format!("{}.tmp", std::process::id()));
-        let done = (|| {
+        let done: io::Result<()> = (|| {
             let mut file = fs::File::create(&fresh)?;
             io::Write::write_all(&mut file, self.to_text().as_bytes())?;
             file.sync_all()?;
             drop(file);
             fs::rename(&fresh, path)
         })();
+        self.changed = done.is_err();
         if let Err(e) = done {
             eprintln!("Could not save the list of friends: {e}");
             let _ = fs::remove_file(fresh);

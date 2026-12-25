@@ -236,9 +236,7 @@ impl Ctx<'_> {
     /// every run may, is left out, and so are the modes that need a referee.
     fn test_ride(&mut self, bike: CarKind) {
         self.sounds.write(UiSound::Confirm);
-        let solo = self.settings.solo;
-        let setup = if solo.is_apart() { default() } else { solo };
-        self.game.begin(MatchSetup { seed: random_seed(), ..setup }, bike, false);
+        self.game.begin(MatchSetup { seed: random_seed(), ..to_ride(self.settings.solo) }, bike, false);
         self.go(Screen::Playing);
         self.settings.trial = Some(car_key(bike));
     }
@@ -568,4 +566,22 @@ fn swatch(item: &Item) -> El {
     el.node.padding = UiRect::all(px(if colors.is_empty() { 0 } else { 3 }));
     let part = |c: crate::art::Rgb| El::new(Node { width: px(if colors.len() > 1 { 16 } else { 30 }), ..default() }).fill(print(c));
     el.fill(if colors.is_empty() { Color::NONE } else { INK }).kids(colors.iter().map(|c| part(*c)))
+}
+
+/// Where a bike is ridden that may not be theirs: where they were last, unless that has rules or carts of its own.
+fn to_ride(solo: MatchSetup) -> MatchSetup {
+    if solo.is_apart() || solo.is_putt() { default() } else { solo }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ride_after_mini_golf_is_on_the_bike_and_not_in_a_cart() {
+        let solo = MatchSetup { road: sim::Road::PuttPalace, mode: sim::Mode::Golf, carts: true, ..default() };
+        let mut game = crate::Game::new(default(), default(), false);
+        game.begin(to_ride(solo), shop::BIKES[0], false);
+        assert_eq!(game.world.car.kind, shop::BIKES[0]);
+    }
 }

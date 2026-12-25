@@ -98,6 +98,8 @@ pub enum Fate {
     HandingIn,
     /// On this PC, until the server can be reached.
     Kept,
+    /// The same, but it could not be written down, so it is gone when the game closes.
+    Unsaved,
     Said(Verdict),
 }
 
@@ -109,6 +111,7 @@ impl Fate {
             Fate::JustForFun(why) => format!("Just for fun: {why}"),
             Fate::HandingIn => "On its way to the leaderboards".into(),
             Fate::Kept => "Will be sent when the server is back".into(),
+            Fate::Unsaved => "Not saved, but still trying to send it".into(),
             Fate::Said(Verdict::Later | Verdict::Refused(Unfit::TooMany)) => "Will be sent a little later".into(),
             Fate::Said(Verdict::Waiting(0)) => "The server is checking it".into(),
             Fate::Said(Verdict::Waiting(n)) => format!("The server checks {n} others first"),
@@ -220,6 +223,8 @@ pub struct Boards {
     near: Option<(Query, Option<(u32, String, u32)>)>,
     /// Our place there and how many there are, if it is only about one vehicle: see `finished`.
     pub among: Option<(u32, u32)>,
+    /// Rounds that wait and could not be written to the disk, by the name of the file that they would have.
+    unsaved: Vec<(String, Vec<u8>)>,
     /// The scores of rounds that are being handed in, by the name of their file.
     sent: HashMap<String, u32>,
     /// The seat that we proved is ours, and whether the server agreed.
@@ -451,20 +456,24 @@ impl Boards {
         Some(self.folder.as_ref()?.join(name))
     }
 
-    /// All of it or nothing, so a crash never leaves half a file.
-    fn write(&self, name: &str, data: &[u8]) {
-        let Some(folder) = self.drawer() else { return };
+    /// All of it or nothing, so a crash never leaves half a file. Returns whether it is there now.
+    fn write(&self, name: &str, data: &[u8]) -> bool {
+        let Some(folder) = self.drawer() else { return false };
         let fresh = folder.join(format!("{name}.{}.tmp", std::process::id()));
         let done = std::fs::create_dir_all(&folder)
             .and_then(|()| std::fs::write(&fresh, data))
             .and_then(|()| std::fs::rename(&fresh, folder.join(name)));
-        if let Err(e) = done {
+        if let Err(e) = &done {
             eprintln!("Could not save something for the leaderboards: {e}");
             let _ = std::fs::remove_file(fresh);
         }
+        done.is_ok()
     }
 
     fn read(&self, name: &str) -> Option<Vec<u8>> {
+        if let Some((_, data)) = self.unsaved.iter().find(|u| u.0 == name) {
+            return Some(data.clone());
+        }
         std::fs::read(self.drawer()?.join(name)).ok()
     }
 
@@ -472,12 +481,15 @@ impl Boards {
     fn waiting(&self) -> Vec<String> {
         let files = self.drawer().and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten();
         let names = files.filter_map(|f| f.file_name().into_string().ok());
-        let mut names: Vec<String> = names.filter(|n| n.ends_with(".round")).collect();
+        let mut names: Vec<String> = names.filter(|n| n.ends_with(".round")).chain(self.unsaved.iter().map(|u| u.0.clone())).collect();
         names.sort_by(|a, b| b.cmp(a));
+        // An older one may be on the disk still.
+        names.dedup();
         names
     }
 
-    fn throw_away(&self, name: &str) {
+    fn throw_away(&mut self, name: &str) {
+        self.unsaved.retain(|u| u.0 != name);
         if let Some(folder) = self.drawer() {
             let _ = std::fs::remove_file(folder.join(name));
         }
@@ -505,6 +517,7 @@ impl Boards {
         (self.office, self.desk, self.seat, self.ranked, self.fetching) = (None, None, None, None, None);
         (self.week_again, self.rounds_again) = (0.0, 5.0);
         self.sent.clear();
+        self.unsaved.clear();
         self.look();
         self.week = self.read("week.note").and_then(|n| Week::open(&n).ok()).map(|n| n.1);
         self.carding = None;
@@ -590,7 +603,10 @@ impl Boards {
         );
         let better = self.score_of(&name).is_none_or(|old| s.score(&recording.claim) < old);
         if better {
-            self.write(&name, &signed);
+            self.unsaved.retain(|u| u.0 != name);
+            if !self.write(&name, &signed) {
+                self.unsaved.push((name.clone(), signed));
+            }
         }
         self.fate = Fate::HandingIn;
         self.latest = Some(name);
@@ -713,7 +729,8 @@ impl Boards {
                 (self.fetching, self.carding) = (None, None);
                 self.sent.clear();
                 if matches!(self.fate, Fate::HandingIn | Fate::Said(Verdict::Waiting(_))) {
-                    self.fate = Fate::Kept;
+                    let unsaved = self.unsaved.iter().any(|u| Some(&u.0) == self.latest.as_ref());
+                    self.fate = if unsaved { Fate::Unsaved } else { Fate::Kept };
                 }
                 if let Some(seat) = self.seat.as_mut().filter(|s| s.1.is_none()) {
                     // Any other seat than ours, so that it is asked again.
@@ -812,7 +829,8 @@ pub fn run(
 
     // Who we are, for the results of matches. Entering never waits for it.
     b.seat_again -= dt;
-    let place = online.place();
+    // Another server than that of the room can't do anything with our seat there.
+    let place = online.place().filter(|_| b.server.as_deref() == Some(online.server()));
     if place.is_none() {
         (b.seat, b.seat_again, b.seat_pause) = (None, 0.0, 15.0);
     }
@@ -988,6 +1006,28 @@ mod tests {
         assert_eq!(p.game().world.played, ticks);
         assert!(p.boards().fate == Fate::None && p.boards().waiting().is_empty());
         assert_eq!(p.0.world().resource::<Settings>().style_points, points);
+        drop((p, server));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn a_round_that_cannot_be_saved_is_handed_in_all_the_same() {
+        let folder = std::env::temp_dir().join(format!("zoomer-unsaved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(folder.join("server")).unwrap();
+        // A file is where the folder for the rounds should be.
+        std::fs::write(folder.join("leaderboards"), "").unwrap();
+        let config = server::Config { boards: Some(folder.join("server/boards.db")), ..Default::default() };
+        let server = Server::start(config);
+        let line = Line::new(server.address, 1);
+        let mut p = Player::new(&folder, line.url());
+        p.until("the layout", |p| p.boards().layout().is_some());
+        let week = p.boards().layout().unwrap();
+        static CARD: crate::daily::Card = crate::daily::Card { name: "", line: "", mode: Mode::Race, car: CarKind::Coupe, density: 0, rain: false };
+        p.game().begin_daily(Daily { day: 20_812, week: week.number, road: Road::LongDrive, card: &CARD }, Some(week), false);
+        p.play();
+        p.until("it counts", |p| matches!(p.boards().fate, Fate::Said(Verdict::Counts { .. })));
+        assert!(p.boards().waiting().is_empty());
         drop((p, server));
         let _ = std::fs::remove_dir_all(folder);
     }

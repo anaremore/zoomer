@@ -328,7 +328,7 @@ impl Action {
                 Emote => [button(pad::RIGHT_STICK), None],
                 _ => none,
             },
-            // As a G29 has them. A G920 has all of these too, see `wheel::Rim`.
+            // As a G29 has them, and a G923 for Xbox, see `wheel::Rim`. A G920 has no 8, 19 and 20.
             Device::Wheel => match self {
                 Gas => [axis(1, false), None],
                 Brake => [axis(2, false), None],

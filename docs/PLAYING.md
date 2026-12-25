@@ -170,6 +170,7 @@ a casino in the desert, The Driving Range, a cinema for cars, or The Loft, the r
 - **Come and go:** the host can start with nobody else there, and friends who join the lobby later drive right in.
 - Cars can push each other but nothing breaks, unless contact is turned off. You can get out and walk, but there are no fists.
 - **Back to the lobby** in the menu ends it for everybody, and only the host has it. Anybody can leave.
+- Whoever does nothing at a meet with others for half an hour is let go.
 - Driving around there earns no style points, and nothing of it is on a leaderboard.
 
 At a meet you can have another of your cars at any time: X changes it where it stands, and so does "Car" in the menu. The shop
@@ -186,7 +187,7 @@ All of it works alone too.
   pair once. Six packs, shuffled before they run out. You have 12 seconds to decide, then you stand.
 - **Texas hold'em:** four at a table, with blinds of 25 and 50. You bring up to 1,000 points. Par Eddie, Caddy Carl and
   Mulligan Mae play for the house wherever nobody sits, and get up when a friend wants the seat. The house keeps 5% of a pot,
-  never more than 25.
+  never more than 25. While one of them still has cards, the seat is free after the hand.
 - **Slots:** 25 points a pull. The machine says what three of a kind bring, one albatross brings 50, two bring 250 and two
   sevens 75. Of 100 points, 94 come back in the long run. Three flags open the Bunker: you get 50 points and pick one of three
   traps for the bulldozer. There are more points in one, an old boot in another, and a golden ball in the third, with which
@@ -194,8 +195,10 @@ All of it works alone too.
 - **It never costs more than you want:** nobody can lose more than 2,000 points in twelve hours. Whoever can't pay for a hand
   any more gets 300 from the house, once in 20 hours.
 - **It is only ever style points.** They can't be bought, sold or turned into anything but paint and hats. If you would rather
-  have no gambling at all, turn off "Card games in the casino" in the settings.
-- Whoever stands up in the middle of a hand of blackjack stands on what they have, and at poker they fold. Whoever leaves the casino then loses the bet.
+  have no gambling at all, turn off "Cards and slots in the casino" in the settings.
+- Whoever stands up in the middle of a hand of blackjack stands on what they have. At poker they fold, for which the game wants
+  a second press, but with everything in the pot they can still win. Whoever leaves the casino or closes the game in the middle
+  of a hand loses the bet. A lost connection costs nothing by itself: the hand goes on, and you hear how it ended.
 
 ### Films at The Driving Range
 
@@ -314,7 +317,7 @@ Friends is in the main menu, in the lobby, at the results and in the pause menu.
 
 Voice chat is off until a player turns it on under Settings > Voice, and the microphone
 stays closed until then. Hold V, press in the right stick of a gamepad or hold R3 or L3 on
-the wheel to talk, or choose to just speak. In the lobby and at the results everyone hears
+the wheel to talk, or choose to just speak. While another program is in front, nobody hears you. In the lobby and at the results everyone hears
 everyone. For the match the host picks one of these, and everybody gets a line in the chat when that changes:
 
 - **Natural**: everyone hears everyone. Whoever is close is heard from where they are in the picture,

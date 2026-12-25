@@ -1,6 +1,6 @@
 //! The table in the casino: shuffles, deals and keeps the time. See `protocol::cards` for the rules.
 
-use protocol::cards::{CHAIRS, Card, Chair, Hand, Settled, Stage, Table, Wish, natural, outcome, total};
+use protocol::cards::{CHAIRS, Card, Chair, Choice, Hand, Settled, Stage, Table, Wish, natural, note, outcome, total};
 
 use super::*;
 
@@ -67,10 +67,14 @@ impl Pit {
 
     /// What somebody at the table asks for. Whether they may.
     pub fn wish(&mut self, player: u8, wish: Wish, now: u32) -> bool {
+        let at = self.table.chair_of(player);
+        // Whoever chooses too late isn't asleep.
+        if let (Wish::Play(..), Some(at)) = (wish, at) {
+            self.slept[at] = 0;
+        }
         if !self.table.allows(player, wish) {
             return false;
         }
-        let at = self.table.chair_of(player);
         if let Some(at) = at {
             self.slept[at] = 0;
         }
@@ -90,7 +94,7 @@ impl Pit {
                 }
                 self.close_bets(now);
             }
-            (_, Some(at)) => self.play(at, wish, now),
+            (Wish::Play(what, _), Some(at)) => self.play(at, what, now),
             _ => return false,
         }
         true
@@ -156,17 +160,17 @@ impl Pit {
         }
     }
 
-    fn play(&mut self, at: usize, wish: Wish, now: u32) {
+    fn play(&mut self, at: usize, what: Choice, now: u32) {
         let Stage::Turn { hand, .. } = self.table.stage else { return };
         let hand = usize::from(hand);
-        let (one, two) = (self.draw(), if wish == Wish::Split { Some(self.draw()) } else { None });
+        let (one, two) = (self.draw(), if what == Choice::Split { Some(self.draw()) } else { None });
         let Some(chair) = &mut self.table.chairs[at] else { return };
-        match wish {
-            Wish::Stand => {
+        match what {
+            Choice::Stand => {
                 chair.hands[hand].done = true;
                 self.shoe.push(one);
             }
-            Wish::Split => {
+            Choice::Split => {
                 let it = &mut chair.hands[0];
                 let Some(other) = it.cards.pop() else { return };
                 // Two aces get one card each, and that is it.
@@ -180,10 +184,10 @@ impl Pit {
             _ => {
                 let it = &mut chair.hands[hand];
                 it.cards.push(one);
-                if wish == Wish::Double {
+                if what == Choice::Double {
                     it.stake *= 2;
                 }
-                it.done = wish == Wish::Double || it.total() >= 21;
+                it.done = what == Choice::Double || it.total() >= 21;
             }
         }
         if self.table.chairs[at].as_ref().is_some_and(|c| c.hands[hand].done) {
@@ -259,6 +263,9 @@ impl Pit {
         for chair in self.table.chairs.iter_mut().flatten() {
             let split = chair.hands.len() > 1;
             chair.paid = chair.hands.iter().filter(|h| h.done).map(|h| outcome(h, split, dealer)).sum();
+            if !chair.hands.is_empty() {
+                note(&mut self.table.last, chair.player, Settled { round: self.table.round, paid: chair.paid.into() });
+            }
         }
     }
 
@@ -277,12 +284,6 @@ impl Pit {
         }
         self.pay();
         self.table.stage = Stage::Paid;
-    }
-
-    /// What the last hand brought or took somebody, if they were in it.
-    pub fn settled(&self, player: u8) -> Option<Settled> {
-        let chair = self.table.chairs[self.table.chair_of(player)?].as_ref()?;
-        (self.table.stage == Stage::Paid && !chair.hands.is_empty()).then(|| Settled { round: self.table.round, paid: chair.paid.into() })
     }
 
     fn doze(&mut self, at: usize) {
@@ -318,6 +319,8 @@ impl Party {
             self.pit = None;
             return true;
         };
+        // Whoever has left hears nothing more, and somebody else may get their number.
+        pit.table.last.retain(|l| self.seats.iter().any(|s| s.id == l.0 && !s.gone));
         let sitting: Vec<u8> = pit.table.chairs.iter().flatten().map(|c| c.player).collect();
         let mut changed = false;
         for player in sitting {
@@ -336,12 +339,22 @@ impl Party {
 mod tests {
     use super::*;
 
+    /// What the last hand of somebody brought or took.
+    fn settled(p: &Pit, player: u8) -> Option<Settled> {
+        p.table.last.iter().rev().find(|l| l.0 == player).map(|l| l.1)
+    }
+
     /// A table with these cards on top of the shoe, the first one first.
     fn pit(ranks: &[u8]) -> Pit {
         let mut pit = Pit::default();
         pit.shoe = vec![Card(8); 200];
         pit.shoe.extend(ranks.iter().rev().map(|r| Card(r - 1)));
         pit
+    }
+
+    /// Chooses something about the hand as it is now.
+    fn does(pit: &mut Pit, player: u8, what: Choice, now: u32) -> bool {
+        pit.table.moment(player).is_some_and(|then| pit.wish(player, Wish::Play(what, then), now))
     }
 
     /// Lets the time run out until this is on.
@@ -368,8 +381,8 @@ mod tests {
         // Nobody can know what lies face down.
         assert!(pit.table.dealer.len() == 1 && pit.table.hidden);
         until(&mut pit, &mut now, Stage::Turn { chair: 0, hand: 0 });
-        assert!(!pit.wish(2, Wish::Hit, now) && pit.wish(1, Wish::Split, now));
-        assert!(pit.wish(1, Wish::Double, now), "{:?}", pit.table);
+        assert!(!does(&mut pit, 2, Choice::Hit, now) && does(&mut pit, 1, Choice::Split, now));
+        assert!(does(&mut pit, 1, Choice::Double, now), "{:?}", pit.table);
         assert_eq!(pit.table.stage, Stage::Turn { chair: 0, hand: 1 });
         // Gone with a hand on the table, and the other one falls asleep.
         pit.rise(1, now);
@@ -380,6 +393,29 @@ mod tests {
         assert_eq!((paid(&pit, 0), paid(&pit, 3)), (Some(-200), Some(-50)), "{:?}", pit.table);
         until(&mut pit, &mut now, Stage::Bets);
         assert!(pit.table.chairs[0].is_none() && pit.table.chairs[3].is_some());
+        // Whoever couldn't see it still finds out.
+        let hand = |paid: i32| Settled { round: pit.table.round.wrapping_sub(1), paid };
+        assert_eq!(pit.table.last, [(1, hand(-200)), (2, hand(-50))]);
+    }
+
+    #[test]
+    fn a_choice_is_only_about_the_hand_it_was_made_for() {
+        let mut pit = pit(&[8, 8, 10, 7]);
+        let mut now = 1000;
+        assert!(pit.wish(1, Wish::Sit(0), now) && pit.wish(1, Wish::Bet(100), now));
+        until(&mut pit, &mut now, Stage::Turn { chair: 0, hand: 0 });
+        let pair = pit.table.moment(1).unwrap();
+        assert!(pit.wish(1, Wish::Play(Choice::Split, pair), now) && !pit.wish(1, Wish::Play(Choice::Hit, pair), now));
+        // The time for the first hand runs out while they still think about it.
+        let first = pit.table.moment(1).unwrap();
+        until(&mut pit, &mut now, Stage::Turn { chair: 0, hand: 1 });
+        for what in [Choice::Hit, Choice::Double, Choice::Stand] {
+            assert!(!pit.wish(1, Wish::Play(what, first), now));
+        }
+        // But they are awake, and keep their stool.
+        assert_eq!(pit.slept[0], 0);
+        assert!(pit.table.chairs[0].as_ref().is_some_and(|c| c.hands.iter().all(|h| h.cards.len() == 2)));
+        assert!(does(&mut pit, 1, Choice::Hit, now));
     }
 
     #[test]
@@ -387,12 +423,12 @@ mod tests {
         // Sixteen for the host, fifteen for another, a blackjack, and seventeen for the dealer.
         let mut pit = pit(&[10, 6, 9, 6, 1, 10, 10, 7]);
         for player in 1..4 {
-            assert!(pit.wish(player, Wish::Sit(player - 1), 1) && pit.settled(player).is_none());
+            assert!(pit.wish(player, Wish::Sit(player - 1), 1) && settled(&pit, player).is_none());
         }
         (1..4).for_each(|player| assert!(pit.wish(player, Wish::Bet(100), 1)));
         assert_eq!(pit.table.stage, Stage::Deal);
         pit.cut_short(1);
-        let paid = |pit: &Pit| [1, 2, 3].map(|player| pit.settled(player).unwrap().paid);
+        let paid = |pit: &Pit| [1, 2, 3].map(|player| settled(pit, player).unwrap().paid);
         assert_eq!((paid(&pit), pit.table.dealer.len()), ([-100, 0, 150], 2));
     }
 
@@ -406,8 +442,8 @@ mod tests {
             pit.wish(1, Wish::Bet(100), now);
             while pit.table.stage != Stage::Paid {
                 match pit.table.asks(1).map(|h| (h.total(), h.cards.len())) {
-                    Some((11, 2)) => assert!(pit.wish(1, Wish::Double, now)),
-                    Some((total, _)) => assert!(pit.wish(1, if total < 17 { Wish::Hit } else { Wish::Stand }, now)),
+                    Some((11, 2)) => assert!(does(&mut pit, 1, Choice::Double, now)),
+                    Some((total, _)) => assert!(does(&mut pit, 1, if total < 17 { Choice::Hit } else { Choice::Stand }, now)),
                     None => {
                         now = pit.table.until;
                         pit.step(now);

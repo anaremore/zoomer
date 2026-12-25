@@ -283,7 +283,7 @@ fn listen(id: &str, stop: &AtomicBool, controls: &Shared, hear: &mut dyn FnMut(&
         // A second is plenty, as we look every few milliseconds.
         let (push, mut pull) = RingBuffer::new(200_000);
         let (lost, trouble) = mpsc::channel();
-        let (stream, rate) = match open(id, push, lost) {
+        let (stream, rate, missing) = match open(id, push, lost) {
             Ok(open) => open,
             Err(error) => {
                 *controls.problem.lock().unwrap() = Some(match error.kind() {
@@ -304,9 +304,24 @@ fn listen(id: &str, stop: &AtomicBool, controls: &Shared, hear: &mut dyn FnMut(&
         };
         *controls.problem.lock().unwrap() = None;
         let mut frames = Frames::new(rate);
+        let mut looked = Instant::now();
+        let mut search: Option<thread::JoinHandle<bool>> = None;
         while !stop.load(Relaxed) && trouble.try_recv().is_err() {
             while let Some(frame) = frames.next(&mut pull) {
                 hear(frame);
+            }
+            // Another one stands in for the chosen one until that is plugged in again. To look for it may take longer than
+            // the others can wait for the next frame, so that happens elsewhere.
+            if let Some(done) = search.take_if(|s| s.is_finished()) {
+                if done.join().unwrap_or(false) {
+                    break;
+                }
+                looked = Instant::now();
+            } else if missing && search.is_none() && looked.elapsed() > Duration::from_secs(3) {
+                let id = id.to_owned();
+                let look = move || find(&cpal::default_host(), &id).is_some();
+                search = thread::Builder::new().name("microphones".into()).spawn(look).ok();
+                looked = Instant::now();
             }
             thread::sleep(Duration::from_millis(4));
         }
@@ -314,9 +329,16 @@ fn listen(id: &str, stop: &AtomicBool, controls: &Shared, hear: &mut dyn FnMut(&
     }
 }
 
-fn open(id: &str, push: Producer<f32>, lost: mpsc::Sender<cpal::Error>) -> Result<(Stream, u32), cpal::Error> {
+fn find(host: &cpal::Host, id: &str) -> Option<cpal::Device> {
+    let id = id.parse().ok()?;
+    host.device_by_id(&id)
+}
+
+/// The last one says whether the chosen microphone isn't there, and this is another.
+fn open(id: &str, push: Producer<f32>, lost: mpsc::Sender<cpal::Error>) -> Result<(Stream, u32, bool), cpal::Error> {
     let host = cpal::default_host();
-    let chosen = id.parse().ok().and_then(|id| host.device_by_id(&id));
+    let chosen = find(&host, id);
+    let missing = !id.is_empty() && chosen.is_none();
     // One that isn't plugged in any more shouldn't leave the player mute.
     let device = chosen
         .or_else(|| host.default_input_device())
@@ -336,7 +358,7 @@ fn open(id: &str, push: Producer<f32>, lost: mpsc::Sender<cpal::Error>) -> Resul
         _ => Err(ErrorKind::UnsupportedConfig.into()),
     }?;
     stream.play()?;
-    Ok((stream, rate))
+    Ok((stream, rate, missing))
 }
 
 fn build<T: SizedSample>(

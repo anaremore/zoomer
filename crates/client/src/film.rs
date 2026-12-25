@@ -109,6 +109,17 @@ impl Film {
     }
 }
 
+/// What says who somebody is, on anything that stands in the world. A clip may be shown to anybody, so it isn't in there.
+#[derive(Component)]
+pub struct Named;
+
+pub fn hide_names(game: Res<Game>, mut all: Query<&mut Visibility, With<Named>>) {
+    let shown = if game.film.is_clip() { Visibility::Hidden } else { Visibility::Inherited };
+    for mut it in &mut all {
+        it.set_if_neq(shown);
+    }
+}
+
 /// How far the film is, `t` seconds after it began.
 fn reel(t: f32) -> f32 {
     let normal = SLOW.0 - FROM;
@@ -389,6 +400,18 @@ fn is_hidden(w: &World, eye: &sim::Vec3, to: &sim::Vec3) -> bool {
 mod tests {
     use super::*;
     use sim::Input;
+
+    #[test]
+    fn a_name_is_not_in_a_clip_and_back_right_after_it() {
+        let mut app = App::new();
+        app.insert_resource(Game::new(default(), default(), false)).add_systems(Update, hide_names);
+        let name = app.world_mut().spawn((Named, Visibility::default())).id();
+        for clip in [false, true, false] {
+            app.world_mut().resource_mut::<Game>().film = if clip { Film::for_clip(None, false) } else { Film::default() };
+            app.update();
+            assert_eq!(*app.world().get::<Visibility>(name).unwrap() == Visibility::Hidden, clip);
+        }
+    }
 
     /// The film stands in for the real world, which must go on as if there were none.
     #[test]

@@ -142,11 +142,12 @@ impl Party {
     }
 
     /// Somebody's car hit something, which everybody has to see who is anywhere near.
-    pub(super) fn shove_on_highway(&mut self, id: u8, shove: &protocol::Shove) {
+    pub(super) fn shove_on_highway(&mut self, id: u8, shove: &protocol::Shove, tick: u32) {
+        let now = self.now;
         let Some(seat) = self.seats.iter_mut().find(|s| s.id == id && s.playing) else { return };
         // What the crash itself did still counts.
         let over = seat.run.over.is_some_and(|at| shove.tick > at + TICK_RATE / 2);
-        let able = seat.result.is_none() && !over && seat.near(shove.loose.s, shove.tick);
+        let able = seat.result.is_none() && !over && seat.near(shove.loose.s, shove.tick) && seat.may_shove(shove, tick, now);
         let far = protocol::Shove { tick: 0, ..*shove };
         let Some(around) = &mut seat.around else { return };
         let (taken, news) = around.shove(if able { shove } else { &far });
@@ -154,6 +155,7 @@ impl Party {
         if !taken {
             return;
         }
+        seat.note_shove(shove, tick);
         self.seats.iter().filter(|s| s.watching && !s.gone && s.lost.is_none()).for_each(|s| s.outbox.moves(news.as_slice()));
         for seat in self.seats.iter_mut().filter(|s| s.id != id && s.playing && !s.gone) {
             let Some((true, Some(news))) = seat.around.as_mut().map(|a| a.shove(shove)) else { continue };

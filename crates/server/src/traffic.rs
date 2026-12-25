@@ -19,6 +19,8 @@ const REACH: f32 = 40.0;
 const MAX_SPEED: f32 = 140.0;
 /// Shoves older than this are ignored, in steps.
 const TOO_LATE: u32 = 3 * TICK_RATE;
+/// Players' clocks may be this far ahead of ours, in steps.
+const TOO_EARLY: u32 = TICK_RATE / 2;
 
 /// Vehicle, step and what it was doing then.
 pub type News = (u16, u32, Now);
@@ -276,10 +278,18 @@ impl Traffic {
             && b.vx.abs().max(b.vs.abs()) < MAX_SPEED
             && state.rise.abs() < 30.0
             && b.spin.abs().max(state.roll_speed.abs()) < 32.0;
-        if tick < sim::GO_TICK || ago > TOO_LATE || !near || !sane {
+        if tick < sim::GO_TICK || ago > TOO_LATE || shove.tick > tick.saturating_add(TOO_EARLY) || !near || !sane {
             return (false, self.about(shove.vehicle));
         }
         let mut state = state;
+        if since < 0.0 {
+            // Back to where it is by our clock. That has to be near as well.
+            state.body.s += state.body.vs * since;
+            state.body.x = self.world.road.keep_in(state.body.x, state.body.s, 0.0);
+            if self.world.vehicle(index).is_none_or(|v| (v.s - state.body.s).abs() >= REACH) {
+                return (false, self.about(shove.vehicle));
+            }
+        }
         if let Some(l) = self.world.loose_at(index) {
             // Who sits in it is not for them to say.
             (state.empty, state.aim) = (l.empty, l.aim);
@@ -288,9 +298,6 @@ impl Traffic {
         }
         if state.empty.is_some() {
             state.wrecked = Some(0.0);
-        }
-        if since < 0.0 {
-            state.body.s += b.vs * since;
         }
         self.world.settle(state, ago);
         let now = self.world.loose_at(index).copied();
@@ -393,6 +400,9 @@ mod tests {
                 let far = Loose { s: loose.s + 900_00, ..loose };
                 assert!(!server.shove(&Shove { mark: 1, tick, vehicle, loose: far }).0);
                 assert!(!server.shove(&Shove { mark: 1, tick: 0, vehicle, loose }).0);
+                // Where it would be ten seconds from now, at the 10 m/s that it goes backwards.
+                let ahead = Loose { s: loose.s - 100_00, ..loose };
+                assert!(!server.shove(&Shove { mark: 1, tick: tick + 10 * TICK_RATE, vehicle, loose: ahead }).0);
                 assert_eq!(server.shove(&Shove { mark: 1, tick, vehicle: 9999, loose }), (false, None));
             }
             count += news.len();

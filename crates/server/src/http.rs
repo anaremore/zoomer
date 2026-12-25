@@ -11,7 +11,7 @@ use std::{
 };
 
 use futures_util::{SinkExt, StreamExt};
-use protocol::{Flow, Gate, Greeting, MAX_ASK, MAX_TO_SERVER, MAX_VOICE, MAX_WISH, Refusal, ToServer};
+use protocol::{Flow, Gate, Greeting, MAX_ASK, MAX_REPLY, MAX_TO_SERVER, MAX_VOICE, MAX_WISH, Refusal, ToServer};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -319,10 +319,12 @@ async fn serve(
         "/friends" => MAX_WISH,
         _ => MAX_TO_SERVER,
     };
+    // A whole round to watch has to fit in, and something small that may wait before it.
+    let waiting = if path == "/boards" { MAX_REPLY + 1024 } else { 64 * 1024 };
     let limits = WebSocketConfig::default()
         .read_buffer_size(4096)
         .write_buffer_size(0)
-        .max_write_buffer_size(64 * 1024)
+        .max_write_buffer_size(waiting)
         .max_message_size(Some(largest))
         .max_frame_size(Some(largest));
     let socket =
