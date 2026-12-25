@@ -742,6 +742,7 @@ impl Client {
             tees: room.tees.clone(),
             hole: room.hole,
             settled: room.settled.clone(),
+            closes: room.closes,
             setup,
             green: room.green,
             night: room.night,

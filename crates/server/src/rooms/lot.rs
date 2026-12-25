@@ -59,30 +59,34 @@ impl Party {
         }
     }
 
-    /// Nobody else loses anything because the host closes the meet, and the host doesn't get out of a hand that way.
-    fn end_hands(&mut self) {
-        let host = self.host;
-        self.pit.iter_mut().for_each(|p| p.cut_short(host));
-        self.parlor.iter_mut().for_each(|p| p.cut_short(host));
-        for seat in &mut self.seats {
-            // Also hands that had ended before, and of whoever has no seat there any more: with the line gone they may not know.
-            let tables = [self.pit.as_ref().map(|p| &p.table.last), self.parlor.as_ref().map(|p| &p.table.last)];
-            seat.settled.extend(tables.into_iter().flatten().flatten().filter(|l| l.0 == seat.id).map(|l| l.1));
-            let old = seat.settled.len().saturating_sub(protocol::cards::SETTLED);
-            seat.settled.drain(..old);
-        }
-        (self.pit, self.parlor) = (None, None);
-        // The next meet has a clock of its own.
-        self.bunker = slots::Bunker::default();
-    }
-
-    /// The host sends everybody back to the lobby.
+    /// The host sends everybody back to the lobby. The hands that are on are played to their end before that, so that it
+    /// neither costs nor saves anybody anything.
     pub(super) fn close_meet(&mut self) -> Option<Notice> {
         if !self.setup.is_meet() || !matches!(self.phase, Phase::Playing { .. }) {
             return Some(Notice::NotNow);
         }
-        self.end_hands();
-        self.lobby();
+        self.closing = true;
+        self.shut();
         None
+    }
+
+    /// While the host closes the meet: a table is gone once its hand is over, and with the last one everybody goes to the
+    /// lobby. This has to come before the tables go on, or they would deal again. Whether anything changed.
+    pub(super) fn shut(&mut self) -> bool {
+        let Some(now) = self.step_now().filter(|_| self.closing) else { return false };
+        let pit = self.pit.take_if(|p| !p.is_on(now)).map(|p| p.table.last);
+        let parlor = self.parlor.take_if(|p| !p.is_on(now)).map(|p| p.table.last);
+        let lasts = [pit, parlor];
+        for seat in &mut self.seats {
+            // Also hands that had ended before, and of whoever has no seat there any more: with the line gone they may not know.
+            seat.settled.extend(lasts.iter().flatten().flatten().filter(|l| l.0 == seat.id).map(|l| l.1));
+            let old = seat.settled.len().saturating_sub(protocol::cards::SETTLED);
+            seat.settled.drain(..old);
+        }
+        if self.pit.is_none() && self.parlor.is_none() {
+            self.lobby();
+            return true;
+        }
+        lasts.iter().any(Option::is_some)
     }
 }

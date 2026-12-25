@@ -502,6 +502,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             tees: Vec::new(),
             hole: None,
             settled: vec![],
+            closes: false,
         });
     }
     if card.table > 0 {

@@ -144,6 +144,8 @@ pub struct Room {
     pub hole: Option<[protocol::cards::Card; 2]>,
     /// How our hand ended when the last meet was closed.
     pub settled: Vec<protocol::cards::Settled>,
+    /// The host closes the meet, once the hands that are on are over.
+    pub closes: bool,
 }
 
 /// The lobby we were in last, for as long as the game runs.

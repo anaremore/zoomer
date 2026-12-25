@@ -10,7 +10,8 @@ use crate::cards::{self, Card, Moment, Settled};
 pub const SEATS: usize = 4;
 pub const SMALL: u32 = 25;
 pub const BIG: u32 = 50;
-/// The most to sit down with. Whoever has less brings that.
+/// The most to sit down with. Whoever has less brings that. The server takes the player's word for it: each player's points are
+/// in a file of their own and count for nothing against others. If they ever do, the server has to keep them.
 pub const BRINGS: u32 = 1_000;
 /// Nobody can have more in front of them than this.
 pub const TOP: u32 = 1_000_000;

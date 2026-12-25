@@ -300,10 +300,12 @@ fn obey(
     mut requests: MessageWriter<Request>,
     mut exit: MessageWriter<AppExit>,
     (mut printed, mut lobby_printed): (Local<String>, Local<String>),
-    mut golfer: ResMut<crate::lot::rooftop::tee::Golfer>,
+    (mut golfer, mut playing): (ResMut<crate::lot::rooftop::tee::Golfer>, ResMut<crate::lot::casino::table::Playing>),
 ) {
     let Some(orders) = &auto.orders else { return };
     let password = |p: Option<&str>| protocol::Password(p.unwrap_or("").into());
+    let table = session.room.as_ref().and_then(|r| r.table.as_ref());
+    let mut puts_down = |wish: &Request| playing.puts_down(wish, table, session.room.as_ref().map_or(u8::MAX, |r| r.you));
     for line in orders.lock().unwrap().try_iter() {
         let (order, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
         let mut parts = rest.split(' ');
@@ -332,7 +334,9 @@ fn obey(
                     "rise" => Wish::Rise,
                     _ => Wish::Play(Choice::Call, then),
                 };
-                requests.write(Request::Poker(wish));
+                let wish = Request::Poker(wish);
+                puts_down(&wish);
+                requests.write(wish);
                 println!("net: {} points, poker {:?}", settings.style_points, session.room.as_ref().and_then(|r| r.poker.as_ref()));
             }
             ("slots", _) => {
@@ -345,7 +349,9 @@ fn obey(
                     "drive" => Wish::Drive(second.and_then(|n| n.parse().ok()).unwrap_or(0)),
                     _ => Wish::Pull,
                 };
-                requests.write(Request::Slots(wish));
+                let wish = Request::Slots(wish);
+                puts_down(&wish);
+                requests.write(wish);
                 println!("net: {} points, slots {:?}", settings.style_points, session.room.as_ref().map(|r| &r.slots));
             }
             // Which mat, how far to the right and how hard, both up to 127 and 255.
@@ -368,7 +374,9 @@ fn obey(
                     "rise" => Wish::Rise,
                     _ => Wish::Play(Choice::Stand, then),
                 };
-                requests.write(Request::Table(wish));
+                let wish = Request::Table(wish);
+                puts_down(&wish);
+                requests.write(wish);
                 println!("net: {} points, table {:?}", settings.style_points, session.room.as_ref().and_then(|r| r.table.as_ref()));
             }
             ("start", _) => drop(requests.write(Request::Start)),
