@@ -43,8 +43,9 @@ Read this before you add a page, a message, a line of text or a sound. How the w
 - A clock that runs out is amber from 30 s and pink from 10 s, and ticks for the last ten. See `hurry.rs`.
 - What somebody says is a tilted strip at the bottom, one voice at a time.
 - News about friends waits until there is no road to look at.
-- A bad connection, your own or another player's, is one steady strip below the score, without milliseconds. The line of
-  Party Night makes room for it. While all is well, nothing about it is on the road. See `connection.rs`.
+- A bad connection, your own or another player's, is one steady strip below the score, without milliseconds. It goes after
+  some seconds, also if the connection stays bad, and the line of Party Night makes room for it until then. While all is
+  well, nothing about it is on the road. See `connection.rs`.
 
 ## Words
 

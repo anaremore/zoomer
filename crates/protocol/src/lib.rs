@@ -244,8 +244,8 @@ pub enum ToServer {
     Slots(slots::Wish),
     /// A golf ball leaves the roof.
     Tee(tees::Drive),
-    /// `Pong::server`, sent back at once. So the server measures by its own clock how good a connection is, and all
-    /// that somebody can do about it is to look worse than they are.
+    /// `Pong::server`, sent back at once. So the server measures by its own clock how good a connection is. Made-up
+    /// ones don't count, and whoever sends none has a poor one.
     Echo(u64),
 }
 

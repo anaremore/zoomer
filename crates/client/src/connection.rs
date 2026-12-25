@@ -1,5 +1,6 @@
-//! One small strip on the road for when a connection gets bad, one's own or another player's. As long as all is well
-//! there is nothing. The bars beside every name are in the lobby: see `menu::pages`.
+//! One small strip on the road for when a connection gets bad, one's own or another player's. It says so once and goes,
+//! even if the connection stays bad, and as long as all is well there is nothing. The bars beside every name are
+//! in the lobby: see `menu::pages`.
 
 use bevy::{prelude::*, text::FontSize};
 use protocol::Signal;
@@ -9,12 +10,14 @@ use crate::{
     clips::Told,
     hud::{CREAM, HelpPanel, PANEL, PINK},
     menu::{pages::shorten, signal_bars, signal_ink},
-    net::{Session, Status},
+    net::{Player, Session, Status},
     scene::Draw,
 };
 
 /// It stays for at least this long, in seconds, so that nothing flashes.
 const STAYS: f32 = 3.0;
+/// Whoever stays weak or away has been told about after this long.
+const SAYS: f32 = 6.0;
 
 /// The most urgent one is first.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
@@ -56,12 +59,33 @@ pub struct Warning {
     now: Option<Weak>,
     age: f32,
     hidden: bool,
+    /// Who is in what trouble, and for how long that has been on the screen.
+    said: Vec<(u8, Trouble, f32)>,
 }
 
 impl Warning {
     /// It has the place of the line about Party Night then.
     pub fn is_up(&self) -> bool {
         self.now.is_some() && !self.hidden
+    }
+
+    /// What is still to be said. `seen` is whether the strip can be seen.
+    fn news(&mut self, all: Vec<(u8, Trouble)>, seen: bool, dt: f32) -> Vec<(u8, Trouble)> {
+        self.said.retain(|s| all.contains(&(s.0, s.1)));
+        // While it is about oneself, the others wait.
+        let others = self.now.as_ref().is_some_and(|n| n.who.is_some());
+        let fresh = |&(id, trouble): &(u8, Trouble)| {
+            let at = self.said.iter().position(|s| (s.0, s.1) == (id, trouble)).unwrap_or_else(|| {
+                self.said.push((id, trouble, 0.0));
+                self.said.len() - 1
+            });
+            let age = &mut self.said[at].2;
+            if seen && self.now.is_some() && (trouble >= Trouble::TheyAreLost) == others {
+                *age += dt;
+            }
+            *age < SAYS || trouble == Trouble::Reconnecting
+        };
+        all.into_iter().filter(fresh).collect()
     }
 
     /// Something worse is said at once, and everything else once this has been read.
@@ -74,25 +98,32 @@ impl Warning {
     }
 }
 
-/// The one thing to say about the connections in this match, if any.
-fn trouble(session: &Session) -> Option<Weak> {
-    let room = session.room.as_ref()?;
-    let own = |trouble| Some(Weak { trouble, who: None, more: 0 });
+/// Everything that is wrong with the connections in this match, the most urgent first.
+fn troubles(session: &Session) -> Vec<(u8, Trouble)> {
+    let Some(room) = &session.room else { return vec![] };
     let poor = |id: u8| match session.signal(id) {
         Some(Signal::Poor { tens }) => Some(tens),
         _ => None,
     };
     if session.reconnecting {
-        return own(Trouble::Reconnecting);
-    } else if session.silent || poor(room.you).is_some() {
-        return own(Trouble::Weak);
+        return vec![(room.you, Trouble::Reconnecting)];
     }
     // Whoever is done or only looks on holds up nobody.
     let others = room.players.iter().filter(|p| p.id != room.you && p.playing && !p.bot && p.result.is_none());
-    let mut all: Vec<_> = others.filter_map(|p| if p.connected { Some((poor(p.id)?, p)) } else { Some((u8::MAX, p)) }).collect();
+    let trouble = |p: &Player| if p.connected { Some((poor(p.id)?, p.id, Trouble::TheyAreWeak)) } else { Some((u8::MAX, p.id, Trouble::TheyAreLost)) };
+    let mut all: Vec<_> = others.filter_map(trouble).collect();
     all.sort_by_key(|a| std::cmp::Reverse(a.0));
-    let (_, worst) = all.first()?;
-    let trouble = if worst.connected { Trouble::TheyAreWeak } else { Trouble::TheyAreLost };
+    let own = (session.silent || poor(room.you).is_some()).then_some((room.you, Trouble::Weak));
+    own.into_iter().chain(all.into_iter().map(|(_, id, trouble)| (id, trouble))).collect()
+}
+
+/// The one thing to say about all this, if any.
+fn sum_up(all: &[(u8, Trouble)], session: &Session) -> Option<Weak> {
+    let &(id, trouble) = all.first()?;
+    if trouble < Trouble::TheyAreLost {
+        return Some(Weak { trouble, who: None, more: 0 });
+    }
+    let worst = session.room.as_ref()?.players.iter().find(|p| p.id == id)?;
     Some(Weak { trouble, who: Some((shorten(&worst.name, 12), worst.color)), more: all.len() - 1 })
 }
 
@@ -135,15 +166,17 @@ pub(crate) fn show(
     time: Res<Time<Real>>,
     mut warning: ResMut<Warning>,
     helps: Query<&InheritedVisibility, With<HelpPanel>>,
-    mut strip: Single<&mut Visibility, With<Strip>>,
+    strip: Single<(&mut Visibility, &InheritedVisibility), With<Strip>>,
     mut bars: Query<(&Bar, &mut BackgroundColor)>,
     name: Single<(&mut Text, &mut TextColor, &mut Node), With<Name>>,
     mut words: Single<&mut Text, (With<Words>, Without<Name>)>,
 ) {
+    let (mut strip, seen) = strip.into_inner();
     if session.status != Status::Playing || session.alone || session.watching {
         *warning = Warning::default();
     } else {
-        warning.follow(trouble(&session), time.delta_secs());
+        let news = warning.news(troubles(&session), seen.get(), time.delta_secs());
+        warning.follow(sum_up(&news, &session), time.delta_secs());
     }
     // The list of all buttons may be this high.
     warning.hidden = helps.iter().any(|h| h.get());

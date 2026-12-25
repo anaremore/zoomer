@@ -261,6 +261,29 @@ fn signals() -> Vec<Step> {
         }),
         Do(|w| talks(w, 1)),
         Shot("room-signals-wide"),
+        // What they would like to play is still there in full.
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            for p in session.room.iter_mut().flat_map(|r| &mut r.players) {
+                match p.id {
+                    1 => (p.who, p.reading, p.suggests) = (None, true, Some(protocol::Event { mode: protocol::Mode::Getaway, road: sim::Road::MidnightSpiral.index() })),
+                    2 => (p.wins, p.suggests) = (1, Some(protocol::Event { mode: protocol::Mode::Golf, road: sim::Road::LongDrive.index() })),
+                    _ => {}
+                }
+            }
+        }),
+        Wait(0.3),
+        Shot("room-signals-wishes"),
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            (session.reconnecting, session.error) = (true, Some("Connection lost. Reconnecting...".into()));
+        }),
+        Wait(0.3),
+        Shot("room-reconnecting"),
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            (session.reconnecting, session.error) = (false, None);
+        }),
         Do(|w| {
             connections(w, &[(0, Good), (1, Good), (2, Good)]);
             plays(w, crate::MatchSetup { mode: Mode::Golf, road: sim::Road::LongDrive, density: 1, ..default() });
@@ -298,15 +321,22 @@ fn signals() -> Vec<Step> {
         Do(talks_on_the_road),
         Wait(2.0),
         Shot("getaway-weak"),
+        Wait(6.0),
+        Check("whoever stays weak is told about once", |w| !strip(w)),
+        Do(|w| connections(w, &[])),
         Do(|w| plays(w, crate::MatchSetup { mode: Mode::Race, road: sim::Road::CutUp, ..default() })),
         Wait(1.0),
         Do(talks_on_the_road),
+        Do(|w| connections(w, &[(1, Poor { tens: 40 })])),
         Wait(2.0),
         Shot("cut-up-weak"),
+        Do(|w| connections(w, &[])),
         Do(|w| plays(w, crate::MatchSetup { mode: Mode::Golf, road: sim::Road::PuttPalace, ..default() })),
         Wait(1.0),
         Do(talks_on_the_road),
+        Do(|w| connections(w, &[(1, Poor { tens: 40 })])),
         Wait(2.0),
+        Check("but again when it gets bad anew", strip),
         Shot("putt-weak"),
         Do(|w| w.resource_mut::<Session>().status = Status::Lobby),
         Wait(0.5),
@@ -3584,6 +3614,8 @@ fn party_night() -> Vec<Step> {
         Do(|w| connections(w, &[(1, protocol::Signal::Poor { tens: 24 })])),
         Wait(0.5),
         Shot("party-weak"),
+        Wait(6.5),
+        Shot("party-weak-told"),
         Do(|w| connections(w, &[])),
         Do(over_and_out),
         Wait(1.0),

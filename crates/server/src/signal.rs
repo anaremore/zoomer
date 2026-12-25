@@ -1,12 +1,13 @@
 //! How good a player's connection is, for the icon beside their name. The server measures by its own clock: it
-//! notes when each pong goes out and waits for it to come back. Whoever answers late looks worse than they are, and
-//! nobody can look better. What `contact.rs` goes by is another measure, and doesn't know of this one.
+//! notes when each pong goes out and waits for it to come back. A made-up answer counts for nothing, and none at all is as
+//! bad as a slow one. A changed game can still leave out its slow answers, which fools nobody but those who look at the
+//! icon: what `contact.rs` goes by is another measure, and doesn't know of this one.
 
 use std::collections::VecDeque;
 
 use protocol::Signal;
 
-/// So many of the last round trips count, and it takes this many to say anything.
+/// So many of the last round trips count, and it takes this many to say anything good.
 const KEPT: usize = 8;
 const FEWEST: usize = 4;
 /// So many pongs can be on their way at once. A game begins with a quick series of ten.
@@ -53,7 +54,11 @@ impl Answers {
     /// None while too little is known.
     pub fn judge(&mut self, now: u64) -> Option<Signal> {
         if self.took.len() < FEWEST {
-            return None;
+            // Unless what was asked first is still open.
+            if self.asked.front().is_some_and(|at| now.saturating_sub(*at) >= SILENCE) {
+                self.signal = Some(Signal::Poor { tens: Signal::MOST });
+            }
+            return self.signal;
         }
         let mut took: Vec<u64> = self.took.iter().copied().collect();
         took.sort_unstable();
@@ -111,5 +116,9 @@ mod tests {
         // And no answer at all.
         let last = answers.heard;
         assert_eq!([2, 4, 60].map(|s| answers.judge(last + s * 1_000_000)), [fair, poor(100), poor(100)]);
+        // Nor does it help never to answer.
+        let mut mute = Answers::default();
+        mute.ask(0);
+        assert_eq!([2, 4].map(|s| mute.judge(s * 1_000_000)), [None, poor(100)]);
     }
 }

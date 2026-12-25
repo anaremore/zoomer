@@ -4043,16 +4043,15 @@ mod tests {
         (told, rooms)
     }
 
-    /// Both players ask, and the answers of the second are this late, in microseconds.
+    /// Both players ask, and the answers of the second are this late, in microseconds. Both also cheat.
     fn echoes(t: &mut Table, seconds: u32, late: u64) {
         for _ in 0..seconds {
             let asked = t.now;
             (0..2).for_each(|who| t.say(who, ToServer::Ping(0)).unwrap());
             t.now += 40_000;
-            t.say(0, ToServer::Echo(asked)).unwrap();
-            // Neither made up nor said twice does it count.
-            t.say(0, ToServer::Echo(asked)).unwrap();
-            t.say(1, ToServer::Echo(t.now)).unwrap();
+            // Neither said twice nor made up does it count.
+            (0..3).for_each(|_| t.say(0, ToServer::Echo(asked)).unwrap());
+            (0..5).for_each(|early| t.say(1, ToServer::Echo(t.now - early)).unwrap());
             t.now += late - 40_000;
             t.say(1, ToServer::Echo(asked)).unwrap();
             t.now = asked + SECOND;
@@ -4067,11 +4066,12 @@ mod tests {
         let config = Config { away: std::time::Duration::from_secs(40), ..(*t.rooms.config).clone() };
         t.rooms.config = Arc::new(config);
         (0..2).for_each(|who| drop(signals(&t, who)));
-        echoes(&mut t, 10, 300_000);
+        echoes(&mut t, 3, 300_000);
+        assert_eq!([0, 1].map(|who| t.seat(who).answers.count()), [3, 3], "only the first true answer to each counts");
+        echoes(&mut t, 7, 300_000);
         let ids = [0, 1].map(|who| t.seats[who].0.player);
         let all = vec![(ids[0], Signal::Good), (ids[1], Signal::Poor { tens: 30 })];
         assert_eq!([0, 1].map(|who| signals(&t, who).0), [vec![all.clone()], vec![all.clone()]]);
-        assert_eq!(t.seat(0).answers.count(), 8, "no answer counts twice");
         echoes(&mut t, 20, 310_000);
         assert_eq!(signals(&t, 0), (vec![], 0));
         assert!(!t.seat(1).away);

@@ -492,10 +492,11 @@ fn four_players_play_a_match() {
     check_grid(&mut bots);
 
     // Bot 2 loses its connection for a second.
-    run(&mut bots, 20, |b| clock(&b[0]) > 1.0);
+    run(&mut bots, 20, |b| clock(&b[0]) > 1.0 && b.iter().all(|b| b.session.signals.len() == 4));
+    let id = bots[2].room().you;
     lines[2].down.store(true, Relaxed);
     lines[2].cut();
-    run(&mut bots, 5, |b| b[2].session.reconnecting && !b[0].room().players[2].connected);
+    run(&mut bots, 5, |b| b[2].session.reconnecting && !b[0].room().players[2].connected && b[0].session.signal(id).is_none());
     assert_eq!(bots[2].session.status, Status::Playing, "keeps driving meanwhile");
     lines[2].down.store(false, Relaxed);
     run(&mut bots, 8, |b| {

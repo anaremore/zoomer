@@ -1391,10 +1391,21 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     // What is left for the name and what is below it: all of the row but the dot, the gaps, the microphone, the word at
     // the right, the bars and the three dots.
     let free = 391.0 - (word.len() as f32 * 11.0).max(75.0);
-    let small = |text: &str| text.chars().count() as f32 * 8.0;
-    let beside = small(&tag_text) + small(&volume) + if friend { 65.0 } else { 0.0 } + if p.wins > 0 { 75.0 } else { 0.0 };
-    let wish = p.suggests.filter(|_| p.id != room.host).map(|e| shorten(&format!("Would play {}", events::event_name(e)), ((free - beside) / 8.0).max(16.0) as usize));
-    let mut notes = vec![wish.as_deref().unwrap_or(room.setup.car(p.car).spec().name)];
+    let small = |text: &str| text.chars().count() as f32 * 8.9;
+    // With the space before them.
+    let alone: f32 = [&*tag_text, &*volume].into_iter().filter(|t| !t.is_empty()).map(|t| small(t) + 25.0).sum();
+    let beside = alone + if friend { 65.0 } else { 0.0 } + if p.wins > 0 { 75.0 } else { 0.0 };
+    // A wish has to be readable. For a long one the wins and "Friend" make room, and then its first words.
+    let wish = p.suggests.filter(|_| p.id != room.host).map(events::event_name).map(|event| {
+        let whole = format!("Would play {event}");
+        match small(&whole) {
+            wide if wide <= free - beside => (whole, true),
+            wide if wide <= free - alone => (whole, false),
+            _ => (shorten(&event, ((free - alone) / 8.9).max(16.0) as usize), small(&event) <= free - beside),
+        }
+    });
+    let extras = wish.as_ref().is_none_or(|w| w.1);
+    let mut notes = vec![wish.as_ref().map_or(room.setup.car(p.car).spec().name, |w| &w.0)];
     notes.extend([&*tag_text, &*volume].into_iter().filter(|t| !t.is_empty()));
     let quiet = muted(v, p);
     let tags = [(p.id == room.you, 57.0), (p.bot, 57.0), (p.id == room.host, 65.0), (quiet, 80.0)];
@@ -1418,8 +1429,8 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
             name,
             line(12.0)
                 .kids([medium(notes.join("   "), 18.0, rows.ink(id, DIM))])
-                .kids((p.wins > 0).then(|| bold(wins(p.wins), 18.0, rows.ink(id, ACCENT))))
-                .kids(friend.then(|| medium("Friend", 18.0, rows.ink(id, ACCENT)))),
+                .kids((extras && p.wins > 0).then(|| bold(wins(p.wins), 18.0, rows.ink(id, ACCENT))))
+                .kids((extras && friend).then(|| medium("Friend", 18.0, rows.ink(id, ACCENT)))),
         ]),
         spring(),
         if talks { talking(rows.ink(id, ACCENT)) } else { El::new(default()) },
@@ -1449,17 +1460,19 @@ fn fitting(name: &str, room: f32) -> (String, f32) {
 }
 
 /// How good their connection is, and in milliseconds only if that is poor. There is always as much room for it.
+/// Without a connection of one's own nobody knows.
 fn connection(v: &View, p: &Player, rows: Rows) -> El {
     let id = Id::Person(p.id);
     let mut place = column(1.0);
     (place.node.width, place.node.flex_shrink, place.node.align_items) = (px(52), 0.0, AlignItems::Center);
-    let Some(signal) = v.session.signal(p.id).filter(|_| p.connected && !p.bot && !v.session.alone) else { return place };
+    let known = p.connected && !p.bot && !v.session.alone && !v.session.reconnecting && !v.session.silent;
+    let Some(signal) = v.session.signal(p.id).filter(|_| known) else { return place };
     place.kids(match signal {
         Signal::Good => vec![signal_icon(3, rows.ink(id, CREAM))],
         Signal::Fair => vec![signal_icon(2, rows.ink(id, CREAM))],
         Signal::Poor { tens } => {
             let took = if tens >= Signal::MOST { "over 1 s".into() } else { format!("{} ms", u32::from(tens) * 10) };
-            vec![signal_icon(1, rows.ink(id, PINK)), medium(took, 15.0, rows.ink(id, PINK))]
+            vec![signal_icon(1, rows.ink(id, PINK)), medium(took, 16.0, rows.ink(id, CREAM))]
         }
     })
 }
