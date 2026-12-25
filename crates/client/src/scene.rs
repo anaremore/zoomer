@@ -2321,7 +2321,9 @@ fn camera(
         blur.shutter_angle = 0.7 * effects;
         blur.samples = if jumped { 0 } else { BLUR_SAMPLES };
     }
-    let rush = ((car.speed - 42.0) / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 * (car.speed / 42.0).clamp(0.0, 1.0) } else { 0.0 };
+    // Only at real speed, and more of it with the boost.
+    let fast = car.speed - 42.0;
+    let rush = (fast / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 * (fast / 10.0).clamp(0.0, 1.0) } else { 0.0 };
     // No speed lines over the slow motion.
     let rush = if game.ending().is_some() || game.film.shot().is_some() || game.world.foot.is_some() { 0.0 } else { rush };
     let flash = ((game.shake - 0.6) * 1.5).clamp(0.0, 1.0) * effects;
