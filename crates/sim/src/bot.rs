@@ -894,6 +894,7 @@ fn manoeuvre(w: &World, goal: Goal) -> Input {
     let around: Vec<Body> = (0..w.traffic.vehicles.len())
         .filter_map(|i| w.vehicle(i))
         .chain(w.solid_rivals())
+        .chain(w.tug.iter().map(|t| t.body()))
         .filter(|b| (b.s - car.s).abs() < 110.0)
         .collect();
     // The gravel is clear of moving traffic, but not always of the ball or wrecks.

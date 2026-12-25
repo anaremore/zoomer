@@ -68,7 +68,9 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   grey rehearsal against three bots, and `--trouble 75,20,0,1` makes the way to the server as bad as that (ms each way, up to
   so many more, ms of silence every 9 s, percent lost). `--net-alone --tug --net-shots DIR` plays by itself. The ball, the pushes
   and what the server believes of them are in `crates/sim/src/tug.rs`. After any change there:
-  `cargo test -p zoomer tug_on_all_lines -- --ignored --nocapture`.
+  `cargo test --release -p zoomer tug_on_all_lines -- --ignored --nocapture`, and
+  `cargo test --release -p server --lib tugs -- --ignored --nocapture`, where bots play it: how much the ball stays in the middle,
+  how often it turns, and who rolls over. `RUNS`, `SECONDS`, `KIND` and `SKILL` pick what to play, `TRACE=7` shows that one.
 - Car Meet, the lot in front of a mall: everything solid there is in the tables at the top of `crates/sim/src/meet.rs`, who comes and
   goes is in `crates/server/src/rooms/lot.rs`, and what it looks like in `crates/client/src/lot`. It is in neither `Road::ALL` nor
   `Road::EVERY`: `cargo run -- --road 10 --race`.

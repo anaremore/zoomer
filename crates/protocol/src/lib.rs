@@ -1512,6 +1512,7 @@ mod tests {
                 speed: (i16::MIN, i16::MIN),
                 applied: [(i32::MIN, i32::MIN); 4],
                 lean: [(i8::MIN, i8::MIN); 4],
+                weight: [u8::MAX; 4],
                 kickoff: u8::MAX,
             }),
         }
@@ -1569,7 +1570,7 @@ mod tests {
         // After minutes of pushing, 60 times a second.
         let effort = Effort { sum: (-90_000, 700_000), lean: (-90, 240), kickoff: 3 };
         let hand = (-90_000, 700_000);
-        let tug = Tug { tick: 60_000, place: (-1020, 182_000), speed: (-400, 2200), applied: [hand; 4], lean: [(-12, 24); 4], kickoff: 3 };
+        let tug = Tug { tick: 60_000, place: (-1020, 182_000), speed: (-400, 2200), applied: [hand; 4], lean: [(-12, 24); 4], weight: [140; 4], kickoff: 3 };
         let (up, down) = (encode(&effort).len(), encode(&tug).len());
         println!("giant ball: {up} B up, {down} B down");
         assert!(up < 16 && down < 60, "{up} {down}");

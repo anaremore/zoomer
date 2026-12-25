@@ -99,6 +99,12 @@ impl Crew {
         self.drivers.is_empty()
     }
 
+    /// What each of them sees, for watching them play.
+    #[cfg(test)]
+    pub fn worlds(&self) -> impl Iterator<Item = &World> {
+        self.drivers.iter().filter_map(|d| Some(&d.game.as_ref()?.world))
+    }
+
     /// One frame at this server time. `send` hands a message to the rooms, and `dismiss`
     /// gives up a seat. Returns how long there is nothing to do.
     pub fn work(

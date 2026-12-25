@@ -198,7 +198,7 @@ impl Traffic {
     }
 
     /// A player pushes the giant ball, with a car that is there at the step of their word.
-    pub fn heave(&mut self, slot: u8, effort: sim::tug::Effort, car: Option<(CarKind, Body)>) {
+    pub fn heave(&mut self, slot: u8, effort: sim::tug::Effort, car: Option<(CarKind, Body, bool)>) {
         self.world.hear_effort(slot.into(), effort, car);
     }
 

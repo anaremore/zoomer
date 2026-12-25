@@ -8,8 +8,9 @@ impl Party {
         let road = sim::Road::from_index(self.setup.road);
         let Some(seat) = self.seats.iter().find(|s| s.id == id && s.playing && !s.gone) else { return };
         let at = seat.last.tick;
-        let drives = matches!(seat.last.body, Body::Driving(car) if car.flags & CRASHED == 0) && seat.result.is_none();
-        let car = seat.body(road, at).filter(|_| drives).map(|body| (seat.driving, body));
+        let flags = if let Body::Driving(car) = seat.last.body { car.flags } else { CRASHED };
+        let drives = flags & CRASHED == 0 && seat.result.is_none();
+        let car = seat.body(road, at).filter(|_| drives).map(|body| (seat.driving, body, flags & BOOSTING != 0));
         if let Some(traffic) = &mut self.traffic {
             traffic.heave(seat.slot, effort.at(at), car);
         }

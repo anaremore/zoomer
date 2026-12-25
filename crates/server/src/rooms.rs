@@ -2971,27 +2971,30 @@ mod tests {
         }
     }
 
-    /// How far somebody gets the giant ball with full boost, or by lying about it, and how fast it is then. Rolling
-    /// costs more the faster it is, so the speed says how hard it was pushed.
-    fn pushes(drives: bool, lie: impl Fn(&mut Effort)) -> (f32, f32) {
+    /// How somebody pushes the giant ball in ten seconds from the first touch, honestly or by lying about it: how hard on
+    /// average, in kN. Rolling costs more the faster it is, so the way it got says that.
+    fn pushes(kind: CarKind, drives: bool, lie: impl Fn(&mut Play)) -> f32 {
         let mut t = Table::new(0);
         t.rooms = Rooms::new(Config { house: House::default().with_tug(), ..Config::default() });
         t.enter("A", create("", "")).unwrap();
         t.enter("B", join(&t.seats[0].0.code.clone(), "")).unwrap();
         t.setup(Mode::Tug);
+        t.rooms.rooms.values_mut().for_each(|p| p.seats[0].car = kind);
         t.start();
         let Phase::Playing { start, .. } = t.room().phase else { panic!("over") };
-        let mut w = sim::World::with_mode(3, sim::SPACINGS[3], sim::Mode::Race).with_tug().with_slot(t.seat(0).slot.into());
+        let mut w = sim::World::with_mode(3, sim::SPACINGS[3], sim::Mode::Race).with_tug().with_car(kind).with_slot(t.seat(0).slot.into());
         w.show_intro();
         w.guide(&[]);
-        let (mut share, mut mark) = (protocol::Share::default(), 0);
-        while w.tick < GO_TICK + 16 * TICK_RATE {
-            w.boost = 1.0;
-            let input = if drives { sim::Input { boost: true, ..sim::bot::drive(&w) } } else { sim::Input::default() };
+        let (mut share, mut mark, mut since) = (protocol::Share::default(), 0, None);
+        while w.tick < since.unwrap_or(GO_TICK + 20 * TICK_RATE) + 10 * TICK_RATE {
+            let input = if drives { sim::bot::drive(&w) } else { sim::Input::default() };
             w.step(input, &mut Vec::new());
             share.motion.step(&w.car, w.road);
+            if since.is_none() && w.tug.as_ref().unwrap().is_pushed(w.tick, 9) {
+                since = Some(w.tick);
+            }
             let Some(mut play) = share.play(&mut w, &mut mark, 0, false, None) else { continue };
-            play.effort.iter_mut().for_each(&lie);
+            lie(&mut play);
             t.now = start + u64::from(w.tick) * SECOND / u64::from(TICK_RATE) + 1;
             t.rooms.tick(t.now);
             t.say(0, ToServer::Play(play)).unwrap();
@@ -3001,18 +3004,26 @@ mod tests {
             w.hear_of_tug(&stand);
         }
         assert_eq!(t.seat(0).strikes, 0);
-        let ball = t.party().tug_so_far().unwrap().stand().ball;
-        (ball.s - sim::tug::MIDDLE, ball.vs)
+        let went = (t.party().tug_so_far().unwrap().stand().ball.s - sim::tug::MIDDLE).abs();
+        if went > 0.0 { sim::tug::ROLLING.0 + sim::tug::ROLLING.1 * went / 10.0 } else { 0.0 }
     }
 
     #[test]
     fn nobody_pushes_the_giant_ball_harder_than_a_car_can() {
-        let honest = pushes(true, |_| {});
-        let strong = pushes(true, |e| (e.sum, e.lean) = ((e.sum.0 * 50, e.sum.1 * 50), (0, i16::MAX)));
+        let much = |play: &mut Play, boosts: bool| {
+            play.effort.iter_mut().for_each(|e| (e.sum, e.lean) = ((e.sum.0 * 50, e.sum.1 * 50), (0, i16::MAX)));
+            if let Some(State { body: Body::Driving(car), .. }) = &mut play.state {
+                car.flags |= if boosts { BOOSTING } else { 0 };
+            }
+        };
+        for kind in CarKind::EVERY {
+            let honest = pushes(kind, true, |_| {});
+            let (strong, always) = (pushes(kind, true, |p| much(p, false)), pushes(kind, true, |p| much(p, true)));
+            println!("{kind:?}, kN: honest {honest:.1}, lying {strong:.1}, and about boost {always:.1}");
+            assert!(honest > 10.0 && strong.max(always) < honest * 1.13, "{kind:?} {honest} {strong} {always}");
+        }
         // From the grid, which is 60 m away.
-        let far = pushes(false, |e| (e.sum, e.lean) = ((0, 1_000_000), (0, i16::MAX)));
-        println!("(m, m/s): honest {honest:.1?}, lying {strong:.1?}, from far away {far:.1?}");
-        assert!(honest.1 > 10.0 && strong.1 < honest.1 * 1.4 && far == (0.0, 0.0), "{honest:?} {strong:?} {far:?}");
+        assert_eq!(pushes(CarKind::Coupe, false, |p| p.effort.iter_mut().for_each(|e| (e.sum, e.lean) = ((0, 1_000_000), (0, i16::MAX)))), 0.0);
     }
 
     #[test]
@@ -4190,6 +4201,152 @@ mod tests {
             }
         }
         line("all".into(), done.iter().map(|d| &d.1).collect());
+    }
+
+    /// How a Tug of War between four bots went, in shares of the time or per minute.
+    #[derive(Clone, Copy, Debug, Default)]
+    struct Tugged {
+        /// The ball within a quarter of the road's width from its middle, and within an eighth.
+        middle: f32,
+        center: f32,
+        /// Cars at the ball or near it, and touching it.
+        near: f32,
+        touch: f32,
+        /// Turns of the ball, per minute.
+        turns: f32,
+        /// Along a wall for more than three seconds at a stretch: the time of it.
+        wall: f32,
+        /// How far from the middle it got, how fast it was on average, in m and m/s.
+        far: f32,
+        pace: f32,
+        /// Cars that rolled over, for each and three minutes.
+        rolls: f32,
+        /// The same for crashes, which are mostly riders who fall.
+        crashes: f32,
+        strikes: u32,
+    }
+
+    fn tug_with_bots(run: u32, seconds: u32, kind: Option<CarKind>, trace: bool) -> Tugged {
+        let skill = Skill::ALL[std::env::var("SKILL").ok().and_then(|v| v.parse().ok()).unwrap_or(run as usize % 2 + 1)];
+        let config = Config { house: House::default().with_tug(), ..Config::default() };
+        let (mut t, mut crew, hired, code) = with_bots(Mode::Tug, 0, Bots { count: 3, skill }, config);
+        t.rooms.rooms.get_mut(&code).unwrap().setup.seed = run.into();
+        t.enter("A", join(&code, "")).unwrap();
+        crew.hire(Hired { key: t.seats[0].0.clone(), outbox: t.seats[0].1.clone(), who: run as usize % bots::CAST.len(), skill });
+        let car = |i: usize| kind.unwrap_or(bots::CAST[(run as usize * 5 + i * (1 + run as usize / 9 % 8)) % bots::CAST.len()].car);
+        t.rooms.rooms.get_mut(&code).unwrap().seats.iter_mut().enumerate().for_each(|(i, s)| s.car = car(i));
+        t.say(0, ToServer::Ready(true)).unwrap();
+        let (mut all, mut frames, mut way, mut walled) = (Tugged::default(), 0.0, 0.0_f32, 0.0);
+        let mut lay = [false; 4];
+        for frame in 0..60 * (seconds + 60) {
+            t.now += SECOND / 60;
+            t.rooms.tick(t.now);
+            hired.try_iter().for_each(|h| crew.hire(h));
+            t.rooms.rooms.get_mut(&code).unwrap().seats.iter_mut().enumerate().filter(|(_, s)| !s.playing).for_each(|(i, s)| s.car = car(i));
+            let rooms = std::cell::RefCell::new(&mut t.rooms);
+            crew.work(t.now, |key, message| rooms.borrow_mut().receive(t.now, key, message), |key| panic!("{key:?} gave up"));
+            let party = &t.rooms.rooms[&code];
+            let Some(ball) = party.tug_so_far().filter(|b| b.tick > GO_TICK).map(|b| (b.tick, b.stand().ball)) else { continue };
+            if ball.0 > GO_TICK + seconds * TICK_RATE {
+                all.strikes = party.seats.iter().map(|s| s.strikes).sum();
+                all.crashes = crew.worlds().map(|w| w.crashes as f32).sum();
+                break;
+            }
+            for w in crew.worlds() {
+                let (over, was) = (w.car.is_overturned(), &mut lay[usize::from(w.me)]);
+                all.rolls += f32::from(over && !*was);
+                *was = over;
+            }
+            let ball = ball.1;
+            if ball.vs.abs() > 1.0 && ball.vs * way <= 0.0 {
+                all.turns += f32::from(way != 0.0);
+                way = ball.vs.signum();
+            }
+            // From when somebody has reached it.
+            if way == 0.0 {
+                continue;
+            }
+            frames += 1.0;
+            all.middle += f32::from(ball.x.abs() < 6.5);
+            all.center += f32::from(ball.x.abs() < 3.25);
+            all.pace += ball.vs.abs();
+            all.far = all.far.max((ball.s - sim::tug::MIDDLE).abs());
+            for w in crew.worlds() {
+                all.near += f32::from((w.car.x - ball.x).hypot(w.car.s - ball.s) - sim::tug::RADIUS - w.car.kind.spec().half_length < 10.0) / 4.0;
+                all.touch += f32::from(w.tug.as_ref().is_some_and(|t| t.is_pushed(w.tick, 24))) / 4.0;
+            }
+            if ball.x.abs() > 7.5 && ball.vs.abs() > 3.0 {
+                walled += 1.0;
+            } else {
+                all.wall += if walled > 180.0 { walled } else { 0.0 };
+                walled = 0.0;
+            }
+            if trace && frame % 30 == 0 {
+                print!("{:5.1} ball {:5.1} {:6.1} v {:5.1} {:5.1}", frames / 60.0, ball.x, ball.s - 1500.0, ball.vx, ball.vs);
+                let mut worlds: Vec<_> = crew.worlds().collect();
+                worlds.sort_by_key(|w| w.me % 2 * 4 + w.me);
+                for w in worlds {
+                    let c = &w.car;
+                    print!(" | {} {:7?} {:5.1} {:6.1} {:5.1}{}{}{}", w.me, c.kind, c.x - ball.x, c.s - ball.s, c.speed, if c.yaw.cos() > 0.0 { ">" } else { "<" }, if w.tug.as_ref().unwrap().is_pushed(w.tick, 24) { "T" } else { " " }, if c.is_overturned() { "X" } else { " " });
+                }
+                println!();
+            }
+        }
+        all.wall += if walled > 180.0 { walled } else { 0.0 };
+        for share in [&mut all.middle, &mut all.center, &mut all.near, &mut all.touch, &mut all.wall, &mut all.pace] {
+            *share /= f32::max(frames, 1.0);
+        }
+        all.turns *= 3600.0 / f32::max(frames, 1.0);
+        all.rolls *= 45.0 / seconds as f32;
+        all.crashes *= 45.0 / seconds as f32;
+        all
+    }
+
+    /// What becomes of the giant ball without any goals. `RUNS` of `SECONDS` each, `KIND` puts all into one car, `SKILL`,
+    /// and `TRACE=run` shows one of them twice a second.
+    #[test]
+    #[ignore = "takes a while"]
+    fn tugs() {
+        let get = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<usize>().ok());
+        let (runs, seconds, kind) = (get("RUNS").unwrap_or(100) as u32, get("SECONDS").unwrap_or(90) as u32, get("KIND").map(|k| CarKind::EVERY[k]));
+        if let Some(run) = get("TRACE") {
+            println!("{:.2?}", tug_with_bots(run as u32, seconds, kind, true));
+            return;
+        }
+        let (next, done) = (std::sync::atomic::AtomicU32::new(0), std::sync::Mutex::new(Vec::new()));
+        std::thread::scope(|scope| {
+            for _ in 0..get("THREADS").unwrap_or(6) {
+                scope.spawn(|| {
+                    loop {
+                        let run = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if run >= runs {
+                            break;
+                        }
+                        let one = tug_with_bots(run, seconds, kind, false);
+                        done.lock().unwrap().push((run, one));
+                    }
+                });
+            }
+        });
+        let mut done = done.into_inner().unwrap();
+        done.sort_by_key(|d| d.0);
+        let line = |name: &str, f: &dyn Fn(&Tugged) -> f32| {
+            let mut all: Vec<f32> = done.iter().map(|d| f(&d.1)).collect();
+            all.sort_by(f32::total_cmp);
+            let at = |share: usize| all[(all.len() - 1) * share / 100];
+            println!("{name:28} mean {:6.2}, 10% {:6.2}, half {:6.2}, 90% {:6.2}, most {:6.2}", all.iter().sum::<f32>() / all.len() as f32, at(10), at(50), at(90), at(100));
+        };
+        line("% within 6.5 m of the middle", &|t| t.middle * 100.0);
+        line("% within 3.25 m", &|t| t.center * 100.0);
+        line("% of cars within 10 m", &|t| t.near * 100.0);
+        line("% of cars touching", &|t| t.touch * 100.0);
+        line("turns a minute", &|t| t.turns);
+        line("% run along a wall", &|t| t.wall * 100.0);
+        line("farthest, m", &|t| t.far);
+        line("pace, m/s", &|t| t.pace);
+        line("rolls a car in 3 minutes", &|t| t.rolls);
+        line("crashes", &|t| t.crashes);
+        println!("strikes {}", done.iter().map(|d| d.1.strikes).sum::<u32>());
     }
 
     /// Whoever is caught would like to be somewhere else, or not to have heard of it.
