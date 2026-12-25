@@ -2,30 +2,21 @@
 
 use sim::casino::{ENDS, HIGH, MACHINES, PRIZE, SEAT, SLOTS, TAKEN};
 
-use protocol::slots::{STAKE, Symbol, THREE};
+use protocol::slots::{opens, pays};
 
 use super::{kit::*, light::lamplight, *};
 
-/// One machine, its front at z = 0 and looking along it. What is on its reels is no win, as always.
-fn machine(m: &mut Shape, i: i32) {
-    let r = |k: i32| (rand(i + 2500, k) * 20.0) as usize;
+/// One machine, its front at z = 0 and looking along it.
+pub fn machine(m: &mut Shape, i: i32) {
     characters::cabinet(m, i as usize);
-    let tilt = |y: f32| -0.05 - (y - 0.9) / 0.85 * 0.17 + 0.012;
-    let glass = |m: &mut Shape, x: (f32, f32), y: (f32, f32), out: f32, color: Rgb| {
-        m.quad(v(x.0, y.0, tilt(y.0) + out), v(x.1, y.0, tilt(y.0) + out), v(x.1, y.1, tilt(y.1) + out), v(x.0, y.1, tilt(y.1) + out), color);
-    };
-    m.glowing();
-    // A line of light around the glass, so that a row of them reads from the door.
-    glass(m, (-0.395, 0.395), (1.065, 1.675), 0.002, characters::of(i as usize).glow);
-    glass(m, (-0.375, 0.375), (1.085, 1.655), 0.005, 0x1C2C44);
-    for k in 0..3 {
-        let x = -0.25 + k as f32 * 0.25;
-        glass(m, (x - 0.11, x + 0.11), (1.16, 1.58), 0.01, 0xFFF6E0);
-    }
-    let mut reels = Shape::new();
-    reels::still(&mut reels, [r(1), r(2), r(3)]);
-    m.add(&reels, reels::glass());
-    m.lit();
+    let mut front = Shape::new();
+    glass::window(&mut front, i as usize, lost(i).map(usize::from));
+    m.add(&front, reels::glass());
+}
+
+/// Where the reels of a machine stand at which nobody sits. That is no win, as always.
+fn lost(i: i32) -> [u8; 3] {
+    (0..).map(|k| [1, 2, 3].map(|reel| (rand(i + 2500, reel + k * 3) * 20.0) as u8)).find(|stops| pays(*stops) == 0 && !opens(*stops)).expect("most are lost")
 }
 
 pub fn slots(m: &mut Shape) {
@@ -39,20 +30,18 @@ pub fn slots(m: &mut Shape) {
     }
     let island = SLOTS[1];
     spine(m);
-    // What the corner is called.
-    for turn in [-FRAC_PI_2, FRAC_PI_2] {
-        let mut sign = Shape::new();
-        signs::board(&mut sign, v(0.0, 0.0, 0.25), (8.4, 1.5), Corner::Step(0.22), (0.24, 0.1), BRASS, NIGHT);
-        neon(&mut sign, Face::Deco, "THE BUNKER", v(0.0, 0.24, 0.29), 0.86, 7.4, GOLD);
-        write(&mut sign, Face::Road, "ONE PULL, THREE SAND TRAPS", v(0.0, -0.45, 0.29), 0.3, 7.4, CREAM);
-        m.add(&sign, stand(island.x, 3.75, island.s, turn));
-    }
-    for s in [-3.6, 3.6] {
-        m.rod(v(island.x, 4.4, -island.s + s), v(island.x, HIGH, -island.s + s), 0.04, 5, BRASS);
+    // What the corner is called. Further back than the middle, where a column would hide it from whoever comes in.
+    let s = island.s + 5.5;
+    // It looks at the doors as well, not only across the room.
+    let name = stand(island.x, 4.20, s, -FRAC_PI_2 + 0.42);
+    m.add(&logos::bunker(), name);
+    for along in [-3.0, 3.0] {
+        let at = name * v(along, 0.2, 0.0);
+        m.rod(at, at.with_y(HIGH), 0.04, 5, BRASS);
     }
 }
 
-/// Between the two rows of the island: a wall that shines over the machines, and says what three of a kind bring.
+/// Between the two rows of the island: a wall that shines over the machines, and is quiet behind their names.
 fn spine(m: &mut Shape) {
     let it = SLOTS[1];
     let (c, long) = (v(it.x, 0.0, -it.s), it.half_length * 2.0 - 0.1);
@@ -66,16 +55,6 @@ fn spine(m: &mut Shape) {
         side.glowing();
         for (y, color) in [(2.915, GOLD), (2.975, ROSE)] {
             side.rod(v(-long / 2.0, y, 0.05), v(long / 2.0, y, 0.05), 0.02, 5, color);
-        }
-        for gap in 0..11 {
-            // In the gaps between the figures.
-            let x = (gap as f32 - 5.0) * it.half_length * 2.0 / 12.0;
-            let (what, times) = THREE[[0, 2, 1, 4, 3, 5][gap % 6]];
-            for k in 0..3 {
-                reels::symbol(&mut side, what, v(x - 0.28 + k as f32 * 0.14, 2.62, 0.085), 0.92);
-            }
-            let (text, color) = if what == Symbol::Flag { ("BONUS".into(), GOLD) } else { (crate::finale::thousands(times * STAKE), LIGHT) };
-            write(&mut side, Face::Slab, &text, v(x + 0.29, 2.62, 0.085), 0.17, 0.30, color);
         }
         m.add(&side, stand(it.x, 0.0, it.s, turn));
     }
@@ -102,7 +81,7 @@ pub fn prize() -> (Shape, Transform) {
 pub fn moving(kind: usize, lever: bool) -> Shape {
     let at = reels::part_at(kind, lever);
     let mut there = Shape::new();
-    there.add(&if lever { characters::lever(kind) } else { characters::figure(kind) }, at);
+    there.add(&if lever { characters::lever(kind) } else { characters::figure() }, at);
     let mut back = Shape::new();
     back.add(&lamplight(&there), Transform::from_matrix(at.to_matrix().inverse()));
     back
@@ -118,7 +97,7 @@ pub fn pushed_in(machine: usize) -> Shape {
     back
 }
 
-/// The aisle of the machines: sand on the floor, towers at the ends of the island, and ribs overhead.
+/// The aisle of the machines: sand on the floor, a tower at the far end of the island, and ribs overhead.
 pub fn bunker(m: &mut Shape) {
     patch(m, (18.4, 21.6), (78.4, 103.6), 0.024, 0x2E7D78);
     patch(m, (18.6, 21.4), (78.6, 103.4), 0.031, 0xD9B06C);
@@ -131,7 +110,9 @@ pub fn bunker(m: &mut Shape) {
             m.quad(v(x(k), 0.037, z + 0.07 + wave(k)), v(x(k + 1), 0.037, z + 0.07 + wave(k + 1)), v(x(k + 1), 0.037, z + wave(k + 1)), v(x(k), 0.037, z + wave(k)), 0xC79A55);
         }
     }
-    for (it, turn) in ENDS.into_iter().zip([0.0, PI]) {
+    // At the other end there is Top Dollah: see `dollah`.
+    {
+        let (it, turn) = (ENDS[1], PI);
         let mut t = Shape::new();
         let (w, d) = (it.half_width * 2.0, it.half_length * 2.0);
         t.block((0.0, 0.18), (w / 2.0 + 0.04, -d / 2.0 - 0.04, d / 2.0 + 0.04), (w / 2.0 + 0.04, -d / 2.0 - 0.04, d / 2.0 + 0.04), WALNUT);
@@ -173,15 +154,17 @@ pub fn stage(m: &mut Shape) {
         m.sphere(foot + v(a.cos() * 1.97, 0.26, a.sin() * 1.97), Vec3::splat(0.045), (4, 6), |_, _| LIGHT);
     }
     m.lit();
+    // Low over the cart, and turned to the doors, so that one reads the name of the corner over it.
     let mut sign = Shape::new();
-    signs::board(&mut sign, Vec3::ZERO, (4.6, 1.3), Corner::Notch(0.3), (0.16, 0.1), BRASS, NIGHT);
-    neon(&mut sign, Face::Deco, "MAKE A HOLE IN ONE, WIN IT", v(0.0, 0.18, 0.04), 0.42, 4.0, GOLD);
-    write(&mut sign, Face::Road, "THERE IS NO GOLF IN HERE", v(0.0, -0.32, 0.04), 0.24, 4.0, CREAM);
+    signs::board(&mut sign, Vec3::ZERO, (3.9, 0.58), Corner::Notch(0.14), (0.10, 0.07), BRASS, NIGHT);
+    neon(&mut sign, Face::Deco, "MAKE A HOLE IN ONE, WIN IT", Vec3::Z * 0.04, 0.40, 3.6, GOLD);
+    let gate = stand(PRIZE.x, 2.68, PRIZE.s, -0.55);
     // From both sides, as one also comes from the cage.
-    for (s, turn) in [(-0.09, 0.0), (0.09, PI)] {
-        m.add(&sign, stand(PRIZE.x, 4.3, PRIZE.s + s, turn));
+    for turn in [0.0, PI] {
+        m.add(&sign, gate * Transform::from_rotation(Quat::from_rotation_y(turn)) * Transform::from_xyz(0.0, 0.0, 0.06));
     }
-    for x in [-1.8, 1.8] {
-        m.rod(v(PRIZE.x + x, 4.9, foot.z), v(PRIZE.x + x, HIGH, foot.z), 0.03, 5, BRASS);
+    for x in [-1.72, 1.72] {
+        let at = gate * v(x, 0.0, 0.0);
+        m.rod(at.with_y(0.42), at, 0.045, 8, BRASS);
     }
 }

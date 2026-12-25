@@ -37,6 +37,7 @@ pub fn build() -> Shape {
     let glows = m.take(|f| f.colors[0][3] == 0.0);
     let mut m = lamplight(&light::fine(&m));
     glows.iter().for_each(|f| m.put(f));
+    dollah::draw(&mut m);
     m
 }
 
@@ -133,6 +134,13 @@ mod tests {
             draw(&mut m);
             let glows = m.take(|f| f.colors[0][3] == 0.0).len();
             println!("{name}: {} drawn, {} once lit", m.triangles() + glows, light::fine(&m).triangles() + glows);
+        }
+        for i in 0..4 {
+            let (mut one, mut m) = (Shape::new(), Shape::new());
+            slots::machine(&mut one, i);
+            m.add(&one, reels::place(i as usize));
+            let glows = m.take(|f| f.colors[0][3] == 0.0).len();
+            println!("machine {i}: {} glow, {} once lit, {} more while it is played", glows, light::fine(&m).triangles() + glows, reels::played(i as usize).triangles());
         }
         println!("room: {}", build().triangles());
         for rough in [0.0f32, 0.001, 0.002, 0.004, 0.008, 0.012] {

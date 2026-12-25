@@ -16,10 +16,13 @@ mod bar;
 mod beyond;
 mod carpet;
 mod characters;
+mod dollah;
 mod dusk;
+mod glass;
 mod holdem;
 mod kit;
 pub mod light;
+mod logos;
 mod lounge;
 mod outside;
 mod paving;
@@ -28,6 +31,7 @@ mod reels;
 mod room;
 mod shell;
 mod slots;
+mod symbols;
 pub mod table;
 mod tables;
 
@@ -139,6 +143,28 @@ fn shell() -> Shape {
     m
 }
 
+/// A machine with nobody at it, or with what turns before it, for the test that looks for flickering.
+#[cfg(test)]
+pub fn machine(i: usize, played: bool) -> Shape {
+    let mut m = Shape::new();
+    if i == 0 {
+        m.add(&dollah::all(played), Transform::from_xyz(3.0, 0.0, 0.0));
+    }
+    slots::machine(&mut m, i as i32);
+    for from in 0..if played { 1 } else { 3 } {
+        m.add(&glass::third(from), reels::glass());
+    }
+    if i == 3 && !played {
+        // What hangs over all of them, far enough away to be looked at by itself.
+        m.add(&logos::bunker(), Transform::from_xyz(0.0, 4.5, 0.0));
+    }
+    m.add(&logos::shown(characters::kind(i), played), Transform::IDENTITY);
+    if played {
+        m.add(&reels::played(characters::kind(i)), Transform::IDENTITY);
+    }
+    m
+}
+
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     drive_by(Road::Casino, commands, meshes, ink, &tag);
     commands.spawn((tag.clone(), Mesh3d(meshes.add(shell().build())), MeshMaterial3d(ink.clone()), Transform::default(), RenderLayers::layer(SHADE)));
@@ -162,15 +188,24 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             it.insert(NotShadowCaster);
         }
     }
+    // The lamps around the reels of all machines run, and all of them together are three things that move.
+    // Light has no shadow, and they are many.
+    for turn in 0..3 {
+        let light = meshes.add(glass::chase(turn).build());
+        commands.spawn((tag.clone(), Mesh3d(light), MeshMaterial3d(ink.clone()), Transform::default(), Moves(How::Run { turn: turn as usize, of: 3 }), NotShadowCaster));
+    }
+    dollah::liven(commands, meshes, ink, &tag);
     let (cart, home) = slots::prize();
     commands.spawn((tag.clone(), Mesh3d(meshes.add(cart.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Turn { home, speed: 0.3 }), NotShadowCaster));
     for lever in [false, true] {
         let shapes = [0, 1, 2, 3].map(|kind| meshes.add(slots::moving(kind, lever).build()));
-        for machine in 0..casino::MACHINES {
+        // Only the cup has somebody on top.
+        for machine in (0..casino::MACHINES).filter(|i| lever || characters::kind(*i) == 0) {
             let part = reels::Part { machine, lever };
-            commands.spawn((tag.clone(), Mesh3d(shapes[machine % 4].clone()), MeshMaterial3d(ink.clone()), reels::part_at(machine, lever), part, NotShadowCaster));
+            commands.spawn((tag.clone(), Mesh3d(shapes[characters::kind(machine)].clone()), MeshMaterial3d(ink.clone()), reels::part_at(machine, lever), part, NotShadowCaster));
         }
     }
+    logos::spawn(commands, meshes, ink, &tag);
     // Pushed in where nobody sits, so that nobody walks through them: see `reels::Pulled`.
     let stools = [0, 17].map(|machine| meshes.add(slots::pushed_in(machine).build()));
     for machine in (0..casino::MACHINES).filter(|i| !casino::TAKEN.contains(i)) {

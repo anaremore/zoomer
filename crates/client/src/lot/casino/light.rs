@@ -74,7 +74,7 @@ static GLOWS: LazyLock<Vec<Glow>> = LazyLock::new(|| {
     }
     // The big signs, and the lights around the cart.
     for x in [15.2, 18.0] {
-        glow(x, 3.6, 91.0, 4.4, GOLD, 0.7);
+        glow(x, 3.8, 85.5, 4.8, GOLD, 1.0);
     }
     glow(-23.0, 4.7, 90.0, 5.0, AQUA, 1.1);
     for x in [-8.0, 8.0] {

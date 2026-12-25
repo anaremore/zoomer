@@ -336,6 +336,18 @@ fn nothing_flickers_on_the_road() {
     look_at_all(jobs.chain(more).collect::<Vec<_>>());
 }
 
+/// The machines of the casino, painted and played.
+#[test]
+#[ignore = "by hand, after changes to what things look like"]
+fn nothing_flickers_on_a_machine() {
+    let jobs = (0..8).map(|i| -> Job {
+        let mut m = crate::lot::casino::machine(i % 4, i > 3);
+        m.take(|f| f.way().y < -0.9);
+        Box::new(move || look(&format!("machine {i}"), &m, &Eyes::Around, 0.1))
+    });
+    look_at_all(jobs.collect::<Vec<_>>());
+}
+
 /// What stands beside the roads and gets a close look.
 #[test]
 #[ignore = "by hand, after changes to what things look like"]

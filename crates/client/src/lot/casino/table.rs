@@ -7,7 +7,7 @@ use bevy::{app::AppExit, camera::visibility::RenderLayers, light::NotShadowCaste
 use protocol::{cards::{CHAIRS, Card, Choice, LEAST, MOST, Moment, STEP, Settled, Stage, Table, Wish, natural, total}, poker, slots};
 use sim::{Act, Phase, TICK_RATE, casino::{POKER_STOOLS, STOOLS, TABLE}};
 
-use super::{characters, holdem, reels, room::{self, HEIGHT}, *};
+use super::{characters, glass, holdem, reels, room::{self, HEIGHT}, *};
 use crate::{
     audio::{Play as Sound, UiSound, casino as sounds},
     binds::{Action, Labels, Names},
@@ -670,7 +670,7 @@ pub fn eyes(me: &Playing, behind: Transform, glance: Vec2) -> Option<Transform> 
     let felt = if chair < CHAIRS { v(TABLE.x, HEIGHT, -TABLE.s) } else { middle };
     let there = if chair >= MACHINES {
         let at = reels::place(chair - MACHINES);
-        let aim = Transform::from_translation(at * v(0.0, 1.62, 1.42)).looking_at(at * v(0.0, 1.50, -0.2), Vec3::Y);
+        let aim = Transform::from_translation(at * v(0.0, 1.62, 1.80)).looking_at(at * v(0.0, 1.53, -0.2), Vec3::Y);
         let look = Quat::from_rotation_y(-glance.x.clamp(-0.8, 0.8)) * aim.rotation * Quat::from_rotation_x(glance.y.clamp(-0.3, 0.3));
         aim.with_rotation(look)
     } else if me.above {
@@ -1185,13 +1185,17 @@ impl<'a> Bar<'a> {
     /// Everything at the bottom of the screen.
     fn show(self, title: String, row: Vec<El>, hint: String, leaves: bool) -> El {
         let mut all = bottom();
-        if self.me.out_age < TELLS && !self.me.out.is_empty() {
+        // At a machine that takes the place of the title for a moment, or it would lie over the reels.
+        let tells = self.me.out_age < TELLS && !self.me.out.is_empty();
+        let says = !tells && self.me.age < 4.5 && !self.me.said.is_empty();
+        let instead = says && self.me.sand.is_none() && self.me.chair.is_some_and(|c| c >= MACHINES);
+        if tells {
             all = all.kids([paper(medium(self.me.out.clone(), 21.0, WORDS))]);
-        } else if self.me.age < 4.5 && !self.me.said.is_empty() {
+        } else if says {
             let who = self.me.chair.and_then(|c| c.checked_sub(MACHINES)).map_or("Dealer", |i| characters::of(i).name);
             all = all.kids([paper(medium(format!("{who}: {}", self.me.said), 21.0, WORDS))]);
         }
-        if !title.is_empty() {
+        if !title.is_empty() && !instead {
             all = all.kids([paper(bold(title, 27.0, WORDS))]);
         }
         if !row.is_empty() {
@@ -1259,9 +1263,14 @@ fn machine_page(bar: Bar) -> El {
     if me.due.is_none() && bar.most < slots::STAKE {
         return bar.show(no_more(bar.points, slots::STAKE), Vec::new(), String::new(), true);
     }
+    let counts = me.won.is_some_and(|points| points > 0 && glass::counts(me.spun - reels::SEEN, points / slots::STAKE));
+    // Nor does what one has give it away.
+    let bar = Bar { points: bar.points.saturating_sub(me.won.filter(|_| counts).unwrap_or(0)), ..bar };
     let title = match me.won {
         _ if me.due.is_some() => "Three reels, no brakes".into(),
         Some(0) => format!("Straight into the sand. {} points a spin", slots::STAKE),
+        // One number is enough, and the machine shows it.
+        Some(_) if counts => "It is still counting".into(),
         Some(points) => format!("You win {} points", crate::finale::thousands(points)),
         None => format!("{} points a spin", slots::STAKE),
     };
