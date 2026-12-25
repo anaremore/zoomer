@@ -2208,7 +2208,7 @@ fn camera(
     }
     if road == Road::FinalApproach {
         let (x, s) = on_road(road, eye, car.s);
-        eye.y = eye.y.min(airport::jet::headroom(&game.world, eye)).min(road.elevation(s) + airport::props::headroom(x, s));
+        eye.y = eye.y.min(airport::jet::headroom(&game.world, eye)).min(road.elevation(s) + airport::hall::headroom(x, s));
     }
     **transform = Transform::from_translation(eye + jitter)
         .looking_at(aim + jitter * 0.5, Vec3::Y)
@@ -2294,6 +2294,9 @@ fn camera(
     sky.translation = transform.translation;
     if road == Road::MovieStudio {
         studio::seen_from(transform.translation);
+    }
+    if road == Road::FinalApproach {
+        airport::seen_from(transform.translation);
     }
     if let Projection::Perspective(p) = &mut **projection {
         p.near = if view.on_board() { 0.04 } else { 0.1 };

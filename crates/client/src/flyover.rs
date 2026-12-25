@@ -163,7 +163,17 @@ fn shots(road: Road) -> Vec<[Spot; 4]> {
             [(34.0, 32.0, 1960.0), (24.0, 26.0, 2030.0), (0.0, 0.0, 2110.0), (0.0, 0.0, 2230.0)],
             [(-8.0, 6.0, 2690.0), (-3.0, 4.0, 2760.0), (0.0, 2.0, 2840.0), (0.0, 0.0, 2920.0)],
         ],
-        Road::PuttPalace | Road::CutUp | Road::CarMeet | Road::Casino | Road::DriveIn | Road::Rooftop | Road::FinalApproach => &[],
+        // Along the belt, over the planes, the cargo plane from outside, out of it into the morning, and the runway.
+        Road::FinalApproach => &[
+            [(-9.0, 6.0, 500.0), (-7.0, 4.0, 572.0), (2.0, 2.0, 570.0), (0.0, 2.0, 650.0)],
+            [(10.0, 24.0, 960.0), (4.0, 15.0, 1035.0), (-20.0, 4.0, 1070.0), (-14.0, 5.0, 1140.0)],
+            [(-9.0, 5.0, 1385.0), (-4.0, 3.5, 1436.0), (0.0, 13.0, 1490.0), (0.0, 12.5, 1490.0)],
+            [(2.0, 6.0, 1548.0), (-3.0, 4.0, 1608.0), (0.0, 5.0, 1660.0), (-4.0, 6.0, 1720.0)],
+            [(-88.0, 30.0, 1440.0), (-70.0, 22.0, 1420.0), (0.0, 9.0, 1540.0), (0.0, 10.0, 1520.0)],
+            [(-8.0, 4.0, 1935.0), (-6.0, 7.0, 1985.0), (44.0, 26.0, 2055.0), (58.0, 34.0, 2055.0)],
+            [(10.0, 3.0, 2215.0), (8.0, 9.0, 2290.0), (0.0, 4.0, 2320.0), (-2.0, 2.0, 2400.0)],
+        ],
+        Road::PuttPalace | Road::CutUp | Road::CarMeet | Road::Casino | Road::DriveIn | Road::Rooftop => &[],
     };
     let start = [(-9.0, 2.6, GRID - 12.0), (-6.0, 7.0, GRID + 4.0), (0.0, 3.0, GRID + 40.0), (0.0, 2.0, GRID + 70.0)];
     let finish = [(-26.0, 15.0, hole - 95.0), (-17.0, 8.0, hole - 48.0), (0.0, 1.0, hole), (0.0, 3.0, hole)];
@@ -208,6 +218,9 @@ pub fn fly(
     **place = frame(&game.world, film.1);
     if on && road == Road::MovieStudio {
         crate::studio::seen_from(place.translation);
+    }
+    if on && road == Road::FinalApproach {
+        crate::airport::seen_from(place.translation);
     }
 }
 

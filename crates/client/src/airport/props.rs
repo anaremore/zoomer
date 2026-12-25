@@ -1,183 +1,252 @@
-//! What the airport works with: the belt and its suitcases, the engine on test, the windsocks, the stairs, and what is
-//! painted and set into the runway. All of it is in plain shapes for now.
+//! What stands about in more than one place of the airport: signs, containers, tugs, lamps, cones, and who works here.
+//! The front of everything is +z, which is where the drivers come from, and its foot is at 0.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::prelude::*;
-use sim::airport::{BELT, BLAST, HALL, HUNG, LIFTS_OFF, RAMPS, TOUCHDOWN};
-use sim::studio::{SIDES, floor};
 
-use super::{AMBER, BLUE, CREAM, DARK, MINT, PAINT, ROAD, YELLOW, slab, there, v};
-use crate::{art::{Rgb, Shape}, track::at};
+use super::{AMBER, BLUE, CREAM, DARK, LAMP, MINT, ORANGE, STEEL, TAR, YELLOW, hall, rand, v};
+use crate::{
+    art::{Rgb, Shape},
+    crowd::{Seat, Way},
+    lettering::Face,
+    people::{Character, rig::Joint},
+    signs::{Corner, Icon, board, icon, write},
+};
 
-/// Half as wide as the black of the belt, up to its yellow edges.
-const BLACK: f32 = 3.45;
-const EDGE: f32 = 3.7;
-/// The mouth of the engine on test, and how high its middle is.
-pub const MOUTH: (f32, f32, f32) = (-21.0, 3.0, (BLAST.0 + BLAST.1) / 2.0);
-/// How far the windsocks are from the middle of the road, how high they hang, and where.
-pub const SOCK: (f32, f32) = (14.5, 7.0);
-pub const SOCKS: [f32; 2] = [1050.0, 1105.0];
-/// The lamps along the middle of the runway.
-pub const LAMPS: usize = 27;
+/// As large as most signs here are.
+pub const SIGN: (f32, f32) = (17.0, 3.2);
 
-pub fn lamp_at(i: usize) -> f32 {
-    2215.0 + (LIFTS_OFF - 2215.0) * i as f32 / (LAMPS - 1) as f32
-}
-
-fn paint(m: &mut Shape, (x0, x1): (f32, f32), (a, b): (f32, f32), color: Rgb) {
-    let p = |x: f32, s: f32| at(ROAD, x, PAINT, s);
-    m.quad(p(x0, a), p(x1, a), p(x1, b), p(x0, b), color);
-}
-
-// ------------------------------------------------------------------- Belt
-
-/// The black of the belt, its edges, and the hoods over both of its ends.
-pub fn belt() -> Shape {
+/// A sign as they hang in airports, around its middle: a picture on yellow, a big line, and a small one that is no help.
+pub fn sign((w, h): (f32, f32), which: Icon, big: &str, small: &str) -> Shape {
     let mut m = Shape::new();
-    paint(&mut m, (-BLACK, BLACK), BELT, DARK);
-    for side in [-1.0f32, 1.0] {
-        let (a, b) = (side * BLACK, side * EDGE);
-        paint(&mut m, (a.min(b), a.max(b)), BELT, YELLOW);
-    }
-    for s in [BELT.0, BELT.1] {
-        m.add(&hood(), there(0.0, 0.0, s));
-    }
-    m
-}
-
-/// One chevron of the belt, pointing the way it runs.
-pub fn slat() -> Shape {
-    let mut m = Shape::new();
-    let (wide, back, deep) = (BLACK - 0.35, 1.5, 0.75);
-    for side in [-1.0f32, 1.0] {
-        let p = |x: f32, z: f32| v(side * x, 0.0, z);
-        let [a, b, c, d] = [p(0.0, 0.0), p(0.0, -deep), p(wide, back - deep), p(wide, back)];
-        if side > 0.0 { m.quad(a, d, c, b, 0x7D869C) } else { m.quad(a, b, c, d, 0x7D869C) };
-    }
-    m
-}
-
-/// Half as wide and half as long as a hood.
-const HOOD: (f32, f32) = (4.0, 6.0);
-
-/// How high a camera at `x`, `s` may be over the road without being in a hood. It comes down gently on the way there, and
-/// beside it is soon left alone.
-pub fn headroom(x: f32, s: f32) -> f32 {
-    let beside = (x.abs() - HOOD.0 - 0.3).max(0.0);
-    // Its rubber strips hang a little lower than the rest.
-    let under = |end: f32| HUNG - 0.5 + 3.0 * beside + 0.12 * ((s - end).abs() - HOOD.1 - 0.3).max(0.0);
-    under(BELT.0).min(under(BELT.1))
-}
-
-/// Hides where the suitcases come from and go to. Tall cars and traffic pass below and beside it.
-fn hood() -> Shape {
-    let mut m = Shape::new();
-    let ((wide, long), low, high) = (HOOD, HUNG, 7.2);
-    for way in [-1.0f32, 1.0] {
-        m.cube(v(way * (wide - 0.1), (low + high) / 2.0, 0.0), v(0.2, high - low, long * 2.0), YELLOW);
-        m.cube(v(0.0, (low + high) / 2.0 + 0.2, way * (long - 0.1)), v(wide * 2.0 - 0.4, high - low - 0.4, 0.2), YELLOW);
-        for k in 0..10 {
-            m.cube(v((k as f32 - 4.5) * 0.74, low + 0.2, way * (long - 0.35)), v(0.6, 0.6, 0.06), DARK);
-        }
-        // From a beam under the roof, which stands on both sides of the road.
-        m.rod(v(way * 3.0, high, 0.0), v(way * 3.0, HALL.under - 0.5, 0.0), 0.1, 5, DARK);
-        m.cube(v(way * 14.6, HALL.under / 2.0, 0.0), v(0.7, HALL.under, 0.7), CREAM);
-    }
-    m.cube(v(0.0, high + 0.1, 0.0), v(wide * 2.0, 0.2, long * 2.0), YELLOW);
-    m.cube(v(0.0, HALL.under - 0.3, 0.0), v(28.5, 0.6, 0.6), CREAM);
-    m
-}
-
-/// Stands on its wheels, as big as the rules say.
-pub fn suitcase(color: Rgb) -> Shape {
-    let mut m = Shape::new();
-    let (half, long, low, high) = (0.8, 1.2, 0.3, 2.42);
-    // Its corners are cut.
-    let c = 0.16;
-    let ring = |y: f32, off: f32| [(half - off, long - c - off), (half - c - off, long - off), (c - half + off, long - off), (off - half, long - c - off), (off - half, c - long + off), (c - half + off, off - long), (half - c - off, off - long), (half - off, c - long + off)].map(|(x, z)| v(x, y, z));
-    let (a, b, top) = (ring(low, 0.0), ring(high - c, 0.0), ring(high, c));
-    for i in 0..8 {
-        let j = (i + 1) % 8;
-        m.quad(a[j], a[i], b[i], b[j], color).quad(b[j], b[i], top[i], top[j], color);
-        m.tri(v(0.0, high, 0.0), top[j], top[i], color).tri(v(0.0, low, 0.0), a[i], a[j], color);
-    }
-    for z in [-0.6, 0.6] {
-        m.cube(v(0.0, (low + high) / 2.0, z), v(half * 2.0 + 0.06, high - low + 0.06, 0.22), if color == CREAM { BLUE } else { CREAM });
-    }
-    for (x, z) in [(-0.55, -0.85), (0.55, -0.85), (-0.55, 0.85), (0.55, 0.85)] {
-        m.wheel(v(x, 0.18, z), 0.18, 0.16, CREAM);
-    }
-    for x in [-0.3, 0.3] {
-        m.cube(v(x, 2.5, 0.0), v(0.1, 0.2, 0.12), DARK);
-    }
-    m.cube(v(0.0, 2.56, 0.0), v(0.7, 0.08, 0.14), DARK);
-    m
-}
-
-pub const COLORS: [Rgb; 4] = [YELLOW, MINT, BLUE, CREAM];
-
-// ------------------------------------------------------------------ Blast
-
-/// The engine on its trailer, from the road. Its mouth is `MOUTH` and it blows along +x.
-pub fn engine() -> Shape {
-    let mut m = Shape::new();
-    let mut tube = Shape::new();
-    // On the outside to the mouth, and back again on the inside.
-    tube.lathe(Vec3::ZERO, &[(1.3, 0.0), (1.9, 1.4), (1.95, 5.0), (1.7, 7.0), (1.5, 7.0), (1.5, 5.6), (0.0, 5.6)], 14, |i| if i < 3 { CREAM } else { DARK });
-    tube.lathe(Vec3::ZERO, &[(1.72, 6.7), (1.86, 6.7), (1.86, 7.1), (1.6, 7.1)], 14, |_| 0xF0813A);
-    m.add(&tube, Transform::from_xyz(-7.0, MOUTH.1, 0.0).with_rotation(Quat::from_rotation_z(-FRAC_PI_2)));
-    m.cube(v(-3.7, 0.95, 0.0), v(7.4, 0.35, 3.6), YELLOW);
-    for x in [-6.0, -1.4] {
-        for z in [-1.0, 1.0] {
-            m.rod(v(x, 1.1, z), v(x, 2.0, z * 0.7), 0.16, 5, DARK);
-        }
-        for side in [-1.0f32, 1.0] {
-            m.add(Shape::new().wheel(Vec3::ZERO, 0.5, 0.4, CREAM), Transform::from_xyz(x, 0.5, side * 1.7).with_rotation(Quat::from_rotation_y(FRAC_PI_2)));
-        }
-    }
-    m
-}
-
-/// Turns around the x axis, just inside the mouth.
-pub fn fan() -> Shape {
-    let mut m = Shape::new();
-    let blades = 9;
-    for k in 0..blades {
-        let turn = Transform::from_rotation(Quat::from_rotation_x(k as f32 / blades as f32 * TAU));
-        let mut one = Shape::new();
-        slab(&mut one, [v(0.1, 0.3, 0.12), v(-0.05, 0.3, -0.2), v(-0.05, 1.42, -0.36), v(0.1, 1.42, 0.3)], Vec3::NEG_X * 0.05, 0xA9ACBA);
-        m.add(&one, turn);
-    }
-    m.sphere(Vec3::ZERO, v(0.5, 0.36, 0.36), (4, 8), |_, _| YELLOW);
-    m
-}
-
-/// What glows behind the fan while it runs, facing the road.
-pub fn glow() -> Shape {
-    let mut m = Shape::new();
+    board(&mut m, Vec3::ZERO, (w, h), Corner::Round(h * 0.08), (0.4, h * 0.05), CREAM, DARK);
+    let tile = h * 0.76;
+    let x = -w / 2.0 + h / 2.0;
+    crate::signs::sheet(&mut m, v(x, 0.0, 0.02), (tile, tile), Corner::Round(h * 0.06), YELLOW);
+    icon(&mut m, which, v(x, 0.0, 0.05), tile * 0.8, (DARK, YELLOW));
+    let (from, to) = (-w / 2.0 + h, w / 2.0 - h * 0.18);
+    let (middle, most) = ((from + to) / 2.0, to - from);
+    // Bright in any light, as they are lit from within.
     m.glowing();
-    let mut disc = Shape::new();
-    disc.glowing().disc(Vec3::ZERO, 1.4, AMBER);
-    m.add(&disc, Transform::from_rotation(Quat::from_rotation_y(FRAC_PI_2)));
+    if small.is_empty() {
+        write(&mut m, Face::Road, big, v(middle, 0.0, 0.05), h * 0.9, most, YELLOW);
+    } else {
+        write(&mut m, Face::Road, big, v(middle, h * 0.14, 0.05), h * 0.90, most, YELLOW);
+        write(&mut m, Face::Road, small, v(middle, -h * 0.31, 0.05), h * 0.37, most, CREAM);
+    }
+    m.lit();
+    back(&mut m, (w, h), 0.4, BEHIND.iter().find(|b| b.0 == big).map_or("", |b| b.1));
     m
 }
 
-pub fn poles() -> Shape {
+/// What some of the signs say to whoever comes the other way, looks into the mirror, or has turned round for a ball.
+const BEHIND: [(&str, &str); 9] = [
+    ("DEPARTURES", "YOU HAVE JUST LEFT"),
+    ("KISS AND DRIVE", "WRONG WAY, RIGHT IDEA"),
+    ("JET BLAST", "THAT TICKLED"),
+    ("LOST LUGGAGE", "NOT YOURS EITHER"),
+    ("NO SMOKING", "YOUR BALL IS BEHIND YOU"),
+    ("RUNWAY 18", "TAKE OFF YOUR HAT"),
+    ("NO STOPPING", "WRONG WAY, RIGHT IDEA"),
+    ("OBJECTS IN MIRROR", "HELLO, MIRROR"),
+    ("NOW BOARDING ALL ROWS", "YOUR BALL IS BEHIND YOU"),
+];
+
+/// The other side of a board that is so thick: a sheet of steel, two ribs, and a brace or a few words between them.
+pub fn back(m: &mut Shape, (w, h): (f32, f32), thick: f32, says: &str) {
+    let mut it = Shape::new();
+    crate::signs::sheet(&mut it, Vec3::Z * 0.02, (w * 0.985, h * 0.94), Corner::Round(h * 0.06), 0x55607A);
+    for y in [-h * 0.32, h * 0.32] {
+        it.cube(v(0.0, y, 0.09), v(w * 0.96, h * 0.07, 0.18), STEEL);
+    }
+    if says.is_empty() {
+        it.rod(v(-w * 0.33, -h * 0.3, 0.1), v(w * 0.33, h * 0.3, 0.1), h * 0.03, 5, STEEL);
+    } else {
+        write(&mut it, Face::Road, says, v(0.0, 0.0, 0.04), h * 0.52, w * 0.66, YELLOW);
+    }
+    m.add(&it, Transform::from_xyz(0.0, 0.0, -thick).with_rotation(Quat::from_rotation_y(PI)));
+}
+
+/// The same on two legs, with its lower edge at `low`.
+pub fn standing(size: (f32, f32), low: f32, which: Icon, big: &str, small: &str) -> Shape {
     let mut m = Shape::new();
-    for s in SOCKS {
-        m.add(Shape::new().rod(Vec3::ZERO, v(0.0, SOCK.1 + 0.3, 0.0), 0.12, 6, CREAM), there(SOCK.0, 0.0, s));
+    m.add(&sign(size, which, big, small), Transform::from_xyz(0.0, low + size.1 / 2.0, 0.0));
+    for x in [-size.0 * 0.36, size.0 * 0.36] {
+        m.cube(v(x, (low + size.1) / 2.0, -0.6), v(0.36, low + size.1, 0.36), STEEL);
+        m.cube(v(x, 0.15, -0.6), v(1.0, 0.3, 1.4), TAR);
     }
     m
 }
 
-/// Five stiff rings that hang on the pole at one end and point along +x.
+/// A flat outline, counter-clockwise from the front and seen whole from its first corner, from `back` to `front`.
+pub fn prism(m: &mut Shape, outline: &[(f32, f32)], (back, front): (f32, f32), color: Rgb) {
+    let p = |i: usize, z: f32| v(outline[i % outline.len()].0, outline[i % outline.len()].1, z);
+    for i in 0..outline.len() {
+        m.quad(p(i, back), p(i + 1, back), p(i + 1, front), p(i, front), color);
+        if i > 0 && i + 1 < outline.len() {
+            m.tri(p(0, front), p(i, front), p(i + 1, front), color).tri(p(0, back), p(i + 1, back), p(i, back), color);
+        }
+    }
+}
+
+/// A container for the belly of a plane, with one corner cut off.
+pub fn container(color: Rgb) -> Shape {
+    let mut m = Shape::new();
+    let outline = [(1.6, 0.12), (1.6, 2.6), (-1.6, 2.6), (-1.6, 1.0), (-0.95, 0.12)];
+    prism(&mut m, &outline, (-1.2, 1.2), color);
+    m.cube(v(0.2, 0.06, 0.0), v(2.9, 0.12, 2.5), TAR);
+    for z in [-1.2f32, 1.2] {
+        let trim = if color == CREAM { BLUE } else { CREAM };
+        m.cube(v(0.32, 1.5, z), v(2.2, 0.36, 0.06), trim).cube(v(0.32, 0.7, z), v(0.14, 1.0, 0.06), trim);
+        m.cube(v(0.0, 2.54, z), v(3.24, 0.14, 0.1), trim);
+    }
+    m
+}
+
+/// What pulls everything here.
+pub fn tug(color: Rgb) -> Shape {
+    let mut m = Shape::new();
+    for z in [-1.1, 1.15] {
+        m.wheel(v(-0.95, 0.42, z), 0.42, 0.36, CREAM).wheel(v(0.95, 0.42, z), 0.42, 0.36, CREAM);
+    }
+    m.block((0.3, 0.95), (0.98, -2.0, 1.9), (0.92, -1.9, 1.8), color);
+    m.block((0.95, 1.2), (0.86, -1.8, -0.5), (0.78, -1.6, -0.55), color);
+    m.cube(v(0.0, 0.5, 1.95), v(1.7, 0.3, 0.12), DARK).cube(v(0.0, 0.5, -2.02), v(1.7, 0.3, 0.12), DARK);
+    m.cube(v(0.0, 1.05, 0.55), v(1.3, 0.24, 0.6), DARK).cube(v(0.0, 1.45, 0.9), v(1.3, 0.7, 0.16), DARK);
+    for (x, z) in [(-0.8, -0.45), (0.8, -0.45), (-0.8, 1.1), (0.8, 1.1)] {
+        m.rod(v(x, 0.9, z), v(x, 2.15, z), 0.06, 4, DARK);
+    }
+    m.cube(v(0.0, 2.2, 0.32), v(1.9, 0.1, 1.9), color);
+    m.glowing();
+    m.cube(v(0.0, 2.34, 0.32), v(0.3, 0.18, 0.3), AMBER);
+    for x in [-0.6, 0.6] {
+        m.cube(v(x, 0.75, -2.0), v(0.3, 0.18, 0.06), LAMP);
+    }
+    m.lit();
+    m
+}
+
+/// A flat cart for a container.
+pub fn dolly() -> Shape {
+    let mut m = Shape::new();
+    m.cube(v(0.0, 0.55, 0.0), v(2.6, 0.2, 3.4), YELLOW);
+    for (x, z) in [(-1.0, -1.1), (1.0, -1.1), (-1.0, 1.1), (1.0, 1.1)] {
+        m.wheel(v(x, 0.28, z), 0.28, 0.24, STEEL);
+    }
+    m.rod(v(0.0, 0.5, -1.7), v(0.0, 0.42, -2.9), 0.07, 4, DARK);
+    m
+}
+
+/// A tug with so many carts behind it, driving away.
+pub fn train(carts: usize, seed: i32) -> Shape {
+    let mut m = Shape::new();
+    m.add(&tug(YELLOW), Transform::IDENTITY);
+    for i in 0..carts {
+        let z = 4.9 + i as f32 * 4.6;
+        m.add(&dolly(), Transform::from_xyz(0.0, 0.0, z));
+        let color = [MINT, CREAM, BLUE, ORANGE][(rand(seed, i as i32) * 3.99) as usize];
+        m.add(&container(color), Transform::from_xyz(0.0, 0.65, z).with_rotation(Quat::from_rotation_y(if rand(seed, i as i32 + 9) > 0.5 { PI } else { 0.0 })));
+    }
+    m
+}
+
+/// A pole with lamps on it that look towards +z.
+pub fn mast(high: f32) -> Shape {
+    let mut m = Shape::new();
+    m.column(Vec3::ZERO, high, (0.34, 0.2), 8, STEEL);
+    m.cube(v(0.0, 0.5, 0.0), v(1.3, 1.0, 1.3), YELLOW);
+    m.cube(v(0.0, high, 0.1), v(5.0, 0.3, 0.4), DARK);
+    for i in 0..4 {
+        let x = -1.8 + i as f32 * 1.2;
+        let mut lamp = Shape::new();
+        lamp.cube(Vec3::ZERO, v(1.0, 0.8, 0.5), DARK);
+        lamp.glowing().quad(v(-0.42, -0.32, 0.27), v(0.42, -0.32, 0.27), v(0.42, 0.32, 0.27), v(-0.42, 0.32, 0.27), LAMP);
+        m.add(&lamp, Transform::from_xyz(x, high + 0.5, 0.35).with_rotation(Quat::from_rotation_x(0.5)));
+    }
+    m
+}
+
+pub fn cone() -> Shape {
+    let mut m = Shape::new();
+    m.cube(v(0.0, 0.05, 0.0), v(0.7, 0.1, 0.7), DARK);
+    m.lathe(v(0.0, 0.1, 0.0), &[(0.27, 0.0), (0.19, 0.35), (0.12, 0.65), (0.06, 0.9), (0.0, 0.92)], 9, |i| if i == 1 { CREAM } else { ORANGE });
+    m
+}
+
+/// A wooden crate with boards around its edges, and what is said to be in it. As wide, high and deep as `size`.
+pub fn crate_(size: Vec3, color: Rgb, says: &str) -> Shape {
+    let mut m = Shape::new();
+    let (h, t) = (size / 2.0, 0.22);
+    m.cube(v(0.0, h.y, 0.0), size - Vec3::splat(0.12), color);
+    let edge = crate::signs::fade(color, 0x6B4A2E, 0.45);
+    for y in [t / 2.0, size.y - t / 2.0] {
+        m.cube(v(0.0, y, 0.0), v(size.x, t, size.z), edge);
+    }
+    for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        m.cube(v(x * (h.x - t / 2.0), h.y, z * (h.z - t / 2.0)), v(t, size.y - 2.0 * t, t), edge);
+    }
+    if !says.is_empty() {
+        for (k, turn) in [0.0, PI].into_iter().enumerate() {
+            let mut words = Shape::new();
+            let lines: Vec<&str> = says.split('\n').collect();
+            // High enough to be read over the barrier.
+            let (high, middle) = (((size.y - 2.0 * t) / lines.len() as f32).min(1.5), h.y + size.y * 0.10);
+            for (i, line) in lines.iter().enumerate() {
+                let y = middle + (lines.len() as f32 / 2.0 - 0.5 - i as f32) * high * 0.86;
+                write(&mut words, Face::Stencil, line, v(0.0, y, h.z + 0.01), high * 0.82, size.x - 2.6 * t, DARK);
+            }
+            if k == 0 || size.z > 1.8 {
+                m.add(&words, Transform::from_rotation(Quat::from_rotation_y(turn)));
+            }
+        }
+    }
+    m
+}
+
+/// Suitcases that somebody still looks for, in a heap this wide.
+pub fn heap(count: usize, wide: f32, seed: i32) -> Shape {
+    let mut m = Shape::new();
+    // Only the ones on top show who they are. Of the rest one sees a corner.
+    let (whole, plain) = (hall::COLORS.map(hall::suitcase), hall::COLORS.map(hall::plain));
+    for i in 0..count {
+        let cases = if i + 3 < count { &plain } else { &whole };
+        let r = |k: i32| rand(seed * 31 + i as i32, k);
+        // The later ones lie on top of the others, nearer to the middle.
+        let up = i as f32 / count as f32;
+        let (sin, cos) = (r(1) * TAU).sin_cos();
+        let out = wide / 2.0 * (1.0 - up * 0.8) * r(2).sqrt();
+        let lies = if r(3) > 0.4 { FRAC_PI_2 } else { 0.25 * r(6) };
+        let place = Transform::from_xyz(cos * out, 0.35 + up * wide * 0.28, sin * out)
+            .with_rotation(Quat::from_rotation_y(r(4) * TAU) * Quat::from_rotation_z(lies))
+            .with_scale(Vec3::splat(0.55 + 0.3 * r(5)));
+        m.add(&cases[(r(7) * 3.99) as usize], place);
+    }
+    m
+}
+
+/// A dish that turns, looking along +z.
+pub fn dish() -> Shape {
+    let mut m = Shape::new();
+    m.column(v(0.0, -0.4, 0.0), 1.8, (0.7, 0.5), 8, STEEL);
+    let p = |i: usize, j: usize, back: f32| {
+        let (a, b) = (i as f32 / 8.0 * 2.0 - 1.0, j as f32 / 3.0 * 2.0 - 1.0);
+        v(a * 5.4, 3.1 + b * (1.7 - 0.5 * a * a), 1.7 * a * a + 0.3 * b * b - 0.4 - back)
+    };
+    let front: Vec<Vec<Vec3>> = (0..=3).map(|j| (0..=8).map(|i| p(i, j, 0.0)).collect()).collect();
+    let back: Vec<Vec<Vec3>> = (0..=3).map(|j| (0..=8).rev().map(|i| p(i, j, 0.22)).collect()).collect();
+    m.skin(&front, |_, i| Some(if i % 4 < 2 { ORANGE } else { CREAM })).skin(&back, |_, _| Some(STEEL));
+    m.rod(v(0.0, 1.5, -0.2), v(0.0, 2.6, 3.0), 0.12, 5, DARK).cube(v(0.0, 2.8, 3.1), v(0.7, 0.7, 0.5), YELLOW);
+    m
+}
+
+/// Five stiff rings of a windsock, from the end that hangs on its pole along +x.
 pub fn sock() -> Shape {
     let mut m = Shape::new();
     let mut cone = Shape::new();
     let wide = |k: usize| 0.75 - 0.075 * k as f32;
     for k in 0..5 {
-        cone.lathe(Vec3::ZERO, &[(wide(k), k as f32), (wide(k + 1), k as f32 + 1.0)], 10, |_| if k % 2 == 0 { 0xF0813A } else { CREAM });
+        cone.lathe(Vec3::ZERO, &[(wide(k), k as f32), (wide(k + 1), k as f32 + 1.0)], 10, |_| if k % 2 == 0 { ORANGE } else { CREAM });
     }
     cone.lathe(Vec3::ZERO, &[(0.0, 0.0), (wide(0), 0.0)], 10, |_| DARK);
     cone.lathe(Vec3::ZERO, &[(wide(5), 5.0), (0.0, 5.0)], 10, |_| DARK);
@@ -185,82 +254,29 @@ pub fn sock() -> Shape {
     m
 }
 
-// ----------------------------------------------------------------- Runway
+// ------------------------------------------------------------------ People
 
-/// Where the wheels are down, with free asphalt between the bars, and what the lamps sit in.
-pub fn hatching() -> Shape {
-    let mut m = Shape::new();
-    let (from, to, half) = (TOUCHDOWN - 20.0, LIFTS_OFF + 10.0, 2.4);
-    let p = |x: f32, s: f32| at(ROAD, x, PAINT, s);
-    for side in [-1.0f32, 1.0] {
-        let (a, b) = (side * (half - 0.2), side * half);
-        paint(&mut m, (a.min(b), a.max(b)), (from, to), YELLOW);
-    }
-    let edge = half - 0.2;
-    let bars = ((to - from - 4.0) / 6.0) as usize;
-    for k in 0..bars {
-        let s = from + 1.0 + k as f32 * 6.0;
-        m.quad(p(-edge, s), p(edge, s + 3.0), p(edge, s + 4.4), p(-edge, s + 1.4), YELLOW);
-    }
-    for i in 0..LAMPS {
-        m.add(Shape::new().column(Vec3::ZERO, 0.06, (0.5, 0.42), 8, 0x4A5268), there(0.0, 0.0, lamp_at(i)));
-    }
-    m
+const CREW: [&str; 6] = [
+    "body=broad; skin=plain:umber; hair=bald:ink; face=beard:ink; hat=hard_hat:amber/cream; top=hi_vis:orange/navy; bottoms=chinos:navy/ink; shoes=boots:tan/ink",
+    "body=compact; skin=plain:honey; hair=ponytail:ink; hat=visor:cream/teal; top=hi_vis:orange/navy; bottoms=shorts:navy/ink; shoes=boots:brown/ink",
+    "body=tall; skin=freckles:porcelain; hair=curls:rust; hat=none; glasses=aviators:ink/amber; top=hi_vis:orange/navy; bottoms=chinos:ink/amber; shoes=boots:tan/ink",
+    "body=round; skin=plain:copper; hair=short:ink; face=handlebar:ink; hat=hard_hat:cream/orange; top=hi_vis:orange/navy; bottoms=chinos:tan/ink; shoes=boots:tan/ink",
+    "body=regular; skin=plain:espresso; hair=curls:ink; hat=hard_hat:amber/cream; top=hi_vis:orange/navy; bottoms=chinos:navy/tan; shoes=trainers:cream/teal",
+    "body=broad; skin=rosy:peach; hair=horseshoe:silver; face=moustache:silver; hat=none; glasses=round:black; top=hi_vis:orange/navy; bottoms=chinos:tan/ink; shoes=boots:brown/ink",
+];
+
+/// Somebody of the ground crew.
+pub fn crew(i: usize) -> Character {
+    Character::from_text(CREW[i % CREW.len()])
 }
 
-/// One lamp in the middle of the runway while it is on.
-pub fn lamp() -> Shape {
-    let mut m = Shape::new();
-    m.glowing().sphere(v(0.0, 0.07, 0.0), v(0.36, 0.13, 0.36), (4, 8), |_, _| AMBER);
-    m
-}
-
-/// Both ramps, as the rules know them: one to load a plane, and stairs to board one. Their sides are open, because
-/// trucks pass so close that nothing may stand there.
-pub fn ramps() -> Shape {
-    let mut m = Shape::new();
-    let inner = SIDES.0;
-    let across = [-SIDES.1, -3.9, -3.3, -2.8, -inner, 0.0, inner, 2.8, 3.3, 3.9, SIDES.1];
-    for (which, r) in RAMPS.iter().enumerate() {
-        let steps = r.long as usize / 2;
-        // On the stairs each tread ends in a dark line.
-        let mut along: Vec<f32> = (0..steps).flat_map(|k| [0.0, 1.66].map(|on| r.lip - r.long + 2.0 * k as f32 + on)).chain([r.lip]).collect();
-        along.extend((1..=5).map(|k| r.lip + r.back * k as f32 / 5.0));
-        for (n, w) in along.windows(2).enumerate() {
-            for c in across.windows(2) {
-                // Just above the road, which goes on underneath. Right at the lip it is the way up that counts.
-                let p = |x: f32, s: f32| at(ROAD, x, floor(ROAD, x, s) + 0.02, s);
-                let color = match which {
-                    _ if n >= 2 * steps => 0x59627A,
-                    0 if c[0].abs().min(c[1].abs()) >= inner => YELLOW,
-                    0 if n % 8 == 1 => 0x9A9EAE,
-                    0 => 0xB8BAC4,
-                    _ if c[0].abs().min(c[1].abs()) >= 3.3 => BLUE,
-                    _ if n % 2 == 1 => DARK,
-                    _ => YELLOW,
-                };
-                m.quad(p(c[0], w[0]), p(c[1], w[0]), p(c[1], w[1]), p(c[0], w[1]), color);
-            }
-        }
-    }
-    m
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The camera is below the strips of a hood, and left alone in the lanes and further away.
-    #[test]
-    fn the_camera_stays_below_the_hoods() {
-        // Nothing of it but its posts, far outside, is lower than that.
-        assert!(hood().points().all(|p| p.y > HUNG - 0.11 || p.x.abs() > 14.0));
-        for end in [BELT.0, BELT.1] {
-            for i in -60..=60 {
-                assert!(headroom(i as f32 / 60.0 * HOOD.0, end + i as f32 / 10.0) < HUNG - 0.4);
-            }
-            // As high as the camera behind a bus.
-            assert!(headroom(5.55, end) > 5.4 && headroom(0.0, end - 30.0) > 5.4 && headroom(0.0, end + 30.0) > 5.4);
-        }
-    }
+/// One of the crew who waves at every driver with two paddles, as if that helped.
+pub fn marshal(i: usize, at: Transform) -> Seat {
+    let paddle = || {
+        let mut m = Shape::new();
+        m.rod(v(0.0, -0.04, 0.04), v(0.0, -0.10, -0.22), 0.022, 5, DARK);
+        m.rod(v(-0.012, -0.12, -0.38), v(0.012, -0.12, -0.38), 0.19, 12, ORANGE);
+        m
+    };
+    Seat::new(crew(i), at, Way::Wave).wearing(Joint::HandR, paddle()).wearing(Joint::HandL, paddle())
 }

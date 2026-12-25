@@ -276,7 +276,8 @@ pub fn stage(road: Road) -> Stage {
             gate: false,
         },
         Road::FinalApproach => Stage {
-            look: airport::look(),
+            // It has a light for every part of the way: see `hour`.
+            look: airport::look(0),
             music: Venue::Airport,
             own: airport::OWN,
             build: airport::build,
@@ -299,6 +300,7 @@ pub fn hour(w: &World) -> Hour {
         Road::CutUp => highway::hour(w),
         Road::MovieStudio => studio::hour(),
         Road::Downhill => hill::hour(w),
+        Road::FinalApproach => airport::hour(),
         _ => 0,
     };
     (w.road, w.weather, hour)
@@ -311,6 +313,7 @@ pub fn look((road, weather, hour): Hour) -> CourseLook {
         Road::CutUp => highway::look(hour),
         Road::MovieStudio => studio::look(hour),
         Road::Downhill => hill::look(hour),
+        Road::FinalApproach => airport::look(hour),
         _ => stage(road).look,
     };
     let look = look.under(weather);
