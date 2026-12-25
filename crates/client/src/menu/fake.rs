@@ -139,7 +139,9 @@ fn records(mut boards: ResMut<Boards>, mut game: ResMut<Game>, mut next: ResMut<
     let query = protocol::Query { me: None, ..boards.query() };
     let cars: Vec<_> = CarKind::GARAGE.map(CarKind::index).into_iter().filter(|c| query.class.has(*c)).collect();
     let row = |i: u32| {
-        let name = ["WWWWWWWWWWWWWWWW", "Mika", "", "Bruno", "Jo"][i as usize % 5];
+        // That of the scooter is in the README.
+        let first = if query.class == protocol::Class::One(CarKind::Scooter.index()) { "Robin" } else { "WWWWWWWWWWWWWWWW" };
+        let name = [first, "Mika", "", "Bruno", "Jo"][i as usize % 5];
         protocol::Row {
             rank: i + 1,
             number: i.into(),

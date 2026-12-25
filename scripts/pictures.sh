@@ -5,7 +5,7 @@
 #     scripts/pictures.sh spiral      # one, or all whose names begin like that
 #
 # What is in each is in scripts/pictures.txt. The others come from the walk
-# through the menus (shop), from the pictures of what moves (hole), and from a real match between three
+# through the menus (shop and today), from the pictures of what moves (hole), and from a real match between three
 # copies of the game (match and getaway, which you pick yourself). Look at those two: nobody can say beforehand who will be in view.
 # Needs ffmpeg, and Python with Pillow for the banner. No window opens, and no settings are touched.
 set -eu
@@ -37,6 +37,12 @@ still() {
 
 rm -f "$raw"/*.png
 "$game" --postcards scripts/pictures.txt --into "$raw" --only "$only" --size 1600x900 > "$raw/log.txt" 2>&1
+# Of a clip the last frame is the picture.
+for first in "$raw"/*-000.png; do
+    [ -f "$first" ] || continue
+    name=${first%-000.png}
+    for frame in "$name"-[0-9][0-9][0-9].png; do mv "$frame" "$name.png"; done
+done
 for picture in "$raw"/*.png; do
     [ -f "$picture" ] || continue
     name=$(basename "$picture" .png)
@@ -50,6 +56,11 @@ done
 if wanted shop; then
     "$game" --menu-shots "$raw/menus" > "$raw/menus.log" || { grep FAIL "$raw/menus.log"; exit 1; }
     still "$raw/menus/shop-buddy.png" shop
+fi
+
+if wanted today; then
+    "$game" --menu-shots "$raw/menus" --menu-part today > "$raw/today.log" || { grep FAIL "$raw/today.log"; exit 1; }
+    still "$raw/menus/today.png" today
 fi
 
 if wanted hole; then
