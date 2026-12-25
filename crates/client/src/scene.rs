@@ -2350,6 +2350,20 @@ fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmo
 mod tests {
     use super::*;
 
+    /// `Shape::build` stops at a corner that is not a number: a Mac draws nothing of a mesh that has one.
+    #[test]
+    fn every_corner_of_every_course_is_a_number() {
+        for road in Road::EVERY.into_iter().chain([Road::CutUp, Road::Downhill, Road::CarMeet, Road::DriveIn, Road::Rooftop]) {
+            println!("{road:?}");
+            build_course(road, Mode::Golf);
+            let mut world = World::new();
+            world.init_resource::<Assets<StandardMaterial>>();
+            let mut queue = bevy::ecs::world::CommandQueue::default();
+            (courses::stage(road).liven)(&mut Commands::new(&mut queue, &world), &mut Assets::default(), &Handle::default(), Ground);
+            queue.apply(&mut world);
+        }
+    }
+
     /// `cargo test --release -p zoomer courses_take -- --ignored --nocapture`
     #[test]
     #[ignore = "only prints how long courses take to make"]

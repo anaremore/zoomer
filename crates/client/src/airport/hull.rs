@@ -143,7 +143,7 @@ fn skin(from: f32, to: f32) -> Shape {
         let sides = 12;
         let rows: Vec<Vec<Vec3>> = [(50.0, 0.3), (52.5, 0.8), (56.0, 1.0), (92.0, 1.0), (97.0, 0.75), (101.0, 0.15)]
             .iter()
-            .map(|&(d, k)| (0..=sides).map(|i| (i as f32 / sides as f32 * PI).sin_cos()).map(|(s, c)| v(side * (15.6 + 3.7 * k * s.powf(0.6)), 3.6 + c * 2.1 * k, -d)).collect())
+            .map(|&(d, k)| (0..=sides).map(|i| (i as f32 / sides as f32 * PI).sin_cos()).map(|(s, c)| v(side * (15.6 + 3.7 * k * s.max(0.0).powf(0.6)), 3.6 + c * 2.1 * k, -d)).collect())
             .collect();
         let rows: Vec<Vec<Vec3>> = if side > 0.0 { rows } else { rows.into_iter().rev().collect() };
         pod.skin(&rows, |_, j| Some(if (3..5).contains(&j) { YELLOW } else { BLUE }));
@@ -345,7 +345,7 @@ fn face() -> Shape {
     // Where the crew sits, on top, with a view of the sky and the underside of the nose.
     let rows: Vec<Vec<Vec3>> = [(3.0f32, 2.4f32, 17.3f32), (4.6, 5.0, 19.2), (7.4, 6.4, 21.4), (11.0, 6.8, 22.0), (20.0, 6.4, 21.6), (30.0, 4.4, 20.4), (38.0, 1.2, 18.0)]
         .iter()
-        .map(|&(d, w, high)| (0..=16).map(|i| (i as f32 / 16.0 * PI).sin_cos()).map(|(s, c)| v(w * c.signum() * c.abs().powf(0.6), 16.2 + (high - 16.2) * s.powf(0.6), -d)).collect())
+        .map(|&(d, w, high)| (0..=16).map(|i| (i as f32 / 16.0 * PI).sin_cos()).map(|(s, c)| v(w * c.signum() * c.abs().powf(0.6), 16.2 + (high - 16.2) * s.max(0.0).powf(0.6), -d)).collect())
         .collect();
     let out: Vec<Vec<Vec3>> = rows.iter().rev().cloned().collect();
     m.skin(&out, |i, j| Some(match out.len() - 2 - i {
@@ -468,7 +468,7 @@ fn wings() -> Shape {
     // Where they meet over its back.
     let rows: Vec<Vec<Vec3>> = [(20.0f32, 0.2f32), (24.0, 0.7), (30.0, 1.0), (54.0, 1.0), (60.0, 0.6), (66.0, 0.1)]
         .iter()
-        .map(|&(d, k)| (0..=12).map(|i| (i as f32 / 12.0 * PI).sin_cos()).map(|(s, c)| v((8.0 + 6.0 * k) * c.signum() * c.abs().powf(0.5), 15.9 + 4.0 * k * s.powf(0.5), -d)).collect())
+        .map(|&(d, k)| (0..=12).map(|i| (i as f32 / 12.0 * PI).sin_cos()).map(|(s, c)| v((8.0 + 6.0 * k) * c.signum() * c.abs().powf(0.5), 15.9 + 4.0 * k * s.max(0.0).powf(0.5), -d)).collect())
         .collect();
     let rows: Vec<Vec<Vec3>> = rows.into_iter().rev().collect();
     m.skin(&rows, |_, _| Some(SKIN));
