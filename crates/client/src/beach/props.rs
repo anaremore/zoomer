@@ -8,7 +8,7 @@ use crate::{
     scene::{DARK, GLASS},
 };
 use crate::lettering::letters_in;
-use sim::{COURSE_LENGTH, COVE, COVE_END, HALF_ROAD};
+use sim::{COURSE_LENGTH, COVE, HALF_ROAD};
 
 /// The busy part of town. Beyond it there is only what one sees from here.
 const BUSY: (f32, f32) = (-420.0, 3420.0);
@@ -637,14 +637,11 @@ fn overhead(plot: &mut Plot) {
     arrow(&mut m, v(2.5, 8.05, 0.23), 0.9, WHITE);
     arrow(&mut m, v(10.2, 8.05, 0.23), 0.0, INK_BLUE);
     plot.at(s).add(&m, Transform::from_translation(at(ROAD, 0.0, 0.0, s)).with_rotation(facing(ROAD, s, 0.0)));
-    // Arrows on boards where the road bends away and where it comes back.
-    for (s, x) in [(COVE + 235.0, -1.0), (COVE_END - 130.0, -1.0)] {
+    // Arrows on boards where the road bends around the cove.
+    for s in [COVE + 235.0, COVE + 330.0] {
         for k in 0..3 {
             let mut it = Shape::new();
-            it.cube(v(0.0, 1.5, 0.0), v(2.4, 1.0, 0.1), LEMON);
-            for i in 0..3 {
-                arrow(&mut it, v(-0.7 + i as f32 * 0.7, 1.5, 0.06), x * PI / 2.0, INK_BLUE);
-            }
+            signs::bend(&mut it, v(0.0, 1.6, 0.05), (2.6, 1.2), true);
             for x in [-0.9, 0.9] {
                 it.rod(v(x, 0.0, -0.06), v(x, 1.2, -0.06), 0.05, 5, WHITE);
             }

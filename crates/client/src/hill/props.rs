@@ -262,18 +262,9 @@ fn board(i: usize) -> Shape {
 /// Points into the bend.
 fn chevron(right: bool) -> Shape {
     let mut m = Shape::new();
-    m.cube(v(0.0, 2.0, 0.0), v(2.7, 2.0, 0.12), ORANGE);
+    signs::bend(&mut m, v(0.0, 2.0, 0.06), (2.7, 2.0), right);
     for x in [-1.0, 1.0] {
         m.rod(v(x, -1.8, -0.12), v(x, 2.8, -0.12), 0.07, 5, WOOD);
-    }
-    let way = if right { 1.0 } else { -1.0 };
-    for k in 0..2 {
-        let x0 = way * (k as f32 * 1.0 - 0.95);
-        for up in [-1.0f32, 1.0] {
-            let p = |x: f32, y: f32| v(x0 + way * x, 2.0 + up * y, 0.09);
-            let q = [p(0.0, 0.8), p(0.5, 0.8), p(1.0, 0.0), p(0.5, 0.0)];
-            if (up > 0.0) == right { m.quad(q[3], q[2], q[1], q[0], CREAM) } else { m.quad(q[0], q[1], q[2], q[3], CREAM) };
-        }
     }
     m
 }

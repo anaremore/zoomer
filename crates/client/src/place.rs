@@ -726,20 +726,12 @@ pub fn billboard(m: &mut Shape, ad: &Ad, way: usize) {
     }
 }
 
-/// Warns of the bend: arrows to the left on a dark board, facing +z.
+/// Warns of the bend to the left, facing +z.
 fn chevrons(m: &mut Shape) {
     for x in [-0.9, 0.9] {
         m.rod(v(x, -0.5, -0.06), v(x, 1.9, -0.06), 0.05, 5, CHROME);
     }
-    signs::board(m, v(0.0, 1.35, 0.045), (2.6, 1.1), Corner::Round(0.2), (0.08, 0.07), PAINT, DARK);
-    m.glowing();
-    for i in 0..3 {
-        let c = v(-0.72 + i as f32 * 0.74, 1.35, 0.06);
-        let p = |x: f32, y: f32| c + v(x, y, 0.0);
-        m.quad(p(-0.26, 0.0), p(0.06, 0.0), p(0.30, 0.34), p(-0.02, 0.34), ACCENT);
-        m.quad(p(-0.02, -0.34), p(0.30, -0.34), p(0.06, 0.0), p(-0.26, 0.0), ACCENT);
-    }
-    m.surface(Surface::Lit);
+    signs::bend(m, v(0.0, 1.35, 0.045), (2.6, 1.1), false);
 }
 
 /// A wire hanging between two places, with something on it every so often.

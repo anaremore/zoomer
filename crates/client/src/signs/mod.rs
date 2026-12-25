@@ -123,6 +123,26 @@ pub fn rays(m: &mut Shape, at: Vec3, (w, h): (f32, f32), from: Vec2, count: usiz
     }
 }
 
+/// What stands in a bend on every course, so that it is known without thinking: a dark board with two yellow arrows.
+pub fn bend(m: &mut Shape, at: Vec3, (w, h): (f32, f32), right: bool) {
+    const DARK: Rgb = 0x23203A;
+    const YELLOW: Rgb = 0xF5B82E;
+    board(m, at, (w, h), Corner::Round(h * 0.08), (0.12, h * 0.05), YELLOW, DARK);
+    // Half as high as an arrow, and from one to the other.
+    let tall = (h * 0.36).min(w * 0.27);
+    let apart = (w * 0.74 - tall * 1.35).min(tall * 2.1);
+    let way = if right { 1.0 } else { -1.0 };
+    m.glowing();
+    for x in [-0.5, 0.5] {
+        for up in [-1.0, 1.0] {
+            let p = |dx: f32, dy: f32| at + Vec3::new(way * (x * apart + dx * tall), up * dy * tall, 0.03);
+            let q = [p(-0.675, 1.0), p(0.0, 1.0), p(0.675, 0.0), p(0.0, 0.0)];
+            if up * way < 0.0 { m.quad(q[0], q[1], q[2], q[3], YELLOW) } else { m.quad(q[3], q[2], q[1], q[0], YELLOW) };
+        }
+    }
+    m.lit();
+}
+
 /// Slanted stripes from side to side, as where one should watch out.
 pub fn hazard(m: &mut Shape, at: Vec3, (w, h): (f32, f32), (dark, bright): (Rgb, Rgb)) {
     m.quad(on(at, Vec2::new(-w, -h) / 2.0), on(at, Vec2::new(w, -h) / 2.0), on(at, Vec2::new(w, h) / 2.0), on(at, Vec2::new(-w, h) / 2.0), bright);

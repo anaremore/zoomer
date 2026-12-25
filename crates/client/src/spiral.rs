@@ -456,17 +456,8 @@ fn edges(plot: &mut Plot) {
         (2660.0, 2765.0, 1.0),
     ] {
         let mut arrow = Shape::new();
-        arrow.cube(v(0.0, 1.75, 0.0), v(2.1, 1.0, 0.12), DARK);
         arrow.rod(v(0.0, 0.0, -0.05), v(0.0, 1.3, -0.05), 0.07, 5, CHROME);
-        arrow.glowing();
-        // Points away from the outside.
-        for k in [-0.5_f32, 0.35] {
-            let p = |x: f32, y: f32| v((x + k) * -outside, 1.75 + y, 0.07);
-            for up in [-1.0, 1.0] {
-                let q = [p(-0.25, 0.38 * up), p(0.05, 0.38 * up), p(0.35, 0.0), p(0.05, 0.0)];
-                arrow.quad(q[0], q[1], q[2], q[3], AMBER).quad(q[3], q[2], q[1], q[0], AMBER);
-            }
-        }
+        signs::bend(&mut arrow, v(0.0, 1.75, 0.06), (2.1, 1.0), outside < 0.0);
         let mut s = from;
         while s < to {
             plot.put(&arrow, outside * (HALF_ROAD + 0.95), 0.0, s, outside * -0.25);
