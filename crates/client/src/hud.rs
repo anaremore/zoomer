@@ -917,7 +917,7 @@ fn panels(
     controls: Res<Controls>,
     mut pinned: Local<bool>,
     mut help: Single<&mut Visibility, (With<HelpPanel>, Without<ComboPanel>, Without<StylePanel>)>,
-    mut combo: Single<&mut Visibility, (With<ComboPanel>, Without<StylePanel>)>,
+    combo: Single<(&mut Visibility, &mut Node), (With<ComboPanel>, Without<StylePanel>)>,
     mut style: Single<&mut Visibility, With<StylePanel>>,
     mut ordinary: Query<&mut Visibility, (With<Ordinary>, Without<HelpPanel>, Without<ComboPanel>, Without<StylePanel>)>,
 ) {
@@ -928,9 +928,17 @@ fn panels(
     // Only when asked for. The settings list every button.
     help.set_if_neq(show(*pinned));
     let endless = game.world.is_cut_up() || game.world.is_meet() || game.world.chase.is_some();
+    // In Getaway everybody's points are there. The style is on the card at the end.
+    let chase = game.world.chase.is_some();
     // Cut Up counts in a way of its own, and mini golf is quiet between two holes.
-    style.set_if_neq(show(!game.world.is_cut_up() && !game.world.is_meet() && (game.world.putt.is_none() || game.purse.total() > 0.0)));
+    style.set_if_neq(show(!chase && !game.world.is_cut_up() && !game.world.is_meet() && (game.world.putt.is_none() || game.purse.total() > 0.0)));
+    let (mut combo, mut place) = combo.into_inner();
     combo.set_if_neq(show(game.world.combo > 1 && !game.world.is_cut_up()));
+    // Below the points of four.
+    let top = px(if chase { 222 } else { 120 });
+    if place.top != top {
+        place.top = top;
+    }
     ordinary.iter_mut().for_each(|mut v| _ = v.set_if_neq(show(!endless)));
 }
 

@@ -54,7 +54,7 @@ for picture in "$raw"/*.png; do
 done
 
 if wanted shop; then
-    "$game" --menu-shots "$raw/menus" > "$raw/menus.log" || { grep FAIL "$raw/menus.log"; exit 1; }
+    "$game" --menu-shots "$raw/menus" --menu-part rest > "$raw/menus.log" || { grep FAIL "$raw/menus.log"; exit 1; }
     still "$raw/menus/shop-buddy.png" shop
 fi
 

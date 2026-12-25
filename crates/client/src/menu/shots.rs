@@ -1144,6 +1144,8 @@ fn script() -> Vec<Step> {
         Click(goods("bobble_dog"), 0.5),
         Release,
         RIGHT,
+        // On a roof, as on the front page. On a scooter they sit behind the driver.
+        Do(|w| w.resource_mut::<Settings>().car = CarKind::Coupe),
         Wait(1.0),
         Shot("shop-buddy"),
         LEFT,
