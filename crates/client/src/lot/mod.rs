@@ -278,12 +278,19 @@ fn all(road: Road) -> Vec<(CarKind, Transform)> {
 }
 
 fn parked(road: Road, m: &mut Shape) {
-    for (i, (kind, place)) in all(road).into_iter().enumerate() {
+    cars(road).for_each(|car| _ = m.add(&car, Transform::IDENTITY));
+}
+
+/// Each of them where it stands, with what lies under it.
+fn cars(road: Road) -> impl Iterator<Item = Shape> {
+    all(road).into_iter().enumerate().map(|(i, (kind, place))| {
+        let mut m = Shape::new();
         m.add(&crate::shade::shape(Kind::Own(kind)), place);
         if !hops(kind) {
             m.add(&garage::with_front_wheels(kind, paint(kind, i)), place);
         }
-    }
+        m
+    })
 }
 
 /// What one sees over the edges: the hedge, the street behind it and the town.
