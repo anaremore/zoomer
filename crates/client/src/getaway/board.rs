@@ -212,7 +212,6 @@ fn run(round: &Round, door: Option<String>) -> String {
             let close = (s - here.1).abs() < 16.0 && here.0 > VAN_X - 6.0;
             if close && w.car.speed.abs() > PULL_UP { "Slower!".into() } else { format!("Brake, and pull up on the {side}") }
         }
-        Some(_) if round.age() % (12 * TICK_RATE) < 4 * TICK_RATE => "Your van is waiting".into(),
         None if round.age() < 5 * TICK_RATE => match door {
             Some(key) => format!("Keep moving. {key} gets you out, and another car hides you"),
             None => "Keep moving. Another car hides you for a while".into(),

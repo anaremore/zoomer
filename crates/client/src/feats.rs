@@ -10,7 +10,7 @@ use std::{collections::VecDeque, f32::consts::TAU, ops::DerefMut};
 
 use bevy::{prelude::*, text::FontSize};
 use identity::friends::Code;
-use sim::{Event, Life, Mode, Road, Weather, World as Course};
+use sim::{Event, Life, Mode, Phase, Road, Weather, World as Course};
 
 use crate::{
     Game, NO_TRAFFIC,
@@ -370,7 +370,7 @@ const SHOWN_FOR: f32 = 6.0;
 #[derive(Component)]
 struct Unlocked(f32);
 
-/// Never over the road, nor over anything else to read: in the sky on the right while driving,
+/// Never over the road, nor over anything else to read: in the sky on the right at a meet,
 /// below the picture at the end of a round, and in the corner of a page.
 fn show(
     mut commands: Commands,
@@ -400,7 +400,9 @@ fn show(
         }
         return;
     }
-    if news.0.is_empty() {
+    // It is something in the shop, so it can wait until the round is over.
+    let drives = !menu.open && matches!(game.world.phase, Phase::Ready(_) | Phase::Playing) && !game.world.is_meet() && game.wreck.is_none();
+    if news.0.is_empty() || drives {
         return;
     }
     // At the end of a round played alone the card has a line for it.

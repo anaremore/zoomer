@@ -330,6 +330,8 @@ struct Before {
     gap: f32,
     since_hit: f32,
     near_misses: u32,
+    /// How long the run was at the last of them.
+    combo: u32,
 }
 
 fn listen(
@@ -379,8 +381,12 @@ fn listen(
         }
     }
     // Drifts keep a run going too, but these lines are about the cars that were missed.
-    if w.near_misses > before.near_misses && w.combo >= 4 {
-        moments.push(Moment::Streak);
+    // Once in a run is enough: after that the eyes belong on the road.
+    if w.near_misses > before.near_misses {
+        if before.combo < 4 && w.combo >= 4 {
+            moments.push(Moment::Streak);
+        }
+        before.combo = w.combo;
     }
     before.near_misses = w.near_misses;
 

@@ -1385,7 +1385,7 @@ fn advance(
                 let kind = game.world.car.kind;
                 let w = &game.world;
                 if w.chase.is_some() {
-                    game.say("JUST BORROWED", 1.4);
+                    // The board says that nobody knows this car.
                 } else if w.earned().is_some() {
                     game.say(format!("{}!\nFinish in it to keep it", kind.spec().name.to_uppercase()), 2.5);
                 } else if w.prize(w.ride).is_some() {
@@ -1422,8 +1422,11 @@ fn advance(
             Event::CutUp(left, tight, points) => {
                 game.tally.cut += points;
                 game.chain.cut = true;
-                let what = if tight { "THREADED IT" } else if left < 0.4 { "LAST SECOND" } else { "CUT UP" };
-                game.callouts.push(Callout::new(Kind::Cut, what, 1.0).worth(points));
+                // An ordinary one has no word, like any other near miss.
+                if tight || left < 0.4 {
+                    let what = if tight { "THREADED IT" } else { "LAST SECOND" };
+                    game.callouts.push(Callout::new(Kind::Cut, what, 1.0).worth(points));
+                }
             }
             Event::Sunk(hole, strokes) => {
                 let par = sim::putt::holes()[usize::from(hole)].par;

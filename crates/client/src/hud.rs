@@ -487,7 +487,7 @@ fn text(
             }
             Label::Strokes if race => {
                 let s = if w.near_misses == 1 { "" } else { "es" };
-                format!("race   {} near miss{s}", w.near_misses)
+                format!("{} near miss{s}", w.near_misses)
             }
             Label::Target if whose.is_some() => whose.clone().unwrap_or_default(),
             Label::Target if online && race => lives.clone(),
@@ -531,6 +531,7 @@ fn text(
             },
             Label::Detail => match w.phase {
                 _ if game.paused => "Click the window to keep playing".into(),
+                Phase::Ready(_) if game.intro().is_none() && crate::hexed::is_up(&game) => String::new(),
                 // Said again right before it starts, when everybody looks.
                 Phase::Ready(_) if game.intro().is_none() && let Some(silly) = game.silly => silly.rule.text().into(),
                 Phase::Ready(_) if game.intro().is_some() && let Some(d) = game.daily => {
@@ -674,13 +675,15 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
             format!("{} in {}:{:02}", crate::card::against_par(round.total(), sim::putt::par()), time / 60, time % 60)
         }
         Label::Detail if matches!(w.phase, Phase::Ready(_)) && game.intro().is_none() && !game.paused => match game.silly {
+            Some(_) if crate::hexed::is_up(game) => String::new(),
             Some(silly) => silly.rule.text().into(),
             None if all => "Nine holes. Fewest strokes wins".into(),
             None => format!("Holes {} to {end}. Fewest strokes win", first + 1),
         },
         Label::Detail if playing && !matches!(w.life, Life::Dying(_)) => match advice {
             Some(advice) => advice.into(),
-            None if fresh => crate::palace::hint(map, units),
+            // At the first one there is a board that says it, right beside the name.
+            None if fresh && round.hole > 0 => crate::palace::hint(map, units),
             None if strokes + 1 == sim::putt::MOST_STROKES && !round.done => "One stroke left on this hole".into(),
             None => String::new(),
         },
@@ -729,6 +732,7 @@ fn party_line(game: &Game, session: &Session) -> String {
     let Some(night) = night else { return String::new() };
     let event = crate::menu::part_number(&night);
     match game.silly {
+        Some(_) if crate::hexed::is_up(game) => event,
         Some(silly) => format!("{event}   {}", silly.rule.name()),
         None if night.is_last() => format!("{event}   Double points"),
         None => event,
@@ -789,23 +793,33 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
 fn bars(
     game: Res<Game>,
     mut bars: Query<(&Bar, &mut Node, &ChildOf), Without<Pin>>,
-    mut frames: Query<&mut Visibility>,
+    mut frames: Query<(&mut Visibility, &mut Node), (Without<Bar>, Without<Pin>)>,
     mut pins: Query<(&Pin, &mut Node), Without<Bar>>,
 ) {
     let w = &game.world;
     // Without an engine there is nothing to read off them.
-    let idle = |bar: &Bar| w.road.coasts() && (matches!(bar, Bar::Revs) || matches!(bar, Bar::Boost) && !rockets(w));
+    let idle = |bar: &Bar| match bar {
+        Bar::Revs => w.road.coasts(),
+        Bar::Boost => w.road.coasts() && !rockets(w),
+        // It fills up towards a stroke less, which there is only in golf.
+        Bar::Style => w.mode == Mode::Race || w.putt.is_some(),
+        Bar::Combo => false,
+    };
     for (bar, mut node, frame) in &mut bars {
-        if matches!(bar, Bar::Revs | Bar::Boost)
-            && let Ok(mut seen) = frames.get_mut(frame.0)
+        if !matches!(bar, Bar::Combo)
+            && let Ok((mut seen, mut frame)) = frames.get_mut(frame.0)
         {
             seen.set_if_neq(if idle(bar) { Visibility::Hidden } else { Visibility::Inherited });
+            // Nothing is below it, so its panel gets lower.
+            let display = if matches!(bar, Bar::Style) && idle(bar) { Display::None } else { Display::Flex };
+            if frame.display != display {
+                frame.display = display;
+            }
         }
         let v = match bar {
             Bar::Boost => w.boost,
             Bar::Revs => w.car.revs,
-            // It fills up towards a stroke less, which there is only in golf.
-            Bar::Style if w.mode == Mode::Race || w.putt.is_some() => 0.0,
+            Bar::Style if idle(bar) => 0.0,
             Bar::Style if w.style_strokes() >= MAX_STYLE_STROKES => 1.0,
             Bar::Style => (w.style / STYLE_PER_STROKE).fract(),
             Bar::Combo => w.combo_left / COMBO_SECONDS,
