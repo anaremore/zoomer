@@ -19,6 +19,7 @@ mod glass;
 mod holdem;
 mod kit;
 pub mod light;
+mod logos;
 mod lounge;
 mod outside;
 mod paving;
@@ -135,6 +136,11 @@ pub fn machine(i: usize, played: bool) -> Shape {
     for from in 0..if played { 1 } else { 3 } {
         m.add(&glass::third(from), reels::glass());
     }
+    if i == 3 && !played {
+        // What hangs over all of them, far enough away to be looked at by itself.
+        m.add(&logos::bunker(), Transform::from_xyz(0.0, 4.5, 0.0));
+    }
+    m.add(&logos::shown(characters::kind(i), played), Transform::IDENTITY);
     if played {
         m.add(&reels::played(characters::kind(i)), Transform::IDENTITY);
     }
@@ -168,11 +174,13 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     commands.spawn((tag.clone(), Mesh3d(meshes.add(cart.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Turn { home, speed: 0.3 })));
     for lever in [false, true] {
         let shapes = [0, 1, 2, 3].map(|kind| meshes.add(slots::moving(kind, lever).build()));
-        for machine in 0..casino::MACHINES {
+        // Only the cup has somebody on top.
+        for machine in (0..casino::MACHINES).filter(|i| lever || characters::kind(*i) == 0) {
             let part = reels::Part { machine, lever };
             commands.spawn((tag.clone(), Mesh3d(shapes[characters::kind(machine)].clone()), MeshMaterial3d(ink.clone()), reels::part_at(machine, lever), part));
         }
     }
+    logos::spawn(commands, meshes, ink, &tag);
     // Pushed in where nobody sits, so that nobody walks through them: see `reels::Pulled`.
     let stools = [0, 17].map(|machine| meshes.add(slots::pushed_in(machine).build()));
     for machine in (0..casino::MACHINES).filter(|i| !casino::TAKEN.contains(i)) {

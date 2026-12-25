@@ -77,10 +77,18 @@ const LEVEL: f32 = 0.55;
 
 /// Straight pieces round everything that is ink, with y going up from the baseline, and how wide the line is.
 pub fn outline(face: Face, text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
+    // Signs are never as near as what is written on cars.
+    if face == Face::Kanit { traced(face, text, ROUND, None) } else { traced(face, text, ROUND * 5.0, Some(LEVEL)) }
+}
+
+/// The same for letters that are bent and thickened before they are drawn, so their corners stay where they are.
+pub fn finely(face: Face, text: &str) -> Vec<Vec<(Vec2, Vec2)>> {
+    traced(face, text, ROUND * 2.5, Some(0.0)).0
+}
+
+fn traced(face: Face, text: &str, round: f32, level: Option<f32>) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
     let (plain, more) = face.font();
     let font = plain.as_scaled(DETAIL * more);
-    // Signs are never as near as what is written on cars.
-    let round = if face == Face::Kanit { ROUND } else { ROUND * 5.0 };
     let scale = DETAIL * more / plain.height_unscaled();
     let (mut x, mut last, mut all) = (0.0, None, Vec::new());
     for c in text.chars() {
@@ -107,14 +115,14 @@ pub fn outline(face: Face, text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
                 OutlineCurve::Cubic(a, b, c, d) => bend(at(a), at(b), at(c), at(d)),
             }
         }
-        all.push(if face == Face::Kanit { edges } else { straightened(&edges, round) });
+        all.push(match level { Some(level) => straightened(&edges, round, level), None => edges });
         x += font.h_advance(id);
     }
     (all, x)
 }
 
 /// The same outline without the corners that nobody would miss, of which some fonts have very many.
-fn straightened(edges: &[(Vec2, Vec2)], round: f32) -> Vec<(Vec2, Vec2)> {
+fn straightened(edges: &[(Vec2, Vec2)], round: f32, level: f32) -> Vec<(Vec2, Vec2)> {
     let mut done: Vec<(Vec2, Vec2)> = Vec::new();
     // Corners that have been left out since the last one that stays.
     let mut skipped: Vec<Vec2> = Vec::new();
@@ -136,7 +144,7 @@ fn straightened(edges: &[(Vec2, Vec2)], round: f32) -> Vec<(Vec2, Vec2)> {
     heights.sort_by(f32::total_cmp);
     let mut levels: Vec<f32> = Vec::new();
     for y in heights {
-        if levels.last().is_none_or(|l| y - l > LEVEL) {
+        if levels.last().is_none_or(|l| y - l > level) {
             levels.push(y);
         }
     }

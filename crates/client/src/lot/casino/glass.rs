@@ -90,9 +90,25 @@ pub fn drums(m: &mut Shape, kind: usize, win: Option<Size>) {
     }
 }
 
+/// The outline of a frame with fewer points in its corners, as there are 41 of each.
+fn outline(corner: Corner, size: (f32, f32)) -> Vec<Vec2> {
+    let all = corner.outline(size);
+    if all.len() < 24 { all } else { all.into_iter().enumerate().filter(|(i, _)| !matches!(i % 6, 1 | 4)).map(|(_, p)| p).collect() }
+}
+
+/// See `signs::rim` and `signs::sheet`.
+fn rim(m: &mut Shape, at: Vec3, (w, h): (f32, f32), corner: Corner, far: f32, wide: f32, color: Rgb) {
+    let [outer, inner] = [far, far + wide].map(|by| outline(corner.inside(by), (w - by * 2.0, h - by * 2.0)));
+    for i in 0..outer.len() {
+        let j = (i + 1) % outer.len();
+        let [a, b, c, d] = [inner[i], outer[i], outer[j], inner[j]].map(|p| at + p.extend(0.0));
+        m.quad(a, b, c, d, color);
+    }
+}
+
 /// From one outline to another, further to the front or further in. The color goes by the side.
 fn slope(m: &mut Shape, corner: [Corner; 2], size: [(f32, f32); 2], z: [f32; 2], color: impl Fn(Vec2) -> Rgb) {
-    let [a, b] = [0, 1].map(|k| corner[k].outline(size[k]).into_iter().map(|p| p.extend(z[k])).collect::<Vec<_>>());
+    let [a, b] = [0, 1].map(|k| outline(corner[k], size[k]).into_iter().map(|p| p.extend(z[k])).collect::<Vec<_>>());
     for i in 0..a.len() {
         let j = (i + 1) % a.len();
         let along = (a[j] - a[i]).truncate().normalize_or_zero();
@@ -234,13 +250,13 @@ pub fn window(m: &mut Shape, machine: usize, stops: [usize; 3]) {
     // Outside: a step in the color of the machine, and then the metal, whose edges are broken.
     let (step, foot) = (0.050, WIDE + 0.026);
     slope(m, [corner, corner], [grown(foot), grown(foot)], [-0.055, step], |_| body);
-    signs::rim(m, Vec3::Z * step, grown(foot), corner, 0.0, 0.014, body);
+    rim(m, Vec3::Z * step, grown(foot), corner, 0.0, 0.014, body);
     slope(m, [corner, corner], [grown(WIDE), grown(WIDE)], [step - 0.004, LIP - 0.014], |_| signs::fade(metal, 0x3A2038, 0.35));
     slope(m, [corner, corner], [grown(WIDE), grown(WIDE - 0.010)], [LIP - 0.014, LIP], |way| if way.y > 0.3 || way.x < -0.8 { signs::fade(metal, 0xFFFFFF, 0.45) } else { signs::fade(metal, 0x3A2038, 0.30) });
-    signs::rim(m, Vec3::Z * LIP, grown(WIDE - 0.010), corner, 0.0, WIDE - 0.010, metal);
+    rim(m, Vec3::Z * LIP, grown(WIDE - 0.010), corner, 0.0, WIDE - 0.010, metal);
     m.glowing();
     // Light comes out from under the metal.
-    signs::rim(m, Vec3::Z * (step - 0.004), grown(foot - 0.014), corner, 0.0, 0.013, who.glow);
+    rim(m, Vec3::Z * (step - 0.004), grown(foot - 0.014), corner, 0.0, 0.013, who.glow);
     slope(m, [small, small], [OPEN, FLOOR], [LIP, 0.0], |way| if way.y > 0.5 { DARK } else if way.y < -0.5 { signs::fade(who.glow, 0x6A2F4A, 0.45) } else { 0x2A2040 });
     drums(m, kind, None);
     for (reel, stop) in stops.into_iter().enumerate() {
@@ -262,8 +278,9 @@ pub fn window(m: &mut Shape, machine: usize, stops: [usize; 3]) {
         }
     }
     for at in lamps() {
-        lamp(m, at + Vec3::Z * 0.004, 0.0150, (0xD99A58, 0x9A5C34));
+        dollah::dim(m, at + Vec3::Z * 0.004, 0.0150);
     }
+    m.glowing();
     // Lamps need something dark around them, or nobody sees that they are on.
     let at = LIP + 0.004;
     if kind == 2 {
@@ -276,7 +293,7 @@ pub fn window(m: &mut Shape, machine: usize, stops: [usize; 3]) {
             }
         }
     } else {
-        signs::rim(m, Vec3::Z * at, grown(0.0360), corner.inside(WIDE - 0.0360), 0.0, 0.0270, [0x6A2E1E, 0x4C3038, INK, 0x1C4256][kind]);
+        rim(m, Vec3::Z * at, grown(0.0360), corner.inside(WIDE - 0.0360), 0.0, 0.0270, [0x6A2E1E, 0x4C3038, INK, 0x1C4256][kind]);
     }
     counter(m, machine);
 }
@@ -291,7 +308,7 @@ fn counter(m: &mut Shape, machine: usize) {
     m.lit();
     let mut rest = Shape::new();
     slope(&mut rest, [corner, corner], [(w + 0.030, h + 0.026); 2], [-0.12, 0.012], |_| signs::fade(metal, 0x3A2038, 0.35));
-    signs::rim(&mut rest, Vec3::Z * 0.012, (w + 0.030, h + 0.026), corner, 0.0, 0.013, metal);
+    rim(&mut rest, Vec3::Z * 0.012, (w + 0.030, h + 0.026), corner, 0.0, 0.013, metal);
     m.add(&rest, Transform::from_translation(foot));
     m.glowing();
     // What it is heard through.
@@ -300,7 +317,7 @@ fn counter(m: &mut Shape, machine: usize) {
             m.quad(v(x - 0.062, COUNTS.y + y - 0.006, -0.028), v(x + 0.062, COUNTS.y + y - 0.006, -0.028), v(x + 0.062, COUNTS.y + y + 0.006, -0.028), v(x - 0.062, COUNTS.y + y + 0.006, -0.028), DARK);
         }
     }
-    signs::sheet(m, foot, (w, h), corner, 0x241A38);
+    kit::fan(m, foot, &outline(corner, (w, h)), 0x241A38);
     for k in -1..=1 {
         chevron(m, foot + v(k as f32 * 0.085, 0.0, 0.004), 0.030, who.glow);
     }
@@ -357,10 +374,6 @@ pub fn line(m: &mut Shape) {
             m.quad(v(-x, y - h, z), v(x, y - h, z), v(x, y + h, z), v(-x, y + h, z), color);
         }
     }
-}
-
-pub fn finish(machine: usize) -> &'static symbols::Finish {
-    FINISHES[kind(machine)]
 }
 
 /// Whether a symbol is one that a machine of ours can show, for the kit of `reels`.

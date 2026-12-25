@@ -34,7 +34,7 @@ const CROSSES: f32 = 1.05;
 pub const LEANS: f32 = 0.197;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins(people::plugin).add_systems(Update, (spin, (figures, dollah::lives)).chain().after(Draw));
+    app.add_plugins((people::plugin, logos::plugin)).add_systems(Update, (spin, (figures, dollah::lives)).chain().after(Draw));
 }
 
 /// Everybody who sits at a machine, for whoever is in the casino.
@@ -113,9 +113,11 @@ struct Kit {
     digits: Vec<Handle<Mesh>>,
     /// By the kind as well, and then as it is, for a good win and for a jackpot.
     front: [[Handle<Mesh>; 3]; 4],
-    row: Handle<Mesh>,
-    /// What the list turns into at a jackpot, by the kind.
-    jackpot: [Handle<Mesh>; 4],
+    lists: [Handle<Mesh>; 4],
+    /// For the best line, and for the others.
+    rows: [Handle<Mesh>; 2],
+    /// What the list turns into at a jackpot.
+    jackpot: Handle<Mesh>,
     line: Handle<Mesh>,
     /// See `Size::lamps`.
     bulbs: Vec<Handle<Mesh>>,
@@ -142,8 +144,9 @@ impl Kit {
             symbols: FINISHES.map(|finish| THREE.map(|(what, _)| one(&|m| symbol(m, finish, what, Vec3::ZERO, 1.0)))),
             digits: (0..glass::DIGITS.len()).map(|i| one(&|m| glass::digit(m, i))).collect(),
             front: [0, 1, 2, 3].map(|kind| [None, Some(Size::Good), Some(Size::Jackpot)].map(|win| one(&|m| _ = m.add(&panel(kind, win), Transform::IDENTITY)))),
-            row: one(&characters::frame),
-            jackpot: [0, 1, 2, 3].map(|kind| one(&|m| characters::jackpot(m, kind))),
+            lists: [0, 1, 2, 3].map(|kind| one(&|m| logos::list(m, kind))),
+            rows: [0, 1].map(|line| one(&|m| logos::frame(m, line))),
+            jackpot: one(&logos::jackpot),
             line: one(&|m| {
                 glass::line(m);
                 let mut plate = Shape::new();
@@ -190,6 +193,13 @@ pub struct Mood {
     pub lost: bool,
 }
 
+impl Won {
+    /// How long ago the last pull at this machine was, if anybody sits there.
+    pub fn pulled(&self, machine: usize) -> Option<f32> {
+        self.moods.iter().find(|m| m.machine == machine).map(|m| m.age)
+    }
+}
+
 fn spin(
     mut commands: Commands,
     time: Res<Time<Real>>,
@@ -233,7 +243,8 @@ fn spin(
             let root = commands.spawn((place(play.machine.into()), Visibility::default())).id();
             let glass = commands.spawn((in_front(), Visibility::default(), ChildOf(root))).id();
             let front = commands.spawn((part(&kit.front[characters::kind(play.machine.into())][0], Visibility::Inherited), ChildOf(root))).id();
-            let row = commands.spawn((part(&kit.row, Visibility::Hidden), ChildOf(root))).id();
+            commands.spawn((part(&kit.lists[characters::kind(play.machine.into())], Visibility::Hidden), logos::Listed(play.machine.into()), ChildOf(root)));
+            let row = commands.spawn((part(&kit.rows[0], Visibility::Hidden), ChildOf(root))).id();
             let line = commands.spawn((part(&kit.line, Visibility::Hidden), ChildOf(glass))).id();
             let lights = commands.spawn((part(&kit.bulbs[0], Visibility::Hidden), ChildOf(glass))).id();
             let symbols = (0..15).map(|_| commands.spawn((part(&kit.digits[0], Visibility::Hidden), ChildOf(glass))).id()).collect();
@@ -440,9 +451,9 @@ fn spin(
         let on = size.filter(|(size, since)| (0.0..size.lasts()).contains(since));
         let kind = characters::kind(play.machine.into());
         if let Some((Size::Jackpot, _)) = on {
-            set(it.row, Some(Transform::IDENTITY), Some(&kit.jackpot[kind]));
+            set(it.row, Some(Transform::IDENTITY), Some(&kit.jackpot));
         } else {
-            set(it.row, which.map(|i| characters::won(kind, i)), Some(&kit.row));
+            set(it.row, which.map(logos::won), which.map(|i| &kit.rows[i.min(1)]));
         }
         let gold = match on { Some((Size::Jackpot, _)) => 2, Some((Size::Good, _)) if !it.dug => 1, _ => 0 };
         set(it.front, Some(Transform::IDENTITY), Some(&kit.front[kind][gold]));
@@ -542,14 +553,13 @@ fn in_front() -> Transform {
     glass() * Transform::from_xyz(0.0, 0.0, BEFORE)
 }
 
-/// Clean drums over the painted ones, whose machine this is, and what everything brings.
+/// Clean drums over the painted ones.
 fn panel(kind: usize, win: Option<Size>) -> Shape {
     let mut clean = Shape::new();
     clean.glowing();
     glass::drums(&mut clean, kind, win);
     let mut m = Shape::new();
     m.add(&clean, in_front());
-    characters::list(&mut m, kind);
     m
 }
 
@@ -557,13 +567,15 @@ fn panel(kind: usize, win: Option<Size>) -> Shape {
 #[cfg(test)]
 pub fn played(kind: usize) -> Shape {
     let mut m = panel(kind, None);
+    logos::list(&mut m, kind);
+    logos::jackpot(&mut m);
     let mut front = Shape::new();
     front.glowing();
     glass::line(&mut front);
     for i in 0..9 {
         let mut one = Shape::new();
         one.glowing();
-        symbol(&mut one, glass::finish(kind), REEL[(i * 3 + kind) % 20], Vec3::ZERO, 1.0);
+        symbol(&mut one, FINISHES[kind], REEL[(i * 3 + kind) % 20], Vec3::ZERO, 1.0);
         front.add(&one, on_drum(i % 3, (i / 3) as f32 - 1.0).expect("in sight"));
     }
     m.add(&front, in_front()).add(&glass::cheer(|k| k % 2 == kind % 2), glass());
@@ -719,7 +731,7 @@ pub struct Pulled {
 
 /// Where it is while nothing happens.
 pub fn part_at(machine: usize, lever: bool) -> Transform {
-    let at = if lever { characters::lever_at(characters::kind(machine)) } else { v(0.0, if characters::kind(machine) == 3 { 2.24 } else { 2.26 }, -0.40) };
+    let at = if lever { characters::lever_at(characters::kind(machine)) } else { v(0.0, 2.26, -0.40) };
     place(machine) * Transform::from_translation(at)
 }
 
@@ -756,18 +768,9 @@ fn figures(time: Res<Time<Real>>, game: Res<Game>, won: Res<Won>, mut all: Query
             home * Transform::from_rotation(Quat::from_rotation_x(-0.18 + 0.85 * pulled))
         } else {
             let own = t + part.machine as f32 * 1.7;
-            let kind = characters::kind(part.machine);
             let mut idle = Quat::from_rotation_y((own * 2.2).sin() * 0.22) * Quat::from_rotation_z((own * 2.6).sin() * 0.02);
             let mut goes = Vec3::ZERO;
-            if kind == 2 {
-                // This one digs: two shoves, and then it needs a rest.
-                let shove = |from: f32| ((own.rem_euclid(7.0) - from) / 1.4).clamp(0.0, 1.0);
-                let (a, b) = ((shove(0.0) * TAU).sin(), (shove(1.5) * TAU).sin());
-                idle = Quat::from_rotation_z(-0.105 * (a + b));
-                goes.x = 0.030 * ((shove(0.0) * PI).sin() + (shove(1.5) * PI).sin());
-            }
-            // Two of them have their nose on the side.
-            let bow = |much: f32| if matches!(kind, 1 | 2) { Quat::from_rotation_z(-much) } else { Quat::from_rotation_x(much) };
+            let bow = Quat::from_rotation_x;
             let (mut turn, mut size) = (Quat::IDENTITY, Vec3::ONE);
             match mood.and_then(|m| m.win) {
                 // It nods twice: not bad.
@@ -796,8 +799,7 @@ fn figures(time: Res<Time<Real>>, game: Res<Game>, won: Res<Won>, mut all: Query
                 let to = home.rotation.inverse() * (place_of(machine) - home.translation);
                 let since = since - 0.15 - to.length() * 0.05;
                 let much = smooth((since / 0.45).clamp(0.0, 1.0)) * smooth(((LOOKS - since) / 0.6).clamp(0.0, 1.0));
-                let way = if matches!(kind, 1 | 2) { (-to.z).atan2(to.x) } else { to.x.atan2(to.z) };
-                idle = idle.slerp(Quat::from_rotation_y(way) * bow(0.06 + 0.05 * (since * 5.0).sin()), much);
+                idle = idle.slerp(Quat::from_rotation_y(to.x.atan2(to.z)) * bow(0.06 + 0.05 * (since * 5.0).sin()), much);
                 goes = goes.lerp(Vec3::Y * 0.02 * (since * 5.0).sin().abs(), much);
             }
             home * Transform::from_translation(goes).with_rotation(idle * turn).with_scale(size)

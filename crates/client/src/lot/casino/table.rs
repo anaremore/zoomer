@@ -500,7 +500,7 @@ pub fn eyes(me: &Playing, behind: Transform, glance: Vec2) -> Option<Transform> 
     let felt = if chair < CHAIRS { v(TABLE.x, HEIGHT, -TABLE.s) } else { middle };
     let there = if chair >= MACHINES {
         let at = reels::place(chair - MACHINES);
-        let aim = Transform::from_translation(at * v(0.0, 1.62, 1.42)).looking_at(at * v(0.0, 1.50, -0.2), Vec3::Y);
+        let aim = Transform::from_translation(at * v(0.0, 1.62, 1.80)).looking_at(at * v(0.0, 1.53, -0.2), Vec3::Y);
         let look = Quat::from_rotation_y(-glance.x.clamp(-0.8, 0.8)) * aim.rotation * Quat::from_rotation_x(glance.y.clamp(-0.3, 0.3));
         aim.with_rotation(look)
     } else if me.above {

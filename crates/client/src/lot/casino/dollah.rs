@@ -313,7 +313,7 @@ fn runs(turn: usize) -> Shape {
     }
     for side in [-1.0f32, 1.0] {
         let mut plate = Shape::new();
-        for (at, far) in sign_lamps(side) {
+        for (at, far) in logos::bulbs(side < 0.0) {
             on(&mut plate, at, 0.030, far);
         }
         m.add(&plate, on_the_sign(side));
@@ -469,7 +469,7 @@ fn blade(m: &mut Shape, right: &[(f32, f32)], left: &[(f32, f32)], z: (f32, f32)
 }
 
 /// Bulbs along a line, off for now.
-fn dim(m: &mut Shape, at: Vec3, size: f32) {
+pub fn dim(m: &mut Shape, at: Vec3, size: f32) {
     m.glowing();
     let p = |i: usize| at + (Vec2::from_angle(i as f32 / 6.0 * TAU) * size).extend(0.0);
     for i in 0..6 {
@@ -500,9 +500,9 @@ fn body(m: &mut Shape) {
     for (i, (z, y, r)) in [(-0.30, 2.625, 0.085), (-0.46, 2.655, 0.105), (-0.65, 2.665, 0.115), (-0.84, 2.645, 0.10)].into_iter().enumerate() {
         let w = 0.74 - (i % 2) as f32 * 0.04;
         let across = [(-w - 0.06, 0.0), (-w - 0.045, 0.6), (-w, 1.0), (w, 1.0), (w + 0.045, 0.6), (w + 0.06, 0.0)].map(|(x, k)| (v(x, y, z), r * k));
-        worm(m, &across, 12, |_| if i % 2 == 0 { 0xF3E2BF } else { IVORY });
+        worm(m, &across, 9, |_| if i % 2 == 0 { 0xF3E2BF } else { IVORY });
         for x in [-0.46, 0.46] {
-            worm(m, &[(v(x - 0.035, y, z), r + 0.001), (v(x - 0.035, y, z), r + 0.012), (v(x + 0.035, y, z), r + 0.012), (v(x + 0.035, y, z), r + 0.001)], 12, |_| WINE);
+            worm(m, &[(v(x - 0.035, y, z), r + 0.004), (v(x - 0.035, y, z), r + 0.012), (v(x + 0.035, y, z), r + 0.012), (v(x + 0.035, y, z), r + 0.004)], 9, |_| WINE);
         }
     }
 }
@@ -532,7 +532,7 @@ fn nose(m: &mut Shape) {
         let mut eye = Shape::new();
         eye.glowing();
         for (r, z, color) in [(0.058, 0.0, OLD_GOLD), (0.046, 0.005, INK)] {
-            disk_of(&mut eye, v(0.0, 0.0, z), r, 18, color);
+            disk_of(&mut eye, v(0.0, 0.0, z), r, 14, color);
         }
         disk_of(&mut eye, v(-0.016, 0.004, 0.010), 0.013, 10, PAPER);
         m.add(&eye, Transform::from_xyz(side * x - side * 0.018, y - 0.055, z + 0.053));
@@ -598,10 +598,10 @@ fn tooth(m: &mut Shape, top: Vec3, w: f32, long: f32) {
 fn coin(m: &mut Shape, at: Vec3, turn: Quat, r: f32) {
     let mut it = Shape::new();
     let thick = 0.013;
-    it.lathe(Vec3::ZERO, &[(r, 0.0), (r, thick)], 10, |_| OLD_GOLD);
+    it.lathe(Vec3::ZERO, &[(r, 0.0), (r, thick)], 8, |_| OLD_GOLD);
     let p = |x: f32, z: f32, y: f32| v(x * r, y, z * r);
-    let edge = |i: usize| ((i as f32 / 10.0 * TAU).cos(), -(i as f32 / 10.0 * TAU).sin());
-    for i in 0..10 {
+    let edge = |i: usize| ((i as f32 / 8.0 * TAU).cos(), -(i as f32 / 8.0 * TAU).sin());
+    for i in 0..8 {
         let (a, b) = (edge(i), edge(i + 1));
         it.tri(v(0.0, thick, 0.0), p(a.0, a.1, thick), p(b.0, b.1, thick), GOLD);
     }
@@ -880,14 +880,14 @@ fn flank(m: &mut Shape) {
     // The wheel, in a dark arch.
     let hub = v(-0.47, 0.425, out);
     m.glowing();
-    disk_of(m, hub + Vec3::Z * 0.004, 0.340, 24, DARK);
+    disk_of(m, hub + Vec3::Z * 0.004, 0.340, 20, DARK);
     m.lit();
-    let arch: Vec<Vec<Vec3>> = [(0.330, 0.004), (0.332, 0.034), (0.356, 0.034), (0.366, 0.004)].map(|(r, z)| (0..=24).map(|i| i as f32 / 24.0 * TAU).map(|a| hub + v(a.cos() * r, a.sin() * r, z)).collect()).to_vec();
+    let arch: Vec<Vec<Vec3>> = [(0.330, 0.004), (0.332, 0.034), (0.356, 0.034), (0.366, 0.004)].map(|(r, z)| (0..=20).map(|i| i as f32 / 20.0 * TAU).map(|a| hub + v(a.cos() * r, a.sin() * r, z)).collect()).to_vec();
     for (i, two) in arch.windows(2).enumerate() {
         m.skin(&[two[1].clone(), two[0].clone()], |_, _| Some([OLD_GOLD, SHINE, OLD_GOLD][i]));
     }
-    m.lathe_z(hub, &[(0.297, 0.0), (0.300, 0.045), (0.285, 0.068), (0.225, 0.074), (0.225, 0.080), (0.158, 0.080), (0.158, 0.060)], 24, |i| [RUBBER, RUBBER, RUBBER, RUBBER, PAPER, IVORY_SHADE][i]);
-    m.lathe_z(hub, &[(0.158, 0.058), (0.140, 0.074), (0.118, 0.078), (0.072, 0.066), (0.060, 0.092), (0.030, 0.112), (0.0, 0.116)], 16, |i| [OLD_GOLD, GOLD, SHINE, ROSE, SHINE, GOLD][i]);
+    m.lathe_z(hub, &[(0.297, 0.0), (0.300, 0.045), (0.285, 0.068), (0.225, 0.074), (0.225, 0.080), (0.158, 0.080), (0.158, 0.060)], 20, |i| [RUBBER, RUBBER, RUBBER, RUBBER, PAPER, IVORY_SHADE][i]);
+    m.lathe_z(hub, &[(0.158, 0.058), (0.140, 0.074), (0.118, 0.078), (0.072, 0.066), (0.060, 0.092), (0.030, 0.112), (0.0, 0.116)], 14, |i| [OLD_GOLD, GOLD, SHINE, ROSE, SHINE, GOLD][i]);
     for i in 0..10 {
         let turn = Quat::from_rotation_z(i as f32 / 10.0 * TAU);
         let p = |x: f32, y: f32, z: f32| hub + turn * v(x, y, z);
@@ -963,43 +963,23 @@ fn on_the_sign(side: f32) -> Transform {
     Transform::from_translation(BOW + turn * Vec3::X * side * (SIGN.0 / 2.0 + 0.012)).with_rotation(turn)
 }
 
-/// The lamps around a plate, and which each is, counted from the corner under the bow along both ways to the far one.
-fn sign_lamps(side: f32) -> Vec<(Vec3, f32)> {
-    let (w, h) = (SIGN.0 - 0.18, SIGN.1 - 0.18);
-    let mut all = Vec::new();
-    signs::around(Vec3::Z * 0.030, (w, h), 0.240, |_, at| all.push((at, (at.x * side + w / 2.0 + at.y + h / 2.0) / 0.238)));
-    all
-}
-
 /// Two plates like the bow of a ship, so that one of them looks at the door and one along the aisle.
 fn sign(m: &mut Shape) {
-    let (w, h) = SIGN;
-    let bow = BOW;
-    let corner = Corner::Round(0.20);
+    let ((w, h), bow) = (SIGN, BOW);
     for side in [-1.0f32, 1.0] {
         let turn = Quat::from_rotation_y(side * PI / 4.0);
-        let mut it = Shape::new();
-        signs::board(&mut it, Vec3::ZERO, (w, h), corner, (0.13, 0.035), GOLD, VELVET);
-        it.glowing();
-        signs::rays(&mut it, Vec3::Z * 0.006, (w * 0.86, h * 0.80), Vec2::new(0.0, -0.22), 26, 0x3A2048);
-        signs::rim(&mut it, Vec3::Z * 0.012, (w, h), corner, 0.030, 0.125, 0x54203F);
-        signs::rim(&mut it, Vec3::Z * 0.034, (w, h), corner, 0.140, 0.026, ROSE);
-        it.lit();
-        signs::neon(&mut it, Face::Fat, "TOP", v(-0.03, 0.262, 0.040), 0.500, 1.4, ROSE);
-        signs::neon(&mut it, Face::Fat, "DOLLAH", v(0.0, -0.185, 0.040), 0.530, 1.66, SHINE);
-        sign_lamps(side).into_iter().for_each(|(at, _)| dim(&mut it, at, 0.030));
-        m.add(&it, on_the_sign(side));
+        m.add(&logos::board(side < 0.0), on_the_sign(side));
         // What holds the far end.
         let far = bow - turn * v(-side * (w - 0.42), h / 2.0 + 0.04, 0.10);
         m.rod(v(side * 0.60, 2.57, -0.70), far + Vec3::Y * 0.06, 0.030, 8, GOLD);
     }
     // A bow of gold in front, out of the roof and up to the tee.
     let bend = [(2.56, -0.36, 0.062), (2.68, -0.34, 0.056), (2.77, -0.20, 0.054), (2.83, 0.00, 0.056), (2.93, 0.105, 0.060), (3.10, 0.140, 0.066), (3.57, 0.155, 0.078), (4.05, 0.140, 0.064), (4.24, 0.085, 0.056), (4.32, 0.0, 0.050)];
-    worm(m, &bend.map(|(y, z, r)| (v(0.0, y, z), r)), 12, |_| GOLD);
+    worm(m, &bend.map(|(y, z, r)| (v(0.0, y, z), r)), 8, |_| GOLD);
     for (y, z, r) in [(2.95, 0.112, 0.074), (3.57, 0.155, 0.094), (4.16, 0.112, 0.074)] {
-        m.lathe(v(0.0, y - 0.035, z), &[(r - 0.02, 0.0), (r, 0.012), (r, 0.058), (r - 0.02, 0.070)], 12, |i| if i == 1 { SHINE } else { OLD_GOLD });
+        m.lathe(v(0.0, y - 0.035, z), &[(r - 0.02, 0.0), (r, 0.012), (r, 0.058), (r - 0.02, 0.070)], 10, |i| if i == 1 { SHINE } else { OLD_GOLD });
     }
-    m.lathe(v(0.0, TEE, -0.02), &[(0.05, 0.0), (0.075, 0.05), (0.095, 0.12), (0.20, 0.20), (0.235, 0.235), (0.235, 0.265), (0.20, 0.27)], 18, |i| [OLD_GOLD, PAPER, PAPER, IVORY, ROSE, PAPER][i]);
+    m.lathe(v(0.0, TEE, -0.02), &[(0.05, 0.0), (0.075, 0.05), (0.095, 0.12), (0.20, 0.20), (0.235, 0.235), (0.235, 0.265), (0.20, 0.27)], 14, |i| [OLD_GOLD, PAPER, PAPER, IVORY, ROSE, PAPER][i]);
 }
 
 /// Where the tee under him begins.

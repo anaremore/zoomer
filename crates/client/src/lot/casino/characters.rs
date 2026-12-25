@@ -1,9 +1,9 @@
 //! The four kinds of machines in the casino: what they are called, what they look like, who stands on top, and what they
 //! have to say. The reels are the same in all of them.
 
-use protocol::slots::{REEL, STAKE, Symbol, THREE, pays};
+use protocol::slots::{REEL, Symbol};
 
-use super::{glass::Size, symbols::{INK, symbol}, *};
+use super::{glass::Size, symbols::INK, *};
 
 const STEEL: Rgb = 0xC9D2D6;
 const RUBBER: Rgb = 0x3F3935;
@@ -111,7 +111,6 @@ pub fn remark(machine: usize, pull: u32, stops: [u8; 3], brings: u32) -> Option<
 const FRONT: f32 = -0.05;
 /// Before this lies the list of whoever plays, so the names stay behind it.
 const NAME: f32 = -0.190;
-const DARK: Rgb = 0x2B2140;
 const BRIGHT: Rgb = 0xF4F1E6;
 const SMOKE: Rgb = 0x4C5663;
 const SKIN: Rgb = 0xFBF4E4;
@@ -303,8 +302,6 @@ fn trophy(m: &mut Shape, machine: usize) {
     for (i, two) in inside.windows(2).enumerate() {
         m.tri(low, v(two[0].0, two[0].1, low.z), v(two[1].0, two[1].1, low.z), if i % 2 == 0 { 0x241A40 } else { 0x3F3158 });
     }
-    write(m, Face::Slab, "Mulligan", v(0.0, 2.050, NAME), 0.225, 0.66, GOLD);
-    write(m, Face::Slab, "Millions", v(0.0, 1.875, NAME), 0.225, 0.69, LIGHT);
     m.lit();
     deck(m, 0.44, (who.body, deep, GOLD), 0xFF5A45);
     // Last light on the ninth: it went past the hole, and it still counts.
@@ -361,7 +358,9 @@ fn truck(m: &mut Shape, machine: usize) {
     let who = &ALL[1];
     let (deep, shade) = (0x8E4632, 0xA85A3C);
     tower(m, &[(0.0, 0.34, -0.13), (0.14, 0.34, -0.13)], -0.62, |_| (INK, INK));
-    tower(m, &[(0.14, 0.37, FRONT), (0.90, 0.40, FRONT), (1.76, 0.42, -0.22), (1.76, 0.365, -0.185), (2.20, 0.335, -0.215)], -0.62, |i| (if i == 1 { deep } else { who.body }, [shade, who.body, shade, who.body][i]));
+    tower(m, &[(0.14, 0.37, FRONT), (0.90, 0.40, FRONT), (1.76, 0.42, -0.22), (1.76, 0.365, -0.185), (2.03, 0.350, -0.205)], -0.62, |i| (if i == 1 { deep } else { who.body }, [shade, who.body, shade, who.body][i]));
+    // It ends behind its name, but whoever looks down from above sees the lid.
+    m.floor((-0.350, 0.350), (-0.62, -0.205), 2.03, who.body);
     for side in [-1.0f32, 1.0] {
         let x = side * 0.385;
         // A fender over a tire, which has white on its wall.
@@ -378,27 +377,7 @@ fn truck(m: &mut Shape, machine: usize) {
             dot(&mut wheel, Vec3::Z * k as f32 * 0.004, r, 10, color);
         }
         m.add(&wheel, Transform::from_xyz(side * 0.440, 0.165, -0.12).with_rotation(Quat::from_rotation_y(side * FRAC_PI_2)));
-        // Pipes behind the cab: what one sees of it over everybody's heads.
-        m.rod(v(side * 0.415, 1.74, -0.36), v(side * 0.415, 2.56, -0.36), 0.030, 6, STEEL);
-        m.rod(v(side * 0.415, 2.27, -0.36), v(side * 0.415, 2.46, -0.36), 0.042, 6, BRIGHT);
-        m.quad(v(side * 0.415 - 0.030, 2.56, -0.33), v(side * 0.415 + 0.030, 2.56, -0.33), v(side * 0.415 + 0.030, 2.59, -0.39), v(side * 0.415 - 0.030, 2.59, -0.39), INK);
     }
-    // The visor, with the lamps of something wide.
-    let visor = [(0.445, 2.185, -0.035), (0.445, 2.255, -0.075)];
-    tower(m, &[visor[0], visor[1], (2.28, 0.40, -0.56)].map(|r| if r.0 < 1.0 { (r.1, r.0, r.2) } else { r }), -0.56, |i| [(who.trim, who.trim), (0xF4C25A, 0xF4C25A)][i]);
-    m.quad(v(-0.445, 2.185, -0.215), v(0.445, 2.185, -0.215), v(0.445, 2.185, -0.035), v(-0.445, 2.185, -0.035), 0x6A3626);
-    m.glowing();
-    for k in -2..=2 {
-        glass::lamp(m, v(k as f32 * 0.185, 2.220, -0.050), 0.026, (0xFFE2A6, 0xF08A24));
-    }
-    // A windscreen, with the name on it.
-    let screen = |m: &mut Shape, w: f32, (low, high): (f32, f32), z: f32, color: Rgb| _ = m.quad(v(-w, low, z), v(w, low, z), v(w - 0.024, high, z), v(-w + 0.024, high, z), color);
-    screen(m, 0.352, (1.772, 2.178), NAME + 0.008, who.glow);
-    screen(m, 0.336, (1.788, 2.162), NAME + 0.012, 0x2A2348);
-    m.quad(v(-0.326, 1.800, NAME + 0.016), v(-0.245, 1.800, NAME + 0.016), v(-0.120, 2.150, NAME + 0.016), v(-0.306, 2.150, NAME + 0.016), 0x3B3560);
-    write(m, Face::Stencil, "TOW", v(0.0, 2.075, NAME + 0.020), 0.265, 0.56, who.glow);
-    write(m, Face::Stencil, "MONEY", v(0.0, 1.885, NAME + 0.020), 0.235, 0.61, LIGHT);
-    m.lit();
     deck(m, 0.44, (who.body, deep, who.glow), 0xFFC53A);
     // Five level bars, and two eyes that have seen you park.
     pane(m, (-0.215, 0.215), (0.475, 0.850), FRONT + 0.006, 0x1A1426);
@@ -449,25 +428,8 @@ fn truck(m: &mut Shape, machine: usize) {
 fn digger(m: &mut Shape, machine: usize) {
     let who = &ALL[2];
     let (deep, iron) = (0xA8641A, who.trim);
-    tower(m, &[(0.10, 0.30, FRONT), (0.90, 0.40, FRONT), (1.76, 0.42, -0.22), (1.76, 0.33, -0.21), (2.15, 0.33, -0.21)], -0.62, |i| (if i == 1 { deep } else { who.body }, [deep, who.body, deep, deep][i]));
-    // A cage around the name: one can look through between them.
-    for side in [-1.0f32, 1.0] {
-        for (z, color) in [(-0.17, iron), (-0.52, 0x3A3532)] {
-            crate_of(m, (side * 0.418, 0.027), (1.72, 2.225), (z - 0.027, z + 0.027), color);
-        }
-        for k in 0..3 {
-            let (y, w) = (1.81 + k as f32 * 0.155, 0.027);
-            m.quad(v(side * 0.418 - w, y, -0.139), v(side * 0.418 + w, y + 0.040, -0.139), v(side * 0.418 + w, y + 0.095, -0.139), v(side * 0.418 - w, y + 0.055, -0.139), who.body);
-        }
-    }
-    tower(m, &[(2.225, 0.45, -0.115), (2.262, 0.45, -0.115), (2.262, 0.45, -0.60)], -0.60, |i| [(iron, iron), (0x6A6058, iron)][i]);
-    m.quad(v(-0.45, 2.225, -0.60), v(0.45, 2.225, -0.60), v(0.45, 2.225, -0.115), v(-0.45, 2.225, -0.115), 0x2A2628);
-    m.glowing();
-    signs::sheet(m, v(0.0, 1.958, NAME), (0.655, 0.372), Corner::Cut(0.03), who.glow);
-    signs::sheet(m, v(0.0, 1.958, NAME + 0.004), (0.625, 0.342), Corner::Cut(0.024), 0x2A2348);
-    write(m, Face::Block, "BUNKER", v(0.0, 2.040, NAME + 0.008), 0.190, 0.57, who.glow);
-    write(m, Face::Block, "BUSTER", v(0.0, 1.878, NAME + 0.008), 0.190, 0.57, LIGHT);
-    m.lit();
+    tower(m, &[(0.10, 0.30, FRONT), (0.90, 0.40, FRONT), (1.76, 0.42, -0.22), (1.76, 0.33, -0.21), (2.03, 0.33, -0.21)], -0.62, |i| (if i == 1 { deep } else { who.body }, [deep, who.body, deep, deep][i]));
+    m.floor((-0.33, 0.33), (-0.62, -0.21), 2.03, deep);
     deck(m, 0.44, (who.body, iron, who.glow), 0xFF5A45);
     // Sand all over the desk.
     for (x, w, h) in [(-0.33, 0.12, 0.060), (-0.20, 0.10, 0.036), (0.36, 0.08, 0.048)] {
@@ -576,18 +538,7 @@ fn house(m: &mut Shape, machine: usize) {
         }
     }
     crate_at(m, v(0.30, 2.36, -0.42), v(0.11, 0.30, 0.13), 0xA04A38);
-    m.glowing();
-    signs::sheet(m, v(0.0, 1.930, NAME), (0.770, 0.320), Corner::Round(0.02), who.glow);
-    signs::sheet(m, v(0.0, 1.930, NAME + 0.004), (0.742, 0.292), Corner::Round(0.02), DARK);
-    write(m, Face::Slab, "FORE!", v(0.0, 2.005, NAME + 0.008), 0.255, 0.68, 0xFF6A4E);
-    write(m, Face::Slab, "CLOSURE", v(0.0, 1.850, NAME + 0.008), 0.165, 0.68, LIGHT);
-    // Somebody is still up there.
-    dot(m, v(0.0, 2.205, NAME - 0.008), 0.080, 8, trim);
-    dot(m, v(0.0, 2.205, NAME - 0.004), 0.063, 8, 0xFFC85A);
-    for x in [-0.021, 0.021] {
-        dot(m, v(x, 2.200, NAME), 0.013, 5, INK);
-    }
-    m.lit();
+    crate_at(m, v(0.30, 2.52, -0.42), v(0.14, 0.035, 0.16), trim);
     deck(m, 0.44, (0xCF6A48, 0x8E3A30, who.glow), 0xFFC53A);
     // The porch: two posts, a door with a notice on it, and boards over the windows.
     for side in [-1.0f32, 1.0] {
@@ -621,178 +572,6 @@ fn house(m: &mut Shape, machine: usize) {
     write(&mut word, Face::Stencil, "BYE", Vec3::ZERO, 0.125, 0.20, INK);
     m.add(&word, Transform::from_xyz(-0.105, 0.134, 0.078).with_rotation(Quat::from_rotation_x(-1.30)));
     coins(m, machine, 2, 0.060, v(0.130, 0.160, 0.070));
-}
-
-/// The middle of the list over the glass.
-const LIST: Vec3 = Vec3::new(0.0, 1.98, -0.168);
-
-/// Where each of the lines that `THREE` names is in the list of a kind, around `LIST`, and how large: the cup has them
-/// in an arch, the truck in a rack of plates, the digger in the ground with the best one at the bottom, and the house
-/// in its rooms.
-fn rows(kind: usize) -> [((f32, f32), (f32, f32)); 6] {
-    match kind {
-        0 => [((0.0, 0.122), (0.290, 0.200)), ((-0.236, -0.033), (0.226, 0.092)), ((0.0, -0.033), (0.226, 0.092)), ((0.236, -0.033), (0.226, 0.092)), ((-0.236, -0.137), (0.226, 0.092)), ((0.0, -0.137), (0.226, 0.092))],
-        1 => [((-0.239, -0.029), (0.240, 0.334)), ((0.126, 0.086), (0.470, 0.104)), ((0.006, -0.029), (0.230, 0.104)), ((0.246, -0.029), (0.230, 0.104)), ((0.006, -0.144), (0.230, 0.104)), ((0.246, -0.144), (0.230, 0.104))],
-        2 => [((0.0, -0.133), (0.660, 0.112)), ((0.0, -0.034), (0.660, 0.078)), ((0.168, 0.045), (0.324, 0.072)), ((-0.168, 0.045), (0.324, 0.072)), ((0.168, 0.120), (0.324, 0.070)), ((-0.168, 0.120), (0.324, 0.070))],
-        _ => [((0.0, 0.168), (0.390, 0.104)), ((-0.187, 0.050), (0.364, 0.090)), ((0.187, 0.050), (0.364, 0.090)), ((-0.187, -0.050), (0.364, 0.090)), ((0.187, -0.050), (0.364, 0.090)), ((-0.187, -0.150), (0.364, 0.090))],
-    }
-}
-
-/// What two or one of something bring, as the rules have it.
-fn fewer(what: Symbol, count: usize) -> u32 {
-    let stop = |what: Symbol| REEL.iter().position(|s| *s == what).expect("on every reel") as u8;
-    pays([0, 1, 2].map(|i| stop(if i < count { what } else { Symbol::Tire }))) * STAKE
-}
-
-/// Around the line that has won: a frame, for a middle and a size of one.
-pub fn won(kind: usize, line: usize) -> Transform {
-    let ((x, y), (w, h)) = rows(kind)[line];
-    Transform::from_translation(LIST + v(x, y, 0.014)).with_scale(v(w / 0.300, h / 0.100, 1.0))
-}
-
-pub fn frame(m: &mut Shape) {
-    signs::rim(m, Vec3::ZERO, (0.312, 0.112), Corner::Round(0.02), 0.0, 0.014, RED);
-    signs::rim(m, Vec3::Z * 0.004, (0.308, 0.108), Corner::Round(0.02), 0.0, 0.007, LIGHT);
-}
-
-/// What the list of a kind is on, with an edge: the outline of its sign.
-fn paper(m: &mut Shape, kind: usize, layer: i32, (edge, face): (Rgb, Option<Rgb>)) {
-    for (i, color) in [Some(edge), face].into_iter().enumerate() {
-        let Some(color) = color else { continue };
-        let (at, less) = (LIST + Vec3::Z * (layer + i as i32) as f32 * 0.004, i as f32);
-        match kind {
-            0 => {
-                let r = 0.374 - less * 0.012;
-                let dots: Vec<Vec2> = arch(r).into_iter().map(|p| Vec2::new(p.0, if p.1 < 1.8 { p.1 + (0.374 - r) } else { p.1 }) - Vec2::Y * LIST.y).collect();
-                kit::fan(m, at, &dots, color);
-            }
-            3 => {
-                let (w, low, eave, top) = (0.385 - less * 0.012, -0.206 + less * 0.012, 0.112 - less * 0.008, 0.366 - less * 0.016);
-                kit::fan(m, at, &[(-w, low), (w, low), (w, eave), (0.0, top), (-w, eave)].map(Vec2::from), color);
-            }
-            _ => signs::sheet(m, at, ([0.0, 0.760, 0.700][kind] - less * 0.020, [0.0, 0.420, 0.416][kind] - less * 0.020), Corner::Cut(0.012), color),
-        }
-    }
-}
-
-/// What the list turns into for whoever has won all there is. It covers everything on it, and how much it is the window
-/// below counts.
-pub fn jackpot(m: &mut Shape, kind: usize) {
-    m.glowing();
-    paper(m, kind, 11, (GOLD, Some(0x7A1A30)));
-    let c = LIST + v(0.0, [-0.015, 0.0, 0.0, -0.020][kind], 0.0);
-    // Rays as far as its edge.
-    let mut inside = Shape::new();
-    paper(&mut inside, kind, 0, (GOLD, None));
-    let edge: Vec<[Vec2; 2]> = inside.faces().map(|f| [f.at[1] - c, f.at[2] - c].map(|p| p.truncate() * 0.96)).collect();
-    let far = |a: f32| {
-        let way = Vec2::from_angle(a);
-        way * edge.iter().filter_map(|[p, q]| {
-            let (side, across) = (*q - *p, way.perp_dot(*q - *p));
-            let (t, u) = (p.perp_dot(side) / across, p.perp_dot(way) / across);
-            (across.abs() > 1e-6 && t > 0.0 && (0.0..=1.0).contains(&u)).then_some(t)
-        }).fold(0.0, f32::max)
-    };
-    for i in 0..18 {
-        let at = |k: f32| (far((i as f32 + k) / 18.0 * TAU)).extend(0.052);
-        m.tri(c + Vec3::Z * 0.052, c + at(0.0), c + at(0.5), 0x9A2846);
-    }
-    for (by, z, color) in [(v(0.006, -0.007, 0.0), 0.056, 0x35101E), (Vec3::ZERO, 0.060, GOLD)] {
-        write(m, Face::Fat, "JACKPOT", c + by + Vec3::Z * z, 0.270, 0.67, color);
-    }
-}
-
-/// What everything brings, for whoever plays. It takes the place of the name.
-pub fn list(m: &mut Shape, kind: usize) {
-    let who = &ALL[kind];
-    m.glowing();
-    paper(m, kind, 0, (who.glow, (kind != 2).then_some(DARK)));
-    let at = |x: f32, y: f32, layer: i32| LIST + v(x, y, layer as f32 * 0.004);
-    let bar = |m: &mut Shape, (x, y): (f32, f32), (w, h): (f32, f32), layer: i32, color: Rgb| signs::sheet(m, at(x, y, layer), (w, h), Corner::Cut(0.012), color);
-    match kind {
-        0 => {
-            // A laurel frame for the bird.
-            signs::rim(m, at(0.0, 0.122, 2), (0.290, 0.200), Corner::Round(0.05), 0.0, 0.006, GOLD);
-        }
-        1 => {
-            for ((x, y), (w, h)) in rows(1) {
-                bar(m, (x, y), (w, h), 2, 0xDDE3E0);
-                for side in [-1.0, 1.0] {
-                    dot(m, at(x + side * (w / 2.0 - 0.012), y + h / 2.0 - 0.012, 3), 0.0055, 6, 0x7D8C94);
-                }
-            }
-        }
-        2 => {
-            for (y, h, color) in [(0.182, 0.040, 0x7CCFD0), (0.123, 0.078, 0x3F9058), (0.045, 0.078, 0xEBC27A), (-0.034, 0.080, 0xC98448), (-0.134, 0.120, 0x4A2438)] {
-                pane(m, (-0.340, 0.340), (LIST.y + y - h / 2.0, LIST.y + y + h / 2.0), LIST.z + 0.004, color);
-            }
-        }
-        _ => {
-            for i in 1..6 {
-                let ((x, y), (w, h)) = rows(3)[i];
-                bar(m, (x, y), (w, h), 2, 0x3D3158);
-            }
-            signs::rim(m, at(0.0, 0.168, 2), (0.390, 0.104), Corner::Cut(0.02), 0.0, 0.006, GOLD);
-        }
-    }
-    let (dark, bright) = (0x2B2140, if kind == 1 { 0xB23A24 } else { GOLD });
-    for (i, (what, times)) in THREE.into_iter().enumerate() {
-        let ((x, y), (w, h)) = rows(kind)[i];
-        let (text, special) = if what == Symbol::Flag { ("BUNKER".into(), true) } else { (crate::finale::thousands(times * STAKE), i == 0) };
-        // Bright ground takes dark letters.
-        let plain = if kind == 1 || kind == 2 && matches!(i, 2 | 3) { dark } else { LIGHT };
-        let color = if special && !(kind == 2 && i == 2) { bright } else { plain };
-        let small = match i { 0 => format!("2 = {}   1 = {}", fewer(what, 2), fewer(what, 1)), 1 => format!("2 = {}", fewer(what, 2)), _ => String::new() };
-        if i == 0 && kind < 2 {
-            // The best one stands over what it brings.
-            let size = if kind == 0 { 0.62 } else { 1.0 };
-            symbol(m, glass::finish(kind), what, at(x, y + h * if kind == 0 { 0.21 } else { 0.20 }, 5), size);
-            write(m, Face::Slab, &text, at(x, y - h * if kind == 0 { 0.23 } else { 0.20 }, 5), if kind == 0 { 0.108 } else { 0.120 }, w * 0.86, color);
-            if kind == 0 {
-                // There is no room under it, so they are left and right.
-                for (side, count) in [(-1.0, 2), (1.0, 1)] {
-                    write(m, Face::Slab, &format!("{count} = {}", fewer(what, count)), at(side * 0.226, 0.054, 5), 0.054, 0.155, 0xD6C6DE);
-                }
-            } else {
-                write(m, Face::Slab, &small, at(x, y - h * 0.385, 5), 0.050, w * 0.92, plain);
-            }
-            continue;
-        }
-        let size = (h * if i == 0 { 0.80 } else { 0.92 } / symbols::BOX.1).min(w * 0.42 / symbols::BOX.0);
-        let left = x - w / 2.0 + size * symbols::BOX.0 / 2.0 + 0.008;
-        symbol(m, glass::finish(kind), what, at(left, y, 5), size);
-        let (from, to) = (left + size * symbols::BOX.0 / 2.0 + 0.008, x + w / 2.0 - 0.010);
-        // Two of them bring something as well: that is behind it where there is room, and in the arch it has a place of its own.
-        let end = if small.is_empty() || kind == 0 { to } else { mix(from, to, if kind == 3 { 0.60 } else { 0.52 }) };
-        write(m, Face::Slab, &text, at((from + end) / 2.0, y, 5), (h * 0.80).min(0.090), end - from, color);
-        if end < to {
-            if i == 0 && kind == 3 {
-                for (up, count) in [(0.018, 2), (-0.022, 1)] {
-                    write(m, Face::Slab, &format!("{count} = {}", fewer(what, count)), at((end + to) / 2.0 + 0.004, y + up, 5), 0.044, to - end - 0.012, 0xD6C6DE);
-                }
-            } else {
-                write(m, Face::Slab, &small, at((end + to) / 2.0 + 0.006, y, 5), 0.056, to - end - 0.016, if plain == dark { dark } else { 0xE2D4E4 });
-            }
-        }
-    }
-    match kind {
-        0 => {
-            // Two sevens bring something as well.
-            for x in [0.160, 0.205] {
-                symbol(m, glass::finish(0), Symbol::Seven, at(x, -0.137, if x < 0.2 { 2 } else { 7 }), 0.36);
-            }
-            write(m, Face::Slab, &fewer(Symbol::Seven, 2).to_string(), at(0.285, -0.137, 5), 0.066, 0.09, LIGHT);
-        }
-        1 => {
-            bar(m, (0.0, 0.176), (0.740, 0.048), 2, who.glow);
-            write(m, Face::Stencil, "TOW MONEY", at(-0.170, 0.176, 3), 0.054, 0.36, dark);
-            write(m, Face::Road, "THREE IN A ROW", at(0.190, 0.176, 3), 0.044, 0.33, dark);
-        }
-        2 => _ = write(m, Face::Block, "BUNKER BUSTER", at(0.0, 0.182, 3), 0.036, 0.62, dark),
-        _ => {
-            write(m, Face::Slab, "Fore!closure", at(0.187, -0.150, 5), 0.060, 0.33, 0xFF7A5E);
-        }
-    }
 }
 
 /// Where the lever of a kind begins. The two that are wide at the top stand further out, or the frame hides them.
@@ -842,116 +621,44 @@ pub fn lever(kind: usize) -> Shape {
     m
 }
 
-/// Who stands on top: from the middle of the roof, half a meter high.
-pub fn figure(kind: usize) -> Shape {
+/// Who stands on the cup: from the middle of the roof, half a meter high. The others have theirs in the name.
+pub fn figure() -> Shape {
     let mut m = Shape::new();
-    match kind {
-        0 => {
-            // A golf ball of good family.
-            let up = Vec3::Y * 0.055;
-            m.lathe(up, &[(0.15, 0.0), (0.075, 0.055), (0.075, 0.115)], 7, |i| if i == 0 { GOLD } else { 0xD99B2B });
-            let c = v(0.0, 0.25, 0.0) + up;
-            // Drawn with its shade, so that its face stays clean.
-            m.glowing().lathe(c, &[(0.075, -0.147), (0.146, -0.076), (0.166, 0.0), (0.150, 0.068)], 12, |i| [SHADE, SKIN, SKIN][i]);
-            for (turn, y, r) in [(0.72f32, 0.030, 0.158), (1.02, -0.012, 0.162), (0.66, -0.062, 0.152)] {
-                for side in [-1.0f32, 1.0] {
-                    let mut dent = Shape::new();
-                    dent.glowing();
-                    dot(&mut dent, v(0.0, y, r + 0.006), 0.015, 5, SHADE);
-                    m.add(&dent, Transform::from_translation(c).with_rotation(Quat::from_rotation_y(side * turn)));
-                }
-            }
-            m.lit().lathe(c + Vec3::Y * 0.060, &[(0.168, 0.0), (0.145, 0.085), (0.0, 0.125)], 8, |i| if i == 0 { 0x2E7D78 } else { 0x4FA79B });
-            m.block((c.y + 0.052, c.y + 0.068), (0.12, 0.10, 0.26), (0.12, 0.10, 0.26), 0xD99B2B);
-            for side in [-1.0f32, 1.0] {
-                dot(&mut m, c + v(side * 0.055, 0.012, 0.166), 0.028, 8, INK);
-                dot(&mut m, c + v(side * 0.055 + 0.008, 0.022, 0.171), 0.009, 5, SKIN);
-                // Two fat drops that touch, with their ends up. What is below them in the middle keeps them from being a grin.
-                let p = |x: f32, y: f32| c + v(side * x, y, 0.180 - x * x * 3.4);
-                for [a, b, d] in [[(0.0, -0.040), (0.016, -0.066), (0.044, -0.082)], [(0.0, -0.040), (0.044, -0.082), (0.040, -0.042)], [(0.040, -0.042), (0.044, -0.082), (0.078, -0.072)], [(0.078, -0.072), (0.112, -0.028), (0.040, -0.042)], [(0.078, -0.072), (0.116, -0.054), (0.112, -0.028)]] {
-                    let [a, b, d] = [a, b, d].map(|q| p(q.0, q.1));
-                    if side > 0.0 { m.tri(a, b, d, 0x6A3A2A) } else { m.tri(a, d, b, 0x6A3A2A) };
-                }
-                let tie = c + v(0.0, -0.160, 0.115);
-                let (a, b) = (tie + v(side * 0.090, 0.042, 0.0), tie + v(side * 0.090, -0.042, 0.0));
-                if side > 0.0 { m.tri(tie, b, a, RED) } else { m.tri(tie, a, b, RED) };
-            }
+    // A golf ball of good family.
+    let up = Vec3::Y * 0.055;
+    m.lathe(up, &[(0.15, 0.0), (0.075, 0.055), (0.075, 0.115)], 7, |i| if i == 0 { GOLD } else { 0xD99B2B });
+    let c = v(0.0, 0.25, 0.0) + up;
+    // Drawn with its shade, so that its face stays clean.
+    m.glowing().lathe(c, &[(0.075, -0.147), (0.146, -0.076), (0.166, 0.0), (0.150, 0.068)], 12, |i| [SHADE, SKIN, SKIN][i]);
+    for (turn, y, r) in [(0.72f32, 0.030, 0.158), (1.02, -0.012, 0.162), (0.66, -0.062, 0.152)] {
+        for side in [-1.0f32, 1.0] {
+            let mut dent = Shape::new();
+            dent.glowing();
+            dot(&mut dent, v(0.0, y, r + 0.006), 0.015, 5, SHADE);
+            m.add(&dent, Transform::from_translation(c).with_rotation(Quat::from_rotation_y(side * turn)));
         }
-        1 => {
-            // The smallest tow truck in the state.
-            let up = |x: f32, y: f32, z: f32| v(x, y + 0.02, z);
-            for (x, z) in [(-0.17, 0.10), (0.15, 0.10), (-0.17, -0.10), (0.15, -0.10)] {
-                m.rod(up(x, 0.055, z - 0.025), up(x, 0.055, z + 0.025), 0.055, 8, RUBBER);
-                dot(&mut m, up(x, 0.055, z + 0.029), 0.028, 8, STEEL);
-            }
-            m.cube(up(0.0, 0.10, 0.0), v(0.52, 0.06, 0.19), RUBBER);
-            m.cube(up(0.20, 0.155, 0.0), v(0.14, 0.08, 0.18), 0xE8A838);
-            m.cube(up(0.075, 0.20, 0.0), v(0.13, 0.17, 0.18), 0xC96E4B);
-            m.cube(up(0.080, 0.235, 0.0), v(0.135, 0.06, 0.150), 0x1E3440);
-            m.cube(up(0.075, 0.235, 0.0), v(0.09, 0.06, 0.190), 0x1E3440);
-            m.cube(up(0.28, 0.11, 0.0), v(0.03, 0.05, 0.21), STEEL);
-            m.cube(up(-0.12, 0.145, 0.0), v(0.25, 0.03, 0.18), 0xC96E4B);
-            let tip = up(-0.27, 0.36, 0.0);
-            for side in [-1.0, 1.0] {
-                m.rod(up(-0.03, 0.15, side * 0.07), tip, 0.014, 4, 0xE8A838);
-            }
-            m.rod(tip, tip - Vec3::Y * 0.14, 0.007, 3, INK);
-            m.rod(tip - v(0.0, 0.18, 0.022), tip - v(0.0, 0.18, -0.022), 0.045, 8, RUBBER);
-            m.glowing();
-            m.lathe(up(0.075, 0.285, 0.0), &[(0.026, 0.0), (0.026, 0.03), (0.0, 0.045)], 6, |_| 0xFFB838);
-            for side in [-1.0, 1.0] {
-                m.cube(up(0.272, 0.165, side * 0.06), v(0.012, 0.03, 0.03), LIGHT);
-            }
+    }
+    m.lit().lathe(c + Vec3::Y * 0.060, &[(0.168, 0.0), (0.145, 0.085), (0.0, 0.125)], 8, |i| if i == 0 { 0x2E7D78 } else { 0x4FA79B });
+    m.block((c.y + 0.052, c.y + 0.068), (0.12, 0.10, 0.26), (0.12, 0.10, 0.26), 0xD99B2B);
+    for side in [-1.0f32, 1.0] {
+        dot(&mut m, c + v(side * 0.055, 0.012, 0.166), 0.028, 8, INK);
+        dot(&mut m, c + v(side * 0.055 + 0.008, 0.022, 0.171), 0.009, 5, SKIN);
+        // Two fat drops that touch, with their ends up. What is below them in the middle keeps them from being a grin.
+        let p = |x: f32, y: f32| c + v(side * x, y, 0.180 - x * x * 3.4);
+        for [a, b, d] in [[(0.0, -0.040), (0.016, -0.066), (0.044, -0.082)], [(0.0, -0.040), (0.044, -0.082), (0.040, -0.042)], [(0.040, -0.042), (0.044, -0.082), (0.078, -0.072)], [(0.078, -0.072), (0.112, -0.028), (0.040, -0.042)], [(0.078, -0.072), (0.116, -0.054), (0.112, -0.028)]] {
+            let [a, b, d] = [a, b, d].map(|q| p(q.0, q.1));
+            if side > 0.0 { m.tri(a, b, d, 0x6A3A2A) } else { m.tri(a, d, b, 0x6A3A2A) };
         }
-        2 => {
-            // A bulldozer on a bunker of its own.
-            m.lathe(Vec3::ZERO, &[(0.33, 0.0), (0.27, 0.045), (0.0, 0.065)], 9, |i| if i == 0 { 0xC79A55 } else { 0xF2D08A });
-            for side in [-1.0f32, 1.0] {
-                m.cube(v(-0.03, 0.105, side * 0.085), v(0.27, 0.090, 0.055), 0x4A4440);
-                if side > 0.0 {
-                    for x in [-0.12, -0.03, 0.06] {
-                        dot(&mut m, v(x, 0.105, 0.117), 0.032, 7, GOLD);
-                    }
-                }
-                m.rod(v(0.06, 0.13, side * 0.10), v(0.17, 0.10, side * 0.10), 0.012, 4, RUBBER);
-                m.rod(v(-0.13, 0.17, side * 0.055), v(-0.13, 0.33, side * 0.055), 0.010, 3, RUBBER);
-                m.rod(v(-0.01, 0.17, side * 0.055), v(-0.01, 0.33, side * 0.055), 0.010, 3, RUBBER);
-            }
-            m.cube(v(0.05, 0.175, 0.0), v(0.13, 0.08, 0.10), 0xF0B02E);
-            m.cube(v(-0.07, 0.155, 0.0), v(0.13, 0.04, 0.12), 0xD99B2B);
-            m.cube(v(-0.07, 0.338, 0.0), v(0.18, 0.024, 0.15), 0xF0B02E);
-            m.cube(v(0.075, 0.26, 0.025), v(0.020, 0.09, 0.020), RUBBER);
-            m.sphere(v(-0.07, 0.245, 0.0), Vec3::splat(0.045), (4, 6), |_, _| SKIN);
-            m.cube(v(-0.055, 0.272, 0.0), v(0.10, 0.016, 0.080), 0x2E7D78);
-            m.cube(v(0.185, 0.115, 0.0), v(0.026, 0.14, 0.28), STEEL);
-            m.rod(v(-0.24, 0.03, -0.10), v(-0.24, 0.36, -0.10), 0.009, 3, CREAM);
-            m.tri(v(-0.24, 0.36, -0.10), v(-0.24, 0.25, -0.10), v(-0.11, 0.305, -0.10), RED);
-        }
-        _ => {
-            // Somebody's home, until this morning.
-            let up = |x: f32, y: f32, z: f32| v(x, y + 0.115, z);
-            m.cube(up(0.0, 0.10, 0.0), v(0.52, 0.05, 0.30), 0x5E8A5C);
-            m.cube(up(-0.08, 0.20, -0.04), v(0.28, 0.17, 0.18), 0xF0DFC4);
-            for side in [-1.0f32, 1.0] {
-                let at = Transform::from_translation(up(-0.08 + side * 0.085, 0.320, -0.03)).with_rotation(Quat::from_rotation_z(-side * 0.42));
-                let mut roof = Shape::new();
-                roof.cube(Vec3::ZERO, v(0.21, 0.028, 0.25), 0x2E7D78);
-                m.add(&roof, at);
-            }
-            m.tri(up(-0.22, 0.285, 0.050), up(0.06, 0.285, 0.050), up(-0.08, 0.350, 0.050), 0xF0DFC4);
-            m.cube(up(-0.17, 0.37, -0.07), v(0.05, 0.12, 0.05), 0xC96E4B);
-            m.cube(up(-0.08, 0.175, 0.053), v(0.060, 0.115, 0.012), 0x7C4530);
-            m.glowing();
-            for x in [-0.165, 0.005] {
-                m.quad(up(x - 0.03, 0.185, 0.056), up(x + 0.03, 0.185, 0.056), up(x + 0.03, 0.245, 0.056), up(x - 0.03, 0.245, 0.056), LIGHT);
-            }
-            m.lit();
-            m.rod(up(0.17, 0.12, 0.08), up(0.17, 0.32, 0.08), 0.012, 4, RUBBER);
-            m.cube(up(0.17, 0.27, 0.096), v(0.18, 0.11, 0.018), RED);
-            let mut word = Shape::new();
-            write(&mut word, Face::Stencil, "GONE", Vec3::ZERO, 0.080, 0.15, CREAM);
-            m.add(&word, Transform::from_translation(up(0.17, 0.27, 0.110)));
-        }
+        let tie = c + v(0.0, -0.160, 0.115);
+        let (a, b) = (tie + v(side * 0.090, 0.042, 0.0), tie + v(side * 0.090, -0.042, 0.0));
+        if side > 0.0 { m.tri(tie, b, a, RED) } else { m.tri(tie, a, b, RED) };
+    }
+    // The second try, and he would like it to be known.
+    let hand = c + v(0.262, 0.130, 0.040);
+    m.rod(c + v(0.140, -0.030, 0.0), hand, 0.022, 5, 0x6A3A2A);
+    m.sphere(hand, Vec3::splat(0.046), (4, 6), |_, _| SKIN);
+    for lean in [-0.030, 0.034] {
+        m.rod(hand + v(lean * 0.6, 0.020, 0.0), hand + v(lean * 1.5, 0.125, 0.0), 0.017, 4, SKIN);
     }
     m
 }
@@ -964,6 +671,11 @@ mod tests {
     #[test]
     #[ignore = "only counts"]
     fn what_a_machine_costs() {
+        for (what, _) in protocol::slots::THREE {
+            let mut m = Shape::new();
+            symbols::symbol(&mut m, &symbols::ENAMEL, what, Vec3::ZERO, 1.0);
+            println!("{what:?} {}", m.triangles());
+        }
         let mut most = 0;
         for i in 0..sim::casino::MACHINES.min(41) {
             let kind = kind(i);
@@ -975,9 +687,11 @@ mod tests {
                 (glows, light::fine(&m).triangles())
             };
             let (body, window) = (count(&|m| cabinet(m, i)), count(&|m| glass::window(m, i, [3, 9, 14])));
-            let (figure, lever) = (figure(kind).triangles(), lever(kind).triangles());
-            let all = body.0 + body.1 + window.0 + window.1 + figure + lever;
-            println!("{i} {}: {all} (what glows and what is lit: body {body:?}, window {window:?}; figure {figure}, lever {lever})", ALL[kind].name);
+            let (lever, figure) = (lever(kind).triangles(), if kind == 0 { figure().triangles() } else { 0 });
+            let name = |plain: bool| logos::name(kind, 0, plain).triangles() + logos::name(kind, 1, plain).triangles();
+            // The few within five meters have a finer name.
+            let all = body.0 + body.1 + window.0 + window.1 + name(true) + figure + lever;
+            println!("{i} {}: {all} (what glows and what is lit: body {body:?}, window {window:?}; name {}, from close by {}, figure {figure}, lever {lever})", ALL[kind].name, name(true), name(false));
             most = most.max(all);
         }
         assert!(most <= 2500, "there are 41 of them, and one has {most}");
