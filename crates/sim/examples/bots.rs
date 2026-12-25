@@ -1,18 +1,22 @@
 //! How long the bot needs for a round of golf on each bike, over many rounds.
 //!
-//!     cargo run --release -p sim --example bots -- [rounds of each kind] [race] [quarry | studio] [cars...]
+//!     cargo run --release -p sim --example bots -- [rounds of each kind] [race] [quarry | studio | airport] [cars...]
 //!     cargo run --release -p sim --example bots -- trace CAR ROAD SEED
 
-use sim::{CarKind, DT, Event, Input, Mode, Phase, Road, World};
+use sim::{CarKind, DT, Event, Input, Mode, Phase, Road, TICK_RATE, World, airport};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Seconds after which a round counts as one that never ends.
 const LONGEST: f32 = 900.0;
+/// Around the place where the jet has its wheels on the runway.
+const WATCHED: std::ops::Range<f32> = 2250.0..2650.0;
 
 #[derive(Clone, Copy, Default)]
 struct Round {
     seconds: f32,
     strokes: u32,
+    /// Those left after style.
+    net: u32,
     off: u32,
     died: u32,
     done: bool,
@@ -20,13 +24,21 @@ struct Round {
     on: [f32; 4],
     /// How they came off: walking, over a wheel, sliding, and hit while going there, turning or going back.
     falls: [u32; 6],
-    /// Through doors, under feet, stars, and bumps.
-    tricks: [u32; 4],
+    /// Through doors, under feet, stars, past suitcases, between the wheels of the jet, and bumps.
+    tricks: [u32; 6],
     style: f32,
+    /// Where the car is each time the jet touches down, and the steps at which it comes to and leaves the place where
+    /// it can meet the wheels. Only at the airport.
+    jets: [f32; 12],
+    there: (u32, u32),
 }
 
 fn play(kind: CarKind, (road, mode): (Road, Mode), seed: u64, talks: bool) -> Round {
     let mut w = World::with_mode(seed, 80.0, mode).with_road(road).with_car(kind);
+    if road == Road::FinalApproach {
+        // By the same clock as a match, where it matters when the jet comes.
+        w.show_intro();
+    }
     let (mut input, mut r) = (Input::default(), Round::default());
     let (mut strokes, mut next) = (0, 0.0);
     let mut before: Vec<String> = Vec::new();
@@ -46,6 +58,14 @@ fn play(kind: CarKind, (road, mode): (Road, Mode), seed: u64, talks: bool) -> Ro
             }
         }
         w.step(input, &mut events);
+        if road == Road::FinalApproach {
+            if w.tick % airport::ROUND == airport::LANDS && let Some(at) = r.jets.get_mut((w.tick / airport::ROUND) as usize) {
+                *at = w.car.s;
+            }
+            if WATCHED.contains(&w.car.s) {
+                r.there = (if r.there.0 == 0 { w.tick } else { r.there.0 }, w.tick);
+            }
+        }
         for e in &events {
             match e {
                 Event::Thrown(_) => {
@@ -61,7 +81,7 @@ fn play(kind: CarKind, (road, mode): (Road, Mode), seed: u64, talks: bool) -> Ro
                 Event::Died => r.died += 1,
                 Event::Stunt(trick, _) => r.tricks[*trick as usize] += 1,
                 Event::Bump(_) => {
-                    r.tricks[3] += 1;
+                    r.tricks[5] += 1;
                     continue;
                 }
                 _ => continue,
@@ -90,19 +110,39 @@ fn play(kind: CarKind, (road, mode): (Road, Mode), seed: u64, talks: bool) -> Ro
             println!("{} {:?} {:?} {:.1}", l.vehicle, l.body, l.empty.map(|e| e.keeper), l.roll);
         }
     }
-    Round { seconds: w.clock, strokes: w.strokes as u32, done: w.phase == Phase::Done, style: w.style, ..r }
+    Round { seconds: w.clock, strokes: w.strokes as u32, net: w.net_strokes(), done: w.phase == Phase::Done, style: w.style, ..r }
+}
+
+/// When the jet has to touch down, so that most of them see it with its wheels down from close by.
+fn time_the_jet(all: &[Round]) {
+    let down = ((airport::LIFTS_OFF - airport::TOUCHDOWN) / airport::ROLLS * TICK_RATE as f32) as u32;
+    let sees = |r: &&Round, lands: u32| {
+        let (from, to) = r.there;
+        // The first one that is not gone yet when they get there.
+        let first = (from + airport::ROUND - (lands + down) % airport::ROUND) / airport::ROUND * airport::ROUND + lands;
+        to > 0 && (first.saturating_sub(airport::ROUND)..=first + airport::ROUND).step_by(airport::ROUND as usize).any(|t| t <= to && t + down >= from)
+    };
+    let share = |lands: u32| all.iter().filter(|r| sees(r, lands)).count() as f32 / all.len() as f32;
+    let list: Vec<String> = (0..24).map(|s| format!("{s} s {:.0}%", 100.0 * share(s * TICK_RATE))).collect();
+    println!("Close to the wheels if LANDS were: {}. As it is: {:.0}%", list.join(", "), 100.0 * share(airport::LANDS));
+    let mut there: Vec<u32> = all.iter().filter(|r| r.there.1 > 0).map(|r| r.there.0 / TICK_RATE).collect();
+    there.sort_unstable();
+    println!("They get there at: {there:?} s");
+    for r in all.iter().take(12) {
+        println!("  at each touchdown: {}", r.jets.iter().filter(|s| **s != 0.0).map(|s| format!("{s:.0}")).collect::<Vec<_>>().join(", "));
+    }
 }
 
 fn main() {
     let mut words: Vec<String> = std::env::args().skip(1).collect();
     let mut says = |what: &str| words.iter().position(|w| w == what).map(|i| words.remove(i)).is_some();
     let mode = if says("race") { Mode::Race } else { Mode::Golf };
-    let only = [("quarry", Road::QuarryDrop), ("studio", Road::MovieStudio)].into_iter().find(|(name, _)| says(name)).map(|(_, road)| road);
+    let only = [("quarry", Road::QuarryDrop), ("studio", Road::MovieStudio), ("airport", Road::FinalApproach)].into_iter().find(|(name, _)| says(name)).map(|(_, road)| road);
     let everything = says("all");
     let car = |word: &str| CarKind::EVERY.into_iter().find(|k| format!("{k:?}").to_lowercase() == word);
     if words.first().is_some_and(|w| w == "trace") {
         let number = |i: usize| words.get(i).and_then(|w| w.parse::<u64>().ok()).unwrap_or(0);
-        play(car(&words[1]).expect("no such car"), (Road::ALL[number(2) as usize], mode), number(3), true);
+        play(car(&words[1]).expect("no such car"), (only.unwrap_or_else(|| Road::ALL[number(2) as usize]), mode), number(3), true);
         return;
     }
     let rounds = words.first().and_then(|w| w.parse().ok()).unwrap_or(20);
@@ -110,7 +150,9 @@ fn main() {
     if kinds.is_empty() {
         kinds = CarKind::EVERY.into_iter().filter(|k| everything || k.is_bike()).collect();
     }
-    let roads = Road::ALL.into_iter().filter(move |r| only.map_or(Road::LEGENDARY.contains(r), |road| *r == road));
+    // The airport is not among them yet.
+    let extra = only.filter(|r| !Road::ALL.contains(r));
+    let roads = Road::ALL.into_iter().chain(extra).filter(move |r| only.map_or(Road::LEGENDARY.contains(r), |road| *r == road));
     let boards: Vec<(CarKind, Road, u64)> =
         kinds.iter().flat_map(|k| roads.clone().flat_map(move |r| (1..=rounds).map(move |s| (*k, r, s)))).collect();
     let next = AtomicUsize::new(0);
@@ -148,7 +190,7 @@ fn main() {
         let falls = ["walking", "over a wheel", "sliding", "hit going there", "turning", "going back"];
         let falls: Vec<String> = falls.iter().enumerate().map(|(i, name)| format!("{name} {:.1}", mean(&|r| r.falls[i] as f32))).collect();
         println!("{:<26} fell: {}", "", falls.join(", "));
-        let tricks: Vec<String> = ["doors", "feet", "stars", "bumps"].iter().enumerate().map(|(i, name)| format!("{name} {:.1}", mean(&|r| r.tricks[i] as f32))).collect();
+        let tricks: Vec<String> = ["doors", "feet", "stars", "carry-ons", "wingmen", "bumps"].iter().enumerate().map(|(i, name)| format!("{name} {:.1}", mean(&|r| r.tricks[i] as f32))).collect();
         println!("{:<26} {}, style {:.0}", "", tricks.join(", "), mean(&|r| r.style));
     };
     let each = all.len() / kinds.len();
@@ -161,5 +203,16 @@ fn main() {
         worst.sort_by(|a, b| b.0.seconds.total_cmp(&a.0.seconds));
         let worst: Vec<String> = worst.iter().take(6).map(|(r, b)| format!("{:?} {} {:.0} s", b.1, b.2, r.seconds)).collect();
         println!("  worst: {}", worst.join(", "));
+    }
+    if mode == Mode::Golf && let Some(road) = only {
+        let (mut nets, mut times): (Vec<u32>, Vec<f32>) = all.iter().map(|r| (r.net, r.seconds)).unzip();
+        nets.sort_unstable();
+        times.sort_by(f32::total_cmp);
+        let share = |par: u32| 100 * nets.iter().filter(|n| **n > par).count() / nets.len();
+        println!("Median {} strokes after style and {:.0} s; par is {}, {:.0} s. More than par needs:", nets[nets.len() / 2], times[times.len() / 2], road.par(), road.par_time());
+        println!("  {}", (road.par().saturating_sub(4)..=road.par() + 4).map(|par| format!("{par} {} %", share(par))).collect::<Vec<_>>().join(", "));
+    }
+    if only == Some(Road::FinalApproach) {
+        time_the_jet(&all);
     }
 }

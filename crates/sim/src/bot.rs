@@ -490,6 +490,20 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
             hole: false,
             rival: true,
         }));
+    } else if w.road == Road::FinalApproach {
+        // These roll along, and give way as well.
+        others.extend(airport::in_way(car.s, car.speed, way, w.tick).map(|((x, s, half_width, half_length), speed)| Other {
+            kind: Kind::Car,
+            x,
+            s: (s - car.s) * way,
+            vx: 0.0,
+            vs: speed * way,
+            half_width,
+            half_length,
+            mass: spec.mass * 0.4,
+            hole: false,
+            rival: true,
+        }));
     }
 
     let mut balls = Vec::new();

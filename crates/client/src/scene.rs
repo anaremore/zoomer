@@ -25,7 +25,7 @@ use crate::{
     art::{Ink, LAMPS, Lamp, Lamps, Print, Rgb, Shape, Sky, Surface, build_all, calmly, lamplight, lit_by, scatter},
     coast,
     courses::{self, Less, Stage},
-    cup, palace, quarry, rides, studio,
+    airport, cup, palace, quarry, rides, studio,
     epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
     garage,
     input::Controls,
@@ -233,7 +233,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, camera, aim_line).chain().in_set(Draw),
         )
         // Where the light changes along the way, it goes by where the camera is by now.
         .add_systems(Update, (relight.after(crate::flyover::fly), lamps_on).after(Draw));
@@ -2198,11 +2198,17 @@ fn camera(
         eye = climber.behind(&game.world, up, eye, dt);
     } else {
         let (_, s) = on_road(road, eye, car.s);
-        let ground = road.elevation(s);
-        eye.y = eye.y.max(ground + 0.35);
+        eye.y = eye.y.max(road.elevation(s) + 0.35);
+    }
+    if road != Road::PuttPalace {
+        let (_, s) = on_road(road, eye, car.s);
         if let Some(top) = road.ceiling(s) {
-            eye.y = eye.y.min(ground + top - 0.7);
+            eye.y = eye.y.min(road.elevation(s) + top - 0.7);
         }
+    }
+    if road == Road::FinalApproach {
+        let (x, s) = on_road(road, eye, car.s);
+        eye.y = eye.y.min(airport::jet::headroom(&game.world, eye)).min(road.elevation(s) + airport::props::headroom(x, s));
     }
     **transform = Transform::from_translation(eye + jitter)
         .looking_at(aim + jitter * 0.5, Vec3::Y)

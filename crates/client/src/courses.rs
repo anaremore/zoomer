@@ -43,7 +43,7 @@ use crate::{
     Game,
     art::{Ink, Lamp, Palette, Rgb, Shape},
     audio::Venue,
-    beach, coast, country,
+    airport, beach, coast, country,
     crowd::Seat,
     highway, hill, lot, palace, place, quarry, rain, rough, scene,
     scene::Ground,
@@ -275,6 +275,16 @@ pub fn stage(road: Road) -> Stage {
             finish: Some(|_| Shape::new()),
             gate: false,
         },
+        Road::FinalApproach => Stage {
+            look: airport::look(),
+            music: Venue::Airport,
+            own: airport::OWN,
+            build: airport::build,
+            liven: airport::liven,
+            crowd: airport::crowd,
+            finish: Some(airport::finish),
+            ..Stage::plain()
+        },
         // Has no end, so it is laid piece by piece as one drives. See `highway`.
         Road::CutUp => Stage { own: f32::MIN..f32::MAX, finish: Some(|_| Shape::new()), gate: false, ..Stage::plain() },
     }
@@ -357,6 +367,6 @@ pub fn floor(road: Road, x: f32, s: f32) -> f32 {
         Road::BeachBoulevard => beach::floor(x, s),
         Road::PuttPalace => palace::floor(x, s),
         Road::QuarryDrop => sim::quarry::floor(x, s),
-        Road::MovieStudio | Road::Downhill => sim::studio::floor(road, x, s),
+        Road::MovieStudio | Road::Downhill | Road::FinalApproach => sim::studio::floor(road, x, s),
     }
 }

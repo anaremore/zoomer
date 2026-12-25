@@ -454,7 +454,7 @@ const CALLS: [(f32, &str); 5] = [
     (2572.0, "BURST THE STARS"),
 ];
 
-fn bits(air: &mut Puffs, from: Vec3, count: usize, spread: Vec3, push: Vec3, colors: &[Rgb], size: f32) {
+pub fn bits(air: &mut Puffs, from: Vec3, count: usize, spread: Vec3, push: Vec3, colors: &[Rgb], size: f32) {
     for k in 0..count {
         let (way, turn, more) = (air.any_way(), air.chance() * PI, air.chance());
         air.throw(Puff {
@@ -473,7 +473,7 @@ fn bits(air: &mut Puffs, from: Vec3, count: usize, spread: Vec3, push: Vec3, col
     }
 }
 
-fn dust(air: &mut Puffs, place: Transform, half: Vec2, count: usize, color: Rgb) {
+pub fn dust(air: &mut Puffs, place: Transform, half: Vec2, count: usize, color: Rgb) {
     for _ in 0..count {
         let (way, turn) = (air.any_way(), air.chance() * PI);
         let off = v(way.x.signum() * half.x, 0.3, way.z * half.y);

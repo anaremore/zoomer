@@ -634,6 +634,20 @@ impl World {
 mod tests {
     use super::*;
 
+    /// Other courses with jumps have no rock to blow up.
+    #[test]
+    fn only_the_quarry_blows_up_balls() {
+        for road in [Road::QuarryDrop, Road::Downhill, Road::FinalApproach] {
+            let mut w = World::new(1, 100_000.0).with_road(road);
+            w.tick = BLAST_EVERY;
+            let (x, s) = BLASTS[0];
+            let mut ball = Ball { teed: false, ..Ball::resting_at(x, s) };
+            ball.pos.y += road.floor(x, s);
+            w.roll(&mut ball, &[], 0);
+            assert_eq!(ball.vel.y > 5.0, road == Road::QuarryDrop, "{road:?}: {:?}", ball.vel);
+        }
+    }
+
     /// However hard it was hit, a car stops going round soon when its driver steers against it.
     #[test]
     fn a_spin_can_be_fought() {

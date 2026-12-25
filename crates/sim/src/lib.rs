@@ -5,6 +5,7 @@
 //! is distance along the road, all in meters. Speeds are in m/s. Heights and speeds
 //! upwards are measured from the road's surface, also where it climbs.
 
+pub mod airport;
 mod bike;
 mod bodies;
 pub mod bot;
@@ -486,6 +487,10 @@ impl Ball {
             {
                 self.vel.s = (self.vel.s + ROLL_SLOWDOWN * 1.5 * dt).min(flow);
             }
+            let on_belt = road == Road::FinalApproach && airport::on_belt(self.pos.x, self.pos.s);
+            if on_belt && self.vel.s < airport::SLATS {
+                self.vel.s = (self.vel.s + airport::CARRIES * dt).min(airport::SLATS);
+            }
             self.vel.x *= (-0.9 * dt).exponential();
             // A gutter that carries the ball along has to hold it through the bend.
             let (slow, pull) = if road.flow(self.pos.s).is_some() { (24.0, 8.0) } else { (10.0, 4.0) };
@@ -496,7 +501,7 @@ impl Ball {
                     // The green slopes back down to the hole.
                     self.vel.s -= 10.0 * dt;
                 }
-            } else if self.vel.s.abs() < slow {
+            } else if self.vel.s.abs() < slow && !on_belt {
                 // The road slopes, so slow balls roll out of traffic to your side, and
                 // settle where a car can still get a good run at them.
                 let off = GUTTER - self.pos.x;
@@ -527,7 +532,9 @@ impl Ball {
             self.vel.y = if self.vel.y < -3.0 { -self.vel.y * spring } else { 0.0 };
         }
         hops::step(road, self, before);
-        if let Some(top) = road.ceiling(self.pos.s)
+        // A deck stops it at its front edge as well, and lets it land on top.
+        if road.decks().is_empty()
+            && let Some(top) = road.ceiling(self.pos.s)
             && self.pos.y > top - BALL_RADIUS
         {
             self.pos.y = top - BALL_RADIUS;
@@ -1179,6 +1186,8 @@ impl World {
             self.open_quarry();
         } else if road == Road::MovieStudio {
             self.open_studio();
+        } else if road == Road::FinalApproach {
+            self.open_airport();
         } else if road.is_meet() {
             self.open_meet();
         } else if road.coasts() {
@@ -1604,6 +1613,7 @@ impl World {
             if self.foot.is_none() {
                 self.play_part(before.s, events);
                 self.run_down(before.s, events);
+                self.meet_airport(before.s, events);
                 self.mind_flight(high, events);
                 self.mind_tumble(events);
             }
@@ -1776,8 +1786,8 @@ impl World {
             None => self.mode == Mode::Golf && !self.is_downhill() && self.ball.pos.s < self.car.s - 10.0,
         };
         let lanes = if back { 0..LANES / 2 } else { LANES / 2..LANES };
-        // The middle of the studio belongs to the films.
-        let lanes = lanes.filter(|&i| self.road != Road::MovieStudio || lane_x(i).abs() > studio::FILM_LANE);
+        // The middle may belong to the films or to an airport.
+        let lanes = lanes.filter(|&i| !self.road.keeps_middle() || lane_x(i).abs() > studio::FILM_LANE);
         let lane = lanes
             .max_by(|&a, &b| self.room_ahead(a, back).order(&self.room_ahead(b, back)))
             .unwrap_or(0);

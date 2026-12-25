@@ -667,6 +667,48 @@ pub fn squeal() -> Shot {
     ])
 }
 
+/// A jet comes in low from behind, passes and climbs away. It is loudest when it touches down, four seconds in.
+pub fn jet() -> Shot {
+    Shot::new([
+        noise(0.62, 80.0, 0.6, 1.0).slide(170.0, 2.6).attack(3.8),
+        noise(0.40, 260.0, 0.6, 0.8).slide(640.0, 2.6).attack(3.9),
+        noise(0.12, 1500.0, 0.8, 0.5).slide(2700.0, 2.0).attack(4.0),
+        tone(0.24, 44.0, 0.9).slide(60.0, 3.0).attack(3.6),
+        // Its whine falls as it passes.
+        warm(0.030, 1240.0, 0.55).slide(760.0, 0.9).at(2.6).attack(1.3),
+    ])
+    .important(0.2)
+}
+
+/// Eight tires that stood still a moment ago, all at once.
+pub fn touchdown() -> Shot {
+    let chirp = |amp, freq: f32, at| warm(amp, freq, 0.09).slide(freq * 0.72, 0.10).at(at).attack(0.012);
+    Shot::new([
+        chirp(0.13, 1180.0, 0.0),
+        chirp(0.10, 1420.0, 0.07),
+        noise(0.34, 2300.0, 2.6, 0.13).slide(1500.0, 0.12).attack(0.01),
+        noise(0.26, 420.0, 0.7, 0.22).at(0.03).attack(0.02),
+        tone(0.30, 78.0, 0.16).slide(42.0, 0.08).at(0.05),
+    ])
+}
+
+/// An engine runs up for two seconds, and then blows for four.
+pub fn spool() -> Shot {
+    Shot::new([
+        warm(0.10, 170.0, 1.3).slide(1500.0, 1.3).attack(1.9),
+        tone(0.06, 340.0, 1.3).slide(3000.0, 1.3).attack(1.9),
+        noise(0.16, 300.0, 0.7, 0.8).slide(900.0, 1.2).attack(1.9),
+        noise(0.50, 260.0, 0.5, 1.7).slide(480.0, 0.8).at(1.8).attack(0.4),
+        noise(0.22, 1300.0, 0.6, 1.5).at(1.9).attack(0.4),
+    ])
+}
+
+/// Two notes, and then somebody says something.
+pub fn ding() -> Shot {
+    let note = |amp, freq, at| tone(amp, freq, 0.34).at(at).attack(0.006);
+    Shot::new([note(0.17, 783.99, 0.0), note(0.05, 1567.98, 0.0), note(0.17, 622.25, 0.24), note(0.05, 1244.5, 0.24)])
+}
+
 /// Small wheels.
 pub fn trundle() -> Shot {
     Shot::new([noise(0.12, 360.0, 1.4, 0.16).attack(0.04), noise(0.05, 1500.0, 1.6, 0.14).attack(0.04)])

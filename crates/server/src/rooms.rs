@@ -4430,6 +4430,26 @@ mod tests {
         });
     }
 
+    /// Nor does anybody whom a belt, the wind or the wheels of a jet move along.
+    #[test]
+    fn nobody_looks_like_a_cheat_at_the_airport() {
+        let play = |mode: Mode| {
+            let (mut t, mut crew, hired, code) = with_bots(mode, sim::Road::FinalApproach.index(), Bots { count: 3, skill: Skill::Hard }, Config::default());
+            t.enter("A", join(&code, "")).unwrap();
+            t.say(0, ToServer::Ready(true)).unwrap();
+            for _ in 0..60 * 110 {
+                step(&mut t, &mut crew, &hired);
+                let party = &t.rooms.rooms[&code];
+                assert!(party.seats.iter().all(|s| s.strikes == 0), "{mode:?}: {:?}", party.seats.iter().map(|s| (s.strikes, s.last, s.ball)).collect::<Vec<_>>());
+            }
+            let party = &t.rooms.rooms[&code];
+            let far: Vec<_> = party.seats.iter().filter(|s| s.bot.is_some()).map(|s| (s.position() / 100, s.ball.strokes, s.result.is_some())).collect();
+            println!("{mode:?}: {far:?}");
+            assert!(mode == Mode::Golf || far.iter().any(|f| f.2), "{far:?}");
+        };
+        std::thread::scope(|scope| [Mode::Golf, Mode::Race].map(|mode| scope.spawn(move || play(mode))).map(|t| t.join().unwrap()));
+    }
+
     /// The same down the hill, where everything is faster than its engine could ever make it. Whoever gets
     /// down has something for it, and after the last round the lobby is as it was.
     #[test]

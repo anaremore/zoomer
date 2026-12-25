@@ -25,7 +25,7 @@ const EVERY: u32 = 60;
 /// Seconds of play before a round is cut short.
 const LONGEST: u32 = 100;
 /// Courses that no release has a leaderboard for yet, so that their rounds may still change.
-const NEW: [Road; 9] = [Road::PuttPalace, Road::CutUp, Road::QuarryDrop, Road::MovieStudio, Road::Downhill, Road::CarMeet, Road::Casino, Road::DriveIn, Road::Rooftop];
+const NEW: [Road; 10] = [Road::PuttPalace, Road::CutUp, Road::QuarryDrop, Road::MovieStudio, Road::Downhill, Road::CarMeet, Road::Casino, Road::DriveIn, Road::Rooftop, Road::FinalApproach];
 const EXPECTED: &str = include_str!("proof.txt");
 
 /// FNV-1a, 64 bits.
@@ -171,6 +171,20 @@ fn rounds() -> Vec<Round> {
         for (i, car) in [CARS[n * 3 % CARS.len()], CarKind::GolfCart, BIKES[n]].into_iter().enumerate() {
             let setup = Setup { harm: Harm::Off, ..setup(road, Mode::Race, NO_TRAFFIC, car, (n * 3 + i) as u64 + 1) };
             all.push(Round { setup, wild: true, hole: 0 });
+        }
+    }
+    // Over the airport: suitcases on a belt, a jet's blast, and the wheels of another that lands.
+    for n in 0..9 {
+        let car = CARS[(n * 4 + 1) % CARS.len()];
+        let mode = if n % 3 == 1 { Mode::Race } else { Mode::Golf };
+        let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::FinalApproach, mode, n as u8 / 3, car, n as u64 + 1) };
+        all.push(Round { setup, wild: n % 3 == 2, hole: 0 });
+    }
+    for (i, car) in BIKES.into_iter().enumerate() {
+        for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
+            let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
+            let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::FinalApproach, mode, (n % 3) as u8, car, seed) };
+            all.push(Round { setup, wild, hole: 0 });
         }
     }
     all

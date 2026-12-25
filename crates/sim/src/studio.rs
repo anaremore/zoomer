@@ -282,6 +282,10 @@ pub enum Trick {
     /// Under a foot just before it came down.
     Foot,
     Star,
+    /// Close past a suitcase on the belt.
+    CarryOn,
+    /// Between the wheels of the jet as it lifts off.
+    Wingman,
 }
 
 /// What the bot should keep clear of: across, along, half as wide, half as long.
@@ -474,7 +478,7 @@ impl World {
         self.touched = 0.6;
     }
 
-    fn perform(&mut self, trick: Trick, points: f32, events: &mut Vec<Event>) {
+    pub(crate) fn perform(&mut self, trick: Trick, points: f32, events: &mut Vec<Event>) {
         if self.crashed > 0.0 || self.phase != Phase::Playing {
             return;
         }
@@ -577,6 +581,8 @@ pub(crate) fn roll(road: Road, ball: &mut Ball, dt: f32) -> BallEvent {
     if ball.teed {
         return event;
     }
+    // Less for a ball that is light, as everywhere else.
+    let gravity = ball.gravity(road);
     let (pos, vel) = (&mut ball.pos, &mut ball.vel);
     let low = |x: f32, s: f32| floor(road, x, s) + BALL_RADIUS;
     let (dx, ds) = slope(road, pos.x, pos.s);
@@ -592,7 +598,7 @@ pub(crate) fn roll(road: Road, ball: &mut Ball, dt: f32) -> BallEvent {
             vel.x += (((GUTTER - pos.x) * 3.0).clamp(-4.0, 4.0) - vel.x * 0.8) * dt;
         }
     } else {
-        vel.y -= road.gravity(pos.s) * dt;
+        vel.y -= gravity * dt;
     }
     vel.x += ball.curl * dt;
     ball.curl *= 1.0 - 0.9 * dt;
@@ -660,6 +666,18 @@ mod tests {
         assert!(drive(7.0, near - 12.0, 9.0).s > near, "there is a way around it");
         // In the hole of the door one drives on.
         assert!(drive(0.0, FRONTS[0] - 2.6, 0.0).s > FRONTS[0] - 2.0);
+    }
+
+    /// A light ball stays up longer, also where there is a ramp under it.
+    #[test]
+    fn a_light_ball_is_light_over_a_ramp() {
+        let fall = |moon: bool| {
+            let mut ball = Ball { teed: false, moon, ..Ball::resting_at(0.0, RAMPS[1].lip - 10.0) };
+            ball.pos.y = 20.0;
+            (0..TICK_RATE / 2).for_each(|_| _ = roll(Road::MovieStudio, &mut ball, DT));
+            20.0 - ball.pos.y
+        };
+        assert!(fall(true) < 0.45 * fall(false), "{} m and {} m", fall(true), fall(false));
     }
 
     /// Through the open door, and through the wood beside it.

@@ -83,8 +83,14 @@ fn quickest(setup: &Setup, changes_cars: bool) -> (u32, u32) {
     let goal = if setup.mode == Mode::Golf { -long - BALL_RADIUS } else { COURSE_LENGTH };
     let mut s = GRID + SLACK;
     let steps = |time: f32| (time * TICK_RATE as f32) as u32;
+    let airport = setup.road == Road::FinalApproach;
     while s < goal {
-        s += best.on(DT, (-GRAVITY * setup.road.climb(s)).max(0.0)) * DT / shortcut(setup.road, s);
+        // The baggage belt helps as a hill does, and a wheel of the jet takes a car along at once.
+        let belt = if airport && airport::on_belt(0.0, s) { airport::HELPS } else { 0.0 };
+        if airport && s > airport::TOUCHDOWN - 120.0 {
+            best.speed = best.speed.max(airport::ROLLS.min(most(|c| c.top_speed)));
+        }
+        s += best.on(DT, (-GRAVITY * setup.road.climb(s)).max(0.0) + belt) * DT / shortcut(setup.road, s);
     }
     // One of these steps may have been too many.
     let there = steps((best.time - DT).max(0.0));
@@ -94,6 +100,7 @@ fn quickest(setup: &Setup, changes_cars: bool) -> (u32, u32) {
     // From there on the ball flies as if hit at top speed all the way. A ball that comes
     // towards the car is hit harder, but nothing sends one back faster than traffic does.
     let ball = 1.5 * power * top * TOP * SHOVES + 0.7 * 31.0;
+    let ball = if airport { ball.max(airport::KICKS) } else { ball };
     // Rolling downhill can only add what the height is worth.
     let (mut s, mut time, mut highest) = (0.0, 0.0, 0.0_f32);
     while s < COURSE_LENGTH - HOLE_HALF_SIZE {
@@ -202,5 +209,17 @@ mod tests {
         for r in rounds.into_iter().flatten() {
             assert_eq!(r.check(), Ok(()), "{:?} {:?}", r.setup, r.claim);
         }
+    }
+
+    /// The belt and the wheels of the jet help, and what they give is not held against anybody.
+    #[test]
+    fn help_at_the_airport_is_no_cheating() {
+        let cars = CarKind::GARAGE.into_iter().enumerate();
+        let runs: Vec<_> = cars.map(|(i, car)| setup(Road::FinalApproach, if i % 4 == 0 { Mode::Golf } else { Mode::Race }, crate::NO_TRAFFIC, car, i as u64 + 1)).collect();
+        for r in bot::in_parallel(&runs, |s| play(*s, 120, None).0).into_iter().flatten() {
+            assert_eq!(r.check(), Ok(()), "{:?} {:?}", r.setup, r.claim);
+        }
+        let on_the_belt = Setup { road: Road::FinalApproach, ..setup(Road::LongDrive, Mode::Race, 1, CarKind::Bus, 1) };
+        assert!(quickest(&on_the_belt, false).0 < quickest(&setup(Road::LongDrive, Mode::Race, 1, CarKind::Bus, 1), false).0);
     }
 }

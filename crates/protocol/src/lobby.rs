@@ -135,8 +135,9 @@ impl House {
         self.modes >> place(mode) & 1 == 1 && self.plays(event.road)
     }
 
+    /// Also not where nobody can choose to play yet, whatever the bits say.
     fn plays(&self, road: u8) -> bool {
-        self.courses.checked_shr(road.into()).is_some_and(|b| b & 1 == 1)
+        sim::Road::EVERY.iter().any(|r| r.index() == road) && self.courses.checked_shr(road.into()).is_some_and(|b| b & 1 == 1)
     }
 
     /// All there is to play, one after the other or as parts of Party Night.
@@ -196,7 +197,7 @@ fn place(mode: Mode) -> u8 {
     }
 }
 
-const _: () = assert!(sim::Road::Rooftop as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
+const _: () = assert!(sim::Road::FinalApproach as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
 const _: () = assert!(sim::Forecast::ALL.len() == 3);
 
 /// Whether somebody who looks at the list may see it.
@@ -349,6 +350,26 @@ mod tests {
         }
         let many = Lobbies { lobbies: vec![lobby(); MAX_LISTED + 1], ..Default::default() };
         assert_eq!(decode_lobbies(&encode_lobbies(&many)), Err(Error::Malformed));
+    }
+
+    /// A course that isn't finished can't be opened, not even by a client that knows its number.
+    #[test]
+    fn only_open_courses_can_be_played() {
+        let house = House::default();
+        let usual = house.setup(1);
+        for road in 0..=sim::Road::FinalApproach.index() {
+            let it = sim::Road::from_index(road);
+            // These are modes of their own.
+            if matches!(it, sim::Road::CutUp | sim::Road::Downhill) || it.is_meet() {
+                continue;
+            }
+            let open = sim::Road::EVERY.contains(&it);
+            for mode in [Mode::Golf, Mode::Race] {
+                assert!(open || !house.allows(&Setup { mode, road, ..usual }), "{it:?}");
+                assert_eq!(house.offers(Event { mode, road }), open, "{it:?}");
+            }
+            assert_eq!(house.allows(&Setup { road, ..usual }), open, "{it:?}");
+        }
     }
 
     #[test]
