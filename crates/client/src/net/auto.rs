@@ -220,7 +220,7 @@ fn lobby(
     }
     if auto.create
         && *stage == 1
-        && room.players.len() >= auto.players
+        && room.players.iter().filter(|p| !p.bot).count() >= auto.players
         && room.players.iter().all(|p| p.ready)
     {
         *stage = 2;

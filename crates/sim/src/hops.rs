@@ -60,6 +60,7 @@ impl Road {
     pub fn decks(self) -> &'static [Deck] {
         match self {
             Road::RoughSide => &ROUGH_SIDE_DECKS,
+            Road::FinalApproach => &crate::airport::DECKS,
             _ => &[],
         }
     }

@@ -8,4 +8,5 @@ putt-palace     bare calm road=5 hole=1 after=1 spot=9,8,-16,-1,0.5,14,50
 cut-up          race bare calm road=6 seed=3 car=0 at=630 after=1 spot=-8,6,690,2,6.5,770,54
 quarry-drop     race bare calm road=7 seed=3 car=6 at=158 after=1 spot=9,6,170,-6,6,260,56
 movie-studio    race bare calm road=8 seed=3 car=1 at=1215 after=1 spot=8,3.5,1250,-1,11,1310,62
+final-approach  race bare calm road=14 seed=3 car=0 x=-1.8 at=1400 speed=45 after=3.6 spot=-6,2.6,1436,0,12.5,1490,58
 downhill        race bare calm road=9 seed=3 car=0 at=2300 after=1 spot=-6,6,2330,3,2,2440,56

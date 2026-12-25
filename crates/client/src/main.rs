@@ -26,6 +26,7 @@
 
 #![cfg_attr(feature = "player", windows_subsystem = "windows")]
 
+mod airport;
 mod art;
 mod audio;
 #[cfg(target_os = "macos")]
@@ -1281,6 +1282,8 @@ fn advance(
                     Trick::Door => "THROUGH THE DOOR",
                     Trick::Foot => "UNDER THE FOOT",
                     Trick::Star => "STAR",
+                    Trick::CarryOn => "CARRY-ON",
+                    Trick::Wingman => "WINGMAN",
                 };
                 game.callouts.push(Callout::new(Kind::Stunt, what, 1.2).worth(points));
             }

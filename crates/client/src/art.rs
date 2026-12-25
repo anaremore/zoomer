@@ -53,6 +53,7 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "courses/cut-up.png");
     embedded_asset!(app, "courses/quarry-drop.png");
     embedded_asset!(app, "courses/movie-studio.png");
+    embedded_asset!(app, "courses/final-approach.png");
     embedded_asset!(app, "rules/bus-drivers.png");
     embedded_asset!(app, "rules/scooter-club.png");
     embedded_asset!(app, "rules/cart-party.png");

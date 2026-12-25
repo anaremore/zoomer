@@ -370,7 +370,7 @@ fn nothing_flickers_beside_the_road() {
     for which in 0..crate::rough::shops::SHOPS.len() {
         add(format!("shop {which}"), &|m| crate::rough::shops::shop(m, &crate::rough::shops::SHOPS[which], 14.0, which as i32));
     }
-    all.extend(crate::studio::lunar::samples().into_iter().chain(crate::studio::alpine::samples()).chain(crate::spiral::pass::samples()).chain(crate::spiral::night::samples()).map(|(name, m)| (name.to_owned(), m)));
+    all.extend(crate::studio::lunar::samples().into_iter().chain(crate::studio::alpine::samples()).chain(crate::spiral::pass::samples()).chain(crate::spiral::night::samples()).chain(crate::airport::samples()).map(|(name, m)| (name.to_owned(), m)));
     let mut add = |name: String, draw: &dyn Fn(&mut Shape)| {
         let mut m = Shape::new();
         draw(&mut m);

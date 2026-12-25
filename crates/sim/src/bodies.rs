@@ -67,7 +67,7 @@ impl Body {
     }
 
     /// Its reach across and along the road.
-    fn span(&self) -> (f32, f32) {
+    pub(crate) fn span(&self) -> (f32, f32) {
         let [(r, w), (f, l)] = self.axes();
         (r.0.abs() * w + f.0.abs() * l, r.1.abs() * w + f.1.abs() * l)
     }
@@ -1021,6 +1021,7 @@ impl World {
         }
         self.shove_empty();
         self.keep_empty_off_boards();
+        self.keep_loose_aside();
         let mut rooms = std::mem::take(&mut self.rooms);
         rooms.resize(self.traffic.vehicles.len(), Room::default());
         for &i in &self.paired {

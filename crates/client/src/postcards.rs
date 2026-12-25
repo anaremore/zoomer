@@ -287,6 +287,8 @@ fn told(text: &str) -> Result<(f32, Event), String> {
         "near" => Event::NearMiss(0.3, n(1)),
         "door" => Event::Stunt(sim::studio::Trick::Door, n(1)),
         "star" => Event::Stunt(sim::studio::Trick::Star, n(1)),
+        "carry" => Event::Stunt(sim::studio::Trick::CarryOn, n(1)),
+        "wingman" => Event::Stunt(sim::studio::Trick::Wingman, n(1)),
         "wheelie" => Event::Trick(sim::Move::Wheelie, n(1), n(2)),
         "endo" => Event::Trick(sim::Move::Endo, n(1), n(2)),
         "backflip" => Event::Trick(sim::Move::Backflip, n(1), n(2)),

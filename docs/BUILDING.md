@@ -95,6 +95,13 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   Its look is in `crates/client/src/studio`: `mod.rs` has the colors and the light of each film, which changes in the dark
   of the hangars, `sets.rs` the sets, `props.rs` what a film crew has, `cast.rs` the people, `shows.rs` what moves and is
   heard, and `credits.rs` what the screen behind the hole says.
+- Final Approach: the belt and its suitcases, the wind of the engine, the jet and its wheels, the ramps and the roofs are the
+  tables at the top of `crates/sim/src/airport.rs`. All of it depends on nothing but the steps since the
+  green light (`World::beat`), in a round of 24 s, so that a ranked round alone and a match meet the same jet. `LANDS` says
+  when the jet touches down, and `cargo run --release -p sim --example bots -- 20 coupe airport race` tells how many bots see it from
+  close by. Without `race` it compares their strokes with par. Traffic keeps to the outer lanes. Its look is in
+  `crates/client/src/airport`: `mod.rs` has the light, from before sunrise to the morning behind the cargo plane, `hall.rs`, `apron.rs`,
+  `hull.rs` and `runway.rs` the places, `jet.rs` the planes and `shows.rs` what moves and is heard.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Today's drive: the cards are `DECK` in `crates/client/src/daily.rs`, and the date alone decides which one it is. Two versions with

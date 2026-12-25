@@ -14,6 +14,7 @@ same way: tracks in one of these folders play instead of the songs here.
 | `beach/` | on Beach Boulevard |
 | `quarry/` | on Quarry Drop (empty: what `beach/` has) |
 | `studio/` | on Movie Studio (empty: what `coast/` has) |
+| `airport/` | on Final Approach (empty: what `beach/` has) |
 | `downhill/` | in Downhill (empty: what `beach/` has) |
 | `mall/` | at the Fairway Mall (empty: what `street/` has) |
 | `casino/` | at The Lucky Lie (empty: what `studio/` has) |

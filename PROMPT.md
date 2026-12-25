@@ -920,6 +920,9 @@ In this order, after the first release:
      in the middle belong to the films: fronts that fall over, with a door to fit through, less weight on the moon, the feet
      of a giant mole, a pool to jump and paper stars. The outer lanes are safe but have the traffic. Credits with the names
      of the players at the end.
+   - Final Approach: across an airport and onto a runway in use. Made: `Road::FinalApproach`. The two lanes in the middle belong
+     to the airport: a baggage belt with suitcases, two ramps, and a jet that lands among the cars every 24 seconds. The road
+     goes through a cargo plane, and the sun comes up while one is inside.
    - Avalanche Pass: a steep mountain road in snow, with something big coming down behind.
    - Drawbridge Bay: bridges that open, to jump or to wait for.
    - Aircraft Carrier: a short deck, a catapult, and a ball that must not go into the sea.

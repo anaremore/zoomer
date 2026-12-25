@@ -293,13 +293,13 @@ impl World {
                 force = ball.collide(v.x, v.s, v.vs, self.traffic.vehicles[i].kind).max(force);
             }
         }
-        if self.road == Road::MovieStudio {
-            let before = ball.pos;
+        if matches!(self.road, Road::MovieStudio | Road::FinalApproach) {
+            let (before, tick) = (ball.pos, self.tick - ago);
             let event = ball.step(self.road, DT);
-            let struck = studio::strike(ball, before, self.tick - ago);
+            let struck = if self.road == Road::MovieStudio { studio::strike(ball, before, tick) } else { airport::strike(ball, before, self.beat(tick)) };
             return (if event == BallEvent::None && struck > 2.0 { BallEvent::Barrier } else { event }, force);
         }
-        if self.quarry.is_some() {
+        if self.road == Road::QuarryDrop {
             self.blow_up(ball, self.tick - ago);
         }
         (ball.step(self.road, DT), force)
