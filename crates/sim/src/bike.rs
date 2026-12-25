@@ -559,7 +559,8 @@ impl World {
     pub(crate) fn throw_off(&mut self, blow: Blow, events: &mut Vec<Event>) {
         // On the endless road nobody is ever on foot. A fall ends the run like any bad crash.
         // Without an engine they are put back on the road with it, or it would take forever.
-        if self.is_cut_up() || self.is_downhill() {
+        // Nor may anybody get on again in a Tug of War.
+        if self.is_cut_up() || self.is_downhill() || self.tug.is_some() {
             return self.crash(events);
         }
         let (body, balance) = (self.car.body(), self.car.balance());

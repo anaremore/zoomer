@@ -272,6 +272,18 @@ impl Car {
         t.tilt.pitching = (t.tilt.pitching + pitching).clamp(-HURLED, HURLED);
     }
 
+    /// After a step: its own tires don't turn it over any further than it already did. Only hits do. With a round of
+    /// the handbrake a golf cart ends up on its back, which is no fun where everybody turns round all the time.
+    pub(crate) fn stay_down(&mut self, before: Option<Tumble>) {
+        let Some(t) = &mut self.tumble else { return };
+        let was = before.map_or(Tilt::default(), |b| b.tilt);
+        for (lean, rate, before) in [(t.tilt.roll, &mut t.tilt.rolling, was.rolling), (t.tilt.pitch, &mut t.tilt.pitching, was.pitching)] {
+            if t.load > 0.0 && lean.abs() > CALM.0 && *rate * lean > 0.0 && rate.abs() > before.abs() {
+                *rate = before.abs().signed_like(lean);
+            }
+        }
+    }
+
     /// The same for a change across and along the road.
     pub(crate) fn jolt_on_road(&mut self, (x, s): (f32, f32), high: f32) {
         let (sin, cos) = self.heading().sine_cosine();

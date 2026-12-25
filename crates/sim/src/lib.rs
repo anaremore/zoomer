@@ -96,6 +96,8 @@ const PLAYER_WEIGHT: f32 = 1.4;
 const NEAR_MISS_GAP: f32 = 1.3;
 /// How much of the boost comes back every second at a meet.
 const REFILL: f32 = 0.25;
+/// The same for a Tug of War, where it is for the right moment.
+const REFILL_TUG: f32 = 0.08;
 /// Between two lanes a bike has 0.6 m to spare on either side, and could stay there for good.
 /// So the middle pays it nothing, and it has to go as near to somebody as a car would.
 const NEAR_ON_A_BIKE: f32 = 0.55;
@@ -1521,6 +1523,9 @@ impl World {
             // There is nobody to win it from: whoever lets go has it back in a few seconds.
             self.boost = (self.boost + REFILL * DT).min(1.0);
         }
+        if self.tug.is_some() {
+            self.boost = (self.boost + REFILL_TUG * DT).min(1.0);
+        }
         self.keep_round(events);
         if self.phase == Phase::Done {
             return;
@@ -1577,9 +1582,11 @@ impl World {
             }
             let (before, high) = (self.car.body(), self.car.fall);
             let engine = self.car.damage;
+            let stood = self.car.tumble;
             let blow = self.car.step(input, boosting, self.road, self.harm, self.weather, DT);
             if let Some(tug) = &mut self.tug {
                 tug.feel(&before, &self.car.body());
+                self.car.stay_down(stood);
             }
             if self.car.damage.step(Part::Engine) > engine.step(Part::Engine) {
                 // From too many revs: what a hit breaks comes below.
