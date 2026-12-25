@@ -56,7 +56,6 @@ pub struct Choice {
     pub class: Class,
     /// The one that `Class::One` is about, or would be.
     pub car: CarKind,
-    pub rules: u16,
 }
 
 impl Choice {
@@ -83,7 +82,6 @@ impl Default for Choice {
             weather: default(),
             class: default(),
             car: default(),
-            rules: RULES,
         }
     }
 }
@@ -319,7 +317,7 @@ impl Boards {
         let c = self.choice;
         let board = Board {
             solo: c.solo,
-            rules: c.rules,
+            rules: RULES,
             road: c.road.index(),
             mode: c.mode.into(),
             density: c.density as u8,
@@ -387,7 +385,7 @@ impl Boards {
 
     /// Whether this game can play the round behind this row.
     pub fn can_watch(&self, row: &Row) -> bool {
-        self.choice.solo && self.choice.rules == RULES && row.replay
+        self.choice.solo && row.replay
     }
 
     pub fn is_fetching(&self) -> bool {

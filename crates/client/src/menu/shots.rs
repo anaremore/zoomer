@@ -655,7 +655,7 @@ fn script() -> Vec<Step> {
         // The longest name and every row there can be.
         Do(|w| {
             let mut boards = w.resource_mut::<Boards>();
-            boards.choice = crate::boards::Choice { road: sim::Road::BeachBoulevard, rules: sim::RULES - 1, ..boards.choice }.only(CarKind::ShotCaller);
+            boards.choice = crate::boards::Choice { road: sim::Road::BeachBoulevard, ..boards.choice }.only(CarKind::ShotCaller);
         }),
         Wait(0.3),
         Shot("records-one-vehicle"),
@@ -664,7 +664,7 @@ fn script() -> Vec<Step> {
         Check("a wheel steps through the vehicles", |w| w.resource::<Boards>().choice.class == Class::One(CarKind::GARAGE[0].index())),
         Do(|w| {
             let mut boards = w.resource_mut::<Boards>();
-            boards.choice = crate::boards::Choice { road: sim::Road::from_index(1), rules: sim::RULES, class: Class::Cars, ..boards.choice };
+            boards.choice = crate::boards::Choice { road: sim::Road::from_index(1), class: Class::Cars, ..boards.choice };
         }),
         Click(Id::Crowd, 0.95),
         Release,
@@ -1292,8 +1292,8 @@ fn script() -> Vec<Step> {
             page(w).is_none() && settings(w).trial == Some("horn_duck") && game(w).world.phase != Phase::Done
         }),
         Do(|w| w.resource_mut::<crate::feats::News>().0.extend(shop::find("move_swing"))),
-        Wait(1.0),
-        Shot("unlocked-road"),
+        Wait(0.3),
+        Check("what is unlocked waits for the end of the round", |w| w.resource::<crate::feats::News>().0.len() == 1),
         ESC,
         Click(Id::QuitToMenu, 0.2),
         Release,
@@ -1443,6 +1443,10 @@ fn script() -> Vec<Step> {
         Check("right opens the next tab", |w| w.resource::<Menu>().tab == Tab::Controls),
         DOWN,
         Shot("settings-controls"),
+        Do(|w| w.resource_mut::<Controls>().wheel.device = Some("Logitech G29".into())),
+        Wait(0.3),
+        Shot("settings-controls-wheel"),
+        Do(|w| w.resource_mut::<Controls>().wheel.device = None),
         Click(Id::Tab(Tab::Buttons), 0.5),
         Release,
         Do(|w| w.resource_mut::<Menu>().device = Device::Keyboard),
@@ -1551,11 +1555,15 @@ fn script() -> Vec<Step> {
         }),
         Click(Id::Tab(Tab::Controls), 0.5),
         Release,
+        Do(|w| w.resource_mut::<Controls>().wheel.device = Some("Logitech G29".into())),
+        Wait(0.3),
         Click(Id::Knob(Knob::WheelStrength), 1.0),
         Release,
         Check("wheel strength stops at the limit", |w| {
             settings(w).wheel_strength == wheel::limiter::MAX_FORCE
         }),
+        Do(|w| w.resource_mut::<Controls>().wheel.device = None),
+        Wait(0.3),
         Click(Id::Knob(Knob::Vibration), 0.0),
         Release,
         Check("vibration can be turned off", |w| settings(w).vibration == 0.0),
@@ -2316,12 +2324,11 @@ fn script() -> Vec<Step> {
             (g.world.combo, g.world.combo_left) = (28, 3.0);
             (g.world.car.speed, g.world.played) = (88.0, 188 * sim::TICK_RATE);
         }),
-        // The news of what was unlocked slides in.
         Wait(0.5),
         Shot("hud-widest"),
         Wait(0.6),
         Check("a long combo earns something", |w| settings(w).bought.iter().any(|b| b == "eyes_shield")),
-        Shot("unlocked-combo"),
+        Check("and says so when the round is over", |w| !w.resource::<crate::feats::News>().0.is_empty()),
         Do(|w| {
             w.resource_mut::<Settings>().units = crate::settings::Units::Standard;
             let mut g = w.resource_mut::<Game>();
@@ -2443,6 +2450,18 @@ fn ends() -> Vec<Step> {
         Wait(0.5),
         Check("what was unlocked is on the card", |w| game(w).earned.len() == 1 && w.resource::<crate::feats::News>().0.is_empty()),
         Shot("end-unlocked"),
+        // Unlocked on the road, and then over the line as in a real round.
+        Do(|w| {
+            ends_with(w, End::default());
+            let mut g = w.resource_mut::<Game>();
+            g.recorder = None;
+            g.world.phase = Phase::Playing;
+            w.resource_mut::<crate::feats::News>().0.extend(shop::find("move_swing"));
+        }),
+        Wait(1.0),
+        Check("what was unlocked while driving waits for the card", |w| {
+            game(w).world.phase == Phase::Done && game(w).earned.iter().any(|i| i.key == "move_swing")
+        }),
         Do(|w| ends_with(w, End { mode: Mode::Golf, time: 143, strokes: 11, before: Some(4.0), style: [2600.0, 1400.0, 1300.0], ..default() })),
         Wait(1.2),
         Shot("end-golf-hole"),

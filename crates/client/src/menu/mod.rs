@@ -91,8 +91,6 @@ pub enum Id {
     Crowd,
     /// Cars, motorcycles, or only the one that `Car` names.
     Class,
-    /// Of older versions of the game.
-    Rules,
     /// A row of the board.
     Record(u8),
     /// How the player is shown there.
@@ -1342,7 +1340,6 @@ impl Ctx<'_> {
             let at = all.iter().position(|x| *x == now).unwrap_or(0) as i32;
             all[(at + by).rem_euclid(all.len() as i32) as usize]
         }
-        let rules = self.boards.listing.as_ref().map_or(vec![], |l| l.rules.clone());
         let c = &mut self.boards.choice;
         match id {
             Id::Kind => c.solo ^= true,
@@ -1356,11 +1353,6 @@ impl Ctx<'_> {
             // One vehicle is their own to begin with, or the last one they looked at.
             Id::Class => c.class = next(&[Class::Cars, Class::Bikes, Class::One(c.car.index())], c.class, by),
             Id::Car => *c = c.only(next(&CarKind::GARAGE, c.car, by)),
-            Id::Rules => {
-                let mut all = vec![sim::RULES];
-                all.extend(rules.into_iter().filter(|r| *r != sim::RULES));
-                c.rules = next(&all, c.rules, by);
-            }
             _ => return false,
         }
         self.boards.look();

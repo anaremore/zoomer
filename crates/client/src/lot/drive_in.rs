@@ -190,7 +190,6 @@ fn ground() -> Shape {
     }
     painted(&mut m, "SLOW PLAY IS ENCOURAGED", (0.0, -187.4), 1.0, 10.5, BUTTER);
     painted(&mut m, "DIM YOUR LIGHTS", (0.0, RAIL - 4.2), 1.1, 9.5, CHALK);
-    painted(&mut m, "NOBODY WANTS TO SEE YOUR ALIGNMENT", (0.0, RAIL - 6.4), 0.62, 10.5, CHALK);
     painted(&mut m, "SNACKS", (0.0, HOUSE.1 + 6.4), 1.2, 6.0, BUTTER);
     painted(&mut m, "IN", (-4.6, FROM + 3.0), 1.4, 3.0, CHALK);
     painted(&mut m, "OUT", (4.6, FROM + 3.0), 1.4, 3.6, CHALK);

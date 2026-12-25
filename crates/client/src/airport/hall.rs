@@ -90,8 +90,8 @@ pub fn belt() -> Shape {
         strip(&mut m, (a.min(b), a.max(b)), PAINT * 1.4, BELT, STEEL);
     }
     // They come in from the left, and go wherever it is that they go.
-    m.add(&hood(-1.0, "BAG DROP", ""), there(0.0, 0.0, BELT.0));
-    m.add(&hood(1.0, "BAG LIFT", "SEE YOU IN ANOTHER TOWN"), there(0.0, 0.0, BELT.1));
+    m.add(&hood(-1.0, "BAG DROP"), there(0.0, 0.0, BELT.0));
+    m.add(&hood(1.0, "BAG LIFT"), there(0.0, 0.0, BELT.1));
     m
 }
 
@@ -118,13 +118,13 @@ const HOOD: (f32, f32) = (4.0, 6.0);
 type Hangs = ((f32, f32), (f32, f32), f32);
 
 /// Everything here that hangs so low that the camera behind a large car would go through it.
-fn hanging() -> [Hangs; 7] {
+fn hanging() -> [Hangs; 6] {
     // The rubber strips of a hood hang a little lower than the rest.
     let hood = |end: f32| ((end - HOOD.1, end + HOOD.1), (-HOOD.0, HOOD.0), HUNG - 0.1);
     // The chute from it to the wall.
     let chute = |end: f32, across: (f32, f32)| ((end - 2.6, end + 2.6), across, 5.95);
-    let [left, right, far] = departures::HANGING;
-    [hood(BELT.0), hood(BELT.1), chute(BELT.0, (-20.0, -4.0)), chute(BELT.1, (4.0, 20.0)), left, right, far]
+    let [left, right] = departures::HANGING;
+    [hood(BELT.0), hood(BELT.1), chute(BELT.0, (-20.0, -4.0)), chute(BELT.1, (4.0, 20.0)), left, right]
 }
 
 /// How high a camera at `x`, `s` may be over the road without being in any of that. It comes down gently on the way there,
@@ -139,7 +139,7 @@ const OPENS: f32 = 5.4;
 
 /// Hides where the suitcases come from and go to, with a chute through the wall on one side. Tall cars and traffic pass
 /// below and beside it.
-fn hood(side: f32, says: &str, small: &str) -> Shape {
+fn hood(side: f32, says: &str) -> Shape {
     let mut m = Shape::new();
     m.indoors();
     let ((wide, long), low, high) = (HOOD, HUNG, 7.2);
@@ -163,10 +163,7 @@ fn hood(side: f32, says: &str, small: &str) -> Shape {
     let mut words = Shape::new();
     crate::signs::board(&mut words, Vec3::ZERO, (7.0, 2.1), crate::signs::Corner::Round(0.2), (0.12, 0.08), DARK, DARK);
     words.glowing();
-    write(&mut words, Face::Road, says, v(0.0, if small.is_empty() { 0.0 } else { 0.28 }, 0.05), 1.55, 6.4, YELLOW);
-    if !small.is_empty() {
-        write(&mut words, Face::Road, small, v(0.0, -0.68, 0.05), 0.55, 6.4, CREAM);
-    }
+    write(&mut words, Face::Road, says, v(0.0, 0.0, 0.05), 1.55, 6.4, YELLOW);
     m.add(&words, Transform::from_xyz(0.0, if side > 0.0 { OPENS + 1.15 } else { 6.0 }, long + 0.13));
     // The chute stays high above the lanes.
     let p = |x: f32, y: f32| v(side * x, y, 2.4);
@@ -383,11 +380,7 @@ fn chute(which: usize) -> Shape {
 }
 
 /// What the hall has to say. Along the road, on which side, and what, always between two trusses and two chutes.
-const RULES: [(f32, f32, [&str; 2]); 3] = [
-    (489.0, 1.0, ["DO NOT RIDE", "THE BELT"]),
-    (589.0, 1.0, ["YOU ARE", "RIDING THE BELT"]),
-    (681.0, -1.0, ["NO SLEEPING", "IN THE LUGGAGE"]),
-];
+const RULES: [(f32, f32, [&str; 2]); 2] = [(489.0, 1.0, ["DO NOT RIDE", "THE BELT"]), (589.0, 1.0, ["YOU ARE", "RIDING THE BELT"])];
 /// Where the room is of whoever watches the belt, the club on the wall, and the slide from the roof.
 const BOOTH: f32 = 566.0;
 const CLUB: f32 = 656.0;
@@ -445,13 +438,6 @@ fn booth() -> Shape {
         m.glowing().cube(v(outer - 0.54, floor + 2.2, z), v(0.06, 1.05, 1.6), 0x9BE0D0).indoors();
         m.cube(v(outer - 0.6, floor + 2.0, z), v(0.05, 0.5, 0.42), ORANGE);
     }
-    let mut sign = Shape::new();
-    crate::signs::board(&mut sign, Vec3::ZERO, (5.0, 1.5), Corner::Round(0.15), (0.14, 0.07), DARK, DARK);
-    sign.glowing();
-    write(&mut sign, Face::Road, "SECURITY", v(0.0, 0.25, 0.05), 1.0, 4.5, YELLOW);
-    write(&mut sign, Face::Road, "ONE EYE IS OPEN", v(0.0, -0.45, 0.05), 0.46, 4.5, CREAM);
-    // Below it, as pipes run past above.
-    m.add(&sign, Transform::from_xyz(middle, floor - 1.2, half - 0.2));
     for (x, z) in [(inner + 0.4, half - 0.4), (inner + 0.4, 0.4 - half)] {
         m.rod(v(x, top, z), v(x, ROOF, z), 0.1, 5, DARK);
     }
@@ -565,7 +551,7 @@ fn front() -> Shape {
     // Two steps up over the middle, where the sign is.
     it.cube(v(0.0, FRONT + 0.4, -0.6), v(22.0, 0.8, 1.2), CREAM).cube(v(0.0, FRONT + 0.95, -0.6), v(22.6, 0.3, 1.6), YELLOW);
     m.add(&it, there(0.0, 0.0, HALL.from));
-    m.add(&props::sign((21.0, 3.7), Icon::Eye, "ANYTHING TO DECLARE?", "FOUR STROKES AND A BOGEY"), there(0.0, 12.75, HALL.from - 0.5));
+    m.add(&props::sign((21.0, 3.7), Icon::Eye, "ANYTHING TO DECLARE?", ""), there(0.0, 12.75, HALL.from - 0.5));
     for x in [-12.0, 12.0] {
         m.add(Shape::new().column(Vec3::ZERO, 0.4, (0.7, 0.6), 8, DARK), there(x, FRONT, HALL.from + 0.2));
     }
@@ -616,7 +602,7 @@ fn back() -> Shape {
     }
     it.add(&out, Transform::IDENTITY);
     m.add(&it, there(0.0, 0.0, HALL.to + 0.05));
-    m.add(&props::standing(SIGN, 3.0, Icon::Wave, "JET BLAST", "HOLD ON TO YOUR TEE"), turned(25.5, 0.0, 893.0, -0.16));
+    m.add(&props::standing(SIGN, 3.0, Icon::Wave, "JET BLAST", ""), turned(25.5, 0.0, 893.0, -0.16));
     m.add(Shape::new().cube(v(0.0, 0.5, 0.0), v(2.2, 1.0, 1.0), TAR), there(18.0, 0.0, 878.0));
     m
 }
@@ -641,7 +627,7 @@ mod tests {
     #[test]
     fn the_camera_stays_below_what_hangs() {
         // Nothing of a hood is lower than that, and its chute is higher than any truck.
-        let hoods = [hood(-1.0, "A", "B"), hood(1.0, "A", "B")];
+        let hoods = [hood(-1.0, "A"), hood(1.0, "A")];
         assert!(hoods.iter().flat_map(|h| h.points()).all(|p| p.y > HUNG - 0.11 && (p.y > 5.9 || p.x.abs() < HOOD.0 + 0.2)));
         for (along, across, low) in hanging() {
             for i in 0..=60 {

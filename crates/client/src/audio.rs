@@ -514,13 +514,13 @@ fn one_shots(
             Event::NearMiss(gap, _) => play(shots::near_miss(w.combo, gap).vary(rng, 0.004)),
             // A near miss at the same moment is the louder of the two.
             Event::CutUp(..) => play(shots::near_miss(w.combo, 1.0).vary(rng, 0.004)),
-            Event::Threaded(_) => {
-                play(shots::near_miss(w.combo, 0.3).vary(rng, 0.004));
-                play(shots::style_stroke());
-            }
+            Event::Threaded(_) => play(shots::near_miss(w.combo, 0.3).vary(rng, 0.004)),
             Event::Overtook(_) => play(shots::near_miss(w.combo, 2.0).vary(rng, 0.004).placed(0.0, 0.45)),
-            Event::StyleStroke => play(shots::style_stroke()),
-            Event::Drift(..) | Event::WallPass(..) | Event::Flew(..) | Event::Stunt(..) | Event::Trick(..) => play(shots::style_stroke()),
+            // The fanfare is for strokes, for what is unlocked, for the best places, and for tricks on a bike.
+            Event::StyleStroke | Event::Trick(..) => play(shots::style_stroke()),
+            Event::Drift(..) | Event::Flew(..) | Event::Stunt(..) => play(shots::near_miss(w.combo, 1.0).vary(rng, 0.004)),
+            // The drift along the wall is heard when it ends.
+            Event::WallPass(..) => {}
             Event::TooFast => play(shots::too_fast()),
             Event::Holed => shots::holed().into_iter().for_each(&mut play),
             Event::Sunk(..) | Event::GaveUp(_) | Event::BallLost | Event::NextHole(_) | Event::RoundOver => {}

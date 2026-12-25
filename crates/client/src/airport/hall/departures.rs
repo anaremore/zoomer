@@ -6,7 +6,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::prelude::*;
 use sim::airport::HALL;
 
-use super::super::{BLUE, CONCRETE, CREAM, DARK, Job, LAMP, LINE, MINT, ORANGE, PAINT, ROAD, STEEL, TAR, YELLOW, jet::round, job, props::{self, SIGN}, rand, shows::{Beat, Stagehand}, slab, there, turned, v};
+use super::super::{BLUE, CONCRETE, CREAM, DARK, Job, LAMP, LINE, MINT, ORANGE, PAINT, ROAD, STEEL, TAR, YELLOW, jet::round, job, props, rand, shows::{Beat, Stagehand}, slab, there, turned, v};
 use super::{cases, on_wall, wall};
 use crate::{
     art::{Rgb, Shape, Surface},
@@ -224,18 +224,14 @@ fn shadow(m: &mut Shape, what: usize, color: Rgb) {
 }
 
 /// What the signs under the roof say, and in which bay. Far enough apart that each has the view to itself.
-const DESKS: [(usize, Icon, &str, &str); 4] = [
-    (0, Icon::Ticket, "CHECK IN", "YOUR CLUBS FLY SEPARATELY"),
-    (4, Icon::Eye, "PASSPORTS", "AND SCORECARDS, PLEASE"),
-    (12, Icon::Cup, "LAST COFFEE", "BEFORE THE NEXT ONE"),
-    (16, Icon::Bell, "COMPLAINTS", "BACK IN FIVE STROKES"),
-];
+const DESKS: [(usize, Icon, &str); 4] =
+    [(0, Icon::Ticket, "CHECK IN"), (4, Icon::Eye, "PASSPORTS"), (12, Icon::Cup, "LAST COFFEE"), (16, Icon::Bell, "COMPLAINTS")];
 
 /// What stands at the kerb and hangs over it.
 fn things(m: &mut Shape, i: usize) {
     let r = |k: i32| rand(i as i32 * 7 + 3, k);
-    if let Some(&(_, what, big, small)) = DESKS.iter().find(|d| d.0 == i) {
-        m.add(&props::sign((7.6, 1.9), what, big, small), Transform::from_xyz(-20.0, 7.9, -6.0));
+    if let Some(&(_, what, big)) = DESKS.iter().find(|d| d.0 == i) {
+        m.add(&props::sign((7.6, 1.9), what, big, ""), Transform::from_xyz(-20.0, 7.9, -6.0));
         for x in [-22.6, -17.4] {
             m.rod(v(x, 8.8, -6.2), v(x, roof(x, 0.2), -6.2), 0.07, 4, DARK);
         }
@@ -353,12 +349,8 @@ fn taxi() -> Shape {
 /// Two posts beside the road and a beam over it, whose signs hang this high.
 const HANGS: f32 = 8.4;
 
-/// What the camera has to stay under: the signs of both gantries.
-pub const HANGING: [super::Hangs; 3] = [
-    ((-60.5, -59.6), (-14.1, -0.3), 6.7),
-    ((-60.5, -59.6), (0.3, 14.1), 6.7),
-    ((374.5, 375.4), (-8.6, 8.6), 6.6),
-];
+/// What the camera has to stay under: both signs of the gantry.
+pub const HANGING: [super::Hangs; 2] = [((-60.5, -59.6), (-14.1, -0.3), 6.7), ((-60.5, -59.6), (0.3, 14.1), 6.7)];
 
 fn gantry(signs: &[(f32, Shape)]) -> Shape {
     let mut m = Shape::new();
@@ -385,9 +377,8 @@ fn gantry(signs: &[(f32, Shape)]) -> Shape {
 
 fn signs() -> Shape {
     let mut m = Shape::new();
-    m.add(&gantry(&[(-7.2, props::sign((13.6, 3.0), Icon::Plane, "DEPARTURES", "ARRIVALS ARE UP TO YOU")), (7.2, props::sign((13.6, 3.0), Icon::Flag, "GATES 1 TO 18", "THE LAST ONE IS GREEN"))]), there(0.0, 0.0, -60.0));
-    m.add(&gantry(&[(0.0, props::sign(SIGN, Icon::Ticket, "UNATTENDED LUGGAGE", "IT ATTENDS TO YOU"))]), there(0.0, 0.0, 375.0));
-    m.add(&props::standing((15.0, 3.2), 2.6, Icon::Car, "KISS AND DRIVE", "PLEASE FINISH ONE FIRST"), turned(24.5, 0.0, 250.0, -0.35));
+    m.add(&gantry(&[(-7.2, props::sign((13.6, 3.0), Icon::Plane, "DEPARTURES", "")), (7.2, props::sign((13.6, 3.0), Icon::Flag, "GATES 1 TO 18", ""))]), there(0.0, 0.0, -60.0));
+    m.add(&props::standing((15.0, 3.2), 2.6, Icon::Car, "KISS AND DRIVE", ""), turned(24.5, 0.0, 250.0, -0.35));
     on_road(&mut m, "DROP OFF", -92.0, (2.6, 2.6), LINE);
     on_road(&mut m, "ONLY", -84.0, (2.6, 2.6), LINE);
     on_road(&mut m, "BAGS", 418.0, (2.8, 2.6), YELLOW);
@@ -519,7 +510,7 @@ fn parking(i: usize) -> Shape {
     m.column(v(x0 + 9.0, y, -20.0), 5.0, (0.16, 0.12), 6, STEEL).cube(v(x0 + 9.0, y + 5.0, -20.0), v(3.0, 0.2, 0.5), DARK);
     m.glowing().cube(v(x0 + 9.0, y + 4.86, -20.0), v(2.6, 0.12, 0.4), LAMP).lit();
     if i == 1 {
-        m.add(&props::standing((13.0, 3.4), 1.8, Icon::Car, "LONG STAY", "LEVEL 4 HAS BEEN HERE SINCE MAY"), Transform::from_xyz(x0 + 7.4, y, -5.0));
+        m.add(&props::standing((13.0, 3.4), 1.8, Icon::Car, "LONG STAY", ""), Transform::from_xyz(x0 + 7.4, y, -5.0));
     }
     // The wall at both ends.
     if i == 0 || i + 1 == DECKS_LONG {
@@ -558,7 +549,7 @@ fn mural(m: &mut Shape) {
     }
     crate::signs::arrow(&mut it, v(4.2, 0.6, 0.06), 3.0, FRAC_PI_2, WHITE);
     m.add(&it, Transform::from_xyz(x, 9.0, 0.95));
-    m.add(&props::sign((13.0, 2.6), Icon::Bed, "SHORT STAY", "LONGER THAN YOU THINK"), Transform::from_xyz(x, 2.75, 0.95));
+    m.add(&props::sign((13.0, 2.6), Icon::Bed, "SHORT STAY", ""), Transform::from_xyz(x, 2.75, 0.95));
     // Behind these are the stairs that nobody takes.
     m.cube(v(38.4, 1.2, 0.42), v(1.9, 2.4, 0.3), DARK).cube(v(38.4, 1.15, 0.5), v(1.5, 2.2, 0.24), ORANGE).cube(v(38.4, 2.75, 0.9), v(2.6, 0.22, 1.3), YELLOW);
     for k in 0..3 {

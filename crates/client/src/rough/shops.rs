@@ -406,7 +406,7 @@ fn pawn(m: &mut Shape) {
     frame(m, pane, true);
     m.cube(v(0.0, 4.4, 0.25), v(w * 0.95, 1.8, 0.5), DARK);
     signs::tube(m, v(0.0, 4.4, 0.52), (w * 0.95, 1.8), Corner::Notch(0.25), 0.1, 0.05, AMBER);
-    neon(m, Face::Slab, "SECOND SWING PAWN", v(0.6, 4.62, 0.54), 1.5, 11.6, AMBER);
+    neon(m, Face::Slab, "LAST PUTT PAWN", v(0.6, 4.62, 0.54), 1.5, 11.6, AMBER);
     neon(m, Face::Tube, "WE BUY CLUBS.  WE HEARD YOU THROW THEM.", v(0.6, 3.82, 0.54), 0.6, 11.6, CYAN);
     // Three balls, on tees naturally.
     let x = -w / 2.0 + 1.6;

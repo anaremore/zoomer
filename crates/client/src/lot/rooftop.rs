@@ -161,7 +161,6 @@ fn ground() -> Shape {
         }
     }
     painted(&mut m, "LEVEL 12", (lane, -193.4), 2.4, 11.0, AMBER);
-    painted(&mut m, "NO ELEVATOR FOR CARS", (lane, -197.4), 0.95, 11.0, CHALK);
     for x in [-41.0f32, 41.0] {
         flat(&mut m, (x - 4.8, x + 4.8), (-173.1, -169.9), 0.010, 0x838D97);
         for s in [-173.1f32, -170.2] {
@@ -235,7 +234,6 @@ fn ground() -> Shape {
         painted(&mut m, text, (x + ax, s + along - 0.6), 2.2, 4.0, CHALK);
     }
     painted(&mut m, "NO DONUTS", (0.0, -184.4), 2.0, 16.0, AMBER);
-    painted(&mut m, "(WE JUST SWEPT)", (0.0, -187.4), 1.0, 13.0, CHALK);
     // Whoever left these had read it.
     for (cx, cs, r, from, to) in [(3.0f32, -179.0f32, 9.0f32, 0.3f32, 3.7f32), (-7.0, -160.0, 13.0, 2.6, 6.4), (6.0, -146.0, 15.0, -1.2, 2.4), (-2.0, -138.0, 10.0, 3.3, 6.0)] {
         for off in [-0.78f32, 0.78] {

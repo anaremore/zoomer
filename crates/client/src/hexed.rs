@@ -45,6 +45,11 @@ impl Hex {
     }
 }
 
+/// Whether the sign is up, so that nobody else has to say it.
+pub fn is_up(game: &Game) -> bool {
+    Hex::of(game).is_some()
+}
+
 #[derive(Component)]
 struct Sign;
 #[derive(Component)]

@@ -237,15 +237,13 @@ fn beside_road(from: f32) -> Shape {
             }
         }
     }
-    let signs: [(f32, f32, &str, Option<f32>, bool); 8] = [
+    let signs: [(f32, f32, &str, Option<f32>, bool); 6] = [
         (17.4, 893.0, "TEE 1", Some(PI), false),
         (-16.8, 925.0, "EXIT", Some(FRAC_PI_2), false),
         (15.7, 978.0, "B 4", None, true),
         (-17.6, 1040.0, "GATES 1-17", Some(PI), false),
         (-17.0, 1168.0, "A 19", None, true),
-        (17.6, 1272.0, "HOLE 18", Some(FRAC_PI_2), false),
         (17.0, 1330.0, "C 7", None, true),
-        (17.6, 1412.0, "FAT SHOT", Some(FRAC_PI_2), false),
     ];
     for (x, s, text, way, dark) in signs.into_iter().filter(|sign| sign.1 >= from && sign.1 < from + 100.0) {
         m.add(&places::guide(text, way, dark), turned(x, 0.0, s, -x.signum() * 0.16));
@@ -354,7 +352,7 @@ fn horizon() -> Shape {
 /// The frame around the engine, and the sign over it.
 fn test() -> Shape {
     let mut m = poles();
-    let sign = props::sign((15.6, 3.0), Icon::Bell, "ENGINE TEST", "IT IS ONLY CLEARING ITS THROAT");
+    let sign = props::sign((15.6, 3.0), Icon::Bell, "ENGINE TEST", "");
     m.add(&places::test_stand(&sign, 13.5, 17.0), there(-20.0, 0.0, MOUTH.2));
     m.add(&vehicles::generator(), turned(-31.0, 0.0, 1147.0, 0.3));
     // A thick cable from it to the engine.
@@ -405,12 +403,6 @@ fn blown() -> Shape {
 fn gates() -> Shape {
     let mut m = Shape::new();
     m.add(&places::pier(176.0), field(-98.0, 0.0, -4.0, FRAC_PI_2));
-    // On its near end, as planes stand in front of the rest.
-    let sign = field(-100.0, 0.0, 82.0, 0.42);
-    m.add(&props::sign((36.0, 8.6), Icon::Plane, "YOU ARE HERE", "YOUR BAG IS NOT"), sign * Transform::from_xyz(0.0, 18.2, 0.0));
-    for x in [-14.0, -5.0, 5.0, 14.0] {
-        m.rod(sign * v(x, 10.0, -0.7), sign * v(x, 22.0, -0.7), 0.24, 6, STEEL);
-    }
     for (i, z) in [66.0, 0.0, -52.0].into_iter().enumerate() {
         m.add(&places::bridge(15.0, ["17", "18", "19"][i]), field(-98.0, 0.0, z, FRAC_PI_2 + 0.12));
     }

@@ -32,6 +32,8 @@ const CONTENTS: [(&str, Kind, &[&str]); 6] = [
         &[
             "Zoomer.app/Contents/Info.plist",
             "Zoomer.app/Contents/MacOS/Zoomer",
+            "Zoomer.app/Contents/Resources/LICENSE.txt",
+            "Zoomer.app/Contents/Resources/Licences of libraries.txt",
             "Zoomer.app/Contents/Resources/Zoomer.icns",
             "Zoomer.app/Contents/_CodeSignature/CodeResources",
         ],

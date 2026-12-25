@@ -214,7 +214,7 @@ impl Friends {
                 Bond::Friend { .. } => Group::Away,
                 Bond::Asked(_) => Group::Asked,
                 Bond::Wants(_) => Group::Wants,
-                Bond::Declined(_) | Bond::Blocked => continue,
+                Bond::Declined(..) | Bond::Blocked => continue,
             };
             all.insert(*code, Entry { code: *code, name: person.name.clone(), group });
         }

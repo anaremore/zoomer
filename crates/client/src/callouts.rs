@@ -123,7 +123,7 @@ pub struct Board {
     next: u32,
 }
 
-const MOST: usize = 3;
+const MOST: usize = 2;
 const LEAVES: f32 = 0.16;
 
 impl Board {
@@ -295,8 +295,8 @@ fn show(
     let fine = 1.0 / page.inverse_scale_factor().max(0.01);
     let moves = settings.effects.strength() >= 1.0;
     let dt = time.delta_secs().min(0.05);
-    // The board of Getaway hangs lower than the strip with the ball.
-    let rows = if w.chase.is_some() { 1 } else { 2 };
+    // The one before the newest stands above it, unless there is a sign.
+    let rows = usize::from(!crate::hexed::is_up(&game));
 
     for (mut sheet, _, mut image, _, mut seen) in &mut sheets {
         if sheet.id.is_some_and(|id| !up.iter().any(|up| up.id == id)) {

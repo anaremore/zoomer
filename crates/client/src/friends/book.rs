@@ -37,8 +37,9 @@ pub enum Bond {
     Asked(Number),
     /// They asked, and the player hasn't decided.
     Wants(Number),
-    /// The player said no, then. They only know that there is no answer yet.
-    Declined(u64),
+    /// The player said no, then, to this question. They only know that there is no answer yet, so they keep sending it.
+    /// Older files don't have the number.
+    Declined(u64, Option<Number>),
     Blocked,
 }
 
@@ -131,7 +132,8 @@ impl Book {
                 }
                 Bond::Asked(n) => format!("asked {}", hex(n)),
                 Bond::Wants(n) => format!("wants {}", hex(n)),
-                Bond::Declined(at) => format!("declined {at}"),
+                Bond::Declined(at, None) => format!("declined {at}"),
+                Bond::Declined(at, Some(n)) => format!("declined {at} {}", hex(n)),
                 Bond::Blocked => "blocked".into(),
             };
             text += &format!("{code} {word} {name}\n");
@@ -196,7 +198,7 @@ impl Book {
             Some(Bond::Asked(_)) => Err("You asked them already. There is no answer yet."),
             Some(Bond::Blocked) => Err("You blocked this player. Undo that first."),
             Some(Bond::Wants(_)) => self.say_yes(code),
-            Some(Bond::Declined(_)) | None => {
+            Some(Bond::Declined(..)) | None => {
                 self.room()?;
                 if self.count(|b| matches!(b, Bond::Asked(_))) >= MOST_ASKED {
                     return Err("Too many of your questions have no answer yet. Take one back first.");
@@ -215,8 +217,8 @@ impl Book {
     }
 
     pub fn say_no(&mut self, code: Code, now: u64) {
-        if let Some(Bond::Wants(_)) = self.bond(code) {
-            self.put(code, "", Bond::Declined(now));
+        if let Some(&Bond::Wants(number)) = self.bond(code) {
+            self.put(code, "", Bond::Declined(now, Some(number)));
         }
     }
 
@@ -270,14 +272,14 @@ impl Book {
                 self.put(from, name, Bond::Friend { numbers, owe: Some(number) });
                 Outcome::Nothing
             }
-            Some(Bond::Declined(at)) if at.saturating_add(NO_LASTS) > now => Outcome::Nothing,
+            Some(Bond::Declined(at, no)) if no == Some(number) || at.saturating_add(NO_LASTS) > now => Outcome::Nothing,
             Some(Bond::Wants(old)) => {
                 if old != number {
                     self.put(from, name, Bond::Wants(number));
                 }
                 Outcome::Nothing
             }
-            Some(Bond::Declined(_)) | None => {
+            Some(Bond::Declined(..)) | None => {
                 if self.count(|b| matches!(b, Bond::Wants(_))) >= MOST_REQUESTS || self.people.len() >= MOST_IN_ALL {
                     return Outcome::Nothing;
                 }
@@ -354,7 +356,11 @@ fn person(line: &str) -> Option<(Code, Person)> {
         }
         "declined" => {
             let (at, name) = rest.split_once(' ')?;
-            (Bond::Declined(at.parse().ok()?), name)
+            let (no, name) = match name.split_once(' ') {
+                Some((n, name)) if number(n).is_some() => (number(n), name),
+                _ => (None, name),
+            };
+            (Bond::Declined(at.parse().ok()?, no), name)
         }
         "blocked" => (Bond::Blocked, rest),
         _ => return None,
@@ -427,6 +433,7 @@ mod tests {
         assert_eq!(me.hear(YOU, &again, NOW + 1), Outcome::Nothing);
         assert!(me.letters().is_empty(), "a no is never sent");
         let later = NOW + NO_LASTS + 1;
+        assert_eq!(me.hear(YOU, &Letter { at: later, ..question.clone() }, later), Outcome::Nothing, "a no to this one stays a no");
         assert_eq!(me.hear(YOU, &Letter { at: later, ..again.clone() }, later), Outcome::Wants);
         me.block(YOU, "");
         assert_eq!(me.hear(YOU, &again, NOW), Outcome::Nothing);
@@ -446,7 +453,8 @@ mod tests {
             Bond::Friend { numbers: vec![[7; 16], [8; 16]], owe: Some([7; 16]) },
             Bond::Friend { numbers: vec![[7; 16]], owe: None },
             Bond::Wants([3; 16]),
-            Bond::Declined(NOW),
+            Bond::Declined(NOW, None),
+            Bond::Declined(NOW, Some([4; 16])),
         ]
         .into_iter()
         .enumerate()

@@ -564,6 +564,10 @@ fn feel(
         }
     } else {
         let dt = time.delta_secs();
+        // The game's clock starts again once an hour. That of the crowd goes on, or everything they saw would be yet to come.
+        if clock - it.behind + 60.0 < it.clock {
+            it.behind -= time.wrap_period().as_secs_f32();
+        }
         it.clock = clock - it.behind;
         if now.clock.y >= 0.0 || now.clock.x != it.behind {
             now.clock = Vec4::new(it.behind, -1.0, 0.0, 0.0);

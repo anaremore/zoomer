@@ -53,6 +53,15 @@ for file in "$root"/target/download/Zoomer-*; do
         [ -s "$folder/$paper" ] || fail "$name has no $paper"
     done
     case $name in
+    Zoomer-server-*) ;;
+    *-mac-*)
+        for paper in LICENSE.txt "Licences of libraries.txt"; do
+            [ -s "$folder/Zoomer.app/Contents/Resources/$paper" ] || fail "the app has no $paper in it"
+        done
+        codesign --verify --strict "$folder/Zoomer.app" || fail "the app was changed after it was signed"
+        ;;
+    esac
+    case $name in
     Zoomer-server-*) program=$folder/zoomer-server ;;
     *-mac-*) program=$folder/Zoomer.app/Contents/MacOS/Zoomer ;;
     *-linux-*) program=$folder/zoomer ;;
