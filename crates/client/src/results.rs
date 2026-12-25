@@ -74,6 +74,8 @@ pub enum Act {
 pub struct Mark {
     /// In steps, like `bests::ticks`. None if there was nothing to beat.
     pub before: Option<u32>,
+    /// The best by older rules, if there is none by these.
+    pub older: Option<u32>,
 }
 
 /// What a line of news is about.
@@ -158,6 +160,7 @@ fn compare(mark: Mark, ticks: u32, race: bool, today: bool) -> (bool, String) {
     let better = if race { "faster" } else { "better" };
     match mark.before {
         None if today => (false, "Your first one today. Now beat it".into()),
+        None if let Some(older) = mark.older => (false, format!("New rules, new best. Before: {:.1}", bests::seconds(older))),
         None => (false, "Your first one here. Now beat it".into()),
         Some(old) if ticks < old => (true, format!("{} s {better}", gap(old - ticks))),
         Some(old) if ticks == old => (false, "Exactly as good as your best".into()),

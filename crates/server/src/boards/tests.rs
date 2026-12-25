@@ -199,6 +199,32 @@ fn a_file_from_before_friends_keeps_everything_and_takes_letters() {
     assert!(store.letters(101 + crate::friends::KEPT_FOR).unwrap().is_empty(), "nothing waits forever");
 }
 
+/// `layout-2.db` was written by the server of 0.2.0: five players with two rounds each, one of whom hides and one of whom
+/// was struck, and a letter.
+#[test]
+fn a_file_of_0_2_0_keeps_everything() {
+    let folder = Folder::new("layout-2");
+    std::fs::write(folder.file(), include_bytes!("layout-2.db")).unwrap();
+    for _ in 0..2 {
+        let mut store = Store::open(&folder.file(), PAGES).unwrap();
+        for solo in [false, true] {
+            let then = |class| Query { board: Board { rules: 10, ..board(solo) }, when: When::Always, class, me: None, friends: false };
+            let rows = |class| store.listing(&then(class), &[]).unwrap().rows;
+            let seen = |class| rows(class).iter().map(|r| (r.name.clone(), r.ticks / sim::TICK_RATE, r.car)).collect::<Vec<_>>();
+            let cars = [("Robin", 70, CarKind::Coupe), ("Zo\u{eb}", 80, CarKind::Bus), ("", 85, CarKind::Taxi)];
+            assert_eq!(seen(Class::Cars), cars.map(|(name, seconds, car)| (name.to_owned(), seconds, car.index())));
+            assert_eq!(seen(Class::Bikes), [("Alex".to_owned(), 60, CarKind::DirtBike.index())]);
+            let kept = store.replay(rows(Class::Cars)[0].number).unwrap();
+            assert_eq!(kept, solo.then(|| vec![8; 900]));
+        }
+        assert_eq!(store.week(500, [4; 16]).unwrap().root, [3; 16]);
+        assert_eq!(store.add(&run(4, 50, 500)).unwrap(), Added::Struck);
+        assert_eq!(store.letters(200).unwrap(), [Kept { writer: [1; 16], reader: [9; 16], number: [1; 16], signed: vec![5; 100], at: 100 }]);
+        // This week goes on with boards of its own.
+        assert!(matches!(store.add(&run(1, 75, 500)).unwrap(), Added::Counts { week: Some((1, 1)), .. }));
+    }
+}
+
 /// Motorcycles are faster in traffic. They take no place from a car, on no page and not on the disk either.
 #[test]
 fn motorcycles_and_cars_are_ranked_apart() {

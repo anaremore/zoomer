@@ -303,7 +303,7 @@ fn ends_with(w: &mut World, end: End) {
     g.world.phase = Phase::Done;
     let ticks = crate::bests::ticks(&g.world);
     let steps = |seconds: f32| (seconds * sim::TICK_RATE as f32) as i32;
-    g.mark = Some(crate::results::Mark { before: end.before.map(|by| ticks.saturating_add_signed(steps(by))) });
+    g.mark = Some(crate::results::Mark { before: end.before.map(|by| ticks.saturating_add_signed(steps(by))), older: None });
     (g.prize, g.tip) = (end.prize, end.tip);
     let above = end.above.map(|(rank, name, by)| (rank, name.to_owned(), ticks.saturating_add_signed(-steps(by))));
     w.resource_mut::<Boards>().pretend_end(end.fate, above);

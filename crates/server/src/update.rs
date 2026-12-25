@@ -34,6 +34,9 @@ const TRY_WELL: Duration = Duration::from_secs(if update::TRIAL { 2 } else { 5 }
 /// After this long the new version is here to stay.
 const PROVEN: Duration = Duration::from_secs(if update::TRIAL { 5 } else { 60 });
 
+/// Before the next try, if a new version could not even be put in place.
+const PUT_OFF: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// Marks a server that is only being tried, and one that another waits for.
 const TRY: &str = "ZOOMER_UPDATE_TRY";
 #[cfg(windows)]
@@ -147,11 +150,13 @@ impl Updater {
         if let Err(e) = self.back_up() {
             eprintln!("no update without a copy of the leaderboards: {e}");
             self.drop_backup();
+            put_off(place);
             return self.launch();
         }
         if let Err(e) = place.swap(&lock, &staged, me) {
             eprintln!("could not put {to} in place, so {me} stays: {e}");
             self.drop_backup();
+            put_off(place);
             return self.launch();
         }
         match self.try_out(place, had_boards) {
@@ -295,6 +300,18 @@ fn memory(place: &Place) -> Memory {
     Memory(place.work().join("known"))
 }
 
+/// Something here is in the way, such as a full disk. Without this the server would stop for the same again and again.
+fn put_off(place: &Place) {
+    if let Err(e) = fs::write(place.work().join("put-off"), "") {
+        eprintln!("could not write down that the update has to wait: {e}");
+    }
+}
+
+fn is_put_off(place: &Place) -> bool {
+    let since = fs::metadata(place.work().join("put-off")).and_then(|m| m.modified()).ok();
+    since.is_some_and(|at| at.elapsed().is_ok_and(|age| age < PUT_OFF))
+}
+
 /// There the image is what gets replaced, from outside.
 fn in_container() -> bool {
     let marks = ["/.dockerenv", "/run/.containerenv"];
@@ -350,7 +367,7 @@ impl Look {
             return Ok(());
         };
         let memory = memory(place);
-        if !memory.accepts(version) || version <= now || memory.is_bad(version) {
+        if !memory.accepts(version) || version <= now || memory.is_bad(version) || is_put_off(place) {
             return Ok(());
         }
         let mut staged = self.staged.lock().unwrap_or_else(|p| p.into_inner());

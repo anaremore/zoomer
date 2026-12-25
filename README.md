@@ -109,12 +109,12 @@ steals one and finishes in it gets to keep it.
 | --- | --- | --- | --- |
 | Gas, brake, steer | W S, A D | triggers, left stick | pedals, wheel |
 | Handbrake | Space | A | clutch or square |
-| Boost | Shift | RB | right paddle |
-| Lob the ball | Ctrl | LB | left paddle |
+| Boost | Shift | RB | cross |
+| Lob the ball | Ctrl | LB | L2 |
 | Lean on a bike | K and I, or pull the mouse with its left button held | left stick, back or ahead | triangle, then gas or brake |
 | Camera | Tab | Y | circle |
 | Get out, in, or steal | C | D-pad down | arrow pad up |
-| Horn | F | left stick click | cross |
+| Horn | F | left stick click | R2 |
 | All of them | H | Settings, Buttons | Settings, Buttons |
 
 Everything can be changed in Settings, Buttons. **F12** saves a picture, and **F10** the last ten seconds as a video for your friends.

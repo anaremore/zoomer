@@ -1,6 +1,8 @@
 ## What is new
 
-- (Write it here before you sign: up to 6 lines, which players see in the game.)
+- (Write it here before you sign: up to 6 lines, which players see in the game. Keep the next two, or put them in other words.)
+- Wheel: boost is on Cross now, the horn on R2, lob on L2, and the paddles shift. Gamepad: right trigger sprints, B punches.
+- New rules, so leaderboards and best times start afresh. Rounds that were not sent before the update don't count.
 
 ## Downloads
 

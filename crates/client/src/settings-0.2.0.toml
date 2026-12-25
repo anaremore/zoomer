@@ -1,0 +1,69 @@
+# Zoomer settings. Delete this file to start over.
+introduced = true
+player_name = "Zoë \"#1\" \\ ="
+plate = "PUTT-88"
+server_address = "wss://golf.example/play"
+car = "dirt_bike"
+unlocked = "cruiser dirt_bike rocket taxi dogleg woodie albatross bogetta shot_caller"
+style_points = 4000000000
+bought = "midnight mint lilac lime gold paint_galaxy paint_lava paint_chrome paint_midas matte two_tone dusk halftone pearl swoosh number argyle_car checks_car flames cow shark whitewall golden turbofan citrus donut glow_teal glow_amber glow_lime glow_violet glow_disco plate_night plate_green plate_europe plate_sunset plate_gold ball_dimples ball_stars ball_swirl ball_smile ball_eight ball_comet ball_disco ball_ace trail_stars trail_rings trail_confetti trail_ducks horn_duck horn_train horn_cucaracha horn_fanfare horn_goat blast_fireworks blast_coins blast_ufo blast_kraken buddy_hotdog buddy_rex buddy_penguin smoke_lagoon smoke_grape smoke_mustard smoke_paint smoke_dragon enter_heli enter_bats enter_lift bobble_dog bobble_hula bobble_flag bobble_golfer bobble_goat bobble_me bobble_rival hat_top hat_propeller hat_cone hat_green eyes_three_d eyes_huge eyes_hearts eyes_monocle eyes_shutters eyes_stars eyes_disguise eyes_shield eyes_pixels eyes_hypno eyes_loud top_racer top_robe shoes_bunny move_robot move_chicken move_guitar move_moonwalk move_tube move_switch move_smooth move_barbecue move_wave move_faint move_feet move_swing move_star move_worm jetpack_9"
+wearing = "paint_lava dusk flames donut glow_disco plate_gold ball_ace trail_ducks horn_goat blast_kraken buddy_rex bobble_me smoke_dragon enter_bats"
+emotes = "fist dance:robot mine clap laugh point facepalm shrug"
+earning = "cuts=1037 combo=12 wins=40 thrown_out=9 from_the_future=4"
+bests = "10-0-golf-2=22608 10-1-race-3=23616 9-1-race-3=20001"
+beaten = "0W3G-E1R7-0W3G-E1R7-0W3G-E1R7-0YTP=2"
+unseen = "shark"
+holes_in_one = 12
+cut_up_best = 45210
+rival = "voice=doug; body=compact:blond/brown; skin=rosy:espresso/honey; hair=ponytail:lilac/mint; face=moustache:orange/gray; hat=flat_cap:lime/brown; glasses=sunglasses:plum/gray; top=argyle:stone/brown; bottoms=chinos:lime/amber; shoes=flippers:plum/blond; gloves=driving:plum/cream; celebration=fist_pump:lime/silver"
+master = 0.250
+music = 0.000
+engine = 1.000
+sfx = 0.500
+speakers = "wasapi:{0.0.0}.{a \\ \"b\"}"
+voice = true
+open_mic = true
+noise_gate = 0.000
+microphone = "none"
+mic_volume = 4.000
+voice_volume = 0.250
+voice_effects = "off"
+effects = "reduced"
+fov_offset = 25.0
+units = "metric"
+fullscreen = true
+vsync = false
+lighter_picture = true
+quick_response = true
+wheel_strength = 1.000
+wheel_centering = 0.650
+wheel_range = 450.0
+swap_pedals = true
+vibration = 0.450
+view = "cockpit"
+manual = true
+handling = "relaxed"
+driver = "voice=prescott; body=regular:cream/cream; skin=plain:copper/porcelain; hair=short:brown/cream; face=clean:cream/cream; hat=cone:orange/cream; glasses=hypno:ink/cream; top=robe:lilac/cream; bottoms=chinos:tan/brown; shoes=bunny:cream/lilac; gloves=none:cream/cream; celebration=worm:cream/cream"
+drivers_talk = false
+appear_offline = true
+friend_notices = false
+commentator = false
+solo_mode = "race"
+solo_course = 1
+solo_traffic = 2
+solo_damage = 2
+solo_weather = 2
+solo_seed = 4821
+solo_golf_carts = false
+solo_rivals = 2
+solo_skill = "hard"
+played_last = "getaway-0-1-1-0-1-1-1 golf-5-1-1-0-0-1-1 race-6-2-0-0-0-1-1"
+muted = "0W3G-E1R7-0W3G-E1R7-0W3G-E1R7-0YTP ZVZF-XZQY-ZVZF-XZQY-ZVZF-XZQY-ZRB3"
+weekly_traffic = false
+same_traffic = true
+leaderboards = "hidden"
+look_for_updates = false
+update_not_now = "0.7.0"
+keys_keyboard = "handbrake=KeyP+none talk=KeyU+none"
+keys_gamepad = "run=button200+none jump=button201+none"
+keys_wheel = "boost=button6+none lob=button7+none"

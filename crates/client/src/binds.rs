@@ -258,6 +258,33 @@ impl Action {
             && !shared(other, self)
     }
 
+    /// Where it goes if a player of an older version has something else on all of its usual keys: where it was then, or
+    /// else where nothing is. The first one that is free.
+    fn spare(self, device: Device) -> &'static [Press] {
+        const fn buttons<const N: usize>(all: [usize; N]) -> [Press; N] {
+            let mut presses = [Press::Button(0); N];
+            let mut i = 0;
+            while i < N {
+                presses[i] = Press::Button(all[i]);
+                i += 1;
+            }
+            presses
+        }
+        match (device, self) {
+            (Device::Keyboard, Punch | Car | Chat | Talk | Phrase(_)) => &[Press::Key(KeyCode::KeyU), Press::Key(KeyCode::KeyO)],
+            (Device::Gamepad, Run | Punch) => const { &buttons([pad::B, pad::RB, pad::LB]) },
+            // Or a paddle, if the gears are on R2.
+            (Device::Wheel, Horn) => const { &buttons([0, 4, 5]) },
+            (Device::Wheel, Boost) => const { &buttons([6, 4]) },
+            (Device::Wheel, Lob) => const { &buttons([5]) },
+            // Nobody on foot shifts or lobs.
+            (Device::Wheel, Run) => const { &buttons([6, 4, 7, 5]) },
+            (Device::Wheel, Jump | Punch) => const { &buttons([1, 7, 4, 5]) },
+            (Device::Wheel, Fix) => const { &buttons([0, 7, 4, 5]) },
+            _ => &[],
+        }
+    }
+
     fn usual(self, device: Device) -> Slots {
         use KeyCode::*;
         let key = |k| Some(Press::Key(k));
@@ -542,6 +569,12 @@ impl Binds {
             let left = self.get(device, a).map(|p| p.filter(|p| !taken(p)));
             *self.slots(device, a) = left;
         }
+        for a in Action::ALL.into_iter().filter(|a| !changed.contains(a)) {
+            if self.get(device, a) == [None, None] && a.usual(device) != [None, None] {
+                let free = a.spare(device).iter().find(|p| self.rivals(device, a, **p).next().is_none());
+                *self.slots(device, a) = [free.copied(), None];
+            }
+        }
     }
 }
 
@@ -557,5 +590,38 @@ impl Settings {
 
     pub fn bound(&self, device: Device, action: Action) -> Slots {
         self.binds.get(device, self.behind(device, action))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What 0.2.0 saved, when other things were on these buttons.
+    #[test]
+    fn nothing_new_takes_the_button_of_something_old() {
+        let button = |b| [Some(Press::Button(b)), None];
+        for (device, old, now) in [
+            // Only the paddles taken off.
+            (Device::Wheel, "boost=button6+none lob=button7+none", &[(Horn, button(0)), (Boost, button(6)), (Run, button(6)), (Lob, button(7))][..]),
+            // The horn and the siren changed places, and boost was as usual.
+            (Device::Wheel, "horn=button3+none siren=button0+none", &[(Boost, button(6)), (Horn, button(3)), (Jump, button(0))]),
+            (Device::Wheel, "handbrake=button0+axis3down horn=button1+none", &[(Boost, button(6)), (Horn, button(1))]),
+            (Device::Gamepad, "jump=button201+none run=button200+none", &[(Punch, button(pad::RB))]),
+            (Device::Keyboard, "talk=KeyX+none", &[(Car, [Some(Press::Key(KeyCode::KeyU)), None])]),
+            (Device::Wheel, "gear_up=button6+none", &[(Boost, button(0)), (Horn, button(4))]),
+            // Whoever wants none gets none.
+            (Device::Wheel, "horn=none+none", &[(Horn, [None, None]), (Boost, button(0))]),
+        ] {
+            let mut binds = Binds::default();
+            binds.read(device, old);
+            for (action, slots) in now {
+                assert_eq!(binds.get(device, *action), *slots, "{action:?} after {old}");
+            }
+            let text = binds.to_text(device);
+            let mut again = Binds::default();
+            again.read(device, &text);
+            assert_eq!(again, binds);
+        }
     }
 }
