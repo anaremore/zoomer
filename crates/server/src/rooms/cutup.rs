@@ -66,8 +66,12 @@ impl Run {
     }
 
     /// What they can have made of this stretch at most. `passed`: see `Traffic::passed`.
-    fn earn(&mut self, car: &Car, moved: f32, seconds: f32, passed: &[(f32, f32)]) {
-        let (speed, slide) = (f32::from(car.speed) / 100.0, f32::from(car.drift).abs() / 1000.0);
+    fn earn(&mut self, car: &Car, along: f32, seconds: f32, passed: &[(f32, f32)]) {
+        let moved = along.max(0.0);
+        // No faster than they really got along, or a little, and nobody slides further round than sideways.
+        let most = 1.25 * along.abs() / seconds.max(sim::DT) + 10.0;
+        let speed = (f32::from(car.speed) / 100.0).clamp(-most, most);
+        let slide = (f32::from(car.drift).abs() / 1000.0).min(1.6);
         self.quiet += seconds;
         if self.quiet > sim::COMBO_SECONDS + 1.0 {
             // From here on a combo is lost bit by bit in the game as well.
@@ -89,9 +93,11 @@ impl Run {
         self.most += moved * 0.55 + sliding * sim::Road::CutUp.drift_style().0 * seconds;
     }
 
-    fn says(&mut self, points: u32) {
+    fn says(&mut self, points: u32, tick: u32) {
         if self.over.is_none() {
-            self.points = self.points.max(points.min(self.most as u32));
+            // Far more than anybody earns in that time. See `sim::possible`.
+            let most = (self.most as u32).min(5_000 + 40 * tick.saturating_sub(self.since));
+            self.points = self.points.max(points.min(most));
         }
     }
 }
@@ -184,6 +190,12 @@ impl Party {
         if !sane {
             return self.seats[at].strike();
         }
+        if state.tick >= GO_TICK && self.seats[at].last.tick < GO_TICK {
+            // Whatever we heard of it, they rolled up to here.
+            let seat = &mut self.seats[at];
+            (seat.last.tick, seat.last.body) = (GO_TICK, Body::Driving(rolling(seat.slot, GO_TICK)));
+        }
+        let seat = &self.seats[at];
         car.flags &= BOOSTING | CRASHED | HORN | SIREN;
         if seat.driving != CarKind::Police {
             car.flags &= !SIREN;
@@ -223,8 +235,8 @@ impl Party {
             // Whoever is only just past the start got there by rolling up.
             let from = (seat.position() as f32 / 100.0, seat.last.tick);
             let passed = seat.around.as_ref().map_or(Vec::new(), |a| a.passed(from, (car.s as f32 / 100.0, state.tick), f32::from(car.x) / 100.0));
-            seat.run.earn(&car, moved.max(0) as f32 / 100.0, steps as f32 * sim::DT, &passed);
-            seat.run.says(state.run.points);
+            seat.run.earn(&car, moved as f32 / 100.0, steps as f32 * sim::DT, &passed);
+            seat.run.says(state.run.points, state.tick);
             if car.flags & CRASHED != 0 && seat.run.over.is_none() {
                 seat.run.over = Some(state.tick);
                 changed = true;
@@ -234,14 +246,15 @@ impl Party {
             if state.run.number.wrapping_sub(seat.run.number) > 100 || state.tick < seat.run.since + BREATH {
                 return Ok(());
             }
-            if near.is_none() && moved.abs() > CLOSE {
+            // The last one may have gone on for a while since we heard of it.
+            if near.is_none() && moved.abs() > CLOSE + top * steps / i64::from(TICK_RATE) {
                 return self.seats[at].strike();
             }
             let seat = &mut self.seats[at];
             seat.move_in(around);
             let old = seat.run;
             seat.run = Run { number: state.run.number, since: state.tick, best: old.best(), most: 600.0, ..Run::default() };
-            seat.run.says(state.run.points);
+            seat.run.says(state.run.points, state.tick);
             changed = true;
         }
 
@@ -249,6 +262,7 @@ impl Party {
         seat.lead = lead;
         state.run.points = seat.run.points;
         state.body = Body::Driving(car);
+        seat.leaves_trail(&state);
         seat.last = state;
         seat.delay.hear(state.tick, now);
         if car.flags & CRASHED != 0 {

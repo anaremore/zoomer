@@ -45,8 +45,12 @@ pub(super) struct Tonight {
     purses: Vec<(Who, [u8; EVENTS])>,
 }
 
-/// Whichever is more, for each event: somebody who comes back has points from before, or from since.
+/// All of them: somebody who comes back has points from before, and from since. If both are from the same event,
+/// two players were in it, and only the better one counts.
 fn merged(a: [u8; EVENTS], b: [u8; EVENTS]) -> [u8; EVENTS] {
+    if a.iter().zip(&b).any(|(a, b)| *a > 0 && *b > 0) {
+        return if standing(&a, &b).is_le() { a } else { b };
+    }
     std::array::from_fn(|i| a[i].max(b[i]))
 }
 

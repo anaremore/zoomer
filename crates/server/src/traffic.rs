@@ -75,6 +75,11 @@ impl Traffic {
         self.world.car.s = s - self.world.base() as f32;
     }
 
+    #[cfg(test)]
+    pub fn base(&self) -> f32 {
+        self.world.base() as f32
+    }
+
     /// Those that a player went by, between two places at two steps: how fast each of them went, and
     /// how much room there was at most, if the player was at `x`.
     pub fn passed(&self, from: (f32, u32), to: (f32, u32), x: f32) -> Vec<(f32, f32)> {

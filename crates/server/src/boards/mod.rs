@@ -463,8 +463,8 @@ fn open_card(card: &[u8]) -> Option<(Id, Card)> {
 
 /// Whether a result of a match can be true, by any of the cars that were in it: others may
 /// have hit the ball on.
-pub fn is_possible(setup: Setup, claim: &Outcome, cars: impl IntoIterator<Item = CarKind>) -> bool {
-    cars.into_iter().any(|car| sim::possible(&Setup { car, ..setup }, claim, true).is_ok())
+pub fn is_possible(setup: Setup, claim: &Outcome, cars: impl IntoIterator<Item = CarKind>, changes_cars: bool) -> bool {
+    cars.into_iter().any(|car| sim::possible(&Setup { car, ..setup }, claim, changes_cars).is_ok())
 }
 
 /// For whoever runs the server: `--boards FILE` and what to do. Works while it is running.
