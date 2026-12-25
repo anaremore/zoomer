@@ -19,6 +19,7 @@ use crate::{
     boards::{Boards, Fate},
     clips::Told,
     finale::{Finale, thousands},
+    highway,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK, against_par},
     input::Device,
     legends::{self, Prize},
@@ -67,6 +68,9 @@ pub enum Act {
     /// The style points, counting up, and the total they drop into.
     Count,
     Bank,
+    /// The card of a run of Cut Up: it slides in, and its points count up.
+    Slide,
+    Points(u32),
 }
 
 /// How this round compares with the player's best one, if it counts.
@@ -104,11 +108,19 @@ struct Style {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct Button {
-    id: Id,
-    text: String,
+pub struct Button {
+    pub id: Id,
+    pub text: String,
     /// More about it, on the right.
-    more: String,
+    pub more: String,
+    /// It stays in its place, but can't be chosen now.
+    pub off: bool,
+}
+
+impl Button {
+    pub fn new(id: Id, text: &str, more: String) -> Self {
+        Self { id, text: text.into(), more, off: false }
+    }
 }
 
 /// All that there is to say.
@@ -135,8 +147,11 @@ pub struct Sheet {
     confetti: bool,
 }
 
-/// Whether the end of a round played alone is on the screen.
+/// Whether the end of a round played alone is on the screen, or that of a run of Cut Up.
 pub fn is_up(game: &Game, session: &Session) -> bool {
+    if game.wreck.is_some() {
+        return highway::is_told(game);
+    }
     let over = game.world.phase == Phase::Done && !game.backdrop && session.status != Status::Playing;
     // The card of mini golf comes when the film is over.
     over && game.finale.is_some_and(|f| game.world.putt.is_none() || f.is_over())
@@ -144,6 +159,9 @@ pub fn is_up(game: &Game, session: &Session) -> bool {
 
 /// Whether all of it is there. Until then a press only brings that about.
 pub fn is_ready(game: &Game) -> bool {
+    if game.wreck.is_some() {
+        return highway::may_choose(game);
+    }
     game.finale.is_some_and(|f| f.is_over() || f.age > f.cut() + ALL_IN)
 }
 
@@ -240,10 +258,14 @@ pub fn next_course(road: Road) -> Road {
     Road::EVERY[(road.place() + 1) % Road::EVERY.len()]
 }
 
+/// The one key that did this before there were buttons.
+pub fn again(names: Names) -> String {
+    names.one(Action::Again).filter(|_| names.device == Device::Keyboard).unwrap_or_default()
+}
+
 fn buttons(game: &Game, settings: &Settings, names: Names) -> Vec<Button> {
-    let button = |id, text: &str, more: String| Button { id, text: text.into(), more };
-    // The one key that did this before there were buttons.
-    let key = || names.one(Action::Again).filter(|_| names.device == Device::Keyboard).unwrap_or_default();
+    let button = Button::new;
+    let key = || again(names);
     if game.is_watching() {
         return vec![button(Id::QuitToMenu, "Back to the leaderboards", String::new())];
     }
@@ -432,7 +454,7 @@ fn item(i: &Item) -> El {
 /// A button as wide as this, or as there is room for.
 fn button(b: &Button, rows: Rows, size: f32, width: Option<f32>) -> El {
     let ink = |normal| rows.ink(b.id, normal);
-    let mut el = rows.button(b.id, &b.text, size);
+    let mut el = if b.off { rows.waiting(&b.text, size) } else { rows.button(b.id, &b.text, size) };
     match width {
         Some(width) => el.node.width = px(width),
         None => (el.node.width, el.node.flex_grow, el.node.flex_basis) = (auto(), 1.0, px(0)),
@@ -443,17 +465,13 @@ fn button(b: &Button, rows: Rows, size: f32, width: Option<f32>) -> El {
     el.kids((!b.more.is_empty()).then(|| spring())).kids((!b.more.is_empty()).then(|| medium(&b.more, size * 0.82, ink(DIM))))
 }
 
-fn all_buttons(s: &Sheet, rows: Rows) -> Vec<El> {
-    let at = |i: usize| Act::Rise(s.cut + BUTTONS + 0.04 * i as f32);
-    let wide = s.buttons.iter().take(2).enumerate().map(|(i, b)| {
-        let size = if i == 0 { 35.0 } else { 27.0 };
-        act(button(b, rows, size, Some(INNER)), at(i))
-    });
-    let mut all: Vec<El> = wide.collect();
-    // The rest side by side.
-    if s.buttons.len() > 2 {
-        let rest = s.buttons[2..].iter().map(|b| button(b, rows, 27.0, None));
-        all.push(act(El::new(Node { width: px(INNER), column_gap: px(6), ..default() }).kids(rest), at(2)));
+/// The first `wide` of them below each other, and the rest side by side.
+pub fn all_buttons(buttons: &[Button], wide: usize, rows: Rows) -> Vec<El> {
+    let wide = wide.min(buttons.len());
+    let mut all: Vec<El> = buttons[..wide].iter().enumerate().map(|(i, b)| button(b, rows, if i == 0 { 35.0 } else { 27.0 }, Some(INNER))).collect();
+    if buttons.len() > wide {
+        let rest = buttons[wide..].iter().map(|b| button(b, rows, 27.0, None));
+        all.push(El::new(Node { width: px(INNER), column_gap: px(6), ..default() }).kids(rest));
     }
     all
 }
@@ -496,7 +514,8 @@ pub fn card(s: &Sheet, focus: Option<Id>) -> El {
             .kids((!s.news.is_empty()).then(rule))
             .kids(s.news.iter().map(|i| act(item(i), Act::Rise(s.cut + NEWS_IN))));
         if !s.buttons.is_empty() {
-            let mut buttons = column(6.0).kids(all_buttons(s, rows));
+            let rise = |(i, el)| act(el, Act::Rise(s.cut + BUTTONS + 0.04 * i as f32));
+            let mut buttons = column(6.0).kids(all_buttons(&s.buttons, 2, rows).into_iter().enumerate().map(rise));
             buttons.node.margin = UiRect::top(px(5));
             card = card.kids([buttons]);
         }
@@ -584,6 +603,11 @@ fn animate(
                 on = (0.0..1.3).contains(&t);
                 None
             }
+            Act::Slide => {
+                new.translation = Val2::px(700.0 * (1.0 - highway::come(&game).0), 0.0);
+                None
+            }
+            Act::Points(all) => Some(thousands((all as f32 * highway::come(&game).1) as u32)),
             Act::Count => finale.map(|f| format!("+{} style", thousands(f.counted()))),
             Act::Bank => finale.map(|f| f.banked().map_or(String::new(), |n| format!("{} saved", thousands(n)))),
         };

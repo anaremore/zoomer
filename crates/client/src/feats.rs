@@ -409,7 +409,7 @@ fn show(
         return;
     }
     // At the end of a round played alone the card has a line for it.
-    if ending && crate::results::is_up(&game, &session) && game.world.putt.is_none() {
+    if ending && crate::results::is_up(&game, &session) && game.world.putt.is_none() && game.wreck.is_none() {
         sounds.write(GameEvent(Event::StyleStroke));
         game.earned.extend(news.0.drain(..));
         return;

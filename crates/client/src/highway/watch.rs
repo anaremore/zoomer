@@ -53,6 +53,19 @@ pub fn nearest(game: &Game, session: &Session) -> Option<f32> {
     session.runners.iter().filter(|r| r.going).map(|r| r.s).min_by(|a, b| (a - here).abs().total_cmp(&(b - here).abs()))
 }
 
+fn going(session: &Session) -> Vec<u8> {
+    session.runners.iter().filter(|r| r.going).map(|r| r.id).collect()
+}
+
+/// Looks at the next one of those who are still going, if there is anybody.
+pub fn next(game: &mut Game, session: &Session) {
+    let going = going(session);
+    if !going.is_empty() {
+        let after = game.spectates.and_then(|id| going.iter().position(|g| *g == id)).map_or(0, |i| i + 1);
+        game.spectates = Some(going[after % going.len()]);
+    }
+}
+
 /// Whoever is out can watch the others: `Action::Camera` goes from one to the next.
 pub fn watch(controls: Res<Controls>, mut session: ResMut<Session>, mut game: ResMut<Game>) {
     if !game.world.is_cut_up() {
@@ -64,11 +77,10 @@ pub fn watch(controls: Res<Controls>, mut session: ResMut<Session>, mut game: Re
     if !may_go_again(game, &session) && !(game.onlooker && game.world.phase == sim::Phase::Done) {
         return;
     }
-    let going: Vec<u8> = session.runners.iter().filter(|r| r.going).map(|r| r.id).collect();
+    let going = going(&session);
     let seen = |id: u8| session.remotes.iter().find(|r| r.id == id);
-    if controls.newly(Action::Camera) && !game.hands_off && !going.is_empty() {
-        let after = game.spectates.and_then(|id| going.iter().position(|g| *g == id)).map_or(0, |i| i + 1);
-        game.spectates = Some(going[after % going.len()]);
+    if controls.newly(Action::Camera) && !game.hands_off {
+        next(game, &session);
     }
     if game.onlooker && game.spectates.is_none() {
         game.spectates = going.first().copied().or(session.runners.first().map(|r| r.id));

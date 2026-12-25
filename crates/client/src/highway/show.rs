@@ -7,19 +7,22 @@
 use bevy::{prelude::*, text::FontSize};
 use sim::{COMBO_SECONDS, Event, HALF_ROAD, cutup::{MOST_TIMES, Run, STEP}};
 
-use super::{ROAD, watch};
+use super::ROAD;
 use crate::{
     Game,
     audio::GameEvent,
     callouts::{Callout, Kind},
-    binds::{Action, Labels, Names},
+    binds::{Action, Names},
     clips::Told,
     finale::thousands,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL},
-    input::{Controls, Device},
-    menu::{Menu, ui::INK},
-    prompts::{Marked, Style},
+    input::Device,
+    menu::{
+        Id, Menu,
+        ui::{El, INK, Rows, bold, column, line, medium, spring},
+    },
     net::Session,
+    results::{self, Act, Button},
     scene::Draw,
     settings::Settings,
     track::at,
@@ -29,6 +32,8 @@ use crate::{
 const STYLE: u32 = 5;
 /// Seconds after the crash until the card comes in, and until it stands.
 const CARD: (f32, f32) = (0.45, 0.75);
+/// And until its buttons can be pressed, so that nobody who still steers chooses one.
+const CHOOSE: f32 = 1.1;
 /// Buttons that may have been held as it happened count from here on.
 pub const AGAIN: f32 = 0.35;
 /// The latest points stay this long, and more of them within that time are added up.
@@ -122,11 +127,6 @@ struct Left;
 /// One of the steps to the next multiplier.
 #[derive(Component)]
 struct Pip(u32);
-/// The card at the end.
-#[derive(Component)]
-struct Card;
-#[derive(Component)]
-struct Counting;
 
 /// The points as they are shown, which run after the real ones.
 #[derive(Resource, Default)]
@@ -142,7 +142,7 @@ struct Feed {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Feed>()
         .add_systems(Startup, setup)
-        .add_systems(Update, (hear, draw, card, rise).chain().after(Draw).in_set(Told));
+        .add_systems(Update, (hear, draw).chain().after(Draw).in_set(Told));
 }
 
 struct Fonts {
@@ -297,47 +297,44 @@ fn draw(
     }
 }
 
-/// Puts the card up when a run is over, and takes it away when the next one begins.
-fn card(
-    mut commands: Commands,
-    game: Res<Game>,
-    menu: Res<Menu>,
-    session: Res<Session>,
-    settings: Res<Settings>,
-    controls: Res<Controls>,
-    key_names: Res<Labels>,
-    assets: Res<AssetServer>,
-    old: Query<Entity, With<Card>>,
-) {
-    let wreck = game.wreck.filter(|it| it.age >= CARD.0 && !menu.open && game.spectates.is_none());
-    let Some(wreck) = wreck else {
-        old.iter().for_each(|e| commands.entity(e).despawn());
-        return;
-    };
-    let (w, Some(run)) = (&game.world, game.world.cut) else { return };
-    if !old.is_empty() {
-        return;
-    }
-    let fonts = Fonts::new(&assets);
-    let names = Names::new(&controls, &settings, &key_names);
-    let (confirm, again) = (names.confirm(), names.one(Action::Again));
-    let hint = match (controls.device, again) {
-        _ if wreck.late => "That was the last one".into(),
-        _ if w.is_guided() => {
-            let others = session.runners.iter().any(|r| r.going);
-            let watch = names.one(Action::Camera).filter(|_| others).map_or(String::new(), |key| format!("      {key} to watch"));
-            format!("{} to go again{watch}", watch::again(&names))
-        }
-        (Device::Keyboard, Some(key)) => format!("{key} or {confirm} to go again      {} for the menu", names.menu()),
-        _ => format!("{confirm} to go again      {} for the menu", names.menu()),
-    };
+/// Whether the card is up.
+pub fn is_told(game: &Game) -> bool {
+    !game.backdrop && game.spectates.is_none() && game.wreck.is_some_and(|it| it.age >= CARD.0)
+}
+
+/// Whether its buttons can be pressed. Until then any press for one of them just begins the next run.
+pub fn may_choose(game: &Game) -> bool {
+    is_told(game) && game.wreck.is_some_and(|it| !it.late && it.age >= CHOOSE)
+}
+
+/// How far the card has slid in, and its points have counted up.
+pub fn come(game: &Game) -> (f32, f32) {
+    let age = game.wreck.map_or(f32::MAX, |it| it.age);
+    let ease = |from: f32, to: f32| 1.0 - (1.0 - ((age - from) / (to - from)).clamp(0.0, 1.0)).powi(3);
+    (ease(CARD.0, CARD.1), ease(CARD.0, CHOOSE))
+}
+
+/// All that the card says about a run that is over.
+pub struct Report {
+    headline: &'static str,
+    points: u32,
+    new: bool,
+    compared: String,
+    facts: [(&'static str, String); 5],
+    style: u32,
+    buttons: Vec<Button>,
+    /// In a match, under the list of everybody.
+    lower: bool,
+}
+
+pub fn report(game: &Game, session: &Session, settings: &Settings, names: Names) -> Option<Report> {
+    let (w, run, wreck) = (&game.world, game.world.cut?, game.wreck?);
     const HEADLINES: [&str; 5] = ["WRECKED", "OUT OF ROOM", "THAT WAS A TRUCK", "NO GAP THERE", "CALL A TOW"];
     // Only true if it was one.
     let truck = w.traffic.vehicles.iter().enumerate().any(|(i, v)| {
         v.kind == sim::Kind::Truck && w.vehicle(i).is_some_and(|b| (b.s - w.car.s).abs() < 14.0 && (b.x - w.car.x).abs() < 3.6)
     });
     let pick = if truck { 2 } else { [0, 1, 3, 4][wreck.points as usize % 4] };
-    let headline = if wreck.late { "TIME'S UP" } else { HEADLINES[pick] };
     let (new, compared) = match wreck.before {
         _ if game.is_watching() => (false, format!("{}'s run", game.shows().unwrap_or("Somebody"))),
         None => (false, "The computer drove".into()),
@@ -346,70 +343,68 @@ fn card(
         Some(best) => (false, format!("Your best is {}", thousands(best))),
     };
     let (minutes, seconds) = (w.clock as u32 / 60, w.clock as u32 % 60);
-    let facts = [
-        ("Distance", settings.units.course(w.driven_in_run() as f32)),
-        ("Time", format!("{minutes}:{seconds:02}")),
-        ("Best multiplier", format!("x{}", Run::times(run.best_combo))),
-        ("Near misses", thousands(w.near_misses)),
-        ("Threaded", thousands(run.threads)),
-    ];
-    let node = Node {
+    let again = Button::new(Id::Restart, "Go again", results::again(names));
+    let clip = Button::new(Id::SaveClip, "Save a clip", String::new());
+    let buttons = if game.is_watching() {
+        vec![Button::new(Id::QuitToMenu, "Back to the leaderboards", String::new())]
+    } else if wreck.late {
+        vec![]
+    } else if w.is_guided() {
+        let key = names.one(Action::Camera).filter(|_| names.device == Device::Keyboard).unwrap_or_default();
+        let off = !session.runners.iter().any(|r| r.going);
+        vec![again, Button { off, ..Button::new(Id::WatchOthers, "Watch", key) }, clip]
+    } else {
+        vec![again, clip, Button::new(Id::QuitToMenu, "Menu", String::new())]
+    };
+    Some(Report {
+        headline: if wreck.late { "TIME'S UP" } else { HEADLINES[pick] },
+        points: wreck.points,
+        new,
+        compared,
+        facts: [
+            ("Distance", settings.units.course(w.driven_in_run() as f32)),
+            ("Time", format!("{minutes}:{seconds:02}")),
+            ("Best multiplier", format!("x{}", Run::times(run.best_combo))),
+            ("Near misses", thousands(w.near_misses)),
+            ("Threaded", thousands(run.threads)),
+        ],
+        style: wreck.style,
+        buttons,
+        lower: w.is_guided(),
+    })
+}
+
+/// The card, on the right of the car.
+pub fn card(it: &Report, focus: Option<Id>) -> El {
+    let rule = || El::new(Node { height: px(2), margin: UiRect::vertical(px(12)), flex_shrink: 0.0, ..default() }).fill(EMPTY);
+    let fact = |name: &str, value: String, ink| line(0.0).kids([medium(name, 23.0, DIM), spring(), bold(value, 23.0, ink)]);
+    // Its line is much taller than its digits.
+    let mut points = bold("", 98.0, CREAM).shadow(4.0);
+    (points.node.margin, points.act) = (UiRect::new(px(0), px(0), px(-20), px(-14)), Some(Act::Points(it.points)));
+    let mut chip = El::new(Node { padding: UiRect::axes(px(10), px(1)), ..default() }).fill(ACCENT);
+    chip = chip.kids([bold("NEW BEST", 28.0, INK)]);
+    let ink = if it.new { ACCENT } else { CREAM };
+    let compared = if it.new { bold(&it.compared, 26.0, ink) } else { medium(&it.compared, 26.0, ink) };
+    let mut all = El::new(Node {
         position_type: PositionType::Absolute,
         right: px(70),
-        // Under the list of everybody in a match.
-        top: percent(if w.is_guided() { 23 } else { 17 }),
-        width: px(572),
+        top: percent(if it.lower { 23 } else { 17 }),
+        width: px(results::WIDE),
         flex_direction: FlexDirection::Column,
         padding: UiRect::axes(px(26), px(16)),
         border: UiRect::left(px(6)),
         ..default()
-    };
-    commands.spawn((Card, node, BackgroundColor(PANEL), BorderColor::all(ACCENT), UiTransform::default())).with_children(|all| {
-        all.spawn(fonts.write(headline, true, 36.0, CREAM));
-        // Its line is much taller than its digits.
-        let tight = Node { margin: UiRect::new(px(0), px(0), px(-20), px(-14)), ..default() };
-        all.spawn((Counting, fonts.write("0", true, 98.0, CREAM), shadow(4.0), tight));
-        all.spawn(Node { align_items: AlignItems::Center, column_gap: px(14), ..default() }).with_children(|row| {
-            if new {
-                row.spawn((Node { padding: UiRect::axes(px(10), px(1)), ..default() }, BackgroundColor(ACCENT)))
-                    .with_children(|chip| _ = chip.spawn(fonts.write("NEW BEST", true, 28.0, INK)));
-            }
-            row.spawn(fonts.write(compared, new, 26.0, if new { ACCENT } else { CREAM }));
-        });
-        let rule = || (Node { width: percent(100), height: px(2), margin: UiRect::vertical(px(12)), ..default() }, BackgroundColor(EMPTY));
-        all.spawn(rule());
-        for (name, value) in facts {
-            all.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|row| {
-                row.spawn(fonts.write(name, false, 23.0, DIM));
-                row.spawn(fonts.write(value, true, 23.0, CREAM));
-            });
-        }
-        if wreck.style > 0 {
-            all.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|row| {
-                row.spawn(fonts.write("For the shop", false, 23.0, DIM));
-                row.spawn(fonts.write(format!("+{} style points", thousands(wreck.style)), true, 23.0, ACCENT));
-            });
-        }
-        all.spawn(rule());
-        all.spawn(Marked::new(hint, Style { size: 23.0, heavy: false, color: CREAM, shadow: 0.0, center: false, wrap: true }));
     });
-}
-
-/// The card slides in, and its number counts up.
-fn rise(
-    game: Res<Game>,
-    mut card: Query<&mut UiTransform, With<Card>>,
-    mut count: Query<&mut Text, With<Counting>>,
-) {
-    let Some(wreck) = game.wreck else { return };
-    let ease = |from: f32, to: f32| 1.0 - (1.0 - ((wreck.age - from) / (to - from)).clamp(0.0, 1.0)).powi(3);
-    for mut place in &mut card {
-        place.set_if_neq(UiTransform::from_translation(Val2::px(700.0 * (1.0 - ease(CARD.0, CARD.1)), 0.0)));
+    all = all.fill(PANEL).edge(ACCENT).kids([bold(it.headline, 36.0, CREAM), points, line(14.0).kids(it.new.then_some(chip)).kids([compared]), rule()]);
+    all = all.kids(it.facts.iter().map(|(name, value)| fact(name, value.clone(), CREAM)));
+    all = all.kids((it.style > 0).then(|| fact("For the shop", format!("+{} style points", thousands(it.style)), ACCENT)));
+    if it.buttons.is_empty() {
+        all = all.kids([rule(), medium("That was the last one", 23.0, CREAM)]);
+    } else {
+        let mut buttons = column(6.0).kids(results::all_buttons(&it.buttons, 1, Rows(focus)));
+        buttons.node.margin = UiRect::top(px(14));
+        all = all.kids([buttons]);
     }
-    for mut text in &mut count {
-        let new = thousands((wreck.points as f32 * ease(CARD.0, CARD.1 + 0.35)) as u32);
-        if text.0 != new {
-            text.0 = new;
-        }
-    }
+    all.act = Some(Act::Slide);
+    El::new(Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }).kids([all])
 }

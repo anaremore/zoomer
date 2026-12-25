@@ -1037,7 +1037,7 @@ fn menu_keys(
             if let Some(f) = &mut game.finale {
                 f.age = f.length();
             }
-        } else if controls.newly(Action::Again) || endless && again {
+        } else if controls.newly(Action::Again) || endless && again && !menu.chooses {
             game.again(settings.drives());
         }
         // There is no traffic on the putting course, and only golf. On the endless road nothing can be changed.
@@ -1088,7 +1088,7 @@ fn menu_keys(
         if controls.newly(Action::Bot) {
             game.bot = !game.bot;
         }
-    } else if !menu.open && highway::may_go_again(&game, &session) && (controls.newly(Action::Again) || focused && controls.confirm && *finished > highway::AGAIN) {
+    } else if !menu.open && highway::may_go_again(&game, &session) && (controls.newly(Action::Again) || focused && controls.confirm && !menu.chooses && *finished > highway::AGAIN) {
         let near = highway::nearest(&game, &session);
         game.go_again(near);
     }

@@ -48,6 +48,8 @@ pub struct View<'a> {
     pub keeps: Option<&'static str>,
     /// What there is to say at the end of a round played alone.
     pub sheet: Option<&'a results::Sheet>,
+    /// The same for a run of Cut Up.
+    pub run: Option<&'a crate::highway::Report>,
     pub voice: &'a Voice,
     /// What is being typed for the others to read.
     pub draft: &'a str,
@@ -68,7 +70,8 @@ pub fn build(v: &View) -> El {
     let rows = Rows(v.menu.focus);
     // Everywhere else on the screen than the other pages, and the film can be seen behind it.
     if v.page == Page::Finish {
-        return v.sheet.map_or(El::new(default()), |s| results::card(s, v.menu.focus));
+        let run = || v.run.map(|r| crate::highway::card(r, v.menu.focus));
+        return v.sheet.map(|s| results::card(s, v.menu.focus)).or_else(run).unwrap_or(El::new(default()));
     }
     let content = match v.page {
         Page::Main => main_menu(v, rows),
@@ -2539,7 +2542,7 @@ mod tests {
         let labels = Default::default();
         let names = Names { labels: &labels, settings, style: default(), rim: default(), device: default() };
         let (boards, friends) = (Boards::default(), Friends::default());
-        let v = View { page, menu, settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, keeps: None, sheet: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
+        let v = View { page, menu, settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, keeps: None, sheet: None, run: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
         build(&v).all_text()
     }
 
