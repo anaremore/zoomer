@@ -51,7 +51,7 @@ impl Filter {
         match self {
             Filter::All => true,
             Filter::Mine => settings.has(item),
-            Filter::Afford => !settings.has(item) && item.price > 0 && item.price <= settings.spendable(),
+            Filter::Afford => !settings.has(item) && item.price > 0 && item.price <= settings.spendable() && settings.waits_for(item).is_none(),
         }
     }
 
@@ -343,7 +343,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     goods.node.height = px(ROWS as f32 * HIGH);
     goods = match menu.filter {
         _ if !menu.stock.is_empty() => goods.kids(shown),
-        Filter::Afford => goods.kids([space(12.0), medium("Nothing more on this tab for the points you have.", 24.0, CREAM).inset()]),
+        Filter::Afford => goods.kids([space(12.0), medium("Nothing more to buy on this tab right now.", 24.0, CREAM).inset()]),
         _ => goods.kids([space(12.0), medium("Nothing on this tab is yours yet.", 24.0, CREAM).inset()]),
     };
     let list = panel(800.0).kids([
