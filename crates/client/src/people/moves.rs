@@ -284,7 +284,7 @@ pub fn quick_feet(t: f32) -> Pose {
         if down {
             [0.0, -0.20 + slide * 0.42, 0.0, soft(part(x, 0.75, 1.0)) * 0.5]
         } else {
-            let knee = (x * PI).sin().powf(0.8);
+            let knee = (x * PI).sin().max(0.0).powf(0.8);
             [0.0, 0.22 - soft(x) * 0.42, 0.42 * knee, 0.75 * (1.0 - x) * knee]
         }
     };

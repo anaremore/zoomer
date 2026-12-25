@@ -169,6 +169,17 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
 mod tests {
     use super::*;
 
+    /// `Shape::build` stops at a corner that is not a number. The whole room was missing on Macs because of one.
+    #[test]
+    fn every_corner_is_a_number() {
+        for piece in build() {
+            piece.shape.build();
+        }
+        for (shape, ..) in room::moving() {
+            shape.build();
+        }
+    }
+
     #[test]
     #[ignore = "by hand, to see what the meet costs"]
     fn how_much_is_drawn() {

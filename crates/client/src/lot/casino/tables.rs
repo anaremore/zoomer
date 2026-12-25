@@ -90,7 +90,7 @@ fn shoe(m: &mut Shape, at: Transform) {
     let rows: Vec<Vec<Vec3>> = rings.into_iter().map(|(z, w, low, high)| {
         (0..=10).map(|k| {
             let a = PI * (1.0 - k as f32 / 10.0);
-            v(a.cos() * w, low + a.sin().powf(0.7) * (high - low), z)
+            v(a.cos() * w, low + a.sin().max(0.0).powf(0.7) * (high - low), z)
         }).collect()
     }).collect();
     let brown = 0x8A4A2C;

@@ -27,7 +27,7 @@ fn ease(t: f32) -> f32 {
 
 /// 0 on the beat, 1 between two, with a snap down.
 fn hop(beat: f32) -> f32 {
-    (beat.fract() * PI).sin().powf(0.7)
+    (beat.fract() * PI).sin().max(0.0).powf(0.7)
 }
 
 /// Shut for a moment now and then, 1 is open.
