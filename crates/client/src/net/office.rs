@@ -167,7 +167,12 @@ impl Clerk {
         let mut nudged = Instant::now();
         loop {
             while asked.is_none() {
-                let next = self.todo.iter().position(|j| handed.is_none() || !matches!(j, Job::HandIn { .. }));
+                // Another seat takes another connection, which has to wait until the round has its verdict.
+                let next = self.todo.iter().position(|j| match j {
+                    Job::HandIn { .. } => handed.is_none(),
+                    Job::Prove { .. } => handed.is_none() || challenge.is_some(),
+                    _ => true,
+                });
                 let Some(job) = next.and_then(|at| self.todo.remove(at)) else { break };
                 if matches!(job, Job::Prove { .. }) && challenge.is_none() {
                     self.todo.push_front(job);
@@ -269,5 +274,67 @@ async fn hear(socket: &mut Socket) -> Option<Vec<u8>> {
             Ok(Message::Ping(_) | Message::Pong(_)) => {}
             _ => return None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use identity::boards::Shown;
+    use protocol::{decode_ask, encode_desk, encode_reply};
+
+    /// Two rooms one after the other, while the judge still has a round.
+    #[test]
+    fn a_second_seat_waits_for_the_verdict() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let server = format!("ws://{}/play", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            runtime.block_on(async {
+                let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                loop {
+                    let mut socket = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0).await.unwrap();
+                    let desk = Desk { open: true, matches: true, locked: false, challenge: [1; 32], week: 1 };
+                    let _ = socket.send(Message::Binary(encode_desk(&desk).into())).await;
+                    let mut judging = false;
+                    loop {
+                        let reply = match timeout(Duration::from_millis(500), socket.next()).await {
+                            Err(_) if std::mem::take(&mut judging) => Reply::HandedIn(Verdict::Counts { best: true, week: None, always: None }),
+                            Err(_) => continue,
+                            Ok(Some(Ok(Message::Binary(ask)))) => match decode_ask(&ask).unwrap() {
+                                Ask::Prove { .. } => Reply::Proven(true),
+                                _ => {
+                                    judging = true;
+                                    Reply::HandedIn(Verdict::Waiting(0))
+                                }
+                            },
+                            _ => break,
+                        };
+                        let _ = socket.send(Message::Binary(encode_reply(&reply).into())).await;
+                    }
+                }
+            });
+        });
+        let office = Office::open(&server, Some(Arc::new(Identity::new().unwrap())), None);
+        let card = Card { at: 1, shown: Shown::Name, name: "Robin".into() };
+        office.ask(Job::HandIn { name: "a".into(), round: vec![1; 100], card: card.clone() });
+        for seat in 0..2 {
+            office.ask(Job::Prove { code: "ACDEF".into(), token: [seat; 16], card: card.clone() });
+        }
+        let (mut heard, end) = (String::new(), Instant::now() + Duration::from_secs(15));
+        while heard.matches('p').count() < 2 && Instant::now() < end {
+            for news in office.news() {
+                heard += match news {
+                    News::HandedIn(_, Verdict::Waiting(_)) => "w",
+                    News::HandedIn(..) => "v",
+                    News::Proven(true) => "p",
+                    News::Desk(_) => "",
+                    _ => "?",
+                };
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(heard, "wpvp");
     }
 }
