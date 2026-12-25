@@ -312,6 +312,8 @@ The shop has a shelf for sound, on the tab for extras. What you buy there fits e
 - If you come while a match is on, you are in the lobby and play in the next one. Until then you can write, or watch
   the match from behind any of the cars. The key for the camera goes on to the next car, and the pause menu leads
   back to the lobby.
+- The three bars in each row show how good that player's connection is. One bar is poor, and then the delay is below it.
+  In a match a small strip on the left says when a connection gets bad, yours or another player's.
 - Next to each name is how many matches of the evening they won. A match counts when at least two took part, and
   computer opponents can win too. The wins last as long as the lobby. If you leave and come back, yours are still
   there, unless the server has no friends (see below), and then they only last through a lost connection.

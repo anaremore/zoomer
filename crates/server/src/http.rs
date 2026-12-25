@@ -607,7 +607,7 @@ async fn talk(
             };
             let Ok(decoded) = decoded else { return Ok(Some(Refusal::Kicked)) };
             // Positions may be skipped, but never something like a finish.
-            if over && matches!(decoded, ToServer::Play(_) | ToServer::Ping(_)) {
+            if over && matches!(decoded, ToServer::Play(_) | ToServer::Ping(_) | ToServer::Echo(_)) {
                 continue;
             }
             let leaving = decoded == ToServer::Leave;

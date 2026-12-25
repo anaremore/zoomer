@@ -77,32 +77,35 @@ pub fn add(app: &mut App, folder: String) {
     // In two parts, which can run at the same time.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
     // The ends of rounds are also a part of their own, to have a quick look at them in every size.
-    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "ends" | "courses" | "logo" | "today")) { vec![] } else { script() };
-    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "courses" | "logo" | "today")) {
+    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "signal" | "ends" | "courses" | "logo" | "today")) { vec![] } else { script() };
+    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "signal" | "courses" | "logo" | "today")) {
         steps.extend(ends());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "downhill" | "logo")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "downhill" | "signal" | "logo")) {
         steps.extend(today());
     }
     if part.as_deref() == Some("courses") {
         steps.extend(courses());
     } else if part.as_deref() == Some("logo") {
         steps.extend(logo());
-    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "today" | "cut-up" | "getaway" | "party" | "downhill")) {
+    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "today" | "cut-up" | "getaway" | "party" | "downhill" | "signal")) {
         steps.extend(mini_golf());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "getaway" | "party" | "downhill" | "logo" | "today")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "getaway" | "party" | "downhill" | "signal" | "logo" | "today")) {
         steps.extend(cut_up());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "party" | "downhill" | "logo" | "today")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "party" | "downhill" | "signal" | "logo" | "today")) {
         steps.extend(getaway());
     }
     // Also as a part of its own.
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "downhill" | "logo" | "today")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "downhill" | "signal" | "logo" | "today")) {
         steps.extend(party_night());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "logo" | "today")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "signal" | "logo" | "today")) {
         steps.extend(downhill());
+    }
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "downhill" | "logo" | "today")) {
+        steps.extend(signals());
     }
     // Pictures don't depend on the date.
     steps.insert(0, Do(|w| w.resource_mut::<Boards>().clock = Some(FRIDAY)));
@@ -197,6 +200,119 @@ fn talks(w: &mut World, id: u8) {
 /// The match that we play with others is over.
 fn over_and_out(w: &mut World) {
     w.resource_mut::<Game>().world.phase = Phase::Done;
+}
+
+/// How good the connections in the lobby are, as if the server had said so.
+fn connections(w: &mut World, all: &[(u8, protocol::Signal)]) {
+    w.resource_mut::<Session>().signals = all.to_vec();
+}
+
+/// A match of this with everybody in the lobby.
+fn plays(w: &mut World, setup: crate::MatchSetup) {
+    w.resource_mut::<Session>().status = Status::Lobby;
+    w.write_message(Request::SetSetup(setup));
+    w.write_message(Request::Start);
+}
+
+/// On the road at once, and with something said below the strip.
+fn talks_on_the_road(w: &mut World) {
+    let mut game = w.resource_mut::<Game>();
+    if game.intro().is_some() {
+        game.world.skip_intro();
+    }
+    w.write_message(Request::Say(protocol::Say::Phrase(0)));
+}
+
+/// The bars in the lobby, and the strip on the road.
+fn signals() -> Vec<Step> {
+    use protocol::Signal::{Fair, Good, Poor};
+    const ESC: Step = Key(KeyCode::Escape);
+    // One after the other in the same match.
+    const NEXT: Step = Wait(3.5);
+    fn strip(w: &World) -> bool {
+        w.resource::<crate::connection::Warning>().is_up()
+    }
+    vec![
+        Do(|w| w.resource_mut::<Settings>().server = "golf.example.com".into()),
+        Click(Id::Multiplayer, 0.5),
+        Release,
+        Click(Id::NewLobby, 0.5),
+        Release,
+        Click(Id::Create, 0.5),
+        Release,
+        Wait(1.2),
+        Do(|w| {
+            let bots = protocol::Bots { count: 1, skill: protocol::Skill::Normal };
+            w.write_message(Request::SetBots(bots));
+            connections(w, &[(0, Good), (1, Fair), (2, Poor { tens: 24 })]);
+        }),
+        Wait(0.3),
+        Shot("room-signals"),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Person(2))),
+        Shot("room-signals-focus"),
+        // The fullest row there can be.
+        Do(|w| {
+            connections(w, &[(0, Poor { tens: 24 }), (1, Poor { tens: 100 })]);
+            let mut session = w.resource_mut::<Session>();
+            let wide = session.room.iter_mut().flat_map(|r| &mut r.players).filter(|p| p.id == 1);
+            wide.for_each(|p| (p.ready, p.wins) = (false, 88));
+            let host = session.room.iter_mut().flat_map(|r| &mut r.players).filter(|p| p.id == 0);
+            host.for_each(|p| p.name = "WWWWWWWWWWWWWWWW".into());
+        }),
+        Do(|w| talks(w, 1)),
+        Shot("room-signals-wide"),
+        Do(|w| {
+            connections(w, &[(0, Good), (1, Good), (2, Good)]);
+            plays(w, crate::MatchSetup { mode: Mode::Golf, road: sim::Road::LongDrive, density: 1, ..default() });
+        }),
+        Wait(1.0),
+        Do(talks_on_the_road),
+        Wait(1.0),
+        Check("nothing is said while all is well", |w| !strip(w)),
+        Do(|w| connections(w, &[(0, Poor { tens: 24 }), (1, Good), (2, Poor { tens: 30 })])),
+        Wait(0.5),
+        Check("one's own connection comes first", strip),
+        Shot("match-weak-own"),
+        Do(|w| connections(w, &[(0, Good), (1, Poor { tens: 40 }), (2, Poor { tens: 24 })])),
+        NEXT,
+        Shot("match-weak-others"),
+        Do(|w| w.resource_mut::<Session>().room.iter_mut().flat_map(|r| &mut r.players).filter(|p| p.id == 2).for_each(|p| p.connected = false)),
+        Do(|w| connections(w, &[(0, Good), (1, Good)])),
+        NEXT,
+        Shot("match-lost-other"),
+        Do(|w| w.resource_mut::<Session>().reconnecting = true),
+        Wait(0.3),
+        Shot("match-reconnecting"),
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            session.reconnecting = false;
+            session.room.iter_mut().flat_map(|r| &mut r.players).for_each(|p| p.connected = true);
+        }),
+        Wait(1.0),
+        Check("it stays long enough to be read", strip),
+        NEXT,
+        Check("and goes", |w| !strip(w)),
+        Do(|w| connections(w, &[(0, Good), (1, Poor { tens: 40 }), (2, Good)])),
+        Do(|w| plays(w, crate::MatchSetup { mode: Mode::Race, road: sim::Road::CoastBends, chase: true, ..default() })),
+        Wait(1.0),
+        Do(talks_on_the_road),
+        Wait(2.0),
+        Shot("getaway-weak"),
+        Do(|w| plays(w, crate::MatchSetup { mode: Mode::Race, road: sim::Road::CutUp, ..default() })),
+        Wait(1.0),
+        Do(talks_on_the_road),
+        Wait(2.0),
+        Shot("cut-up-weak"),
+        Do(|w| plays(w, crate::MatchSetup { mode: Mode::Golf, road: sim::Road::PuttPalace, ..default() })),
+        Wait(1.0),
+        Do(talks_on_the_road),
+        Wait(2.0),
+        Shot("putt-weak"),
+        Do(|w| w.resource_mut::<Session>().status = Status::Lobby),
+        Wait(0.5),
+        ESC,
+        ESC,
+    ]
 }
 
 /// A thing in the shop.
@@ -3465,6 +3581,10 @@ fn party_night() -> Vec<Step> {
         Wait(1.0),
         Check("the road is icy", |w| game(w).world.weather == sim::Weather::Ice),
         Shot("party-ice"),
+        Do(|w| connections(w, &[(1, protocol::Signal::Poor { tens: 24 })])),
+        Wait(0.5),
+        Shot("party-weak"),
+        Do(|w| connections(w, &[])),
         Do(over_and_out),
         Wait(1.0),
         Shot("party-standings-later"),

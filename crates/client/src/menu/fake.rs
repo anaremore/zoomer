@@ -592,7 +592,8 @@ fn serve(
             });
             say(session, if you == 0 { 2 } else { 0 }, "Who brings the snacks?");
             say(session, 1, "I am so ready. This time I will not hit the ice cream van, I promise, whatever it plays.");
-            session.ping_ms = 38.0;
+            let people = session.room.iter().flat_map(|r| &r.players).filter(|p| !p.bot && p.connected);
+            session.signals = people.map(|p| (p.id, protocol::Signal::Good)).collect();
             session.status = Status::Lobby;
         }
         Status::Playing if plan.wait <= 0.0 || game.world.phase == Phase::Done && !(game.world.is_cut_up() && game.world.is_guided()) => {

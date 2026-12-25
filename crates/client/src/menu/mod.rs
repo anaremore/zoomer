@@ -53,7 +53,7 @@ use crate::{
 use crate::voice::{NO_MIC, Voice};
 use goods::Filter;
 use pages::View;
-pub use ui::{INK, microphone};
+pub use ui::{INK, microphone, signal_bars, signal_ink};
 use ui::{El, Fonts, Live, Spot};
 
 /// Everything that can have focus.
@@ -2794,7 +2794,7 @@ pub fn draw(
     if shown.as_ref().is_some_and(|(old, _, size)| *old == el && *size == least) {
         return;
     }
-    // A new ping or another second on a clock doesn't need the page to be built again.
+    // Another second on a clock doesn't need the page to be built again.
     if let Some((old, root, size)) = &mut *shown
         && *size == least
         && el.is_like(old)

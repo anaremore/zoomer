@@ -245,5 +245,8 @@ platform and is never sent.
   the car, and everyone hears the same. Walking itself never waits (`sim/src/foot.rs`).
 - A driver's look is a few bytes that only the game understands. It goes out on joining
   and after a change of clothes, along with the rest of the room.
+- How good a connection is, for the icon in the lobby, is measured by the server alone: the game sends the time in every
+  pong straight back (`Echo`), and the server looks at its own clock. Everybody hears of it only when a step changes.
+  Nothing else goes by it. Contact between cars has a measure of its own (`server/src/contact.rs`).
 - Nothing queues. Every message holds the latest of each thing, and something newer
   replaces what has not been sent yet (`Play` and `News` in the protocol).

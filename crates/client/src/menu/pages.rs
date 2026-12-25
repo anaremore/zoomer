@@ -2,13 +2,13 @@
 
 use bevy::prelude::*;
 use identity::{boards::Shown, friends::Code};
-use protocol::{Class, Gate, Row};
+use protocol::{Class, Gate, Row, Signal};
 use sim::{CarKind, CarSpec, Help, Mode};
 use wheel::Telemetry;
 
 use super::{
     BOARD_ROWS, FRIEND_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, events, goods, lobby_id, party,
-    ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring, talking},
+    ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, signal_icon, space, spring, talking},
 };
 use crate::{
     NO_TRAFFIC, SPACINGS,
@@ -1341,7 +1341,8 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
         height: px(66),
         padding: UiRect::axes(px(16), px(0)),
         align_items: AlignItems::Center,
-        column_gap: px(14),
+        // As in the rows that can be chosen, so that all of them have the same columns.
+        column_gap: px(16),
         ..default()
     })
     .fill(EMPTY.with_alpha(0.55));
@@ -1364,13 +1365,41 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
         t if t.volume != 1.0 => format!("voice {}", percents(t.volume)),
         _ => String::new(),
     };
+    let word = if p.watching {
+        "Watching"
+    } else if v.session.waiting && p.playing && p.connected {
+        "Playing"
+    } else if !p.connected {
+        "Offline"
+    } else if p.ready && room.hosted() {
+        "Ready"
+    } else if p.reading {
+        "At the results"
+    } else if p.away {
+        "Away"
+    } else if p.ready {
+        "Ready"
+    } else if p.id == room.host {
+        ""
+    } else {
+        "Not ready"
+    };
+    let state = if word == "Ready" { bold(word, 24.0, rows.ink(id, ACCENT)) } else { medium(word, 22.0, rows.ink(id, DIM)) };
     let talks = if p.id == room.you { v.voice.is_sending() } else { v.voice.is_talking(p.id) };
     let tag_text = name_tag(v, p);
-    let wish = p.suggests.filter(|_| p.id != room.host).map(|e| format!("Would play {}", events::event_name(e)));
+    let friend = p.who.is_some_and(|c| v.friends.is_friend(c));
+    // What is left for the name and what is below it: all of the row but the dot, the gaps, the microphone, the word at
+    // the right, the bars and the three dots.
+    let free = 391.0 - (word.len() as f32 * 11.0).max(75.0);
+    let small = |text: &str| text.chars().count() as f32 * 8.0;
+    let beside = small(&tag_text) + small(&volume) + if friend { 65.0 } else { 0.0 } + if p.wins > 0 { 75.0 } else { 0.0 };
+    let wish = p.suggests.filter(|_| p.id != room.host).map(|e| shorten(&format!("Would play {}", events::event_name(e)), ((free - beside) / 8.0).max(16.0) as usize));
     let mut notes = vec![wish.as_deref().unwrap_or(room.setup.car(p.car).spec().name)];
     notes.extend([&*tag_text, &*volume].into_iter().filter(|t| !t.is_empty()));
-    let friend = p.who.is_some_and(|c| v.friends.is_friend(c));
-    let mut name = line(10.0).kids([bold(&p.name, 27.0, rows.ink(id, CREAM))]);
+    let quiet = muted(v, p);
+    let tags = [(p.id == room.you, 57.0), (p.bot, 57.0), (p.id == room.host, 65.0), (quiet, 80.0)];
+    let (called, size) = fitting(&p.name, free - tags.iter().filter(|t| t.0).map(|t| t.1).sum::<f32>());
+    let mut name = line(10.0).kids([bold(called, size, rows.ink(id, CREAM))]);
     if p.id == room.you {
         name = name.kids([tag("YOU", CREAM, INK)]);
     }
@@ -1382,26 +1411,7 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
         let (fill, ink) = if rows.focused(id) { (INK, ACCENT) } else { (ACCENT, INK) };
         name = name.kids([tag("HOST", fill, ink)]);
     }
-    name = name.kids(muted(v, p).then(|| tag("MUTED", PINK, CREAM)));
-    let state = if p.watching {
-        medium("Watching", 22.0, rows.ink(id, DIM))
-    } else if v.session.waiting && p.playing && p.connected {
-        medium("Playing", 22.0, rows.ink(id, DIM))
-    } else if !p.connected {
-        medium("Offline", 22.0, rows.ink(id, DIM))
-    } else if p.ready && room.hosted() {
-        bold("Ready", 24.0, rows.ink(id, ACCENT))
-    } else if p.reading {
-        medium("At the results", 22.0, rows.ink(id, DIM))
-    } else if p.away {
-        medium("Away", 22.0, rows.ink(id, DIM))
-    } else if p.ready {
-        bold("Ready", 24.0, rows.ink(id, ACCENT))
-    } else if p.id == room.host {
-        medium("", 22.0, DIM)
-    } else {
-        medium("Not ready", 22.0, rows.ink(id, DIM))
-    };
+    name = name.kids(quiet.then(|| tag("MUTED", PINK, CREAM)));
     slot.kids([
         dot(26.0, player_color(p.color)),
         column(-4.0).kids([
@@ -1414,8 +1424,44 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
         spring(),
         if talks { talking(rows.ink(id, ACCENT)) } else { El::new(default()) },
         state,
+        connection(v, p, rows),
+        // Empty for oneself and for bots, so that what is before it stands in one column.
+        if p.id != room.you && !p.bot { more(rows.ink(id, DIM)) } else { El::new(Node { width: px(5), flex_shrink: 0.0, ..default() }) },
     ])
-    .kids((p.id != room.you && !p.bot).then(|| more(rows.ink(id, DIM))))
+}
+
+/// A name and the size of its letters, so that it takes up no more than this: smaller first, and then without its middle.
+fn fitting(name: &str, room: f32) -> (String, f32) {
+    // In parts of the size. Capitals are wider than most, and some letters twice as wide.
+    let wide = |c: char| match c {
+        'W' | 'M' | 'm' | 'w' => 0.9,
+        'i' | 'l' | 'j' | 'I' | 't' | 'f' | 'r' | ' ' | '.' => 0.4,
+        c if c.is_ascii_lowercase() => 0.57,
+        c if c.is_ascii() => 0.68,
+        _ => 1.0,
+    };
+    let width = |text: &str, size: f32| text.chars().map(wide).sum::<f32>() * size;
+    if let Some(size) = [27.0, 23.0].into_iter().find(|size| width(name, *size) <= room) {
+        return (name.into(), size);
+    }
+    let shorter = (6..name.chars().count()).rev().map(|most| shorten(name, most));
+    (shorter.clone().find(|n| width(n, 21.0) <= room).or(shorter.last()).unwrap_or(name.into()), 21.0)
+}
+
+/// How good their connection is, and in milliseconds only if that is poor. There is always as much room for it.
+fn connection(v: &View, p: &Player, rows: Rows) -> El {
+    let id = Id::Person(p.id);
+    let mut place = column(1.0);
+    (place.node.width, place.node.flex_shrink, place.node.align_items) = (px(52), 0.0, AlignItems::Center);
+    let Some(signal) = v.session.signal(p.id).filter(|_| p.connected && !p.bot && !v.session.alone) else { return place };
+    place.kids(match signal {
+        Signal::Good => vec![signal_icon(3, rows.ink(id, CREAM))],
+        Signal::Fair => vec![signal_icon(2, rows.ink(id, CREAM))],
+        Signal::Poor { tens } => {
+            let took = if tens >= Signal::MOST { "over 1 s".into() } else { format!("{} ms", u32::from(tens) * 10) };
+            vec![signal_icon(1, rows.ink(id, PINK)), medium(took, 15.0, rows.ink(id, PINK))]
+        }
+    })
 }
 
 /// Of this evening in this lobby.
@@ -1484,10 +1530,10 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         column(6.0).kids((0..seats).map(|i| seat(v, players.get(i).copied(), room, rows))),
         line(16.0).kids([
             medium(
-                format!("{}   {:.0} ms", match bots {
+                match bots {
                     0 => format!("{} of {seats} players", players.len()),
                     n => format!("{} of {seats} players, {}", players.len() - n, bots_name(n as u8)),
-                }, v.session.ping_ms),
+                },
                 20.0,
                 DIM,
             ),
@@ -2357,7 +2403,7 @@ fn device_parts(name: &str) -> (&str, Option<&str>) {
 }
 
 /// Leaves out the middle of what doesn't fit: both ends tell devices apart.
-pub(super) fn shorten(text: &str, most: usize) -> String {
+pub fn shorten(text: &str, most: usize) -> String {
     let all: Vec<char> = text.chars().collect();
     if all.len() <= most {
         return text.into();

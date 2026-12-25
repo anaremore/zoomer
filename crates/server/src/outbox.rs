@@ -9,7 +9,7 @@ use std::{
 };
 
 use protocol::{
-    Bump, Emote, Greeting, Line, MOVES_AT_ONCE, Move, News, Notice, Pursuit, Refusal, Report, Room, State, ToClient, encode,
+    Bump, Emote, Greeting, Line, MOVES_AT_ONCE, Move, News, Notice, Pursuit, Refusal, Report, Room, Signal, State, ToClient, encode,
 };
 use tokio::sync::Notify;
 
@@ -40,6 +40,7 @@ struct Waiting {
     room: Option<Room>,
     notice: Option<Notice>,
     pong: Option<ToClient>,
+    signals: Option<Vec<(u8, Signal)>>,
     chat: VecDeque<Line>,
     /// Only the latest of each player: whoever is stuck doesn't get a row of old ones.
     emotes: Vec<(u8, Option<Emote>)>,
@@ -130,6 +131,10 @@ impl Outbox {
         self.put(|w| w.pong = Some(ToClient::Pong { sent, server }));
     }
 
+    pub fn signals(&self, all: Vec<(u8, Signal)>) {
+        self.put(|w| w.signals = Some(all));
+    }
+
     pub fn state(&self, player: u8, state: State) {
         self.put(|w| keep(&mut w.states, (player, state), |s| s.0 == player));
     }
@@ -216,6 +221,8 @@ impl Outbox {
             ToClient::Notice(notice)
         } else if let Some(pong) = w.pong.take() {
             pong
+        } else if let Some(all) = w.signals.take() {
+            ToClient::Signals(all)
         } else if let Some(line) = w.chat.pop_front() {
             ToClient::Chat(line)
         } else if !w.emotes.is_empty() {

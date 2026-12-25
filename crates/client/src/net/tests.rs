@@ -502,6 +502,9 @@ fn four_players_play_a_match() {
         !b[2].session.reconnecting && b[0].room().players[2].connected && b[2].session.error.is_none()
     });
 
+    // The one who was away is measured anew, and all hear of it.
+    run(&mut bots, 8, |b| b.iter().all(|b| b.session.signals.len() == 4));
+
     // Behind the menus another world plays, which the match must leave alone.
     assert!(bots[0].online.due(Instant::now(), &mut World::new(1, 60.0)).is_none());
 

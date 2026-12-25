@@ -446,7 +446,8 @@ fn obey(
             let marks = [(p.id == r.host, "host"), (p.ready, "ready"), (p.reading, "reading"), (p.away, "away"), (!p.connected, "lost"), (p.playing, "playing"), (p.watching, "watching")];
             let marks: Vec<&str> = marks.iter().filter(|m| m.0).map(|m| m.1).collect();
             let wins = if p.wins > 0 { format!(" wins{}", p.wins) } else { String::new() };
-            format!("{}({}{wins})", p.name, marks.join(" "))
+            let signal = session.signal(p.id).map_or(String::new(), |s| format!(" {s:?}"));
+            format!("{}({}{wins}{signal})", p.name, marks.join(" "))
         });
         let wishes = r.players.iter().filter(|p| p.suggests.is_some()).count();
         format!("{:?} {:?} {:?} {} wishes {wishes} counts {}", session.status, r.setup.mode, r.setup.road, people.collect::<Vec<_>>().join(" "), r.counts)

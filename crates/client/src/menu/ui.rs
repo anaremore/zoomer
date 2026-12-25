@@ -338,6 +338,25 @@ pub fn talking(color: Color) -> El {
     )
 }
 
+/// Three bars that say how good a connection is, 22 wide and 20 high, the lowest first.
+pub fn signal_bars() -> [Node; 3] {
+    [0u8, 1, 2].map(|i| {
+        let height = 8.0 + 6.0 * f32::from(i);
+        Node { position_type: PositionType::Absolute, left: px(8.0 * f32::from(i)), top: px(20.0 - height), width: px(6), height: px(height), ..default() }
+    })
+}
+
+/// Bars that aren't filled stay there as a shadow, so that one sees out of how many it is. Their number says it all.
+pub fn signal_ink(bar: usize, full: usize, color: Color) -> Color {
+    if bar < full { color } else { color.with_alpha(0.28) }
+}
+
+/// How good somebody's connection is.
+pub fn signal_icon(full: usize, color: Color) -> El {
+    let bars = signal_bars().into_iter().enumerate();
+    El::new(Node { width: px(22), height: px(20), flex_shrink: 0.0, ..default() }).kids(bars.map(|(i, bar)| El::new(bar).fill(signal_ink(i, full, color))))
+}
+
 /// The dark panel with an amber left edge used all over the game.
 pub fn panel(width: f32) -> El {
     El::new(Node {

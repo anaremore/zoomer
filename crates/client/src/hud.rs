@@ -12,6 +12,7 @@ use crate::{
     bests::{self, Kind},
     binds::{Action, Group, Labels, Names},
     clips::Told,
+    connection::Warning,
     input::{Controls, Device},
     legends::Prize,
     menu::Menu,
@@ -102,8 +103,9 @@ struct Dials;
 /// How fast it goes, and the boost.
 #[derive(Component)]
 struct Speedometer;
+/// The list of all buttons.
 #[derive(Component)]
-struct HelpPanel;
+pub struct HelpPanel;
 #[derive(Component)]
 struct ComboPanel;
 
@@ -117,7 +119,7 @@ pub fn against_par(strokes: u32, par: u32) -> String {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(Update, (text, back.after(text), bars, arrows, panels, visibility, rest).after(Draw).in_set(Told));
+    app.add_systems(Startup, setup).add_systems(Update, (text.after(crate::connection::show), back.after(text), bars, arrows, panels, visibility, rest).after(Draw).in_set(Told));
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {
@@ -194,6 +196,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let hud = || ChildOf(dials);
     crate::parts::spawn(&mut commands, dials, medium.clone());
     crate::hexed::spawn(&mut commands, dials, bold.clone(), medium.clone());
+    crate::connection::spawn(&mut commands, dials, bold.clone(), medium.clone());
     crate::callouts::spawn(&mut commands, whole);
 
     commands.spawn((
@@ -399,7 +402,7 @@ fn text(
     mut labels: Query<(&Label, AnyOf<(&mut Text, &mut Marked)>, &InheritedVisibility)>,
     // Nobody has to be told twice how to sprint, or that they can get out at a meet.
     (mut has_sprinted, mut told, mut last, seated): (Local<bool>, Local<u32>, Local<u32>, Res<table::Playing>),
-    (mut has_walked, mut offered): (Local<bool>, Local<u32>),
+    (mut has_walked, mut offered, warning): (Local<bool>, Local<u32>, Res<Warning>),
 ) {
     let units = settings.units;
     let w = &game.world;
@@ -459,7 +462,7 @@ fn text(
             // Long, and hardly ever on the screen.
             Label::Help if !seen.get() => continue,
             // The list of all buttons may be this high.
-            Label::Party if helps => String::new(),
+            Label::Party if helps || warning.is_up() => String::new(),
             Label::Party => party_line(&game, &session),
             Label::Tip => tip.clone().unwrap_or_default(),
             Label::Message if !(game.callouts.is_up() && w.phase == Phase::Playing && w.chase.is_some_and(|c| c.ending.is_none())) && let Some([Some(text), _]) = &chase => text.clone(),

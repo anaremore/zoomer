@@ -20,6 +20,7 @@ data, broken updates, or games that no longer agree. Nothing that anybody sees o
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
 `--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up, `--menu-part getaway` through Getaway,
 `--menu-part party` through an evening of Party Night, `--menu-part downhill` through Downhill, `--menu-part today` through today's drive,
+`--menu-part signal` through the signs of a bad connection,
 and `--menu-part rest` through all but mini golf. `--menu-part ends` shows only the ends of rounds,
 best with `--size 3440x1440` and the like. Text that runs over the edge of its box or of the screen is a failure.
 `--postcards scripts/cards.txt --into DIR` photographs every course, and `python scripts/course_cards.py DIR`
@@ -159,7 +160,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 - `crates/protocol`: the messages. Raise `VERSION` whenever they, the course or
   the rules change; mismatched players are told to update.
 - `crates/update`: what the updaters of the game and the server share. `crates/release`: the owner's tool that signs a release.
-- `crates/server`: rooms, in memory only, and leaderboards in a file if you want them. [SERVER.md](SERVER.md) has the rest.
+- `crates/server`: rooms, in memory only, and leaderboards in a file if you want them. `signal.rs` says how good
+  a connection is, and `crates/client/src/connection.rs` when to show it on the road. [SERVER.md](SERVER.md) has the rest.
 
 Drivers are in `crates/client/src/people`. To add a hat, or any other part, add one
 entry with its shape to the end of its table in `parts.rs`. What people say is in

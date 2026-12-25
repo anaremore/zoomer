@@ -13,6 +13,7 @@ mod limits;
 mod lives;
 mod outbox;
 mod rooms;
+mod signal;
 mod traffic;
 mod voice;
 

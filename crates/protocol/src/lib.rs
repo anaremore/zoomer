@@ -53,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 44;
+pub const VERSION: u16 = 45;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -244,6 +244,9 @@ pub enum ToServer {
     Slots(slots::Wish),
     /// A golf ball leaves the roof.
     Tee(tees::Drive),
+    /// `Pong::server`, sent back at once. So the server measures by its own clock how good a connection is, and all
+    /// that somebody can do about it is to look worse than they are.
+    Echo(u64),
 }
 
 /// Somebody who is blocked, so that only a server that meets them can tell who that is: it learns
@@ -338,6 +341,22 @@ pub enum ToClient {
     Chat(Line),
     /// What another player shows with their body from now on.
     Emote { from: u8, emote: Option<Emote> },
+    /// How good the connection of everybody is who has been measured, the player's own too. Only when it has changed.
+    Signals(Vec<(u8, Signal)>),
+}
+
+/// How good somebody's connection to the server is. For the icon beside their name, and nothing else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Signal {
+    Good,
+    Fair,
+    /// Only then others learn how long it takes there and back, in hundredths of a second: `Signal::MOST` at most.
+    Poor { tens: u8 },
+}
+
+impl Signal {
+    /// A second or more, or no answer at all.
+    pub const MOST: u8 = 100;
 }
 
 /// What the others did and what traffic is up to. Like `Play`, the latest only.
@@ -1125,6 +1144,7 @@ pub fn decode_to_client(bytes: &[u8]) -> Result<ToClient, Error> {
         ToClient::Room(room) | ToClient::Results(room) if !room.is_sane() => Err(Error::Malformed),
         ToClient::Chat(line) if !line.is_sane() => Err(Error::Malformed),
         ToClient::Emote { emote: Some(emote), .. } if !emote.is_known() => Err(Error::Malformed),
+        ToClient::Signals(all) if all.len() > MAX_PLAYERS => Err(Error::Malformed),
         _ => Ok(message),
     }
 }
@@ -1532,7 +1552,7 @@ mod tests {
 
         let wild = ToServer::Suggest(Some(Event { mode: Mode::Race, road: 200 }));
         assert_eq!(decode_to_server(&encode(&wild)), Err(Error::Malformed));
-        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK])), ToServer::Say(line().say)] {
+        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Echo(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK])), ToServer::Say(line().say)] {
             assert_eq!(decode_to_server(&encode(&m)), Ok(m));
         }
         let much = Look(vec![9; MAX_LOOK + 1]);
@@ -1543,6 +1563,9 @@ mod tests {
         assert_eq!(decode_to_client(&encode(&m)), Ok(m));
         let m = ToClient::Chat(line());
         assert_eq!(decode_to_client(&encode(&m)), Ok(m));
+        let signals = |count: usize| ToClient::Signals(vec![(3, Signal::Poor { tens: Signal::MOST }); count]);
+        assert_eq!(decode_to_client(&encode(&signals(MAX_PLAYERS))), Ok(signals(MAX_PLAYERS)));
+        assert_eq!(decode_to_client(&encode(&signals(MAX_PLAYERS + 1))), Err(Error::Malformed));
         for say in [Say::Text("a\nb".into()), Say::Text("x".repeat(MAX_SAY + 1)), Say::Phrase(99)] {
             let m = ToClient::Chat(Line { say, ..line() });
             assert_eq!(decode_to_client(&encode(&m)), Err(Error::Malformed));
@@ -1611,6 +1634,7 @@ mod tests {
             encode(&ToClient::Chat(Line { say: Say::Text("Zoë: 你好 🙂".into()), ..line() })),
             encode(&ToServer::Say(Say::Text("Zoë: 你好 🙂".into()))),
             encode(&ToClient::Emote { from: 1, emote: Some(Emote::Dance(4)) }),
+            encode(&ToClient::Signals(vec![(0, Signal::Good), (1, Signal::Fair), (2, Signal::Poor { tens: 24 })])),
             encode_wish(&Wish::Ties { name: "Bob".into(), hidden: false, ties: vec![[7; 16]; 3] }),
             encode_wish(&Wish::At(At::Seat { code: "ACDE3".into(), token: [1; 16] })),
             encode_word(&Word::Here { tie: [7; 16], who: [8; 16], name: "Zoë".into(), place: spot() }),

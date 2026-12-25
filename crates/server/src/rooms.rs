@@ -21,7 +21,7 @@ use protocol::{
     Act, Bots, Bump, Emote, Skill, MAX_BOTS, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Event, Finish, Gate, Green, Greeting, HORN,
     Hear, Hello, Hit, Line, Lobbies, Lobby, Look, MAX_LISTED, Mode, NOBODY, Notice,
     Password, Phase, Play, Player, Refusal, Report, Room, SIREN, Say, Score,
-    Listen, NoWay, Setup, Shade, Spoken, Spot, State, ToServer, Token, Way, Who, clean_code, clean_name,
+    Listen, NoWay, Setup, Shade, Signal, Spoken, Spot, State, ToServer, Token, Way, Who, clean_code, clean_name,
 };
 use subtle::ConstantTimeEq;
 use sim::{COURSE_LENGTH, CarKind, GO_TICK, Harm, Part, TICK_RATE, WORST};
@@ -35,6 +35,7 @@ use crate::{
     contact::{Contact, Delay, Ruling},
     limits::network,
     lives::{Life, Lives, is_deadly},
+    signal::Answers,
     voice::Voicebox,
     outbox::{CHAT_KEPT, Outbox},
     traffic::{News, Traffic},
@@ -104,6 +105,8 @@ const MOST_WINS: usize = 32;
 /// The same for waving and dancing.
 const EMOTE_EVERY: u64 = 700_000;
 const EMOTE_BURST: u64 = 4;
+/// How often it is looked at how good the connections are.
+const WEIGHED: u64 = 1_000_000;
 
 /// One player's place in a room. `connection` tells an old, half-dead
 /// connection apart from the one that replaced it.
@@ -148,6 +151,8 @@ struct Seat {
     friend: Option<Who>,
     outbox: Arc<Outbox>,
     connection: u64,
+    /// How quickly their game answers, for the icon beside their name.
+    answers: Answers,
     /// When the connection was lost.
     lost: Option<u64>,
     /// Left for good, but still shown until the match is over.
@@ -302,6 +307,9 @@ struct Party {
     fresh: bool,
     /// What everyone was told last about the room, and on which connections.
     told: Option<(Room, Vec<u64>)>,
+    /// The same about their connections, and when those were looked at.
+    signals: Vec<(u8, Signal)>,
+    weighed: u64,
 }
 
 pub struct Rooms {
@@ -515,6 +523,8 @@ impl Rooms {
             tray: self.tray.clone(),
             fresh: true,
             told: None,
+            signals: Vec::new(),
+            weighed: now,
         };
         party.reset();
         self.rooms.insert(code.clone(), party);
@@ -683,6 +693,7 @@ impl Rooms {
                     .ok_or(Refusal::Expired)?;
                 seat.outbox = outbox;
                 seat.connection = connection;
+                seat.answers = Answers::default();
                 seat.lost = None;
                 (code, seat.id)
             }
@@ -709,6 +720,9 @@ impl Rooms {
             seats.iter().any(|s| s.id == line.from && !s.gone && s.name == line.name && you.is_some_and(|y| !apart(s, y)))
         };
         party.chat.iter().filter(here).for_each(|line| outbox.chat(line.clone()));
+        if !party.signals.is_empty() {
+            outbox.signals(party.signals.clone());
+        }
         party.catch_up(player);
         party.announce();
         Ok(Key { code, player, connection })
@@ -727,17 +741,22 @@ impl Rooms {
             .find(|s| s.id == key.player && s.connection == key.connection && !s.gone)
             .ok_or(Refusal::Expired)?;
         let bot = seat.bot.is_some();
-        if !matches!(message, ToServer::Ping(_)) {
+        if !matches!(message, ToServer::Ping(_) | ToServer::Echo(_)) {
             seat.touched = now;
             party.stale |= std::mem::take(&mut seat.away);
         }
         // A game tells where its car stands and whom to keep away all by itself.
-        if !matches!(message, ToServer::Ping(_) | ToServer::Play(_) | ToServer::Shun(_)) {
+        if !matches!(message, ToServer::Ping(_) | ToServer::Echo(_) | ToServer::Play(_) | ToServer::Shun(_)) {
             seat.stirred = now;
         }
         match message {
             ToServer::Ping(sent) => {
+                seat.answers.ask(now);
                 seat.outbox.pong(sent, now);
+                return Ok(());
+            }
+            ToServer::Echo(stamp) => {
+                seat.answers.answer(stamp, now);
                 return Ok(());
             }
             ToServer::Play(play) => {
@@ -961,7 +980,7 @@ impl Rooms {
                 None
             }
             // Handled above.
-            ToServer::Ping(_) | ToServer::Play(_) | ToServer::Say(_) | ToServer::Emote(_) => None,
+            ToServer::Ping(_) | ToServer::Echo(_) | ToServer::Play(_) | ToServer::Say(_) | ToServer::Emote(_) => None,
         };
         if let Some(notice) = refused {
             if let Some(seat) = party.seat(key.player) {
@@ -1064,6 +1083,7 @@ impl Rooms {
             if dealt || !expired.is_empty() || ended || missed || moved || staffed {
                 party.announce();
             }
+            party.weigh_signals(now);
             let idle = now.saturating_sub(party.touched) >= micros(config.idle);
             if idle && party.preset.is_none() && !party.is_busy() {
                 for seat in party.seats.drain(..) {
@@ -1204,6 +1224,7 @@ impl Party {
             friend: None,
             outbox,
             connection,
+            answers: Answers::default(),
             lost: None,
             gone: false,
             last: State::default(),
@@ -1446,6 +1467,20 @@ impl Party {
         changed | self.let_in(now)
     }
 
+    /// Tells everybody how good the connections are, once that has changed.
+    fn weigh_signals(&mut self, now: u64) {
+        if now.saturating_sub(self.weighed) < WEIGHED {
+            return;
+        }
+        self.weighed = now;
+        let here = |s: &&mut Seat| s.bot.is_none() && !s.gone && s.lost.is_none();
+        let signals: Vec<(u8, Signal)> = self.seats.iter_mut().filter(here).filter_map(|s| Some((s.id, s.answers.judge(now)?))).collect();
+        if signals != self.signals {
+            self.seats.iter_mut().filter(here).for_each(|s| s.outbox.signals(signals.clone()));
+            self.signals = signals;
+        }
+    }
+
     /// Asks somebody to go, and doesn't let them in again for a while.
     fn remove(&mut self, id: u8, now: u64) -> Option<Notice> {
         let Some(seat) = self.seats.iter().find(|s| s.id == id && s.bot.is_none() && !s.gone) else { return Some(Notice::NotNow) };
@@ -1550,6 +1585,7 @@ impl Party {
         self.chat.clear();
         self.barred.clear();
         self.wins.clear();
+        self.signals.clear();
         (self.starts, self.card, self.tonight) = (None, None, None);
         self.lobby();
         if let Some(p) = &self.preset {
@@ -3992,6 +4028,62 @@ mod tests {
             all.extend(protocol::decode_to_client(&bytes));
         }
         all
+    }
+
+    /// Whose signals were sent, and how often the whole room was.
+    fn signals(t: &Table, who: usize) -> (Vec<Vec<(u8, Signal)>>, usize) {
+        let (mut told, mut rooms) = (Vec::new(), 0);
+        for message in drain(t, who) {
+            match message {
+                protocol::ToClient::Signals(all) => told.push(all),
+                protocol::ToClient::Room(_) => rooms += 1,
+                _ => {}
+            }
+        }
+        (told, rooms)
+    }
+
+    /// Both players ask, and the answers of the second are this late, in microseconds.
+    fn echoes(t: &mut Table, seconds: u32, late: u64) {
+        for _ in 0..seconds {
+            let asked = t.now;
+            (0..2).for_each(|who| t.say(who, ToServer::Ping(0)).unwrap());
+            t.now += 40_000;
+            t.say(0, ToServer::Echo(asked)).unwrap();
+            // Neither made up nor said twice does it count.
+            t.say(0, ToServer::Echo(asked)).unwrap();
+            t.say(1, ToServer::Echo(t.now)).unwrap();
+            t.now += late - 40_000;
+            t.say(1, ToServer::Echo(asked)).unwrap();
+            t.now = asked + SECOND;
+            t.rooms.tick(t.now);
+        }
+    }
+
+    #[test]
+    fn signals_are_told_only_when_they_change_and_keep_nobody_awake() {
+        let mut t = Table::new(2);
+        t.say(0, ToServer::Bots(Bots { count: 1, skill: Skill::Easy })).unwrap();
+        let config = Config { away: std::time::Duration::from_secs(40), ..(*t.rooms.config).clone() };
+        t.rooms.config = Arc::new(config);
+        (0..2).for_each(|who| drop(signals(&t, who)));
+        echoes(&mut t, 10, 300_000);
+        let ids = [0, 1].map(|who| t.seats[who].0.player);
+        let all = vec![(ids[0], Signal::Good), (ids[1], Signal::Poor { tens: 30 })];
+        assert_eq!([0, 1].map(|who| signals(&t, who).0), [vec![all.clone()], vec![all.clone()]]);
+        assert_eq!(t.seat(0).answers.count(), 8, "no answer counts twice");
+        echoes(&mut t, 20, 310_000);
+        assert_eq!(signals(&t, 0), (vec![], 0));
+        assert!(!t.seat(1).away);
+        echoes(&mut t, 20, 310_000);
+        assert!(t.seat(1).away, "a game that answers by itself is nobody who does something");
+        // Whoever comes later hears of it at once, and nobody hears more of one who is gone.
+        let late = t.enter("Late", t_join(&t)).unwrap();
+        assert_eq!(signals(&t, late).0, [all]);
+        let key = t.seats[1].0.clone();
+        t.rooms.disconnected(t.now, &key);
+        t.wait(1.0);
+        assert_eq!(signals(&t, late).0, [[(ids[0], Signal::Good)]]);
     }
 
     fn lines(t: &Table, who: usize) -> Vec<Line> {

@@ -324,6 +324,8 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
 - The server owns room state, start times, strokes, scores, and rematches. It
   rejects malformed messages and impossible movement. This is for friends, so no
   further anti-cheat is needed.
+- The lobby shows with bars how good everybody's connection is, and milliseconds only for a poor one. A match shows
+  nothing of it until one gets bad. The server measures it.
 - Contact between player cars is an option of the lobby, off unless the course wants it (`Road::contact`). Only
   between two with a good connection, it changes over only while they are apart, and nobody can wreck another player.
   A hit bounces both cars at once in both games. Whoever tells the server first decides how it was, and the other

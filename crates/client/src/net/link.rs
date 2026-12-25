@@ -384,13 +384,18 @@ impl Worker {
                                 seen = news.number;
                                 unconfirmed += 1;
                             }
+                            let echo = if let ToClient::Pong { server, .. } = &message { Some(*server) } else { None };
                             let _ = self.tell.send(Event::Message(message, now));
-                            // While driving, this goes along with our own news.
-                            if unconfirmed < 16 {
+                            if let Some(server) = echo {
+                                // From here, so that a slow picture doesn't make the connection look slow.
+                                ToServer::Echo(server)
+                            } else if unconfirmed < 16 {
+                                // While driving, this goes along with our own news.
                                 continue;
+                            } else {
+                                unconfirmed = 0;
+                                ToServer::Play(Play { seen, ..Play::default() })
                             }
-                            unconfirmed = 0;
-                            ToServer::Play(Play { seen, ..Play::default() })
                         }
                         Err(error) => return End::Final(error.text().into()),
                     }

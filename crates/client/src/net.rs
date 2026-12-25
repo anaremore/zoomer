@@ -329,7 +329,10 @@ pub struct Session {
     pub base: i32,
     /// Shown to the player, in plain words.
     pub error: Option<String>,
-    pub ping_ms: f32,
+    /// How good the connections of those in the lobby are who have been measured, ours too.
+    pub signals: Vec<(u8, protocol::Signal)>,
+    /// Nothing has come from the server for a moment, though the connection isn't lost yet.
+    pub silent: bool,
     /// How old the last news of the other cars is, on average. They are drawn
     /// where they should be by now.
     pub remote_age_ms: f32,
@@ -372,6 +375,11 @@ impl Session {
             self.remotes.iter_mut().for_each(|r| r.car.s += by);
             self.runners.iter_mut().for_each(|r| r.s += by);
         }
+    }
+
+    /// How good this player's connection is, if that is known.
+    pub fn signal(&self, id: u8) -> Option<protocol::Signal> {
+        self.signals.iter().find(|s| s.0 == id).map(|s| s.1)
     }
 
     /// The room as it was in the match on the screen, also once that is over.
@@ -630,6 +638,8 @@ fn receive(
     }
     if session.status == Status::Playing
         && session.error != error
+        // That has a place of its own on the road: see `connection`.
+        && !session.reconnecting
         && let Some(error) = &session.error
     {
         game.say(error.clone(), 2.5);

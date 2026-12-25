@@ -61,6 +61,8 @@ pub struct Client {
     /// The computer drove for some of this match.
     pub helped: bool,
     updated: Option<Instant>,
+    /// When the last message came.
+    heard: Option<Instant>,
     /// How old what we show of others is, in steps. Averaged.
     age: f64,
     /// What the others drive at the moment, and where that is.
@@ -89,6 +91,8 @@ impl super::Online {
 
 /// What is asked for in a lobby shows without the server's word for this long.
 const HOPE: Duration = Duration::from_millis(1500);
+/// The server answers every second. After this long without a word something is wrong.
+const SILENCE: Duration = Duration::from_millis(2500);
 /// Seconds that the host counts down.
 const COUNTDOWN: f32 = 10.0;
 
@@ -284,6 +288,7 @@ impl Default for Client {
             signals: 0,
             helped: false,
             updated: None,
+            heard: None,
             age: 0.0,
             kinds: HashMap::new(),
             bodies: Vec::new(),
@@ -464,6 +469,9 @@ impl Client {
         let mut begin = None;
         let events = self.link.as_ref().map(Link::events);
         for event in events.into_iter().flatten() {
+            if let Event::Message(_, at) = &event {
+                self.heard = Some(*at);
+            }
             match event {
                 Event::Welcome { you, token, room, house } => {
                     session.house = house;
@@ -476,6 +484,8 @@ impl Client {
                     self.look = me.map(|p| p.look.clone()).unwrap_or_default();
                     session.reconnecting = false;
                     session.error = None;
+                    session.signals.clear();
+                    self.heard = Some(now);
                     begin = self.enter(room, session).or(begin);
                     // Whatever was on its way is lost. The server now says how
                     // everything is.
@@ -497,8 +507,8 @@ impl Client {
                 Event::Message(message, at) => match message {
                     ToClient::Pong { sent, server } => {
                         self.clock.sample(sent, server, at);
-                        session.ping_ms = self.clock.ping_ms();
                     }
+                    ToClient::Signals(all) => session.signals = all,
                     ToClient::Results(card) => {
                         session.status = Status::Results;
                         session.card = Some(self.shown(&card));
@@ -573,6 +583,8 @@ impl Client {
                 }
             }
         }
+        let quiet = self.heard.is_some_and(|at| now.saturating_duration_since(at) > SILENCE);
+        session.silent = quiet && self.home.is_none() && !session.reconnecting;
 
         self.bodies.clear();
         self.driven.clear();

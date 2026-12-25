@@ -25,7 +25,8 @@ name of your computer or of your account on it.
 ## What others see
 
 - **In your lobby:** your name, looks and results. Your friend code stays the same, so people you played with can
-  recognize you under another name. At a casino table they see what you bet and win.
+  recognize you under another name. At a casino table they see what you bet and win. They also see in three steps
+  how good your connection to the server is, and the delay in milliseconds if it is poor.
 - **Everybody on the server:** the list of lobbies, with their names. Yours is called after you unless you type
   something else.
 - **Friends:** whether you are playing, and in which lobby. They don't see who your other friends are.
@@ -54,7 +55,7 @@ game nor the server records anything.
 | Bets and hands in the casino | In memory only, until the lobby ends |
 | Wins of the evening | In memory only, until the lobby ends |
 | Whom you blocked | In memory only, while you are in a lobby, and not as a list of names or codes. The server can only tell whether somebody it meets there is one of them |
-| Voice, positions, IP addresses | In memory only, while they are needed |
+| Voice, positions, IP addresses, how quick your connection is | In memory only, while they are needed |
 
 A proxy in front of a server may have a log with IP addresses, and the server's owner may have backups.
 
