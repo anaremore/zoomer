@@ -660,6 +660,8 @@ pub(crate) mod tests {
         assert_eq!(changed(|r| r.claim.ticks = u32::MAX), Err(Refused::Garbage));
         assert_eq!(changed(|r| r.go = 0), Err(Refused::Garbage));
         assert_eq!(changed(|r| r.changes.swap(3, 4)), Err(Refused::Garbage));
+        let raw = |r: &mut Recording| r.changes[400].to = Pressed::of(&Input { raw_steering: true, help: Help::Relaxed, ..r.changes[400].to.input() });
+        assert_eq!(changed(raw), Err(Refused::Garbage));
     }
 
     /// Every way of being damaged gives an error or another sound record, and never

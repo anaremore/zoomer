@@ -1033,6 +1033,8 @@ pub struct World {
     pub heavers: Vec<Walker>,
     /// What is different about this round. Nearly always nothing.
     pub twist: Option<Twist>,
+    /// The help that counts for the rider of a bike: see `settled`. Nothing on four wheels has any.
+    riding: Option<Help>,
 }
 
 impl World {
@@ -1125,6 +1127,7 @@ impl World {
             drift_points: 0.0,
             drift_seconds: 0.0,
             tricks: None,
+            riding: None,
             wall: NO_WALL,
             hit_cooldown: 0.0,
             stroke_cooldown: 0.0,
@@ -1232,6 +1235,25 @@ impl World {
             Some(Twist::NoBrakes) if self.car.speed * self.car.drift.cosine() > 2.5 => Input { brake: 0.0, ..input },
             _ => input,
         }
+    }
+
+    /// How much help the rider of a bike gets is settled before they ride off: another choice counts once it stands.
+    /// Nobody changes their mind between a jump and the landing.
+    fn settled(&mut self, input: Input) -> Input {
+        if !self.car.kind.is_bike() {
+            self.riding = None;
+            return input;
+        }
+        let b = self.car.balance();
+        // Some rounds begin rolling.
+        let stands = self.played < TICK_RATE || self.car.speed.abs() < 1.0 && !b.flying && b.pitch == 0.0;
+        // Whoever walks says nothing about it.
+        if self.foot.is_none() && (stands || self.riding.is_none()) {
+            self.riding = Some(input.help);
+        }
+        let help = self.riding.unwrap_or(input.help);
+        // These two never go together: see `Pressed::is_sound`.
+        Input { help, raw_steering: input.raw_steering && help != Help::Relaxed, ..input }
     }
 
     /// Picks the car, before play starts.
@@ -1462,6 +1484,7 @@ impl World {
     pub fn step(&mut self, input: Input, events: &mut Vec<Event>) {
         // What is saved of a round has to be what it was played with.
         let input = self.twisted(input.rounded());
+        let input = self.settled(input);
         let input = self.coast(input, events);
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;

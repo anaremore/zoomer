@@ -37,6 +37,8 @@ pub(crate) const BUTTONS: u32 = 15;
 const ONCE: u16 = 0b1111 << 7 | 1 << 14;
 /// Which help there is in slides. Never both.
 const HELPS: [(u16, Help); 2] = [(1 << 11, Help::Relaxed), (1 << 12, Help::Sim)];
+/// A wheel that the front wheels follow exactly, together with `Help::Relaxed`. The game never asks for both.
+const RAW_AND_RELAXED: u16 = 1 << 4 | 1 << 11;
 
 impl Pressed {
     pub fn of(input: &Input) -> Self {
@@ -97,7 +99,7 @@ impl Pressed {
         Self { buttons: self.buttons & !ONCE, ..self }
     }
 
-    /// Whether this is something `of` can give.
+    /// Whether this is something `of` can give, of what the game asks for.
     pub fn is_sound(self) -> bool {
         self.steer.unsigned_abs() <= STEER as u16
             && self.throttle.max(self.brake) <= PEDAL as u8
@@ -105,6 +107,7 @@ impl Pressed {
             && self.walk.1 != i8::MIN
             && self.buttons < 1 << BUTTONS
             && HELPS.iter().any(|h| self.buttons & h.0 == 0)
+            && self.buttons & RAW_AND_RELAXED != RAW_AND_RELAXED
     }
 
     /// Whether anybody ever wants to get out of the car.

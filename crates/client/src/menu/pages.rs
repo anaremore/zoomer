@@ -43,6 +43,8 @@ pub struct View<'a> {
     pub watching: bool,
     /// In front of the mall, or at one of the other places for that.
     pub meets: bool,
+    /// On a motorcycle, in the middle of a round.
+    pub rides: bool,
     /// Why they can't have another car there right now.
     pub keeps: Option<&'static str>,
     /// What there is to say at the end of a round played alone.
@@ -2504,6 +2506,9 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         }),
         medium(
             match v.settings.handling {
+                Help::Relaxed if v.rides => "You never fall by yourself. Counts once the bike stands.",
+                Help::Normal if v.rides => "You fall if you overdo it. Counts once the bike stands.",
+                Help::Sim if v.rides => "You fall at the first mistake. Counts once the bike stands.",
                 Help::Relaxed => "Slides come slowly and are easy to catch, and the wheels hardly spin.",
                 Help::Normal => "The car helps a little to hold a slide. It can still spin.",
                 Help::Sim => "Only tires and weight. For a steering wheel and quick hands.",
@@ -2529,7 +2534,7 @@ mod tests {
         let labels = Default::default();
         let names = Names { labels: &labels, settings, style: default(), rim: default(), device: default() };
         let (boards, friends) = (Boards::default(), Friends::default());
-        let v = View { page, menu, settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, keeps: None, sheet: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
+        let v = View { page, menu, settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, rides: false, keeps: None, sheet: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
         build(&v).all_text()
     }
 

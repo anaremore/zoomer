@@ -35,7 +35,7 @@ It fits between two cars. Hits that would dent a car throw you off, and then you
 
 How easily you fall without anybody's help is up to the handling in the settings. On Relaxed you never do. On Normal
 it takes the brake for more than a second in the middle of a hard turn, or a hard turn on the gravel. On Sim both
-happen at once, and braking hard in a straight line sends you over the handlebars.
+happen at once, and braking hard in a straight line sends you over the handlebars. If you change it in the middle of a round, it counts once the bike stands.
 
 Three more cost style points instead of a theft. They are in the shop, on the tab for bikes, where you can also take
 each for a free ride first:
