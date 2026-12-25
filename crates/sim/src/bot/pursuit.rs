@@ -10,11 +10,11 @@ const TURNS: f32 = 260.0;
 const ROUND: f32 = 30.0;
 
 /// Where to be, which way to face and how fast to go at most.
-struct Aim {
-    way: f32,
+pub(super) struct Aim {
+    pub way: f32,
     /// A line on the road, and what it costs to be a meter off it, in seconds.
-    line: Option<(f32, f32)>,
-    most: f32,
+    pub line: Option<(f32, f32)>,
+    pub most: f32,
 }
 
 pub(super) fn decide(w: &World, chase: &Chase) -> Input {
@@ -41,7 +41,7 @@ fn nearest(w: &World) -> f32 {
     w.seen_rivals().map(far).fold(f32::MAX, f32::min)
 }
 
-fn facing(car: &Car) -> f32 {
+pub(super) fn facing(car: &Car) -> f32 {
     if car.heading().cosine() < 0.0 { -1.0 } else { 1.0 }
 }
 
@@ -113,7 +113,7 @@ fn wants_spikes(w: &World, chase: &Chase) -> bool {
 }
 
 /// Drives to where it wants to be.
-fn go(w: &World, aim: &Aim) -> Input {
+pub(super) fn go(w: &World, aim: &Aim) -> Input {
     let car = &w.car;
     let spec = w.weather.on(car.kind.spec());
     let goal = if aim.way < 0.0 { PI } else { 0.0 };

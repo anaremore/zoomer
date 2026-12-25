@@ -116,6 +116,7 @@ impl World {
             self.keep_round(events);
             self.flow();
             self.move_the_rest(events);
+            self.roll_giant();
         }
     }
 

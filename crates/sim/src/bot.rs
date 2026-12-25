@@ -6,6 +6,7 @@
 
 mod hill;
 mod pursuit;
+mod tug;
 
 use crate::*;
 use std::f32::consts::PI;
@@ -91,6 +92,9 @@ pub fn drive(w: &World) -> Input {
 fn decide(w: &World) -> Input {
     if let Some(chase) = &w.chase {
         return pursuit::decide(w, chase);
+    }
+    if let Some(tug) = &w.tug {
+        return tug::decide(w, tug);
     }
     if w.is_downhill() {
         return hill::decide(w);

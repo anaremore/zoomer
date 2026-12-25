@@ -207,11 +207,11 @@ impl World {
         self.rivals.others.iter().find(|o| o.seen.id == id && o.met).map(|o| o.off)
     }
 
-    /// Whether our car was just pressed against another player's. How it speeds up and turns
+    /// Whether our car was just pressed against another player's, or the giant ball. How it speeds up and turns
     /// says little about the next moment then.
     pub fn is_leaning(&self) -> bool {
         let just = |o: &Other| o.met && o.touched > 0 && self.tick.saturating_sub(o.touched) < STILL / 2;
-        self.rivals.others.iter().any(just)
+        self.rivals.others.iter().any(just) || self.tug.as_ref().is_some_and(|t| t.is_pushed(self.tick, STILL / 2))
     }
 
     fn rival_seconds(&self) -> f32 {
@@ -263,7 +263,7 @@ impl World {
     }
 
     /// Nobody touches a wreck, somebody on foot, or whoever has just come back.
-    fn can_be_touched(&self) -> bool {
+    pub(crate) fn can_be_touched(&self) -> bool {
         self.role == Role::Guided
             && self.phase == Phase::Playing
             && self.foot.is_none()

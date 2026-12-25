@@ -38,6 +38,7 @@ mod shared;
 pub mod studio;
 mod squeeze;
 mod tricks;
+pub mod tug;
 mod tumble;
 mod weather;
 
@@ -1020,6 +1021,8 @@ pub struct World {
     pub cut: Option<cutup::Run>,
     /// What there is to know about the chase, in a round of Getaway.
     pub chase: Option<chase::Chase>,
+    /// The giant ball between two teams, in a Tug of War.
+    pub tug: Option<tug::Tug>,
     /// The jumps in the quarry or the film studio. Nothing else has one.
     pub quarry: Option<quarry::Flight>,
     /// Everybody else who pushes at a car right now, to turn it back onto its wheels. Only on the hilly roads.
@@ -1064,6 +1067,7 @@ impl World {
             putt: None,
             cut: None,
             chase: None,
+            tug: None,
             quarry: None,
             heavers: Vec::new(),
             twist: None,
@@ -1136,7 +1140,10 @@ impl World {
 
     /// Our place on the grid, which also says which car is ours.
     pub fn take_place(&mut self, slot: usize) {
-        (self.car.x, self.car.s) = if self.chase.is_some() { chase::grid(slot) } else { grid(slot) };
+        (self.car.x, self.car.s) = if self.chase.is_some() { chase::grid(slot) } else if self.tug.is_some() { tug::grid(slot) } else { grid(slot) };
+        if self.tug.is_some() && tug::way(slot) < 0.0 {
+            self.car.yaw = std::f32::consts::PI;
+        }
         self.ride = self.own(slot);
         self.me = slot as u8;
         self.set_player(slot, self.car.kind, 0);
@@ -1523,8 +1530,8 @@ impl World {
         // Whoever is done with a hole in a match stays out of every car.
         let stays = self.putt.is_some_and(|round| round.watching);
         let input = Input { door: input.door && !stays, fix: input.fix && !stays, ..input };
-        // Nobody gets out in the middle of a motorway.
-        let input = if self.is_cut_up() { Input { door: false, fix: false, ..input } } else { input };
+        // Nobody gets out in the middle of a motorway, and nobody pushes eight tonnes by hand.
+        let input = if self.is_cut_up() || self.tug.is_some() { Input { door: false, fix: false, ..input } } else { input };
         if self.foot.is_some() {
             match self.life {
                 Life::Alive => self.on_foot(input, events),
@@ -1571,6 +1578,9 @@ impl World {
             let (before, high) = (self.car.body(), self.car.fall);
             let engine = self.car.damage;
             let blow = self.car.step(input, boosting, self.road, self.harm, self.weather, DT);
+            if let Some(tug) = &mut self.tug {
+                tug.feel(&before, &self.car.body());
+            }
             if self.car.damage.step(Part::Engine) > engine.step(Part::Engine) {
                 // From too many revs: what a hit breaks comes below.
                 events.push(Event::Broke(Part::Engine));
@@ -1626,6 +1636,10 @@ impl World {
         }
         if self.is_cut_up() || self.is_meet() {
             return;
+        }
+        if self.tug.is_some() {
+            // It goes on until the server says so.
+            return self.push_giant();
         }
         if self.chase.is_some() {
             // It is over when the referee says so.
@@ -1772,6 +1786,7 @@ impl World {
         }
         let back = match &self.chase {
             Some(chase) => chase.way < 0.0,
+            None if self.tug.is_some() => tug::way(self.me.into()) < 0.0,
             // Without an engine there is only one way.
             None => self.mode == Mode::Golf && !self.is_downhill() && self.ball.pos.s < self.car.s - 10.0,
         };
