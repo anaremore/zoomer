@@ -833,8 +833,8 @@ fn prices(m: &mut Shape, right: bool) {
         if i > 0 {
             m.quad(c + v(-0.095, y + 0.083, 0.005), c + v(0.095, y + 0.083, 0.005), c + v(0.095, y + 0.087, 0.005), c + v(-0.095, y + 0.087, 0.005), 0x7A4A6C);
         }
-        symbol(m, what, c + v(-0.030, y + 0.028, 0.005), 0.57);
-        write(m, Face::Slab, &format!("x{times}"), c + v(0.080, y + 0.024, 0.005), 0.060, 0.06, LIGHT);
+        symbol(m, what, c + v(-0.037, y + 0.028, 0.005), 0.57);
+        write(m, Face::Slab, &format!("x{times}"), c + v(0.069, y + 0.024, 0.005), 0.060, 0.06, LIGHT);
         let first = !right && i == 0;
         write(m, Face::Slab, &text, c + v(0.0, y - 0.053, 0.005), if first { 0.066 } else { 0.060 }, 0.200, if first || text == "DRIVE" { GOLD } else { LIGHT });
     }
