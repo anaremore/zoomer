@@ -806,8 +806,7 @@ fn script() -> Vec<Step> {
         LEFT,
         Check("and back to the bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
         ESC,
-        // Leaderboards, past the drive of the day.
-        Key(KeyS),
+        // Leaderboards. The drive of the day isn't in between: see `daily::OPEN`.
         Key(KeyS),
         Key(KeyS),
         Key(KeyS),
@@ -2407,7 +2406,6 @@ fn script() -> Vec<Step> {
         Check("all the way back", |w| page(w) == Some(Page::Main)),
         // Solo play and pause.
         UP,
-        UP,
         ENTER,
         ENTER,
         Check("solo starts", |w| page(w).is_none() && !game(w).paused && !game(w).hands_off),
@@ -2795,7 +2793,9 @@ fn today() -> Vec<Step> {
             s.solo = crate::MatchSetup { mode: Mode::Golf, road: sim::Road::RoughSide, density: 0, ..default() };
             let own = Own::of(&s);
             w.insert_resource(own);
-            w.resource_mut::<Menu>().focus = Some(Id::Solo);
+            let mut menu = w.resource_mut::<Menu>();
+            // Players don't see it yet.
+            (menu.dailies, menu.focus) = (true, Some(Id::Solo));
         }),
         Key(ArrowDown),
         Check("the drive of the day is right below solo play", |w| focus(w) == Some(Id::Today)),
@@ -2917,7 +2917,8 @@ fn today() -> Vec<Step> {
             boards.among = None;
             let mut s = w.resource_mut::<Settings>();
             (s.daily, s.solo) = default();
-            w.resource_mut::<Menu>().focus = Some(Id::Solo);
+            let mut menu = w.resource_mut::<Menu>();
+            (menu.dailies, menu.focus) = (false, Some(Id::Solo));
         }),
         Wait(0.5),
     ]);

@@ -146,9 +146,10 @@ const KNOCK_BACK: f32 = 28.0;
 /// Pushing the ball along counts as another stroke this often.
 const STROKE_EVERY: f32 = 1.0;
 
-/// Where each player starts: two by two, all with the same view of the road.
+/// Where each player starts: one in each lane going their way, and the fourth behind them.
 pub fn grid(slot: usize) -> (f32, f32) {
-    (TEE_X + (slot % 2) as f32 * LANE_WIDTH, GRID - (slot / 2) as f32 * ROW)
+    const WIDE: usize = LANES / 2;
+    (TEE_X + (slot % WIDE) as f32 * LANE_WIDTH, GRID - (slot / WIDE) as f32 * ROW)
 }
 
 /// Players in one match, each with a car of their own.
@@ -1146,7 +1147,7 @@ impl World {
 
     /// Our place on the grid, which also says which car is ours.
     pub fn take_place(&mut self, slot: usize) {
-        (self.car.x, self.car.s) = if self.chase.is_some() { chase::grid(slot) } else { grid(slot) };
+        (self.car.x, self.car.s) = if self.chase.is_some() { chase::grid(slot) } else if self.is_meet() { meet::grid(slot) } else { grid(slot) };
         self.ride = self.own(slot);
         self.me = slot as u8;
         self.set_player(slot, self.car.kind, 0);

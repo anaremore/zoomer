@@ -447,7 +447,7 @@ fn annex(m: &mut Shape, b: &Block) {
     m.add(&words, Transform::from_xyz(b.x + 11.6, y + 0.06, b.z - 18.0).with_rotation(Quat::from_rotation_y(FRAC_PI_2) * Quat::from_rotation_x(-FRAC_PI_2)));
     m.rod(c, c + Vec3::Y * 5.6, 0.1, 6, CHALK);
     m.tri(c + v(0.0, 5.5, 0.0), c + v(0.0, 3.9, 0.0), c + v(0.0, 4.7, 2.6), 0xC8583A).tri(c + v(0.0, 5.5, 0.0), c + v(0.0, 4.7, 2.6), c + v(0.0, 3.9, 0.0), 0xC8583A);
-    m.add(&garage::with_front_wheels(CarKind::GolfCart, garage::paint(CarKind::GolfCart)), Transform::from_translation(c + v(8.0, 0.06, -5.0)).with_rotation(Quat::from_rotation_y(0.7)));
+    m.add(&garage::empty(CarKind::GolfCart, garage::paint(CarKind::GolfCart)), Transform::from_translation(c + v(8.0, 0.06, -5.0)).with_rotation(Quat::from_rotation_y(0.7)));
 }
 
 /// The harbor with its bridge, far off on the right.

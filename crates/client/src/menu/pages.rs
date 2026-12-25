@@ -155,9 +155,7 @@ pub fn heading(text: &str) -> El {
 fn main_menu(v: &View, rows: Rows) -> Vec<El> {
     vec![
         El { logo: true, ..El::new(crate::logo::node()) },
-        panel(470.0).kids([
-            rows.button(Id::Solo, "Play solo", 41.0),
-            today_button(v, rows),
+        panel(470.0).kids([rows.button(Id::Solo, "Play solo", 41.0)]).kids(v.menu.dailies.then(|| today_button(v, rows))).kids([
             rows.button(Id::Multiplayer, "Multiplayer", 41.0),
             friends_button(v, rows, 41.0),
             rows.button(Id::OpenBoards, "Leaderboards", 41.0),

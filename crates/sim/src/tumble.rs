@@ -81,6 +81,11 @@ const LEVERS: f32 = 0.2;
 const WHEELS: f32 = 0.45;
 /// How hard one that stands on an edge starts to go over the way it leans, rad/s^2.
 const TOPPLES: f32 = 1.5;
+/// Up to here somebody could still balance it on two wheels.
+const BALANCED: f32 = 0.66;
+/// How slow one that stands on the edge below its doors is when it comes back down onto its wheels, m/s, how hard that
+/// starts, rad/s^2, and how fast it gets, rad/s.
+const RIGHTS: (f32, f32, f32) = (6.0, 9.0, 1.6);
 /// How soon a car stops rocking on its bodywork, 1/s.
 const ROCKS: f32 = 1.6;
 /// Bodywork gives way, so that only this share of a hit turns the car over, and never faster than this, rad/s.
@@ -168,6 +173,8 @@ struct Touch {
     steep: f32,
     leaves: f32,
     metal: bool,
+    /// A wheel or the sill above it.
+    low: bool,
     came: f32,
     push: f32,
 }
@@ -469,7 +476,7 @@ impl Car {
                     let climb = steep.0 * b.vx + steep.1 * along;
                     let came = m.lifts(at, arm) - climb;
                     deep = deep.max(-gap);
-                    lying[lie] = Touch { at, arm, climb, steep: steep.0, leaves: 0.0, metal: true, came, push: 0.0 };
+                    lying[lie] = Touch { at, arm, climb, steep: steep.0, leaves: 0.0, metal: true, low: true, came, push: 0.0 };
                     lie += 1;
                     continue;
                 }
@@ -482,7 +489,7 @@ impl Car {
                 if gap < -TRAVEL {
                     deep = deep.max(-TRAVEL - gap);
                     let leaves = if came < -1.0 { -came * BOUNCE.0 } else { 0.0 };
-                    touches[count] = Touch { at, arm, climb, steep: steep.0, leaves, metal: false, came, push: 0.0 };
+                    touches[count] = Touch { at, arm, climb, steep: steep.0, leaves, metal: false, low: true, came, push: 0.0 };
                     count += 1;
                 }
             }
@@ -491,7 +498,7 @@ impl Car {
         touches[count..count + lie].copy_from_slice(&lying[..lie]);
         count += lie;
         if up < 0.93 {
-            for corner in hull.corners {
+            for (i, corner) in hull.corners.into_iter().enumerate() {
                 let (r, u, f, arm) = t.tilt.turned(corner);
                 let at = (r, u, f);
                 if t.high + u > 12.0 {
@@ -506,7 +513,7 @@ impl Car {
                 let climb = steep.0 * b.vx + steep.1 * along;
                 let came = m.lifts(at, arm) - climb;
                 let leaves = if came < -1.0 { -came * BOUNCE.1 } else { 0.0 };
-                touches[count] = Touch { at, arm, climb, steep: steep.0, leaves, metal: true, came, push: 0.0 };
+                touches[count] = Touch { at, arm, climb, steep: steep.0, leaves, metal: true, low: i < 4, came, push: 0.0 };
                 count += 1;
             }
         }
@@ -586,8 +593,16 @@ impl Car {
             m.spin = (spin - (GRINDS.0 + GRINDS.1 * spin) * dt).max(0.0) * m.spin.sign();
         }
 
+        // On nothing but its tires and the sill above them a box could stand there for good, half on its side. A car
+        // comes back down onto its wheels, unless it is about to go over.
+        let (over, rolls) = (t.tilt.roll.sign(), m.rolling * t.tilt.roll.sign());
+        let edge = up > 0.0 && up < BALANCED && t.tilt.pitch.sine().abs() < 0.5 && (carried > 0.0 || !metal.is_empty()) && metal.iter().all(|c| c.low);
+        if edge && m.side.long_side(m.forward) < RIGHTS.0 && rolls < 0.3 && rolls > -RIGHTS.2 {
+            m.rolling -= over * RIGHTS.1 * dt;
+        }
+
         let slow = m.side.long_side(m.forward) < 0.35 && m.rolling.abs().max(m.pitching.abs()) < 0.4 && m.spin.abs() < 0.4;
-        if up < 0.6 && slow && !metal.is_empty() {
+        if up < 0.6 && slow && !edge && !metal.is_empty() {
             let off = off_support(metal);
             if metal.len() > 2 && off.0.long_side(off.1) < 0.04 {
                 m = Motion { side: 0.0, forward: 0.0, rise: 0.0, rolling: 0.0, pitching: 0.0, spin: 0.0 };
@@ -639,7 +654,7 @@ const HEAVE: (f32, f32) = (0.55, 0.26);
 const FALLS: f32 = 7.0;
 /// It stands on its wheels or lies on a side or its roof by the nearest of these. Tilted by more than this
 /// from its wheels it falls onto its side.
-const OVER: f32 = 0.95;
+const OVER: f32 = 1.25;
 
 /// How an empty car comes to rest that is tilted by this much, for one step on the ground.
 pub(crate) fn rock(roll: &mut f32, speed: &mut f32, dt: f32) {
@@ -788,6 +803,23 @@ mod tests {
                 let off = wrap(was.3.unwrap_or(0.0) - car.tumble.map_or(0.0, |t| t.tilt.roll)).abs();
                 // One that leans against a ledge may still creep.
                 assert!(off < 0.03 && (was.2 - car.fall.y).abs() < 0.02, "{kind:?} dropped at {turn} still moves: {off}");
+            }
+        }
+    }
+
+    /// However it falls, on a level road a car ends on its wheels, its roof, or all the way on its side. Never halfway.
+    #[test]
+    fn no_car_stays_halfway_over() {
+        for kind in cars() {
+            for i in 0..80 {
+                let r = |share: f32| ((i as f32 + 1.0) * share).fract() * 2.0 - 1.0;
+                let tilt = Tilt { roll: r(0.618034) * PI, pitch: r(0.754878) * 0.7, rolling: r(0.569840) * 3.5, pitching: r(0.438579) * 2.0 };
+                let mut car = Car { x: 0.0, s: 700.0, speed: 14.0 + r(0.819173) * 12.0, fall: Fall { y: 1.5, rise: 0.0 }, ..Car::new(kind) };
+                car.tumble = Some(Tumble { tilt, high: 1.5 + rests(&kind.spec(), tilt.up()), ..Tumble::default() });
+                (0..14 * TICK_RATE).for_each(|_| step(&mut car, Road::LongDrive));
+                let lies = car.tumble.map_or(Tilt::default(), |t| t.tilt);
+                let halfway = (15.0..86.0).contains(&lies.roll.abs().to_degrees()) && lies.pitch.abs() < 0.5;
+                assert!(!halfway, "{kind:?} dropped {i} lies at {lies:?}");
             }
         }
     }

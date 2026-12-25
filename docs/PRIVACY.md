@@ -16,7 +16,7 @@ a server address there is nobody to meet.
 | GitHub | A question for the newest version. It has nothing in it about you, though GitHub sees your IP address as any website does. | Soon after the start and every 6 hours, never during a round. Settings, Player, "Look for newer versions" turns it off. |
 | The server you typed in | Your name, car, looks and plate, where you drive, results, your bets in the casino, chat, and your voice if you turned it on | While you play with others |
 | The same server | Rounds you play alone, signed by your game, with your name | When such a round starts or ends. Settings, Player, "You on the leaderboards" hides your name or keeps you off them. |
-| The same server | A question for this week's traffic and for the best results on a course, with your player ID so that it finds your row | When you open "Today's drive" or the leaderboards |
+| The same server | A question for this week's traffic and for the best results on a course, with your player ID so that it finds your row | When you open the leaderboards |
 | The same server | The friend codes of your friends, and where you are | While the game runs, if you have friends in the list. "Appear offline" hides where you are. |
 
 Without a server address the game only ever talks to GitHub. The name starts as "Player". The game never takes the

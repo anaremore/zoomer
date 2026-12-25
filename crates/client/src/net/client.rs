@@ -846,7 +846,7 @@ impl Client {
                     playing.map(|p| (p.id, p.slot.into(), CarKind::from_index(p.car))).collect();
                 let row = self.room.as_ref().filter(|r| r.setup.is_putt()).map(|r| (r.setup.row(players.len()), r.setup.holes().0));
                 for &(id, slot, kind) in &players {
-                    let usual = if setup.is_getaway() { sim::chase::grid(slot) } else { sim::grid(slot) };
+                    let usual = if setup.is_getaway() { sim::chase::grid(slot) } else if setup.is_meet() { sim::meet::grid(slot) } else { sim::grid(slot) };
                     let place = row.map_or(usual, |(r, first)| r.car(first, slot));
                     let track = if setup.is_cut_up() { Track::rolling(kind, slot) } else { Track::waiting(kind, place) };
                     self.tracks.insert(id, track);
@@ -890,7 +890,7 @@ impl Client {
         self.kinds.retain(|id, _| here.iter().any(|p| p.id == *id));
         for p in &here {
             let kind = CarKind::from_index(p.car);
-            self.tracks.entry(p.id).or_insert_with(|| Track::waiting(kind, sim::grid(p.slot.into())));
+            self.tracks.entry(p.id).or_insert_with(|| Track::waiting(kind, sim::meet::grid(p.slot.into())));
         }
         let cars = here.iter().map(|p| (p.slot.into(), CarKind::from_index(p.car), p.color)).collect();
         if m.cars != cars {

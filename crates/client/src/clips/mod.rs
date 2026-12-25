@@ -45,6 +45,7 @@ use crate::{
     menu::Menu,
     net::{Session, Status},
     photo,
+    ragdoll::Falls,
     settings::{Screen, Settings},
     signals::Signals,
 };
@@ -133,7 +134,7 @@ pub fn plugin(app: &mut App, automated: bool, folder: Option<PathBuf>) {
 /// Writes down what the world is like. Before the film of a crash puts another in its place.
 pub fn keep(
     (game, session, settings): (Res<Game>, Res<Session>, Res<Settings>),
-    (signals, emotes, screen): (Res<Signals>, Res<Emotes>, Res<State<Screen>>),
+    (signals, emotes, screen, falls): (Res<Signals>, Res<Emotes>, Res<State<Screen>>, Res<Falls>),
     time: Res<Time<Real>>,
     mut happened: MessageReader<GameEvent>,
     mut tape: ResMut<Tape>,
@@ -186,7 +187,7 @@ pub fn keep(
         clips.speed = w.car.speed.abs();
         clips.ring.push_back(Arc::new(Kept {
             at: clips.clock,
-            scene: film::Frame { world: w.clone(), remotes: session.remotes.clone() },
+            scene: film::Frame { world: w.clone(), remotes: session.remotes.clone() }.as_seen(&falls),
             events: std::mem::take(&mut clips.events),
             bursts: std::mem::take(&mut clips.bursts),
             notes: tape.take().collect(),

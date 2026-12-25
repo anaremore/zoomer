@@ -72,7 +72,9 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 
 ## The start
 
-- Players line up on a grid (`grid(slot)` in the sim), side by side in rows. Traffic
+- Players line up on a grid (`grid(slot)` in the sim), three side by side and the fourth behind
+  them. That one has 13 m further to go, so chance decides the places in the first match, and then
+  the winner of the last one starts at the back. Mini golf, Getaway and meets have places of their own. Traffic
   going their way is held in a queue behind the grid and none is ahead of them until
   everyone has gone, so no traffic ever drives through a waiting car.
 - Crossing the line plays a short slow-motion cinematic made in the game, about four

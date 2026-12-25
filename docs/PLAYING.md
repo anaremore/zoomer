@@ -96,20 +96,6 @@ in every mode, for driving close and for doing well at what the mode is about:
 - **Final Approach:** passing a suitcase on the belt closely, and being between the wheels of the jet when it lifts off.
 - **Downhill:** seconds in a slipstream, giant balls that only just missed you, and a run without touching anything.
 
-## Today's drive
-
-One card a day, in the main menu: a course, a car, the weather and the traffic, the same for everybody. If you don't own
-the car, it is lent to you and goes back after.
-
-- It changes at midnight UTC, and the page says in how many hours that is.
-- You can try as often as you like, and your best of the day stays. It has nothing to do with your bests on that course.
-- The first finish of a day pays 500 style points, in any time and at any place, also without a server.
-- With a server the round counts for this week's leaderboards. The places are those of the week with that car, so there
-  is no winner of the day.
-- The traffic is that of the week, which is known from Monday. Whoever wants to practice can.
-- A round of more than 15 minutes pays too, but is too long for the leaderboards.
-- Nobody counts the days you miss.
-
 ## Leaderboards
 
 In the main menu, and at the end of a round that counts. The page opens on what you play and on the kind of vehicle you
@@ -314,6 +300,8 @@ The shop has a shelf for sound, on the tab for extras. What you buy there fits e
   back to the lobby.
 - The three bars in each row show how good that player's connection is. One bar is poor, and then the delay is below it.
   In a match a small strip on the left says when a connection gets bad, yours or another player's.
+- Three cars start side by side, and a fourth right behind them. Who that is gets drawn for the first match. After that
+  it is whoever won the last one, or somebody new.
 - Next to each name is how many matches of the evening they won. A match counts when at least two took part, and
   computer opponents can win too. The wins last as long as the lobby. If you leave and come back, yours are still
   there, unless the server has no friends (see below), and then they only last through a lost connection.

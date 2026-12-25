@@ -129,3 +129,19 @@ fn what_it_costs() {
     let share = |part: f64| all[(all.len() as f64 * part) as usize];
     println!("microseconds for each in a frame at 60 fps: {:.1} usually, {:.1} in one of a hundred, {:.1} in one of a thousand", share(0.5), share(0.99), share(0.999));
 }
+
+/// The rules may have stopped somebody at a car that their doll flies over. It still goes on the way it went.
+#[test]
+fn nobody_turns_round_in_the_air() {
+    for seed in 0..40 {
+        let mut doll = thrown(Vec3::Y * 6.0, Vec3::new(0.0, 4.0, -(4.0 + seed as f32)), seed);
+        let stopped = Tie { at: Vec3::Y * 0.3, vel: Vec3::ZERO };
+        let mut furthest = 0.0f32;
+        for _ in 0..50 {
+            doll.go(FRAME, &Flat, &[], Some(stopped), 9.81);
+            // Tumbling swings the hips about a little.
+            furthest = furthest.min(doll.hips().z);
+            assert!(doll.hit == 0.0 && doll.hips().z < furthest + 0.5, "seed {seed}: back by {} m", doll.hips().z - furthest);
+        }
+    }
+}

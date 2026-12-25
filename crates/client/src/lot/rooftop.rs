@@ -629,7 +629,7 @@ fn cheers(t: f32) -> rig::Pose {
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     for (i, (kind, home)) in all(Road::Rooftop).into_iter().enumerate().filter(|(_, (kind, _))| hops(*kind)) {
         let how = How::Hop { home, axle: kind.spec().half_length * 0.6 };
-        commands.spawn((tag.clone(), Mesh3d(meshes.add(garage::with_front_wheels(kind, paint(kind, i)).build())), MeshMaterial3d(ink.clone()), home, Moves(how)));
+        commands.spawn((tag.clone(), Mesh3d(meshes.add(garage::empty(kind, paint(kind, i)).build())), MeshMaterial3d(ink.clone()), home, Moves(how)));
     }
     let mut things: Vec<(Shape, Transform, How)> = house::moving();
     for (i, at) in city::beacons().into_iter().enumerate() {

@@ -54,7 +54,7 @@ fn merged(a: [u8; EVENTS], b: [u8; EVENTS]) -> [u8; EVENTS] {
     std::array::from_fn(|i| a[i].max(b[i]))
 }
 
-fn shuffle<T>(all: &mut [T]) {
+pub(super) fn shuffle<T>(all: &mut [T]) {
     for i in (1..all.len()).rev() {
         all.swap(i, usize::from(u16::from_le_bytes(random())) % (i + 1));
     }
@@ -245,6 +245,13 @@ impl Party {
             (None, Some(_)) => Ordering::Greater,
             (None, None) => a.gone.cmp(&b.gone).then(far(b).cmp(&far(a))),
         }
+    }
+
+    /// Everybody in the match that is over, from the first to the last.
+    pub(super) fn ranking(&self) -> Vec<u8> {
+        let mut all: Vec<&Seat> = self.seats.iter().filter(|s| s.playing).collect();
+        all.sort_by(|a, b| self.better(a, b));
+        all.into_iter().map(|s| s.id).collect()
     }
 
     /// An event is over: points for everybody who is still here, and then the next one or the end.

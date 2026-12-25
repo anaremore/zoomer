@@ -9,7 +9,9 @@ use sim::{Body, HALF_ROAD, Life, Phase, TICK_RATE, World, wrap};
 
 use crate::{
     Burst, Game,
+    foot::Key,
     net::{Remote, Session},
+    ragdoll::Falls,
     settings::Settings,
     track::at,
 };
@@ -30,6 +32,18 @@ const EVERY: u32 = TICK_RATE / 60;
 pub struct Frame {
     pub world: World,
     pub remotes: Vec<Remote>,
+}
+
+impl Frame {
+    /// With everybody who was thrown out for good where they were seen to fly.
+    pub fn as_seen(mut self, falls: &Falls) -> Self {
+        let w = &mut self.world;
+        w.foot = w.foot.map(|f| falls.lies(Key::Me, &f, w.life).unwrap_or(f));
+        for r in &mut self.remotes {
+            r.foot = r.foot.map(|f| falls.lies(Key::Player(r.id), &f, r.life).unwrap_or(f));
+        }
+        self
+    }
 }
 
 /// Eye, what it looks at, and how wide.
@@ -77,7 +91,7 @@ impl Film {
         Self { shot, clip: true, cut, ..default() }
     }
 
-    fn keep(&mut self, world: &World, remotes: &[Remote]) {
+    fn keep(&mut self, world: &World, remotes: &[Remote], falls: &Falls) {
         let now = world.tick;
         let steps = |seconds: f32| (seconds * TICK_RATE as f32) as u32;
         // All there: the rest of the time it is only watched.
@@ -97,7 +111,7 @@ impl Film {
         while self.frames.get(1).is_some_and(|f| f.world.tick + steps(-FROM) < from) {
             self.frames.pop_front();
         }
-        self.frames.push_back(Frame { world: world.clone(), remotes: remotes.to_vec() });
+        self.frames.push_back(Frame { world: world.clone(), remotes: remotes.to_vec() }.as_seen(falls));
     }
 
     /// Everything as it was at this step, somewhere between two frames.
@@ -188,14 +202,14 @@ pub fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
 }
 
 /// Swaps the film in for the real world, and says where to look from.
-pub fn show(mut game: ResMut<Game>, mut session: ResMut<Session>, settings: Res<Settings>) {
+pub fn show(mut game: ResMut<Game>, mut session: ResMut<Session>, settings: Res<Settings>, falls: Res<Falls>) {
     let game = &mut *game;
     let film = &mut game.film;
     (film.shot, film.struck, film.cut) = (None, false, false);
     if game.backdrop || game.world.phase != Phase::Playing {
         return;
     }
-    film.keep(&game.world, &session.remotes);
+    film.keep(&game.world, &session.remotes, &falls);
     let Life::Dying(since) = game.world.life else {
         film.shown = FROM;
         return;
@@ -420,6 +434,7 @@ mod tests {
         app.insert_resource(Game::new(default(), default(), false))
             .init_resource::<Session>()
             .init_resource::<Settings>()
+            .init_resource::<Falls>()
             .add_systems(Update, show)
             .add_systems(Last, put_back);
         let mut twin = app.world().resource::<Game>().world.clone();
