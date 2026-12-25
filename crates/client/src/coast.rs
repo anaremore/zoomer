@@ -346,7 +346,6 @@ enum What {
     Soon(usize),
     Ad(usize),
     Overlook,
-    Watchtower,
 }
 use What::*;
 
@@ -354,18 +353,15 @@ use What::*;
 /// 100 m of every hundred, and on the left around every full hundred.
 fn plan(road: Road) -> &'static [(f32, What)] {
     match road {
-        // Farmers and what they sell.
+        // Farmers and what they sell, with gaps between them for what `fairway` has there.
         Road::LongDrive => &[
-            (-90.0, Vineyard(80.0)), (103.0, Overlook), (155.0, Soon(0)), (180.0, Vineyard(55.0)), (255.0, Stall(0)), (330.0, Vineyard(100.0)),
-            (555.0, Ad(0)), (640.0, Vineyard(110.0)), (955.0, Soon(1)), (980.0, Watchtower), (1055.0, Stall(1)), (1100.0, Vineyard(120.0)),
-            (1355.0, Ad(1)), (1603.0, Overlook), (1640.0, Vineyard(110.0)), (1855.0, Soon(2)), (1955.0, Stall(2)), (2010.0, Vineyard(120.0)),
-            (2255.0, Ad(2)), (2330.0, Vineyard(110.0)), (2403.0, Overlook), (2560.0, Watchtower), (2620.0, Vineyard(100.0)), (2855.0, Stall(0)),
+            (103.0, Overlook), (255.0, Stall(0)), (330.0, Vineyard(100.0)), (750.0, Ad(0)), (955.0, Soon(1)), (1055.0, Stall(1)),
+            (1355.0, Ad(1)), (1603.0, Overlook), (1640.0, Vineyard(110.0)), (2080.0, Soon(2)), (2180.0, Stall(2)),
+            (2255.0, Ad(2)), (2330.0, Vineyard(110.0)), (2403.0, Overlook),
         ],
-        // Places to stop, and the sea.
+        // Places to stop, and lemonade next to the lemons. The rest is in `cliffs`.
         Road::CoastBends => &[
-            (103.0, Overlook), (155.0, Ad(2)), (330.0, Watchtower), (355.0, Soon(2)), (455.0, Stall(2)), (553.0, Overlook), (660.0, Vineyard(80.0)),
-            (955.0, Ad(1)), (1050.0, Vineyard(90.0)), (1100.0, Watchtower), (1953.0, Overlook), (2070.0, Vineyard(110.0)), (2303.0, Overlook), (2280.0, Watchtower),
-            (2555.0, Soon(1)), (2655.0, Stall(1)), (2700.0, Vineyard(80.0)), (2803.0, Overlook), (2855.0, Ad(0)),
+            (103.0, Overlook), (553.0, Overlook), (1925.0, Soon(2)), (1953.0, Overlook), (2053.0, Stall(2)), (2303.0, Overlook),
         ],
         _ => &[],
     }
@@ -407,10 +403,6 @@ pub fn build(road: Road) -> Vec<Piece> {
                     overlook(&mut it);
                     put(&it, 0.0, 0.0, 0.0);
                 }
-                Watchtower => {
-                    watchtower(&mut it, seed);
-                    put(&it, -74.0, SEA, 0.0);
-                }
             }
             m
         }
@@ -431,7 +423,8 @@ pub fn build(road: Road) -> Vec<Piece> {
             let mut it = Shape::new();
             milestone(&mut it, &format!("{:.0}", COURSE_LENGTH - s));
             put(&it, -14.5, s);
-            if r(0) < 0.75 {
+            // Those of Long Drive stand in groups: see `fairway::verge`.
+            if r(0) < 0.75 && road != Road::LongDrive {
                 let mut it = Shape::new();
                 wind_pine(&mut it, 1.05 + r(1) * 0.4, part * 5 + i);
                 put(&it, -18.7, s + 12.0 + r(2) * 26.0);

@@ -621,6 +621,16 @@ impl Shape {
         }
     }
 
+    /// Has all faces after the first `from` corners that look down look straight down, however they were bent. The low sun
+    /// would shine through the crowns above a road otherwise, right where they should be darkest.
+    pub fn under(&mut self, from: usize) {
+        for (normals, at) in self.normals.chunks_mut(3).zip(self.positions.chunks(3)).skip(from / 3) {
+            if (at[1] - at[0]).cross(at[2] - at[0]).normalize_or_zero().y < -0.2 {
+                normals.fill(Vec3::NEG_Y);
+            }
+        }
+    }
+
     /// What following faces have in the last number of their color.
     pub fn number(&self) -> f32 {
         self.alpha.unwrap_or(1.0)

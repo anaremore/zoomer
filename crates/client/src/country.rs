@@ -8,6 +8,7 @@ use crate::{
     art::{Rgb, Shape, scatter},
     courses::Piece,
     crowd::{Holds, Rows, Seat, Way, beside},
+    place::AFAR,
     signs::{Corner, Face, Icon, board, icon, write},
     people::Character,
     track::{at, facing},
@@ -146,6 +147,7 @@ pub fn build() -> Vec<Piece> {
     m.add(&cooler, stand(-15.7, PICNIC + 2.7, 0.0));
     m.add(&sign(&["DAD, WE MOVED TO", "THE OTHER SIDE"], 6.2, 0.74, Icon::Sun), stand(-17.6, PICNIC + 8.0, 0.6));
     let mut all = crate::coast::build(road);
+    all.extend(crate::fairway::build().into_iter().map(|shape| Piece { afar: &AFAR, ..shape.into() }));
     all.push(m.into());
     all
 }

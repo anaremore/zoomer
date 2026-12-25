@@ -45,6 +45,7 @@ use crate::{
     audio::Venue,
     beach, coast, country,
     crowd::Seat,
+    fairway,
     highway, hill, lot, palace, place, quarry, rain, rough, scene,
     scene::Ground,
     spiral, studio,
@@ -148,7 +149,10 @@ pub fn stage(road: Road) -> Stage {
     match road {
         Road::LongDrive => Stage {
             build: country::build,
-            liven: |commands, meshes, ink, tag| coast::sails(Road::LongDrive, commands, meshes, ink, tag),
+            liven: |commands, meshes, ink, tag| {
+                coast::sails(Road::LongDrive, commands, meshes, ink, tag.clone());
+                fairway::liven(commands, meshes, ink, tag);
+            },
             crowd: country::fans,
             ..Stage::plain()
         },
