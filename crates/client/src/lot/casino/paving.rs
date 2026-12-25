@@ -41,16 +41,17 @@ fn lamps() -> Vec<Lamp> {
     all
 }
 
-/// In two halves, so that no spot of it has to ask lamps that are far away.
+/// In two halves, so that no spot of it has to ask lamps that are far away. The cars on it are pieces of their own: all in one,
+/// every part of the shadows would draw all of them again.
 pub fn pieces() -> Vec<Piece> {
     const HALF: f32 = 180.0;
     let mut near = ground();
-    parked(Road::Casino, &mut near);
     let far = near.take(|f| (f.at[0].z + f.at[1].z + f.at[2].z) / 3.0 > HALF);
     let mut rest = Shape::new();
     far.iter().for_each(|f| rest.put(f));
     let lit = |way: f32| lamps().into_iter().filter(|l| (l.place.z - HALF) * way > -l.reach - 4.0).collect();
-    vec![Piece { shape: near, lamps: lit(-1.0), afar: &[] }, Piece { shape: rest, lamps: lit(1.0), afar: &[] }]
+    let ground = [Piece { shape: near, lamps: lit(-1.0), afar: &[] }, Piece { shape: rest, lamps: lit(1.0), afar: &[] }];
+    ground.into_iter().chain(cars(Road::Casino).map(Piece::from)).collect()
 }
 
 /// Something flat that nobody drew with a ruler.
