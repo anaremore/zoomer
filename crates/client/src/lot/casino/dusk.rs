@@ -37,7 +37,7 @@ fn lit(p: Vec3, way: Vec3) -> (f32, Vec3) {
             much += 0.42;
         }
         // The line of light along the edge of the roof.
-        let (edge, color) = if p.x.abs() > ROOM { (LOW, AQUA) } else { (super::TOP, ROSE_TUBE) };
+        let (edge, color) = if p.x.abs() > ROOM { (LOW, AQUA) } else { (super::TOP, GOLD) };
         tube(color, (edge - p.y).abs(), 2.6, 1.6);
         // The doors are open, and it is bright in there.
         let door = v((p.x.abs() - DOOR).max(0.0), (p.y - DOOR_HIGH).max(0.0) * 0.8, 0.0).length();
@@ -56,13 +56,11 @@ fn lit(p: Vec3, way: Vec3) -> (f32, Vec3) {
         much += (1.0 - (neck.abs() / 4.6)).max(0.0) * 0.9 + 0.35 * (1.0 - from_tee.y / 4.0).max(0.0);
         // The ball is only lit from below.
         much += if neck < -1.0 { -way.y * 0.42 } else { 0.0 };
-        tube(ROSE_TUBE, neck.abs(), 2.6, 0.8);
+        tube(AQUA, neck.abs(), 2.6, 0.8);
     }
     (much, glow)
 }
 
-/// The tubes along the high roof.
-pub const ROSE_TUBE: Rgb = 0xFF5A6E;
 /// How far up the tee its lights are.
 pub const NECK_TEE: f32 = 8.4;
 

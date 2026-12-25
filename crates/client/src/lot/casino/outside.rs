@@ -3,7 +3,7 @@
 
 use sim::casino::{ARCH, BEDS, FOUNTAIN, OPEN, POLES, PORTS, STAGE};
 
-use super::{dusk::{self, ROSE_TUBE, TEE, UP}, kit::*, *};
+use super::{dusk::{self, TEE, UP}, kit::*, *};
 use crate::signs::disk;
 
 /// The wall of the wings: cool, as everything that shines on it is warm.
@@ -90,7 +90,7 @@ pub fn front(house: &mut Shape) {
     house.cube(v(0.0, TOP - 0.12, z + 1.4), v(ROOM * 2.0 + 0.6, 0.16, 0.14), BRASS);
     for y in [0.08, 0.32] {
         let at = |side: f32| v(side * (ROOM + 0.4), TOP + y, z + 1.68);
-        house.glowing().rod(at(-1.0), at(1.0), 0.07, 5, ROSE_TUBE).lit();
+        house.glowing().rod(at(-1.0), at(1.0), 0.07, 5, GOLD).lit();
     }
     neon(m, Face::Tube, "WALK IN   CRAWL OUT", v(0.0, DOOR_HIGH + 1.4, z + 0.05), 0.8, 10.0, GOLD);
     write(m, Face::Deco, "STYLE POINTS ONLY   NO REAL MONEY", v(0.0, DOOR_HIGH + 0.72, z + 0.05), 0.42, 9.0, CREAM);
@@ -173,7 +173,7 @@ fn tee(m: &mut Shape) {
     for (r, y) in [(1.32, 7.5), (1.82, 7.95)] {
         let p = |i: i32| TEE + v((i as f32 / 20.0 * TAU).cos() * r, y, (i as f32 / 20.0 * TAU).sin() * r);
         for i in 0..20 {
-            m.glowing().rod(p(i), p(i + 1), 0.065, 4, ROSE_TUBE).lit();
+            m.glowing().rod(p(i), p(i + 1), 0.065, 4, AQUA).lit();
         }
     }
 }
@@ -221,25 +221,17 @@ pub fn canopy(house: &mut Shape) {
     // The name, on two legs above the edge towards the street.
     let place = marquee();
     house.add(&dusk::painted(m), Transform::IDENTITY);
-    let (mut sign, at) = (Shape::new(), Vec3::ZERO);
-    let m = &mut sign;
+    let mut sign = logos::lucky_lie();
     for x in [-6.0, 6.0] {
         // They end in the roof, or one would see them from below.
-        m.rod(v(x, -2.82, -0.2), v(x, -1.0, -0.2), 0.14, 8, BRASS);
+        sign.rod(v(x, -3.06, -0.25), v(x, -0.6, -0.25), 0.14, 8, BRASS);
     }
-    let size = MARQUEE;
-    signs::board(m, at, size, Corner::Notch(1.1), (0.4, 0.2), BRASS, NIGHT);
-    signs::bulbs(m, at + Vec3::Z * 0.03, (size.0 - 0.55, size.1 - 0.55), 0.62, 0.09, &[0xFFF3CF, GOLD]);
-    neon(m, Face::Script, "The Lucky Lie", at + v(0.0, 0.55, 0.05), 3.3, 13.6, GOLD);
-    neon(m, Face::Deco, "OPEN UNTIL YOU BREAK EVEN", at + v(0.0, -1.35, 0.05), 0.72, 13.0, AQUA);
     house.add(&sign, place);
 }
 
-/// How big the name over the roof is, and where: larger than life.
-pub const MARQUEE: (f32, f32) = (18.0, 4.8);
-
+/// Where the name over the roof is: larger than life.
 pub fn marquee() -> Transform {
-    Transform::from_xyz(0.0, casino::CANOPY.3 + 5.3, -casino::CANOPY.1 - 1.0).with_scale(Vec3::splat(1.4))
+    Transform::from_xyz(0.0, casino::CANOPY.3 + 5.65, -casino::CANOPY.1 - 1.0).with_scale(Vec3::splat(1.4))
 }
 
 /// The fountain, the big sign, palms, and the desk where one could leave the keys.
@@ -283,7 +275,7 @@ pub fn stands_about(m: &mut Shape) {
         write(&mut face, Face::Slab, "CARDS  POOL  NAPS", v(-0.5, 9.1, 0.47), 0.62, 4.7, NIGHT);
         board(&mut face, 0.3, 7.5, (4.4, 1.3), CLAY, NIGHT);
         neon(&mut face, Face::Tube, "VACANCY", v(0.3, 7.5, 0.47), 0.8, 3.8, AQUA);
-        for (x, y, size, corner, color) in [(0.5, 11.0, (6.4, 2.1), Corner::Round(0.35), ROSE_TUBE), (0.3, 7.5, (4.4, 1.3), Corner::Round(0.35), GOLD)] {
+        for (x, y, size, corner, color) in [(0.5, 11.0, (6.4, 2.1), Corner::Round(0.35), AQUA), (0.3, 7.5, (4.4, 1.3), Corner::Round(0.35), GOLD)] {
             signs::tube(&mut face, v(x, y, 0.425), size, corner, 0.2, 0.05, color);
         }
         m.add(&face, stand(it.x, 0.0, it.s, turn));
@@ -488,7 +480,7 @@ fn ports(m: &mut Shape) {
         m.glowing().rod(v(side * 51.0, 3.93, from + 0.4), v(side * 51.0, 3.93, to - 0.4), 0.06, 5, 0xFFE0A0).lit();
         let mut sign = Shape::new();
         signs::board(&mut sign, Vec3::ZERO, (6.0, 0.8), Corner::Round(0.2), (0.12, 0.08), BRASS, NIGHT);
-        signs::tube(&mut sign, Vec3::Z * 0.005, (6.0, 0.8), Corner::Round(0.2), 0.06, 0.03, if side < 0.0 { AQUA } else { ROSE_TUBE });
+        signs::tube(&mut sign, Vec3::Z * 0.005, (6.0, 0.8), Corner::Round(0.2), 0.06, 0.03, if side < 0.0 { AQUA } else { GOLD });
         write(&mut sign, Face::Deco, if side < 0.0 { "SHADE FOR WINNERS" } else { "RESERVED FOR HIGH ROLLERS" }, v(0.0, 0.0, 0.03), 0.34, 5.4, GOLD);
         m.add(&sign, stand(side * 46.4, 4.25, -137.0, -side * FRAC_PI_2));
     }

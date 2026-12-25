@@ -22,7 +22,7 @@ mod glass;
 mod holdem;
 mod kit;
 pub mod light;
-mod logos;
+pub(super) mod logos;
 mod lounge;
 mod outside;
 mod paving;
@@ -158,6 +158,9 @@ pub fn machine(i: usize, played: bool) -> Shape {
         // What hangs over all of them, far enough away to be looked at by itself.
         m.add(&logos::bunker(), Transform::from_xyz(0.0, 4.5, 0.0));
     }
+    if i == 2 && !played {
+        m.add(&logos::lucky_lie(), Transform::from_xyz(0.0, 7.0, 0.0));
+    }
     m.add(&logos::shown(characters::kind(i), played), Transform::IDENTITY);
     if played {
         m.add(&reels::played(characters::kind(i)), Transform::IDENTITY);
@@ -254,5 +257,6 @@ mod tests {
             println!("piece {i}: {} triangles", piece.shape.triangles());
         }
         println!("lamps that run: {}", dusk::marquee_lamps(None).triangles());
+        println!("the name: {}", logos::lucky_lie().triangles());
     }
 }

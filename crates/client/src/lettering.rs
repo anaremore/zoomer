@@ -82,8 +82,9 @@ pub fn outline(face: Face, text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
 }
 
 /// The same for letters that are bent and thickened before they are drawn, so their corners stay where they are.
-pub fn finely(face: Face, text: &str) -> Vec<Vec<(Vec2, Vec2)>> {
-    traced(face, text, ROUND * 2.5, Some(0.0)).0
+/// `round` is how much coarser their curves are than those of flat ones.
+pub fn finely(face: Face, text: &str, round: f32) -> Vec<Vec<(Vec2, Vec2)>> {
+    traced(face, text, ROUND * round, Some(0.0)).0
 }
 
 fn traced(face: Face, text: &str, round: f32, level: Option<f32>) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {

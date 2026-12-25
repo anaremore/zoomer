@@ -7,12 +7,14 @@
 //!
 //! Whatever is added to the room only has to go through `lamplight`. For people, who are lit like everywhere else, the
 //! light of the whole meet changes a little while whoever looks walks in: see `seen_from`.
+//!
+//! The snack bar of the drive-in is lit in the same way by lamps of its own: see `Lit`.
 
 use std::sync::{LazyLock, atomic::{AtomicUsize, Ordering}};
 
 use sim::{casino::{ATRIUM, BAR, BENCHES, CAGE, COFFEE, COLUMNS, CUPS, ENDS, HIGH, PIERS, POKER, PRIZE, SCREEN, SLOTS, SOFAS, TABLE, TUBS, rails}, meet::Solid};
 
-use super::{kit::ROSE, *};
+use super::{kit::EMBER, *};
 use crate::art::{Facet, build_all, linear};
 
 const fn v3(x: f32, y: f32, z: f32) -> Vec3 {
@@ -52,7 +54,7 @@ struct Glow {
 }
 
 /// What the screens of the machines throw on the carpet, one after the other.
-pub const SCREENS: [Rgb; 4] = [ROSE, AQUA, GOLD, 0xFF8038];
+pub const SCREENS: [Rgb; 4] = [EMBER, AQUA, GOLD, EMBER];
 
 static GLOWS: LazyLock<Vec<Glow>> = LazyLock::new(|| {
     let mut all = Vec::new();
@@ -108,14 +110,28 @@ static STANDS: LazyLock<Vec<Solid>> = LazyLock::new(|| {
     [TABLE, POKER, BAR, CAGE, PRIZE, SCREEN, CUPS].into_iter().chain(BENCHES).chain(SLOTS).chain(ENDS).chain(PIERS).chain(COLUMNS).chain(TUBS).chain(rails()).collect()
 });
 
-/// How much lamplight falls on something at `p` that faces `way`, 0..1, and what glows near it.
+/// How much lamplight falls on something at a place that faces some way, 0..1, and what glows near it.
+pub type Lit = fn(Vec3, Vec3) -> (f32, Vec3);
+
+/// How much of a lamp there gets to something at `p` that faces `way`.
+pub fn falls(at: Vec3, reach: f32, p: Vec3, way: Vec3) -> f32 {
+    let to = at - p;
+    let far = to.length();
+    if far >= reach { 0.0 } else { (0.30 + 0.70 * (to / far.max(0.01)).dot(way).max(0.0)) * (1.0 - (far / reach).powi(2)).powi(2) }
+}
+
+/// How far it is along the floor to the nearest of these.
+pub fn near(all: &[Solid], p: Vec3) -> f32 {
+    all.iter().map(|it| {
+        let (x, z) = (((p.x - it.x).abs() - it.half_width).max(0.0), ((p.z + it.s).abs() - it.half_length).max(0.0));
+        x.hypot(z)
+    }).fold(f32::MAX, f32::min)
+}
+
+/// What the lamps of the casino do.
 fn lit(p: Vec3, way: Vec3) -> (f32, Vec3) {
     let mut much = 0.18;
-    let on = |at: Vec3, reach: f32| {
-        let to = at - p;
-        let far = to.length();
-        if far >= reach { 0.0 } else { (0.30 + 0.70 * (to / far.max(0.01)).dot(way).max(0.0)) * (1.0 - (far / reach).powi(2)).powi(2) }
-    };
+    let on = |at: Vec3, reach: f32| falls(at, reach, p, way);
     for (at, reach, strong) in LAMPS {
         // They have shades: little of it goes up.
         much += on(at, reach) * strong * if p.y > at.y + 0.4 { 0.35 } else { 1.0 };
@@ -134,12 +150,8 @@ fn lit(p: Vec3, way: Vec3) -> (f32, Vec3) {
         much += 0.85 - (p.y - NECK) * 0.28;
     }
     if p.y < 0.06 {
-        let near = |all: &[Solid]| all.iter().map(|it| {
-            let (x, z) = (((p.x - it.x).abs() - it.half_width).max(0.0), ((p.z + it.s).abs() - it.half_length).max(0.0));
-            x.hypot(z)
-        }).fold(f32::MAX, f32::min);
         // On the pale rug between the sofas less of it does, or it would eat the light there.
-        much -= (0.42 * (1.0 - near(&STANDS) / 0.75)).max(0.20 * (1.0 - near(&[SOFAS[0], SOFAS[1], COFFEE]) / 0.45)).max(0.0);
+        much -= (0.42 * (1.0 - near(&STANDS, p) / 0.75)).max(0.20 * (1.0 - near(&[SOFAS[0], SOFAS[1], COFFEE], p) / 0.45)).max(0.0);
     }
     let glow = GLOWS.iter().fold(Vec3::ZERO, |sum, it| sum + it.color * on(it.at, it.reach));
     (much + glow.max_element() * 0.15, glow)
@@ -151,14 +163,18 @@ pub const NECK: f32 = 4.7;
 /// The same shape with its edges cut where the light changes along them, as only corners know how much they get. What is
 /// lit evenly stays as it is, so that a pool on the floor doesn't cost triangles everywhere else.
 pub fn fine(m: &Shape) -> Shape {
-    shared(m, cut_up)
+    fine_in(m, lit)
+}
+
+pub fn fine_in(m: &Shape, lit: Lit) -> Shape {
+    shared(m, |faces| cut_up(faces, lit))
 }
 
 /// So many faces are one piece of work. Fewer aren't worth handing to anybody else.
 const SHARE: usize = 2000;
 
 /// The same work for every face, shared out as `build_all` does it, so that it leaves the game alone while that goes on.
-fn shared(m: &Shape, work: fn(&[Facet]) -> Shape) -> Shape {
+fn shared(m: &Shape, work: impl Fn(&[Facet]) -> Shape + Copy + Send) -> Shape {
     let faces: Vec<_> = m.faces().collect();
     if faces.len() <= SHARE {
         return work(&faces);
@@ -173,7 +189,7 @@ fn shared(m: &Shape, work: fn(&[Facet]) -> Shape) -> Shape {
 /// How far light on an edge may be from what its ends say. Finer costs triangles, and no one sees it.
 const CUT_FROM: f32 = 0.2;
 
-fn cut_up(faces: &[Facet]) -> Shape {
+fn cut_up(faces: &[Facet], lit: Lit) -> Shape {
     let mut out = Shape::new();
     for &face in faces {
         let way = face.way();
@@ -214,10 +230,14 @@ fn cut_up(faces: &[Facet]) -> Shape {
 
 /// What the lamps in here make of it. What glows stays as it is.
 pub fn lamplight(m: &Shape) -> Shape {
-    shared(m, light_up)
+    lamplight_in(m, lit)
 }
 
-fn light_up(faces: &[Facet]) -> Shape {
+pub fn lamplight_in(m: &Shape, lit: Lit) -> Shape {
+    shared(m, |faces| light_up(faces, lit))
+}
+
+fn light_up(faces: &[Facet], lit: Lit) -> Shape {
     let mut out = Shape::new();
     for &(mut face) in faces {
         if face.colors[0][3] != 0.0 {

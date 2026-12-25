@@ -4,8 +4,10 @@ use super::*;
 
 pub const LEATHER: Rgb = 0xB4563C;
 pub const PLASTER: Rgb = 0xF6DDB4;
-/// The one color in here that nothing outside has: some of the machines glow in it.
+/// Top Dollah's own: he and his machine are in it, and no other light is.
 pub const ROSE: Rgb = 0xFF4F78;
+/// Lamps that are to be told from gold ones.
+pub const EMBER: Rgb = 0xFF8038;
 pub const WOOD: Rgb = 0x7C4530;
 pub const WALNUT: Rgb = 0x5F3324;
 const LEAF: [Rgb; 3] = [0x4E8A5C, 0x3F7A54, 0x68A070];

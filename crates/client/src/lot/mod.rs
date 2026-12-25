@@ -228,25 +228,6 @@ fn lamps_and_trees(m: &mut Shape) {
     }
 }
 
-/// What lamps make of a room: `light` says how bright something is that looks that way. What glows stays as it is.
-fn lamplight(m: &Shape, light: impl Fn(Vec3, Vec3) -> Vec3) -> Shape {
-    let mut out = Shape::new();
-    for mut face in m.faces() {
-        if face.colors[0][3] != 0.0 {
-            let way = face.way();
-            for (color, p) in face.colors.iter_mut().zip(face.at) {
-                let bright = light(p, way);
-                for i in 0..3 {
-                    color[i] = (color[i] * bright[i]).min(1.0);
-                }
-                color[3] = 0.0;
-            }
-        }
-        out.put(&face);
-    }
-    out
-}
-
 /// How the cars of others are painted. Cars that are what they are by their paint keep it.
 fn paint(kind: CarKind, i: usize) -> Rgb {
     const PAINTS: [Rgb; 11] =

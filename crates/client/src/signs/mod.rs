@@ -175,7 +175,7 @@ pub fn around(at: Vec3, (w, h): (f32, f32), apart: f32, mut each: impl FnMut(usi
 }
 
 /// One bulb, with as few faces as it takes to look round.
-fn lamp(m: &mut Shape, at: Vec3, size: f32, color: Rgb) {
+pub fn lamp(m: &mut Shape, at: Vec3, size: f32, color: Rgb) {
     m.glowing();
     let p = |i: usize| on(at, Vec2::from_angle(i as f32 / 6.0 * TAU) * size);
     for i in 0..6 {

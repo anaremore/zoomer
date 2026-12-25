@@ -306,6 +306,7 @@ pub fn hour(w: &World) -> Hour {
         Road::Downhill => hill::hour(w),
         Road::FinalApproach => airport::hour(),
         Road::Casino => lot::casino::light::hour(),
+        Road::DriveIn => lot::drive_in::snacks::hour(),
         _ => 0,
     };
     (w.road, w.weather, hour)
@@ -320,6 +321,7 @@ pub fn look((road, weather, hour): Hour) -> CourseLook {
         Road::Downhill => hill::look(hour),
         Road::FinalApproach => airport::look(hour),
         Road::Casino => lot::casino::light::look(hour),
+        Road::DriveIn => lot::drive_in::snacks::look(hour),
         _ => stage(road).look,
     };
     let look = look.under(weather);
