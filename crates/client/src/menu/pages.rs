@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use identity::{boards::Shown, friends::Code};
-use protocol::{Gate, Row};
+use protocol::{Class, Gate, Row};
 use sim::{CarKind, CarSpec, Help, Mode};
 use wheel::Telemetry;
 
@@ -689,6 +689,11 @@ fn score(r: &Row, road: sim::Road, mode: Mode) -> f32 {
 /// The best rounds, and which of them to look at.
 fn records(v: &View, rows: Rows) -> Vec<El> {
     let (b, c) = (v.boards, v.boards.choice);
+    let (class, ranked) = match c.class {
+        Class::Cars => ("Cars", "cars"),
+        Class::Bikes => ("Motorcycles", "motorcycles"),
+        Class::One(_) => ("One vehicle", c.car.spec().name),
+    };
     let golf = c.mode == Mode::Golf;
     let cell = |width: f32, right: bool, el: El| {
         El::new(Node {
@@ -734,6 +739,9 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         (_, Some(why)) if b.rows().is_empty() => list.kids(note(why)),
         (None, _) => list.kids(note("Looking...")),
         (Some(l), _) if l.rows.is_empty() && c.friends => list.kids(note("None of your friends are on this board yet, or they hide their name.")),
+        (Some(l), _) if l.rows.is_empty() && c.solo && c.class == Class::Bikes => {
+            list.kids(note("No motorcycle is on this board yet. Ride one with this week's traffic to be the first."))
+        }
         (Some(l), _) if l.rows.is_empty() && c.solo => list.kids(note("Nobody is on this board yet. Play solo with this week's traffic to be the first.")),
         (Some(l), _) if l.rows.is_empty() && !b.takes_matches() => list.kids(note("This server does not keep the results of matches.")),
         (Some(l), _) if l.rows.is_empty() => list.kids(note("Nobody has finished a match like this yet.")),
@@ -746,7 +754,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         n => format!("{} to {} of {total}", first + 1, (first + BOARD_ROWS).min(n)),
     };
     let mut title = line(16.0).kids([
-        bold(format!("{}, {}", c.road.name(), mode_name(c.road, c.mode.into()).to_lowercase()), 30.0, CREAM),
+        bold(format!("{}, {}, {ranked}", c.road.name(), mode_name(c.road, c.mode.into()).to_lowercase()), 30.0, CREAM),
         spring(),
         medium(count, 20.0, DIM),
     ]);
@@ -797,7 +805,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     };
     let choice = |id, label: &str, value: &str| {
         let mut row = rows.choice(id, label, value);
-        row.node.height = px(47);
+        row.node.height = px(45);
         row
     };
     let weather = if c.weather == sim::Weather::Rain { "Rain" } else { "Clear" };
@@ -810,14 +818,19 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         choice(Id::Density, "Traffic", ["Light", "Medium", "Heavy", "None"][c.density.min(3)]),
         choice(Id::Harm, "Damage", c.harm.name()),
         choice(Id::Weather, "Weather", weather),
-        choice(Id::Car, "Car", c.car.map_or("Any", |c| c.spec().name)),
+        choice(Id::Class, "Ranking", class),
     ];
+    if let Class::One(_) = c.class {
+        choices.push(choice(Id::Car, "Vehicle", c.car.spec().name));
+    }
     let older = b.listing.as_ref().is_some_and(|l| l.rules.iter().any(|r| *r != sim::RULES));
     if older || c.rules != sim::RULES {
         let version = if c.rules == sim::RULES { "Today's".into() } else { format!("Version {}", c.rules) };
         choices.push(choice(Id::Rules, "Rules", &version));
     }
-    let choices = panel(540.0).kids(choices).kids([spring(), rows.button(Id::Back, "Back", 30.0)]);
+    let mut choices = panel(540.0).kids(choices).kids([spring(), rows.button(Id::Back, "Back", 30.0)]);
+    // As high as with every row there can be, so that nothing moves when one comes.
+    choices.node.min_height = px(620);
     let mut both = line(22.0).kids([board, choices]);
     both.node.align_items = AlignItems::Stretch;
     vec![heading("LEADERBOARDS"), both]

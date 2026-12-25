@@ -201,7 +201,12 @@ fn card(rows: Rows, event: Event, chosen: bool, room: Option<&Room>, on_it: bool
     let id = Id::Event(event);
     let mut names = column(3.0).kids(wishers(room, event, wide));
     (names.node.position_type, names.node.left, names.node.top) = (PositionType::Absolute, px(6), px(6));
-    let mut label = line(8.0).kids([bold(event_name(event), letters, rows.ink(id, if chosen { ACCENT } else { CREAM }))]);
+    let mut name = event_name(event);
+    if on_it {
+        // Shorter, because in a small window the letters are wide for their size.
+        name = name.replacen(" on ", ": ", 1).replacen(" at ", ": ", 1);
+    }
+    let mut label = line(8.0).kids([bold(name, letters, rows.ink(id, if chosen { ACCENT } else { CREAM }))]);
     (label.node.height, label.node.padding) = (px(38), UiRect::axes(px(10), px(0)));
     let mut above = picture(event, wide - 8.0, high).kids([names]);
     if on_it {

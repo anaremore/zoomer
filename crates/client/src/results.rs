@@ -194,7 +194,7 @@ fn news(game: &Game, settings: &Settings, boards: Option<&Boards>) -> Vec<Item> 
         let more = if game.earned.len() > 1 { format!(", and {} more", game.earned.len() - 1) } else { String::new() };
         all.push(Item { about: About::Unlocked, text: format!("Unlocked: {}{more}", item.name), loud: true });
     }
-    let mut fate = boards.map_or(Fate::None, |b| b.fate);
+    let (mut fate, rode) = boards.map_or((Fate::None, false), |b| (b.fate, b.rode));
     // That was said before the start.
     if matches!(fate, Fate::JustForFun(_)) && game.week.is_none() {
         fate = Fate::None;
@@ -205,7 +205,7 @@ fn news(game: &Game, settings: &Settings, boards: Option<&Boards>) -> Vec<Item> 
             Fate::JustForFun(_) | Fate::Said(protocol::Verdict::Refused(_)) => (About::Tip, false),
             _ => (About::Waiting, false),
         };
-        let mut item = Item { about, text: fate.text(), loud };
+        let mut item = Item { about, text: fate.text(rode), loud };
         // In the drive of the day everybody had this car.
         if let Fate::Said(protocol::Verdict::Counts { best, .. }) = fate
             && game.daily.is_some()

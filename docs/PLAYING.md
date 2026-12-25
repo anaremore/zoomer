@@ -97,6 +97,17 @@ the car, it is lent to you and goes back after.
 - A round of more than 15 minutes pays too, but is too long for the leaderboards.
 - Nobody counts the days you miss.
 
+## Leaderboards
+
+In the main menu, and at the end of a round that counts. The page opens on what you play and on the kind of vehicle you
+drive.
+
+- **Ranking** says who is compared: **Cars**, **Motorcycles**, or **One vehicle**, which you choose in the row below it.
+- Motorcycles slip between two lanes, so they never stand among the cars, in rounds played alone and in matches. If you
+  drive both, you have a place on both.
+- The places at the end of a round are among cars after a round in a car, and among riders after one on a motorcycle.
+- What counts is the vehicle you started with.
+
 ## On foot
 
 Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out

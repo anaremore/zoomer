@@ -61,12 +61,40 @@ pub enum When {
     Week(u32),
 }
 
+/// Who is ranked against whom. Motorcycles fit between two lanes, so they never stand among cars.
+/// Vehicles by `sim::CarKind::index`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Class {
+    #[default]
+    Cars,
+    Bikes,
+    /// Only results with this one vehicle.
+    One(u8),
+}
+
+impl Class {
+    /// Every result is in one of these.
+    pub const BOTH: [Self; 2] = [Self::Cars, Self::Bikes];
+
+    /// The one of `BOTH` that this vehicle is in.
+    pub fn of(car: u8) -> Self {
+        if sim::CarKind::from_index(car).is_bike() { Self::Bikes } else { Self::Cars }
+    }
+
+    pub fn has(self, car: u8) -> bool {
+        self == Self::One(car) || self == Self::of(car)
+    }
+
+    fn is_valid(self) -> bool {
+        if let Self::One(car) = self { crate::is_car(car) } else { true }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Query {
     pub board: Board,
     pub when: When,
-    /// Only results with this car, by `sim::CarKind::index`.
-    pub car: Option<u8>,
+    pub class: Class,
     /// The whole ID of whoever asks, to find their own row. Never shown to anybody.
     pub me: Option<[u8; 32]>,
     /// Only those in `Ask::Board`, and whoever asks.
@@ -164,7 +192,7 @@ pub enum Verdict {
     Later,
 }
 
-/// None if it isn't among those that are kept.
+/// Among cars or among motorcycles, whichever it was. None if it isn't among those that are kept.
 pub type Place = Option<(u32, u32)>;
 
 /// Why a round doesn't count. It never will, except for `TooMany`.
@@ -221,7 +249,7 @@ pub fn encode_ask(ask: &Ask) -> Vec<u8> {
 pub fn decode_ask(bytes: &[u8]) -> Result<Ask, Error> {
     let ask = decode(after_header(bytes)?, MAX_ASK)?;
     let sane = match &ask {
-        Ask::Board(q, friends) => q.board.is_valid() && q.car.is_none_or(crate::is_car) && friends.len() <= MAX_FRIENDS,
+        Ask::Board(q, friends) => q.board.is_valid() && q.class.is_valid() && friends.len() <= MAX_FRIENDS,
         Ask::HandIn { round, card } => round.len() <= sim::MOST_BYTES + MAX_PROOF && card.len() <= MAX_PROOF + 200,
         Ask::Prove { code, proof, card, .. } => {
             clean_code(code).as_ref() == Some(code) && proof.len() <= MAX_PROOF && card.len() <= MAX_PROOF + 200
@@ -241,7 +269,7 @@ pub fn decode_reply(bytes: &[u8]) -> Result<Reply, Error> {
     let reply = decode(bytes, MAX_REPLY)?;
     let fine = |r: &Row| (r.name.is_empty() || clean_name(&r.name) == r.name) && crate::is_car(r.car);
     match &reply {
-        Reply::Board(l) if l.rows.len() > MAX_ROWS || !l.rows.iter().chain(&l.you).all(fine) => Err(Error::Malformed),
+        Reply::Board(l) if l.rows.len() > MAX_ROWS || !l.rows.iter().chain(&l.you).all(|r| fine(r) && l.query.class.has(r.car)) => Err(Error::Malformed),
         _ => Ok(reply),
     }
 }

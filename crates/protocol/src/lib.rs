@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
 
 pub use boards::{
-    Ask, Board, Desk, Listing, MAX_ASK, MAX_PROOF, MAX_REPLY, MAX_ROWS, Place, Query, Reply, Row, Unfit, Verdict, When,
+    Ask, Board, Class, Desk, Listing, MAX_ASK, MAX_PROOF, MAX_REPLY, MAX_ROWS, Place, Query, Reply, Row, Unfit, Verdict, When,
     clean_address, decode_ask, decode_desk, decode_reply, encode_ask, encode_desk, encode_reply,
 };
 pub use chase::{Heist, Pursuit, Strip};
@@ -53,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 40;
+pub const VERSION: u16 = 41;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.

@@ -14,6 +14,7 @@ use bevy::{
     ui::UiGlobalTransform,
     window::PrimaryWindow,
 };
+use protocol::Class;
 use sim::{CarKind, Mode, Phase};
 
 use super::{Id, Knob, Menu, Page, Spot, Tab, fake, goods::Filter};
@@ -156,7 +157,9 @@ fn logo() -> Vec<Step> {
 /// As if the server had said so of the round that just ended.
 fn ranks(w: &mut World, week: u32, always: u32) {
     let verdict = protocol::Verdict::Counts { best: true, week: Some((week, 300)), always: Some((always, 1000)) };
-    w.resource_mut::<Boards>().fate = crate::boards::Fate::Said(verdict);
+    let mut boards = w.resource_mut::<Boards>();
+    // The last one with the longest word there is for them.
+    (boards.fate, boards.rode) = (crate::boards::Fate::Said(verdict), week > 100);
 }
 
 fn page(w: &World) -> Option<Page> {
@@ -631,13 +634,38 @@ fn script() -> Vec<Step> {
         ENTER,
         Check("the leaderboards open on what I play", |w| {
             let c = w.resource::<Boards>().choice;
-            page(w) == Some(Page::Records) && focus(w) == Some(Id::Kind) && c.mode == Mode::Race && c.density == 2
+            page(w) == Some(Page::Records) && focus(w) == Some(Id::Kind) && c.mode == Mode::Race && c.density == 2 && c.class == Class::of(settings(w).car.index())
         }),
         Shot("records-race"),
         RIGHT,
         Check("and those of matches are apart", |w| !w.resource::<Boards>().choice.solo),
         Shot("records-matches"),
         LEFT,
+        Do(|w| w.resource_mut::<Boards>().choice.class = Class::Cars),
+        Click(Id::Class, 0.95),
+        Release,
+        Check("motorcycles have a ranking of their own", |w| w.resource::<Boards>().choice.class == Class::Bikes),
+        Wait(0.3),
+        Shot("records-motorcycles"),
+        Pad(pad::RIGHT),
+        DOWN,
+        Check("so has every vehicle, starting with one's own", |w| {
+            focus(w) == Some(Id::Car) && w.resource::<Boards>().choice.class == Class::One(settings(w).car.index())
+        }),
+        // The longest name and every row there can be.
+        Do(|w| {
+            let mut boards = w.resource_mut::<Boards>();
+            boards.choice = crate::boards::Choice { road: sim::Road::BeachBoulevard, rules: sim::RULES - 1, ..boards.choice }.only(CarKind::ShotCaller);
+        }),
+        Wait(0.3),
+        Shot("records-one-vehicle"),
+        // The buttons of a wheel, on from the last one to the first.
+        Pad(19),
+        Check("a wheel steps through the vehicles", |w| w.resource::<Boards>().choice.class == Class::One(CarKind::GARAGE[0].index())),
+        Do(|w| {
+            let mut boards = w.resource_mut::<Boards>();
+            boards.choice = crate::boards::Choice { road: sim::Road::from_index(1), rules: sim::RULES, class: Class::Cars, ..boards.choice };
+        }),
         Click(Id::Crowd, 0.95),
         Release,
         Check("or only those of friends", |w| w.resource::<Boards>().choice.friends),
@@ -2435,6 +2463,7 @@ fn ends() -> Vec<Step> {
             let longest = shop::ITEMS.iter().max_by_key(|i| i.name.len());
             w.resource_mut::<Game>().earned.extend(longest.into_iter().chain(shop::find("shark")));
             w.resource_mut::<Settings>().style_points = 88_888_888;
+            w.resource_mut::<Boards>().rode = true;
         }),
         Wait(6.0),
         Shot("end-longest"),
@@ -2501,7 +2530,7 @@ fn ends() -> Vec<Step> {
         Wait(0.5),
         Check("the leaderboard is the one of this round", |w| {
             let c = w.resource::<Boards>().choice;
-            page(w) == Some(Page::Records) && c.mode == Mode::Race && c.road == sim::Road::LongDrive && c.density == 1
+            page(w) == Some(Page::Records) && c.mode == Mode::Race && c.road == sim::Road::LongDrive && c.density == 1 && c.class == Class::of(settings(w).car.index())
         }),
         Key(Escape),
         Check("and home from there", |w| page(w) == Some(Page::Main) && game(w).bot),
@@ -2603,7 +2632,7 @@ fn today() -> Vec<Step> {
         Wait(0.3),
         Check("its board is that of the week with the same car", |w| {
             let c = w.resource::<Boards>().choice;
-            page(w) == Some(Page::Records) && c.car == Some(CarKind::Scooter) && c.road == sim::Road::LongDrive && c.mode == Mode::Race && c.ago == Some(0)
+            page(w) == Some(Page::Records) && c.class == Class::One(CarKind::Scooter.index()) && c.road == sim::Road::LongDrive && c.mode == Mode::Race && c.ago == Some(0)
         }),
         Shot("today-board"),
         Key(Escape),
@@ -2669,7 +2698,7 @@ fn today() -> Vec<Step> {
         Click(Id::ThisBoard, 0.5),
         Release,
         Wait(0.5),
-        Check("from there its board opens too", |w| page(w) == Some(Page::Records) && w.resource::<Boards>().choice.car == Some(CarKind::Scooter)),
+        Check("from there its board opens too", |w| page(w) == Some(Page::Records) && w.resource::<Boards>().choice.class == Class::One(CarKind::Scooter.index())),
         Key(Escape),
         Wait(0.5),
         Check("back from the drive of the day", |w| page(w) == Some(Page::Main) && game(w).bot && game(w).daily.is_none()),

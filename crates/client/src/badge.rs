@@ -32,13 +32,15 @@ pub struct Honor {
     pub always: bool,
     /// The place on the other board.
     pub also: Option<u32>,
+    /// Among motorcycles.
+    pub rode: bool,
 }
 
 impl Honor {
-    pub fn new(week: protocol::Place, always: protocol::Place) -> Option<Self> {
-        let all_time = |(rank, of): (u32, u32)| Self { rank, of, always: true, also: week.map(|w| w.0) };
+    pub fn new(week: protocol::Place, always: protocol::Place, rode: bool) -> Option<Self> {
+        let all_time = |(rank, of): (u32, u32)| Self { rank, of, always: true, also: week.map(|w| w.0), rode };
         let first = always.filter(|a| a.0 <= 3 || week.is_none()).map(all_time);
-        first.or_else(|| week.map(|(rank, of)| Self { rank, of, always: false, also: always.map(|a| a.0) }))
+        first.or_else(|| week.map(|(rank, of)| Self { rank, of, always: false, also: always.map(|a| a.0), rode }))
     }
 
     fn look(&self) -> Look {
@@ -208,7 +210,12 @@ fn come_and_go(
                 format!("   #{n} {}", if honor.always { "this week" } else { "of all time" })
             });
             let plate = Node { padding: UiRect::axes(px(12), px(1)), margin: UiRect::top(px(-3)), ..default() };
-            let players = if honor.of == 1 { "player" } else { "players" };
+            let players = match (honor.rode, honor.of) {
+                (false, 1) => "player",
+                (false, _) => "players",
+                (true, 1) => "rider",
+                (true, _) => "riders",
+            };
             ribbon
                 .spawn((plate, BackgroundColor(PANEL)))
                 .with_child(write(format!("{} {players}{also}", honor.of), 18.0, CREAM));
