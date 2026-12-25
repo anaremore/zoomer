@@ -16,7 +16,7 @@ use super::{Choice, Emotes, PLACES, USUAL};
 use crate::{
     Game,
     art::{Rgb, Shape},
-    audio::{Play, shots, shows::splash},
+    audio::{Play, hidden, shots, shows::splash},
     clips::Cast,
     doors::{self, swing::Stand},
     epic::puffs::{Puff, Puffs},
@@ -346,7 +346,9 @@ fn props(
             });
             (trick, 0.0, all.collect())
         });
-        let kind = other.and_then(|c| session.remotes.get(c.0)).map_or(game.world.car.kind, |r| r.kind);
+        let remote = other.and_then(|c| session.remotes.get(c.0));
+        let secret = remote.is_some_and(|r| hidden(&game) == Some(r.id));
+        let kind = remote.map_or(game.world.car.kind, |r| r.kind);
         for (i, part) in all.iter().enumerate() {
             if let Ok(mut at) = parts.get_mut(*part) {
                 *at = place(trick, i, t, kind);
@@ -354,8 +356,8 @@ fn props(
         }
         let since = std::mem::replace(before, t);
         let now = |at: f32| (since..t).contains(&at);
-        let (away, aside) = other.and_then(|c| session.remotes.get(c.0)).map_or((0.0, 0.0), |r| ((r.car.s - game.world.car.s).abs(), r.car.x - game.world.car.x));
-        let mut say = |shot: shots::Shot| _ = play.write(Play(shot.placed(aside / (3.0 + away * 0.3), 1.0 / (1.0 + away / 30.0))));
+        let (away, aside) = remote.map_or((0.0, 0.0), |r| ((r.car.s - game.world.car.s).abs(), r.car.x - game.world.car.x));
+        let mut say = |shot: shots::Shot| if !secret { play.write(Play(shot.placed(aside / (3.0 + away * 0.3), 1.0 / (1.0 + away / 30.0)))); };
         let mut spray = |at: Vec3, speed: Vec3, size: f32, color: Rgb| {
             let (way, turn) = (puffs.any_way(), puffs.chance() * std::f32::consts::PI);
             puffs.throw(Puff {
@@ -505,7 +507,8 @@ fn boots(
         let before = boots.before.insert(host, (now, order.words)).map_or(0.0, |b| b.0);
         let away = remote.map_or(0.0, |r| (r.car.s - w.car.s).abs());
         let side = remote.map_or(0.0, |r| (r.car.x - w.car.x) / (3.0 + away * 0.3));
-        if before <= 0.0 && now > 0.0 || before > 0.0 && now <= 0.0 && t > 1.0 {
+        let secret = remote.is_some_and(|r| hidden(&game) == Some(r.id));
+        if !secret && (before <= 0.0 && now > 0.0 || before > 0.0 && now <= 0.0 && t > 1.0) {
             play.write(Play(shots::car_door(now <= 0.0, order.stand.kind.mass()).placed(side, 1.0 / (1.0 + away / 30.0))));
         }
         if boots.open.get(&host).is_none_or(|it| it.order != order) {

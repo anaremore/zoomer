@@ -1533,9 +1533,10 @@ pub fn hear_name(hear: protocol::Hear) -> &'static str {
     }
 }
 
-pub fn hear_note(hear: protocol::Hear) -> &'static str {
+pub fn hear_note(hear: protocol::Hear, getaway: bool) -> &'static str {
     match hear {
         protocol::Hear::Natural => "You hear everyone: close by from where they are, far away over the radio.",
+        protocol::Hear::Nearby if getaway => "Voices fade with distance, but all police hear each other and the robber.",
         protocol::Hear::Nearby => "Voices fade with distance. Those who watch hear only each other.",
         protocol::Hear::Off => "Nobody is heard until the match is over.",
     }

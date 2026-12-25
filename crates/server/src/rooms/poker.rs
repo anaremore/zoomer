@@ -1,7 +1,7 @@
 //! The other table in the casino: shuffles, deals, keeps the time and plays for the computer. See `protocol::poker`.
 
 use protocol::{
-    cards::Card,
+    cards::{Card, Settled},
     poker::{BIG, BRINGS, Did, SEATS, SMALL, Seat, Stage, TOP, Table, Wish, worth},
 };
 
@@ -256,15 +256,42 @@ impl Parlor {
 
     fn finish(&mut self, now: u32) {
         let left: Vec<usize> = self.still_in().collect();
-        let won = share(&self.table, &self.dead, &self.hands, &left);
         let shows = left.len() > 1;
-        for at in 0..SEATS {
+        self.pay(&left, self.hands);
+        for at in left {
             let Some(seat) = &mut self.table.seats[at] else { continue };
-            seat.stack = (seat.stack + won[at]).min(TOP);
-            seat.paid = won[at] as i32 - seat.put as i32;
-            seat.shown = self.hands[at].filter(|_| shows && left.contains(&at));
+            seat.shown = self.hands[at].filter(|_| shows);
         }
-        (self.table.stage, self.table.until) = (Stage::Over, now + if shows { SHOWN } else { GAVE_UP });
+        self.table.until = now + if shows { SHOWN } else { GAVE_UP };
+    }
+
+    fn pay(&mut self, left: &[usize], hands: [Option<[Card; 2]>; SEATS]) {
+        let won = share(&self.table, &self.dead, &hands, left);
+        for (seat, won) in self.table.seats.iter_mut().zip(won).filter_map(|(s, w)| Some((s.as_mut()?, w))) {
+            seat.stack = (seat.stack + won).min(TOP);
+            seat.paid = won as i32 - seat.put as i32;
+        }
+        self.table.stage = Stage::Over;
+    }
+
+    /// The host closes the meet, and nobody can play on. That counts as folding for the host. Between all others it is a
+    /// tie: they get back what they bet, and share what those left there who folded. The cards decide nothing, as nobody
+    /// had the chance to do something about them, and the house keeps nothing.
+    pub fn cut_short(&mut self, host: u8) {
+        if !matches!(self.table.stage, Stage::Bets { .. }) {
+            return;
+        }
+        for seat in self.table.seats.iter_mut().flatten().filter(|s| !s.bot && s.player == host) {
+            seat.did = Did::Fold;
+        }
+        let left: Vec<usize> = self.still_in().collect();
+        self.pay(&left, [None; SEATS]);
+    }
+
+    /// What the last hand brought or took somebody, if they were in it.
+    pub fn settled(&self, player: u8) -> Option<Settled> {
+        let seat = self.table.seats[self.table.seat_of(player)?].filter(|s| s.plays && self.table.stage == Stage::Over)?;
+        Some(Settled { round: self.table.round, paid: seat.paid })
     }
 
     /// Goes on when time is up. Whether anything changed.
@@ -334,7 +361,7 @@ impl Parlor {
 }
 
 /// Who gets how much. Nobody wins more from anybody than they have put in themselves.
-/// `dead` is what those had put in who are no longer here.
+/// `dead` is what those had put in who are no longer here. Without hands it is a tie, and the house keeps nothing.
 fn share(table: &Table, dead: &[u32], hands: &[Option<[Card; 2]>; SEATS], left: &[usize]) -> [u32; SEATS] {
     let put = table.seats.map(|s| s.map_or(0, |s| s.put));
     let mut won = [0; SEATS];
@@ -346,7 +373,7 @@ fn share(table: &Table, dead: &[u32], hands: &[Option<[Card; 2]>; SEATS], left: 
     let mut steps: Vec<u32> = left.iter().map(|at| put[*at]).collect();
     steps.sort_unstable();
     steps.dedup();
-    let (mut below, mut raked) = (0, false);
+    let (mut below, mut raked) = (0, hands.iter().all(Option::is_none));
     for (i, step) in steps.iter().enumerate() {
         let last = i + 1 == steps.len();
         let from = |p: u32| if last { p.saturating_sub(below) } else { p.min(*step).saturating_sub(below) };
@@ -415,6 +442,32 @@ mod tests {
         (table.seats, table.dead) = ([seat(100), seat(400), None, None], 400);
         assert_eq!(share(&table, &[400], &hands, &[0, 1]), [285, 600, 0, 0]);
         assert_eq!(share(&table, &[400], &hands, &[1]), [0, 900, 0, 0]);
+    }
+
+    #[test]
+    fn a_hand_that_is_cut_short_costs_nobody_but_the_host_and_whoever_folded() {
+        let seat = |player: u8, put: u32, did: Did| Some(Seat { player, put, plays: true, did, ..Seat::default() });
+        let ends = |seats: [Option<Seat>; SEATS], dead: &[u32]| {
+            let table = Table { stage: Stage::Bets { turn: Some(1) }, seats, dead: dead.iter().sum(), ..Table::default() };
+            let mut p = Parlor { table, dead: dead.to_vec(), hands: [Some([0, 13].map(Card)); SEATS], ..Parlor::default() };
+            let all = p.table.pot();
+            p.cut_short(1);
+            let paid = p.table.seats.map(|s| s.map_or(0, |s| s.paid));
+            assert_eq!(paid.iter().sum::<i32>() + p.table.seats.iter().flatten().map(|s| s.put as i32).sum::<i32>(), all as i32);
+            assert_eq!(p.settled(1).map(|s| s.paid), Some(-(p.table.seats[0].unwrap().put as i32)));
+            p.cut_short(1);
+            assert_eq!(p.table.seats.map(|s| s.map_or(0, |s| s.paid)), paid, "only once");
+            paid
+        };
+        use Did::{Fold, Nothing};
+        // The host has put everything in. Whoever has put in less has a share in less of it.
+        assert_eq!(ends([seat(1, 1000, Nothing), seat(2, 100, Nothing), seat(3, 400, Nothing), seat(4, 50, Fold)], &[]), [-1000, 75, 975, -50]);
+        // Of what doesn't come out even the first one gets more, and somebody who left has their share in it as well.
+        assert_eq!(ends([seat(1, 25, Fold), seat(2, 50, Nothing), None, seat(3, 50, Nothing)], &[50]), [-25, 38, 0, 37]);
+        // It is the turn of somebody who hasn't put anything in yet.
+        assert_eq!(ends([seat(1, 50, Nothing), seat(2, 0, Nothing), seat(3, 0, Nothing), seat(4, 25, Fold)], &[]), [-50, 38, 37, -25]);
+        // Only one is left.
+        assert_eq!(ends([seat(1, 300, Nothing), seat(2, 100, Fold), seat(3, 200, Nothing), None], &[]), [-300, -100, 400, 0]);
     }
 
     #[test]

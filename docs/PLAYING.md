@@ -158,6 +158,8 @@ computer players or in a lobby. A round takes two minutes at most.
 - The button for the lob (**Ctrl**, LB) puts spikes on the road in front of the robber, once a round for all of the police.
 - Out of sight of the police, another car hides the robber for a while. Nobody knows what they drive until then.
 - Points are for every second in freedom and for bags that got away, or for arrests, bags and staying close.
+  While the robber hides, the points of the police stand still, as they would tell who is near. They are added
+  once the robber is seen again or the round is over.
 
 ## Car Meet
 
@@ -320,9 +322,15 @@ everyone. For the match the host picks one of these, and everybody gets a line i
 - **Nearby only**: voices fade with distance. Those who are done or only watch talk among themselves.
 - **Off**: nobody is heard until the match is over.
 
+Whoever has a bad crash is cut off for about a second, once in eight seconds at most.
+
+In Getaway the police share a radio and hear each other everywhere, also with "Nearby only". The robber is always on it:
+all of the police hear them, but not how far away or in which direction. Only the horns on a car's roof tell that. The robber
+hears the police by the rule above. A robber who hides is neither shown nor heard from where they are.
+
 "Voice effects" in the settings is for your ears alone. Choose Headphones or Speakers, whichever you use,
 or Off to have every voice clean and in the middle. Quiet and loud people are brought to about the same loudness by themselves.
-The small microphone on the screen says how many hear you. Left and right on a player in
+The small microphone on the screen says how many hear you, and for the police in "Nearby only" that the robber may. Left and right on a player in
 the lobby or the pause menu turn them up and down, and choosing them has a button to mute them.
 
 Voices are Opus at 24 kbit/s over a WebSocket of their own (`/voice`), so the game never

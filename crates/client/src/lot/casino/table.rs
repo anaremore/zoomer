@@ -108,8 +108,9 @@ pub struct Playing {
     /// How far the camera has come over, 0..1, and from right above.
     near: f32,
     above: bool,
-    /// The round that has been paid, and what lies on the table in this one.
-    paid: [Option<u32>; 2],
+    /// The round that has been paid, at either table and when the last meet was closed, and what lies on the table in this
+    /// one.
+    paid: [Option<u32>; 3],
     open: Option<i32>,
     /// The last pull at the machine, how long ago it was, and what it brings once the reels have stopped.
     pull: Option<u32>,
@@ -263,6 +264,13 @@ pub fn play(
     if play.is_none() {
         (me.pull, me.won) = (None, None);
     }
+    // The host has closed the meet, and the server says how the hand ended. The same may have been seen at the table.
+    if let Some(end) = session.room.as_ref().and_then(|r| r.settled) && me.paid[2] != Some(end.round) {
+        if !me.paid.contains(&Some(end.round)) {
+            settle(&mut settings, end.paid, now);
+        }
+        (me.paid[2], me.open) = (Some(end.round), None);
+    }
     let mut down = 0u32;
     if let Some((t, chair)) = table.and_then(|t| Some((t, t.chairs[t.chair_of(you)?].as_ref()?))) {
         if t.stage == Stage::Paid {
@@ -290,10 +298,7 @@ pub fn play(
         }
     } else if let Some(stake) = me.open.take() {
         // Whoever walks out of the casino in the middle of a hand leaves the chips there. A broken line costs nothing.
-        let left = session.room.is_none() && session.error.is_none();
-        // Neither does the host get out of one by sending everybody home.
-        let closed = session.status == Status::Lobby && session.room.as_ref().is_some_and(|r| r.you == r.host);
-        if left || closed {
+        if session.room.is_none() && session.error.is_none() {
             settle(&mut settings, -stake, now);
         }
     }

@@ -382,6 +382,7 @@ fn serve(
                     slots: Vec::new(),
                     tees: Vec::new(),
                     hole: None,
+                    settled: None,
                     bots: *bots,
                 });
                 session.house.chat = false;
@@ -585,6 +586,7 @@ fn serve(
                 slots: Vec::new(),
                     tees: Vec::new(),
                 hole: None,
+                settled: None,
                 bots: protocol::Bots { count: if permanent { 3 } else { 0 }, skill: protocol::Skill::Normal },
             });
             say(session, if you == 0 { 2 } else { 0 }, "Who brings the snacks?");

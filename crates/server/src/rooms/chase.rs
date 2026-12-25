@@ -100,7 +100,13 @@ impl Party {
     fn tell_chase(&mut self) {
         let Some(robbery) = &mut self.robbery else { return };
         let Some(case) = &robbery.case else { return };
-        let now = Pursuit::of(&case.chase);
+        let mut now = Pursuit::of(&case.chase);
+        // The police get points for being near, which would show them where the robber hides. They hear of those later.
+        if !now.in_sight && now.ending.is_none() {
+            let robber = now.points[sim::chase::ROBBER];
+            now.points = robbery.told.points;
+            now.points[sim::chase::ROBBER] = robber;
+        }
         if now != std::mem::replace(&mut robbery.told, now) {
             self.audience().for_each(|s| s.outbox.pursuit(now));
         }

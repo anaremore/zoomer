@@ -59,11 +59,24 @@ impl Party {
         }
     }
 
+    /// Nobody else loses anything because the host closes the meet, and the host doesn't get out of a hand that way.
+    fn end_hands(&mut self) {
+        let host = self.host;
+        self.pit.iter_mut().for_each(|p| p.cut_short(host));
+        self.parlor.iter_mut().for_each(|p| p.cut_short(host));
+        for seat in &mut self.seats {
+            let cards = self.pit.as_ref().and_then(|p| p.settled(seat.id));
+            seat.settled = cards.or_else(|| self.parlor.as_ref()?.settled(seat.id)).or(seat.settled);
+        }
+        (self.pit, self.parlor) = (None, None);
+    }
+
     /// The host sends everybody back to the lobby.
     pub(super) fn close_meet(&mut self) -> Option<Notice> {
         if !self.setup.is_meet() || !matches!(self.phase, Phase::Playing { .. }) {
             return Some(Notice::NotNow);
         }
+        self.end_hands();
         self.lobby();
         None
     }

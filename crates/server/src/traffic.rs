@@ -118,6 +118,11 @@ impl Traffic {
         self.world.vehicle(vehicle as usize)
     }
 
+    /// Everything that nobody drives, where it is now.
+    pub fn bodies(&self) -> impl Iterator<Item = Body> + '_ {
+        (0..self.world.traffic.vehicles.len()).filter_map(|i| self.world.vehicle(i))
+    }
+
     /// The next hole of the putting course, where nothing is left standing about.
     pub fn go_to_hole(&mut self, hole: u8, since: u32) {
         self.world.go_to_hole(hole.into(), since);

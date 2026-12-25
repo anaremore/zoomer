@@ -121,7 +121,7 @@ fn grant(wish: &Request, room: &mut Room) -> bool {
 fn who_hears(room: &protocol::Room, session: &mut Session) {
     let text = match room.hear {
         Hear::Natural => "Now everyone hears everyone in a match, and those far away over the radio",
-        Hear::Nearby => "Now only those nearby hear each other in a match",
+        Hear::Nearby => "Now only those nearby hear each other in a match. In Getaway all police hear each other and the robber",
         Hear::Off => "Now nobody hears anyone in a match",
     };
     // Somebody who goes through all of them says it once.
@@ -724,6 +724,7 @@ impl Client {
             slots: room.slots.clone(),
             tees: room.tees.clone(),
             hole: room.hole,
+            settled: room.settled,
             setup,
             green: room.green,
             night: room.night,
