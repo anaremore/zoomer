@@ -964,6 +964,8 @@ struct Built {
 
 struct BuiltPiece {
     lamps: Vec<Lamp>,
+    /// The box around it.
+    bounds: (Vec3, Vec3),
     afar: &'static [(f32, Less)],
     /// The whole of it, and simpler ones for further away. Each in one part or two, the second
     /// for ground with lamps, with their heights.
@@ -1075,6 +1077,7 @@ fn build_course(road: Road, mode: Mode) -> Built {
     let pieces = pieces.into_iter().map(|piece| BuiltPiece {
         versions: built.by_ref().take(piece.afar.len() + 1).collect(),
         lamplit: piece.shape.is_lamplit(),
+        bounds: piece.shape.bounds(),
         lamps: piece.lamps,
         afar: piece.afar,
     });
@@ -1169,6 +1172,10 @@ pub fn spawn_world(
                     lamps.push(*lamp);
                 }
             }
+            // Every dot of the ground looks at all of them, so those whose light doesn't get here go. Nothing is wet enough to
+            // mirror them, see `Palette::wet`.
+            let (low, high) = pieces[i].bounds;
+            lamps.retain(|it| it.place.xz().distance(it.place.xz().clamp(low.xz(), high.xz())) < it.reach);
             list = Some(lit.0.len());
             lit.0.push(lamps);
         }
@@ -1192,12 +1199,14 @@ pub fn spawn_world(
                 if !piece.afar.is_empty() {
                     it.insert(range.clone());
                 }
+                let next = versions.get(i + 1).and_then(|v| v.get(k)?.as_ref());
+                // The city is full of what is too small for its shadow to be seen, even up close.
+                let simpler = blunt || road == Road::MidnightSpiral && i == 0 && next.is_some();
                 // Flat ground has nothing under it to throw a shadow on.
-                if blunt || *height < 1.0 || piece.lamplit {
+                if simpler || *height < 1.0 || piece.lamplit {
                     it.insert(NotShadowCaster);
                 }
-                let next = versions.get(i + 1).and_then(|v| v.get(k)?.as_ref());
-                if blunt && let Some((mesh, 1.0..)) = next {
+                if simpler && let Some((mesh, 1.0..)) = next {
                     commands.spawn((Ground, Mesh3d(mesh.clone()), MeshMaterial3d(look.ink.clone()), Transform::default(), range.clone(), RenderLayers::layer(SHADE)));
                 }
             }

@@ -97,10 +97,13 @@ fn wet_ground(mine: u32, base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixe
                 color += (base * 2.2 + 0.03) * tint.rgb * pool;
             }
         }
+        if look.wet.a <= 0.0 {
+            continue;
+        }
         let to_lamp = place.xz - eye.xz;
         let far = length(to_lamp);
         let height = place.y - world.y;
-        if look.wet.a <= 0.0 || height < 0.3 || far < 1.0 || far > 230.0 {
+        if height < 0.3 || far < 1.0 || far > 230.0 {
             continue;
         }
         let way = to_lamp / far;
