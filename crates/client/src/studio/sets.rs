@@ -942,11 +942,8 @@ fn pirates(part: i32) -> Shape {
             sign.rod(v(x, -1.6, 0.0), v(x, 6.0, 0.0), 0.2, 6, WOOD);
         }
         let c = v(0.0, 6.7, 0.2);
-        signs::board(&mut sign, c, (11.0, 4.8), Corner::Notch(0.6), (0.35, 0.2), BRASS, 0xB8543C);
-        signs::rays(&mut sign, c + Vec3::Z * 0.012, (9.5, 3.4), Vec2::ZERO, 16, 0xC86A4C);
-        signs::shaded(&mut sign, Face::West, "BIG STUNT AHEAD", c + v(0.0, 0.85, 0.03), 2.6, 9.0, (CREAM, DARK));
-        signs::ribbon(&mut sign, c + v(0.0, -0.95, 0.06), (8.0, 1.1), CREAM, 0xC9A97C);
-        write(&mut sign, Face::Deco, "KEEP DRY. KEEP SMILING.", c + v(0.0, -0.95, 0.075), 1.2, 7.4, 0x8A3E2E);
+        signs::board(&mut sign, c, (11.0, 3.6), Corner::Notch(0.6), (0.35, 0.2), BRASS, 0xB8543C);
+        signs::shaded(&mut sign, Face::West, "BIG STUNT AHEAD", c + v(0.0, 0.0, 0.03), 3.4, 9.6, (CREAM, DARK));
         m.add(&sign, beside(18.6, 2168.0, 0.95));
         m.add(&gantry(12.5, &[0xBFF0E6, 0xBFF0E6, 0xBFF0E6, 0xBFF0E6]), there(0.0, 0.0, 2184.0));
         // Flags at the lip, seen from afar.

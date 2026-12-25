@@ -220,8 +220,7 @@ fn banner(line: &str, color: Rgb, what: Icon) -> Shape {
     m
 }
 
-const BANNERS: [(f32, &str, Rgb, Icon); 6] = [
-    (34.0, "NO ENGINES BEYOND THIS POINT", BLUE, Icon::Mountain),
+const BANNERS: [(f32, &str, Rgb, Icon); 5] = [
     (655.0, "THIS IS A DOWNHILL LIE", ORANGE, Icon::Flag),
     (1148.0, "GRAVITY: STILL FREE", 0x3E8A72, Icon::Ball),
     (1612.0, "BRAKES ARE FOR QUITTERS", BLUE, Icon::Tire),
