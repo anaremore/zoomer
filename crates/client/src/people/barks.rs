@@ -418,6 +418,9 @@ fn listen(
     }
 }
 
+/// Two lines rather than one that runs under the speed in the corner.
+const BETWEEN: UiRect = UiRect::px(388.0, 388.0, 0.0, 0.0);
+
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let font = |name: &str, size: f32| TextFont {
         font: assets.load(format!("embedded://zoomer/fonts/{name}.ttf")).into(),
@@ -436,6 +439,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 bottom: px(26),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
+                padding: BETWEEN,
                 ..default()
             },
             UiTransform::default(),
@@ -498,21 +502,17 @@ fn caption(
     }
     // Left of the card at the end of a round, right above the black bar of the film.
     let beside = game.world.putt.is_none() && (game.ending().is_some() || results::is_up(&game, &session));
-    // The list of keys is up before a round.
-    let bottom = match game.world.phase {
+    let bottom = match () {
         _ if beside => percent(13),
         // Above the line that says whom we watch.
         _ if game.onlooker => px(100),
-        Phase::Playing => px(26),
-        _ if game.world.is_cut_up() => px(26),
-        _ => px(270),
+        _ => px(26),
     };
     let margin = if beside { UiRect::right(px(results::WIDE + 20.0)) } else { UiRect::ZERO };
     if (node.bottom, node.margin) != (bottom, margin) {
         (node.bottom, node.margin) = (bottom, margin);
         node.right = if beside { percent(4) } else { px(0) };
-        // Two lines rather than one that runs under the speed in the corner.
-        node.padding = UiRect::horizontal(px(if beside { 0.0 } else { 388.0 }));
+        node.padding = if beside { UiRect::ZERO } else { BETWEEN };
     }
     // Slides up from the edge and back down.
     let share = (age / 0.16).min((length - age) / 0.16).clamp(0.0, 1.0);
