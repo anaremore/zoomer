@@ -342,12 +342,13 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
     .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))))
-    .kids([medium(mode_rule(s), 20.0, DIM).inset()]);
+    // The facts of these two say it already.
+    .kids((!matches!(s.road, sim::Road::Casino | sim::Road::Rooftop)).then(|| medium(mode_rule(s), 20.0, DIM).inset()));
     // No traffic on the putting course, and no race.
-    let round = round.kids([if s.is_cut_up() {
+    let mut round = round.kids([if s.is_cut_up() {
         what_pays()
     } else if s.is_meet() {
-        house_rules([rows.choice(Id::Weather, "Weather", s.weather.name()), fact("Damage", "None".into())])
+        house_rules([rows.choice(Id::Weather, "Weather", s.weather.name())])
     } else if s.is_getaway() {
         house_rules([
             rows.choice(Id::Bots, "Others", &bots(v.settings.rivals)),
@@ -360,7 +361,6 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
             rows.choice(Id::Bots, "Others", &bots(v.settings.rivals)),
             rows.choice(Id::Rolls, "Golf ball", rolls_name(s)),
             fact("Rounds", hill_rounds()),
-            fact("Twists", "Another one every round".into()),
         ])
     } else if s.is_putt() {
         house_rules([
@@ -376,17 +376,19 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
             rows.choice(Id::Weather, "Weather", s.weather.name()),
         ])
     }]);
+    // As high in every mode, so that nothing moves when one is chosen.
+    round.node.min_height = px(650);
     // Before the start, so nobody drives their best round for nothing.
     let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
         _ if s.road == sim::Road::Casino => ("The dealer has time for you. In a lobby friends can join".into(), ACCENT),
         _ if s.is_meet() => ("Alone it is for looking around. In a lobby your friends come too".into(), ACCENT),
         _ if s.is_cut_up() => (cut_up_best(v.settings.cut_up_best), ACCENT),
-        _ if s.is_downhill() => ("This one stays at the top. What you roll down in is drawn, and changes every round".into(), ACCENT),
+        _ if s.is_downhill() => ("What you roll down in is drawn, and changes every round".into(), ACCENT),
         _ if s.is_getaway() => ("Your getaway car. The police bring their own".into(), ACCENT),
         Ok(yes) => (yes.into(), ACCENT),
         Err(no) => (no.into(), CREAM),
     };
-    let car = panel(620.0).kids(car_picker(v, rows, preview::SIZE.1, true)).kids([
+    let car = panel(620.0).kids((!s.is_downhill()).then(|| car_picker(v, rows, preview::SIZE.1, true)).into_iter().flatten()).kids([
         spring(),
         medium(word, 20.0, ink).wrap(560.0).inset(),
         rows.button(Id::Start, "Start", 46.0),
@@ -394,7 +396,8 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::Back, "Back", 30.0),
     ]);
     let mut both = line(22.0).kids([round, car]);
-    both.node.align_items = AlignItems::Stretch;
+    // Without a car to choose there are only the buttons.
+    both.node.align_items = if s.is_downhill() { AlignItems::FlexEnd } else { AlignItems::Stretch };
     vec![heading("PLAY SOLO"), both]
 }
 
@@ -569,9 +572,11 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     });
     let mut bars = column(0.0).kids(bars);
     bars.node.padding = UiRect::new(px(16), px(16), px(2), px(6));
+    // Nobody is in a hurry at a meet, where one shows the car.
+    let compares = compare && !settings.solo.is_meet();
     let mut all = vec![
         // The gearbox takes some of its room.
-        car_picture(if compare { height - 42.0 } else { height }),
+        car_picture(if compares { height - 42.0 } else { height }),
         if v.menu.cart {
             fact("Car", spec.name.into())
         } else {
@@ -588,7 +593,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
         all.push(medium(if locked { wanted } else { spec.blurb.into() }, 20.0, if locked { ACCENT } else { DIM }).inset());
     }
     all.push(low(gearbox(settings, rows)));
-    if compare {
+    if compares {
         all.push(bars);
     }
     all
@@ -843,14 +848,9 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     if let Class::One(_) = c.class {
         choices.push(choice(Id::Car, "Vehicle", c.car.spec().name));
     }
-    let older = b.listing.as_ref().is_some_and(|l| l.rules.iter().any(|r| *r != sim::RULES));
-    if older || c.rules != sim::RULES {
-        let version = if c.rules == sim::RULES { "Today's".into() } else { format!("Version {}", c.rules) };
-        choices.push(choice(Id::Rules, "Rules", &version));
-    }
     let mut choices = panel(540.0).kids(choices).kids([spring(), rows.button(Id::Back, "Back", 30.0)]);
     // As high as with every row there can be, so that nothing moves when one comes.
-    choices.node.min_height = px(620);
+    choices.node.min_height = px(575);
     let mut both = line(22.0).kids([board, choices]);
     both.node.align_items = AlignItems::Stretch;
     vec![heading("LEADERBOARDS"), both]
@@ -2484,18 +2484,24 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         medium(wheel, 20.0, DIM).wrap(850.0),
     ]);
     live.node.padding = UiRect::axes(px(16), px(12));
-    vec![
-        knob(Knob::WheelStrength, "Wheel strength"),
-        medium(
-            format!("All of the motor's power on a Logitech G29, G920 or G923. Other wheels get {limit:.0}% at most."),
-            20.0,
-            DIM,
-        )
-        .inset(),
-        knob(Knob::WheelCentering, "Return to center"),
-        knob(Knob::WheelRange, "Turn for full steering"),
+    let mut all = if v.wheel.device.is_some() {
+        vec![
+            knob(Knob::WheelStrength, "Wheel strength"),
+            medium(
+                format!("All of the motor's power on a Logitech G29, G920 or G923. Other wheels get {limit:.0}% at most."),
+                20.0,
+                DIM,
+            )
+            .inset(),
+            knob(Knob::WheelCentering, "Return to center"),
+            knob(Knob::WheelRange, "Turn for full steering"),
+            rows.choice(Id::SwapPedals, "Swap gas and brake", on_off(v.settings.swap_pedals)),
+        ]
+    } else {
+        vec![medium("Plug in a steering wheel, and its strength, how far it turns and its pedals are set here.", 20.0, DIM).inset()]
+    };
+    all.extend([
         knob(Knob::Vibration, "Controller vibration"),
-        rows.choice(Id::SwapPedals, "Swap gas and brake", on_off(v.settings.swap_pedals)),
         gearbox(v.settings, rows),
         rows.choice(Id::Handling, "Steering and stability", match v.settings.handling {
             Help::Relaxed => "Relaxed",
@@ -2514,7 +2520,8 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         .inset(),
         space(4.0),
         live,
-    ]
+    ]);
+    all
 }
 
 #[cfg(test)]

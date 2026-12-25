@@ -223,6 +223,10 @@ fn news(game: &Game, settings: &Settings, boards: Option<&Boards>) -> Vec<Item> 
     {
         all.push(Item { about: About::Tip, text: tip(car), loud: false });
     }
+    // The badge says it already.
+    if game.daily.is_none() && boards.is_some_and(|b| b.honor().is_some()) {
+        all.retain(|i| i.about != About::Place);
+    }
     all.truncate(2);
     all
 }
