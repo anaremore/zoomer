@@ -1028,6 +1028,12 @@ impl Shape {
         self
     }
 
+    /// Whether all of it is in the light of a room, apart from what glows.
+    pub fn is_lamplit(&self) -> bool {
+        let lamps = Surface::Lamplit.number();
+        self.colors.iter().any(|c| c[3] >= lamps) && self.colors.iter().all(|c| c[3] == 0.0 || c[3] >= lamps)
+    }
+
     /// What is left of it from far away: only faces of at least this many square meters, and words that are large
     /// enough. Those are made of slivers, but all of them together can be read from there.
     pub fn from_afar(&self, least: f32) -> Shape {

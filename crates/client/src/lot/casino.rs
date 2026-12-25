@@ -3,9 +3,11 @@
 
 use sim::casino::{self, BACK, CANOPY, DOOR, DOOR_HIGH, FROM, FRONT, ROOM};
 
+use bevy::camera::visibility::RenderLayers;
+
 use super::*;
 use crate::{
-    scene::CHROME,
+    scene::{CHROME, SHADE},
     signs::{self, Corner, Icon, neon, write},
 };
 
@@ -122,8 +124,23 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     vec![outside.into_iter().map(|it| it.simpler(0.015)).chain(near.into_iter().map(|it| it.simpler(0.008))).collect(), people::guests()]
 }
 
+/// What the sun sees of the room: its roof, its back and its sides, from both sides. It throws the shadow of everything in it.
+fn shell() -> Shape {
+    let (w, back, front) = (ROOM + 0.08, -BACK - 0.08, -FRONT - 0.6);
+    let p = |x: f32, y: f32, z: f32| v(x, y * casino::ATRIUM.3, z);
+    let mut m = Shape::new();
+    for [a, b, c, d] in [
+        [p(-w, 1.0, back), p(w, 1.0, back), p(w, 1.0, front), p(-w, 1.0, front)], [p(-w, 0.0, back), p(w, 0.0, back), p(w, 1.0, back), p(-w, 1.0, back)],
+        [p(-w, 0.0, back), p(-w, 1.0, back), p(-w, 1.0, front), p(-w, 0.0, front)], [p(w, 0.0, back), p(w, 1.0, back), p(w, 1.0, front), p(w, 0.0, front)],
+    ] {
+        m.quad(a, b, c, d, PAINT).quad(d, c, b, a, PAINT);
+    }
+    m
+}
+
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     drive_by(Road::Casino, commands, meshes, ink, &tag);
+    commands.spawn((tag.clone(), Mesh3d(meshes.add(shell().build())), MeshMaterial3d(ink.clone()), Transform::default(), RenderLayers::layer(SHADE)));
     // Low enough for the name of the house to be read over it from the drive.
     let mut ball = Shape::new();
     ball.surface(Surface::Gold).sphere(Vec3::ZERO, Vec3::splat(0.70), (14, 24), |_, _| GOLD);
@@ -168,6 +185,13 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_room_throws_no_shadow() {
+        let lamplit: Vec<bool> = build().iter().map(|it| it.shape.is_lamplit()).collect();
+        assert!(room::build().is_lamplit());
+        assert_eq!(lamplit.iter().filter(|it| **it).count(), 1);
+    }
 
     /// `Shape::build` stops at a corner that is not a number. The whole room was missing on Macs because of one.
     #[test]

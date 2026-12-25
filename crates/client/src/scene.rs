@@ -215,7 +215,7 @@ impl Look {
 /// The layer of the sky around the player's own camera.
 pub const SKY: usize = 6;
 /// Only the light sees this one: what throws a shadow without being in the picture.
-const SHADE: usize = 8;
+pub const SHADE: usize = 8;
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(1.0, 0.8, 0.6)))
@@ -963,6 +963,8 @@ struct Built {
 
 struct BuiltPiece {
     lamps: Vec<Lamp>,
+    /// Painted as the lamps of a room show it. No sun gets in, so it throws no shadow: the house around it does.
+    indoors: bool,
     afar: &'static [(f32, Less)],
     /// The whole of it, and simpler ones for further away. Each in one part or two, the second
     /// for ground with lamps, with their heights.
@@ -1070,6 +1072,7 @@ fn build_course(road: Road, mode: Mode) -> Built {
     .into_iter();
     let pieces = pieces.into_iter().map(|piece| BuiltPiece {
         versions: built.by_ref().take(piece.afar.len() + 1).collect(),
+        indoors: piece.shape.is_lamplit(),
         lamps: piece.lamps,
         afar: piece.afar,
     });
@@ -1188,7 +1191,7 @@ pub fn spawn_world(
                     it.insert(range.clone());
                 }
                 // Flat ground has nothing under it to throw a shadow on.
-                if blunt || *height < 1.0 {
+                if blunt || *height < 1.0 || piece.indoors {
                     it.insert(NotShadowCaster);
                 }
                 let next = versions.get(i + 1).and_then(|v| v.get(k)?.as_ref());

@@ -104,7 +104,7 @@ pub fn guests() -> Vec<Seat> {
     all.push(Seat::new(golfer, stand(PUTTS.0, 0.02, PUTTS.1 - 0.52, 0.0), Way::Putt).wearing(Joint::HandR, putter()));
     staff_about(&mut all);
     // One stands right beside them: only what their shape doesn't need goes.
-    all.into_iter().map(|it| it.simpler(0.002)).collect()
+    all.into_iter().map(|it| it.simpler(0.002).indoors()).collect()
 }
 
 /// Those who work here, but don't deal.
