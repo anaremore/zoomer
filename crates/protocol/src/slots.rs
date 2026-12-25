@@ -50,8 +50,8 @@ pub fn pays(stops: [u8; 3]) -> u32 {
     }
     match (count(Albatross), count(Seven)) {
         (2, _) => 10,
-        (1, _) => 2,
         (_, 2) => 3,
+        (1, _) => 2,
         _ => 0,
     }
 }
@@ -124,6 +124,6 @@ mod tests {
         // Each find is as likely as the others.
         let bunker = FINDS.into_iter().rev().fold(0, |rest, [points, ball]| (points + ball + rest) / 3) + ENTRY;
         let flags = (0..8000u32).filter(|i| opens([i % 20, i / 20 % 20, i / 400].map(|s| s as u8))).count() as u32;
-        assert_eq!((bunker, flags, all.sum::<u32>() + flags * bunker), (8, 125, 7523));
+        assert_eq!((bunker, flags, all.sum::<u32>() + flags * bunker), (8, 125, 7535));
     }
 }
