@@ -9,6 +9,7 @@ use std::{collections::HashMap, f32::consts::PI};
 
 use bevy::{
     camera::{primitives::Aabb, visibility::{NoAutoAabb, VisibilityRange}},
+    light::NotShadowCaster,
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
     render::render_resource::{AsBindGroup, ShaderType},
@@ -164,12 +165,14 @@ pub struct Seat {
     pub wears: Vec<(Joint, Shape)>,
     /// In a full house nobody needs every crease: how far their skin may be from where it was, see `eased`.
     rough: f32,
+    /// In a room without sun, where nobody throws a shadow.
+    indoors: bool,
 }
 
 impl Seat {
     pub fn new(who: Character, at: Transform, way: Way) -> Self {
         let holds = if way == Way::Film { Holds::Phone } else { Holds::Nothing };
-        Self { who, at, way, holds, wears: Vec::new(), rough: 0.0 }
+        Self { who, at, way, holds, wears: Vec::new(), rough: 0.0, indoors: false }
     }
 
     pub fn with(self, holds: Holds) -> Self {
@@ -178,6 +181,10 @@ impl Seat {
 
     pub fn simpler(self, rough: f32) -> Self {
         Self { rough, ..self }
+    }
+
+    pub fn indoors(self) -> Self {
+        Self { indoors: true, ..self }
     }
 
     /// As drawn, for whoever counts.
@@ -449,7 +456,10 @@ pub fn fill(commands: &mut Commands, meshes: &mut Assets<Mesh>, tag: &Ground, se
         // With room for arms in the air. The mesh itself knows nothing of where they stand.
         let room = Aabb::from_min_max(low - Vec3::new(1.2, 0.2, 1.2), high + Vec3::new(1.2, 3.4, 1.2));
         let near = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 200.0) };
-        commands.spawn((tag.clone(), Stand(first, guests), Mesh3d(meshes.add(mesh)), Transform::default(), Visibility::default(), room, NoAutoAabb, near));
+        let mut all = commands.spawn((tag.clone(), Stand(first, guests), Mesh3d(meshes.add(mesh)), Transform::default(), Visibility::default(), room, NoAutoAabb, near));
+        if stand.iter().all(|it| it.indoors) {
+            all.insert(NotShadowCaster);
+        }
     }
 }
 
