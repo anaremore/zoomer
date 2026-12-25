@@ -101,7 +101,7 @@ fn read(
     ]);
     if !chat.open {
         // Where there are buttons, Enter is for them, and in Cut Up already as they come.
-        let buttons = menu.chooses || highway::is_told(&game) && highway::may_go_again(&game, &session);
+        let buttons = menu.chooses || crate::highway::is_told(&game) && crate::highway::may_go_again(&game, &session);
         let mut opens = if buttons { vec![] } else { vec![KeyCode::Enter, KeyCode::NumpadEnter] };
         opens.extend(keys_for(&settings, Action::Chat));
         // Alt+Enter and the like are not for us.
