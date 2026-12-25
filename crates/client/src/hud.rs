@@ -516,7 +516,7 @@ fn text(
             ),
             Label::Message => match w.phase {
                 _ if game.paused => "PAUSED".into(),
-                Phase::Ready(_) if game.intro().is_some() => game.daily.map_or(w.road.name(), |d| d.card.name).to_uppercase(),
+                Phase::Ready(_) if game.intro().is_some() => game.daily.map_or(crate::menu::pages::road_name(w.road), |d| d.card.name).to_uppercase(),
                 Phase::Ready(left) => format!("{:.0}", left.ceil()),
                 Phase::Done if race => "FINISH!".into(),
                 Phase::Done => "IN THE HOLE!".into(),
@@ -542,7 +542,7 @@ fn text(
                 }
                 Phase::Ready(_) if game.intro().is_some() && w.is_cut_up() => {
                     let steps = if game.evening == protocol::Evening::Part { protocol::PARTY_CUT_UP } else { protocol::CUT_UP };
-                    format!("{part}Cut Up   {} minutes   {}", steps / 60 / sim::TICK_RATE, w.car.kind.spec().name)
+                    format!("{part}{} minutes   {}", steps / 60 / sim::TICK_RATE, w.car.kind.spec().name)
                 }
                 Phase::Ready(_) if game.intro().is_some() && w.road.coasts() => {
                     let what = if race { String::new() } else { format!("golf, par {}   ", w.road.par()) };

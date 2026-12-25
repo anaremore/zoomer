@@ -347,7 +347,7 @@ impl Switch for Mut<'_, Camera> {
 fn begin_roll(clips: &Clips, cut: Cut, settings: &Settings) -> Roll {
     let w = &cut.frames[cut.frames.len() - 1].scene.world;
     let what = cut.moment.as_ref().map_or("You had to be there".into(), |m| m.what.clone());
-    let title = Title { place: w.road.name().into(), what };
+    let title = Title { place: crate::menu::pages::road_name(w.road).into(), what };
     let pictures = (cut.length() * f64::from(FPS)) as u32;
     let notes = cut.frames.iter().flat_map(|f| {
         let when = (cut.when(f.at) * f64::from(FPS)) as f32;

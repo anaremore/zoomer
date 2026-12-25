@@ -22,6 +22,7 @@ use crate::{
     input::Controls,
     menu::{
         Menu,
+        pages::tag,
         ui::{El, Fonts, INK, bold, column, dot, line, medium, space, spring},
     },
     net::{Request, Room, Session, Status},
@@ -185,7 +186,7 @@ pub fn player((first, end): (usize, usize), l: &Line, ink: Color) -> El {
     let who = El::new(Node { width: px(NAME), flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: px(11), overflow: Overflow::clip(), ..default() })
         .kids(color.map(|c| dot(20.0, c)))
         .kids([bold(&l.name, size, ink)])
-        .kids((l.you && l.name.chars().count() < 10).then(|| medium("you", 19.0, DIM)));
+        .kids((l.you && l.name.chars().count() < 10).then(|| tag("YOU", CREAM, INK)));
     let pars = putt::holes().iter().map(|h| h.par);
     row(54.0)
         .kids([who])

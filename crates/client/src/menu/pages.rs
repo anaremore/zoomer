@@ -200,6 +200,11 @@ fn shop_button(v: &View, rows: Rows, size: f32) -> El {
     if v.settings.fresh.is_empty() { button } else { button.kids([goods::new(rows.focused(Id::Shop))]) }
 }
 
+/// What a course is called. Two of them are only for one mode, and have its name.
+pub fn road_name(road: sim::Road) -> &'static str {
+    if matches!(road, sim::Road::CutUp | sim::Road::Downhill) { mode_name(road, protocol::Mode::Race) } else { road.name() }
+}
+
 /// Cut Up is a mode for whoever plays it, and a road in the rules.
 pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
     match mode {
@@ -212,19 +217,20 @@ pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
     }
 }
 
+/// Without a full stop at its end, like every line under a row.
 pub fn mode_rule(setup: &MatchSetup) -> &'static str {
     match setup.mode {
-        _ if setup.is_party() => "Five short events with points. Whoever is last picks a silly rule for the next one.",
-        _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds.",
-        _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run.",
-        _ if setup.road == sim::Road::Casino => "Park, walk in and play blackjack, poker or the slots. It is only ever style points.",
-        _ if setup.road == sim::Road::DriveIn => "Five short films under the stars. Honk if you like them, and get some popcorn.",
-        _ if setup.road == sim::Road::Rooftop => "Sunday morning, twelve floors up. Coffee, and golf balls for the neighbors.",
-        _ if setup.is_meet() => "Nothing to win. Show your car, turn circles, talk. Friends can join at any time.",
-        _ if setup.is_downhill() => "Four rounds, no engines. Getting down pays, getting down first pays more.",
-        _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins.",
-        Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds.",
-        Mode::Race => "No ball. First car to the end of the road wins.",
+        _ if setup.is_party() => "Five short events with points. Whoever is last picks a silly rule for the next one",
+        _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds",
+        _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run",
+        _ if setup.road == sim::Road::Casino => "Park, walk in and play blackjack, poker or the slots. It is only ever style points",
+        _ if setup.road == sim::Road::DriveIn => "Five short films under the stars. Honk if you like them, and get some popcorn",
+        _ if setup.road == sim::Road::Rooftop => "Sunday morning, twelve floors up. Coffee, and golf balls for the neighbors",
+        _ if setup.is_meet() => "Nothing to win. Show your car, turn circles, talk. Friends can join at any time",
+        _ if setup.is_downhill() => "Four rounds, no engines. Getting down pays, getting down first pays more",
+        _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins",
+        Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds",
+        Mode::Race => "No ball. First car to the end of the road wins",
     }
 }
 
@@ -342,12 +348,12 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1, v.menu.laying_out),
-        if s.is_cut_up() || s.is_downhill() { fact("Course", s.road.name().into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
+        if s.is_cut_up() || s.is_downhill() { fact("Course", road_name(s.road).into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
     .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))))
-    // The facts of these two say it already.
-    .kids((!matches!(s.road, sim::Road::Casino | sim::Road::Rooftop)).then(|| medium(mode_rule(s), 20.0, DIM).inset()));
+    // At a meet the line about the place says it already.
+    .kids((!s.is_meet()).then(|| medium(mode_rule(s), 20.0, DIM).inset()));
     // No traffic on the putting course, and no race.
     let mut round = round.kids([if s.is_cut_up() {
         what_pays()
@@ -421,7 +427,7 @@ fn today(v: &View, rows: Rows) -> Vec<El> {
             fact("Damage", s.harm.name().into()),
         ]),
         medium(mode_rule(s), 20.0, DIM).inset(),
-        medium(format!("The next one comes {}.", next_in(now)), 20.0, DIM).inset(),
+        medium(format!("The next one comes {}", next_in(now)), 20.0, DIM).inset(),
     ]);
     let done = v.settings.daily;
     let pays = match done.best(d.day) {
@@ -434,7 +440,7 @@ fn today(v: &View, rows: Rows) -> Vec<El> {
         Err(no) => (no, CREAM),
     };
     let car = d.card.car;
-    let lent = (!v.settings.owns(car)).then(|| medium("Lent for the day. It goes back after.", 18.0, DIM).inset());
+    let lent = (!v.settings.owns(car)).then(|| medium("Lent for the day. It goes back after", 18.0, DIM).inset());
     let side = panel(620.0)
         .kids([car_picture(130.0), fact("Car", car.spec().name.into())])
         .kids(lent)
@@ -548,9 +554,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let wanted = match sim::Road::LEGENDARY.into_iter().find(|r| r.legend() == car) {
         _ if let Some(price) = shop::price(car) => match price.checked_sub(settings.style_points) {
             Some(more) if more > 0 => format!("{} style points. {} more to go", thousands(price), thousands(more)),
-            _ if price > settings.spendable() => goods::ON_TABLE.into(),
-            _ if v.menu.asking.is_some() => format!("Buy it for {} style points?", thousands(price)),
-            _ => format!("Yours for {} style points. Choose it to buy it", thousands(price)),
+            _ => goods::pay(settings, v.menu.asking.is_some(), price),
         },
         Some(road) => format!("Some nights on {}. Steal it, then finish in it", road.name()),
         None => "Steal one from traffic and finish in it to keep it".into(),
@@ -1043,7 +1047,9 @@ fn lobbies(v: &View, rows: Rows) -> El {
         };
         let road = sim::Road::from_index(l.road);
         let is_party = protocol::Event { mode: l.mode, road: l.road } == protocol::Event::PARTY;
-        let (what, how) = if is_party { ("Party Night", "") } else { (road.name(), mode_name(road, l.mode.into())) };
+        let (what, how) = if is_party { ("Party Night", "") } else { (road_name(road), mode_name(road, l.mode.into())) };
+        // Once is enough.
+        let how = if how == what { "" } else { how };
         let lock = if l.locked { padlock(ink) } else { El::new(default()) };
         let size = if l.name.chars().count() > 18 { 21.0 } else { 25.0 };
         Some(rows.row(id, 52.0).kids([
@@ -1566,10 +1572,10 @@ pub fn hear_name(hear: protocol::Hear) -> &'static str {
 
 pub fn hear_note(hear: protocol::Hear, getaway: bool) -> &'static str {
     match hear {
-        protocol::Hear::Natural => "You hear everyone: close by from where they are, far away over the radio.",
-        protocol::Hear::Nearby if getaway => "Voices fade with distance, but all police hear each other and the robber.",
-        protocol::Hear::Nearby => "Voices fade with distance. Those who watch hear only each other.",
-        protocol::Hear::Off => "Nobody is heard until the match is over.",
+        protocol::Hear::Natural => "You hear everyone: close by from where they are, far away over the radio",
+        protocol::Hear::Nearby if getaway => "Voices fade with distance, but all police hear each other and the robber",
+        protocol::Hear::Nearby => "Voices fade with distance. Those who watch hear only each other",
+        protocol::Hear::Off => "Nobody is heard until the match is over",
     }
 }
 
@@ -1689,7 +1695,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         let (cream, dim) = (rows.ink(id, CREAM), rows.ink(id, DIM));
         let mut name = vec![dot(26.0, player_color(p.color)), bold(&p.name, if p.name.chars().count() > 12 { 27.0 } else { 30.0 }, cream)];
         if p.id == room.you {
-            name.push(small("you"));
+            name.push(tag("YOU", CREAM, INK));
         } else if p.bot {
             name.push(tag("BOT", DIM, INK));
         } else if p.who.is_some_and(|c| v.friends.is_friend(c)) {
@@ -2552,7 +2558,7 @@ mod tests {
         let font = FontRef::try_from_slice(include_bytes!("../fonts/Kanit-MediumItalic.ttf")).unwrap();
         let wide = |c: char| font.h_advance_unscaled(font.glyph_id(c)) / font.units_per_em().unwrap() * 21.0;
         for road in (0..=u8::MAX).map(sim::Road::from_index) {
-            let name = road.name();
+            let name = road_name(road);
             let width: f32 = name.chars().map(wide).sum();
             assert!(width < WHERE, "{name} is {width} wide");
         }
