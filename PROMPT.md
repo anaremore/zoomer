@@ -200,7 +200,7 @@ Drop, Movie Studio and Final Approach have none, and a new course doesn't need o
   rough side of town: "The Shot Caller", a candy-paint lowrider that hops on its
   hydraulics. Midnight Spiral: "The Dogleg", a wide white drift car with a lime light
   underneath. Beach Boulevard: the "Sandpiper", a wood-panelled surf wagon whose boards
-  fly off the roof. Every new course needs its own before it counts as finished.
+  fly off the roof.
 
 Collisions are real physics for everything on the road: position, angle, speed and
 weight decide who goes where, and wrecks can take others with them. A bus shoves cars
@@ -251,11 +251,9 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   in a ball's path without time to see it.
 
 ## Courses
-- About nine courses, each with a theme of its own: harbor town (Coast Bends), beach,
-  inner city, the rough side of town, open highway, country roads, and later desert,
-  mountains or an industrial port. Road shape and width follow the theme. Build three
-  excellent ones first (a short par 3, a par 4, a long par 5), then the rest.
-- Each course is 1.5-5 km and takes about 1-2.5 minutes. Traffic flows both ways, on
+- Eight courses, each with a theme of its own: see the table in docs/LOOK.md. Road shape and
+  width follow the theme.
+- Decided: every course is 3,000 m, a drive of about 1 to 2.5 minutes. Traffic flows both ways, on
   three lanes each. Courses are fully enclosed, with clear edges.
 - One art style for the whole game (ink lines, printed shade, flat poster colors), but
   every course is a place of its own, with its own setting, landmarks, buildings, people,

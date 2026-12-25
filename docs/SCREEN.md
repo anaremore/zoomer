@@ -7,7 +7,7 @@ Read this before you add a page, a message, a line of text or a sound. How the w
 - **Text never runs over its edge**, nor breaks inside a word or unit. Try the longest: a name of 16 W, 300 km/h, five digits.
   Too long means smaller letters first, then a shorter name with "...". Never a wider box.
 - **Messages never lie on each other.** One place shows one thing at a time, and the next one waits or moves.
-- **Nothing is shown that has no use where you are.** No speed at a card table, no combo at x1.
+- **Nothing is shown that has no use where you are.** No speed at a card table, no combo at x1 outside of Cut Up.
 - **No waiting without a reason.** A countdown is for races, golf and matches. One drives right into a meet. Where others wait
   for somebody's choice, a clock decides after 12 to 15 seconds.
 - **Buttons are drawn as the real key or button** of the device in use, as the player bound it, and then what it does:
@@ -25,6 +25,7 @@ Read this before you add a page, a message, a line of text or a sound. How the w
   only for dots, pins, badges, scores on a card, the emote wheel, speech bubbles and drawn keys.
 - One item always has the focus, and the page opens on what one most likely wants: Start, Resume, Go again.
 - Every end of a round has buttons one can click, with Go again first. The quick keys work as well.
+  Where the results follow by themselves, one line says so instead.
 - Label left, control right. No arrows where there is only one choice.
 - Nothing jumps. A panel has the height of its fullest state, and late news come into room that was kept for them.
 - What can't be chosen yet stays in its place, gray, and one line says why.
@@ -34,10 +35,11 @@ Read this before you add a page, a message, a line of text or a sound. How the w
 ## On the road
 
 - Score top left, course in the middle at the top, style or the clock of a round top right, speed
-  bottom right. The road ahead stays free.
+  bottom right. The road ahead stays free. Cut Up has no end to show, so its points and multiplier are at the top in
+  the middle. Its bar stays at x1, as it shows how far the next step is.
 - What you just did comes up in the sky: three at most, the newest largest, for 0.8 to 2.6 seconds. The same feat again adds to
   the one that is up. Nothing tells the same news in a second place.
-- Text over the world has dark paper behind it (70% or more). Only words of 44 pixels and more do with a shadow.
+- Text over the world has the dark paper of the panels behind it (`PANEL`). Only words of 44 pixels and more do with a shadow.
 - A clock that runs out is amber from 30 s and pink from 10 s, and ticks for the last ten. See `hurry.rs`.
 - What somebody says is a tilted strip at the bottom, one voice at a time.
 - News about friends waits until there is no road to look at.

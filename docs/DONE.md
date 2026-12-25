@@ -21,6 +21,8 @@ Each line is a yes or a no. Commands are explained in [BUILDING.md](BUILDING.md)
 
 ## A course
 
+Where to begin is in [BUILDING.md](BUILDING.md#a-new-course).
+
 - [ ] It has one memorable thing that no other course has, and it was fun as a gray test first.
 - [ ] In gray, at 300 pixels, one can tell it from the others. It is 3,000 m, a drive of 1 to 2.5 minutes. The bot needs more
       than par in about half of its rounds.

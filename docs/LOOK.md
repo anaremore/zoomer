@@ -43,6 +43,11 @@ Read this before you add or change anything that is drawn in the world. Words on
 | The Lucky Lie | desert dusk | teal over apricot. Inside dark aubergine, teal, red, brass |
 | The Driving Range | half past ten at night | blue-green, butter, mint |
 | The Loft | clear morning | pale gray, green, amber, brick |
+| Putt Palace | noon at hole 1, night at hole 9 | felt green, cream, lemon, aqua, tangerine, timber |
+| Cut Up | sunset, night, clear day | as Long Drive on the coast, indigo and mixed neon in the city, red rock and dust in the canyon |
+| Movie Studio | afternoon on the avenue, then each film its own | see `light` in `studio/mod.rs`: hot dust, black and gray, swamp green, pale ice blue, teal storm, violet night |
+
+A new course takes an hour and a family that are not in this table, and adds its row.
 
 - **The road's own lines are its lightest edge.** Long plain walls along it are a step darker. Striped barriers may have cream,
   and Beach Boulevard keeps its white walls. In the middle, two yellow lines mean that traffic comes at you, two pale lines
@@ -64,7 +69,9 @@ Read this before you add or change anything that is drawn in the world. Words on
   picture plays the name, as the digger does that lifts the N of BUNKER BUSTER. No ribbon, lamps or sparkles without a job.
 - **What one drives past has one line.** A second joke is for where people stand and read. A second line may help the driver:
   JUMP 2 OF 7: 48 M. Signs from 0.2.0 keep theirs. No sign says what one can see: the joke is in the thing itself.
-- **A bend is announced by dark boards with two yellow arrows**, on every course (`signs::bend`). A warning is known without thinking.
+- **Where one has to slow down for a bend, a row of dark boards with two yellow arrows stands on its outside** (`signs::bend`),
+  about 2.7 x 2 m, seen from 120 m. They look the same on every course, as a warning is known without thinking. A street
+  whose bends one can see doesn't need them.
 - **Only a landmark, a finish or the name of a place may shout**, with bulbs and rays too. Its neighbors are calm boards.
 - **Letters are flat on their board.** Thick ones with real depth are for THE BUNKER and the machines of the casino.
 - **No real brands, people or cars** on anything.
