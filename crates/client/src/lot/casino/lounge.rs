@@ -133,7 +133,9 @@ fn way_out(m: &mut Shape) {
         b.cube(v(0.0, 0.40, -0.46), v(3.0, 0.80, 0.46), STONE);
         b.cube(v(0.0, 0.82, -0.46), v(3.08, 0.07, 0.54), BRASS);
         for k in 0..5 {
-            agave(&mut b, v(-1.2 + k as f32 * 0.6, 0.84, -0.46), 0.72, k + it.x as i32);
+            // Low at the end past which one sees Top Dollah from the door.
+            let size = if it.x > 0.0 && k > 2 { 0.36 } else { 0.72 };
+            agave(&mut b, v(-1.2 + k as f32 * 0.6, 0.84, -0.46), size, k + it.x as i32);
         }
         m.add(&b, stand(it.x, 0.0, it.s, way * FRAC_PI_2));
     }

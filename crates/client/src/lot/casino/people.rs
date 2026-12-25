@@ -129,8 +129,8 @@ fn staff_about(all: &mut Vec<Seat>) {
 
 // ------------------------------------------------------------------- What lies around
 
-/// Where somebody practices, although the signs say what they say: beside a tower, out of everybody's way.
-const PUTTS: (f32, f32) = (14.85, -100.1);
+/// Where somebody practices, although the signs say what they say: where they hide nothing from whoever comes in.
+const PUTTS: (f32, f32) = (11.6, -98.3);
 
 /// Small things for whoever walks around with open eyes. All of it is flat on the floor or on something that is there.
 pub fn left_behind(m: &mut Shape) {

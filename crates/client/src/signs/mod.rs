@@ -31,7 +31,7 @@ pub enum Corner {
 
 impl Corner {
     /// For a board that is smaller by `by` on each side.
-    fn inside(self, by: f32) -> Self {
+    pub fn inside(self, by: f32) -> Self {
         match self {
             Corner::Round(r) => Corner::Round((r - by).max(0.02)),
             // So that the slanted side is as far in as the straight ones.
@@ -41,7 +41,7 @@ impl Corner {
     }
 
     /// The outline of a board, counter-clockwise from the lower right. It has as many points whatever its size.
-    fn outline(self, (w, h): (f32, f32)) -> Vec<Vec2> {
+    pub fn outline(self, (w, h): (f32, f32)) -> Vec<Vec2> {
         let mut all = Vec::with_capacity(24);
         for i in 0..4 {
             let way = |k: usize| [Vec2::NEG_Y, Vec2::X, Vec2::Y, Vec2::NEG_X][k % 4];
@@ -153,7 +153,7 @@ pub fn every_other(m: &mut Shape, at: Vec3, size: (f32, f32), apart: f32, bulb: 
 }
 
 /// Where the bulbs along an edge are.
-fn around(at: Vec3, (w, h): (f32, f32), apart: f32, mut each: impl FnMut(usize, Vec3)) {
+pub fn around(at: Vec3, (w, h): (f32, f32), apart: f32, mut each: impl FnMut(usize, Vec3)) {
     let (across, up) = ((w / apart).round().max(1.0) as i32, (h / apart).round().max(1.0) as i32);
     let mut k = 0;
     let mut bulb = |x: f32, y: f32| {

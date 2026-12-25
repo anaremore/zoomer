@@ -2,30 +2,21 @@
 
 use sim::casino::{ENDS, HIGH, MACHINES, PRIZE, SEAT, SLOTS, TAKEN};
 
-use protocol::slots::{STAKE, Symbol, THREE};
+use protocol::slots::{STAKE, Symbol, THREE, opens, pays};
 
 use super::{kit::*, light::lamplight, *};
 
-/// One machine, its front at z = 0 and looking along it. What is on its reels is no win, as always.
-fn machine(m: &mut Shape, i: i32) {
-    let r = |k: i32| (rand(i + 2500, k) * 20.0) as usize;
+/// One machine, its front at z = 0 and looking along it.
+pub fn machine(m: &mut Shape, i: i32) {
     characters::cabinet(m, i as usize);
-    let tilt = |y: f32| -0.05 - (y - 0.9) / 0.85 * 0.17 + 0.012;
-    let glass = |m: &mut Shape, x: (f32, f32), y: (f32, f32), out: f32, color: Rgb| {
-        m.quad(v(x.0, y.0, tilt(y.0) + out), v(x.1, y.0, tilt(y.0) + out), v(x.1, y.1, tilt(y.1) + out), v(x.0, y.1, tilt(y.1) + out), color);
-    };
-    m.glowing();
-    // A line of light around the glass, so that a row of them reads from the door.
-    glass(m, (-0.395, 0.395), (1.065, 1.675), 0.002, characters::of(i as usize).glow);
-    glass(m, (-0.375, 0.375), (1.085, 1.655), 0.005, 0x1C2C44);
-    for k in 0..3 {
-        let x = -0.25 + k as f32 * 0.25;
-        glass(m, (x - 0.11, x + 0.11), (1.16, 1.58), 0.01, 0xFFF6E0);
-    }
-    let mut reels = Shape::new();
-    reels::still(&mut reels, [r(1), r(2), r(3)]);
-    m.add(&reels, reels::glass());
-    m.lit();
+    let mut front = Shape::new();
+    glass::window(&mut front, i as usize, lost(i).map(usize::from));
+    m.add(&front, reels::glass());
+}
+
+/// Where the reels of a machine stand at which nobody sits. That is no win, as always.
+fn lost(i: i32) -> [u8; 3] {
+    (0..).map(|k| [1, 2, 3].map(|reel| (rand(i + 2500, reel + k * 3) * 20.0) as u8)).find(|stops| pays(*stops) == 0 && !opens(*stops)).expect("most are lost")
 }
 
 pub fn slots(m: &mut Shape) {
@@ -72,9 +63,9 @@ fn spine(m: &mut Shape) {
             let x = (gap as f32 - 5.0) * it.half_length * 2.0 / 12.0;
             let (what, times) = THREE[[0, 2, 1, 4, 3, 5][gap % 6]];
             for k in 0..3 {
-                reels::symbol(&mut side, what, v(x - 0.28 + k as f32 * 0.14, 2.62, 0.085), 0.92);
+                symbols::symbol(&mut side, &symbols::ENAMEL, what, v(x - 0.28 + k as f32 * 0.142, 2.62, 0.085), 0.66);
             }
-            let (text, color) = if what == Symbol::Flag { ("BONUS".into(), GOLD) } else { (crate::finale::thousands(times * STAKE), LIGHT) };
+            let (text, color) = if what == Symbol::Flag { ("BUNKER".into(), GOLD) } else { (crate::finale::thousands(times * STAKE), LIGHT) };
             write(&mut side, Face::Slab, &text, v(x + 0.29, 2.62, 0.085), 0.17, 0.30, color);
         }
         m.add(&side, stand(it.x, 0.0, it.s, turn));
@@ -118,7 +109,7 @@ pub fn pushed_in(machine: usize) -> Shape {
     back
 }
 
-/// The aisle of the machines: sand on the floor, towers at the ends of the island, and ribs overhead.
+/// The aisle of the machines: sand on the floor, a tower at the far end of the island, and ribs overhead.
 pub fn bunker(m: &mut Shape) {
     patch(m, (18.4, 21.6), (78.4, 103.6), 0.024, 0x2E7D78);
     patch(m, (18.6, 21.4), (78.6, 103.4), 0.031, 0xD9B06C);
@@ -131,7 +122,9 @@ pub fn bunker(m: &mut Shape) {
             m.quad(v(x(k), 0.037, z + 0.07 + wave(k)), v(x(k + 1), 0.037, z + 0.07 + wave(k + 1)), v(x(k + 1), 0.037, z + wave(k + 1)), v(x(k), 0.037, z + wave(k)), 0xC79A55);
         }
     }
-    for (it, turn) in ENDS.into_iter().zip([0.0, PI]) {
+    // At the other end there is Top Dollah: see `dollah`.
+    {
+        let (it, turn) = (ENDS[1], PI);
         let mut t = Shape::new();
         let (w, d) = (it.half_width * 2.0, it.half_length * 2.0);
         t.block((0.0, 0.18), (w / 2.0 + 0.04, -d / 2.0 - 0.04, d / 2.0 + 0.04), (w / 2.0 + 0.04, -d / 2.0 - 0.04, d / 2.0 + 0.04), WALNUT);

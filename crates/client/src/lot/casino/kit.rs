@@ -76,3 +76,10 @@ pub fn screen(m: &mut Shape, at: Vec3, (w, h): (f32, f32)) {
         }
     }
 }
+
+/// Fills an outline whose every corner is seen from `at`, for whoever looks along -z at it.
+pub fn fan(m: &mut Shape, at: Vec3, dots: &[Vec2], color: Rgb) {
+    for (i, a) in dots.iter().enumerate() {
+        m.tri(at, at + a.extend(0.0), at + dots[(i + 1) % dots.len()].extend(0.0), color);
+    }
+}

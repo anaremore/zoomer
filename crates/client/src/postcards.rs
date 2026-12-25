@@ -46,7 +46,9 @@
 //! - `packed=5`: everybody else is around the car, that many meters apart, or with `alone` nowhere to be seen
 //! - `table=1`: cards are on the table in the casino, where the player sits, and so does everybody in `with`. 1 is our
 //!   turn, 2 is the end of the round and 3 is before it. With 4 all of them play the slots, 5 has
-//!   the bunker open, and 6 shows what was in it. With 9 it is a hand of poker
+//!   the bunker open, and 6 shows what was in it. With 7 to 11 they pull shortly before the picture, or just as the
+//!   clip begins: 7 loses, 8 is good, 10 a jackpot and 11 small. With 9 it is a hand of poker. `pulls=0.3`: they do
+//!   so that many seconds into the clip
 //! - `film=62`: that many seconds into the program of the drive-in
 //! - `tee=MAT,AIM,POWER,WHEN`: hits a ball off the roof of The Loft from there, so many seconds before the picture
 //! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap
@@ -147,6 +149,7 @@ struct Card {
     packed: f32,
     laps: u32,
     table: u32,
+    pulls: Option<f32>,
     film: f32,
     tee: Option<[f32; 4]>,
     alone: bool,
@@ -244,6 +247,7 @@ impl Card {
                 "packed" => c.packed = number(value)?,
                 "laps" => c.laps = number(value)?,
                 "table" => c.table = number(value)?,
+                "pulls" => c.pulls = Some(number(value)?),
                 "film" => c.film = number(value)?,
                 "tee" => c.tee = numbers(value)?,
                 "alone" => c.alone = true,
@@ -508,9 +512,12 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
                 // Three albatrosses for the player, and nothing for whoever sits beside them.
                 room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], bunker: None }).collect();
                 if card.table > 6 {
-                    // Pulled shortly before the picture: a line that is lost, or one that is good for a few laps.
-                    let pulled = rack.frame as f32 > (card.after - 2.9) * RATE as f32;
-                    (room.slots[0].stops, room.slots[0].pull) = (if card.table == 7 { [1, 3, 7] } else { [3, 8, 12] }, 99 + u32::from(pulled));
+                    let pulled = rack.frame as f32 > (card.after + card.pulls.unwrap_or(if card.clip > 0.0 { -2.0 } else { -2.9 })) * RATE as f32;
+                    let stops = match card.table { 7 => [1, 3, 7], 8 => [3, 8, 12], 10 => [0, 0, 0], _ => [0, 0, 3] };
+                    // The jackpot is for everybody, to see it on several kinds of machines.
+                    for play in room.slots.iter_mut().take(if card.table == 10 { 4 } else { 1 }) {
+                        (play.stops, play.pull) = (stops, 99 + u32::from(pulled));
+                    }
                 } else if card.table > 4 {
                     use protocol::slots::{Bunker, Find};
                     let picked = (card.table > 5).then_some((2, [Find::Boot, Find::Points, Find::Ball]));

@@ -7,7 +7,7 @@ use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, window::Pri
 use protocol::{cards::{CHAIRS, Card, LEAST, MOST, STEP, Stage, Table, Wish, natural, total}, poker, slots};
 use sim::{Act, Phase, TICK_RATE, casino::{POKER_STOOLS, STOOLS, TABLE}};
 
-use super::{characters, holdem, reels, room::{self, HEIGHT}, *};
+use super::{characters, glass, holdem, reels, room::{self, HEIGHT}, *};
 use crate::{
     audio::{Play as Sound, UiSound, casino as sounds},
     binds::{Action, Labels, Names},
@@ -1002,11 +1002,14 @@ impl<'a> Bar<'a> {
             let node = Node { padding: UiRect::axes(px(16), px(4)), border_radius: BorderRadius::all(px(10)), ..default() };
             El::new(node).fill(PANEL).kids([text])
         };
-        if self.me.age < 4.5 && !self.me.said.is_empty() {
+        // At a machine that takes the place of the title for a moment, or it would lie over the reels.
+        let says = self.me.age < 4.5 && !self.me.said.is_empty();
+        let instead = says && self.me.sand.is_none() && self.me.chair.is_some_and(|c| c >= MACHINES);
+        if says {
             let who = self.me.chair.and_then(|c| c.checked_sub(MACHINES)).map_or("Dealer", |i| characters::of(i).name);
             all = all.kids([paper(medium(format!("{who}: {}", self.me.said), 21.0, WORDS))]);
         }
-        if !title.is_empty() {
+        if !title.is_empty() && !instead {
             all = all.kids([paper(bold(title, 27.0, WORDS))]);
         }
         if !row.is_empty() {
@@ -1074,9 +1077,14 @@ fn machine_page(bar: Bar) -> El {
     if me.due.is_none() && bar.most < slots::STAKE {
         return bar.show(no_more(bar.points, slots::STAKE), Vec::new(), String::new(), true);
     }
+    let counts = me.won.is_some_and(|points| points > 0 && glass::counts(me.spun - reels::SEEN, points / slots::STAKE));
+    // Nor does what one has give it away.
+    let bar = Bar { points: bar.points.saturating_sub(me.won.filter(|_| counts).unwrap_or(0)), ..bar };
     let title = match me.won {
         _ if me.due.is_some() => "Three reels, no brakes".into(),
         Some(0) => format!("Straight into the sand. {} points a spin", slots::STAKE),
+        // One number is enough, and the machine shows it.
+        Some(_) if counts => "It is still counting".into(),
         Some(points) => format!("You win {} points", crate::finale::thousands(points)),
         None => format!("{} points a spin", slots::STAKE),
     };
