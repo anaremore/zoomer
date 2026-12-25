@@ -1461,12 +1461,12 @@ fn advance(
                         let (kind, ticks) = (bests::Kind::of(&game.world, game.density), bests::ticks(&game.world));
                         if let Some(d) = game.daily {
                             // A best of its own: the others know neither car nor weather.
-                            game.mark = Some(results::Mark { before: settings.daily.best(d.day) });
+                            game.mark = Some(results::Mark { before: settings.daily.best(d.day), older: None });
                             if settings.daily.finish(d.day, ticks) {
                                 game.purse.today();
                             }
                         } else {
-                            game.mark = Some(results::Mark { before: settings.bests.get(kind) });
+                            game.mark = Some(results::Mark { before: settings.bests.get(kind), older: settings.bests.older(kind) });
                             settings.bests.note(kind, ticks);
                         }
                     }

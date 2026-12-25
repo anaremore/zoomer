@@ -114,6 +114,8 @@ A server from the releases page keeps itself up to date. `ZOOMER_UPDATE=off` in 
 - It only takes releases that the owner of Zoomer signed on their own PC. What GitHub says is not enough.
 - The new version is tried first, with your settings and a copy of the leaderboards kept aside, where only this computer can
   reach it. If it isn't well, the old one goes on, and that version is never tried again. The log says why.
+- The copy needs as much free space on the disk as the leaderboards have. Without that the old version goes on, and it is
+  tried again a day later.
 - Settings, leaderboards, letters to friends and the server's key stay as they are.
 - It works however you start it. On Linux and Mac the new version takes over the same process. On Windows
   the old one stays as a second process that only waits for the new one, and ends with it.

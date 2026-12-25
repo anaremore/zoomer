@@ -166,7 +166,11 @@ impl Guest {
             End::Final(_) => End::Final("Friends can't meet on this server.".into()),
             end => end,
         })?;
-        let porch = decode_porch(&hear(&mut socket).await?).map_err(|e| End::Final(e.text().into()))?;
+        let porch = decode_porch(&hear(&mut socket).await?).map_err(|e| match e {
+            // Whichever of the two is older gets its update soon.
+            protocol::Error::Version(_) => End::Lost(e.text().into()),
+            e => End::Final(e.text().into()),
+        })?;
         if !porch.open {
             return Err(End::Final("Friends can't meet on this server.".into()));
         }

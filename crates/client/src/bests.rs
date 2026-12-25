@@ -41,6 +41,12 @@ impl Bests {
         self.0.iter().find(|b| b.0 == kind).map(|b| b.1)
     }
 
+    /// The best by the rules before these, if there was one.
+    pub fn older(&self, kind: Kind) -> Option<u32> {
+        let then = self.0.iter().filter(|b| b.0.rules < kind.rules && Kind { rules: kind.rules, ..b.0 } == kind);
+        then.max_by_key(|b| b.0.rules).map(|b| b.1)
+    }
+
     /// Keeps the better one.
     pub fn note(&mut self, kind: Kind, ticks: u32) {
         match self.0.iter_mut().find(|b| b.0 == kind) {
@@ -103,7 +109,8 @@ mod tests {
         assert_eq!(read, bests);
         for (i, kind) in kinds.iter().enumerate() {
             assert_eq!(read.get(*kind), Some(20_000 + i as u32));
-            assert_eq!(read.get(Kind { rules: RULES + 1, ..*kind }), None, "other rules");
+            let next = Kind { rules: RULES + 1, ..*kind };
+            assert_eq!((read.get(next), read.older(next), read.older(*kind)), (None, Some(20_000 + i as u32), None), "other rules");
         }
         // Damage only loses itself.
         let odd = Bests::from_text("1-2-race-3=500 1-2-race=4 x 1-2-walk-3=9 1-2-golf-3=-4 1-2-golf-3=0 1-2-golf-3-4=7 =");

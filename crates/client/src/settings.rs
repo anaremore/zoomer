@@ -272,6 +272,8 @@ pub struct Settings {
     pub updates: bool,
     /// The version that the player didn't want yet when asked.
     pub not_now: String,
+    /// Lines of the file that this version doesn't know. A newer one was here before, and finds them again.
+    pub later: Vec<String>,
 }
 
 impl Default for Settings {
@@ -343,6 +345,7 @@ impl Default for Settings {
             shown: Shown::Name,
             updates: true,
             not_now: String::new(),
+            later: Vec::new(),
         }
     }
 }
@@ -619,6 +622,7 @@ impl Settings {
 
     fn to_text(&self) -> String {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+        let later: String = self.later.iter().map(|l| format!("{l}\n")).collect();
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
              introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\ncasino = {}\ncasino_evening = \"{}\"\n\
@@ -631,7 +635,7 @@ impl Settings {
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
              solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nsolo_rivals = {}\nsolo_skill = \"{}\"\nplayed_last = \"{}\"\nmuted = \"{}\"\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
-             keys_keyboard = \"{}\"\nkeys_gamepad = \"{}\"\nkeys_wheel = \"{}\"\n",
+             keys_keyboard = \"{}\"\nkeys_gamepad = \"{}\"\nkeys_wheel = \"{}\"\n{later}",
             self.introduced,
             quote(&self.player_name),
             quote(&self.plate.text()),
@@ -858,6 +862,7 @@ impl Settings {
                 "keys_keyboard" => s.binds.read(Device::Keyboard, &unquote(value).unwrap_or_default()),
                 "keys_gamepad" => s.binds.read(Device::Gamepad, &unquote(value).unwrap_or_default()),
                 "keys_wheel" => s.binds.read(Device::Wheel, &unquote(value).unwrap_or_default()),
+                name if s.later.len() < 100 && shop::is_key(name) && !value.contains(char::is_control) => s.later.push(format!("{name} = {value}")),
                 _ => {}
             }
         }
@@ -1177,6 +1182,7 @@ mod tests {
             shown: Shown::Hidden,
             updates: false,
             not_now: "0.7.0".into(),
+            later: vec!["hats_for_dogs = \"a = 3 # 4\"".into()],
         }
     }
 
@@ -1185,6 +1191,30 @@ mod tests {
         for s in [Settings::default(), unusual()] {
             assert_eq!(Settings::from_text(&s.to_text()), s);
         }
+    }
+
+    /// `settings-0.2.0.toml` was written by that version, for somebody who has everything.
+    #[test]
+    fn nothing_of_0_2_0_is_lost() {
+        let old = include_str!("settings-0.2.0.toml");
+        let s = Settings::from_text(old);
+        assert_eq!(s.bought.len(), 108);
+        assert_eq!((s.car, s.style_points), (CarKind::DirtBike, 4_000_000_000));
+        // All it says is said again, word for word. Only those keys are new that had to make way.
+        let new = s.to_text();
+        for line in old.lines().filter(|l| !l.starts_with("keys_")) {
+            assert!(new.lines().any(|l| l == line), "{line}");
+        }
+        for (line, device) in old.lines().filter(|l| l.starts_with("keys_")).zip(crate::binds::DEVICES) {
+            let keys = s.binds.to_text(device);
+            for one in line.split('"').nth(1).unwrap().split(' ') {
+                // That is where everybody has it now.
+                assert!(one == "lob=button7+none" || keys.split(' ').any(|k| k == one), "{one} is not in {keys}");
+            }
+        }
+        // What is new since is as it is for everybody.
+        let d = Settings::default();
+        assert_eq!((s.cards, s.big_bass, s.evening, s.daily, s.later.len()), (d.cards, d.big_bass, d.evening, d.daily, 0));
     }
 
     #[test]
