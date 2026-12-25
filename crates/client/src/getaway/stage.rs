@@ -18,7 +18,7 @@ use crate::{
     track::{at, facing},
 };
 
-/// Hidden during a chase, where nobody finishes.
+/// Hidden during a chase or a Tug of War, where nobody finishes.
 #[derive(Component)]
 pub struct FinishGate;
 
@@ -128,7 +128,7 @@ fn bag() -> Shape {
 }
 
 fn gates(game: Res<Game>, mut gates: Query<&mut Visibility, With<FinishGate>>) {
-    let want = if game.world.chase.is_some() { Visibility::Hidden } else { Visibility::Inherited };
+    let want = if game.world.chase.is_some() || game.world.tug.is_some() { Visibility::Hidden } else { Visibility::Inherited };
     gates.iter_mut().for_each(|mut v| _ = v.set_if_neq(want));
 }
 

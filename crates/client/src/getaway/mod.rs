@@ -15,8 +15,9 @@ use crate::{
 
 pub use board::announce;
 pub use stage::FinishGate;
+pub use stage::barrier;
 #[cfg(test)]
-pub use stage::{barrier, lay_by, spikes};
+pub use stage::{lay_by, spikes};
 
 pub fn plugin(app: &mut App) {
     app.add_plugins((board::plugin, stage::plugin, radio::plugin));

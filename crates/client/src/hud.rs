@@ -419,7 +419,7 @@ fn text(
     let part = session.room.as_ref().and_then(|r| r.night).filter(|_| session.status == Status::Playing);
     let part = part.map_or(String::new(), |n| format!("{}   ", crate::menu::part_number(&n)));
     let helps = labels.iter().any(|(label, _, seen)| matches!(label, Label::Help) && seen.get());
-    let chase = crate::getaway::announce(&game, &session, names, advice.as_deref());
+    let chase = crate::getaway::announce(&game, &session, names, advice.as_deref()).or_else(|| crate::tug::announce(&game));
     for (label, (text, marked), seen) in &mut labels {
         let new = match label {
             // Long, and hardly ever on the screen.
@@ -733,7 +733,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let mut text = items.chunks(3).map(|c| c.join("      ")).collect::<Vec<_>>().join("\n");
     if !online {
         let mode = if game.mode == Mode::Race { "Race" } else { "Golf" };
-        let traffic = if putts { "\nMini golf".into() } else if game.world.is_cut_up() { "\nCut Up".into() } else if game.world.is_meet() { "\nCar Meet".into() } else if game.world.chase.is_some() { "\nGetaway".into() } else if game.world.road.coasts() { "\nDownhill".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
+        let traffic = if putts { "\nMini golf".into() } else if game.world.is_cut_up() { "\nCut Up".into() } else if game.world.is_meet() { "\nCar Meet".into() } else if game.world.chase.is_some() { "\nGetaway".into() } else if game.world.tug.is_some() { "\nTug of War".into() } else if game.world.road.coasts() { "\nDownhill".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
         text += &format!("{traffic}{}", if game.bot { ", the bot drives" } else { "" });
     }
     text
@@ -839,7 +839,7 @@ fn visibility(
     // Everywhere else the card of `results` says it all.
     let told = ending.is_some() && !putts;
     // What there is to do in Getaway, and how it went, has to be read at once.
-    let plain = !beside && !told && game.world.chase.is_some_and(|c| c.ending.is_some() || game.intro().is_some());
+    let plain = !beside && !told && (game.world.chase.is_some_and(|c| c.ending.is_some() || game.intro().is_some()) || game.world.tug.as_ref().is_some_and(|t| t.game.over.is_some() || game.intro().is_some()));
     let place = Node {
         left: percent(if beside { 57.0 } else if plain { 21.0 } else { 0.0 }),
         width: percent(if beside { 39.0 } else if plain { 58.0 } else { 100.0 }),
@@ -880,7 +880,7 @@ fn panels(
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     // Only when asked for. The settings list every button.
     help.set_if_neq(show(*pinned));
-    let endless = game.world.is_cut_up() || game.world.is_meet() || game.world.chase.is_some();
+    let endless = game.world.is_cut_up() || game.world.is_meet() || game.world.chase.is_some() || game.world.tug.is_some();
     // Cut Up counts in a way of its own, and mini golf is quiet between two holes.
     style.set_if_neq(show(!game.world.is_cut_up() && !game.world.is_meet() && (game.world.putt.is_none() || game.purse.total() > 0.0)));
     combo.set_if_neq(show(game.world.combo > 1 && !game.world.is_cut_up()));

@@ -71,6 +71,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   `cargo test --release -p zoomer tug_on_all_lines -- --ignored --nocapture`, and
   `cargo test --release -p server --lib tugs -- --ignored --nocapture`, where bots play it: how much the ball stays in the middle,
   how often it turns, and who rolls over. `RUNS`, `SECONDS`, `KIND` and `SKILL` pick what to play, `TRACE=7` shows that one.
+  `tug_matches` there plays whole matches: how long a ball takes, who wins, and whether one alone has a chance against two.
+  What a goal is worth and when it is over is in `sim::tug` too, who is on which side in `crates/server/src/rooms/tug.rs`.
 - Car Meet, the lot in front of a mall: everything solid there is in the tables at the top of `crates/sim/src/meet.rs`, who comes and
   goes is in `crates/server/src/rooms/lot.rs`, and what it looks like in `crates/client/src/lot`. It is in neither `Road::ALL` nor
   `Road::EVERY`: `cargo run -- --road 10 --race`.

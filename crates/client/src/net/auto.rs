@@ -709,6 +709,17 @@ fn pictures(
             green.push(name);
         }
     }
+    if let Some(tug) = w.tug.as_ref().filter(|_| session.status == Status::Playing) {
+        // Every goal, the next ball on its way down, and how it ended.
+        let up = tug.game.drops.saturating_sub(w.tick) / sim::TICK_RATE;
+        let what = if tug.game.over.is_some() { Some("over") } else if (4..6).contains(&up) { Some("goal") } else if tug.game.is_up(w.tick) && up == 0 { Some("falls") } else { None };
+        let name = what.map(|what| format!("ball-{}-{what}", tug.kickoff + 1)).filter(|n| !green.contains(n));
+        if let Some(name) = name {
+            println!("net: {name} at {:.0} s, {:?}", w.clock, tug.game);
+            commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/{name}.png")));
+            green.push(name);
+        }
+    }
     let nearest = session.remotes.iter().map(|r| r.car.s - w.car.s).filter(|&d| d > 2.0);
     let nearest = nearest.fold(f32::MAX, f32::min);
     let playing = session.status == Status::Playing && w.phase == Phase::Playing;
