@@ -809,8 +809,10 @@ below). Sharing between servers is still a plan.
 - What a round has to pass, the cheapest first: size, limits of the address, version of the
   rules, driver, week and layout, signature, limits of the player, the simple math, whether it is new and good
   enough for the board, and only then a replay. One that drives almost like somebody else's is
-  a copy. Not so on an empty road, where flat out is the same for everyone: there equal rounds
-  both count, and the first stays in front.
+  a copy, on the boards of every setting for damage and also if it began a few seconds sooner or later.
+  On an empty road, where the best line is much the same for everyone, it takes nearly the very same steering. Rounds
+  with less than 10 seconds of steering are never copies: flat out in a lane equal rounds both count, and the first
+  stays in front.
 - Limits: 8 rounds waiting for each address, 3 for each player, 100 and 4 MB in all; 20 at once and then
   one every 20 s for each address. 3 false ones close the door for an hour. A board keeps 300
   players a week, 1000 of all time, and 100 of older rules. The best 10 can be watched. 256 MB

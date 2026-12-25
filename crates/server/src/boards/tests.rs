@@ -54,6 +54,51 @@ fn by_bot(setup: Setup) -> Recording {
     })
 }
 
+/// What the judge writes down about it.
+fn trace(round: &Recording) -> Vec<u8> {
+    let (mut playback, mut trace) = (round.playback().unwrap(), Vec::new());
+    loop {
+        if playback.world.tick % (sim::TICK_RATE / MARKS) == 0 {
+            trace.extend(mark(&playback.world.car));
+        }
+        if playback.step().is_some() {
+            return trace;
+        }
+    }
+}
+
+/// The same round begun a little later is still the same, and what others do on the same road never is.
+#[test]
+fn only_the_same_hand_makes_a_copy() {
+    // The first minute, by somebody who thinks so often and does everything so many steps late.
+    let drives = |road, density, every: u32, late: u32, drive: &dyn Fn(&sim::World) -> Input| {
+        let mut world = Setup { road, density, seed: 7, ..setup(&Week { number: 1, root: [1; 16] }, CarKind::Coupe) }.world();
+        let (mut wanted, mut trace) = (vec![Input::default(); late as usize], Vec::new());
+        while world.phase != Phase::Done && world.played < 60 * sim::TICK_RATE {
+            if world.tick % (sim::TICK_RATE / MARKS) == 0 {
+                trace.extend(mark(&world.car));
+            }
+            let last = wanted.last().copied().unwrap_or_default();
+            wanted.push(if world.tick % every == 0 { drive(&world) } else { last });
+            world.step(wanted[world.tick as usize], &mut Vec::new());
+        }
+        (trace, wanted)
+    };
+    let empty = sim::NO_TRAFFIC;
+    let on_green = |w: &sim::World| if w.phase == Phase::Playing { bot::drive(w) } else { Input::default() };
+    let (first, inputs) = drives(Road::CoastBends, empty, 8, 0, &on_green);
+    let busy = [8, 24].map(|every| drives(Road::LongDrive, 0, every, 0, &bot::drive).0);
+    // Flat out in a lane there is only one way to drive.
+    let straight = [0, 10].map(|late| drives(Road::LongDrive, empty, 1, late, &|_| Input { throttle: 1.0, boost: true, ..Input::default() }).0);
+    for density in [0, empty] {
+        for late in [0, 10, 500] {
+            let again = drives(Road::CoastBends, empty, 1, late, &|w| inputs[w.tick as usize]).0;
+            assert!(is_same(&first, &again, density), "{late} steps later, {density}");
+        }
+        assert!(!is_same(&busy[0], &busy[1], density) && !is_same(&straight[0], &straight[1], density));
+    }
+}
+
 fn card(name: &str, shown: Shown, at: u64) -> Card {
     Card { at, shown, name: name.into() }
 }
@@ -299,7 +344,14 @@ async fn a_true_round_counts_and_nothing_else_does() {
     let week = visit.week().await;
     let (robin, other, liar) = (Identity::new().unwrap(), Identity::new().unwrap(), Identity::new().unwrap());
     let named = |who: &Identity, name: &str| card(name, Shown::Name, now()).sign(who).unwrap();
-    let round = by_bot(setup(&week, CarKind::Coupe));
+    // One without a hit, which goes the same with every setting for damage, and with enough steering to know it again.
+    let without_damage = |round: &Recording| {
+        let mut round = round.clone();
+        round.setup.harm = Harm::Off;
+        round
+    };
+    let mut rounds = CarKind::GARAGE.into_iter().filter(|car| !car.is_bike()).map(|car| by_bot(setup(&week, car)));
+    let round = rounds.find(|r| without_damage(r).replay() == Ok(r.claim) && is_known_again(&trace(r))).unwrap();
     let good = robin.sign_recording(&round).unwrap();
 
     // Nothing about these is played again, or even kept in mind.
@@ -358,6 +410,9 @@ async fn a_true_round_counts_and_nothing_else_does() {
     assert!(stolen.encode() != body);
     let theirs = other.sign_recording(&stolen).unwrap();
     assert_eq!(visit.hand_in(theirs, named(&other, "Mallory")).await, no(Unfit::Copy));
+    let theirs = other.sign_recording(&without_damage(&round)).unwrap();
+    assert_eq!(visit.hand_in(theirs, named(&other, "Mallory")).await, no(Unfit::Copy));
+    assert_eq!(visit.listing(Board { damage: Harm::Off.index(), ..board(true) }).await.total, 0);
 
     // Claiming what isn't true, which costs whoever does it their next hour.
     assert_eq!(visit.hand_in(liar.sign_recording(&untrue).unwrap(), named(&liar, "Liar")).await, no(Unfit::Untrue));
