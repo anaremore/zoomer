@@ -8,7 +8,7 @@ use crate::{
     art::{Rgb, Shape, Surface},
     bodywork::{self, Hull, Top},
     garage::{self, Fit},
-    lettering::Face,
+    lettering::{Face, blocks},
     livery,
     scene::{ACCENT, CHROME, DARK, LAMP, PAINT, TAIL, TEAL},
     settings::PLAYER_COLORS,
@@ -279,25 +279,86 @@ fn taxi() -> Shape {
             }
         }
     }
-    m.block((1.442, 1.47), (0.36, 0.1, 0.42), (0.34, 0.12, 0.40), DARK);
-    m.glowing().block((1.47, 1.65), (0.33, 0.14, 0.38), (0.29, 0.19, 0.33), PAINT).lit();
-    for (z, turn) in [(0.365, 0.0), (0.155, std::f32::consts::PI)] {
-        let words = livery::spaced(Face::Block, "TAXI", 0.105, 0.50, DARK);
-        let place = Transform::from_xyz(0.0, 1.56, z).with_rotation(Quat::from_rotation_y(turn));
-        m.add(&words, place);
-    }
+    roof_light(&mut m);
     // A board on the boot, for those who are stuck behind it.
     let z = 1.80;
     let y = bodywork::SALOON.top(0.0, z) + 0.05;
     for x in [-0.3, 0.3] {
         m.cube(Vec3::new(x, y, z), Vec3::new(0.05, 0.14, 0.05), DARK);
     }
-    m.cube(Vec3::new(0.0, y + 0.21, z), Vec3::new(1.04, 0.36, 0.06), DARK);
-    m.glowing().cube(Vec3::new(0.0, y + 0.21, z + 0.02), Vec3::new(0.97, 0.29, 0.05), PAINT).lit();
-    for (face, text, up, high) in [(Face::Slab, "FORE HIRE", 0.245, 0.105), (Face::Road, "WE TAKE THE LONG WAY", 0.125, 0.052)] {
-        m.add(&livery::plain(face, text, high, 0.86, DARK), Transform::from_xyz(0.0, y + up, z + 0.05));
-    }
+    // Round corners in a frame of chrome, and the small print on a band of its own.
+    let at = |up: f32, out: f32| Transform::from_xyz(0.0, y + up, z + out);
+    let mut plate = |size: (f32, f32), round: f32, up: f32, out: f32, color: Rgb, glows: bool| {
+        let mut it = livery::field(size, round, color);
+        if glows {
+            it.lamplit(1.0);
+        }
+        m.add(&it, at(up, out));
+    };
+    plate((1.06, 0.40), 0.07, 0.215, 0.030, CHROME, false);
+    plate((1.02, 0.36), 0.055, 0.215, 0.034, DARK, false);
+    plate((0.98, 0.205), 0.035, 0.275, 0.038, PAINT, true);
+    plate((0.98, 0.095), 0.035, 0.100, 0.038, AMBER, true);
+    m.add(&livery::field((1.06, 0.40), 0.07, CHROME), Transform::from_xyz(0.0, y + 0.215, z - 0.030).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)));
+    m.cube(Vec3::new(0.0, y + 0.215, z), Vec3::new(1.0, 0.34, 0.056), CHROME);
+    let mut word = Shape::new();
+    blocks(&mut word, Face::Slab, "FORE HIRE", 0.115 / 0.45, Vec3::NEG_Z * 0.012, (DARK, SHADE));
+    let (low, high) = word.bounds();
+    m.add(&word, at(0.275, 0.050).with_scale(Vec3::new((0.86 / (high.x - low.x)).min(1.0), 1.0, 1.0)));
+    m.add(&livery::plain(Face::Road, "WE TAKE THE LONG WAY", 0.052, 0.86, DARK), at(0.100, 0.044));
     m
+}
+
+const AMBER: Rgb = 0xFF9A2E;
+/// The edges of raised letters.
+const SHADE: Rgb = 0x6B4A2A;
+
+/// The light on the roof: a loaf of milk glass with amber ends, on two feet, with raised letters on both faces.
+fn roof_light(m: &mut Shape) {
+    const FOOT: f32 = 1.475;
+    let z = 0.26;
+    m.block((1.442, FOOT), (0.365, z - 0.12, z + 0.12), (0.350, z - 0.11, z + 0.11), CHROME);
+    // Its slice from front to back: it leans in, and its shoulders are round.
+    let half = [(0.106, 0.0), (0.100, 0.045), (0.086, 0.150), (0.074, 0.180), (0.048, 0.200), (0.0, 0.206)];
+    let slice: Vec<(f32, f32)> = half.iter().copied().chain(half[..5].iter().rev().map(|p| (-p.0, p.1))).collect();
+    let across = [(-0.350, 0.40), (-0.344, 0.72), (-0.325, 0.93), (-0.300, 1.0), (-0.262, 1.0), (0.262, 1.0), (0.300, 1.0), (0.325, 0.93), (0.344, 0.72), (0.350, 0.40)];
+    let rows: Vec<Vec<Vec3>> = across.iter().rev().map(|&(x, size)| slice.iter().map(|p| Vec3::new(x, FOOT + p.1 * size, z + p.0 * size)).collect()).collect();
+    let ends = across.len() - 2;
+    m.glowing().skin(&rows, |i, j| {
+        let top = (3..7).contains(&j);
+        Some(match (i == ends / 2, top) {
+            (true, false) => PAINT,
+            (true, true) => 0xFFDF9A,
+            (false, false) => AMBER,
+            (false, true) => 0xFFBE5C,
+        })
+    });
+    // Flat ends close it.
+    for row in [&rows[0], &rows[ends + 1]] {
+        let way = row[0].x.signum();
+        for j in 1..row.len() - 1 {
+            let (b, c) = if way > 0.0 { (row[j + 1], row[j]) } else { (row[j], row[j + 1]) };
+            m.tri(row[0], b, c, AMBER);
+        }
+    }
+    m.lit();
+    // Where glass and ends meet.
+    for x in [-0.262, 0.262] {
+        for two in slice.windows(2) {
+            let p = |s: (f32, f32)| Vec3::new(x, FOOT + s.1, z + s.0);
+            m.rod(p(two[0]), p(two[1]), 0.0075, 5, CHROME);
+        }
+    }
+    for turn in [0.0, std::f32::consts::PI] {
+        let turned = Quat::from_rotation_y(turn);
+        let lean = turned * Quat::from_rotation_x(-0.133);
+        for (letter, x) in [("T", -0.180), ("A", -0.062), ("X", 0.068), ("I", 0.176)] {
+            let mut it = Shape::new();
+            blocks(&mut it, Face::Block, letter, 0.112 / 0.45, Vec3::NEG_Z * 0.016, (DARK, SHADE));
+            let place = Vec3::new(0.0, FOOT + 0.098, z) + turned * Vec3::new(x, 0.0, 0.107);
+            m.add(&it, Transform::from_translation(place).with_rotation(lean));
+        }
+    }
 }
 
 /// The everyday saloon of somebody who has packed for a week by the sea. See `cargo` for what is on the rack.
