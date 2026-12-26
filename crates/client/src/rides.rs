@@ -393,10 +393,10 @@ fn woodie() -> Shape {
     // The tailgate is made like the sides, at the same heights.
     m.cube(Vec3::new(0.0, (LOW.1 + HIGH) / 2.0, 2.45), Vec3::new(1.30, HIGH - LOW.1, 0.03), WOOD);
     for y in [LOW.1, HIGH] {
-        m.cube(Vec3::new(0.0, y, 2.46), Vec3::new(1.30 + THICK, THICK, 0.05), ASH);
+        m.cube(Vec3::new(0.0, y, 2.465), Vec3::new(1.30 + THICK, THICK, 0.04), ASH);
     }
     for x in [-0.65, 0.65] {
-        m.cube(Vec3::new(x, (LOW.1 + HIGH) / 2.0, 2.46), Vec3::new(THICK, HIGH - LOW.1, 0.05), ASH);
+        m.cube(Vec3::new(x, (LOW.1 + HIGH) / 2.0, 2.465), Vec3::new(THICK, HIGH - LOW.1, 0.04), ASH);
     }
     for i in 0..7 {
         m.cube(Vec3::new(-0.42 + i as f32 * 0.14, 0.68, -2.445), Vec3::new(0.05, 0.22, 0.03), CHROME);

@@ -348,7 +348,7 @@ pub fn number(p: &mut Painter) {
     }
     // Beside the names and numbers these already have.
     let (middle, r) = match p.kind {
-        CarKind::Albatross => (Vec2::new(1.55, 0.38), 0.18),
+        CarKind::Albatross => (Vec2::new(0.95, 0.69), 0.14),
         CarKind::Bogetta => (Vec2::new(-0.27, 0.44), 0.15),
         CarKind::ShotCaller => (Vec2::new(0.98, 0.45), 0.19),
         CarKind::IceCream => (Vec2::new(2.22, 0.80), 0.13),

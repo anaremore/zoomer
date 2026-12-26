@@ -609,7 +609,7 @@ pub fn ice_cream(paint: Rgb) -> Shape {
     on_the_end(&mut m, &livery::spaced(Face::Deco, "SOFT SERVE", 0.105, 1.12, on_paint), v(0.0, 2.335, -1.180), true);
     livery::sides(&mut m, &livery::spaced(Face::Deco, "ICE CREAM", 0.125, 1.50, on_paint), (2.335, 0.62), livery::WORDS, |_, _| 0.985);
     hull.wear(&mut m, &livery::field((2.02, 0.56), 0.10, VANILLA), (0.72, 0.0), livery::FIELD);
-    hull.wear(&mut m, &livery::line(Face::Script, "Mr Bogey", 0.345, 1.82, BERRY), (0.745, 0.0), livery::WORDS);
+    hull.wear(&mut m, &livery::line(Face::Script, "Mr Bogey", 0.325, 1.76, BERRY), (0.80, 0.0), livery::WORDS);
     // The back door with a lolly on it.
     m.cube(v(0.0, 1.74, 2.51), v(1.16, 1.02, 0.03), PAINT);
     m.cube(v(0.0, 1.89, 2.525), v(0.66, 0.66, 0.02), TEAL);
