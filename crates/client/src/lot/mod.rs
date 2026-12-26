@@ -26,10 +26,12 @@ pub mod casino;
 pub mod drive_in;
 pub mod rooftop;
 mod craft;
+mod fronts;
 mod gas;
-mod shops;
+pub mod shops;
 mod stage;
 mod truck;
+mod wing;
 pub mod yard;
 
 const CYAN: Rgb = 0x4FE3EA;

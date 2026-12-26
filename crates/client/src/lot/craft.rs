@@ -1,8 +1,8 @@
 //! What carpenters and tinsmiths do for everything that stands on the lot: plates cut to an outline, boxes with round
 //! corners, bent pipes and wheels.
 
-use super::{casino::logos::{Maker, lit}, *};
-use crate::{scene::CHROME, signs::Corner};
+use super::{casino::logos::{Maker, glows, lit}, *};
+use crate::{lettering::finely, scene::CHROME, signs::Corner};
 
 pub const RUBBER: Rgb = 0x2A2440;
 
@@ -17,6 +17,71 @@ pub fn plate(m: &mut Shape, rings: &[Vec<Vec2>], z: (f32, f32), (face, side): (R
     k.backs = backs;
     k.solid(rings, z, lit(face, side, 0.0));
     m.add(&k.m, Transform::IDENTITY);
+}
+
+/// The same with a lamp in it, so that its front shines and its sides don't.
+pub fn cabinet(m: &mut Shape, rings: &[Vec<Vec2>], z: (f32, f32), (face, side): (Rgb, Rgb)) {
+    let mut k = Maker::new(0.01, false);
+    k.solid(rings, z, glows(face, side, 0.0));
+    m.add(&k.m, Transform::IDENTITY);
+}
+
+/// The outlines of letters, so large that the middle of all of their ink is at `at` and they are as wide and high as `size`.
+fn traced(face: Face, text: &str, at: Vec3, (wide, high): (f32, f32)) -> Vec<Vec<Vec<Vec2>>> {
+    let mut all: Vec<Vec<Vec<Vec2>>> = finely(face, text, 1.5).iter().map(|edges| {
+        let mut letter: Vec<Vec<Vec2>> = Vec::new();
+        for (i, &(a, b)) in edges.iter().enumerate() {
+            if i == 0 || edges[i - 1].1.distance(a) > 1e-3 {
+                letter.push(Vec::new());
+            }
+            letter.last_mut().expect("just begun").push(b);
+        }
+        letter.retain(|r| r.len() > 2);
+        // Ink is on the right in most fonts, and on the left in some.
+        let area = |r: &Vec<Vec2>| (0..r.len()).map(|i| r[i].perp_dot(r[(i + 1) % r.len()])).sum::<f32>();
+        if letter.iter().map(area).sum::<f32>() < 0.0 {
+            letter.iter_mut().for_each(|r| r.reverse());
+        }
+        letter
+    }).collect();
+    let (low, top) = all.iter().flatten().flatten().fold((Vec2::MAX, Vec2::MIN), |(l, h), p| (l.min(*p), h.max(*p)));
+    let scale = Vec2::new(wide, high) / (top - low);
+    all.iter_mut().flatten().flatten().for_each(|p| *p = (*p - (low + top) / 2.0) * scale + at.truncate());
+    all.retain(|letter| !letter.is_empty());
+    all
+}
+
+/// Letters cut out of a sheet, that stand a hand before what they are screwed to and have a lamp of their own. Their front
+/// is at `at`, and they are `deep` thick.
+pub fn cut_out(m: &mut Shape, face: Face, text: &str, at: Vec3, size: (f32, f32), deep: f32, (front, side): (Rgb, Rgb)) {
+    let mut k = Maker::new(size.1 * 0.018, false);
+    for letter in traced(face, text, at, size) {
+        k.solid(&letter, (at.z - deep, at.z), glows(front, side, 0.0));
+    }
+    m.add(&k.m, Transform::IDENTITY);
+}
+
+/// Letters that are painted on, exactly as wide and high as `size`.
+pub fn painted(m: &mut Shape, face: Face, text: &str, at: Vec3, size: (f32, f32), color: Rgb) {
+    let it = if m.number() == 0.0 { glows(color, color, 0.0) } else { lit(color, color, 0.0) };
+    let mut k = Maker::new(size.1 * 0.018, false);
+    for letter in traced(face, text, at, size) {
+        k.solid(&letter, (at.z - 1.0, at.z), it);
+    }
+    k.m.take(|f| f.way().z < 0.9);
+    m.add(&k.m, Transform::IDENTITY);
+}
+
+/// Straight walls over an outline on the ground without dents, given as x and z, counter-clockwise as seen from above.
+pub fn prism(m: &mut Shape, plan: &[Vec2], (low, high): (f32, f32), (side, top, bottom): (Rgb, Rgb, Rgb)) {
+    let n = plan.len();
+    let p = |i: usize, y: f32| v(plan[i % n].x, y, plan[i % n].y);
+    for i in 0..n {
+        m.quad(p(i, low), p(i + 1, low), p(i + 1, high), p(i, high), side);
+        if i > 0 && i + 1 < n {
+            m.tri(p(0, high), p(i, high), p(i + 1, high), top).tri(p(0, low), p(i + 1, low), p(i, low), bottom);
+        }
+    }
 }
 
 /// A part of a circle, from one angle to another.

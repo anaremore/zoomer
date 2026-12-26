@@ -22,7 +22,7 @@ pub fn station(m: &mut Shape) {
     for it in meet::PUMPS {
         island(m, v(it.x, 0.0, -it.s), (it.half_width * 2.0, it.half_length * 2.0));
     }
-    super::shops::snack_swing(m);
+    super::wing::snack_swing(m);
     let mut it = Shape::new();
     pylon(&mut it);
     m.add(&it, stand(meet::PRICES.x, 0.0, meet::PRICES.s, 0.0));

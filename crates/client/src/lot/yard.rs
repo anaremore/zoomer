@@ -241,7 +241,7 @@ mod tests {
     #[test]
     #[ignore = "prints what the lot costs"]
     fn what_the_lot_costs() {
-        for (name, draw) in MADE {
+        for (name, draw) in MADE.into_iter().chain(shops::MADE) {
             let mut m = Shape::new();
             draw(&mut m);
             println!("{name}: {} triangles, {:?}", m.triangles(), m.bounds());
