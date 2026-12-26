@@ -84,7 +84,7 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
             m.lit();
             star(&mut m, 0.905, 0.62, 0.65, 0.2);
             for x in [-0.72f32, 0.72] {
-                m.rod(Vec3::new(x, 0.8, -1.9), Vec3::new(x, 1.16, -1.9), 0.014, 4, CHROME);
+                m.bar(Vec3::new(x, 0.8, -1.9), Vec3::new(x, 1.16, -1.9), 0.014, 4, CHROME);
                 let (a, b, c) = (Vec3::new(x, 1.16, -1.9), Vec3::new(x, 0.98, -1.9), Vec3::new(x, 1.06, -1.6));
                 m.tri(a, b, c, ACCENT).tri(a, c, b, ACCENT);
             }
@@ -107,7 +107,7 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
         // One of the crew, filming whoever is behind it.
         (Kind::Car, 3) => {
             let mut m = bodywork::saloon(0x2A8C92, 1, 1);
-            m.lit().rod(Vec3::new(0.0, 1.40, 0.7), Vec3::new(0.0, 1.72, 0.7), 0.07, 6, CHROME);
+            m.lit().bar(Vec3::new(0.0, 1.40, 0.7), Vec3::new(0.0, 1.72, 0.7), 0.07, 6, CHROME);
             m.add(&crate::studio::film_camera(), Transform::from_xyz(0.0, 1.95, 0.8).with_scale(Vec3::splat(0.7)));
             m
         }
@@ -240,12 +240,12 @@ fn holiday() -> Shape {
     let hull = &bodywork::SALOON;
     let high = hull.top(0.0, 1.8) + 0.045;
     for x in [-0.52, -0.26, 0.0, 0.26, 0.52] {
-        m.rod(Vec3::new(x, high, 1.50), Vec3::new(x, high, 2.04), 0.013, 5, CHROME);
+        m.bar(Vec3::new(x, high, 1.50), Vec3::new(x, high, 2.04), 0.013, 5, CHROME);
     }
     for z in [1.50, 2.04] {
-        m.rod(Vec3::new(-0.56, high, z), Vec3::new(0.56, high, z), 0.016, 5, CHROME);
+        m.bar(Vec3::new(-0.56, high, z), Vec3::new(0.56, high, z), 0.016, 5, CHROME);
         for x in [-0.5, 0.5] {
-            m.rod(Vec3::new(x, high - 0.08, z), Vec3::new(x, high, z), 0.013, 4, CHROME);
+            m.bar(Vec3::new(x, high - 0.08, z), Vec3::new(x, high, z), 0.013, 4, CHROME);
         }
     }
     // A cream roof line and lower half, as on the good ones.
@@ -386,8 +386,8 @@ fn woodie() -> Shape {
     }
     // The rack.
     for z in [-0.05, 1.0, 2.0] {
-        m.rod(Vec3::new(0.0, 1.80, z), Vec3::new(0.78, 1.80, z), 0.025, 5, CHROME);
-        m.rod(Vec3::new(0.72, 1.66, z), Vec3::new(0.72, 1.80, z), 0.022, 4, CHROME);
+        m.bar(Vec3::new(0.0, 1.80, z), Vec3::new(0.78, 1.80, z), 0.025, 5, CHROME);
+        m.bar(Vec3::new(0.72, 1.66, z), Vec3::new(0.72, 1.80, z), 0.022, 4, CHROME);
     }
     m.mirrored();
     // The tailgate is made like the sides, at the same heights.

@@ -526,7 +526,7 @@ pub fn mirror_from(m: &mut Shape, foot: Vec3, at: Vec3, paint: Rgb) {
     housing(m, at + v(0.10, 0.03, 0.0), DOOR_MIRROR, 0.10, paint);
     m.surface(Surface::Lit);
     // From the inside it is seen over the edge of the door, so it has to get there.
-    m.rod(foot, at + v(0.06, 0.02, 0.0), 0.018, 5, SEAL);
+    m.bar(foot, at + v(0.06, 0.02, 0.0), 0.018, 5, SEAL);
 }
 
 /// Half the size of a mirror from edge to edge, and how round its corners are.
@@ -792,9 +792,9 @@ pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
     if body == 2 {
         // Roof rack, sometimes with something on it.
         for x in [-0.5, 0.5] {
-            m.rod(v(x, 1.50, -0.05), v(x, 1.50, 1.75), 0.022, 5, CHROME);
+            m.bar(v(x, 1.50, -0.05), v(x, 1.50, 1.75), 0.022, 5, CHROME);
             for z in [0.0, 0.85, 1.7] {
-                m.rod(v(x, 1.42, z), v(x, 1.50, z), 0.018, 4, CHROME);
+                m.bar(v(x, 1.42, z), v(x, 1.50, z), 0.018, 4, CHROME);
             }
         }
         if style % 2 == 0 {
@@ -863,32 +863,32 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     m.cube(v(0.665, 0.84, 2.658), v(0.022, 0.52, 0.03), SEAL);
     m.cube(v(0.33, 0.585, 2.658), v(0.68, 0.022, 0.03), SEAL);
     m.cube(v(0.45, 2.285, 2.49), v(0.12, 0.06, 0.10), SEAL);
-    m.rod(v(0.55, 2.24, 2.0), v(0.55, 2.34, 2.0), 0.02, 4, CHROME);
-    m.rod(v(0.55, 2.24, -1.2), v(0.55, 2.34, -1.2), 0.02, 4, CHROME);
+    m.bar(v(0.55, 2.24, 2.0), v(0.55, 2.34, 2.0), 0.02, 4, CHROME);
+    m.bar(v(0.55, 2.24, -1.2), v(0.55, 2.34, -1.2), 0.02, 4, CHROME);
     m.mirrored();
     m.cube(v(0.0, 0.92, 2.67), v(0.34, 0.05, 0.05), CHROME);
     m.cube(v(0.0, 1.01, 2.66), v(0.60, 0.03, 0.03), CHROME);
-    m.rod(v(0.04, 1.23, 2.64), v(0.52, 1.36, 2.63), 0.013, 4, RUBBER);
+    m.bar(v(0.04, 1.23, 2.64), v(0.52, 1.36, 2.63), 0.013, 4, RUBBER);
     // A mouth under the badge, and wipers.
     m.cube(v(0.0, 0.61, -2.655), v(0.86, 0.08, 0.05), RUBBER);
     for i in 0..7 {
         m.cube(v(-0.36 + i as f32 * 0.12, 0.61, -2.685), v(0.02, 0.075, 0.02), CHROME);
     }
     for x in [-0.50, 0.08] {
-        m.rod(v(x, 1.22, -2.535), v(x + 0.40, 1.36, -2.47), 0.012, 4, RUBBER);
+        m.bar(v(x, 1.22, -2.535), v(x + 0.40, 1.36, -2.47), 0.012, 4, RUBBER);
     }
-    m.rod(v(0.6, 0.30, 2.45), v(0.6, 0.30, 2.72), 0.045, 8, CHROME);
+    m.bar(v(0.6, 0.30, 2.45), v(0.6, 0.30, 2.72), 0.045, 8, CHROME);
     for z in [-1.2, 0.4, 2.0] {
-        m.rod(v(-0.58, 2.325, z), v(0.58, 2.325, z), 0.02, 4, CHROME);
+        m.bar(v(-0.58, 2.325, z), v(0.58, 2.325, z), 0.02, 4, CHROME);
     }
     if style % 3 == 1 {
         // The ladder to what is on the roof.
         for x in [0.42, 0.66] {
-            m.rod(v(x, 1.06, 2.70), v(x, 2.36, 2.60), 0.018, 5, CHROME);
+            m.bar(v(x, 1.06, 2.70), v(x, 2.36, 2.60), 0.018, 5, CHROME);
         }
         for i in 0..5 {
             let t = i as f32 / 5.0 + 0.1;
-            m.rod(v(0.42, 1.06 + t * 1.3, 2.70 - t * 0.1), v(0.66, 1.06 + t * 1.3, 2.70 - t * 0.1), 0.015, 4, CHROME);
+            m.bar(v(0.42, 1.06 + t * 1.3, 2.70 - t * 0.1), v(0.66, 1.06 + t * 1.3, 2.70 - t * 0.1), 0.015, 4, CHROME);
         }
     }
     // A round badge on the nose, spare wheel on some.
@@ -897,7 +897,7 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     m.add(&badge, Transform::from_xyz(0.0, 0.86, -2.65).with_rotation(Quat::from_rotation_x(-PI / 2.0)));
     plate(&mut m, v(0.0, 0.70, 2.665), ["VAN GOLF", "WIDE 4", "SLOW 1"][style as usize % 3]);
     for x in [-0.55, 0.55] {
-        m.rod(v(x, 2.34, -1.4), v(x, 2.34, 2.2), 0.025, 5, CHROME);
+        m.bar(v(x, 2.34, -1.4), v(x, 2.34, 2.2), 0.025, 5, CHROME);
     }
     if style % 2 == 0 {
         m.block_at(-0.2, (2.38, 2.46), (0.27, -1.7, 1.2), (0.2, -1.95, 1.1), ACCENT);
@@ -937,7 +937,7 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     lamp(&mut cab, v(0.86, 0.98, -1.19), 0.12, true, LAMP);
     housing(&mut cab, v(1.38, 2.39, -0.86), CAB_MIRROR, 0.12, SEAL);
     for (from, y) in [(1.99, 2.15), (2.62, 2.63)] {
-        cab.rod(v(1.08, from, -0.82), v(1.34, y, -0.88), 0.018, 4, SEAL);
+        cab.bar(v(1.08, from, -0.82), v(1.34, y, -0.88), 0.018, 4, SEAL);
     }
     cab.mirrored();
     cab.cube(v(0.0, 1.22, -1.2), v(1.3, 0.62, 0.05), RUBBER);
@@ -981,8 +981,8 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
         // A guard rail, mud flaps and tank.
         m.cube(v(side * (w - 0.06), 0.72, 1.2), v(0.05, 0.08, 4.6), CHROME);
         m.cube(v(side * (w - 0.22), 0.36, l - 0.52), v(0.42, 0.5, 0.03), RUBBER);
-        m.rod(v(side * 0.86, 0.72, -l + 3.0), v(side * 0.86, 0.72, -l + 4.2), 0.26, 12, CHROME);
-        m.rod(v(side * 1.02, 0.9, -l + 2.55), v(side * 1.02, 3.75, -l + 2.55), 0.07, 8, CHROME);
+        m.bar(v(side * 0.86, 0.72, -l + 3.0), v(side * 0.86, 0.72, -l + 4.2), 0.26, 12, CHROME);
+        m.bar(v(side * 1.02, 0.9, -l + 2.55), v(side * 1.02, 3.75, -l + 2.55), 0.07, 8, CHROME);
     }
     // The back doors, with bars, and over them boards with a warning and the name again.
     m.cube(v(0.0, 2.42, l + 0.01), v(w * 1.9, 2.5, 0.03), body);
@@ -994,7 +994,7 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     let joke = ["PLAYING THROUGH", "HONK IF PAR", "CADDIE ON BOARD"][style as usize % 3];
     m.add(&livery::plain(Face::Road, joke, 0.15, 1.7, DARK), Transform::from_xyz(0.0, 1.62, l + 0.112));
     for x in [-0.72, -0.3, 0.3, 0.72] {
-        m.rod(v(x, 1.2, l + 0.06), v(x, 3.62, l + 0.06), 0.022, 5, CHROME);
+        m.bar(v(x, 1.2, l + 0.06), v(x, 3.62, l + 0.06), 0.022, 5, CHROME);
     }
     m.cube(v(0.0, 0.66, l - 0.02), v(w * 1.92, 0.15, 0.12), CHROME);
     for i in 0..8 {

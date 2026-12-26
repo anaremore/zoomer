@@ -96,19 +96,19 @@ fn body(paint: Rgb) -> Shape {
         half.add(Shape::new().cube(Vec3::ZERO, v(0.022, 0.150, 0.026), DARK), Transform::from_xyz(across, 0.43, z).with_rotation(Quat::from_rotation_x(0.45)));
     }
     // What holds the back wheel, thick enough to be proud of.
-    half.rod(v(0.115, 0.31, 0.71), v(0.105, 0.36, 0.18), 0.034, 10, 0x8E879C);
+    half.bar(v(0.115, 0.31, 0.71), v(0.105, 0.36, 0.18), 0.034, 10, 0x8E879C);
     half.sphere(v(0.130, 0.31, 0.70), v(0.026, 0.048, 0.048), (6, 10), |_, _| DARK);
     // Pegs, no longer than a shoe is wide.
-    half.rod(v(0.10, 0.365, 0.35), v(0.205, 0.372, 0.35), 0.014, 8, DARK);
-    half.rod(v(0.105, 0.37, 0.35), v(0.105, 0.60, 0.26), 0.016, 6, DARK);
+    half.bar(v(0.10, 0.365, 0.35), v(0.205, 0.372, 0.35), 0.014, 8, DARK);
+    half.bar(v(0.105, 0.37, 0.35), v(0.105, 0.60, 0.26), 0.016, 6, DARK);
     half.mirrored();
     m.add(&half, Transform::IDENTITY);
-    m.rod(v(0.0, 0.42, 0.40), v(0.0, 0.66, 0.34), 0.034, 10, ACCENT);
+    m.bar(v(0.0, 0.42, 0.40), v(0.0, 0.66, 0.34), 0.034, 10, ACCENT);
     // One fat pipe.
     pipe(&mut m, &[v(0.08, 0.235, 0.12), v(0.150, 0.265, 0.34), v(0.172, 0.335, 0.50)], 0.026, CHROME);
-    m.rod(v(0.170, 0.325, 0.48), v(0.188, 0.455, 0.84), 0.050, 14, 0x8E879C);
-    m.rod(v(0.1875, 0.452, 0.832), v(0.190, 0.469, 0.880), 0.054, 14, CHROME);
-    m.rod(v(0.1899, 0.468, 0.876), v(0.1902, 0.471, 0.886), 0.038, 12, DARK);
+    m.bar(v(0.170, 0.325, 0.48), v(0.188, 0.455, 0.84), 0.050, 14, 0x8E879C);
+    m.bar(v(0.1875, 0.452, 0.832), v(0.190, 0.469, 0.880), 0.054, 14, CHROME);
+    m.bar(v(0.1899, 0.468, 0.876), v(0.1902, 0.471, 0.886), 0.038, 12, DARK);
     soft(&mut m, v(0.0, 0.757, 0.31), v(0.125, 0.026, 0.155), 0.09, DARK);
     // Its wing is the iron that this shot was played with.
     let mut iron = Shape::new();
@@ -128,7 +128,7 @@ fn body(paint: Rgb) -> Shape {
     }
     m.glowing().sphere(v(0.0, 0.845, 0.975), v(0.055, 0.018, 0.026), (6, 12), |_, _| TAIL);
     m.surface(Surface::Lit);
-    m.rod(v(0.0, 0.78, 0.86), v(0.0, 0.62, 0.965), 0.013, 6, SEAL);
+    m.bar(v(0.0, 0.78, 0.86), v(0.0, 0.62, 0.965), 0.013, 6, SEAL);
     m.cube(PLATE - Vec3::Z * 0.016, v(0.285, 0.10, 0.014), SEAL);
     m
 }
@@ -147,14 +147,14 @@ fn bars(paint: Rgb) -> Shape {
     let mut half = Shape::new();
     let along = Quat::from_rotation_x(HEAD.1) * Vec3::Y;
     let foot = v(0.098, FRONT.1, FRONT.0);
-    half.rod(foot + along * 0.20, foot + along * 0.66, 0.030, 10, ACCENT);
-    half.rod(foot, foot + along * 0.22, 0.021, 10, CHROME);
+    half.bar(foot + along * 0.20, foot + along * 0.66, 0.030, 10, ACCENT);
+    half.bar(foot, foot + along * 0.22, 0.021, 10, CHROME);
     half.sphere(foot, v(0.032, 0.040, 0.052), (6, 10), |_, _| DARK);
     // Short ones, and low.
     let root = foot + along * 0.655;
     pipe(&mut half, &[root, v(0.145, 0.915, -0.400), GRIP + v(0.060, -0.006, 0.018)], 0.0145, DARK);
-    half.rod(GRIP - v(0.062, -0.006, 0.020), GRIP + v(0.055, -0.006, 0.018), 0.0215, 10, SEAL);
-    half.rod(GRIP + v(0.053, -0.0055, 0.0175), GRIP + v(0.070, -0.007, 0.022), 0.0245, 10, ACCENT);
+    half.bar(GRIP - v(0.062, -0.006, 0.020), GRIP + v(0.055, -0.006, 0.018), 0.0215, 10, SEAL);
+    half.bar(GRIP + v(0.053, -0.0055, 0.0175), GRIP + v(0.070, -0.007, 0.022), 0.0245, 10, ACCENT);
     pipe(&mut half, &[v(0.170, 0.915, -0.392), v(0.200, 0.905, -0.425), GRIP + v(0.052, -0.012, -0.050)], 0.007, CHROME);
     half.rod(v(0.165, 0.918, -0.395), MIRROR + v(-0.035, -0.040, -0.006), 0.009, 6, DARK);
     half.block_at(MIRROR.x, (MIRROR.y - 0.050, MIRROR.y + 0.050), (0.074, MIRROR.z - 0.030, MIRROR.z + 0.012), (0.074, MIRROR.z - 0.012, MIRROR.z + 0.012), DARK);
@@ -162,7 +162,7 @@ fn bars(paint: Rgb) -> Shape {
     half.mirrored();
     m.add(&half, Transform::IDENTITY);
     m.cube(v(0.0, 0.905, -0.430), v(0.250, 0.028, 0.075), DARK);
-    m.rod(v(0.0, 0.905, -0.44), DIAL.0 - v(0.0, 0.035, 0.018), 0.012, 6, DARK);
+    m.bar(v(0.0, 0.905, -0.44), DIAL.0 - v(0.0, 0.035, 0.018), 0.012, 6, DARK);
     super::dial(&mut m, DIAL, 0.054);
     m
 }

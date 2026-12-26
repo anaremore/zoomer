@@ -554,3 +554,78 @@ fn count_all() {
     println!("dumper {}", rides::shape(Dumper, 0).triangles());
     for k in [Car, Van, Truck] { for s in 0..6 { println!("{k:?} {s} {}", rides::shape(k, s).triangles()); } for s in 0..5 { println!("{k:?} film {s} {}", rides::shape(k, sim::studio::PROP + s).triangles()); } }
 }
+
+/// Round ends that nobody closed: how large, where, and from how many of a hundred sides one looks through them.
+/// The backs of faces are not drawn, so there one sees the world behind the car.
+fn open_ends(shape: &Shape) -> Vec<(f32, Vec3, usize, [u32; 4])> {
+    let all = faces(shape);
+    let key = |p: Vec3| (p * 20_000.0).round().as_ivec3();
+    let mut edges: HashMap<(IVec3, IVec3), (Vec3, usize)> = HashMap::new();
+    for (n, f) in all.iter().enumerate() {
+        for k in 0..3 {
+            edges.insert((key(f.at[k]), key(f.at[(k + 1) % 3])), (f.at[k], n));
+        }
+    }
+    let mut next: HashMap<IVec3, Vec<(IVec3, Vec3, usize)>> = HashMap::new();
+    for (&(a, b), &(at, n)) in edges.iter().filter(|((a, b), _)| !edges.contains_key(&(*b, *a))) {
+        next.entry(a).or_default().push((b, at, n));
+    }
+    let mut found = Vec::new();
+    while let Some(&first) = next.keys().min_by_key(|k| k.to_array()) {
+        let (mut ring, mut at) = (Vec::new(), first);
+        while let Some((b, p, n)) = next.get_mut(&at).and_then(Vec::pop) {
+            ring.push((p, n));
+            at = b;
+            if at == first || ring.len() > 32 {
+                break;
+            }
+        }
+        next.retain(|_, ways| !ways.is_empty());
+        if at != first || !(4..=32).contains(&ring.len()) {
+            continue;
+        }
+        let middle = ring.iter().map(|r| r.0).sum::<Vec3>() / ring.len() as f32;
+        let radius = ring[0].0.distance(middle);
+        if !(0.012..0.4).contains(&radius) || ring.iter().any(|r| (r.0.distance(middle) - radius).abs() > radius * 0.04) {
+            continue;
+        }
+        let back = ring.iter().map(|r| all[r.1].at.iter().sum::<Vec3>() / 3.0).sum::<Vec3>() / ring.len() as f32;
+        let out = (0..ring.len()).map(|i| (ring[i].0 - middle).cross(ring[(i + 1) % ring.len()].0 - middle)).sum::<Vec3>().normalize_or_zero();
+        // A flat face on its own is no pipe.
+        if out.dot(middle - back).abs() < radius * 0.1 {
+            continue;
+        }
+        let out = if out.dot(middle - back) < 0.0 { -out } else { out };
+        let sides = (0..100)
+            .filter(|&i| {
+                let y = 1.0 - 1.1 * (i as f32 + 0.5) / 100.0;
+                let (sin, cos) = (i as f32 * 2.399_963).sin_cos();
+                let r = (1.0 - y * y).sqrt();
+                let way = Vec3::new(cos * r, y, sin * r);
+                // Something a little way in is as good as a lid.
+                out.dot(way) > 0.25 && open(&all, middle - way * 0.12, way, 30.0)
+            })
+            .count();
+        if sides > 5 {
+            found.push((radius, middle, sides, all[ring[0].1].color));
+        }
+    }
+    found
+}
+
+/// Bars are drawn without their ends, which is fine as long as those are in something.
+#[test]
+#[ignore = "by hand, after changes to what things look like"]
+fn nobody_looks_into_an_open_end() {
+    let mut jobs: Vec<Job> = Vec::new();
+    for kind in kinds() {
+        jobs.push(Box::new(move || {
+            let found = open_ends(&outside(kind, Wear::default(), &Character::default()));
+            for (radius, at, sides, color) in &found {
+                println!("{kind:?}: {:.0} mm at {at:.3}, seen from {sides} sides, {color:?}", radius * 1000.0);
+            }
+            found.len()
+        }));
+    }
+    look_at_all(jobs);
+}

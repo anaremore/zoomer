@@ -589,6 +589,9 @@ fn is_paint(color: [f32; 4]) -> bool {
     color[3] == 2.0 || color[3] == MATTE || is_living(color[3])
 }
 
+/// A rod that is shorter than this, for its radius, is a disc.
+const COIN: f32 = 0.75;
+
 impl Shape {
     /// Takes out every triangle that `pick` wants.
     pub fn take(&mut self, pick: impl Fn(&Facet) -> bool) -> Vec<Facet> {
@@ -755,12 +758,29 @@ impl Shape {
                 .collect()
         };
         let (low, high) = (ring(from), ring(to));
-        if from.distance(to) < radius * 0.75 {
+        if from.distance(to) < radius * COIN {
             for i in 0..sides {
                 self.tri(high[i], high[i + 1], to, color).tri(low[i + 1], low[i], from, color);
             }
         }
         self.skin(&[low, high], |_, _| Some(color))
+    }
+
+    /// The same with both of its ends closed, however long it is: for whatever ends in the open. Backs of faces are not
+    /// drawn, so one would look right through an open one.
+    pub fn bar(&mut self, from: Vec3, to: Vec3, radius: f32, sides: usize, color: Rgb) -> &mut Self {
+        self.rod(from, to, radius, sides, color);
+        if from.distance(to) >= radius * COIN {
+            let turn = Quat::from_rotation_arc(Vec3::Y, (to - from).normalize_or(Vec3::Y));
+            let on = |at: Vec3, i: usize| {
+                let a = (i % sides) as f32 / sides as f32 * std::f32::consts::TAU;
+                at + turn * Vec3::new(a.cos() * radius, 0.0, -a.sin() * radius)
+            };
+            for i in 1..sides - 1 {
+                self.tri(on(to, 0), on(to, i), on(to, i + 1), color).tri(on(from, 0), on(from, i + 1), on(from, i), color);
+            }
+        }
+        self
     }
 
     /// A smooth round shape from radius and height pairs, bottom to top.
