@@ -70,6 +70,25 @@ pub enum Step {
     Failed(String),
 }
 
+impl Step {
+    /// Whether to look by itself. After trouble too, or one bad moment would keep the next version away until the game
+    /// is started again.
+    fn looks(&self) -> bool {
+        matches!(self, Step::Nothing | Step::Failed(_))
+    }
+
+    /// What there is to say when something didn't work.
+    fn after(&self, trouble: &Trouble) -> Self {
+        match (self, trouble) {
+            // That was on its way, and somebody is waiting for it.
+            (Step::Getting(..), Trouble::Missing) => Step::Failed("That version can't be downloaded any more. Try again later.".into()),
+            // Without the line to GitHub one can still play.
+            (Step::Nothing, _) | (_, Trouble::Missing) => Step::Nothing,
+            _ => Step::Failed(trouble.text()),
+        }
+    }
+}
+
 enum News {
     Found(Option<(Manifest, Offer)>),
     Ready(Version),
@@ -337,7 +356,7 @@ fn run(
     // Never during a round. It can wait for the menu.
     let at_rest = *screen.get() != Screen::Playing && session.status == Status::Offline;
     u.next_look -= dt;
-    if u.on && settings.updates && at_rest && u.next_look <= 0.0 && matches!(u.step, Step::Nothing) {
+    if u.on && settings.updates && at_rest && u.next_look <= 0.0 && u.step.looks() {
         u.next_look = LOOK_AGAIN;
         u.look(false);
     }
@@ -356,9 +375,8 @@ fn run(
             u.step = u.found.as_ref().map_or(Step::Nothing, |f| Step::Out(f.1.clone()));
         }
         Some(News::Trouble(trouble)) => {
-            // Without the line to GitHub one can still play.
-            let quiet = trouble == Trouble::Missing || matches!(u.step, Step::Nothing);
-            if trouble != Trouble::Missing {
+            let step = u.step.after(&trouble);
+            if trouble != Trouble::Missing || step != Step::Nothing {
                 eprintln!("Updates: {}", trouble.text());
             }
             let soon = RETRY[u.missed.min(RETRY.len() - 1)];
@@ -368,7 +386,7 @@ fn run(
                 Trouble::Later(wait) => (u.missed + 1, wait.as_secs_f32().max(soon)),
                 _ => (u.missed + 1, soon),
             };
-            u.step = if quiet { Step::Nothing } else { Step::Failed(trouble.text()) };
+            u.step = step;
         }
         None => {}
     }
@@ -490,5 +508,22 @@ impl After {
             Err(e) => return eprintln!("It could not: {e}"),
         }
         start(place);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_that_is_gone_says_so_and_no_trouble_lasts_for_good() {
+        let getting = Step::Getting(update::built(), 40);
+        for trouble in [Trouble::Missing, Trouble::Later(default()), Trouble::Failed("No line.".into())] {
+            let step = getting.after(&trouble);
+            assert!(matches!(step, Step::Failed(_)) && step.looks(), "{trouble:?}");
+            // Nobody has asked.
+            assert_eq!(Step::Nothing.after(&trouble), Step::Nothing);
+        }
+        assert!(!getting.looks());
     }
 }

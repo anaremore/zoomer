@@ -18,6 +18,7 @@ use sim::{
 };
 
 use crate::{
+    film::Aside,
     lot::casino::table,
     Burst, Game,
     flame::{self, Fire},
@@ -1864,9 +1865,13 @@ fn trail(
     settings: Res<Settings>,
     mut history: Local<VecDeque<Vec3>>,
     mut last: Local<f32>,
+    mut aside: Local<(Aside<VecDeque<Vec3>>, Aside<f32>)>,
     eye: Single<&Transform, (With<Eye>, Without<TrailDot>)>,
     mut dots: Query<(&TrailDot, &mut Transform, &mut Visibility)>,
 ) {
+    let clip = game.film.clip();
+    aside.0.turn(clip, &mut history);
+    aside.1.turn(clip, &mut last);
     if game.film.is_replay() {
         return;
     }

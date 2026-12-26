@@ -9,6 +9,7 @@ use sim::{CarKind, Event, Kind, Phase};
 
 use super::tricks::{self, Hopper};
 use crate::{
+    film::Aside,
     Game,
     audio::GameEvent,
     garage,
@@ -164,8 +165,11 @@ pub fn act(
     mut stars: Query<(&Star, &mut Mesh3d)>,
     mut drivers: Query<&mut Driver>,
     mut shown: Query<(&mut Visibility, &mut Transform), Without<Star>>,
-    mut before: Local<Before>,
+    (mut before, mut aside): (Local<Before>, Local<Aside<Before>>),
 ) {
+    aside.turn(game.film.take(), &mut before);
+    // Whatever they said then was said then.
+    let quiet = game.film.is_rolling();
     let w = &game.world;
     if w.clock < before.clock {
         *before = Before::default();
@@ -197,7 +201,7 @@ pub fn act(
         if w.phase != Phase::Playing || !at_home || game.paused {
             continue;
         }
-        if !before.announced && (60.0..RUMOR).contains(&gap) && settings.commentator {
+        if !quiet && !before.announced && (60.0..RUMOR).contains(&gap) && settings.commentator {
             before.announced = barks.butt_in(Who::Commentator, Moment::Rumor);
         }
         if !settings.drivers_talk || wrecked {
@@ -222,7 +226,7 @@ pub fn act(
         };
         before.met |= chased;
         (before.chased, before.aim, before.stopped) = (chased, aim, stopped);
-        match moment {
+        match moment.filter(|_| !quiet) {
             // That is news, whatever they were saying.
             Some(Moment::Caught) => _ = barks.say(me, Moment::Caught),
             Some(moment) => _ = barks.butt_in(me, moment),

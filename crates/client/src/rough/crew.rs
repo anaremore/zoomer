@@ -263,6 +263,11 @@ pub fn take_offence(
         return;
     }
     temper.left = (temper.left - time.delta_secs()).max(0.0);
+    // They have been through that already.
+    if game.film.is_rolling() {
+        events.clear();
+        return;
+    }
     let before = std::mem::replace(&mut temper.last, w.car.s);
     if settings.drivers_talk && before < CORNER && (CORNER..CORNER + 20.0).contains(&w.car.s) {
         barks.butt_in(Who::Crew, Moment::Start);

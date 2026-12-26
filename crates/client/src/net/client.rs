@@ -42,6 +42,8 @@ pub struct Client {
     pass: Option<(String, Password)>,
     base: Instant,
     clock: Clock,
+    /// A match ended while we were away, and the next one is on already. How good our best run in it was.
+    pub missed: Option<u32>,
     /// The time of the server in our own game, if we are on that one.
     home: Option<Arc<Pace>>,
     you: u8,
@@ -266,6 +268,7 @@ impl Default for Client {
         let base = Instant::now();
         Self {
             link: None,
+            missed: None,
             server: String::new(),
             asked: None,
             token: None,
@@ -796,6 +799,7 @@ impl Client {
 
     fn enter(&mut self, room: protocol::Room, session: &mut Session) -> Option<MatchSetup> {
         let (setup, phase) = (from_wire(&room.setup), room.phase);
+        let best = self.best();
         if self.room.as_ref().is_some_and(|old| old.code == room.code && old.hear != room.hear) {
             who_hears(&room, session);
         }
@@ -826,6 +830,7 @@ impl Client {
                     }
                     return None;
                 }
+                self.missed = self.playing.as_ref().filter(|m| m.number != number).map(|_| best);
                 self.tracks.clear();
                 self.kinds.clear();
                 self.news.clear();
@@ -1012,5 +1017,54 @@ impl Client {
             m.finish = Some((world.tick, finish));
             link.send(ToServer::Finish(finish));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::*;
+
+    use super::*;
+    use crate::{Game, input, net::{Online, auto::Auto, receive}, scene, settings::Screen, signals::Signals};
+
+    /// What was earned in an event counts, even if we were away when it ended and come back into the next one.
+    #[test]
+    fn an_event_that_ended_without_us_is_paid() {
+        let setup = MatchSetup { mode: Mode::Race, ..default() };
+        let me = protocol::Player {
+            id: 1, who: None, name: "Robin".into(), color: 0, car: 0, look: default(), ready: true, connected: true, away: false, reading: false,
+            suggests: None, playing: true, watching: false, wins: 0, slot: 0, bot: false, deaths: 0, card: default(), best: 0, points: default(), result: None,
+        };
+        let room = |number: u32| protocol::Room {
+            code: "KTRW".into(), name: String::new(), locked: false, host: 1, setup: to_wire(&setup), phase: Phase::Playing { number, start: 0, deadline: None },
+            players: vec![me.clone()], hear: default(), seats: 4, bots: default(), starts: None, green: None, heist: None, night: None, table: None, poker: None, hole: None, settled: vec![], closes: default(), slots: default(), tees: default(),
+        };
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .insert_state(Screen::Playing)
+            .insert_resource(Game::new(default(), default(), false))
+            .insert_resource(input::Controls::new(false))
+            .init_resource::<Settings>()
+            .init_resource::<Signals>()
+            .init_resource::<Auto>()
+            .init_resource::<Session>()
+            .init_resource::<Online>()
+            .init_resource::<scene::Ahead>()
+            .init_resource::<Time<Real>>()
+            .add_message::<Request>()
+            .add_systems(Update, receive);
+        let mut paid = Vec::new();
+        // The same event says more than once how it stands.
+        for number in [1, 1, 2] {
+            app.world_mut().resource_scope(|world, mut online: Mut<Online>| {
+                let mut session = world.resource_mut::<Session>();
+                online.0.you = 1;
+                online.1 = online.0.enter(room(number), &mut session);
+            });
+            app.update();
+            paid.push(app.world().resource::<Settings>().style_points);
+            app.world_mut().resource_mut::<Game>().world.style = 240.0;
+        }
+        assert_eq!(paid, [0, 0, 240]);
     }
 }

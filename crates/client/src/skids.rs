@@ -22,6 +22,7 @@ use bevy::{
 use sim::{CarKind, Ground, Road, Weather, World, studio};
 
 use crate::{
+    film::Aside,
     Game, clips,
     epic::crowd::{self, Crowd, One},
     foot::{Figures, Step, Steps},
@@ -453,11 +454,16 @@ fn slide(
     game: Res<Game>,
     (crowd, steps): (Res<Crowd>, Res<Steps>),
     warming: Res<crate::warm::Warming>,
-    mut skids: ResMut<Skids>,
+    (mut skids, mut aside): (ResMut<Skids>, Local<Aside<Skids>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut inks: ResMut<Assets<Streaks>>,
     mut sheets: Query<(&Sheet, &Mesh3d, &MeshMaterial3d<Streaks>, &Transform, &mut Visibility)>,
 ) {
+    if aside.turn(game.film.clip(), &mut skids) {
+        // What the engine has is from the other world.
+        skids.changed = std::array::from_fn(|i| i * SHEET < skids.count);
+        skids.told = Vec4::NAN;
+    }
     if game.film.is_replay() {
         return;
     }

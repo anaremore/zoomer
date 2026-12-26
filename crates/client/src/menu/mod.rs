@@ -1177,6 +1177,7 @@ impl Ctx<'_> {
                 None => events::remember(&mut self.settings.recent, room.setup),
             }
         }
+        let layers = self.menu.layers.len();
         if !matches!(now, Status::Lobby) {
             // There is no next match to choose here any more.
             self.menu.layers.retain(|(layer, _)| !matches!(layer, Layer::Events | Layer::Rules));
@@ -1216,7 +1217,10 @@ impl Ctx<'_> {
                     // The room doesn't know yet what this player drives.
                     self.requests.write(Request::SetCar(self.settings.car));
                 }
-                self.menu.focus = None;
+                // Whoever is busy on a page over it goes on there.
+                if self.menu.layers.is_empty() || self.menu.layers.len() != layers {
+                    self.menu.focus = None;
+                }
             }
         }
     }
@@ -2157,6 +2161,10 @@ impl Ctx<'_> {
             Page::Between if self.menu.sure != Some(Id::Leave) => (self.menu.focus, self.menu.sure) = (Some(Id::Leave), Some(Id::Leave)),
             Page::Room | Page::Between | Page::Connecting => {
                 self.requests.write(Request::Leave);
+                // They came from there, and not from the lobby.
+                if page == Page::Connecting && self.session.alone {
+                    self.go(Screen::Setup);
+                }
             }
             Page::Settings if self.menu.overlay.is_some() => {
                 self.overlay(Some(Overlay::Pause), Some(Id::OpenSettings));
@@ -2164,6 +2172,11 @@ impl Ctx<'_> {
             Page::Shop if self.menu.over_play() => {
                 (self.menu.asking, self.menu.ride, self.menu.scroll) = (None, None, 0);
                 self.overlay(Some(Overlay::Pause), Some(Id::Shop));
+            }
+            // Or the round would begin over the main menu.
+            Page::Setup | Page::Today if self.session.alone && self.session.status == Status::Connecting => {
+                self.requests.write(Request::Leave);
+                self.go(Screen::MainMenu);
             }
             Page::Setup | Page::Today | Page::Driver | Page::Shop | Page::Records | Page::Door | Page::Settings => self.go(Screen::MainMenu),
             Page::Host if self.settings.server.is_empty() => self.go(Screen::MainMenu),

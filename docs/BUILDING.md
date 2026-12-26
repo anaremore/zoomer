@@ -133,7 +133,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   while nobody drives (`draw.rs`), with sound that is mixed anew (`audio/tape.rs`). What counts as a moment, what it
   is called and how it is filmed is in `cut.rs`. The encoders are those of the system: Media Foundation on Windows,
   AVFoundation on macOS, an installed `ffmpeg` on Linux. Whatever draws the world must be in the set `Cast`, and what
-  is laid over it in `Told`, or it shows the wrong one while a clip is made.
+  is laid over it in `Told`, or it shows the wrong one while a clip is made. A clip and the replay of a crash are an
+  older world, so a system in `Cast` that remembers something of the round puts that aside with `film::Aside`.
 - Car doors are in `crates/client/src/doors`. A door is cut out of the finished shape of a car, with its paint and
   dents, and only while somebody uses it (`swing.rs`). A new car needs a line in the table of `door` in `mod.rs`: where
   the seams are, and which kind of door it has. How people get in and out is in `entry.rs`, as places over time.

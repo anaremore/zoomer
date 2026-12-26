@@ -28,6 +28,7 @@ use bevy::prelude::*;
 use sim::{CarKind, Event, HOLE_HALF_SIZE, Phase};
 
 use crate::{
+    film::Aside,
     Game,
     art::Ink,
     audio::{Ears, GameEvent, Play, shows as sounds},
@@ -439,9 +440,12 @@ fn mine(
     car: Single<(&Transform, &Visibility), With<PlayerCar>>,
     mut bodies: Bodies,
     mut made: Local<(Made, Made)>,
-    mut moods: Local<Option<(Mood, Mood)>>,
-    mut last: Local<f32>,
+    (mut moods, mut last): (Local<Option<(Mood, Mood)>>, Local<f32>),
+    mut aside: Local<(Aside<Option<(Mood, Mood)>>, Aside<f32>)>,
 ) {
+    let clip = game.film.clip();
+    aside.0.turn(clip, &mut moods);
+    aside.1.turn(clip, &mut last);
     let w = &game.world;
     let outfit = settings.worn();
     let cast = Cast { me: outfit.driver, rival: settings.rival, cuts: feats::cuts(&settings) };
