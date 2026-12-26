@@ -11,7 +11,6 @@
 
 use std::sync::LazyLock;
 
-use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,
@@ -20,11 +19,9 @@ use bevy::{
 };
 use sim::Phase;
 
-use crate::{Game, art::Rgb, clips::Told, finale::thousands, lettering::FONT, menu::Menu, scene::Draw, settings::Settings};
+use crate::{Game, art::Rgb, clips::Told, finale::thousands, font::Font, lettering::FONT, menu::Menu, scene::Draw, settings::Settings};
 
-static MEDIUM: LazyLock<FontRef<'static>> = LazyLock::new(|| {
-    FontRef::try_from_slice(include_bytes!("fonts/Kanit-MediumItalic.ttf")).expect("the font is built in")
-});
+pub static MEDIUM: LazyLock<Font> = LazyLock::new(|| Font::new(include_bytes!("fonts/Kanit-MediumItalic.ttf")));
 
 /// What it is about, which is told by its color.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -416,16 +413,14 @@ fn mix(a: Tone, b: Tone, t: f32) -> Tone {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-/// A line of text: how large its font has to be for capitals that high, and how wide it gets.
-fn measure(font: &FontRef, text: &str, caps: f32) -> (PxScale, f32) {
-    let tall = font.outline(font.glyph_id('H')).map_or(1.0, |o| o.bounds.max.y.max(o.bounds.min.y));
-    let scale = PxScale::from(caps * font.height_unscaled() / tall);
-    let font = font.as_scaled(scale);
+/// A line of text: how large a unit of its font has to be for capitals that high, and how wide it gets.
+fn measure(font: &Font, text: &str, caps: f32) -> (f32, f32) {
+    let scale = caps / font.capitals;
     let (mut x, mut last) = (0.0, None);
-    for id in text.chars().map(|c| font.glyph_id(c)) {
-        x += last.replace(id).map_or(0.0, |last| font.kern(last, id)) + font.h_advance(id);
+    for id in text.chars().map(|c| font.glyph(c)) {
+        x += last.replace(id).map_or(0.0, |last| font.kern(last, id)) + font.advance(id);
     }
-    (scale, x)
+    (scale, x * scale)
 }
 
 /// Something that leans like the letters: the left and right edge at the baseline, the top and the bottom.
@@ -456,24 +451,19 @@ struct Canvas {
 
 impl Canvas {
     /// How much of each dot the text covers. It begins at `at`, seen from the title.
-    fn write(&self, font: &FontRef, text: &str, scale: PxScale, at: Vec2) -> Vec<f32> {
+    fn write(&self, font: &Font, text: &str, scale: f32, at: Vec2) -> Vec<f32> {
         let mut dots = vec![0.0_f32; self.size.0 * self.size.1];
-        let (sized, at) = (font.as_scaled(scale), at + self.from);
+        let at = at + self.from;
         let (mut x, mut last) = (at.x, None);
-        for id in text.chars().map(|c| font.glyph_id(c)) {
-            x += last.replace(id).map_or(0.0, |last| sized.kern(last, id));
-            let glyph = id.with_scale_and_position(scale, ab_glyph::point(x, at.y));
-            if let Some(glyph) = font.outline_glyph(glyph) {
-                let from = glyph.px_bounds().min;
-                glyph.draw(|gx, gy, cover| {
-                    let (gx, gy) = (gx as i32 + from.x as i32, gy as i32 + from.y as i32);
-                    if (0..self.size.0 as i32).contains(&gx) && (0..self.size.1 as i32).contains(&gy) {
-                        let dot = &mut dots[gy as usize * self.size.0 + gx as usize];
-                        *dot = dot.max(cover);
-                    }
-                });
-            }
-            x += sized.h_advance(id);
+        for id in text.chars().map(|c| font.glyph(c)) {
+            x += last.replace(id).map_or(0.0, |last| font.kern(last, id) * scale);
+            font.paint(id, scale, Vec2::new(x, at.y), |gx, gy, cover| {
+                if (0..self.size.0 as i32).contains(&gx) && (0..self.size.1 as i32).contains(&gy) {
+                    let dot = &mut dots[gy as usize * self.size.0 + gx as usize];
+                    *dot = dot.max(cover);
+                }
+            });
+            x += font.advance(id) * scale;
         }
         dots
     }
@@ -597,7 +587,7 @@ fn paint(look: &Look) -> Picture {
         size: (round((right - left) * by), round((bottom - top + 2.0 * room) * by)),
         from: Vec2::new(-left * by, (room - top) * by),
     };
-    let write = |font: &FontRef, text: &str, caps: f32, at: Vec2| canvas.write(font, text, measure(font, text, caps * by).0, at * by);
+    let write = |font: &Font, text: &str, caps: f32, at: Vec2| canvas.write(font, text, measure(font, text, caps * by).0, at * by);
     let title = write(&FONT, &look.title, CAPS.0, Vec2::ZERO);
     let slabs: Vec<Slab> = slabs.into_iter().map(|s| s.scaled(by)).collect();
     let (plate, under) = (plate.map(|p| p.scaled(by)), under.map(|u| u.scaled(by)));

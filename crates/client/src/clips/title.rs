@@ -1,10 +1,9 @@
 //! What is written over the end of a clip: where it was and what happened, and never who.
 
-use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use bevy::prelude::*;
 
 use super::pack::{Picture, SIZE};
-use crate::hud::{ACCENT, CREAM, DIM, PANEL};
+use crate::{font::Font, hud::{ACCENT, CREAM, DIM, PANEL}};
 
 /// Seconds before the end at which it comes, and how long that takes.
 const SHOWN: f32 = 2.6;
@@ -23,51 +22,41 @@ pub struct Drawn {
     pixels: Vec<[f32; 4]>,
 }
 
-fn write(d: &mut Drawn, font: &FontRef, text: &str, size: f32, (mut x, y): (f32, f32), color: Color) {
+fn write(d: &mut Drawn, font: &Font, text: &str, size: f32, (mut x, y): (f32, f32), color: Color) {
     let c = color.to_srgba();
-    let font = font.as_scaled(PxScale::from(size));
+    let scale = size / font.tall;
     let mut last = None;
-    for letter in text.chars() {
-        let id = font.glyph_id(letter);
-        x += last.map_or(0.0, |last| font.kern(last, id));
-        last = Some(id);
-        let glyph = id.with_scale_and_position(PxScale::from(size), ab_glyph::point(x, y + font.ascent()));
-        x += font.h_advance(id);
-        let Some(outline) = font.outline_glyph(glyph) else { continue };
-        let from = outline.px_bounds().min;
-        outline.draw(|dx, dy, share| {
-            let (px, py) = (from.x as i32 + dx as i32, from.y as i32 + dy as i32);
+    for id in text.chars().map(|c| font.glyph(c)) {
+        x += last.replace(id).map_or(0.0, |last| font.kern(last, id) * scale);
+        font.paint(id, scale, Vec2::new(x, y + font.rise * scale), |px, py, share| {
             if px < 0 || py < 0 || px as usize >= d.size.0 || py as usize >= d.size.1 {
                 return;
             }
             let at = &mut d.pixels[py as usize * d.size.0 + px as usize];
-            let share = share.min(1.0);
             for (to, from) in at.iter_mut().zip([c.red, c.green, c.blue, 1.0]) {
                 *to += (from - *to) * share;
             }
         });
+        x += font.advance(id) * scale;
     }
 }
 
-fn width(font: &FontRef, text: &str, size: f32) -> f32 {
-    let font = font.as_scaled(PxScale::from(size));
-    text.chars().map(|c| font.h_advance(font.glyph_id(c))).sum()
+fn width(font: &Font, text: &str, size: f32) -> f32 {
+    text.chars().map(|c| font.advance(font.glyph(c))).sum::<f32>() * size / font.tall
 }
 
 impl Title {
     pub fn draw(&self) -> Drawn {
-        let font = |data: &'static [u8]| FontRef::try_from_slice(data).expect("the fonts are built in");
-        let bold = font(include_bytes!("../fonts/Kanit-BoldItalic.ttf"));
-        let medium = font(include_bytes!("../fonts/Kanit-MediumItalic.ttf"));
+        let (bold, medium) = (&*crate::lettering::FONT, &*crate::callouts::MEDIUM);
         let place = self.place.to_uppercase();
         // The name of the game stands to the right of both lines, as high as they are together.
         const LOGO: usize = 250;
         let ((_, high), logo) = crate::logo::whole(LOGO);
         let most = SIZE.0 as f32 - 160.0 - LOGO as f32 - 40.0;
         // Long ones get smaller instead of leaving the picture.
-        let fit = |f: &FontRef, text: &str, size: f32| size * (most / width(f, text, size).max(1.0)).min(1.0);
-        let big = fit(&bold, &self.what, 60.0);
-        let wide = width(&bold, &self.what, big).max(width(&medium, &place, 30.0));
+        let fit = |f: &Font, text: &str, size: f32| size * (most / width(f, text, size).max(1.0)).min(1.0);
+        let big = fit(bold, &self.what, 60.0);
+        let wide = width(bold, &self.what, big).max(width(medium, &place, 30.0));
         let size = ((wide + 64.0 + 40.0) as usize + LOGO, 128);
         let p = PANEL.to_srgba();
         let mut d = Drawn { at: (48, SIZE.1 as usize - 48 - size.1), size, pixels: vec![[p.red, p.green, p.blue, p.alpha]; size.0 * size.1] };
@@ -75,7 +64,7 @@ impl Title {
         for row in d.pixels.chunks_exact_mut(size.0) {
             row[..8].fill([a.red, a.green, a.blue, 1.0]);
         }
-        write(&mut d, &medium, &place, 30.0, (32.0, 12.0), DIM);
+        write(&mut d, medium, &place, 30.0, (32.0, 12.0), DIM);
         let corner = (size.0 - LOGO - 28, (size.1 - high) / 2);
         for (row, from) in d.pixels.chunks_exact_mut(size.0).skip(corner.1).zip(logo.chunks_exact(LOGO)) {
             for (to, &[r, g, b, share]) in row[corner.0..].iter_mut().zip(from) {
@@ -84,7 +73,7 @@ impl Title {
                 }
             }
         }
-        write(&mut d, &bold, &self.what, big, (30.0, 44.0 + (60.0 - big) / 2.0), CREAM);
+        write(&mut d, bold, &self.what, big, (30.0, 44.0 + (60.0 - big) / 2.0), CREAM);
         d
     }
 }

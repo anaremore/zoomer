@@ -71,6 +71,7 @@ mod flame;
 #[cfg(test)]
 mod flicker;
 mod flyover;
+mod font;
 mod foot;
 mod friends;
 mod garage;
