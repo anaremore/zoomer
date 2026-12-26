@@ -58,10 +58,10 @@ const CONCRETE: [Rgb; 3] = [0x7C7AA6, 0x74729E, 0x8482AE];
 const PAVING: [Rgb; 2] = [0x57527F, 0x4F4A76];
 const WALLS: [Rgb; 7] = [0x5E5890, 0x4C4A80, 0x74649A, 0x40467C, 0x86789E, 0x54648E, 0x6A5080];
 /// From the hollows up. Lighter than the trees, so that they stand out from it.
-const EARTH: [Rgb; 3] = [0x2F4E64, 0x35586E, 0x3C627A];
+pub(crate) const EARTH: [Rgb; 3] = [0x2F4E64, 0x35586E, 0x3C627A];
 /// What holds the slopes along the mountain road, and the stones on top of it.
-const WALL: Rgb = 0x4A4C7A;
-const CAP: Rgb = 0x8482AE;
+pub(crate) const WALL: Rgb = 0x4A4C7A;
+pub(crate) const CAP: Rgb = 0x8482AE;
 /// Those in front are darker than those behind, like layers of a print.
 const CEDAR: [[Rgb; 3]; 2] = [[0x1D3F52, 0x1A394C, 0x224659], [0x34637A, 0x2F5B72, 0x3A6B80]];
 const MAPLE: [Rgb; 3] = [0xE08A34, 0xD0702C, 0xEBAA48];
@@ -69,7 +69,7 @@ const TRUNK: Rgb = 0x4C3A5C;
 const TIMBER: Rgb = 0x5C4258;
 const NEON: [Rgb; 7] = [0x35E0E8, 0xFFB638, 0x9A6BFF, 0x5CF0A8, 0xFFF0C8, 0x4E8CFF, 0xFF8A3C];
 const CYAN: Rgb = NEON[0];
-const AMBER: Rgb = NEON[1];
+pub(crate) const AMBER: Rgb = NEON[1];
 const WARM: Rgb = 0xFFD58A;
 const COOL: Rgb = 0xCFE4FF;
 
@@ -1190,7 +1190,7 @@ fn tower(plot: &mut Plot) {
 
 // ---------------------------------------------------------------------- The mountain
 
-fn cedar(m: &mut Shape, size: f32, seed: i32, behind: bool) {
+pub(crate) fn cedar(m: &mut Shape, size: f32, seed: i32, behind: bool) {
     m.surface(Surface::Lit).column(v(0.0, -1.5, 0.0), 4.0 * size, (0.3 * size, 0.2 * size), 5, TRUNK);
     m.surface(Surface::Leaves);
     let color = any(&CEDAR[usize::from(behind)], rand(seed, 1));
@@ -1202,7 +1202,7 @@ fn cedar(m: &mut Shape, size: f32, seed: i32, behind: bool) {
     m.surface(Surface::Lit);
 }
 
-fn maple(m: &mut Shape, size: f32, seed: i32) {
+pub(crate) fn maple(m: &mut Shape, size: f32, seed: i32) {
     let r = |i: i32| rand(seed, i);
     m.surface(Surface::Lit);
     let fork = v(r(1) - 0.5, 2.4, r(2) - 0.5) * size;
@@ -1218,7 +1218,7 @@ fn maple(m: &mut Shape, size: f32, seed: i32) {
 }
 
 /// Five roofs, one over the other, with the lights on.
-fn pagoda(m: &mut Shape) {
+pub(crate) fn pagoda(m: &mut Shape) {
     m.cube(v(0.0, -3.0, 0.0), v(12.0, 8.0, 12.0), CONCRETE[0]);
     for i in 0..5 {
         let (y, w) = (1.0 + i as f32 * 4.4, 3.6 - i as f32 * 0.42);

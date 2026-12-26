@@ -93,6 +93,23 @@ fn legs(m: &mut Shape) {
     m.rod(hub - Vec3::Z * 2.4, hub + Vec3::Z * 2.4, 0.55, 10, TANGERINE);
 }
 
+/// The wheel as it stands when nobody turns it, for where it is only driven past: on a piece of pier that
+/// reaches `back` toward -x, its feet at y = 0, around the origin, and seen best along z.
+pub(crate) fn wheel(back: f32) -> Shape {
+    let mut m = Shape::new();
+    platform(&mut m, (WHEEL.0 - back, WHEEL.0 + 11.0), (WHEEL.1 - 5.5, WHEEL.1 + 5.5));
+    legs(&mut m);
+    let hub = v(WHEEL.0, HUB, WHEEL.1);
+    m.add(&rotor(), Transform::from_translation(hub));
+    for i in 0..CABINS {
+        let a = i as f32 / CABINS as f32 * TAU;
+        m.add(&cabin(BRIGHT[i as usize % BRIGHT.len()]), Transform::from_translation(hub + v(a.cos(), a.sin(), 0.0) * RADIUS));
+    }
+    let mut it = Shape::new();
+    it.add(&m, Transform::from_xyz(-WHEEL.0, 0.0, -WHEEL.1));
+    it
+}
+
 /// Rims, spokes and bulbs, around the origin and its z axis.
 pub fn rotor() -> Shape {
     let mut m = Shape::new();

@@ -23,7 +23,7 @@ use crate::{
 pub mod front;
 pub mod pier;
 pub mod props;
-mod shore;
+pub(crate) mod shore;
 
 pub const ROAD: Road = Road::BeachBoulevard;
 /// The whole course has scenery of its own, from behind the start to past the end.
@@ -31,16 +31,16 @@ pub const FROM: f32 = -1000.0;
 pub const TO: f32 = 4600.0;
 const PIECE: f32 = 100.0;
 
-const WHITE: Rgb = 0xFFF9EA;
+pub(crate) const WHITE: Rgb = 0xFFF9EA;
 const CREAM: Rgb = 0xFBEBCF;
 const AQUA: Rgb = 0x2FC4BE;
 const SKY_BLUE: Rgb = 0x4FA8DC;
 const LEMON: Rgb = 0xFFD24A;
-const TANGERINE: Rgb = 0xF58B3C;
+pub(crate) const TANGERINE: Rgb = 0xF58B3C;
 const LILAC: Rgb = 0xA48FD6;
 const LEAF: Rgb = 0x3FA672;
 /// For parasols, flags and awnings.
-const BRIGHT: [Rgb; 6] = [AQUA, LEMON, TANGERINE, SKY_BLUE, LILAC, LEAF];
+pub(crate) const BRIGHT: [Rgb; 6] = [AQUA, LEMON, TANGERINE, SKY_BLUE, LILAC, LEAF];
 const PLANK: [Rgb; 4] = [0xD9AE7C, 0xCFA272, 0xE2BB8B, 0xC79767];
 const TIMBER: Rgb = 0x9A6B47;
 const INK_BLUE: Rgb = 0x2A3A66;

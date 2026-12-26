@@ -4,14 +4,14 @@ use super::*;
 use sim::{COVE, COVE_END, LANE_WIDTH, LANES, PLANKS, ROUGH, lane_x};
 
 /// Bleached by the sun.
-const ASPHALT: [Rgb; 3] = [0x77738A, 0x737086, 0x7B778E];
-const WORN: Rgb = 0x6A667D;
+pub(crate) const ASPHALT: [Rgb; 3] = [0x77738A, 0x737086, 0x7B778E];
+pub(crate) const WORN: Rgb = 0x6A667D;
 pub const SAND: [Rgb; 3] = [0xFBEBC6, 0xF8E6BD, 0xFDEFCF];
 const RIPPLE: Rgb = 0xEBD2A0;
 const CORAL: Rgb = 0xF08A62;
 const WET: Rgb = 0xDDBF93;
-const TILE: [Rgb; 2] = [0xF6EBDA, 0x74CFC6];
-const LAWN: [Rgb; 2] = [0x6CBF6B, 0x61B263];
+pub(crate) const TILE: [Rgb; 2] = [0xF6EBDA, 0x74CFC6];
+pub(crate) const LAWN: [Rgb; 2] = [0x6CBF6B, 0x61B263];
 /// Water level.
 pub const SEA: f32 = -3.2;
 pub const SIDEWALK: f32 = 0.12;

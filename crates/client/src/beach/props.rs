@@ -12,7 +12,7 @@ use sim::{COURSE_LENGTH, COVE, HALF_ROAD};
 
 /// The busy part of town. Beyond it there is only what one sees from here.
 const BUSY: (f32, f32) = (-420.0, 3420.0);
-const PASTEL: [Rgb; 8] = [0xFFE3B8, 0xBFEBDD, 0xF9C9A4, 0xCFE3F7, 0xFFF3DC, 0xDCD0F0, 0xFBE08E, 0xB9E0C0];
+pub(crate) const PASTEL: [Rgb; 8] = [0xFFE3B8, 0xBFEBDD, 0xF9C9A4, 0xCFE3F7, 0xFFF3DC, 0xDCD0F0, 0xFBE08E, 0xB9E0C0];
 
 pub fn build(plot: &mut Plot) {
     palms(plot);
@@ -193,13 +193,15 @@ fn on_the_roof(name: &str) -> Option<usize> {
     })
 }
 
+/// What they are called, and in which letters.
+pub(crate) const NAMES: [(&str, Face); 14] = [
+    ("The Flamingolf", Face::Script), ("HOTEL BOGEY", Face::Cinema), ("SEA BREEZE", Face::Deco), ("The Sand Trap", Face::Script),
+    ("OCEAN VIEW-ISH", Face::Cinema), ("THE LAZY PELICAN", Face::Deco), ("Motel 18", Face::Script), ("TIDE & SEEK", Face::Deco),
+    ("HOTEL MULLIGAN", Face::Cinema), ("The Sunburn Inn", Face::Script), ("PALM READERS", Face::Deco), ("THE NINETEENTH", Face::Cinema),
+    ("Casa Caddie", Face::Script), ("SHORE THING", Face::Deco),
+];
+
 fn hotels(plot: &mut Plot) {
-    const NAMES: [(&str, Face); 14] = [
-        ("The Flamingolf", Face::Script), ("HOTEL BOGEY", Face::Cinema), ("SEA BREEZE", Face::Deco), ("The Sand Trap", Face::Script),
-        ("OCEAN VIEW-ISH", Face::Cinema), ("THE LAZY PELICAN", Face::Deco), ("Motel 18", Face::Script), ("TIDE & SEEK", Face::Deco),
-        ("HOTEL MULLIGAN", Face::Cinema), ("The Sunburn Inn", Face::Script), ("PALM READERS", Face::Deco), ("THE NINETEENTH", Face::Cinema),
-        ("Casa Caddie", Face::Script), ("SHORE THING", Face::Deco),
-    ];
     let mut s = BUSY.0;
     let mut i = 0;
     while s < BUSY.1 {
@@ -454,7 +456,7 @@ pub fn parasol(m: &mut Shape, color: Rgb) {
 }
 
 /// A hut on stilts with a ramp. It looks out to sea, which is +x.
-fn lifeguard(m: &mut Shape, color: Rgb) {
+pub(crate) fn lifeguard(m: &mut Shape, color: Rgb) {
     for (x, z) in [(-1.2, -1.2), (1.2, -1.2), (-1.2, 1.2), (1.2, 1.2)] {
         m.rod(v(x * 1.25, -1.0, z * 1.25), v(x, 2.0, z), 0.1, 6, WHITE);
     }

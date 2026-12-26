@@ -263,20 +263,26 @@ fn signal(plot: &mut Plot, side: f32, s: f32, n: usize) {
     plot.put(&it, side * 14.4, 0.0, s + side * 7.4, 0.0);
 }
 
-fn lights(plot: &mut Plot) {
+/// A street lamp of the city, its arm out over +z.
+pub(crate) fn lamp_post() -> Shape {
     let mut lamp = Shape::new();
     lamp.lathe(Vec3::ZERO, &[(0.24, 0.0), (0.22, 0.7), (0.12, 0.85), (0.08, LAMP_HEIGHT)], 8, |i| if i < 2 { CONCRETE[1] } else { STEEL });
     lamp.rod(v(0.0, LAMP_HEIGHT - 0.1, 0.0), v(0.0, LAMP_HEIGHT + 0.5, 2.4), 0.06, 6, STEEL);
     lamp.block_at(0.0, (LAMP_HEIGHT + 0.42, LAMP_HEIGHT + 0.62), (0.17, 2.2, 3.1), (0.1, 2.3, 2.95), STEEL);
     lamp.glowing().cube(v(0.0, LAMP_HEIGHT + 0.40, 2.68), v(0.28, 0.07, 0.74), SODIUM).lit();
+    lamp
+}
+
+fn lights(plot: &mut Plot) {
+    let lamp = lamp_post();
     for (side, s) in lamps() {
         plot.face(&lamp, side * 14.3, 0.1, s);
         plot.lamp((side * 11.6, LAMP_HEIGHT + 0.5, s), SODIUM, 0.45, 13.0);
     }
 }
 
-/// Wooden poles with far too many wires, and what the block has thrown over them.
-fn poles(plot: &mut Plot) {
+/// A wooden pole for far too many wires, which hang from `WIRES` on it.
+pub(crate) fn pole() -> Shape {
     let mut pole = Shape::new();
     pole.rod(v(0.0, -0.5, 0.0), v(0.0, 10.6, 0.0), 0.16, 7, 0x6B4A45);
     for y in [9.2, 10.1] {
@@ -290,6 +296,15 @@ fn poles(plot: &mut Plot) {
     for (i, y) in [1.3, 1.75, 2.1].into_iter().enumerate() {
         pole.cube(v(0.0, y, 0.165), v(0.26, 0.36, 0.01), [CREAM, 0xE9B43A, 0x8FC7C0][i]);
     }
+    pole
+}
+
+/// Where the wires leave a pole: up, and across.
+pub(crate) const WIRES: [(f32, f32); 5] = [(9.42, -1.1), (9.42, 1.1), (10.32, -0.45), (10.32, 1.1), (7.3, 0.0)];
+
+/// Poles along both sides, and what the block has thrown over their wires.
+fn poles(plot: &mut Plot) {
+    let pole = pole();
     let every = 38.0;
     for side in [-1.0_f32, 1.0] {
         let mut last: Option<Transform> = None;
@@ -307,7 +322,7 @@ fn poles(plot: &mut Plot) {
             let here = stand(side * 18.2, 0.1, s, 0.0);
             plot.at(s).add(&pole, here);
             if let Some(last) = last {
-                for (y, x) in [(9.42, -1.1), (9.42, 1.1), (10.32, -0.45), (10.32, 1.1), (7.3, 0.0)] {
+                for (y, x) in WIRES {
                     let p = v(x, y, 0.0);
                     wire(plot.at(s - every / 2.0), last * p, here * p, 0.9);
                 }
