@@ -462,19 +462,20 @@ fn carry(
         hold.before = None;
         hold.things =
             things(kind).into_iter().map(|t| (t, State::Tied(Vec3::ZERO, Vec3::ZERO, 0.0))).collect();
-        if made.replace(kind) != Some(kind) {
-            pieces.iter().for_each(|(e, ..)| commands.entity(e).despawn());
-            for (i, (thing, _)) in hold.things.iter().enumerate() {
-                let mut m = Shape::new();
-                draw(&mut m, thing, Vec3::ZERO);
-                commands.spawn((
-                    Piece(i),
-                    Mesh3d(meshes.add(m.build())),
-                    MeshMaterial3d(look.ink.clone()),
-                    Transform::default(),
-                    Visibility::Hidden,
-                ));
-            }
+    }
+    // In every frame: a clip may have put the load of another car there, and the real round knows nothing of it.
+    if made.replace(kind) != Some(kind) {
+        pieces.iter().for_each(|(e, ..)| commands.entity(e).despawn());
+        for (i, (thing, _)) in hold.things.iter().enumerate() {
+            let mut m = Shape::new();
+            draw(&mut m, thing, Vec3::ZERO);
+            commands.spawn((
+                Piece(i),
+                Mesh3d(meshes.add(m.build())),
+                MeshMaterial3d(look.ink.clone()),
+                Transform::default(),
+                Visibility::Hidden,
+            ));
         }
     }
     let passed = w.time - hold.time;

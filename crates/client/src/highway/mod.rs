@@ -32,6 +32,7 @@ use crate::{
     audio::Venue,
     courses::CourseLook,
     epic::puffs::Puffs,
+    film::Take,
     rides,
     scene::{Draw, Ground, Look, OnRoad, TrafficBody, spawn_world},
     track::at,
@@ -245,14 +246,17 @@ fn lay(
     mut chunks: Query<(&Chunk, &mut Transform), Without<OnRoad>>,
     mut thrown: Query<&mut Transform, With<OnRoad>>,
     mut air: ResMut<Puffs>,
-    mut time: Local<f32>,
+    mut last: Local<Option<Take>>,
 ) {
     let w = &game.world;
     let scenery = &mut *scenery;
+    let clip = game.film.clip();
+    let same = std::mem::replace(&mut *last, clip) == clip;
     let Some(run) = w.cut else {
         if !scenery.laid.is_empty() {
-            // The scene has cleared the ground already.
-            *scenery = default();
+            // The scene has cleared the ground already. What is thrown about stays where it is, so the next run has
+            // to know where that was.
+            *scenery = Scenery { laps: scenery.laps, ..default() };
         }
         return;
     };
@@ -262,15 +266,15 @@ fn lay(
         for (chunk, mut place) in &mut chunks {
             place.translation = shift(chunk.0, laps);
         }
-        // A new run begins with nothing on the road anyway.
-        if w.time >= *time {
-            let by = back() * (laps - scenery.laps) as f32;
-            thrown.iter_mut().for_each(|mut t| t.translation += by);
+        // Also into a clip and out of it, so that it is all back in its place for the real round.
+        let by = back() * (laps - scenery.laps) as f32;
+        thrown.iter_mut().for_each(|mut t| t.translation += by);
+        // The smoke of the real round is put aside for a clip.
+        if same {
             air.carry(by);
         }
         scenery.laps = laps;
     }
-    *time = w.time;
 
     let here = laps * COUNT + (w.car.s / CHUNK).floor() as i64;
     let wanted = here - BEHIND..here + AHEAD + 1;
