@@ -225,15 +225,6 @@ mod tests {
     }
 
     #[test]
-    fn the_house_keeps_six_of_a_hundred() {
-        let all = (0..8000).map(|i| pays(0, stops(i)));
-        // Each find is as likely as the others.
-        let bunker = FINDS.into_iter().rev().fold(0, |rest, [points, ball]| (points + ball + rest) / 3) + ENTRY;
-        let flags = (0..8000).filter(|i| opens(0, stops(*i))).count() as u32;
-        assert_eq!((bunker, flags, all.sum::<u32>() + flags * bunker), (8, 125, 7535));
-    }
-
-    #[test]
     fn dollah_keeps_five_of_a_hundred() {
         let lines: u32 = (0..8000).map(|i| pays(DOLLAH, stops(i))).sum();
         let deals = (0..8000).filter(|i| starts(DOLLAH, stops(*i))).count() as u32;
@@ -248,5 +239,12 @@ mod tests {
         assert_eq!((lines, deals, always(PUTT), always(DRIVE), best), (3450, 150, 394, 428, 440));
         // Of 128,000: 89.3, 93.3 and 94.7 of a hundred.
         assert_eq!([always(PUTT), always(DRIVE), best].map(|b| lines * 16 + deals * b), [114_300, 119_400, 121_200]);
+
+        // The machines with the bunker keep six.
+        let all = (0..8000).map(|i| pays(0, stops(i)));
+        // Each find is as likely as the others.
+        let bunker = FINDS.into_iter().rev().fold(0, |rest, [points, ball]| (points + ball + rest) / 3) + ENTRY;
+        let flags = (0..8000).filter(|i| opens(0, stops(*i))).count() as u32;
+        assert_eq!((bunker, flags, all.sum::<u32>() + flags * bunker), (8, 125, 7535));
     }
 }

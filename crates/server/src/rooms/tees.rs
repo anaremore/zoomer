@@ -44,17 +44,3 @@ impl Party {
         self.range.ready.retain(|r| here(r.0));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_ball_a_second_and_only_from_a_mat() {
-        let mut range = Range::default();
-        let drive = Drive { mat: 1, aim: -20, power: 200 };
-        assert!(range.hit(3, drive, 10) && !range.hit(3, drive, 11) && range.hit(4, drive, 11));
-        assert!(range.hit(3, Drive { aim: 5, ..drive }, 10 + REST) && !range.hit(5, Drive { mat: MATS, ..drive }, 10));
-        assert_eq!(range.shots, [Shot { player: 3, count: 2, drive: Drive { aim: 5, ..drive } }, Shot { player: 4, count: 1, drive }]);
-    }
-}

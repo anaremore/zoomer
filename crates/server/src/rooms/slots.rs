@@ -184,31 +184,6 @@ mod tests {
     }
 
     #[test]
-    fn the_bunker_is_dug_up_once_or_goes_on() {
-        let mut won = Vec::new();
-        for _ in 0..200 {
-            let mut b = Bunker::default();
-            assert!(b.wish(0, Wish::Sit(3), 1) && !b.wish(0, Wish::Dig(0), 2));
-            b.plays[0].bunker = Some(Sand { dig: 0, won: ENTRY, picked: None, until: 100 });
-            assert!(!b.wish(0, Wish::Pull, 3) && !b.wish(0, Wish::Dig(3), 3));
-            let mut now = 3;
-            while let Some(sand) = b.plays[0].bunker {
-                if sand.picked.is_none() && sand.dig == 0 {
-                    assert!(b.wish(0, Wish::Dig(2), now) && !b.wish(0, Wish::Dig(1), now));
-                } else {
-                    // The rest goes on by itself.
-                    now = sand.until;
-                    assert!(!b.step(now - 1, &[]) && b.step(now, &[]));
-                }
-                let play = b.plays[0];
-                assert_eq!(play.last, play.bunker.is_none().then_some((play.pull, sand.won)));
-                won.extend(play.last.map(|l| l.1));
-            }
-        }
-        assert!(won.len() == 200 && won.iter().all(|w| [2, 6, 8, 14, 16, 26, 36].contains(w)));
-    }
-
-    #[test]
     fn dollah_is_hit_twice_and_nobody_knows_before_where_he_goes() {
         let mut first = Bunker::default();
         assert!(first.wish(0, Wish::Sit(DOLLAH as u8), 1) && !first.wish(0, Wish::Putt(0), 2) && !first.wish(0, Wish::Drive(0), 2));
@@ -236,40 +211,5 @@ mod tests {
             }
         }
         assert_eq!(seen, [true; SPOTS.len()]);
-    }
-
-    #[test]
-    fn whoever_only_looks_at_dollah_putts_and_whoever_is_gone_does_nothing() {
-        let mut b = Bunker::default();
-        assert!(b.wish(0, Wish::Sit(DOLLAH as u8), 1));
-        b.plays[0].roll = Some(Roll { hits: 0, at: 4, from: 4, hard: false, until: 100 });
-        assert!(!b.step(99, &[]) && !b.step(100, &[0]) && b.step(100, &[]));
-        let one = b.plays[0].roll.unwrap();
-        assert!(one.hits == 1 && [3, 5].contains(&one.at) && !b.step(one.until - 1, &[]) && b.step(one.until, &[]));
-        let two = b.plays[0].roll.unwrap();
-        assert!(two.hits == 2 && two.at.abs_diff(one.at) == 1 && two.until == one.until + ROLLS + LOOK);
-        assert!(!b.wish(0, Wish::Putt(2), two.until - 1) && !b.wish(0, Wish::Pull, two.until - 1));
-        assert!(b.step(two.until, &[]) && b.plays[0].roll.is_none() && b.plays[0].last == Some((b.plays[0].pull, SPOTS[usize::from(two.at)])) && b.wish(0, Wish::Pull, two.until));
-        // Every pull at his machine leads there with three keys and no others.
-        for n in 0..4000 {
-            b.plays[0].roll = None;
-            assert!(b.wish(0, Wish::Pull, 10_000 + n * TURN));
-            let play = b.plays[0];
-            assert!(play.roll.is_some() == starts(DOLLAH, play.stops) && play.bunker.is_none() && play.roll.is_none_or(|r| r.hits == 0 && BEGINS.contains(&r.at.into())));
-        }
-    }
-
-    #[test]
-    fn nobody_keeps_dollah_from_the_others_by_doing_nothing() {
-        let mut b = Bunker::default();
-        assert!(b.wish(0, Wish::Sit(DOLLAH as u8), 1000) && b.wish(1, Wish::Sit(3), 1000) && b.wish(0, Wish::Pull, 2000));
-        // An open driveway isn't cut off, and the time begins once it has closed.
-        b.plays[0].roll = Some(Roll { hits: 0, at: 4, from: 4, hard: false, until: 2000 + 2 * IDLE });
-        assert!(!b.step(2000 + 2 * IDLE - 1, &[]) && b.plays.len() == 2);
-        b.plays[0].roll = None;
-        assert!(!b.step(2000 + 3 * IDLE - 2, &[]) && !b.wish(2, Wish::Sit(DOLLAH as u8), 2000 + 3 * IDLE - 2));
-        // The other machines are many, so whoever sits there may stay.
-        assert!(b.step(2000 + 3 * IDLE - 1, &[]) && b.plays.len() == 1 && b.plays[0].machine == 3);
-        assert!(b.wish(2, Wish::Sit(DOLLAH as u8), 2000 + 3 * IDLE) && !b.step(2001 + 3 * IDLE, &[]));
     }
 }

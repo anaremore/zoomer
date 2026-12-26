@@ -61,10 +61,8 @@ mod tests {
             assert_eq!(settle(&mut l, 50.0, 0.0), limit);
             assert_eq!(settle(&mut l, -50.0, 0.0), -limit);
         }
-    }
 
-    #[test]
-    fn rises_gradually_even_after_a_stall_or_reversal() {
+        // It rises bit by bit, also after a stall and the other way round.
         let mut l = Limiter::new(false);
         assert!(l.step(Some(1.0), 0.0, 0.002) <= 0.0081);
         let mut l = Limiter::new(false);
@@ -72,27 +70,18 @@ mod tests {
         settle(&mut l, 1.0, 0.0);
         let reversed = l.step(Some(-1.0), 0.0, 0.002);
         assert!((-0.0081..=0.0).contains(&reversed));
-    }
 
-    #[test]
-    fn cuts_immediately_and_ramps_again() {
+        // Off is off at once.
         let mut l = Limiter::new(false);
         settle(&mut l, 1.0, 0.0);
         assert_eq!(l.step(None, 0.0, 0.002), 0.0);
         assert!(l.step(Some(1.0), 0.0, 0.002) <= 0.0081);
-    }
-
-    #[test]
-    fn rejects_nan_and_infinity() {
-        let mut l = Limiter::new(false);
         settle(&mut l, 1.0, 0.0);
         assert_eq!(l.step(Some(f32::NAN), 0.0, 0.002), 0.0);
         assert_eq!(l.step(Some(f32::INFINITY), 0.0, 0.002), 0.0);
         assert_eq!(l.step(Some(0.1), f32::NAN, 0.002), 0.0);
-    }
 
-    #[test]
-    fn fades_out_when_wheel_spins_fast() {
+        // Nothing whips round a wheel that spins fast.
         let mut l = Limiter::new(false);
         assert_eq!(settle(&mut l, 1.0, FADE_END_DEG_PER_SEC), 0.0);
         assert_eq!(settle(&mut l, 1.0, -FADE_END_DEG_PER_SEC), 0.0);

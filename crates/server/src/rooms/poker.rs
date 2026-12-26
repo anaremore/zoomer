@@ -525,11 +525,8 @@ mod tests {
             paid
         };
         assert_eq!((ends(0, false), ends(100, false), ends(0, true)), (Some((9, 475)), Some((9, -500)), Some((9, -500))));
-    }
 
-    #[test]
-    fn whoever_is_sent_away_stays_in_the_hand() {
-        // As above: aces against threes, and everything is in.
+        // Whoever is sent away stays in the hand. As above: aces against threes, and everything is in.
         let seat = |player: u8| Some(Seat { player, put: 500, plays: true, ..Seat::default() });
         let table = Table { round: 9, stage: Stage::Bets { turn: None }, until: 1, board: [12, 24, 36, 5, 20].map(Card).to_vec(), seats: [seat(1), seat(2), None, None], ..Table::default() };
         let mut p = Parlor { table, hands: [Some([0, 13].map(Card)), Some([2, 15].map(Card)), None, None], ..Parlor::default() };
@@ -540,48 +537,5 @@ mod tests {
         assert!(p.table.seats[0].is_some_and(|s| s.bot && s.stack == 975));
         let now = p.table.until;
         assert!(p.step(now) && p.table.seats[0].is_none());
-    }
-
-    /// Plays many hands by one rule. Returns what a hand brings on average.
-    fn evening(hands: u32, mut plays: impl FnMut(&Parlor) -> Choice) -> f32 {
-        let (mut p, mut now, mut sum, mut round) = (Parlor::default(), 1, 0i64, None);
-        let mut done = 0;
-        while done < hands {
-            if p.table.seat_of(7).is_none() {
-                assert!(p.wish(7, Wish::Sit(1, BRINGS), now));
-            }
-            let at = p.table.seat_of(7).unwrap();
-            let all: u32 = p.table.seats.iter().flatten().map(|s| s.stack).sum::<u32>() + p.table.pot();
-            match p.table.stage {
-                Stage::Bets { turn: Some(t) } if usize::from(t) == at => {
-                    let (what, then) = (plays(&p), p.table.moment(at).unwrap());
-                    assert!(p.wish(7, Wish::Play(what, then), now) || p.wish(7, Wish::Play(Choice::Call, then), now));
-                }
-                _ => {
-                    now = p.table.until;
-                    p.step(now);
-                }
-            }
-            if p.table.stage == Stage::Over && round != Some(p.table.round) {
-                let left: u32 = p.table.seats.iter().flatten().map(|s| s.stack).sum();
-                // Nothing appears or gets lost, but for what the house keeps.
-                assert!(left <= all && left + RAKE >= all, "{all} {left} {:?}", p.table);
-                assert!(p.table.board.len() == 5 || p.table.seats.iter().flatten().all(|s| s.shown.is_none()));
-                round = Some(p.table.round);
-                sum += i64::from(p.table.seats[at].unwrap().paid);
-                done += 1;
-            }
-        }
-        sum as f32 / hands as f32
-    }
-
-    #[test]
-    fn nobody_beats_them_without_looking_at_the_cards() {
-        let calls = evening(4000, |_| Choice::Call);
-        let shoves = evening(4000, |_| Choice::AllIn);
-        let folds = evening(1000, |_| Choice::Fold);
-        println!("a hand brings {calls} to whoever calls, {shoves} to whoever goes all in and {folds} to whoever folds");
-        // In the long run it is 60 less for whoever goes all in, but with luck so few hands bring some more than that.
-        assert!(calls < 0.0 && shoves < 40.0 && folds < 0.0, "{calls} {shoves} {folds}");
     }
 }

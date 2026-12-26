@@ -350,6 +350,14 @@ mod tests {
         }
         let many = Lobbies { lobbies: vec![lobby(); MAX_LISTED + 1], ..Default::default() };
         assert_eq!(decode_lobbies(&encode_lobbies(&many)), Err(Error::Malformed));
+
+        let longest = default_lobby_name(&"W".repeat(99));
+        assert_eq!(clean_lobby_name(&longest).as_ref(), Some(&longest));
+        assert_eq!(clean_lobby_name(" \u{200b}\n"), None);
+        let hello = crate::Enter::Join { code: "ACDE3".into(), password: Password("hunter2".into()) };
+        assert!(!format!("{hello:?}").contains("hunter2"));
+        assert!(!Password("x".repeat(PASSWORD_LENGTH + 1)).is_valid());
+        assert!(Password("ü ß 🙂".into()).is_valid() && !Password("a\0".into()).is_valid());
     }
 
     /// A course that isn't finished can't be opened, not even by a client that knows its number.
@@ -370,16 +378,5 @@ mod tests {
             }
             assert_eq!(house.allows(&Setup { road, ..usual }), open, "{it:?}");
         }
-    }
-
-    #[test]
-    fn names_fit_and_passwords_stay_hidden() {
-        let longest = default_lobby_name(&"W".repeat(99));
-        assert_eq!(clean_lobby_name(&longest).as_ref(), Some(&longest));
-        assert_eq!(clean_lobby_name(" \u{200b}\n"), None);
-        let hello = crate::Enter::Join { code: "ACDE3".into(), password: Password("hunter2".into()) };
-        assert!(!format!("{hello:?}").contains("hunter2"));
-        assert!(!Password("x".repeat(PASSWORD_LENGTH + 1)).is_valid());
-        assert!(Password("ü ß 🙂".into()).is_valid() && !Password("a\0".into()).is_valid());
     }
 }

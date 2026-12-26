@@ -315,6 +315,13 @@ impl Store {
         Ok(Self { db, seen: RefCell::default(), replays: i64::MAX })
     }
 
+    /// Without waiting for the disk each time, for tests that keep hundreds of rounds.
+    #[cfg(test)]
+    pub fn in_a_hurry(self) -> Self {
+        self.db.pragma_update(None, "synchronous", "OFF").unwrap();
+        self
+    }
+
     /// The layout of this week, made up now if it has just begun.
     pub fn week(&mut self, number: u32, fresh: [u8; 16]) -> Result<Week> {
         self.db.execute("INSERT OR IGNORE INTO weeks(number, root) VALUES(?1, ?2)", params![number, fresh])?;

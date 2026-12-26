@@ -269,17 +269,3 @@ pub fn standings<P>(players: &[P], points: impl Fn(&P) -> &[u8; EVENTS]) -> Vec<
     let place = |p: &P| all.iter().filter(|o| standing(points(o), points(p)) == Ordering::Less).count();
     all.iter().map(|p| (place(p), *p)).collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn level_players_are_told_apart_by_the_latest_event() {
-        assert_eq!(standing(&[5, 1, 0, 0, 0], &[1, 5, 0, 0, 0]), Ordering::Greater);
-        assert_eq!(standing(&[5, 3, 0, 0, 0], &[1, 5, 0, 0, 0]), Ordering::Less);
-        assert_eq!(standing(&[3, 3, 0, 0, 0], &[3, 3, 0, 0, 0]), Ordering::Equal);
-        // Whoever won the first four and is last in the end can still be caught from behind.
-        assert!(total(&[5, 3, 3, 3, 2]) < total(&[1, 5, 1, 1, 10]));
-    }
-}

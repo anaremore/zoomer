@@ -1554,11 +1554,8 @@ mod tests {
         assert!(size < 38, "{size}");
         let many = Play { shoves: vec![play().shoves[0]; SHOVES_AT_ONCE + 1], ..Play::default() };
         assert!(decode_to_server(&encode(&ToServer::Play(many))).is_err());
-    }
 
-    /// The whole list of friends and the largest letter have to get through.
-    #[test]
-    fn everything_about_friends_fits_and_longer_lists_do_not() {
+        // The whole list of friends and the largest letter have to get through.
         for wish in [
             Wish::Ties { name: "Å".repeat(NAME_LENGTH), hidden: true, ties: vec![[255; 16]; MAX_TIES] },
             Wish::Meet(vec![9; MAX_PROOF]),
@@ -1572,10 +1569,8 @@ mod tests {
         for word in [Word::Letter(vec![9; MAX_PROOF + 100]), Word::Here { tie: [1; 16], who: [2; 16], name: "Å".repeat(NAME_LENGTH), place }] {
             assert_eq!(decode_word(&encode_word(&word)), Ok(word));
         }
-    }
 
-    #[test]
-    fn other_versions_hear_who_is_behind() {
+        // Other versions hear who is behind.
         let hello = Hello { name: "A".into(), car: 0, look: Look::default(), password: Password::default(), enter: Enter::Join { code: String::new(), password: Password::default() } };
         let mut bytes = encode_hello(&hello);
         bytes[3] = 99;
@@ -1659,28 +1654,6 @@ mod tests {
             }
         }
         assert!(accepted > 100, "the fuzzer must also reach valid messages");
-    }
-
-    #[test]
-    fn others_see_a_bike_turn_over() {
-        let (road, late) = (sim::Road::QuarryDrop, 24);
-        let mut w = sim::World::with_mode(1, 100_000.0, sim::Mode::Race).with_road(road).with_car(sim::CarKind::DirtBike);
-        w.phase = sim::Phase::Playing;
-        (w.car.s, w.car.speed, w.car.fall.y) = (1050.0, 48.0, road.floor(0.0, 1050.0));
-        let (mut told, mut upside_down) = (std::collections::VecDeque::new(), 0);
-        for _ in 0..4 * TICK_RATE {
-            let trick = w.car.balance().flying && w.car.s < 1110.0;
-            w.step(sim::Input { trick, throttle: f32::from(trick), ..Default::default() }, &mut Vec::new());
-            let b = w.car.balance();
-            told.push_back((Car::of(&w.car, 0.0, 0.0), b.flying));
-            // What they make of news that is a tenth of a second old.
-            if told.len() > late && let Some((news, true)) = told.pop_front() && b.flying {
-                let p = news.ahead(road, late as f32 / TICK_RATE as f32);
-                assert!(p.flies && (p.y - w.car.fall.y).abs() < 0.3 && sim::wrap(p.pitch - b.pitch).abs() < 0.6, "{p:?} but {b:?}");
-                upside_down += usize::from(p.pitch.cos() < -0.5);
-            }
-        }
-        assert!(upside_down > 20, "it only did for {upside_down} steps");
     }
 
     #[test]

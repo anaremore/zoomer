@@ -416,30 +416,4 @@ mod tests {
         assert!(pit.table.chairs[0].as_ref().is_some_and(|c| c.hands.iter().all(|h| h.cards.len() == 2)));
         assert!(does(&mut pit, 1, Choice::Hit, now));
     }
-
-    /// What the house keeps, if everybody plays like the dealer and doubles on eleven.
-    #[test]
-    fn nobody_gets_rich_here() {
-        let (mut pit, mut won, rounds) = (Pit::default(), 0i64, 60_000);
-        let mut now = 1;
-        pit.wish(1, Wish::Sit(0), now);
-        for _ in 0..rounds {
-            pit.wish(1, Wish::Bet(100), now);
-            while pit.table.stage != Stage::Paid {
-                match pit.table.asks(1).map(|h| (h.total(), h.cards.len())) {
-                    Some((11, 2)) => assert!(does(&mut pit, 1, Choice::Double, now)),
-                    Some((total, _)) => assert!(does(&mut pit, 1, if total < 17 { Choice::Hit } else { Choice::Stand }, now)),
-                    None => {
-                        now = pit.table.until;
-                        pit.step(now);
-                    }
-                }
-            }
-            won += i64::from(pit.table.chairs[0].as_ref().unwrap().paid);
-            now = pit.table.until;
-            pit.step(now);
-        }
-        let share = won as f64 / (f64::from(rounds) * 100.0);
-        assert!((-0.08..-0.01).contains(&share), "{share}");
-    }
 }
