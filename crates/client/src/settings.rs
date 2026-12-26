@@ -569,7 +569,6 @@ impl Settings {
         outfit
     }
 
-    /// The car for a round alone: a bike from the shop while that is being tried.
     /// The car after this one among those they own, or the one before it.
     pub fn next_car(&self, by: i32) -> Option<CarKind> {
         let count = CarKind::GARAGE.len() as i32;
@@ -577,6 +576,7 @@ impl Settings {
         (1..count).map(|i| CarKind::GARAGE[(at + by * i).rem_euclid(count) as usize]).find(|c| self.owns(*c))
     }
 
+    /// The car for a round alone: a bike from the shop while that is being tried.
     pub fn drives(&self) -> CarKind {
         self.trial.and_then(|key| shop::BIKES.into_iter().find(|b| car_key(*b) == key)).unwrap_or(self.car)
     }

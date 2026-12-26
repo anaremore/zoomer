@@ -45,7 +45,7 @@ const CUP_REST: f32 = 0.028;
 /// Seconds until the tune, at the latest, if a ball won't lie still in the cup.
 const PATIENCE: f32 = 1.2;
 
-/// How glad the guests are about a ball that is in, 0..1. Counts holes from 0. They show it too, see `palace/crowd.rs`.
+/// How glad the guests are about a ball that is in, 0..1. Counts holes from 0. They show it too, see `crowd.rs`.
 pub fn gladness(hole: u8, strokes: u32) -> f32 {
     let par = sim::putt::holes()[usize::from(hole) % HOLES].par;
     let cheer = match strokes {

@@ -262,7 +262,7 @@ const GS5: f32 = 830.61;
 const B5: f32 = 987.77;
 const E6: f32 = 1318.51;
 
-/// In one: trumpets, a drum and everything. `Park::cheer` has the crowd.
+/// In one: trumpets, a drum and everything. `crowd.rs` has the crowd.
 pub fn ace() -> [Shot; 4] {
     // Note, beginning, and how long it lasts.
     const TUNE: [(f32, f32, f32); 8] = [

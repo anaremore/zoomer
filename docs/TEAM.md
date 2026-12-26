@@ -4,7 +4,7 @@ Read `PROMPT.md` for the design. These rules keep parallel work from colliding.
 
 | Area | Owns | Touches lightly |
 |---|---|---|
-| Audio | `client/src/audio*`, `client/assets/` | nothing else |
+| Audio | `client/src/audio*`, `music/` | nothing else |
 | Menus | `client/src/menu*`, `settings.rs`, `hud.rs` | `main.rs`, `input.rs` |
 | Multiplayer | `crates/protocol`, `crates/server`, `client/src/net*` | `main.rs`, `scene.rs`, `sim` |
 

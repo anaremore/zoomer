@@ -2,7 +2,7 @@
 //!
 //! There is nothing to win and no end, so no round here is on any leaderboard. The lot lies around the start grid, from
 //! the street behind it to the front of the mall, as wide as `HALF`. Cars drive and break as anywhere, in any
-//! direction, but nobody is thrown out or runs out of lives. What stands about is in `SOLIDS` and `PARKED`, all of it as solid as a wall.
+//! direction, but nobody is thrown out or runs out of lives. What stands about is in `solids` and `PARKED`, all of it as solid as a wall.
 
 use crate::*;
 

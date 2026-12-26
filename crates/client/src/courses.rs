@@ -16,7 +16,7 @@
 //! 6. `finish`: what stands at the hole or the finish line. `None` for the ordinary green
 //!    and banner.
 //! 7. `music`: which folder of songs is played there.
-//! 8. `gate`: whether the ordinary start gate stands there. The lamps hang where `scene::start` says.
+//! 8. `gate`: whether the ordinary start gate stands there. The lamps hang where `scene::start_gate` says.
 //!
 //! A course that builds the road at the hole itself gets the hole cut out of its flat ground
 //! in golf; its `finish` still has to call `cup::inside`.

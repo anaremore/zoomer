@@ -2152,7 +2152,6 @@ fn person(v: &View, rows: Rows) -> Vec<El> {
 
 // --------------------------------------------------------------- Settings
 
-/// A newer version of the game: what it brings, how far along it is, and what went wrong.
 /// What goes on while an update downloads, more or less. The next one every few percent.
 const PACKING: [&str; 13] = [
     "Pumping up the giant pink ball",
@@ -2170,6 +2169,7 @@ const PACKING: [&str; 13] = [
     "Folding everybody into the car",
 ];
 
+/// A newer version of the game: what it brings, how far along it is, and what went wrong.
 fn update(v: &View, rows: Rows) -> Vec<El> {
     const WIDTH: f32 = 860.0;
     let lead = |text: String| bold(text, 32.0, CREAM).inset();
