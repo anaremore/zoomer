@@ -373,10 +373,10 @@ pub fn pickup(paint: Rgb) -> Shape {
     m.cube(v(0.90, 0.92, 2.60), v(0.13, 0.28, 0.07), TAIL);
     m.cube(v(0.90, 0.74, 2.60), v(0.13, 0.07, 0.07), AMBER);
     m.surface(Surface::Lit);
-    // Mirrors on long arms.
-    housing(&mut m, v(1.13, 1.22, -0.75), TRUCK_MIRROR, 0.10, SEAL);
-    for y in [1.16, 1.28] {
-        m.rod(v(0.90, y, -0.80), v(1.08, y, -0.76), 0.012, 4, SEAL);
+    // Mirrors on long arms, clear of the door as the driver sees them.
+    housing(&mut m, v(1.13, 1.34, -0.75), TRUCK_MIRROR, 0.10, SEAL);
+    for (low, high) in [(1.03, 1.28), (1.10, 1.40)] {
+        m.rod(v(0.94, low, -0.80), v(1.08, high, -0.76), 0.012, 4, SEAL);
     }
     m.cube(v(1.0, 0.36, 2.36), v(0.24, 0.30, 0.025), RUBBER);
     roof(&mut m, CarKind::Pickup, paint);

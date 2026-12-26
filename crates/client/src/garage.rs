@@ -338,7 +338,7 @@ pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Frame, (f32, f32))> {
         CarKind::Muscle => (v(1.07, 0.89, 0.036), DOOR_MIRROR),
         CarKind::Dogleg => (v(1.00, 0.96, -0.334), DOOR_MIRROR),
         CarKind::Police => (v(1.07, 0.95, -0.414), DOOR_MIRROR),
-        CarKind::Pickup => (v(1.13, 1.22, -0.704), fleet::TRUCK_MIRROR),
+        CarKind::Pickup => (v(1.13, 1.34, -0.704), fleet::TRUCK_MIRROR),
         CarKind::Sedan | CarKind::Taxi => (v(0.94, 0.98, -0.614), DOOR_MIRROR),
         CarKind::Van => (v(1.03, 1.39, -2.034), DOOR_MIRROR),
         CarKind::Woodie => (v(0.96, 1.13, -0.504), DOOR_MIRROR),
