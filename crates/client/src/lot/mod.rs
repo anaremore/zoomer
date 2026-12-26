@@ -11,6 +11,7 @@ use sim::{CarKind, Kind, Road, meet};
 
 use crate::{
     Game,
+    bass::Bass,
     art::{Ink, Lamp, Palette, Rgb, Shape, Surface, scatter, tone},
     courses::{CourseLook, Piece},
     crowd::{Holds, Seat, Way},
@@ -355,6 +356,8 @@ enum How {
     Run { turn: usize, of: usize },
     /// Across the desert behind the street, with the wind.
     Roll,
+    /// A loudspeaker, with the bass. `grows` is by how much the middle of it swells.
+    Thump { home: Transform, grows: f32 },
     /// In time with the music. Which moves depends on the song, and those with the same number have the same ones.
     /// 0 is the one behind the records.
     Dance { with: u32 },
@@ -390,6 +393,12 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         let spot = commands.spawn((tag.clone(), stand(x, y, s, turn), Visibility::default())).id();
         let person = rig::spawn(commands, meshes, ink, &Character::random(i as u32 * 97 + 613), spot, 0, None, false);
         commands.entity(person).insert(Moves(How::Dance { with }));
+    }
+    for (place, r) in stage::cones() {
+        let home = stand(booth.x, 0.0, booth.s, 0.0) * place;
+        for (shape, grows) in [(stage::cone(r), 0.0), (stage::cap(r), 0.45)] {
+            commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Thump { home, grows })));
+        }
     }
 }
 
@@ -435,7 +444,7 @@ fn records(beat: f32) -> rig::Pose {
     pose
 }
 
-pub fn animate(time: Res<Time>, game: Res<Game>, groove: Res<Groove>, mut things: Query<(&Moves, &mut Transform, Option<&mut Person>)>) {
+pub fn animate(time: Res<Time>, game: Res<Game>, (groove, bass): (Res<Groove>, Res<Bass>), mut things: Query<(&Moves, &mut Transform, Option<&mut Person>)>) {
     if game.paused || !game.world.is_meet() {
         return;
     }
@@ -474,6 +483,7 @@ pub fn animate(time: Res<Time>, game: Res<Game>, groove: Res<Groove>, mut things
                 let hop = (now * 2.1).sin().abs() * 0.45;
                 *place = stand(x, 0.45 + hop, sim::casino::FROM - 23.0 + (x * 0.11).sin() * 1.5, 0.0) * Transform::from_rotation(Quat::from_rotation_z(-x * 1.7) * Quat::from_rotation_x((x * 0.3).sin() * 0.4));
             }
+            How::Thump { ref home, grows } => *place = *home * Transform::from_xyz(0.0, 0.0, 0.05 * bass.hit).with_scale(Vec3::splat(1.0 + grows * bass.hit)),
             How::Dance { with } => {
                 if let Some(mut person) = person {
                     person.pose = moves(groove.song, with, groove.beat);

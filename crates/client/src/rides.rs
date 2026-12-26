@@ -227,9 +227,18 @@ pub fn driven(kind: Kind, color: u32) -> Shape {
 /// Takes the posts beside the windshield off a body. They are as wide as looks right from outside, and right in
 /// front of the driver, who has slim ones in the cabin instead.
 pub fn front_posts(kind: CarKind, body: &Shape) -> Option<(Shape, Shape)> {
-    // Where the windshield begins and ends: how high, and how far ahead. Then how far out the posts are: the mirrors
-    // come right after them.
-    let (low, high, out) = match kind {
+    let (low, high, out) = windshield(kind)?;
+    Some(body.split(|p| {
+        let t = (p.y - low.0) / (high.0 - low.0);
+        let z = p.z - (low.1 + (high.1 - low.1) * t);
+        p.y > low.0 - 0.025 && p.y < high.0 - 0.045 && (-0.06..0.20).contains(&z) && p.x.abs() > 0.45 && p.x.abs() < out
+    }))
+}
+
+/// Where the windshield begins and ends: how high, and how far ahead. Then how far out the posts are: the mirrors
+/// come right after them.
+fn windshield(kind: CarKind) -> Option<((f32, f32), (f32, f32), f32)> {
+    Some(match kind {
         CarKind::Taxi | CarKind::Sedan => ((0.875, -0.92), (1.43, -0.22), 0.826),
         CarKind::Woodie => ((1.03, -0.78), (1.70, -0.34), 0.856),
         CarKind::Van => ((1.17, -2.52), (2.26, -2.02), 0.966),
@@ -238,12 +247,19 @@ pub fn front_posts(kind: CarKind, body: &Shape) -> Option<(Shape, Shape)> {
             ((1.73, -1.08 - ahead), (3.0, -0.66 - ahead), 1.166)
         }
         _ => return None,
+    })
+}
+
+/// The roof: half its width, where it begins and ends, and how high it is.
+pub fn roof(kind: CarKind) -> Option<((f32, f32, f32), f32)> {
+    let (_, (y, front), _) = windshield(kind)?;
+    let (w, long) = match kind {
+        CarKind::Truck => (1.02, 1.76),
+        CarKind::Van => (0.84, 4.54),
+        CarKind::Woodie => (0.74, 2.60),
+        _ => (0.64, 1.08),
     };
-    Some(body.split(|p| {
-        let t = (p.y - low.0) / (high.0 - low.0);
-        let z = p.z - (low.1 + (high.1 - low.1) * t);
-        p.y > low.0 - 0.025 && p.y < high.0 - 0.045 && (-0.06..0.20).contains(&z) && p.x.abs() > 0.45 && p.x.abs() < out
-    }))
+    Some(((w, front, front + long), y))
 }
 
 /// The inside of the posts and the roof.

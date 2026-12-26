@@ -223,6 +223,11 @@ pub fn hollow(kind: CarKind) -> Option<(f32, f32, f32)> {
     }
 }
 
+/// The roof, for those who sit under it: half its width, where it begins and ends, and how high it is.
+pub fn roof(kind: CarKind) -> Option<((f32, f32, f32), f32)> {
+    fleet::windows(kind).map(|top| (top.high, top.y.1)).or_else(|| rides::roof(kind))
+}
+
 /// The posts between the body and the roof, which only outside views need.
 pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
     if kind == CarKind::Coupe {
@@ -307,10 +312,10 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
     // Where there is no windshield frame to hide it, it ends where the hood does.
     let front = hollow(kind).filter(|_| open).map_or(-1.08, |h| (h.1 - eye.z).max(-1.08));
     panels::build(&mut m, kind, paint, (middle, w, front));
-    let roof = (!open).then_some(spec.height - 0.05 - eye.y);
+    let corner = roof(kind).map(|((w, front, _), y)| v(w, y, front));
     // A golf cart has none.
     if kind != CarKind::GolfCart && !kind.is_bike() {
-        panels::doors(&mut m, kind, paint, (middle, spec.half_width * 0.9), roof);
+        panels::doors(&mut m, kind, paint, (middle, spec.half_width * 0.9), corner.map(|c| c - v(0.0, eye.y, eye.z)));
     }
     if !open {
         m.cube(v(middle, -0.95, -0.1), v(w * 2.0, 0.05, 2.0), DARK);

@@ -162,15 +162,16 @@ pub fn covers(kind: CarKind, paint: Rgb) -> (Rgb, Rgb, Rgb) {
     (it.shell, cover, seam)
 }
 
-/// The doors from inside, and the posts of the windshield. `up` is where the roof is, if there is one.
-pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), up: Option<f32>) {
+/// The doors from inside, and the posts of the windshield. `roof` is its front corner, if there is one: how far from
+/// the middle of the car, and how high and how far ahead of the eyes.
+pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), roof: Option<Vec3>) {
     let it = look(kind);
     let (shell, cover, seam) = covers(kind, paint);
     let (low, top) = (shade(shell, 0.72), shade(shell, EDGE));
     // Inside the edge of the body, which would show through.
     let w = crate::garage::hollow(kind).map_or(w, |h| w.min(h.0 + 0.045));
     // No further ahead than the dashboard goes.
-    let ahead = crate::garage::hollow(kind).filter(|_| up.is_none()).map_or(-1.05, |h| (h.1 - crate::garage::fit(kind).eye.z).clamp(-1.05, -0.72));
+    let ahead = crate::garage::hollow(kind).filter(|_| roof.is_none()).map_or(-1.05, |h| (h.1 - crate::garage::fit(kind).eye.z).clamp(-1.05, -0.72));
     m.indoors();
     for side in [-1.0f32, 1.0] {
         let x = middle + side * w;
@@ -233,15 +234,18 @@ pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), 
                 turned(m, end, &[(0.012, 0.0), (0.015, 0.010), (0.014, 0.028), (0.0, 0.032)], 12, |_| INK);
             });
         }
-        // Posts that lean back to the roof. What looks back is lighter than what looks across.
-        let Some(up) = up else { continue };
-        let (mut post, mut back) = (Shape::new(), Shape::new());
-        for (it, color) in [(&mut post, shade(shell, 1.04)), (&mut back, top)] {
-            it.indoors().block_at(x * 0.99, (-0.25, up), (0.045, -1.05, -0.95), (0.04, -0.48, -0.40), color);
+        // Posts that lean back and inwards to the corner of the roof, and end inside it. What looks back is lighter than
+        // what looks across.
+        let Some(roof) = roof else { continue };
+        let head = v(middle + side * (roof.x - 0.085), roof.y - 0.018, roof.z + 0.095);
+        let ends = [(v(x * 0.99, -0.25, -1.0), 0.045, 0.05), (head, 0.04, 0.045)];
+        let p = |right: f32, end: usize, back: f32| {
+            let (at, wide, deep) = ends[end];
+            at + v(right * wide, 0.0, back * deep)
+        };
+        for (a, b, color) in [((-1.0, 1.0), (1.0, 1.0), top), ((1.0, 1.0), (1.0, -1.0), shade(shell, 1.04)), ((1.0, -1.0), (-1.0, -1.0), shade(shell, 1.04)), ((-1.0, -1.0), (-1.0, 1.0), shade(shell, 1.04))] {
+            m.quad(p(a.0, 0, a.1), p(b.0, 0, b.1), p(b.0, 1, b.1), p(a.0, 1, a.1), color);
         }
-        post.take(|f| f.way().z > 0.45);
-        back.take(|f| f.way().z <= 0.45);
-        m.add(&post, Transform::IDENTITY).add(&back, Transform::IDENTITY);
     }
 }
 

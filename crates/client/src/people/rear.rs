@@ -50,15 +50,17 @@ pub fn build(kind: CarKind, paint: Rgb) -> Shape {
     }
     seat::furnish(&mut m, kind);
     if let Some(top) = fleet::windows(kind) {
-        // The posts, which are left out in front of the driver, and what is over their head.
+        // The posts, which are left out in front of the driver.
         top.lining(&mut m, eye.z + 0.20, shade(shell, 1.1));
-        let (mut w, mut front, back) = top.high;
+    }
+    // What is over their head. The posts in front end above it.
+    if let Some(((mut w, mut front, back), high)) = garage::roof(kind) {
         // The cab of the ice cream van has no roof of its own but a lip, which reaches a little further.
         if kind == CarKind::IceCream {
             (w, front) = (w + 0.025, front - 0.032);
         }
         // Right up to the edge of the roof over the windshield, and as round, or they would see the sky in between.
-        let half = Top::ring((w, front - 0.012, back), top.y.1 - 0.066, 0.16);
+        let half = Top::ring((w, front - 0.012, back), high - 0.066, 0.16);
         for two in half.windows(2) {
             let [a, b] = [two[0], two[1]];
             let across = |p: Vec3| Vec3::new(-p.x, p.y, p.z);

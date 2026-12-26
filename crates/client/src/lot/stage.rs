@@ -126,7 +126,7 @@ fn table(m: &mut Shape) {
         m.cube(v(x, high - 0.05, front + 0.03), v(0.2, 0.17, 0.05), METAL);
         m.cube(v(x, high - 0.06, front + 0.065), v(0.08, 0.1, 0.03), CHROME);
     }
-    neon(m, Face::Block, "DJ MULLIGAN", v(0.0, 0.95, front + 0.03), 0.66, 3.2, LIME);
+    logo(m, v(0.0, 0.955, front));
     // Two decks, seen by him with the arm on the right.
     let top = high + 0.045;
     for x in [-0.98, 0.98] {
@@ -158,15 +158,55 @@ fn table(m: &mut Shape) {
     }
 }
 
+/// A golf ball that listens to music, with what he is on it as others have a number there, and his name in light.
+fn logo(m: &mut Shape, at: Vec3) {
+    const R: f32 = 0.31;
+    const DEEP: f32 = 0.11;
+    neon(m, Face::Script, "Mulligan", at + v(0.46, 0.055, 0.03), 0.94, 2.2, LIME);
+    let c = at + v(-1.20, -0.06, 0.0);
+    m.indoors().sphere(c, v(R, R, DEEP), (14, 32), |_, _| CREAM);
+    // Dimples, where there is no word: they lie on the ball, however it bends.
+    for i in 0..81 {
+        let (row, k) = (i / 9 - 4, i % 9 - 4);
+        let q = Vec2::new(k as f32 + if row % 2 == 0 { 0.0 } else { 0.5 }, row as f32 * 0.87) * 0.235;
+        if q.length() > 0.88 || q.x.abs() < 0.62 && q.y.abs() < 0.40 {
+            continue;
+        }
+        let up = v(q.x / R, q.y / R, (1.0 - q.length_squared()).sqrt() / DEEP).normalize();
+        let mut it = Shape::new();
+        signs::disk(it.indoors(), Vec3::ZERO, 0.021, 0xD3C3AC);
+        let on = c + v(q.x * R, q.y * R, (1.0 - q.length_squared()).sqrt() * DEEP) + up * 0.004;
+        m.add(&it, Transform::from_translation(on).with_rotation(Quat::from_rotation_arc(Vec3::Z, up)));
+    }
+    signs::write(m, Face::Block, "DJ", c + Vec3::Z * (DEEP + 0.004), 0.27, 0.34, 0x2A2148);
+    // The headphones: a band over it, and a cup on each ear.
+    m.glowing();
+    let band: Vec<Vec3> = (0..=16).map(|i| i as f32 / 16.0 * PI).map(|a| c + v(a.cos() * (R + 0.045), a.sin() * (R + 0.055), 0.05)).collect();
+    pipe(m, &band, 0.024, 8, LIME);
+    m.lit();
+    for side in [-1.0f32, 1.0] {
+        slab_up(m, c + v(side * (R - 0.005), -0.02, 0.0), (0.07, 0.23), 0.115, HOLLOW);
+        m.glowing();
+        slab_up(m, c + v(side * (R + 0.06), -0.02, 0.0), (0.10, 0.27), 0.12, LIME);
+        m.lit();
+    }
+}
+
+/// A round-cornered piece that stands out of a wall, towards +z.
+fn slab_up(m: &mut Shape, at: Vec3, size: (f32, f32), deep: f32, color: Rgb) {
+    let mut it = Shape::new();
+    it.numbered(m.number());
+    plate(&mut it, &[Corner::Round(0.035).outline(size)], (0.0, deep), (color, signs::fade(color, 0x1E1838, 0.35)), false);
+    m.add(&it, Transform::from_translation(at));
+}
+
 /// A bass box as wide as it can be, and on it a narrower one, turned to those who listen.
 fn speakers(m: &mut Shape, side: f32) {
     let feet = |m: &mut Shape, w: f32, z: f32| for x in [-w, w] {
         m.cube(v(x, 0.025, z), v(0.16, 0.05, 0.16), RUBBER);
     };
     let cone = |m: &mut Shape, at: Vec3, r: f32| {
-        turned(m, at, &[(r, 0.0), (r, 0.075), (r * 0.88, 0.085), (r * 0.84, 0.07)], 22, |_| 0x6B5C8C);
-        turned(m, at, &[(r * 0.84, 0.07), (r * 0.36, 0.01)], 22, |_| 0x3A3352);
-        turned(m, at, &[(r * 0.36, 0.01), (r * 0.24, 0.05), (0.0, 0.07)], 14, |_| 0x7A6C9C);
+        turned(m, at, &[(r, 0.0), (r, 0.095), (r * 0.88, 0.115), (r * RIM, 0.10), (r * RIM, 0.02)], 22, |_| 0x6B5C8C);
     };
     let cabinet = |m: &mut Shape, (w, h, d): (f32, f32, f32)| {
         // Its sides, and a frame before a face that lies deeper.
@@ -210,6 +250,36 @@ fn speakers(m: &mut Shape, side: f32) {
     top.cube(v(side * (w / 2.0 + 0.02), 0.13, 0.0), v(0.03, 0.045, 0.24), METAL);
     it.add(&top, Transform::from_xyz(0.0, 0.05 + high / 2.0, 0.0));
     m.add(&it, Transform::from_xyz(-side * 0.02, 0.05 + h, 0.02).with_rotation(Quat::from_rotation_y(-side * 0.21)));
+}
+
+/// How wide a cone is in the ring that holds it.
+const RIM: f32 = 0.84;
+
+/// Where the cones of the loudspeakers are, and how large, for they move with the bass. Each looks along its +z.
+pub fn cones() -> impl Iterator<Item = (Transform, f32)> {
+    [-1.0f32, 1.0].into_iter().flat_map(|side| {
+        let foot = Transform::from_xyz(side * 3.02, DECK, 0.42);
+        let top = Transform::from_xyz(-side * 0.02, 1.07, 0.02).with_rotation(Quat::from_rotation_y(-side * 0.21));
+        [
+            (foot * Transform::from_xyz(-0.34, 0.56, 0.415), 0.31),
+            (foot * Transform::from_xyz(0.34, 0.56, 0.415), 0.31),
+            (foot * top * Transform::from_xyz(0.0, 0.46, 0.275), 0.34),
+        ]
+    })
+}
+
+/// One of them, at rest.
+pub fn cone(r: f32) -> Shape {
+    let mut m = Shape::new();
+    turned(&mut m, Vec3::ZERO, &[(r * RIM, 0.055), (r * 0.30, 0.008)], 22, |_| 0x3A3352);
+    m
+}
+
+/// What is in the middle of it, which jumps the most.
+pub fn cap(r: f32) -> Shape {
+    let mut m = Shape::new();
+    turned(&mut m, Vec3::ZERO, &[(r * 0.36, 0.01), (r * 0.24, 0.05), (0.0, 0.07)], 14, |_| 0x7A6C9C);
+    m
 }
 
 /// Four pipes with others across, from one place to another. `out` is where one of its sides looks.
