@@ -1806,6 +1806,10 @@ impl World {
     fn respawn(&mut self) {
         // They may choose their help again, as it may be rolling already.
         self.riding = None;
+        if let Some(flight) = &mut self.quarry {
+            // The one that ended in a wreck pays nothing.
+            flight.ticks = 0;
+        }
         if let Some(round) = &self.putt {
             let (x, s) = round.row.car(round.hole, self.me.into());
             self.car = Car { x, s, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
