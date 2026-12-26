@@ -423,7 +423,8 @@ struct Piece(usize);
 
 #[derive(Default)]
 struct Hold {
-    kind: Option<CarKind>,
+    /// What we drive, and whether it is a lowrider of the club, which has no luggage.
+    kind: Option<(CarKind, bool)>,
     hole: Option<usize>,
     /// Whether we were dead.
     dead: bool,
@@ -450,26 +451,28 @@ fn carry(
     mut pieces: Query<(Entity, &Piece, &mut Transform, &mut Visibility)>,
     (mut hold, mut aside): (Local<Hold>, Local<Aside<Hold>>),
     // The pieces that there are, in whichever world.
-    mut made: Local<Option<CarKind>>,
+    mut made: Local<Option<(CarKind, bool)>>,
 ) {
     aside.turn(game.film.take(), &mut hold);
     let game = &mut *game;
     let (w, hold) = (&game.world, &mut *hold);
     let kind = w.car.kind;
+    let what = (kind, crate::rough::crew::style(w, w.ride).is_some());
     // Somebody picks everything up between two holes, and when the car is put back on the felt.
     let hole = w.putt.as_ref().map(|round| round.hole);
     let tough = if hole.is_some() { ON_FELT } else { 1.0 };
     let down = crate::palace::is_down(w);
     // Nor does a car come back from the dead without its load.
     let was_dead = std::mem::replace(&mut hold.dead, matches!(w.life, Life::Dying(_)));
-    if hold.kind != Some(kind) || w.time < hold.time || hold.hole != hole || hold.down && !down || was_dead && !hold.dead {
-        (hold.kind, hold.hole, hold.down) = (Some(kind), hole, false);
+    if hold.kind != Some(what) || w.time < hold.time || hold.hole != hole || hold.down && !down || was_dead && !hold.dead {
+        (hold.kind, hold.hole, hold.down) = (Some(what), hole, false);
         hold.before = None;
+        let load = if what.1 { Vec::new() } else { things(kind) };
         hold.things =
-            things(kind).into_iter().map(|t| (t, State::Tied(Vec3::ZERO, Vec3::ZERO, 0.0))).collect();
+            load.into_iter().map(|t| (t, State::Tied(Vec3::ZERO, Vec3::ZERO, 0.0))).collect();
     }
     // In every frame: a clip may have put the load of another car there, and the real round knows nothing of it.
-    if made.replace(kind) != Some(kind) {
+    if made.replace(what) != Some(what) {
         pieces.iter().for_each(|(e, ..)| commands.entity(e).despawn());
         for (i, (thing, _)) in hold.things.iter().enumerate() {
             let mut m = Shape::new();
