@@ -29,8 +29,8 @@
    curl -fsSL https://raw.githubusercontent.com/anaremore/zoomer/main/scripts/get-mac.sh | sh
    ```
 3. With friends: one of you [runs a server](docs/SERVER.md), and everybody types its address once, in **Multiplayer**.
-   Then **Open a lobby**. The others see it in the list or type its code. Up to four can play,
-   and everyone needs the same version.
+   Then **Open a lobby**. The others see it in the list or type its code. Up to four can play, six
+   in a race or on the Downhill, and everyone needs the same version.
 
 It runs on Windows 10 and 11, on Macs with Apple silicon and on Linux, where it has hardly been played yet. `Read me first.txt` in the
 download has the rest, also what to do if something goes wrong.
@@ -104,7 +104,7 @@ No clock and no finish line. Park, show what you drive, and walk around with you
     <td width="50%" valign="top"><img src="docs/pictures/on-foot.jpg" width="100%" alt="The driver walks along the beach, with the car parked behind them"><br><b>You can get out.</b> At any speed. Repair your car, put it back on its wheels, borrow somebody else's, or stop the traffic by standing in it. This doesn't always work.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/match.jpg" width="100%" alt="A pink car and a motorcycle at the start of a race on the beach road, with green lights above them"><br><b>Matches for up to four,</b> with voice chat, friends, emotes, and bots for empty seats. Everybody may hit everybody's ball.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/match.jpg" width="100%" alt="A pink car and a motorcycle at the start of a race on the beach road, with green lights above them"><br><b>Matches for up to six,</b> with voice chat, friends, emotes, and bots for empty seats. Everybody may hit everybody's ball.</td>
     <td width="50%" valign="top"><img src="docs/pictures/hole.jpg" width="100%" alt="A huge orange tentacle comes out of the hole and reaches for the pink ball"><br><b>Something lives in the hole,</b> and you get to own it once you have finished the first five courses, in golf and as a race. Fireworks are for sale.</td>
   </tr>
   <tr>

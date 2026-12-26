@@ -31,7 +31,7 @@ pub use visit::{Errand, Tidings, Visit};
 use browse::Browser;
 use client::Client;
 
-pub const MAX_PLAYERS: usize = 4;
+pub const MAX_PLAYERS: usize = protocol::MAX_PLAYERS;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Status {

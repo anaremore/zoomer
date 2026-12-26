@@ -284,8 +284,9 @@ The shop has a shelf for sound, on the tab for extras. What you buy there fits e
   back to the lobby.
 - The three bars in each row show how good that player's connection is. One bar is poor, and then the delay is below it.
   In a match a small strip on the left says when a connection gets bad, yours or another player's.
-- Three cars start side by side, and a fourth right behind them. Who that is gets drawn for the first match. After that
-  it is whoever won the last one, or somebody new.
+- A lobby has room for six in a race or on the Downhill, and for four in everything else.
+- Three cars start side by side, and the others right behind them. Who starts behind gets drawn for the first match. After
+  that it is whoever won the last one, or somebody new.
 - Next to each name is how many matches of the evening they won. A match counts when at least two took part, and
   computer opponents can win too. The wins last as long as the lobby. If you leave and come back, yours are still
   there, unless the server has no friends (see below), and then they only last through a lost connection.

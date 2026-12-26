@@ -11,7 +11,7 @@ use super::{
     traffic::{EXAGGERATE, doppler},
 };
 
-pub const OTHERS: usize = 3;
+pub const OTHERS: usize = protocol::MAX_PLAYERS - 1;
 
 /// Another player, relative to this one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

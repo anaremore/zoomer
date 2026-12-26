@@ -144,14 +144,14 @@ const KNOCK_BACK: f32 = 28.0;
 /// Pushing the ball along counts as another stroke this often.
 const STROKE_EVERY: f32 = 1.0;
 
-/// Where each player starts: one in each lane going their way, and the fourth behind them.
+/// Where each player starts: one in each lane going their way, and the next three behind them.
 pub fn grid(slot: usize) -> (f32, f32) {
     const WIDE: usize = LANES / 2;
     (TEE_X + (slot % WIDE) as f32 * LANE_WIDTH, GRID - (slot / WIDE) as f32 * ROW)
 }
 
-/// Players in one match, each with a car of their own.
-pub const PLAYERS: usize = 4;
+/// The most players in one match, each with a car of their own. This is the one place for it: a lobby may have fewer seats.
+pub const PLAYERS: usize = 6;
 
 pub fn lane_x(lane: usize) -> f32 {
     (lane as f32 - (LANES as f32 - 1.0) / 2.0) * LANE_WIDTH
@@ -368,6 +368,13 @@ impl Traffic {
         &mut Arc::make_mut(&mut self.vehicles)[index]
     }
 
+    /// As random as the seed. The cars of the players are among them and have no start. There were four when the rounds
+    /// were written down, and more must not change those.
+    fn mixed(&self) -> u64 {
+        let ordinary = self.vehicles.iter().filter(|v| !matches!(v.kind, Kind::Own(_)));
+        ordinary.fold(7_u64, |h, v| h.rotate_left(5) ^ v.start as u64).rotate_left(5 * 4)
+    }
+
     /// Lets the legendary car of a road take the place of an ordinary one, in about two
     /// rounds out of three and somewhere else each time.
     pub fn invite(&mut self, road: Road) {
@@ -377,7 +384,7 @@ impl Traffic {
         // The starts are as random as the seed, and the same for everyone. It drives on
         // during the countdown. With a longer lead, those who mind the traffic would only
         // catch up with it at the end.
-        let mut rng = Rng(self.vehicles.iter().fold(7, |h, v| h.rotate_left(5) ^ v.start as u64));
+        let mut rng = Rng(self.mixed());
         // Nobody is fast on the way up the mountain, so there it is in the slow lane.
         let slow = road == Road::MidnightSpiral;
         let (from, room) = if slow { (-200.0, 250.0) } else { (-150.0, 400.0) };

@@ -106,6 +106,7 @@ pub fn add(app: &mut App, folder: String) {
     }
     if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "downhill" | "logo" | "today")) {
         steps.extend(signals());
+        steps.extend(six());
     }
     // Pictures don't depend on the date.
     steps.insert(0, Do(|w| w.resource_mut::<Boards>().clock = Some(FRIDAY)));
@@ -338,6 +339,50 @@ fn signals() -> Vec<Step> {
         Wait(2.0),
         Check("but again when it gets bad anew", strip),
         Shot("putt-weak"),
+        Do(|w| w.resource_mut::<Session>().status = Status::Lobby),
+        Wait(0.5),
+        ESC,
+        ESC,
+    ]
+}
+
+/// Six in a lobby, on the road, and at the end of it.
+fn six() -> Vec<Step> {
+    const ESC: Step = Key(KeyCode::Escape);
+    const BOTS: protocol::Bots = protocol::Bots { count: 5, skill: protocol::Skill::Normal };
+    vec![
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            (s.server, s.solo, s.rivals) = ("golf.example.com".into(), crate::MatchSetup { mode: Mode::Race, road: sim::Road::Downhill, ..default() }.tidy(), BOTS);
+        }),
+        // Back from the lobbies.
+        ESC,
+        Click(Id::Solo, 0.5),
+        Release,
+        Shot("six-setup"),
+        ESC,
+        Click(Id::Multiplayer, 0.5),
+        Release,
+        Click(Id::NewLobby, 0.5),
+        Release,
+        Click(Id::Create, 0.5),
+        Release,
+        Wait(1.2),
+        Do(|w| {
+            w.write_message(Request::SetSetup(crate::MatchSetup { mode: Mode::Race, road: sim::Road::CoastBends, ..default() }));
+            w.write_message(Request::SetBots(BOTS));
+        }),
+        Wait(0.5),
+        Check("there is room for six in a race", |w| w.resource::<Session>().room.as_ref().is_some_and(|r| r.seats == 6 && r.players.len() == 6)),
+        Shot("six-room"),
+        Do(|w| plays(w, crate::MatchSetup { mode: Mode::Race, road: sim::Road::CoastBends, ..default() })),
+        Wait(1.0),
+        Do(talks_on_the_road),
+        Wait(2.0),
+        Shot("six-race"),
+        Do(over_and_out),
+        Wait(2.0),
+        Shot("six-results"),
         Do(|w| w.resource_mut::<Session>().status = Status::Lobby),
         Wait(0.5),
         ESC,

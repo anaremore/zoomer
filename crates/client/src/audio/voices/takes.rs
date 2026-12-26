@@ -103,7 +103,7 @@ fn voices_takes() {
             for i in 0..seconds * RATE {
                 if i % 800 == 0 {
                     let speaker = Speaker { id: 0, gain: 1.0, place: place(i as f32 / RATE as f32) };
-                    voices.follow(&[Some(speaker), None, None], effects);
+                    voices.follow(&[Some(speaker), None, None, None, None], effects);
                 }
                 if i % VOICE_FRAME == 0 {
                     voices.hear(talker.say(0, i / VOICE_FRAME));

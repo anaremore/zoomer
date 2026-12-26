@@ -113,7 +113,7 @@ pub struct Stream {
 /// Where the player in this place on the grid is at a step before play begins, in a match.
 pub fn rolls_up(slot: usize, tick: u32) -> (f32, f32) {
     let s = START_SPEED * tick as f32 / TICK_RATE as f32 - slot as f32 * STAGGER;
-    (lane_x([2, 3, 1, 4][slot % PLAYERS]), s)
+    (lane_x([2, 3, 1, 4][slot % 4]), s)
 }
 
 /// The n-th vehicle of a lane, with its start counted from the very beginning of the road.
@@ -358,7 +358,7 @@ impl World {
         self.mode = Mode::Race;
         self.harm = Harm::Off;
         // As random as the seed, and the same for everyone.
-        let seed = self.traffic.vehicles.iter().fold(7, |h: u64, v| h.rotate_left(5) ^ v.start as u64);
+        let seed = self.traffic.mixed();
         let stream = Stream::new(seed);
         let own = self.traffic.vehicles[self.traffic.vehicles.len() - PLAYERS..].to_vec();
         self.traffic.hole = false;

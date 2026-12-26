@@ -65,8 +65,9 @@ pub fn about(program: &str) -> String {
     format!("{program} {}, protocol {VERSION}, rules {}, commit {commit}, release {release}", env!("CARGO_PKG_VERSION"), sim::RULES)
 }
 
-pub const MAX_PLAYERS: usize = 4;
-pub const COLORS: u8 = 4;
+/// The most in one lobby. How many may play together depends on what they play: see `Setup::seats`.
+pub const MAX_PLAYERS: usize = sim::PLAYERS;
+pub const COLORS: u8 = MAX_PLAYERS as u8;
 /// By `Setup::density`.
 pub use sim::SPACINGS;
 /// How long a match on the endless highway goes on, in steps.
@@ -83,7 +84,7 @@ pub const MOVES_AT_ONCE: usize = 20;
 
 /// Largest message either side accepts, in bytes.
 pub const MAX_TO_SERVER: usize = 768;
-pub const MAX_TO_CLIENT: usize = 3300;
+pub const MAX_TO_CLIENT: usize = 4900;
 
 const MAGIC: &[u8; 3] = b"ZMR";
 const HEADER: usize = MAGIC.len() + 2;
@@ -409,6 +410,8 @@ pub enum Notice {
     TooChatty,
     /// Whoever runs the server doesn't want it.
     NotHere,
+    /// There are more people in the lobby than can play it.
+    TooMany,
 }
 
 impl Notice {
@@ -420,6 +423,7 @@ impl Notice {
             Notice::ColorTaken => "Someone else has that color.",
             Notice::NotNow => "You can't do that right now.",
             Notice::NotHere => "That is not possible on this server.",
+            Notice::TooMany => "Up to four can play that together.",
             Notice::TooChatty => "That was a lot at once. Wait a moment.",
         }
     }
@@ -1218,6 +1222,13 @@ impl Setup {
         self.road == sim::Road::Casino.index()
     }
 
+    /// How many may play it together. Six cars fill two rows of a race. Everything else is made for four: the tees, the
+    /// robber's odds, the tables, and what a meet has room for.
+    pub fn seats(&self) -> u8 {
+        let plain = self.mode == Mode::Race && self.evening == Evening::None && !self.is_putt() && !self.is_cut_up() && !self.is_meet();
+        if plain || self.is_downhill() { MAX_PLAYERS as u8 } else { 4 }
+    }
+
     /// One robber, and everybody else is the police. That takes a road with traffic to and fro.
     pub fn is_getaway(&self) -> bool {
         self.mode == Mode::Getaway && sim::Road::LEGENDARY.iter().any(|r| r.index() == self.road)
@@ -1321,12 +1332,12 @@ mod tests {
             setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true, balls: true, carts: true, evening: Evening::Part, silly: Some(Silly { rule: Rule::IceCream, leader: 255 }) },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
             // Four who play and leave, and as many who take their seats.
-            players: (0..8)
+            players: (0..2 * MAX_PLAYERS as u8)
                 .map(|id| Player {
                     id,
                     who: Some([255; 16]),
                     name: "ÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅ".into(),
-                    color: id % 4,
+                    color: id % COLORS,
                     car: id % 4 + 2,
                     look: Look(vec![255; MAX_LOOK]),
                     ready: true,
@@ -1337,7 +1348,7 @@ mod tests {
                     playing: true,
                     watching: true,
                     wins: 255,
-                    slot: id % 4,
+                    slot: id % MAX_PLAYERS as u8,
                     bot: true,
                     deaths: 255,
                     card: Card { holes: 9, strokes: [10; 9], sunk: true, spent: u32::MAX, eager: true },
@@ -1352,7 +1363,7 @@ mod tests {
                 })
                 .collect(),
             hear: Hear::Nearby,
-            seats: 4,
+            seats: MAX_PLAYERS as u8,
             bots: Bots { count: 3, skill: Skill::Hard },
             starts: Some(u64::MAX),
             green: Some(Green { hole: 8, since: u32::MAX, until: u32::MAX }),
@@ -1502,7 +1513,7 @@ mod tests {
                 spikes: Some(Strip { s: i32::MIN, left: true, since: u32::MAX, used: true }),
                 place: (i16::MIN, i32::MIN),
                 unknown: u32::MAX,
-                points: [u16::MAX; 4],
+                points: [u16::MAX; sim::PLAYERS],
                 ..Pursuit::default()
             }),
         }

@@ -351,6 +351,8 @@ fn rules_box(caption: &str, rules: impl IntoIterator<Item = El>) -> El {
 
 fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
+    // As many as there is room for, whatever was chosen for something bigger.
+    let rivals = protocol::Bots { count: v.settings.rivals.count.min(s.seats() - 1), ..v.settings.rivals };
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1, v.menu.laying_out),
         if s.is_cut_up() || s.is_downhill() || s.is_putt() { fact("Course", road_name(s.road).into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
@@ -366,14 +368,14 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         house_rules([rows.choice(Id::Weather, "Weather", s.weather.name())])
     } else if s.is_getaway() {
         house_rules([
-            rows.choice(Id::Bots, "Others", &bots(v.settings.rivals)),
+            rows.choice(Id::Bots, "Others", &bots(rivals)),
             rows.choice(Id::Density, "Traffic", density_name(s)),
             rows.choice(Id::Weather, "Weather", s.weather.name()),
             low(fact("You start as", "The robber".into())),
         ])
     } else if s.is_downhill() {
         house_rules([
-            rows.choice(Id::Bots, "Others", &bots(v.settings.rivals)),
+            rows.choice(Id::Bots, "Others", &bots(rivals)),
             rows.choice(Id::Rolls, "Golf ball", rolls_name(s)),
             fact("Rounds", hill_rounds()),
         ])
@@ -1367,10 +1369,11 @@ pub fn tag(text: &str, fill: Color, ink: Color) -> El {
         .kids([bold(text, 15.0, ink)])
 }
 
-fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
+/// `t` is how much smaller it all is than with four seats.
+fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows, t: f32) -> El {
     let slot = El::new(Node {
         width: percent(100),
-        height: px(66),
+        height: px(66.0 * t),
         padding: UiRect::axes(px(16), px(0)),
         align_items: AlignItems::Center,
         // As in the rows that can be chosen, so that all of them have the same columns.
@@ -1385,7 +1388,7 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     let id = Id::Person(p.id);
     let tuned = v.voice.tuned(p.id);
     let slot = if p.id != room.you && !p.bot {
-        let row = rows.row(id, 66.0);
+        let row = rows.row(id, 66.0 * t);
         if rows.focused(id) { row } else { row.fill(EMPTY.with_alpha(0.55)) }
     } else {
         slot.fill(EMPTY)
@@ -1442,7 +1445,7 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     let quiet = muted(v, p);
     let tags = [(p.id == room.you, 57.0), (p.bot, 57.0), (p.id == room.host, 65.0), (quiet, 80.0)];
     let (called, size) = fitting(&p.name, free - tags.iter().filter(|t| t.0).map(|t| t.1).sum::<f32>());
-    let mut name = line(10.0).kids([bold(called, size, rows.ink(id, CREAM))]);
+    let mut name = line(10.0).kids([bold(called, size * t, rows.ink(id, CREAM))]);
     if p.id == room.you {
         name = name.kids([tag("YOU", CREAM, INK)]);
     }
@@ -1460,7 +1463,7 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
         column(-4.0).kids([
             name,
             line(12.0)
-                .kids([medium(notes.join("   "), 18.0, rows.ink(id, DIM))])
+                .kids([medium(notes.join("   "), 18.0 * t.max(0.85), rows.ink(id, DIM))])
                 .kids((extras && p.wins > 0).then(|| bold(wins(p.wins), 18.0, rows.ink(id, ACCENT))))
                 .kids((extras && friend).then(|| medium("Friend", 18.0, rows.ink(id, ACCENT)))),
         ]),
@@ -1580,9 +1583,9 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                 },
             ]),
             spring(),
-            bold(room.code.to_uppercase(), 100.0, ACCENT),
+            bold(room.code.to_uppercase(), if seats > 4 { 72.0 } else { 100.0 }, ACCENT),
         ]),
-        column(6.0).kids((0..seats).map(|i| seat(v, players.get(i).copied(), room, rows))),
+        column(if seats > 4 { 4.0 } else { 6.0 }).kids((0..seats).map(|i| seat(v, players.get(i).copied(), room, rows, if seats > 4 { 0.76 } else { 1.0 }))),
         line(16.0).kids([
             medium(
                 match bots {
@@ -1765,10 +1768,12 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let cell = |width: f32, el: El| {
         El::new(Node { width: px(width), justify_content: JustifyContent::End, ..default() }).kids([el])
     };
+    // More than four rows are lower, and what is in them is smaller.
+    let t = if ranking(&room.players, room.setup.mode).len() > 4 { 0.76 } else { 1.0 };
     let strip = |place: El, name: Vec<El>, cells: Vec<El>| {
         El::new(Node {
             width: percent(100),
-            height: px(62),
+            height: px(62.0 * t),
             padding: UiRect::axes(px(16), px(0)),
             align_items: AlignItems::Center,
             column_gap: px(14),
@@ -1805,7 +1810,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         // Choosing one of the others leads to more about them.
         let id = Id::Person(p.id);
         let (cream, dim) = (rows.ink(id, CREAM), rows.ink(id, DIM));
-        let mut name = vec![dot(26.0, player_color(p.color)), bold(&p.name, if p.name.chars().count() > 12 { 27.0 } else { 30.0 }, cream)];
+        let mut name = vec![dot(26.0, player_color(p.color)), bold(&p.name, if p.name.chars().count() > 12 { 27.0 } else { 30.0 } * t, cream)];
         if p.id == room.you {
             name.push(tag("YOU", CREAM, INK));
         } else if p.bot {
@@ -1819,8 +1824,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         name.extend(muted(v, p).then(|| tag("MUTED", PINK, CREAM)));
         name.extend((p.wins > 0).then(|| bold(wins(p.wins), 18.0, rows.ink(id, ACCENT))));
         name.extend((p.id != room.you && !p.bot).then(|| more(dim)));
-        let value = |t: String| medium(t, 28.0, cream);
-        let best = |t: String| bold(t, 36.0, if first { rows.ink(id, ACCENT) } else { cream });
+        let value = |s: String| medium(s, 28.0 * t, cream);
+        let best = |s: String| bold(s, 36.0 * t, if first { rows.ink(id, ACCENT) } else { cream });
         let cells = match finished {
             None if p.deaths >= sim::LIVES => vec![medium("DNF, out of lives", 24.0, dim)],
             None if endless || chase => vec![medium("No points", 24.0, dim)],
@@ -1837,7 +1842,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             ],
             Some(r) => vec![cell(150.0, best(format!("{:.1}", r.time)))],
         };
-        let row = strip(bold(place, 34.0, if first { rows.ink(id, ACCENT) } else { cream }), name, cells);
+        let row = strip(bold(place, 34.0 * t, if first { rows.ink(id, ACCENT) } else { cream }), name, cells);
         let row = if p.id == room.you || p.bot { row } else { row.spot(Spot::Item(id)) };
         row.fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(if first { 0.9 } else { 0.4 }) })
     });
@@ -1881,7 +1886,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         ];
     }
     vec![
-        bold(&title, if title.chars().count() > 14 { 70.0 } else { 88.0 }, CREAM).shadow(5.0),
+        bold(&title, if t < 1.0 { 56.0 } else if title.chars().count() > 14 { 70.0 } else { 88.0 }, CREAM).shadow(5.0),
         if putts {
             let mut under = line(20.0).kids([medium("Fewest strokes wins. With as many, the faster one does.", 20.0, DIM), spring(), card::legend()]);
             under.node.padding = UiRect::axes(px(16), px(4));

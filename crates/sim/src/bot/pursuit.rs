@@ -106,7 +106,7 @@ fn hunt(w: &World, chase: &Chase) -> Aim {
 
 fn wants_spikes(w: &World, chase: &Chase) -> bool {
     // Not all of them at the same moment, and not always at the same one.
-    let whim = w.traffic.vehicles.len() as u32 % 7;
+    let whim = (w.traffic.vehicles.len() - crate::PLAYERS + 4) as u32 % 7;
     let ready = w.tick > GO_TICK + (22 + whim * 3 + u32::from(w.me) * 2) * TICK_RATE;
     let robber = w.rival(chase.robber);
     chase.can_spike && chase.in_sight && ready && robber.is_some_and(|b| b.vs.abs() > 35.0 && (b.s - w.car.s).abs() > 25.0)

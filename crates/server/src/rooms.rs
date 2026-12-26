@@ -445,7 +445,7 @@ impl Rooms {
             playing: party.is_busy() && !party.setup.is_meet(),
             locked: !party.password.0.is_empty(),
             players: party.people() as u8,
-            seats: party.capacity,
+            seats: party.places(),
         };
         Some((spot, seat.id == party.host))
     }
@@ -454,7 +454,7 @@ impl Rooms {
     /// can let somebody in without the password, and has to be there still.
     pub fn way(&mut self, code: &str, inviter: &Token, who: Who, now: u64) -> Result<Way, NoWay> {
         let party = self.rooms.get(code).ok_or(NoWay::Over)?;
-        if party.people() >= party.capacity as usize || self.is_full() {
+        if party.people() >= party.places() as usize || self.is_full() {
             return Err(NoWay::Full);
         }
         let by_host = self.spot(code, inviter).is_some_and(|s| s.1);
@@ -534,7 +534,7 @@ impl Rooms {
         let mut all: Vec<&Party> = self.rooms.values().collect();
         all.sort_by_key(|p| {
             let playing = p.is_busy();
-            let few = (p.capacity as usize).saturating_sub(p.people());
+            let few = (p.places() as usize).saturating_sub(p.people());
             let rank = if p.preset.is_some() { (false, false, 0) } else { (few == 0, playing, few) };
             (p.preset.is_none(), rank, p.order)
         });
@@ -546,7 +546,7 @@ impl Rooms {
             road: p.event().road,
             players: p.people() as u8,
             bots: p.bots_here() as u8,
-            seats: p.capacity,
+            seats: p.places(),
             playing: p.is_busy(),
             locked: !p.password.0.is_empty(),
             permanent: p.preset.is_some(),
@@ -645,7 +645,7 @@ impl Rooms {
                 let party = self.rooms.get_mut(&code).ok_or(Refusal::NoSuchRoom)?;
                 if party.barred.iter().any(|b| b.until > now && b.from == Some(from)) {
                     return Err(Refusal::NoEntry);
-                } else if party.people() >= party.capacity as usize {
+                } else if party.people() >= party.places() as usize {
                     return Err(Refusal::RoomFull);
                 } else if is_full {
                     return Err(Refusal::ServerFull);
@@ -670,7 +670,7 @@ impl Rooms {
                 let party = self.rooms.get_mut(&code).ok_or(Refusal::NoSuchRoom)?;
                 if party.host_shuns(&pass.who) {
                     return Err(Refusal::NoEntry);
-                } else if party.people() >= party.capacity as usize {
+                } else if party.people() >= party.places() as usize {
                     return Err(Refusal::RoomFull);
                 } else if is_full {
                     return Err(Refusal::ServerFull);
@@ -843,10 +843,13 @@ impl Rooms {
                     Some(Notice::NotNow)
                 } else if !house.allows(&setup) {
                     Some(Notice::NotHere)
+                } else if party.people() > setup.tidy().seats() as usize {
+                    Some(Notice::TooMany)
                 } else {
                     // Events of an evening and silly rules are up to us.
                     let evening = if setup.is_party() { setup.evening } else { protocol::Evening::None };
                     party.setup = Setup { evening, silly: None, ..setup }.tidy();
+                    party.bots.count = party.bots.count.min(party.places() - 1);
                     None
                 }
             }
@@ -858,7 +861,7 @@ impl Rooms {
                 } else if !house.bots || self.crew.is_none() {
                     Some(Notice::NotHere)
                 } else {
-                    party.bots = Bots { count: bots.count.min(party.capacity - 1).min(MAX_BOTS), ..bots };
+                    party.bots = Bots { count: bots.count.min(party.places() - 1).min(MAX_BOTS), ..bots };
                     None
                 }
             }
@@ -1314,7 +1317,7 @@ impl Party {
             phase: self.phase,
             players,
             hear: self.hear,
-            seats: self.capacity,
+            seats: self.places(),
             bots: self.bots,
             starts: self.starts,
             green: self.green,
@@ -1415,6 +1418,12 @@ impl Party {
             let hole = self.parlor.as_ref().and_then(|p| p.hole(seat.id));
             seat.outbox.room(Room { hole, settled: seat.settled.clone(), ..view.clone() });
         }
+    }
+
+    /// Seats there are for what is played.
+    fn places(&self) -> u8 {
+        // What a whole evening is made of has none of its own.
+        self.capacity.min(self.tonight.as_ref().map_or(self.setup, |t| t.base).seats())
     }
 
     fn start(&mut self, now: u64) -> Option<Notice> {
@@ -2533,7 +2542,7 @@ impl Party {
         }
         let Bots { count, skill } = self.bots;
         // They only know how to race.
-        let wanted = if self.people() == 0 || self.setup.is_meet() { 0 } else { (count as usize).min((self.capacity as usize).saturating_sub(self.people())) };
+        let wanted = if self.people() == 0 || self.setup.is_meet() { 0 } else { (count as usize).min((self.places() as usize).saturating_sub(self.people())) };
         let before = self.seats.len();
         let mut kept = 0;
         self.seats.retain(|s| {
@@ -2571,7 +2580,7 @@ impl Party {
     /// A bot gives its seat to somebody who comes in, also during a match if it has to:
     /// first one that isn't driving, then whoever is last. Returns what it had in Party Night.
     fn make_room(&mut self) -> [u8; protocol::EVENTS] {
-        if self.seats.iter().filter(|s| !s.gone).count() < self.capacity as usize {
+        if self.seats.iter().filter(|s| !s.gone).count() < self.places() as usize {
             return Default::default();
         }
         let bots = self.seats.iter().enumerate().filter(|(_, s)| s.bot.is_some() && !s.gone);
@@ -4037,6 +4046,27 @@ mod tests {
     }
 
     #[test]
+    fn six_can_race_and_four_can_play_the_rest() {
+        let mut t = Table::new(1);
+        let code = t.seats[0].0.code.clone();
+        t.setup(Mode::Race);
+        for i in 1..6 {
+            t.enter(&format!("P{i}"), join(&code, "")).unwrap();
+        }
+        assert_eq!(t.enter("Late", join(&code, "")), Err(Refusal::RoomFull));
+        t.setup(Mode::Golf);
+        assert_eq!((t.notice(0), t.room().setup.mode), (Some(Notice::TooMany), Mode::Race));
+        t.start();
+        let mut slots: Vec<u8> = t.room().players.iter().map(|p| p.slot).collect();
+        slots.sort();
+        assert_eq!(slots, [0, 1, 2, 3, 4, 5]);
+        let mut t = Table::new(4);
+        t.setup(Mode::Golf);
+        assert_eq!((t.notice(0), t.room().seats), (None, 4));
+        assert_eq!(t.enter("Late", join(&t.seats[0].0.code.clone(), "")), Err(Refusal::RoomFull));
+    }
+
+    #[test]
     fn the_list_shows_what_is_there_and_no_secrets() {
         let mut t = owned();
         let names = |t: &Table| t.rooms.list().lobbies.iter().map(|l| l.name.clone()).collect::<Vec<_>>();
@@ -4506,7 +4536,7 @@ mod tests {
         seconds: f32,
         bags: u8,
         ending: sim::chase::Ending,
-        points: [u16; 4],
+        points: [u16; sim::PLAYERS],
         strikes: u32,
         swapped: bool,
         spiked: bool,

@@ -361,7 +361,7 @@ impl Default for Settings {
             handling: Help::Normal,
             server: String::new(),
             solo: MatchSetup::default(),
-            rivals: protocol::Bots { count: protocol::MAX_BOTS, skill: protocol::Skill::Normal },
+            rivals: protocol::Bots { count: 3, skill: protocol::Skill::Normal },
             recent: Vec::new(),
             muted: Vec::new(),
             weekly: true,
@@ -415,6 +415,11 @@ pub struct MatchSetup {
 }
 
 impl MatchSetup {
+    /// How many may play it together.
+    pub fn seats(&self) -> u8 {
+        crate::net::to_wire(self).seats()
+    }
+
     /// Party Night: five events, of which nobody knows yet what they are.
     pub fn is_party(&self) -> bool {
         self.evening == protocol::Evening::Whole
@@ -503,8 +508,8 @@ impl Default for MatchSetup {
 }
 
 /// `net::Player::color` is an index into this list.
-pub const PLAYER_COLORS: [(&str, u32); 4] =
-    [("pink", 0xFF1E8C), ("yellow", 0xFFC928), ("turquoise", 0x22D3C5), ("white", 0xFFF6E4)];
+pub const PLAYER_COLORS: [(&str, u32); protocol::COLORS as usize] =
+    [("pink", 0xFF1E8C), ("yellow", 0xFFC928), ("turquoise", 0x22D3C5), ("white", 0xFFF6E4), ("violet", 0x8A5CFF), ("green", 0x5FD35A)];
 
 /// How a car is written in the settings file. Never change these.
 pub fn car_key(car: CarKind) -> &'static str {

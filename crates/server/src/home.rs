@@ -42,6 +42,8 @@ impl Home {
             away: FOREVER,
             ..Config::default()
         };
+        // It begins once all of them are here.
+        let bots = Bots { count: bots.count.min(setup.tidy().seats() - 1), ..bots };
         let (crew, hired) = channel();
         let mut rooms = Rooms::new(config).with_crew(crew);
         let outbox = Arc::new(Outbox::default());

@@ -244,8 +244,8 @@ fn play(round: Round, mut look: impl FnMut(&World)) {
 }
 
 /// A round of Getaway, with everybody in a world of their own as in a match. Calls `look` after every step.
-pub(crate) fn play_chase(setup: Setup, cars: [CarKind; PLAYERS], mut look: impl FnMut(&[World], &chase::Case)) {
-    let mut worlds: Vec<World> = (0..PLAYERS).map(|slot| {
+pub(crate) fn play_chase(setup: Setup, cars: [CarKind; 4], mut look: impl FnMut(&[World], &chase::Case)) {
+    let mut worlds: Vec<World> = (0..cars.len()).map(|slot| {
         let mut w = Setup { car: cars[slot], ..setup }.world().with_chase(0).with_slot(slot);
         w.guide(&[]);
         w.patience = u32::MAX / 2;
@@ -419,7 +419,7 @@ fn same_on_every_computer() {
 /// where everything is a round somebody could put on a leaderboard.
 #[test]
 fn silly_rules_are_the_same_on_every_computer_too() {
-    const EXPECTED: [u64; 6] = [0x4ca24b92eb5ebc69, 0x9b44_8ee8_3408_5964, 0x84c517bc77441c13, 0x27f63e0f33515498, 0x374c6d3db7334558, 0x7991_1f82_465c_04c7];
+    const EXPECTED: [u64; 6] = [0xeea9_30df_e51b_9855, 0xe372_4aa9_f306_9924, 0xab48_23b2_51e7_2ed5, 0xf0b8_8fd8_29d5_1964, 0xc754_6883_3df3_3910, 0xd8f4_b34b_292f_b43b];
     let clear = Weather::Clear;
     let all = [
         (Some(Twist::Moon), clear, Mode::Golf),

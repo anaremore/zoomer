@@ -240,11 +240,11 @@ const EVENING: [protocol::Event; protocol::EVENTS] = [
     event(protocol::Mode::Race, sim::Road::CutUp),
     event(protocol::Mode::Race, sim::Road::QuarryDrop),
 ];
-const POINTS: [[u8; 4]; protocol::EVENTS] = [[1, 5, 3, 2], [5, 2, 1, 3], [3, 1, 5, 2], [5, 3, 1, 2], [6, 10, 2, 4]];
+const POINTS: [[u8; 6]; protocol::EVENTS] = [[1, 5, 3, 2, 0, 0], [5, 2, 1, 3, 0, 1], [3, 1, 5, 2, 1, 0], [5, 3, 1, 2, 0, 0], [6, 10, 2, 4, 0, 1]];
 
 /// The rounds down the hill after the first.
 const TWISTS: [Rule; protocol::HILL_ROUNDS - 1] = [Rule::Fore, Rule::Fog, Rule::Oncoming];
-const LOTS: [sim::CarKind; 4] = [sim::CarKind::Bus, sim::CarKind::GolfCart, sim::CarKind::ShotCaller, sim::CarKind::Cruiser];
+const LOTS: [sim::CarKind; 6] = [sim::CarKind::Bus, sim::CarKind::GolfCart, sim::CarKind::ShotCaller, sim::CarKind::Cruiser, sim::CarKind::Taxi, sim::CarKind::Woodie];
 
 /// Shows the next one, and what everybody drives in it. The first is on at once.
 fn draws(session: &mut Session, event: u8, plan: &mut Plan, automated: bool) {
@@ -363,7 +363,7 @@ fn serve(
             // Four of them in the first round, and results after a while.
             Request::Alone(setup, bots) => {
                 let you = Player { car: settings.car, name: settings.player_name.clone(), playing: true, ready: true, ..bot(0, "") };
-                let others = ["Inga Autobahn", "Gus", "Skip"].iter().enumerate().take(bots.count.into()).map(|(i, name)| Player { car: sim::CarKind::Police, playing: true, ..bot(i as u8 + 1, name) });
+                let others = ["Inga Autobahn", "Gus", "Skip", "Miss Fortune", "Dale"].iter().enumerate().take(bots.count.into()).map(|(i, name)| Player { car: sim::CarKind::Police, playing: true, ..bot(i as u8 + 1, name) });
                 (session.alone, session.status, plan.wait) = (true, Status::Playing, 14.0);
                 session.room = Some(Room {
                     code: "KTRW".into(),
@@ -371,7 +371,7 @@ fn serve(
                     host: 0,
                     name: String::new(),
                     locked: false,
-                    seats: 4,
+                    seats: setup.seats(),
                     setup: *setup,
                     players: std::iter::once(Player { bot: false, ..you }).chain(others).collect(),
                     green: None,
@@ -399,7 +399,7 @@ fn serve(
             Request::SetColor(color) => me.into_iter().for_each(|p| p.color = *color),
             Request::SetCar(car) => me.into_iter().for_each(|p| p.car = *car),
             Request::SetSetup(setup) => {
-                session.room.iter_mut().for_each(|r| r.setup = *setup);
+                session.room.iter_mut().for_each(|r| (r.setup, r.seats) = (*setup, setup.seats()));
             }
             Request::Start if hill => {
                 session.room.iter_mut().flat_map(|r| &mut r.players).for_each(|p| p.points = default());
@@ -459,7 +459,7 @@ fn serve(
                     room.bots = *bots;
                     room.players.retain(|p| !p.bot);
                     let free = (room.seats as usize).saturating_sub(room.players.len()).min(bots.count.into());
-                    room.players.extend([bot(3, "Miss Fortune")].into_iter().take(free));
+                    room.players.extend([bot(3, "Miss Fortune"), bot(4, "Gus"), bot(5, "Inga Autobahn")].into_iter().take(free));
                 }
             }
         }
@@ -620,9 +620,11 @@ fn serve(
                     result(mode, 74.9, 9, 0, true).map(|r| PlayerResult { won, ..r }),
                     result(mode, 120.0, 7, 0, false),
                     result(mode, 88.2, 8, 0, true),
+                    result(mode, 91.7, 9, 1, true),
+                    result(mode, 102.3, 11, 0, true),
                 ];
                 let endless = room.setup.is_cut_up() || room.setup.is_getaway();
-                for ((p, r), points) in room.players.iter_mut().zip(results).zip(if room.setup.is_getaway() { [341, 268, 0, 287] } else { [48_210, 112_640, 0, 73_905] }) {
+                for ((p, r), points) in room.players.iter_mut().zip(results).zip(if room.setup.is_getaway() { [341, 268, 0, 287, 0, 0] } else { [48_210, 112_640, 0, 73_905, 0, 0] }) {
                     p.result = if endless { r.map(|r| PlayerResult { points, won: None, ..r }) } else { r };
                 }
             }
