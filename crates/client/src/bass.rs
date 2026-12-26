@@ -12,8 +12,8 @@ use crate::{
     clips::Cast,
     art::Shape,
     legends::{caller, drivers::Star},
-    net::view::Ghost,
-    scene::{Draw, Eye, Look},
+    net::view::{Ghost, Remotes},
+    scene::{Draw, Eye, Look, PlayerCar},
     settings::Settings,
     shade::{Glow, OnStage},
     shop::Wear,
@@ -95,7 +95,7 @@ struct Cabinet(Rig);
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(Bass { held: std::env::args().any(|a| a == "--bass"), ..default() })
-        .add_systems(Update, (listen.before(Draw), (reach, fit, push).chain().after(Draw)).in_set(Cast));
+        .add_systems(Update, (listen.before(Draw), (reach, fit, push, tremble).chain().after(Draw).after(Remotes)).in_set(Cast));
 }
 
 fn listen(time: Res<Time<Real>>, ears: Res<Ears>, settings: Res<Settings>, game: Res<Game>, mut bass: ResMut<Bass>) {
@@ -161,6 +161,21 @@ fn fit(
             Some(skin) => it.insert(skin.clone()),
             None => it.insert(MeshMaterial3d(look.ink.clone())),
         };
+    }
+}
+
+/// Every other car with speakers in it trembles as well: those of the others, and those that stand around. The player's own
+/// does so in `legends::tricks`, where its wheels stay on the road.
+fn tremble(time: Res<Time<Real>>, bass: Res<Bass>, glows: Query<(&Glow, &ChildOf), Without<OnStage>>, mut vehicles: Query<(&mut Transform, &Visibility), Without<PlayerCar>>) {
+    if bass.hit <= 0.02 {
+        return;
+    }
+    let now = bass.shake(time.elapsed_secs());
+    for (_, on) in glows.iter().filter(|(glow, _)| glow.bass().is_some_and(Rig::plays)) {
+        // Whatever is hidden isn't put back in its place either, and would wander off.
+        if let Ok((mut place, shown)) = vehicles.get_mut(on.parent()) && *shown != Visibility::Hidden {
+            *place = *place * now;
+        }
     }
 }
 
