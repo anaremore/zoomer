@@ -2346,10 +2346,11 @@ impl Party {
         }
         // The boards only take what we saw most of.
         seat.counts = (mode != Mode::Golf || ball_got_there) && seat.seen.saturating_mul(3) >= f.ticks;
-        // Only in a car we let them take from the road, and only while it still drives.
+        // Only in a car we let them take from the road, and only while it still drives. That is what they say about it:
+        // we may have missed a repair, which they never hear once they sit in it, and there is nothing to gain by lying.
         let prize = traffic.and_then(|t| t.prize(seat.ride));
         let bot = seat.bot.is_some();
-        let won = prize.filter(|_| !bot && seat.sits() && !seat.last.damage.0.is_stuck()).map(CarKind::index);
+        let won = prize.filter(|_| !bot && seat.sits() && !seat.claimed.0.is_stuck()).map(CarKind::index);
         seat.result = Some(Score { finish: f, holed: true, won, points: 0 });
         // Bots let people play to the end.
         if deadline.is_none() && !bot {
@@ -3280,6 +3281,36 @@ mod tests {
         assert!(t.over().is_some());
         let kept = tray.take();
         assert_eq!(kept.iter().map(|k| (k.player.0[0], k.claim.ticks, k.board.solo)).collect::<Vec<_>>(), [(0, ticks, false)]);
+    }
+
+    /// Whoever finishes in the legendary car of a road wins it, also if we take it for a wreck that they have mended.
+    #[test]
+    fn a_legendary_car_is_won_by_finishing_in_it() {
+        let mut won = Vec::new();
+        let ruin = broken(&[(Part::Engine, WORST)]);
+        for (known, said) in [(broken(&[]), broken(&[])), (ruin, broken(&[])), (ruin, ruin)] {
+            let mut t = Table::new(2);
+            let road = sim::Road::CoastBends;
+            let legend = (0..50).find_map(|seed| {
+                let setup = Setup { mode: Mode::Race, road: road.index(), seed, ..t.room().setup };
+                t.say(0, ToServer::Setup(setup)).unwrap();
+                let traffic = Traffic::new(&t.room().setup);
+                (0u16..).take_while(|v| traffic.kind(*v).is_some()).find(|v| traffic.prize(*v) == Some(road.legend()))
+            });
+            let legend = legend.expect("it comes on two nights of three");
+            t.start();
+            let seat = &mut t.rooms.rooms.values_mut().next().unwrap().seats[0];
+            (seat.ride, seat.last.ride) = (legend, legend);
+            seat.last.damage = known;
+            t.drive(0, 67).unwrap();
+            let last = t.last(0);
+            t.say(0, play(State { damage: said, ..moved(State { tick: last.tick + 1, ..last }, |_| {}) })).unwrap();
+            assert_eq!(t.last(0).damage, known);
+            t.finish(0, 0).unwrap();
+            won.push(t.seat(0).result.and_then(|r| r.won));
+        }
+        let car = Some(sim::Road::CoastBends.legend().index());
+        assert_eq!(won, [car, car, None]);
     }
 
     impl Table {
