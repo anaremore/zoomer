@@ -89,8 +89,8 @@ fn walls(m: &mut Shape) {
         one.extend([end(from), end(left)]);
         let mut two = low[half..].to_vec();
         two.extend([Vec2::new(right, 0.5), end(right), end(to)]);
-        plate(&mut it, &[one], (-0.06, 0.015), (CREAM, 0xC9B9AE), false);
-        plate(&mut it, &[two], (-0.06, 0.015), (CREAM, 0xC9B9AE), false);
+        plate(&mut it, &[one], (-0.06, 0.015), (CREAM, DEEP), false);
+        plate(&mut it, &[two], (-0.06, 0.015), (CREAM, DEEP), false);
         // As high as the shadow of the counter ends, whose edge would be ragged on the paint.
         for (a, b) in [(left + 0.02, from - 0.09), (to + 0.09, right - 0.02)] {
             it.cube(v((a + b) / 2.0, BAND + 0.045, 0.0), v(b - a, 0.11, 0.09), RUBBER);
