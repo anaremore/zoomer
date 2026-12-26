@@ -288,10 +288,34 @@ pub const SIREN: (Vec3, f32) = (Vec3::new(0.0, 1.57, 0.35), 0.36);
 pub fn bag(m: &mut Shape, base: Vec3, color: Rgb) {
     m.column(base, 0.68, (0.14, 0.17), 8, color);
     m.cube(base + v(0.0, 0.3, 0.15), v(0.18, 0.3, 0.08), color);
-    for (x, z, top) in [(-0.07, -0.03, 0.98), (0.06, 0.06, 1.04), (0.02, -0.08, 0.93)] {
-        m.cube(base + v(x, (0.66 + top) / 2.0, z), v(0.025, top - 0.66, 0.025), CHROME);
-        m.cube(base + v(x + 0.03, top, z), v(0.12, 0.09, 0.07), DARK);
+    // They stand on their grips, so what usually touches the grass is on top.
+    let shaft = |m: &mut Shape, x: f32, z: f32, top: f32| {
+        m.rod(base + v(x, 0.66, z), base + v(x, top, z), 0.011, 7, CHROME);
+        base + v(x, top, z)
+    };
+    // A driver, round and heavy, with a metal sole.
+    let at = shaft(m, -0.06, -0.03, 0.98);
+    m.rod(at - Vec3::Y * 0.05, at + Vec3::Y * 0.02, 0.017, 7, DARK);
+    m.sphere(at + v(-0.045, 0.030, 0.0), v(0.080, 0.056, 0.066), (8, 14), |ring, _| if ring > 5 { CHROME } else { DARK });
+    // An iron: a blade that gets higher to its toe, with grooves in its face.
+    let at = shaft(m, 0.06, 0.06, 1.01);
+    let edge = [(-0.016, -0.012), (0.018, -0.016), (0.100, -0.058), (0.122, -0.040), (0.126, 0.030), (0.104, 0.052), (-0.004, 0.044), (-0.018, 0.026)];
+    let blade = |i: usize, z: f32| at + v(edge[i % 8].0, edge[i % 8].1, z);
+    for i in 0..8 {
+        m.quad(blade(i, 0.014), blade(i, -0.014), blade(i + 1, -0.014), blade(i + 1, 0.014), CHROME);
+        if (1..7).contains(&i) {
+            m.tri(blade(0, 0.014), blade(i, 0.014), blade(i + 1, 0.014), CHROME);
+            m.tri(blade(0, -0.014), blade(i + 1, -0.014), blade(i, -0.014), CHROME);
+        }
     }
+    for side in [-1.0, 1.0] {
+        for i in 0..3 {
+            m.cube(at + v(0.070, -0.018 + i as f32 * 0.020, side * 0.0145), v(0.060, 0.006, 0.002), DARK);
+        }
+    }
+    // A putter, which is flat and has its shaft in the middle.
+    let at = shaft(m, 0.0, -0.09, 0.90);
+    m.block_at(at.x, (at.y - 0.005, at.y + 0.036), (0.068, at.z - 0.020, at.z + 0.020), (0.074, at.z - 0.028, at.z + 0.028), ACCENT);
 }
 
 /// Nothing over the driver's head but the sky.
