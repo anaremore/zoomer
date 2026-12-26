@@ -249,7 +249,7 @@ pub fn loaded(kind: CarKind, paint: Rgb) -> Shape {
 
 /// The car without its front wheels and what is tied onto it.
 pub fn body(kind: CarKind, paint: Rgb) -> Shape {
-    match kind {
+    let mut m = match kind {
         CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => legends::make(kind).map(|m| (m.body)(paint)).unwrap_or_default(),
         CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => bikes::make(kind).map(|m| (m.body)(paint)).unwrap_or_default(),
         CarKind::Coupe => bodywork::coupe(paint),
@@ -261,7 +261,14 @@ pub fn body(kind: CarKind, paint: Rgb) -> Shape {
         CarKind::Police => fleet::police(paint),
         CarKind::Dogleg => dogleg::body(paint),
         CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => rides::body(kind).unwrap_or_default(),
+    };
+    if let Some(top) = fleet::windows(kind) {
+        let mut half = Shape::new();
+        top.seal(&mut half);
+        half.mirrored();
+        m.add(&half, Transform::IDENTITY);
     }
+    m
 }
 
 /// Half width, height, half length.

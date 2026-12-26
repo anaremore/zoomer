@@ -723,3 +723,30 @@ fn take_down(commands: &mut Commands, cars: &mut Cars, rig: Option<Rig>) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nothing but the frame and the door itself is where one gets in.
+    #[test]
+    fn an_open_door_leaves_nothing_in_the_way() {
+        for kind in CarKind::ALL {
+            let Some(door) = super::super::door(kind, false) else { continue };
+            for side in [-1.0, 1.0] {
+                let want = Want { vehicle: 0, left: side < 0.0, remote: false, looks: 0, wear: Wear::default(), color: 0, kind: Kind::Own(kind) };
+                let made = Recipe { want, door, club: None, damage: Damage::default() }.make();
+                let middle = (door.z.0 + door.z.1) / 2.0;
+                for (name, part) in [("standing", Some(&made.standing)), ("driven", Some(&made.driven)), ("inside", made.inside.as_ref())] {
+                    let across = part.into_iter().flat_map(Shape::faces).find(|f| {
+                        let at = f.at.map(|p| Vec3::new(p.x * side, p.y, p.z));
+                        let (from, to) = (at[0].min(at[1]).min(at[2]), at[0].max(at[1]).max(at[2]));
+                        from.z < middle && to.z > middle && from.x > door.inner && from.y > door.y.0 + 0.02 && from.y < door.y.1 - 0.005
+                            && door.arch.is_none_or(|(x, y)| from.x > x || from.y > y)
+                    });
+                    assert!(across.is_none(), "{kind:?}, {name}, {side}: {:?}", across.map(|f| f.at));
+                }
+            }
+        }
+    }
+}

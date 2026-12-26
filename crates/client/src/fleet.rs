@@ -112,7 +112,7 @@ fn top(kind: CarKind) -> Option<Top> {
 pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
     let Some(top) = top(kind) else { return };
     let mut half = Shape::new();
-    top.sides(&mut half, if kind == CarKind::IceCream { VANILLA } else { paint });
+    top.above(&mut half, if kind == CarKind::IceCream { VANILLA } else { paint });
     half.surface(Surface::Lit);
     if kind == CarKind::Bus {
         for i in 1..9 {

@@ -417,9 +417,14 @@ impl Top {
         m.add(&half, Transform::IDENTITY);
     }
 
-    /// The posts and glass between body and roof.
+    /// The posts and glass between body and roof, and the line under them.
     pub fn sides(&self, m: &mut Shape, paint: Rgb) {
-        let mix = |t: f32, bow: f32| self.around(t, bow);
+        self.above(m, paint);
+        self.seal(m);
+    }
+
+    /// The same without the line.
+    pub fn above(&self, m: &mut Shape, paint: Rgb) {
         let rows = self.rows();
         m.surface(Surface::Paint).skin(&rows, |_, j| self.solid(j).then_some(paint));
         if self.open {
@@ -428,8 +433,11 @@ impl Top {
         } else {
             m.surface(Surface::Glass).skin(&rows, |_, j| (!self.solid(j)).then_some(GLASS));
         }
-        // A rubber line under the glass.
-        let seal = [mix(0.0, 0.012), mix(0.045, 0.012)];
+    }
+
+    /// A rubber line under the glass. It belongs to the body, or it would stay where it is when a door opens.
+    pub fn seal(&self, m: &mut Shape) {
+        let seal = [self.around(0.0, 0.012), self.around(0.045, 0.012)];
         m.surface(Surface::Lit).skin(&seal, |_, _| Some(SEAL));
     }
 
@@ -699,7 +707,7 @@ pub fn coupe(paint: Rgb) -> Shape {
 
 pub fn coupe_pillars(m: &mut Shape, paint: Rgb) {
     let mut half = Shape::new();
-    coupe_top().sides(&mut half, paint);
+    coupe_top().above(&mut half, paint);
     // Streaks of sky on glass that is otherwise clear.
     half.glowing();
     let (a, b) = (v(0.0, 0.80, -0.56), v(0.0, 1.21, 0.06));
