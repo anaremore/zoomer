@@ -273,14 +273,14 @@ impl Driver {
 impl Game {
     fn new(room: &Room, me: &Player, number: u32, start: u64, who: usize, skill: Skill) -> Self {
         let s = &room.setup;
-        let mut world = World::with_mode(s.seed, s.spacing(), s.mode.into())
-            .with_road(sim::Road::from_index(s.road))
-            .with_harm(sim::Harm::from_index(s.damage))
-            .with_weather(s.sky());
-        if let Some(heist) = &room.heist {
-            world = world.with_chase(heist.robber);
+        let road = sim::Road::from_index(s.road);
+        let world = World::with_mode(s.seed, s.spacing(), s.mode.into());
+        let mut world = match &room.heist {
+            Some(heist) => world.with_chase_on(road, heist.robber),
+            None => world.with_road(road),
         }
-        world = world
+            .with_harm(sim::Harm::from_index(s.damage))
+            .with_weather(s.sky())
             .with_car(CarKind::from_index(me.car))
             .with_slot(me.slot.into())
             .with_twist(s.silly.and_then(|silly| silly.twist(me.id)));

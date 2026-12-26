@@ -282,10 +282,11 @@ pub struct Game {
 }
 
 /// The world that this setup asks for, like the one of the server.
-fn course(setup: &MatchSetup, car: CarKind) -> Course {
+fn course(setup: &MatchSetup, car: CarKind, robber: u8) -> Course {
     let known = net::to_wire(setup);
-    Course::with_mode(setup.seed, known.spacing(), setup.mode)
-        .with_road(setup.road)
+    let world = Course::with_mode(setup.seed, known.spacing(), setup.mode);
+    let world = if setup.chase { world.with_chase_on(setup.road, robber) } else { world.with_road(setup.road) };
+    world
         .with_harm(setup.harm)
         .with_weather(known.sky())
         .with_car(car)
@@ -295,7 +296,7 @@ impl Game {
     fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
         let MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, .. } = setup;
         Self {
-            world: course(&setup, setup.car(car)),
+            world: course(&setup, setup.car(car), protocol::NOBODY),
             seed,
             density,
             mode,
@@ -389,8 +390,7 @@ impl Game {
         let &mut Self { mode, road, seed, density, harm, weather, carts, evening, silly, chase, .. } = self;
         let setup = MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, ..default() };
         let car = setup.car(car);
-        let world = course(&setup, car);
-        self.world = if self.chase { world.with_chase(self.robber) } else { world };
+        self.world = course(&setup, car, self.robber);
         self.callouts.clear();
         self.prize = None;
         (self.mark, self.tip) = (None, false);
@@ -411,13 +411,13 @@ impl Game {
         };
         let counts = !self.chase && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
         // Mini golf, Downhill and the meets have no leaderboards.
-        let counts = counts && (Road::ALL.contains(&self.road) || self.road == Road::CutUp && !self.endless);
+        let counts = counts && (Road::ALL.contains(&self.road) || self.world.is_cut_up() && !self.endless);
         self.recorder = counts.then(|| sim::Recorder::new(setup));
         if let Some(run) = &mut self.world.cut {
             run.practice = self.endless;
         }
         if let Some(s) = self.at {
-            if self.road == Road::CutUp {
+            if self.world.is_cut_up() {
                 self.world.car.s = s;
             } else if self.road == Road::PuttPalace {
                 // Every hole begins at its tee.
@@ -445,7 +445,7 @@ impl Game {
 
     /// Once more. On the endless road the traffic is another one every time.
     pub fn again(&mut self, car: CarKind) {
-        if self.road == Road::CutUp {
+        if self.world.is_cut_up() {
             self.seed = self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407) >> 1;
         }
         self.restart(car);
@@ -538,7 +538,7 @@ impl Game {
         self.backdrop = bot;
         self.restart(car);
         // Only the first time: nobody wants to watch it again after a restart.
-        if !bot && density != NO_TRAFFIC && setup.road != Road::CutUp {
+        if !bot && density != NO_TRAFFIC && !setup.is_cut_up() {
             self.world.show_intro();
             self.fixed_start = self.week.is_some();
         }

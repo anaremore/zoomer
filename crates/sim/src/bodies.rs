@@ -548,7 +548,7 @@ impl World {
     /// Traffic waits behind the grid, bumper to bumper, until the start. Nobody may
     /// drive through the cars lined up there. Whoever would be short of `from` joins the queue at `line`.
     pub(crate) fn hold_traffic(&mut self, from: f32, line: f32) {
-        for lane in LANES / 2..LANES {
+        for lane in if self.is_one_way() { 0 } else { LANES / 2 }..LANES {
             let mut waiting: Vec<(f32, usize)> = (0..self.traffic.vehicles.len())
                 .filter(|&i| self.traffic.vehicles[i].x == lane_x(lane))
                 .map(|i| (self.traffic.position(i, self.time), i))
@@ -564,6 +564,11 @@ impl World {
                 line = body.s - body.half_length - 3.0;
             }
         }
+    }
+
+    /// Whether everybody goes the same way, on all lanes.
+    pub fn is_one_way(&self) -> bool {
+        self.road == Road::CutUp
     }
 
     /// Any vehicle that is still around, wherever it is.
@@ -957,7 +962,7 @@ impl World {
         };
         // The way back needs only be clear beside us and just ahead.
         let edge = HALF_ROAD - size.0 - 0.3;
-        let one_way = self.traffic.stream.is_some();
+        let one_way = self.is_one_way();
         [0.0, 2.3, -2.3, LANE_WIDTH, -LANE_WIDTH]
             .into_iter()
             .map(|d| v.x + d)

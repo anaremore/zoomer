@@ -381,9 +381,19 @@ impl Case {
 }
 
 impl World {
-    /// Makes this one round of a chase, before play starts. The places on the grid come after it.
-    /// `robber` is a player's number.
-    pub fn with_chase(mut self, robber: u8) -> Self {
+    /// Picks the road and makes this one round of a chase on it, before play starts. The places on the grid come after
+    /// it. `robber` is a player's number.
+    pub fn with_chase_on(mut self, road: Road, robber: u8) -> Self {
+        if road != Road::CutUp {
+            return self.with_road(road).with_chase(robber);
+        }
+        // Here it has two ends like any other, and no run on it begins.
+        self.road = road;
+        self.traffic.all_one_way();
+        self.with_chase(robber)
+    }
+
+    pub(crate) fn with_chase(mut self, robber: u8) -> Self {
         self.chase = Some(Chase { robber, ..Chase::default() });
         // With room for the robber too.
         self.loose.clear();

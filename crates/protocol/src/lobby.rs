@@ -108,7 +108,7 @@ impl House {
                 && has(self.balls, setup.balls.into());
         }
         has(self.modes, place(setup.mode))
-            && self.plays(setup.road)
+            && self.runs_on(setup.mode, setup.road)
             && (putt || has(self.traffic, setup.density))
             && has(self.damage, setup.damage)
             && has(self.weather, setup.weather)
@@ -122,7 +122,7 @@ impl House {
         if event == Event::PARTY {
             return self.modes >> PARTY & 1 == 1 && !self.events().is_empty();
         }
-        if event.road == sim::Road::CutUp.index() {
+        if event.road == sim::Road::CutUp.index() && event.mode != Mode::Getaway {
             return self.modes >> CUT_UP & 1 == 1;
         }
         if event.road == sim::Road::Downhill.index() {
@@ -132,7 +132,12 @@ impl House {
             return self.modes >> MEET & 1 == 1;
         }
         let mode = if event.road == sim::Road::PuttPalace.index() { Mode::Golf } else { event.mode };
-        self.modes >> place(mode) & 1 == 1 && self.plays(event.road)
+        self.modes >> place(mode) & 1 == 1 && self.runs_on(mode, event.road)
+    }
+
+    /// The highway is in no list of courses. There is Getaway on it wherever there is Cut Up.
+    fn runs_on(&self, mode: Mode, road: u8) -> bool {
+        self.plays(road) || mode == Mode::Getaway && road == sim::Road::CutUp.index() && self.modes >> CUT_UP & 1 == 1
     }
 
     /// Also not where nobody can choose to play yet, whatever the bits say.

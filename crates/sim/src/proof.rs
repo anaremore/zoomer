@@ -248,7 +248,10 @@ fn play(round: Round, mut look: impl FnMut(&World)) {
 /// A round of Getaway, with everybody in a world of their own as in a match. Calls `look` after every step.
 pub(crate) fn play_chase(setup: Setup, cars: [CarKind; 4], mut look: impl FnMut(&[World], &chase::Case)) {
     let mut worlds: Vec<World> = (0..cars.len()).map(|slot| {
-        let mut w = Setup { car: cars[slot], ..setup }.world().with_chase(0).with_slot(slot);
+        let mut w = match setup.road {
+            Road::CutUp => World::with_mode(setup.seed, SPACINGS[usize::from(setup.density)], setup.mode).with_chase_on(setup.road, 0).with_car(cars[slot]),
+            _ => Setup { car: cars[slot], ..setup }.world().with_chase(0),
+        }.with_slot(slot);
         w.guide(&[]);
         w.patience = u32::MAX / 2;
         w
@@ -473,7 +476,7 @@ fn trace() {
 #[ignore = "to look at"]
 fn chase() {
     let get = |name: &str, or: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or);
-    let road = Road::ALL[get("ROAD", 0) as usize];
+    let road = Road::from_index(get("ROAD", 0) as u8);
     let car = CarKind::EVERY[get("CAR", 0) as usize];
     let setup = Setup { harm: Harm::Normal, ..setup(road, Mode::Race, get("DENSITY", 1) as u8, car, get("SEED", 1)) };
     play_chase(setup, [car, CarKind::Police, CarKind::Police, CarKind::Police], |w, case| {

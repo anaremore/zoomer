@@ -365,6 +365,16 @@ impl Traffic {
         Self { vehicles: Arc::new(vehicles), hole: false, stream: None }
     }
 
+    /// Turns round whoever would come towards us, and those are in more of a hurry than the others.
+    pub(crate) fn all_one_way(&mut self) {
+        for v in Arc::make_mut(&mut self.vehicles).iter_mut().filter(|v| v.speed < 0.0) {
+            v.speed = 62.0 + v.speed;
+            if v.kind == Kind::Truck {
+                v.kind = Kind::Van;
+            }
+        }
+    }
+
     fn change(&mut self, index: usize) -> &mut Vehicle {
         &mut Arc::make_mut(&mut self.vehicles)[index]
     }

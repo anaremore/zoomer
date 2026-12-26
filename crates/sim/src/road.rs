@@ -143,6 +143,9 @@ impl Road {
     /// Those with ordinary traffic, and a legendary car of their own in it. Their numbers are 0 to 4.
     pub const LEGENDARY: [Road; 5] =
         [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard];
+    /// Where there is Getaway: that takes a road with traffic on all of it, and room to turn round.
+    pub const CHASES: [Road; 6] =
+        [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::CutUp];
     /// Also the putting course, which is only for mini golf and has a card of its own. The order is that of the menus.
     pub const EVERY: [Road; 9] = [
         Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::PuttPalace,

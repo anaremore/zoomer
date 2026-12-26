@@ -1,14 +1,18 @@
 ## What is new
 
-- The posts beside the windshield reach the roof in every car.
-- DJ Mulligan has a sign of his own at the mall, and his speakers move with the bass.
-- Taxi, Sedan, Van, Truck and Sandpiper have a ceiling inside.
-- It plays together with 0.3.0, on the same servers and leaderboards.
+- Six can race or go downhill together, and bars show how good each connection is.
+- Cut Up runs through three more places, and you choose where it begins.
+- Getaway on the highway of Cut Up: six lanes, all one way, closed at both ends.
+- Cut Up pays extra for the same gap as a friend, and more for everything on one wheel.
+- Six new horns in the shop, and all the others sound better.
+- A legendary car is yours at the finish even if the server missed a repair.
 
-## Coming from 0.2.0?
+## And also
 
-Then there is much more: a mall and a casino, a course through an airport, and Mini Golf as a mode of its own. The
-leaderboards started afresh with 0.3.0. [All about 0.3.0](https://github.com/anaremore/zoomer/releases/tag/v0.3.0)
+- The people at the roadside, at the mall and in the casino move and pose like people, and photographers film the start.
+- The driving range and the fireworks on Midnight Spiral are new, and so are the clubs in every golf bag.
+- "Show frames per second" in the settings puts them in the corner.
+- No line across an open car door, no floating bobble heads, and boost flames only where there is an exhaust.
 
 ## Downloads
 
@@ -27,6 +31,6 @@ To play you only need the game. Unpack it and open Zoomer. Your computer may war
   any warning: `curl -fsSL https://raw.githubusercontent.com/anaremore/zoomer/main/scripts/get-mac.sh | sh`
 - Linux doesn't ask. It needs glibc 2.35 or newer and a Vulkan driver, and has hardly been played there yet.
 
-Everyone in a match needs 0.3.0 or 0.3.1. "Read me first" in each download has the rest.
+Everyone in a match needs the same version, and so does the server. "Read me first" in each download has the rest.
 `SHA256SUMS.txt` is for checking that a file arrived as it was made here. `zoomer-update.signed` is for the game and the
 server, which update themselves.

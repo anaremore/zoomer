@@ -1617,12 +1617,12 @@ fn start_lamps(game: Res<Game>, mut lamps: Query<(&StartLamp, &mut Visibility)>,
 }
 
 /// The camera on the way round the cars on the grid: where it is, what it looks at and
-/// how wide it sees. Ends exactly where `last` is, right behind the car.
-fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3), arrivals: bool) -> (Vec3, Vec3, f32) {
+/// how wide it sees. `rolling` if they drive already. Ends exactly where `last` is, right behind the car.
+fn intro_shot(road: Road, rolling: bool, car: &sim::Car, left: f32, last: (Vec3, Vec3), arrivals: bool) -> (Vec3, Vec3, f32) {
     let done = 1.0 - (left / sim::INTRO).clamp(0.0, 1.0);
     let part = |from: f32, to: f32| ((done - from) / (to - from)).clamp(0.0, 1.0);
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-    let (front, middle) = if road == Road::CutUp { (car.s, 0.0) } else { (sim::GRID, sim::TEE_X + LANE_WIDTH / 2.0) };
+    let (front, middle) = if rolling { (car.s, 0.0) } else { (sim::GRID, sim::TEE_X + LANE_WIDTH / 2.0) };
     let spot = |x: f32, y: f32, ahead: f32| at(road, x, y, front + ahead);
     // The driver's face, and a point this far from it: right, up and ahead.
     let (spec, seat) = (car.kind.spec(), garage::fit(car.kind).eye);
@@ -2321,7 +2321,7 @@ fn camera(
         let (eye, aim, wide) = if road == Road::PuttPalace {
             palace::intro(left / sim::INTRO, (eye, aim))
         } else {
-            intro_shot(road, car, left, (eye, aim), arrivals.0)
+            intro_shot(road, game.world.is_cut_up(), car, left, (eye, aim), arrivals.0)
         };
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;

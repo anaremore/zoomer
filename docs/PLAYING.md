@@ -157,6 +157,7 @@ little, and it falls back onto its wheels, but too much, and it doesn't.
 
 One of you is the robber, all others are the police, and everybody gets their turn. Choose it as the mode, alone with
 computer players or in a lobby. A round takes a little over two minutes at most.
+It works on the courses with traffic, and on the highway of Cut Up: there everybody goes the same way, on six lanes.
 
 - **The robber** has five bags in the trunk and has to keep moving. After about a minute a van waits beside the road,
   under a green light: pull up next to it, slowly. Staying free until time is up counts too, but pays less.

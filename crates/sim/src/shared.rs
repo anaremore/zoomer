@@ -97,7 +97,12 @@ impl Traffic {
 impl World {
     /// The server's world: only traffic, watching out for `cars`.
     pub fn host(seed: u64, spacing: f32, road: Road, mode: Mode) -> Self {
-        let mut world = Self::with_mode(seed, spacing, mode).with_road(road);
+        Self::with_mode(seed, spacing, mode).with_road(road).hosting()
+    }
+
+    /// Makes it the server's.
+    pub fn hosting(self) -> Self {
+        let mut world = self;
         world.role = Role::Host;
         world.show_intro();
         world.start_together();

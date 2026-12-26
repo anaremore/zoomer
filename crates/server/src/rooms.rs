@@ -1558,8 +1558,8 @@ impl Party {
         for (seat, car) in self.seats.iter_mut().zip(cars).filter(|s| s.0.playing) {
             let slot = order.iter().position(|id| *id == seat.id).unwrap_or(0);
             (seat.playing_in, seat.downhill) = (car, hill);
-            let world = sim::World::new(0, 1000.0).with_road(road);
-            let world = if getaway { world.with_chase(protocol::NOBODY) } else { world };
+            let world = sim::World::new(0, 1000.0);
+            let world = if getaway { world.with_chase_on(road, protocol::NOBODY) } else { world.with_road(road) };
             let car = world.with_car(seat.playing_in).with_slot(slot).car;
             if slot < sim::PLAYERS {
                 traffic = traffic.with_player(slot, seat.playing_in, seat.color as u32);
@@ -4640,7 +4640,7 @@ mod tests {
         let trace = get("TRACE").is_some();
         let runs = if trace { 1 } else { get("RUNS").unwrap_or(5) };
         let mut jobs = Vec::new();
-        for road in get("ROAD").map_or((0..5).collect::<Vec<_>>(), |r| vec![r]) {
+        for road in get("ROAD").map_or(sim::Road::CHASES.map(|r| r.index().into()).to_vec(), |r| vec![r]) {
             for _ in 0..runs {
                 jobs.push(road as u8);
             }
@@ -4670,7 +4670,7 @@ mod tests {
                 mean(&|c| f32::from(c.swapped)) * 100.0, mean(&|c| f32::from(c.spiked)) * 100.0,
                 of.iter().map(|c| c.strikes).sum::<u32>());
         };
-        for road in 0..5 {
+        for road in sim::Road::CHASES.map(sim::Road::index) {
             let of: Vec<_> = done.iter().filter(|d| d.0 == road).map(|d| &d.1).collect();
             if !of.is_empty() {
                 line(sim::Road::from_index(road).name().into(), of);

@@ -639,7 +639,7 @@ impl Client {
                 let Some(track) = self.tracks.get_mut(&p.id) else { continue };
                 let finished = p.result.is_some_and(|r| r.holed);
                 let Some(mut remote) = track.at(tick, dt, road, finished) else { continue };
-                if road == Road::CutUp {
+                if room.setup.is_cut_up() {
                     let (points, going) = track.run();
                     session.runners.push(Runner { id: p.id, s: remote.car.s, points, going: going && p.connected });
                     if track.is_cleared(tick) {

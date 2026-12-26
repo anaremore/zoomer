@@ -1204,7 +1204,7 @@ impl Setup {
 
     /// On the endless highway, where whoever has the best run wins.
     pub fn is_cut_up(&self) -> bool {
-        self.road == sim::Road::CutUp.index()
+        self.road == sim::Road::CutUp.index() && self.mode != Mode::Getaway
     }
 
     /// Without an engine, a few rounds in a row, in whatever the server draws.
@@ -1229,9 +1229,10 @@ impl Setup {
         if plain || self.is_downhill() { MAX_PLAYERS as u8 } else { 4 }
     }
 
-    /// One robber, and everybody else is the police. That takes a road with traffic to and fro.
+    /// One robber, and everybody else is the police. That works on the endless highway as well, between two
+    /// places where it is closed.
     pub fn is_getaway(&self) -> bool {
-        self.mode == Mode::Getaway && sim::Road::LEGENDARY.iter().any(|r| r.index() == self.road)
+        self.mode == Mode::Getaway && sim::Road::CHASES.iter().any(|r| r.index() == self.road)
     }
 
     /// Whether everybody gets a golf cart, whatever they chose.

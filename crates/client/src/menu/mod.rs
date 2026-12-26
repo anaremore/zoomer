@@ -5,6 +5,7 @@
 
 pub mod events;
 pub mod fake;
+mod drawn;
 mod goods;
 mod keys;
 pub mod pages;
@@ -952,6 +953,7 @@ fn setup(
     film: Res<crate::flyover::Film>,
     portrait: Res<Portrait>,
     podium: Res<crate::podium::Picture>,
+    mut images: ResMut<Assets<Image>>,
     mut game: ResMut<Game>,
 ) {
     commands.insert_resource(Fonts {
@@ -962,6 +964,7 @@ fn setup(
         film: film.0.clone(),
         driver: portrait.0.clone(),
         podium: podium.0.clone(),
+        won: images.add(drawn::won()),
         // By number, and two of those belong to no course any more: see `Road::FinalApproach`.
         courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "casino", "casino", "final-approach"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
@@ -1461,7 +1464,7 @@ impl Ctx<'_> {
                     }
                     s.mode = if let 0 | 5 | 7 = next { Mode::Golf } else { Mode::Race };
                     s.chase = next == 3;
-                    if s.chase && !sim::Road::LEGENDARY.contains(&s.road) {
+                    if s.chase && !sim::Road::CHASES.contains(&s.road) {
                         s.road = default();
                     }
                     *s = s.tidy();
@@ -1481,7 +1484,7 @@ impl Ctx<'_> {
                         return;
                     }
                     if chase {
-                        let all = sim::Road::LEGENDARY;
+                        let all = sim::Road::CHASES;
                         let now = all.iter().position(|r| *r == s.road).unwrap_or(0) as i32;
                         s.road = all[(now + by).rem_euclid(all.len() as i32) as usize];
                         return;

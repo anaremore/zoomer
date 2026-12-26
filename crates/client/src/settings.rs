@@ -433,7 +433,7 @@ impl MatchSetup {
     }
 
     pub fn is_cut_up(&self) -> bool {
-        self.road == sim::Road::CutUp
+        self.road == sim::Road::CutUp && !self.chase
     }
 
     pub fn is_getaway(&self) -> bool {

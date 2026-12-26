@@ -201,15 +201,23 @@ fn shop_button(v: &View, rows: Rows, size: f32) -> El {
 }
 
 /// What a course is called. Two of them are only for one mode, and have its name.
-pub fn road_name(road: sim::Road) -> &'static str {
-    if matches!(road, sim::Road::CutUp | sim::Road::Downhill) { mode_name(road, protocol::Mode::Race) } else { road.name() }
+pub fn road_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
+    match road {
+        sim::Road::CutUp | sim::Road::Downhill if mode != protocol::Mode::Getaway => mode_name(road, mode),
+        _ => road.name(),
+    }
+}
+
+/// The same while it is played.
+pub fn world_name(w: &sim::World) -> &'static str {
+    road_name(w.road, if w.chase.is_some() { protocol::Mode::Getaway } else { w.mode.into() })
 }
 
 /// Cut Up is a mode for whoever plays it, and a road in the rules.
 pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
     match mode {
         _ if road == sim::Road::PuttPalace => "Mini Golf",
-        _ if road == sim::Road::CutUp => "Cut Up",
+        _ if road == sim::Road::CutUp && mode != protocol::Mode::Getaway => "Cut Up",
         _ if road == sim::Road::Downhill => "Downhill",
         _ if road.is_meet() => "Car Meet",
         protocol::Mode::Golf => "Golf",
@@ -311,7 +319,7 @@ pub fn course_picture(setup: &MatchSetup, height: f32, waits: bool) -> El {
 /// What the course is like, in one line.
 fn course_facts(setup: &MatchSetup, units: Units) -> String {
     let length = units.course(sim::COURSE_LENGTH);
-    let blurb = setup.road.blurb();
+    let blurb = if setup.is_getaway() && setup.road == sim::Road::CutUp { "Six lanes, all one way, closed at both ends" } else { setup.road.blurb() };
     match setup.mode {
         _ if setup.is_putt() => format!("{blurb}.  Par {}", setup.road.par()),
         _ if setup.is_cut_up() || setup.is_meet() => blurb.into(),
@@ -355,7 +363,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let rivals = protocol::Bots { count: v.settings.rivals.count.min(s.seats() - 1), ..v.settings.rivals };
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1, v.menu.laying_out),
-        if s.is_cut_up() || s.is_downhill() || s.is_putt() { fact("Course", road_name(s.road).into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
+        if s.is_cut_up() || s.is_downhill() || s.is_putt() { fact("Course", road_name(s.road, s.kind()).into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
     .kids([rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))])
@@ -1090,7 +1098,7 @@ fn lobbies(v: &View, rows: Rows) -> El {
         };
         let road = sim::Road::from_index(l.road);
         let is_party = protocol::Event { mode: l.mode, road: l.road } == protocol::Event::PARTY;
-        let (what, how) = if is_party { ("Party Night", "") } else { (road_name(road), mode_name(road, l.mode.into())) };
+        let (what, how) = if is_party { ("Party Night", "") } else { (road_name(road, l.mode), mode_name(road, l.mode)) };
         // Once is enough.
         let how = if how == what { "" } else { how };
         let lock = if l.locked { padlock(ink) } else { El::new(default()) };

@@ -523,7 +523,7 @@ fn text(
             ),
             Label::Message => match w.phase {
                 _ if game.paused => "PAUSED".into(),
-                Phase::Ready(_) if game.intro().is_some() => game.daily.map_or(crate::menu::pages::road_name(w.road), |d| d.card.name).to_uppercase(),
+                Phase::Ready(_) if game.intro().is_some() => game.daily.map_or(crate::menu::pages::world_name(w), |d| d.card.name).to_uppercase(),
                 Phase::Ready(left) => format!("{:.0}", left.ceil()),
                 Phase::Done if race => "FINISH!".into(),
                 Phase::Done => "IN THE HOLE!".into(),

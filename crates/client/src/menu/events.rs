@@ -21,7 +21,7 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// All that there are cards for, golf and races in the same order as in the menu. Every other combination is on the
 /// page with the rules. A new kind of match goes in here, and has a card then.
-const EVENTS: [Event; 24] = [
+const EVENTS: [Event; 25] = [
     Event::PARTY,
     event(Race, Road::CarMeet),
     event(Race, Road::Casino),
@@ -46,6 +46,7 @@ const EVENTS: [Event; 24] = [
     event(Race, Road::Downhill),
     event(Getaway, Road::LongDrive),
     event(Getaway, Road::RoughSide),
+    event(Getaway, Road::CutUp),
 ];
 
 /// Those that can be played on this server. No course is left without a card. Nobody has a party alone, but
@@ -65,7 +66,7 @@ pub fn event_name(event: Event) -> String {
     match event.mode {
         _ if event == Event::PARTY => "Party Night".into(),
         _ if road == Road::PuttPalace => format!("Mini Golf at {}", road.name()),
-        _ if road == Road::CutUp => pages::mode_name(road, Race).into(),
+        _ if road == Road::CutUp && event.mode != Getaway => pages::mode_name(road, Race).into(),
         _ if road.is_meet() => format!("Meet at {}", road.name()),
         Golf if road == Road::Downhill => "Downhill with a ball".into(),
         _ if road == Road::Downhill => pages::mode_name(road, Race).into(),
@@ -343,7 +344,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let all = panel(780.0)
         .kids([
             pages::course_picture(s, 180.0, v.menu.laying_out),
-            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill || s.is_putt() { fact("Course", pages::road_name(s.road).into()) } else if meet { if host { rows.choice(Id::Road, "Place", s.road.name()) } else { fact("Place", s.road.name().into()) } } else { choice(Id::Road, "Course", s.road.name(), house.courses, u16::BITS as usize) }),
+            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill || s.is_putt() { fact("Course", pages::road_name(s.road, s.kind()).into()) } else if meet { if host { rows.choice(Id::Road, "Place", s.road.name()) } else { fact("Place", s.road.name().into()) } } else { choice(Id::Road, "Course", s.road.name(), house.courses, u16::BITS as usize) }),
         ])
         .kids([low(choice(Id::Mode, "Mode", mode_of(s), house.modes.into(), 7))])
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])

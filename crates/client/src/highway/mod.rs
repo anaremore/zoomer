@@ -252,15 +252,16 @@ fn lay(
     let scenery = &mut *scenery;
     let clip = game.film.clip();
     let same = std::mem::replace(&mut *last, clip) == clip;
-    let Some(run) = w.cut else {
+    if w.road != ROAD {
         if !scenery.laid.is_empty() {
             // The scene has cleared the ground already. What is thrown about stays where it is, so the next run has
             // to know where that was.
             *scenery = Scenery { laps: scenery.laps, ..default() };
         }
         return;
-    };
-    let laps = i64::from(run.laps);
+    }
+    // A chase stays between its two ends, on the first lap.
+    let laps = w.cut.map_or(0, |run| i64::from(run.laps));
     let before = (scenery.laps, scenery.laid.keys().copied().collect::<Vec<_>>());
     if laps != scenery.laps {
         for (chunk, mut place) in &mut chunks {
