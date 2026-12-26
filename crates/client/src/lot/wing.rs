@@ -569,7 +569,7 @@ pub fn snack_swing(m: &mut Shape) {
     let round = |w: f32, h: f32| Corner::Round(h * 0.49).outline((w, h));
     // Two halves of a bun, round on their backs, and a sausage that is longer.
     let bun = |up: f32| -> Vec<Vec2> {
-        let back = (0..=20).map(|i| i as f32 / 20.0 * PI).map(|a| Vec2::new(a.cos().abs().powf(0.55) * a.cos().signum() * 4.35, a.sin().powf(0.75) * 0.76));
+        let back = (0..=20).map(|i| i as f32 / 20.0 * PI).map(|a| Vec2::new(a.cos().abs().powf(0.55) * a.cos().signum() * 4.35, a.sin().max(0.0).powf(0.75) * 0.76));
         if up > 0.0 { back.collect() } else { back.map(|p| Vec2::new(-p.x, -p.y)).collect() }
     };
     cabinet(&mut sign, &[bun(1.0)], (0.0, 0.10), (0xE8A24A, 0x9A5F2A));
