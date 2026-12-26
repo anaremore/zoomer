@@ -135,7 +135,7 @@ pub fn build(v: &View) -> El {
         ..default()
     })
     // Paused play needs to look stopped; the bot's drive is a backdrop already.
-    .fill(if v.page == Page::Pause || v.menu.over_play() { PANEL.with_alpha(0.45) } else { Color::NONE })
+    .fill(if v.page == Page::Pause || v.menu.pauses() { PANEL.with_alpha(0.45) } else { Color::NONE })
     .kids(content)
     .kids([El::new(Node {
         position_type: PositionType::Absolute,

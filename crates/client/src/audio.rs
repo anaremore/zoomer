@@ -62,12 +62,10 @@ pub enum UiSound {
 }
 
 /// Which music a course gets. Set this when loading a course.
-#[allow(dead_code)] // Not every course is there yet.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Venue {
     #[default]
     Coast,
-    City,
     Drift,
     Street,
     Beach,
@@ -265,7 +263,6 @@ fn describe(
 
     let course = match *venue {
         Venue::Coast => Folder::Coast,
-        Venue::City => Folder::City,
         Venue::Drift => Folder::Drift,
         Venue::Street => Folder::Street,
         Venue::Beach => Folder::Beach,

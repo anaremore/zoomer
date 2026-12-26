@@ -45,7 +45,6 @@ pub struct Wonder {
     pub at: (f32, f32),
 }
 
-#[allow(dead_code)] // The slot machine is still being built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Marvel {
     Coin,
@@ -53,7 +52,6 @@ pub enum Marvel {
     Judges,
     Brows,
     Drums,
-    Reels,
     Duck,
     Lances,
     Eruption,

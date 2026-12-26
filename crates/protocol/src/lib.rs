@@ -67,9 +67,8 @@ pub fn about(program: &str) -> String {
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
-/// Average distance between vehicles in a lane, for each `Setup::density`. The last
-/// is an empty road.
-pub const SPACINGS: [f32; 4] = [130.0, 80.0, 50.0, 100_000.0];
+/// By `Setup::density`.
+pub use sim::SPACINGS;
 /// How long a match on the endless highway goes on, in steps.
 pub const CUT_UP: u32 = 5 * 60 * TICK_RATE;
 pub const NAME_LENGTH: usize = 16;

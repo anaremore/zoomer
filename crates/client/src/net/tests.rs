@@ -370,8 +370,6 @@ fn gather(lines: &[Line], setup: MatchSetup) -> Vec<Bot> {
 
 #[test]
 fn everyone_agrees_on_what_density_means() {
-    assert_eq!(SPACINGS.len(), protocol::SPACINGS.len());
-    assert!(SPACINGS.iter().map(|s| s.0).zip(protocol::SPACINGS).all(|(a, b)| a == b));
     assert_eq!(crate::NO_TRAFFIC, protocol::SPACINGS.len() - 1);
 }
 

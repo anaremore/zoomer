@@ -716,7 +716,6 @@ impl Caddie {
             Marvel::Judges => play(sounds::judges(), 0.9),
             Marvel::Brows => play(sounds::brows(), 0.8),
             Marvel::Drums => out.push(sounds::drums(rng).placed(pan, gain * 0.9)),
-            Marvel::Reels => sounds::reels().into_iter().for_each(|s| play(s, 0.9)),
             Marvel::Duck => out.push(sounds::duck(rng).placed(pan, gain)),
             Marvel::Lances => play(sounds::lances(), 0.8),
             Marvel::Eruption => play(sounds::eruption(), 0.75),

@@ -50,7 +50,6 @@ impl std::fmt::Display for Source {
 pub enum Folder {
     Menu,
     Coast,
-    City,
     Results,
     /// A sting for the slow motion at the finish.
     Finish,
@@ -87,7 +86,6 @@ impl Folder {
         match self {
             Folder::Menu => &["menu"],
             Folder::Coast => &["coast"],
-            Folder::City => &["city"],
             Folder::Results => &["results"],
             Folder::Finish => &["finish"],
             Folder::Drift => &["drift"],

@@ -750,7 +750,7 @@ impl Menu {
         }
     }
 
-    /// Solo play stops behind these.
+    /// Whether the menus lie over a round. Solo play stops behind them.
     pub fn pauses(&self) -> bool {
         self.overlay.is_some()
     }
@@ -857,10 +857,6 @@ impl Menu {
     /// The next button that is pressed belongs to the settings.
     pub fn asks(&self) -> bool {
         self.ask.is_some() || self.asked
-    }
-
-    fn over_play(&self) -> bool {
-        self.overlay.is_some()
     }
 
     /// The lobby we were in last, if it is still there.
@@ -1400,7 +1396,7 @@ impl Ctx<'_> {
                 }
             }
             // At a meet, among those that are theirs. See `change_cars`.
-            Id::Car if self.menu.over_play() => {
+            Id::Car if self.menu.pauses() => {
                 if let Some(car) = self.settings.next_car(by) {
                     self.settings.car = car;
                 }
@@ -2170,7 +2166,7 @@ impl Ctx<'_> {
             Page::Settings if self.menu.overlay.is_some() => {
                 self.overlay(Some(Overlay::Pause), Some(Id::OpenSettings));
             }
-            Page::Shop if self.menu.over_play() => {
+            Page::Shop if self.menu.pauses() => {
                 (self.menu.asking, self.menu.ride, self.menu.scroll) = (None, None, 0);
                 self.overlay(Some(Overlay::Pause), Some(Id::Shop));
             }
@@ -2367,7 +2363,7 @@ pub fn drive(
     let over = *ctx.screen.get() == Screen::Playing && results::is_up(&ctx.game, &ctx.session);
     if ctx.menu.finish != over {
         // Whatever had focus before the round means nothing now.
-        (ctx.menu.finish, ctx.menu.focus) = (over, ctx.menu.focus.filter(|_| ctx.menu.over_play()));
+        (ctx.menu.finish, ctx.menu.focus) = (over, ctx.menu.focus.filter(|_| ctx.menu.pauses()));
     }
     let cart = ctx.choosing() && ctx.chosen().is_putt() && ctx.chosen().carts;
     if ctx.menu.cart != cart {

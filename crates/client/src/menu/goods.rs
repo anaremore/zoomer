@@ -148,7 +148,7 @@ impl Ctx<'_> {
         let new = self.settings.fresh.iter().find_map(|key| shop::find(key));
         self.menu.filter = Filter::All;
         let aisle = new.map_or(self.menu.aisle, |i| i.shelf().aisle());
-        if self.menu.over_play() {
+        if self.menu.pauses() {
             (self.menu.asking, self.menu.ride, self.menu.scroll) = (None, None, 0);
             self.overlay(Some(super::Overlay::Shop), None);
         } else {
@@ -203,7 +203,7 @@ impl Ctx<'_> {
     /// Drives a round with it on. What only shows at the end starts right before it.
     pub(super) fn try_out(&mut self) {
         // The meet goes on, and is no place for a round.
-        if self.menu.over_play() {
+        if self.menu.pauses() {
             return;
         }
         if let Some(bike) = self.menu.ride {
@@ -350,7 +350,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         line(10.0).kids([goods, bar(menu)]),
         spring(),
         medium(if open == Shelf::Bikes { BIKES } else { "Only looks and sounds. Nothing in here makes you any faster." }, 20.0, DIM).inset(),
-        if menu.over_play() {
+        if menu.pauses() {
             rows.waiting("Everybody here sees at once what you put on", 26.0)
         } else if menu.tried().is_some() || menu.ride.is_some() {
             let key = if v.pad.is_some() { on_pad(pad::X) } else { key("T") };

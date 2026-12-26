@@ -1,8 +1,6 @@
 //! The client's side of multiplayer. The menus read [`Session`] and send
 //! [`Request`]s; the networking code is the only writer of `Session`.
 
-#![allow(dead_code)] // The menus don't show everything yet.
-
 mod auto;
 mod browse;
 mod client;
@@ -329,9 +327,6 @@ pub struct Session {
     /// Shown to the player, in plain words.
     pub error: Option<String>,
     pub ping_ms: f32,
-    /// How old the last news of the other cars is, on average. They are drawn
-    /// where they should be by now.
-    pub remote_age_ms: f32,
     /// A match is running that you joined too late for. `status` is `Lobby`.
     pub waiting: bool,
     /// We see that match all the same. `status` is `Playing`.

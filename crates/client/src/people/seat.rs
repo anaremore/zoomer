@@ -230,7 +230,6 @@ pub enum Act {
     /// Waiting, looking around.
     Idle,
     /// A look over at whoever is on the left (-1) or the right (1).
-    #[allow(dead_code)] // For anyone who wants to stage a scene.
     Glance(f32),
     /// Out of the driver's window.
     Wave,

@@ -547,18 +547,6 @@ pub fn drums(rng: &mut Noise) -> Shot {
     ])
 }
 
-/// Three reels turn, and stop one after the other. Then it pays.
-pub fn reels() -> [Shot; 2] {
-    [
-        Shot::new::<8>(std::array::from_fn(|k| noise(0.075, 2700.0, 1.8, 0.006).at(k as f32 * 0.068))),
-        Shot::new([
-            tone(0.12, E5, 0.09).at(0.58), tone(0.12, E5, 0.09).at(0.74), tone(0.12, B5, 0.20).at(0.90),
-            tone(0.060, 2637.0, 0.10).at(1.05), tone(0.055, 2960.0, 0.10).at(1.13), tone(0.055, 2637.0, 0.10).at(1.20),
-            tone(0.045, 3136.0, 0.12).at(1.29), noise(0.05, 5200.0, 1.2, 0.08).at(1.05).attack(0.03),
-        ]),
-    ]
-}
-
 /// The long lever of the slot machine comes down, and its spring winds up something.
 pub fn lever() -> Shot {
     let tooth = |k: f32| noise(0.10, 1900.0 + 140.0 * k, 1.8, 0.007).at(0.05 + 0.034 * k);
