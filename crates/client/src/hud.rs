@@ -473,7 +473,7 @@ fn text(
             Label::Gear if w.foot.is_some() => "on foot".into(),
             Label::Gear if w.disabled() => "broken down".into(),
             // A belt has no gears, and feet do the reversing.
-            Label::Gear if w.road.coasts() => if w.in_lee() { "in the slipstream".into() } else if rockets(w) { if w.boost > 0.0 { "soda" } else { "empty bottle" }.into() } else { "no engine".into() },
+            Label::Gear if w.road.coasts() => if w.in_lee() { "in the slipstream".into() } else { "no engine".into() },
             Label::Gear if w.car.kind.is_bike() => if w.car.gear < 0 { "on foot, backwards".into() } else { String::new() },
             Label::Gear => {
                 let gear = match w.car.gear {
@@ -729,11 +729,6 @@ fn arrows(game: Res<Game>, mut arrows: Query<(&Arrow, &mut Node, &mut UiTransfor
     }
 }
 
-/// Only down the hill, where whoever has a bottle of soda has nothing else to push them.
-fn rockets(w: &sim::World) -> bool {
-    w.road.coasts() && w.twist == Some(sim::Twist::FullTank)
-}
-
 /// Which event of Party Night this is, and what is different about it.
 fn party_line(game: &Game, session: &Session) -> String {
     let night = session.room.as_ref().and_then(|r| r.night).filter(|_| session.status == Status::Playing);
@@ -807,8 +802,7 @@ fn bars(
     let w = &game.world;
     // Without an engine there is nothing to read off them.
     let idle = |bar: &Bar| match bar {
-        Bar::Revs => w.road.coasts(),
-        Bar::Boost => w.road.coasts() && !rockets(w),
+        Bar::Revs | Bar::Boost => w.road.coasts(),
         // It fills up towards a stroke less, which there is only in golf.
         Bar::Style => w.mode == Mode::Race || w.putt.is_some(),
         Bar::Combo => false,

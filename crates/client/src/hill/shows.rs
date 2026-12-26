@@ -16,8 +16,8 @@ use crate::{
     audio::{GameEvent, Play, shots},
     epic::puffs::{self, Puff, Puffs},
     net::Session,
-    scene::{Ground, pose},
-    track::{at, lying},
+    scene::Ground,
+    track::at,
 };
 
 /// More giants are never on the way at once.
@@ -127,13 +127,13 @@ pub fn warn(
     mut air: ResMut<Puffs>,
     mut straw: ResMut<Straw>,
     time: Res<Time>,
-    // Steps of the round so far, where everybody was, whether a giant was beside us, and what is due of the foam.
-    mut last: Local<(u32, [f32; sim::PLAYERS + 1], bool, f32)>,
-    // When the next loose part rattles, and whether the bottle was open.
-    mut loose: Local<(f32, bool)>,
+    // Steps of the round so far, where everybody was, and whether a giant was beside us.
+    mut last: Local<(u32, [f32; sim::PLAYERS + 1], bool)>,
+    // When the next loose part rattles.
+    mut loose: Local<f32>,
     // Which stacks somebody has gone through.
     mut heaps: Local<[bool; BALES.len()]>,
-    mut aside: Local<(Aside<Straw>, Aside<(u32, [f32; sim::PLAYERS + 1], bool, f32)>, Aside<[bool; BALES.len()]>)>,
+    mut aside: Local<(Aside<Straw>, Aside<(u32, [f32; sim::PLAYERS + 1], bool)>, Aside<[bool; BALES.len()]>)>,
 ) {
     let take = game.film.take();
     aside.0.turn(take, &mut straw);
@@ -144,7 +144,7 @@ pub fn warn(
         events.clear();
         return;
     }
-    let (was, before, beside, foam) = &mut *last;
+    let (was, before, beside) = &mut *last;
     let passed = w.tick.wrapping_sub(*was);
     if w.tick < *was {
         *straw = Straw::default();
@@ -195,45 +195,10 @@ pub fn warn(
     }
     // Without an engine one hears everything that isn't screwed on.
     if w.car.speed > 14.0 && w.car.fall.y - w.road.floor(w.car.x, w.car.s) < 0.1 && w.crashed <= 0.0 && w.phase == sim::Phase::Playing {
-        loose.0 -= time.delta_secs() * w.car.speed / 40.0;
-        if loose.0 <= 0.0 {
-            loose.0 = 0.5 + 1.6 * air.chance();
+        *loose -= time.delta_secs() * w.car.speed / 40.0;
+        if *loose <= 0.0 {
+            *loose = 0.5 + 1.6 * air.chance();
             play.write(Play(shots::clatter(false).placed(air.chance() - 0.5, 0.10 + 0.10 * air.chance())));
-        }
-    }
-    let open = w.car.boosting && w.twist == Some(Twist::FullTank);
-    if open && !std::mem::replace(&mut loose.1, open) {
-        play.write(Play(shots::pop()));
-        play.write(Play(shots::hiss()));
-    }
-    loose.1 = open;
-    // What comes out of the bottles, as far away as one can see it.
-    if w.twist != Some(Twist::FullTank) {
-        return;
-    }
-    let own = w.car.boosting.then(|| (pose(w), w.car.kind, w.car.speed));
-    let theirs = session.remotes.iter().filter(|r| r.boosting && r.foot.is_none() && (r.car.s - w.car.s).abs() < 150.0).map(|r| {
-        let on = Transform::from_translation(at(w.road, r.car.x, w.road.floor(r.car.x, r.car.s), r.car.s));
-        (on.with_rotation(lying(w.road, r.car.s, r.yaw + r.drift)), r.kind, r.car_speed)
-    });
-    *foam += time.delta_secs().min(0.05) * 70.0;
-    let due = foam.trunc();
-    *foam -= due;
-    for (on, kind, speed) in own.into_iter().chain(theirs) {
-        for _ in 0..due as u32 {
-            let (way, turn) = (air.any_way(), air.chance() * PI);
-            air.throw(Puff {
-                at: on * (v(0.0, 0.75, kind.spec().half_length) + way * 0.25),
-                speed: on.rotation * v(way.x * 2.5, 1.0 + way.y * 1.5, 4.0 - speed * 0.75),
-                rise: -3.0,
-                drag: 1.2,
-                span: 0.75,
-                size: (0.22, 0.95),
-                color: if way.z > 0.3 { 0xE9B58C } else { 0xFFF6E8 },
-                solid: 0.9,
-                turn,
-                ..default()
-            });
         }
     }
 }

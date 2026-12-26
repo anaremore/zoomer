@@ -42,19 +42,17 @@ pub enum Rule {
     /// Only down the hill, like all that follow.
     Fore,
     Oncoming,
-    Soda,
     Mixed,
     Fog,
 }
 
 impl Rule {
     /// In the order of their numbers.
-    pub const EVERY: [Self; 16] = [
+    pub const EVERY: [Self; 15] = [
         Self::Bus, Self::Scooters, Self::Carts, Self::Ice, Self::RushHour, Self::MoonBall, Self::FullTank, Self::BumperCars,
-        Self::NoBrakes, Self::Mirror, Self::IceCream, Self::Fore, Self::Oncoming, Self::Soda, Self::Mixed, Self::Fog,
+        Self::NoBrakes, Self::Mirror, Self::IceCream, Self::Fore, Self::Oncoming, Self::Mixed, Self::Fog,
     ];
-    /// What can happen down the hill. Soda no longer does, as it is about getting down without an engine. It keeps
-    /// its number, for servers and games that still have it.
+    /// What can happen down the hill.
     pub const HILL: [Self; 9] = [
         Self::Fore, Self::Oncoming, Self::Mixed, Self::Fog, Self::Ice, Self::NoBrakes, Self::Bus, Self::Scooters, Self::Carts,
     ];
@@ -79,7 +77,6 @@ impl Rule {
             Self::IceCream => "Ice cream duty",
             Self::Fore => "Fore!",
             Self::Oncoming => "Wrong way up",
-            Self::Soda => "Soda rockets",
             Self::Mixed => "Mixed-up steering",
             Self::Fog => "Pea soup",
         }
@@ -106,7 +103,6 @@ impl Rule {
             Self::IceCream => "The leader drives the ice cream van.",
             Self::Fore => "Giant golf balls roll down the hill, faster than you do.",
             Self::Oncoming => "Somebody told the traffic to come up this way.",
-            Self::Soda => "One shaken bottle of soda on the back. Boost to open it, until it is empty.",
             Self::Mixed => "Everybody's steering is the wrong way round.",
             Self::Fog => "Thick fog. The road is in there somewhere.",
         }
@@ -133,7 +129,7 @@ impl Rule {
             Self::BumperCars => !putt && !cut_up && !setup.contact,
             // On the putting course one would roll off the edge again and again.
             Self::NoBrakes => !putt,
-            Self::Fore | Self::Oncoming | Self::Soda | Self::Mixed | Self::Fog => setup.is_downhill(),
+            Self::Fore | Self::Oncoming | Self::Mixed | Self::Fog => setup.is_downhill(),
         }
     }
 
@@ -175,7 +171,6 @@ impl Silly {
             Rule::FullTank => Some(Twist::FullTank),
             Rule::NoBrakes => Some(Twist::NoBrakes),
             Rule::Fore => Some(Twist::Fore),
-            Rule::Soda => Some(Twist::FullTank),
             Rule::Mixed => Some(Twist::Mirror),
             Rule::Fog => Some(Twist::Fog),
             Rule::Mirror => (you == self.leader).then_some(Twist::Mirror),

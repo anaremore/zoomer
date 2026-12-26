@@ -927,8 +927,6 @@ pub struct World {
     pub ball: Ball,
     pub strokes: u32,
     pub boost: f32,
-    /// Seconds left in the bottle on the back, for whoever has one.
-    soda: Option<f32>,
     /// Stacks of straw that somebody has knocked out of the way, one bit each.
     pub(crate) strewn: Option<u32>,
     /// Seconds until a crashed car is back on the road.
@@ -1112,7 +1110,6 @@ impl World {
             ball: Ball::resting_at(TEE_X, 0.0),
             strokes: 0,
             boost: 0.5,
-            soda: None,
             strewn: None,
             crashed: 0.0,
             invulnerable: 4.0,
@@ -1552,7 +1549,7 @@ impl World {
         }
 
         if self.twist == Some(Twist::FullTank) {
-            self.boost = if self.is_downhill() { self.soda.unwrap_or(downhill::BOTTLE) / downhill::BOTTLE } else { 1.0 };
+            self.boost = 1.0;
         } else if self.is_meet() && !input.boost && !input.run {
             // There is nobody to win it from: whoever lets go has it back in a few seconds.
             self.boost = (self.boost + REFILL * DT).min(1.0);
@@ -1604,12 +1601,9 @@ impl World {
             } else {
                 input
             };
-            let boosting = input.boost && self.boost > 0.0 && (input.throttle > 0.1 || self.is_downhill());
+            let boosting = input.boost && self.boost > 0.0 && input.throttle > 0.1;
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
-                if self.is_downhill() {
-                    self.soda = Some((self.soda.unwrap_or(downhill::BOTTLE) - DT).max(0.0));
-                }
             }
             let (before, high) = (self.car.body(), self.car.fall);
             let engine = self.car.damage;

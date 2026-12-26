@@ -72,7 +72,6 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "rules/ice-cream-duty.png");
     embedded_asset!(app, "rules/fore.png");
     embedded_asset!(app, "rules/wrong-way-up.png");
-    embedded_asset!(app, "rules/soda-rockets.png");
     embedded_asset!(app, "rules/mixed-up-steering.png");
     embedded_asset!(app, "rules/pea-soup.png");
     embedded_asset!(app, "courses/downhill.png");

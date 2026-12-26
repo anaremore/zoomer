@@ -55,10 +55,6 @@ const CATCHES: f32 = 2.0;
 
 /// Feet push up to this speed, and that hard.
 const FEET: (f32, f32) = (4.0, 2.6);
-/// What a rocket made of soda adds, m/s^2.
-const SODA: f32 = 4.2;
-/// For how many seconds in all it does. There is one bottle, and nothing fills it up again.
-pub(crate) const BOTTLE: f32 = 5.0;
 /// The wind against a car of 1.4 tonnes, for every (m/s)^2. Without an engine, heavy things roll faster.
 const WIND: f32 = 0.00062;
 /// What is left of the wind close behind somebody, how close that is, and how far to the side.
@@ -70,7 +66,7 @@ pub(crate) const GRASS: f32 = 0.35;
 pub(crate) const AGAIN: f32 = 9.0;
 /// Whoever is slower than this can go back to the start.
 const STUCK: f32 = 6.0;
-/// Nobody is any faster than this down here, not even with soda (m/s).
+/// Nobody is any faster than this down here (m/s).
 pub const FASTEST: f32 = 85.0;
 /// This far past the ball on the tee it is missed.
 const MISSED: f32 = 8.0;
@@ -80,9 +76,8 @@ pub(crate) const FLOW: f32 = 23.0;
 pub(crate) const GREEN: f32 = 2850.0;
 
 /// What pushes a car or bike that has no engine, m/s^2. `forward` is its speed the way it is put in gear.
-pub(crate) fn push(gas: f32, forward: f32, soda: bool) -> f32 {
-    let feet = gas * FEET.1 * (FEET.0 - forward).clamp(0.0, 1.0);
-    if soda { feet + SODA } else { feet }
+pub(crate) fn push(gas: f32, forward: f32) -> f32 {
+    gas * FEET.1 * (FEET.0 - forward).clamp(0.0, 1.0)
 }
 
 /// What the wind takes, m/s^2.
@@ -161,8 +156,7 @@ impl World {
             self.invulnerable = 2.0;
             self.refresh_ahead();
         }
-        let soda = input.boost && self.twist == Some(Twist::FullTank);
-        Input { door: false, fix: false, manual: false, shift_up: false, shift_down: false, boost: soda, ..input }
+        Input { door: false, fix: false, manual: false, shift_up: false, shift_down: false, boost: false, ..input }
     }
 
     /// Whether a stack of straw is no longer where it stood.
@@ -303,17 +297,5 @@ mod tests {
         let mut events = Vec::new();
         w.step(door, &mut events);
         assert!((w.car.s - crate::GRID).abs() < 1.0 && w.crashed <= 0.0 && !events.contains(&Event::Crash), "at {}", w.car.s);
-    }
-
-    /// Soda is for one good push, not for an engine: whoever never lets go of the button has none left soon.
-    #[test]
-    fn there_is_one_bottle() {
-        let mut w = World::with_mode(1, crate::SPACINGS[crate::NO_TRAFFIC as usize], Mode::Race).with_road(Road::Downhill).with_twist(Some(Twist::FullTank));
-        let mut open = 0;
-        for _ in 0..40 * TICK_RATE {
-            w.step(Input { boost: true, ..crate::bot::drive(&w) }, &mut Vec::new());
-            open += u32::from(w.car.boosting);
-        }
-        assert!(w.car.s > 200.0 && open.abs_diff(5 * TICK_RATE) <= 2, "{open} steps, at {}", w.car.s);
     }
 }

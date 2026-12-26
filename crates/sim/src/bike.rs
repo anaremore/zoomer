@@ -279,7 +279,7 @@ impl Car {
         self.grip_used = asks_front.min(1.0) * rolls;
 
         if road.coasts() {
-            drive = f32::from(self.gear.signum()) * downhill::push(if held { 0.0 } else { gas }, forward * f32::from(self.gear.signum()), self.boosting);
+            drive = f32::from(self.gear.signum()) * downhill::push(if held { 0.0 } else { gas }, forward * f32::from(self.gear.signum()));
         }
 
         // Asked for more than there is, they give way a little at a time.
