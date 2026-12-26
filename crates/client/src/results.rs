@@ -40,7 +40,9 @@ const PAD: f32 = 26.0;
 const INNER: f32 = WIDE - EDGE - 2.0 * PAD;
 /// News beside their mark.
 const NEWS: f32 = INNER - MARK - 12.0;
-const MARK: f32 = 24.0;
+/// A small drawing takes this much room, and this much of that is for the round ones.
+const MARK: f32 = 46.0;
+const ROUND: f32 = 24.0;
 
 /// Seconds after the end until each part comes in. The first ones are up at the line, and the
 /// others follow once the film has cut to the driver, counted from there.
@@ -207,7 +209,7 @@ fn news(game: &Game, settings: &Settings, boards: Option<&Boards>) -> Vec<Item> 
     let mut all = Vec::new();
     let prize = legends::prize(game, settings);
     match prize {
-        Prize::Won(car) => all.push(Item { about: About::Car, text: format!("{} is yours! Find it in your garage", car.spec().name), loud: true }),
+        Prize::Won(car) => all.push(Item { about: About::Car, text: format!("{} is yours!\nFind it in your garage", car.spec().name), loud: true }),
         Prize::Dead => all.push(Item { about: About::Car, text: "It has to drive over the line to be yours".into(), loud: false }),
         _ => {}
     }
@@ -349,14 +351,13 @@ fn drawing(about: About, ink: Color) -> El {
         El::new(Node { border_radius: BorderRadius::all(px(round)), ..part(left, top, width, height) }).fill(ink)
     };
     let ring = El::new(Node { border: UiRect::all(px(3)), border_radius: BorderRadius::MAX, ..part(1.0, 1.0, 22.0, 22.0) }).edge(ink);
+    if about == About::Car {
+        let mut car = El::new(Node { width: px(MARK), height: px(MARK / 2.0), flex_shrink: 0.0, margin: UiRect::top(px(10)), ..default() });
+        car.won = Some(ink);
+        return car;
+    }
     let parts = match about {
-        // From the side: the roof, the body and two wheels.
-        About::Car => vec![
-            El::new(Node { border: UiRect::new(px(3), px(3), px(3), px(0)), border_radius: BorderRadius::top(px(6)), ..part(5.0, 4.0, 13.0, 8.0) }).edge(ink),
-            full(0.0, 10.0, 24.0, 7.0, 3.0),
-            full(3.0, 14.0, 7.0, 7.0, 4.0),
-            full(14.0, 14.0, 7.0, 7.0, 4.0),
-        ],
+        About::Car => vec![],
         // A lock that is open.
         About::Unlocked => vec![
             El::new(Node { border: UiRect::new(px(3), px(3), px(3), px(0)), border_radius: BorderRadius::top(px(7)), ..part(9.0, 1.0, 13.0, 10.0) }).edge(ink),
@@ -368,7 +369,7 @@ fn drawing(about: About, ink: Color) -> El {
         About::Waiting => vec![ring, full(11.0, 6.0, 2.5, 7.0, 0.0), full(11.0, 11.0, 6.0, 2.5, 0.0)],
         About::Tip => vec![ring, full(10.75, 6.0, 2.5, 2.5, 0.0), full(10.75, 10.0, 2.5, 8.0, 0.0)],
     };
-    El::new(Node { width: px(MARK), height: px(MARK), flex_shrink: 0.0, margin: UiRect::top(px(2)), ..default() }).kids(parts)
+    El::new(Node { width: px(ROUND), height: px(ROUND), flex_shrink: 0.0, margin: UiRect::new(px((MARK - ROUND) / 2.0), px((MARK - ROUND) / 2.0), px(2), px(0)), ..default() }).kids(parts)
 }
 
 /// Wraps its pieces, as many in a line as there is room for.
