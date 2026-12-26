@@ -985,7 +985,7 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
         for y in [1.12, h - 0.04] {
             m.cube(v(side * w, y, (front + back) / 2.0), v(0.06, 0.1, long + 0.02), CHROME);
         }
-        // The name fills the panel. What they do is only for those who drive beside it.
+        // The name is as high as the panel lets it be. What they do is only for those who drive beside it.
         // It is two centimeters in front of it, or dents would push the panel through letters this large.
         let (name, face, line) = hauler(style);
         let turn = Quat::from_rotation_y(side * PI / 2.0);

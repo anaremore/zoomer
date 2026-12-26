@@ -252,6 +252,17 @@ impl Painter {
         self.mark(face, &corners, color);
     }
 
+    /// Whether a spot this large would lie under dark words that are right on the paint.
+    fn is_written(&self, face: Face, middle: Vec2, radius: f32) -> bool {
+        let (at, half) = match (self.kind, face) {
+            (CarKind::Bus, Face::Side(_)) => (Vec2::new(-0.17, 1.21), Vec2::new(1.95, 0.14)),
+            (CarKind::Bogetta, Face::Side(_)) => (Vec2::new(0.16, 0.46), Vec2::new(0.36, 0.07)),
+            (CarKind::Police, Face::Top) => (Vec2::new(0.0, 1.89), Vec2::new(0.50, 0.26)),
+            _ => return false,
+        };
+        ((middle - at).abs() - half).max(Vec2::ZERO).length() < radius
+    }
+
     /// Changes the color corner by corner, from its place, which way it looks and what
     /// it was. Paint that moves has a shine of its own.
     fn tone(&mut self, new: impl Fn(Vec3, Vec3, [f32; 4]) -> [f32; 4]) {
@@ -347,8 +358,10 @@ pub fn number(p: &mut Painter) {
     }
     // Beside the names and numbers these already have.
     let (middle, r) = match p.kind {
-        CarKind::Albatross => (Vec2::new(0.95, 0.69), 0.14),
-        CarKind::Bogetta => (Vec2::new(-0.27, 0.44), 0.15),
+        CarKind::Albatross => (Vec2::new(0.95, 0.71), 0.115),
+        // Away from the 6, or together they would be a 16.
+        CarKind::Bogetta => (Vec2::new(1.425, 0.46), 0.09),
+        CarKind::Bus => (Vec2::new(4.0, 1.21), 0.165),
         CarKind::ShotCaller => (Vec2::new(0.98, 0.45), 0.19),
         CarKind::IceCream => (Vec2::new(2.22, 0.80), 0.13),
         CarKind::Scooter => (Vec2::new(0.40, 0.55), 0.115),
@@ -463,7 +476,9 @@ pub fn cow(p: &mut Painter) {
         for i in 0..3 {
             let off = Vec2::from_angle(scatter(seed, i) * TAU) * size * 0.55;
             let r = size * (0.5 + 0.35 * scatter(seed, i + 9));
-            p.disc(face, middle + off, r, 12, ink);
+            if !p.is_written(face, middle + off, r) {
+                p.disc(face, middle + off, r, 12, ink);
+            }
         }
     };
     let count = (long * 2.0 / (tall * 0.95)) as i32;

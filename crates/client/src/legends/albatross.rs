@@ -8,6 +8,8 @@ use crate::{
 };
 
 const SALT: Rgb = 0xF6F2E8;
+/// Under its number and its name. A step off the paint, so that stripes go around them.
+const PLATE: Rgb = 0xF8F4EB;
 const COBALT: Rgb = 0x2450C8;
 /// The beacon on the fin, which shows from the far end of the straight.
 const BEACON: Rgb = 0x9DF0FF;
@@ -138,12 +140,15 @@ fn body(paint: Rgb) -> Shape {
 
     // The fin, with the score on it.
     m.surface(Surface::Paint);
-    m.block((0.86, 1.72), (0.055, 2.35, 4.40), (0.03, 3.62, 4.48), paint);
+    let mut fin = Shape::new();
+    fin.surface(Surface::Paint).block((0.86, 1.72), (0.055, 2.35, 4.40), (0.03, 3.62, 4.48), paint);
+    livery::finer(&mut fin, |_| true);
+    m.add(&fin, Transform::IDENTITY);
     m.block((1.50, 1.725), (0.045, 3.45, 4.47), (0.034, 3.615, 4.485), COBALT);
     m.surface(Surface::Lit);
     // It leans in as it goes up, and so does its number.
     let fin = |y: f32, _: f32| 0.055 - (y - 0.86) * 0.029;
-    livery::sides(&mut m, &livery::roundel("-3", 0.27, Face::Kanit, (SALT, COBALT)), (1.19, 3.95), 0.006, fin);
+    livery::sides(&mut m, &livery::roundel("-3", 0.27, Face::Kanit, (PLATE, COBALT)), (1.19, 3.95), 0.010, fin);
     m.glowing().sphere(v(0.0, 1.79, 4.02), v(0.075, 0.06, 0.13), (6, 10), |_, _| BEACON);
     m.cube(v(0.0, 1.28, 4.455), v(0.035, 0.62, 0.02), BEACON);
     m.surface(Surface::Lit);
@@ -157,10 +162,10 @@ fn body(paint: Rgb) -> Shape {
         m.cube(v(x, 0.33, 4.45), v(0.05, 0.19, 0.29), ACCENT);
     }
     // Its name along the sill, on white whatever its paint is.
-    HULL.wear(&mut m, &livery::field((3.10, 0.235), 0.02, SALT), (0.372, -0.10), livery::FIELD);
+    HULL.wear(&mut m, &livery::field((3.10, 0.235), 0.02, PLATE), (0.372, -0.10), livery::FIELD);
     let mut name = Shape::new();
     name.add(&livery::spaced(Face::Deco, "ALBATROSS", 0.170, 2.10, COBALT), Transform::from_scale(v(1.30, 1.0, 1.0)));
-    HULL.wear(&mut m, &name, (0.375, -0.10), livery::WORDS);
+    HULL.wear(&mut m, &name, (0.375, -0.10), livery::OVER);
     // The mouth: hardly one at all.
     m.surface(Surface::Lit).cube(v(0.0, 0.40, -4.56), v(0.10, 0.05, 0.06), RUBBER);
     // Seams of the long bonnet, and a badge.

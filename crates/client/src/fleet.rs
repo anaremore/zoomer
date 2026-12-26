@@ -297,9 +297,9 @@ pub fn police(paint: Rgb) -> Shape {
     boot.add(&livery::spaced(Face::Block, "POLICE", 0.165, 0.98, on_paint), Transform::from_xyz(0.0, 0.12, 0.0).with_scale(v(1.0, 1.45, 1.0)));
     boot.add(&livery::line(Face::Road, "TO PUTT AND SERVE", 0.080, 0.98, on_paint), Transform::from_xyz(0.0, -0.12, 0.0).with_scale(v(1.0, 1.35, 1.0)));
     hull.wear_on_top(&mut m, &boot, 1.89);
-    // Its number is for the helicopter, and for whoever drives behind it.
+    // Its number is for the helicopter. As tall as the words on the boot, for whoever looks down on it from behind.
     let number = livery::line(Face::Block, "18", 0.24, 0.6, DARK);
-    m.add(&number, Transform::from_xyz(0.0, 1.462, 0.72).with_rotation(Quat::from_rotation_x(-PI / 2.0)));
+    m.add(&number, Transform::from_xyz(0.0, 1.462, 0.78).with_rotation(Quat::from_rotation_x(-PI / 2.0)).with_scale(v(1.0, 1.55, 1.0)));
     // Light bar, dark until the siren is on.
     let (at, apart) = SIREN;
     soft(&mut m, at - Vec3::Y * 0.085, v(0.68, 0.022, 0.17), 0.05, CHROME);
@@ -502,7 +502,7 @@ pub fn golf_cart(paint: Rgb) -> Shape {
     soft(&mut m, v(0.0, 0.66, 0.92 - 0.11), v(0.06, 0.07, 0.06), 0.03, 0x5C8FB8);
     on_the_end(&mut m, &livery::roundel("1", 0.10, Face::Slab, (PAINT, DARK)), v(0.0, 0.53, -1.300), true);
     let name = livery::line(Face::Script, "President", 0.075, 0.45, ink(paint, DARK, PAINT));
-    livery::sides(&mut m, &name, (0.55, 0.30), livery::WORDS, |y, z| CART_BACK.out(y, z - 0.68));
+    livery::sides(&mut m, &name, (0.55, 0.343), livery::WORDS, |y, z| CART_BACK.out(y, z - 0.68));
     // A flag that everybody can see coming.
     m.rod(v(-0.56, 0.58, 1.12), v(-0.58, 2.15, 1.18), 0.01, 5, CHROME);
     for (a, b) in [(0.0, 0.006), (0.006, 0.0)] {
@@ -533,6 +533,7 @@ const ICE_CREAM: Hull = Hull {
 pub fn ice_cream(paint: Rgb) -> Shape {
     let hull = &ICE_CREAM;
     let mut m = hull.build(paint);
+    livery::finer(&mut m, |p| p.x.abs() > 0.8 && p.z.abs() < 1.1);
     m.surface(Surface::Lit);
     hull.seam(&mut m, -2.1, (0.1, 1.0));
     hull.seam(&mut m, -1.08, (0.1, 1.0));
@@ -609,7 +610,7 @@ pub fn ice_cream(paint: Rgb) -> Shape {
     on_the_end(&mut m, &livery::spaced(Face::Deco, "SOFT SERVE", 0.105, 1.12, on_paint), v(0.0, 2.335, -1.180), true);
     livery::sides(&mut m, &livery::spaced(Face::Deco, "ICE CREAM", 0.125, 1.50, on_paint), (2.335, 0.62), livery::WORDS, |_, _| 0.985);
     hull.wear(&mut m, &livery::field((2.02, 0.56), 0.10, VANILLA), (0.72, 0.0), livery::FIELD);
-    hull.wear(&mut m, &livery::line(Face::Script, "Mr Bogey", 0.325, 1.76, BERRY), (0.80, 0.0), livery::WORDS);
+    hull.wear(&mut m, &livery::line(Face::Script, "Mr Bogey", 0.325, 1.76, BERRY), (0.80, 0.0), livery::OVER);
     // The back door with a lolly on it.
     m.cube(v(0.0, 1.74, 2.51), v(1.16, 1.02, 0.03), PAINT);
     m.cube(v(0.0, 1.89, 2.525), v(0.66, 0.66, 0.02), TEAL);
