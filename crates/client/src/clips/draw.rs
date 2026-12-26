@@ -301,7 +301,7 @@ pub fn begin(
     let live = Live {
         world: std::mem::replace(&mut game.world, scene.world),
         remotes: std::mem::replace(&mut session.remotes, scene.remotes),
-        room: std::mem::replace(&mut session.room, roll.cut.room.clone().filter(|_| guided)),
+        room: std::mem::replace(&mut session.room, roll.cut.room.clone().filter(|_| guided).map(|r| r.as_worn(&kept.wears))),
         status: std::mem::replace(&mut session.status, if guided { Status::Playing } else { Status::Offline }),
         film: std::mem::replace(&mut game.film, Film::for_clip(studio.takes, shot, cut)),
         finale: game.finale.take(),

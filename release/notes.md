@@ -3,6 +3,7 @@
 - Car Meet: a mall, a drive-in, a rooftop and a casino, for style points only, never money.
 - Final Approach, a new course through an airport. Three older courses look new.
 - Three cars start side by side. With four, the last winner starts behind them.
+- Every car and bike keeps its own paint, wheels and extras from the shop.
 - Watch the best rounds on the leaderboards. Motorcycles have their own.
 - Wheel: Cross boosts, R2 honks, L2 lobs, paddles shift. On foot, RT runs and B punches.
 - New rules: leaderboards and bests start afresh, and rounds not sent by now don't count.

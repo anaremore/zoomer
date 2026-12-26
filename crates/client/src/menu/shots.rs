@@ -1013,7 +1013,7 @@ fn script() -> Vec<Step> {
         ENTER,
         ENTER,
         Check("nothing is free", |w| {
-            focus(w) == Some(goods("midnight")) && settings(w).bought.is_empty() && settings(w).wear == default()
+            focus(w) == Some(goods("midnight")) && settings(w).bought.is_empty() && settings(w).outfit().wear == default()
         }),
         Check("but it can be tried on", |w| tries(w, "midnight")),
         Wait(1.0),
@@ -1039,6 +1039,22 @@ fn script() -> Vec<Step> {
         Check("Enter takes it off", |w| !has_on(w, "mint") && settings(w).bought == ["mint"]),
         ENTER,
         Check("and on again, for nothing", |w| has_on(w, "mint") && settings(w).style_points == 5_000),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Car)),
+        RIGHT,
+        Check("the next car has nothing on yet", |w| !has_on(w, "mint")),
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            let mut outfit = s.outfit();
+            ["lilac", "flames", "golden"].into_iter().filter_map(shop::find).for_each(|i| outfit.put_on(i));
+            s.set_outfit(outfit);
+        }),
+        Wait(1.0),
+        Shot("shop-other-car"),
+        LEFT,
+        Check("and the first still has its own on", |w| has_on(w, "mint") && !has_on(w, "flames")),
+        Wait(1.0),
+        Shot("shop-first-car"),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(goods("mint"))),
         UP,
         UP,
         Check("up leads to the open tab", |w| focus(w) == Some(Id::Aisle(Aisle::Car))),
@@ -1382,7 +1398,7 @@ fn script() -> Vec<Step> {
         Do(|w| {
             let usual = Settings::default();
             let mut s = w.resource_mut::<Settings>();
-            (s.style_points, s.wear, s.driver) = (0, usual.wear, usual.driver);
+            (s.style_points, s.looks, s.driver) = (0, usual.looks, usual.driver);
             s.bought.clear();
             (s.counts, s.fresh) = default();
         }),

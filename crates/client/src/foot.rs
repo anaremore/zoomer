@@ -393,7 +393,7 @@ fn tumble(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, robbe
             let who = match key {
                 Key::Player(id) => players.into_iter().find(|p| p.id == id).map_or(default(), |p| p.driver),
                 Key::Victim(of) => robbed.0.iter().find(|v| v.vehicle == of).map_or(default(), |v| v.who),
-                _ => settings.worn().driver,
+                _ => settings.worn(w.own_kind()).driver,
             };
             // The same for everybody, and again in the replay.
             let seed = ride.wrapping_mul(0x9e37_79b9) ^ 0x1f35;
@@ -545,7 +545,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         let it = staged(Key::Me);
         let robbing = walker.robbing || robbing(&walker);
         let free = w.putt.is_some_and(|round| round.watching);
-        all.push(Seen { free, key: Key::Me, who: settings.worn().driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
+        all.push(Seen { free, key: Key::Me, who: settings.worn(w.own_kind()).driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
     }
     for r in session.remotes.iter().filter(|_| playing) {
         let Some(walker) = r.foot else { continue };

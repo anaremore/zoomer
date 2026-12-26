@@ -129,7 +129,7 @@ fn light_own(
     if !over || *screen.get() != Screen::Playing || game.backdrop {
         return;
     }
-    let Some(blast) = settings.worn().wear.blast() else { return };
+    let Some(blast) = settings.worn(game.world.own_kind()).wear.blast() else { return };
     let kind = stage_of(&game);
     let place = stage(game.world.road, kind == Stage::Line);
     let show = spawn(&mut commands, &mut meshes, &mut shapes, &look.ink, (blast, kind, Owner::Me), look.ball, place, 0);

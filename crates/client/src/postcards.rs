@@ -717,7 +717,7 @@ fn take(
     if frame == 0 {
         settings.car = CarKind::from_index(card.car);
         settings.driver = cast::look(card.driver);
-        settings.wear = default();
+        settings.looks = default();
         settings.view = View::Chase.step(card.view);
         settings.effects = if card.calm { crate::Effects::Reduced } else { crate::Effects::Full };
         (settings.commentator, settings.drivers_talk) = (card.talk, card.talk);
@@ -728,6 +728,8 @@ fn take(
         let mut outfit = settings.outfit();
         card.wear.split_whitespace().filter_map(shop::find).for_each(|i| outfit.put_on(i));
         settings.set_outfit(outfit);
+        // On all of them, as a round may be one in a cart.
+        CarKind::GARAGE.into_iter().for_each(|car| settings.looks.put(car, outfit.wear));
         let setup = MatchSetup {
             mode: if card.race { Mode::Race } else { Mode::Golf },
             road: Road::from_index(card.road),

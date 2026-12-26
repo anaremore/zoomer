@@ -365,7 +365,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::Back, "Back", 30.0),
     ]);
 
-    let mut both = line(22.0).kids([list, picture(v, open)]);
+    let mut both = line(22.0).kids([list, picture(v, rows, open)]);
     both.node.align_items = AlignItems::Stretch;
     let points = format!("{} style points", thousands(s.style_points));
     let mut title = line(34.0).kids([heading("SHOP"), bold(points, 44.0, ACCENT).shadow(3.0)]);
@@ -444,8 +444,8 @@ fn bar(menu: &Menu) -> El {
 }
 
 /// How it looks on, and what choosing it does.
-fn picture(v: &View, open: Shelf) -> El {
-    let s = v.settings;
+fn picture(v: &View, rows: Rows, open: Shelf) -> El {
+    let (s, menu) = (v.settings, v.menu);
     let on_driver = open.on_driver();
     let (wide, high) = if on_driver { stage::SIZE } else { preview::SHOP_SIZE };
     let mut picture = El::new(Node {
@@ -480,8 +480,16 @@ fn picture(v: &View, open: Shelf) -> El {
         _ if v.menu.stock.is_empty() => String::new(),
         _ => "Move down to try things on".into(),
     };
+    // What is on the car stays on this one, so here is the way to the others.
+    let mut whose = match menu.aisle {
+        Aisle::Car | Aisle::Extras => rows.choice(Id::Car, "Car", s.car.spec().name),
+        Aisle::Driver | Aisle::Ball => rows.waiting("The same in every car", 27.0),
+        Aisle::Bikes => space(0.0),
+    };
+    whose.node.height = px(48);
     let mut show = panel(620.0).kids([
         picture,
+        whose,
         bold(name, 28.0, CREAM).inset(),
         medium(blurb, 20.0, DIM).wrap(550.0).inset(),
         medium(hint, 20.0, ACCENT).wrap(550.0).inset(),
@@ -543,7 +551,7 @@ fn about(shelf: Shelf) -> &'static str {
         Shelf::Moves => "For the end of a good round",
         Shelf::Horn => "They sound as you look at them",
         Shelf::Bobble => "It lives on your dashboard and feels every bump",
-        Shelf::Buddy => "Company for the roof of any car you drive",
+        Shelf::Buddy => "Company for the roof of your car",
         Shelf::Smoke => "From your back wheels in every slide",
         Shelf::Sound => "Not in your ears only",
         Shelf::Entrance => "How you get to the grid, before every round",

@@ -157,6 +157,19 @@ pub struct Left {
 }
 
 impl Room {
+    /// What everybody has on right now.
+    pub fn wears(&self) -> Vec<(u8, crate::shop::Wear)> {
+        self.players.iter().map(|p| (p.id, p.wear)).collect()
+    }
+
+    /// The same room with what they had on back then. Whoever wasn't there yet keeps what they have.
+    pub fn as_worn(mut self, then: &[(u8, crate::shop::Wear)]) -> Self {
+        for p in &mut self.players {
+            p.wear = then.iter().find(|(id, _)| *id == p.id).map_or(p.wear, |t| t.1);
+        }
+        self
+    }
+
     /// Best first: in the match that was played here, or in the whole of Party Night once that is over.
     pub fn ranking(&self) -> Vec<&Player> {
         if self.is_ceremony() {

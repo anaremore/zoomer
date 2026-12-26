@@ -479,6 +479,16 @@ impl Wear {
         it
     }
 
+    /// Only what is on the shelves of these aisles.
+    fn of_aisles(mut self, takes: impl Fn(Aisle) -> bool) -> Self {
+        for (it, shelf) in self.0.iter_mut().zip(Shelf::WORN) {
+            if !takes(shelf.aisle()) {
+                *it = 0;
+            }
+        }
+        self
+    }
+
     /// The number of a bought horn plus one, or 0.
     pub fn horn(&self) -> u8 {
         match self.on(Shelf::Horn).map(|i| i.make) {
@@ -547,6 +557,43 @@ impl Wear {
             it.put(item.shelf(), Some(item));
         }
         it
+    }
+}
+
+/// What everything of a player's has on. Each car and bike of the garage remembers its own, and what is on the ball
+/// goes along from one to the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Looks {
+    /// In the order of `GARAGE`.
+    cars: [Wear; CarKind::GARAGE.len()],
+    ball: Wear,
+}
+
+impl Looks {
+    /// Both together. A car that is only ever borrowed has nothing on.
+    pub fn of(&self, car: CarKind) -> Wear {
+        let mut wear = car.spot().map_or(Wear::default(), |i| self.cars[i]);
+        for (to, from) in wear.0.iter_mut().zip(self.ball.0) {
+            *to = (*to).max(from);
+        }
+        wear
+    }
+
+    /// Puts it on this car, and what is for the ball on the ball.
+    pub fn put(&mut self, car: CarKind, wear: Wear) {
+        if let Some(i) = car.spot() {
+            self.cars[i] = wear.of_aisles(|a| a != Aisle::Ball);
+        }
+        self.put_on_ball(wear);
+    }
+
+    pub fn put_on_ball(&mut self, wear: Wear) {
+        self.ball = wear.of_aisles(|a| a == Aisle::Ball);
+    }
+
+    /// Those that aren't as they came from the factory, and what they have on.
+    pub fn cars(&self) -> impl Iterator<Item = (CarKind, Wear)> {
+        CarKind::GARAGE.into_iter().zip(self.cars).filter(|(_, wear)| *wear != Wear::default())
     }
 }
 
