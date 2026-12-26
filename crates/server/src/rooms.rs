@@ -4327,7 +4327,7 @@ mod tests {
             let key = t.seats[who].0.clone();
             t.rooms.speak(t.now, &key, frame);
             let heard: Vec<_> = ears.iter().map(|e| e.take(Instant::now())).collect();
-            assert!(heard.iter().flatten().all(|f| f.from == who as u8 && f.sound[..] == [1, 2]));
+            assert!(heard.iter().flatten().all(|f| f.from == key.player && f.sound[..] == [1, 2]));
             (0..3).filter(|&i| !heard[i as usize].is_empty()).collect()
         };
         assert_eq!(heard(&mut t, 0), [1, 2]);
