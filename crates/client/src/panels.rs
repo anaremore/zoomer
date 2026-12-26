@@ -131,15 +131,18 @@ pub fn gauges(kind: CarKind) -> Vec<Gauge> {
     [a, b].map(|(x, y, size)| Gauge { at: v(x, y, FRONT), size, needle: it.needle }).to_vec()
 }
 
-/// A free place on the dashboard for something that nods, behind the boxes and in nobody's way.
-pub fn perch(kind: CarKind) -> Vec3 {
+/// A free place for something that nods, seen from the eyes, and how large it may be there. It is on the dashboard,
+/// to the right of what lies there already.
+pub fn perch(kind: CarKind) -> (Vec3, f32) {
     match (kind, look(kind).family) {
         // Its mirror balls hang in front of the usual place.
-        (CarKind::ShotCaller, _) => v(0.40, DECK, -1.00),
-        // Its hood is as high as the dashboard.
-        (CarKind::Muscle, _) => v(0.58, DECK + 0.012, -1.00),
-        (_, Family::Cowl) => v(0.35, -0.205, -0.86),
-        _ => v(0.58, DECK, -1.00),
+        (CarKind::ShotCaller, _) => (v(0.80, DECK, -0.86), 1.15),
+        // The hood of a narrow one falls away too soon, so it stands where the edge of the door begins.
+        (_, Family::Cowl) => {
+            let w = crate::garage::hollow(kind).map_or(0.30, |h| h.0);
+            (v(w - crate::garage::fit(kind).eye.x, SILL, -0.60), 0.78)
+        }
+        _ => (v(0.70, DECK, -0.86), 1.15),
     }
 }
 
