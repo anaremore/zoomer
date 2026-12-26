@@ -324,7 +324,7 @@ mod tests {
             app.world_mut().resource_mut::<Session>().status = Status::Playing;
             app.world_mut().resource_mut::<Menu>().open = false;
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            [KeyCode::KeyW, KeyCode::Enter].map(|k| keys.press(k));
+            let _ = [KeyCode::KeyW, KeyCode::Enter].map(|k| keys.press(k));
             app.update();
             let chat = app.world().resource::<Chat>();
             assert!(chat.open && chat.gas);

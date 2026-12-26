@@ -259,7 +259,7 @@ pub fn goods(m: &mut Shape, pane: &Pane, which: Icon, seed: i32) {
             m.surface(Surface::Lit);
             m.rod(v(mid, 2.75, -1.2), v(mid, 3.2, -1.2), 0.02, 4, DARK);
             for (i, x) in pane.row(1.25) {
-                someone(m, v(x + (r(i, 7) - 0.5) * 0.5, FLOOR, -0.8 - r(i, 8) * 0.9), r(i, 9) > 0.35, any(&[AMBER, CYAN, MINT, CREAM], r(i, 10)));
+                someone(m, v(x + (r(i, 7) - 0.5) * 0.5, FLOOR, -0.8 - r(i, 8) * 0.9));
             }
             for side in [-1.0, 1.0] {
                 let x = mid + side * (pane.wide() / 2.0 - 0.5);
@@ -404,7 +404,7 @@ pub fn goods(m: &mut Shape, pane: &Pane, which: Icon, seed: i32) {
                 signs::icon(m, if i % 3 == 0 { Icon::Moon } else { Icon::Star }, v(x, 1.7 + r(i, 1) * 0.9, back + 0.02), 0.34, (AMBER, 0x5E4688));
             }
             m.surface(Surface::Lit);
-            someone(m, v(mid, FLOOR, -1.95), true, 0xE9B43A);
+            someone(m, v(mid, FLOOR, -1.95));
         }
         Icon::Paw => {
             for (i, x) in pane.row(1.3) {
