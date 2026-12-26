@@ -692,7 +692,7 @@ pub fn feedback(
             let w = &game.world;
             let drives = !game.hands_off && w.phase != Phase::Done && w.foot.is_none() && w.crashed <= 0.0;
             let [low, high] = if drives { hum(&w.car, w.road, game.scraping) } else { [0.0; 2] };
-            [low.max(0.6 * punched).max(0.7 * bass.felt()), high.max(0.3 * punched)]
+            [low.max(0.6 * punched).max((0.7 * bass.felt()).min(1.0)), high.max(0.3 * punched)]
         },
         strength: settings.wheel_strength,
         invert: true,

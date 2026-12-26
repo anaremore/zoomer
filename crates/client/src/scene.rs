@@ -22,6 +22,7 @@ use crate::{
     lot::casino::table,
     Burst, Game,
     flame::{self, Fire},
+    bass::Bass,
     bikes::{self, Stance},
     art::{Ink, LAMPS, Lamp, Lamps, Print, Rgb, Shape, Sky, Surface, build_all, calmly, lamplight, lit_by, scatter},
     courses::{self, Less, Stage},
@@ -2176,7 +2177,7 @@ fn camera(
     settings: Res<Settings>,
     controls: Res<Controls>,
     time: Res<Time<Real>>,
-    (still, arrivals, doors, playing, golfer, falls): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<crate::lot::rooftop::tee::Golfer>, Res<Falls>),
+    (bass, still, arrivals, doors, playing, golfer, falls): (Res<Bass>, Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<crate::lot::rooftop::tee::Golfer>, Res<Falls>),
     mut camera: Single<
         (&mut Transform, &mut Projection, Option<&mut MotionBlur>, &mut Print),
         (With<Eye>, Without<SkyDome>),
@@ -2210,7 +2211,7 @@ fn camera(
 
     let t = time.elapsed_secs();
     let shake = (game.shake * 0.18 + (car.speed / 95.0).powi(3) * 0.02) * effects;
-    let jitter = Vec3::new((t * 71.0).sin(), (t * 93.0).cos(), 0.0) * shake;
+    let jitter = Vec3::new((t * 71.0).sin(), (t * 93.0).cos(), 0.0) * shake + bass.thump(t) * effects;
     let (transform, projection, blur, print) = &mut *camera;
     // Bigger cars need a higher, longer view to see the ball past the roof.
     let fit = garage::fit(car.kind);
