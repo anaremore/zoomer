@@ -15,6 +15,7 @@ use super::{
     *,
 };
 use crate::{
+    film::Aside,
     Game,
     art::Ink,
     audio::GameEvent,
@@ -995,8 +996,9 @@ fn party(
     mut air: ResMut<Puffs>,
     mut heard: MessageWriter<Wonder>,
     mut events: MessageReader<GameEvent>,
-    mut before: Local<Before>,
+    (mut before, mut aside): (Local<Before>, Local<Aside<Before>>),
 ) {
+    aside.turn(game.film.clip(), &mut before);
     let w = &game.world;
     let Some(round) = w.putt.as_ref().filter(|_| w.road == Road::PuttPalace && w.mode == Mode::Golf) else {
         events.clear();

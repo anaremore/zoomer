@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use sim::{Act, Body, CarKind, Event, HALF_ROAD, Kind, LIVES, Life, Part, Phase, Road, Walker};
 
 use crate::{
+    film::Aside,
     lot::casino::table,
     Game,
     mend::Repairs,
@@ -153,7 +154,12 @@ fn robbed(
     (doors, settings): (Res<Doors>, Res<Settings>),
     mut play: MessageWriter<Play>,
     mut before: Local<f32>,
+    mut aside: Local<(Aside<Robbed>, Aside<Falls>, Aside<f32>)>,
 ) {
+    let clip = game.film.clip();
+    aside.0.turn(clip, &mut all);
+    aside.1.turn(clip, &mut falls);
+    aside.2.turn(clip, &mut before);
     if game.film.is_replay() {
         return;
     }
@@ -239,7 +245,7 @@ fn robbed(
             // After this they are on their own again.
             v.since = LEAVES;
             if !v.said && !v.runs && off.length() < 1.0 && (p.s - w.car.s).abs() < 60.0 && !barks.busy() {
-                v.said = complain(&mut barks, w, v.vehicle);
+                v.said = complain(&mut barks, &game, v.vehicle);
             }
             continue;
         }
@@ -310,7 +316,7 @@ fn robbed(
                 let to = thief.unwrap_or((w.car.x, w.car.s));
                 p.yaw = turn(p.yaw, (to.0 - p.x).atan2(to.1 - p.s), dt);
                 if !v.said && (p.s - w.car.s).abs() < 60.0 && !barks.busy() {
-                    v.said = complain(&mut barks, w, v.vehicle);
+                    v.said = complain(&mut barks, &game, v.vehicle);
                 }
             } else {
                 // Off to the side of the road, to wait for a lift.
@@ -330,8 +336,12 @@ fn robbed(
 }
 
 /// Says what they think of whoever took their car.
-fn complain(barks: &mut Barks, w: &sim::World, vehicle: u32) -> bool {
-    let who = match w.traffic.vehicles[vehicle as usize].kind {
+fn complain(barks: &mut Barks, game: &Game, vehicle: u32) -> bool {
+    // In a clip they have said it long ago.
+    if game.film.is_clip() {
+        return true;
+    }
+    let who = match game.world.traffic.vehicles[vehicle as usize].kind {
         Kind::Legend(car) => Who::Legend(car),
         _ => Who::Stranger,
     };

@@ -6,6 +6,7 @@ use sim::{HALF_ROAD, Kind, Road, chase::{ENDS, VAN_X}};
 
 use super::Round;
 use crate::{
+    film::Aside,
     Game,
     art::{Rgb, Shape},
     clips::Cast,
@@ -246,15 +247,16 @@ fn loot(
     (game, session, look, time): (Res<Game>, Res<Session>, Res<Look>, Res<Time>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut puffs: ResMut<Puffs>,
-    mut before: Local<(u8, u32)>,
+    (mut before, mut aside): (Local<(u8, u32)>, Local<Aside<(u8, u32)>>),
     mut mesh: Local<Option<Handle<Mesh>>>,
     mut lying: Query<(Entity, &mut Loot)>,
 ) {
+    let turned = aside.turn(game.film.clip(), &mut before);
     let w = &game.world;
     let round = Round::of(&game, &session);
     let now = round.map_or((0, 0), |r| (r.chase.bags, w.tick));
     let was = std::mem::replace(&mut *before, now);
-    let anew = round.is_none() || now.1 < was.1;
+    let anew = turned || round.is_none() || now.1 < was.1;
     for (entity, mut bag) in &mut lying {
         bag.0 -= time.delta_secs();
         if bag.0 < 0.0 || anew {

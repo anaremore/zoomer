@@ -307,14 +307,15 @@ pub fn warn(
         events.clear();
         return;
     }
+    // Before anything is remembered, as the clock there is an older one.
+    if game.film.is_rolling() {
+        events.clear();
+        return;
+    }
     let beat = w.beat(w.tick);
     let was = std::mem::replace(&mut told.was, beat);
     if beat < was {
         *told = Told { was: beat, ..default() };
-    }
-    if game.film.is_rolling() {
-        events.clear();
-        return;
     }
     let (x, here) = w.foot.map_or((w.car.x, w.car.s), |f| (f.x, f.s));
     // How loud something is that far away along the road, and from which side it comes.

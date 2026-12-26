@@ -16,6 +16,7 @@ use super::{
     there, v,
 };
 use crate::{
+    film::Aside,
     Game,
     art::{Ink, Rgb, Shape},
     audio::{GameEvent, Play, shots},
@@ -506,7 +507,12 @@ pub fn warn(
     time: Res<Time>,
     // Steps of the round so far, where everybody was, which calls were made, and what is due of the snow.
     mut last: Local<(u32, [f32; sim::PLAYERS + 1], u8, f32)>,
+    mut aside: Local<(Aside<Torn>, Aside<Lit>, Aside<(u32, [f32; sim::PLAYERS + 1], u8, f32)>)>,
 ) {
+    let take = game.film.take();
+    aside.0.turn(take, &mut torn);
+    aside.1.turn(take, &mut lit);
+    aside.2.turn(take, &mut last);
     let w = &game.world;
     if w.road != Road::MovieStudio {
         events.clear();
