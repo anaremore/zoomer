@@ -135,16 +135,8 @@ impl Hull {
         v(x * bulge + out * share, y, z - z.signum() * squeeze * (1.0 - share))
     }
 
-    pub fn build(&self, paint: Rgb) -> Shape {
-        const ROWS: [f32; 9] = [0.0, 0.1, 0.25, 0.42, 0.56, 0.66, 0.8, 0.92, 1.0];
-        let mut m = Shape::new();
-        m.surface(Surface::Paint);
-        let path = self.outline();
-        let rows: Vec<Vec<Vec3>> =
-            ROWS.iter().map(|t| path.iter().map(|&p| self.side(p, *t)).collect()).collect();
-        m.skin(&rows, |_, _| Some(paint));
-
-        // The lid, from the tail forward, with the cabin left out.
+    /// The bonnet, what is over the cabin, and the boot: half of it, in rows from the tail forward.
+    fn lid(&self, path: &[(f32, f32)]) -> Vec<Vec<Vec3>> {
         let mut edge: Vec<Vec3> = path
             .iter()
             .filter(|p| p.0 >= self.half.0 - self.corners.0.max(self.corners.1) - 1e-3)
@@ -155,16 +147,29 @@ impl Hull {
         edge.drain(..last);
         let first = (0..edge.len()).min_by(|&a, &b| edge[a].z.total_cmp(&edge[b].z)).unwrap_or(0);
         edge.truncate(first + 1);
-        let hole = self.hole.unwrap_or((self.half.0 * 0.8, 9.0, -9.0));
-        let lid: Vec<Vec<Vec3>> = edge
-            .iter()
+        let wide = self.hole.map_or(self.half.0 * 0.8, |h| h.0);
+        edge.iter()
             .map(|e| {
-                let inner = hole.0.min(e.x * 0.94);
+                let inner = wide.min(e.x * 0.94);
                 [0.0, inner * 0.5, inner, (inner + e.x) / 2.0, e.x]
                     .map(|x| v(x, e.y + self.crown * (1.0 - (x / e.x).powi(2)), e.z))
                     .to_vec()
             })
-            .collect();
+            .collect()
+    }
+
+    pub fn build(&self, paint: Rgb) -> Shape {
+        const ROWS: [f32; 9] = [0.0, 0.1, 0.25, 0.42, 0.56, 0.66, 0.8, 0.92, 1.0];
+        let mut m = Shape::new();
+        m.surface(Surface::Paint);
+        let path = self.outline();
+        let rows: Vec<Vec<Vec3>> =
+            ROWS.iter().map(|t| path.iter().map(|&p| self.side(p, *t)).collect()).collect();
+        m.skin(&rows, |_, _| Some(paint));
+
+        // The lid, from the tail forward, with the cabin left out.
+        let hole = self.hole.unwrap_or((0.0, 9.0, -9.0));
+        let lid = self.lid(&path);
         let open = |i: usize, j: usize| {
             let z = (lid[i][0].z + lid[i + 1][0].z) / 2.0;
             let inside = |(from, to): (f32, f32)| z > from && z < to;
@@ -283,14 +288,32 @@ impl Hull {
         m.surface(Surface::Lit);
     }
 
-    /// A stripe along the lid, from `z.0` in front to `z.1`.
+    /// A stripe along the lid, from `z.0` in front to `z.1`. The lid is made of flat pieces, and the stripe has its
+    /// folds where those have theirs: over a smooth line it would float above the metal.
     pub fn stripe(&self, m: &mut Shape, x: (f32, f32), z: (f32, f32), color: Rgb) {
-        let at = |x: f32, i: i32| {
-            let z = z.0 + (z.1 - z.0) * i as f32 / 14.0;
-            v(x, self.top(x, z) + 0.010, z)
+        let lid = self.lid(&self.outline());
+        let across = |row: &[Vec3], x: f32| {
+            let x = x.abs();
+            let k = (1..row.len() - 1).find(|&k| x <= row[k].x).unwrap_or(row.len() - 1);
+            row[k - 1].y + (row[k].y - row[k - 1].y) * (x - row[k - 1].x) / (row[k].x - row[k - 1].x)
         };
-        for i in 0..14 {
-            m.quad(at(x.0, i + 1), at(x.1, i + 1), at(x.1, i), at(x.0, i), color);
+        for rows in lid.windows(2) {
+            // From the tail forward.
+            let (back, front) = (rows[0][0].z, rows[1][0].z);
+            let (from, to) = (z.0.max(front), z.1.min(back));
+            if to - from < 1e-4 {
+                continue;
+            }
+            let at = |x: f32, z: f32| {
+                let t = (z - front) / (back - front);
+                v(x, across(&rows[1], x) * (1.0 - t) + across(&rows[0], x) * t + 0.005, z)
+            };
+            let mut cuts = vec![x.0, x.1];
+            cuts.extend([-1.0, 1.0].map(|side| side * rows[0][1].x).into_iter().chain([0.0]).filter(|c| *c > x.0 + 0.002 && *c < x.1 - 0.002));
+            cuts.sort_by(f32::total_cmp);
+            for c in cuts.windows(2) {
+                m.quad(at(c[0], to), at(c[1], to), at(c[1], from), at(c[0], from), color);
+            }
         }
     }
 
