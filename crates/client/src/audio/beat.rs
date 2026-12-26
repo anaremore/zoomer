@@ -4,7 +4,7 @@
 
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::{AtomicU32, Ordering}},
     time::{Duration, Instant},
 };
 
@@ -27,11 +27,23 @@ pub struct Thump {
 pub struct Shared {
     beat: Arc<Mutex<Option<Beat>>>,
     thumps: Arc<Mutex<VecDeque<Thump>>>,
+    song: Arc<AtomicU32>,
 }
 
 impl Shared {
     pub fn beat(&self) -> Option<Beat> {
         self.beat.lock().ok().and_then(|b| *b)
+    }
+
+    /// A number that every song has of its own, always the same one. 0 before there is any.
+    pub fn song(&self) -> u32 {
+        self.song.load(Ordering::Relaxed)
+    }
+
+    pub fn begins(&self, name: &str) {
+        let number = name.bytes().fold(0x811C_9DC5u32, |all, b| (all ^ u32::from(b)).wrapping_mul(0x0100_0193));
+        // The last digits of the names in one folder are all that differs, so those have to count.
+        self.song.store((number ^ number >> 15).max(1), Ordering::Relaxed);
     }
 
     /// The heaviest note that began since the last time somebody asked.

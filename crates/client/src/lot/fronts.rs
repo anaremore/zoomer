@@ -264,7 +264,7 @@ fn store(m: &mut Shape, bays: [Pane; 3], shop: Pane) {
         }
         m.cube(v(x + 1.1, 0.66, -1.9), v(1.5, 1.0, 0.55), 0x8C5848);
         m.cube(v(x + 1.1, 1.19, -1.9), v(1.62, 0.07, 0.66), CREAM);
-        someone(m, v(x + 1.2, STEP, -2.35), false, MULBERRY);
+        someone(m, v(x + 1.2, STEP, -2.35));
     });
     m.add(&room, Transform::from_xyz(0.0, 0.0, -0.2));
     entry(m, shop, MULBERRY);
@@ -457,10 +457,10 @@ fn inner_hall(m: &mut Shape, pane: Pane) {
         }
         fountain(m, v(0.0, STEP, -1.75));
         // Those who are still in there.
-        someone(m, v(-4.9, UP, -3.9), false, 0x4F8A86);
-        someone(m, v(0.7, UP, -3.8), false, 0xC98B3A);
-        someone(m, v(4.3, 1.92, -2.9), false, 0x5C8FB8);
-        someone(m, v(-2.2, STEP, -3.6), false, 0x8C5F86);
+        someone(m, v(-4.9, UP, -3.9));
+        someone(m, v(0.7, UP, -3.8));
+        someone(m, v(4.3, 1.92, -2.9));
+        someone(m, v(-2.2, STEP, -3.6));
     });
     // Rows of lamps under its ceiling.
     room.glowing();
@@ -611,7 +611,7 @@ fn foyer(m: &mut Shape) {
     // The booth, with somebody in it who has seen the end.
     let at = v(0.0, STEP, -0.55);
     m.lathe(at, &[(0.90, 0.0), (0.90, 0.14), (0.86, 0.16), (0.86, 0.98), (1.02, 1.02), (1.02, 1.10), (0.0, 1.10)], 12, |i| if i > 2 { TRIM } else { 0x7A4872 });
-    someone(m, at + v(0.0, 0.12, -0.15), false, 0x4F8A86);
+    someone(m, at + v(0.0, 0.12, -0.15));
     for k in 0..6 {
         let a = (k as f32 + 0.5) / 6.0 * TAU;
         m.rod(at + v(a.cos() * 0.84, 1.10, a.sin() * 0.84), at + v(a.cos() * 0.84, 2.16, a.sin() * 0.84), 0.035, 6, TRIM);
@@ -650,7 +650,7 @@ fn foyer(m: &mut Shape) {
     for k in 0..4 {
         m.lathe(v(0.6 + k as f32 * 0.34, STEP + 1.08, z), &[(0.10, 0.0), (0.14, 0.34), (0.0, 0.34)], 9, |i| if i == 0 { CREAM } else { 0xF6DE9A });
     }
-    someone(m, v(2.4, STEP, z - 0.55), false, 0xD9902E);
+    someone(m, v(2.4, STEP, z - 0.55));
     // What it costs, on lit boards.
     m.glowing();
     for (i, color) in [0xF5C070, 0xFFE2A0, 0xF5C070].into_iter().enumerate() {

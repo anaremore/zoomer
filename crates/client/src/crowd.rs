@@ -23,6 +23,7 @@ use crate::{
     art::{Facet, Ink, Shape, build_all, scatter},
     audio::{GameEvent, gladness},
     clips::Cast,
+    epic::Groove,
     palace,
     people::{Character, rig::{self, Joint}},
     scene::{Ground, Look},
@@ -56,6 +57,7 @@ struct Moods {
     car: Vec4,
     pace: Vec4,
     near: Vec4,
+    music: Vec4,
     guests: [Guest; MOST],
 }
 
@@ -264,7 +266,7 @@ fn rand(a: i32, b: i32) -> f32 {
 pub fn calm() -> Lively {
     let guests = [Guest::default(); MOST];
     let [mood, here, spot, ball, drift, eyes, car, pace, near] = [Vec4::ZERO; 9];
-    let all_calm = Moods { clock: Vec4::NEG_Y, mood, here, spot, ball, drift, eyes, car, pace, near, guests };
+    let all_calm = Moods { clock: Vec4::NEG_Y, mood, here, spot, ball, drift, eyes, car, pace, near, music: Vec4::new(2.0, 0.0, 0.0, 0.0), guests };
     Lively { base: Ink::default(), extension: Crowd { all: all_calm } }
 }
 
@@ -552,7 +554,7 @@ impl Felt {
 fn feel(
     time: Res<Time>,
     game: Res<Game>,
-    look: Res<Look>,
+    (look, groove): (Res<Look>, Res<Groove>),
     audience: Res<Audience>,
     inks: Res<Assets<Ink>>,
     mut events: MessageReader<GameEvent>,
@@ -596,7 +598,7 @@ fn feel(
             // On the putting course those of the last hole and of the next one have better things to do.
             now.here = w.putt.as_ref().map(|round| round.map()).map_or(EVERYWHERE, |hole| Vec4::new(-hole.to - 12.0, -hole.from + 2.0, 0.0, 0.0));
             (now.eyes, now.car, now.pace) = (Vec4::ZERO, Vec4::ZERO, Vec4::ZERO);
-            now.near = Vec4::new(0.0, 0.0, tempo(w.road), 0.0);
+            now.near = Vec4::ZERO;
             told = true;
             mood.kind = Kind::Calm;
         }
@@ -631,6 +633,7 @@ fn feel(
         if w.putt.is_none() {
             told |= watch_car(w, &mut now, &mut it, dt);
         }
+        told |= hear(&groove, &mut now.music, it.clock, dt);
     }
     let light = inks.get(&look.ink).map(|ink| ink.look).filter(|look| *look != old.base.look);
     if (told || light.is_some()) && let Some(mut it) = all.get_mut(&audience.0) {
@@ -644,13 +647,19 @@ fn feel(
     }
 }
 
-/// Beats a second of what is played there, more or less.
-fn tempo(road: Road) -> f32 {
-    match road {
-        Road::RoughSide => 1.55,
-        Road::MidnightSpiral => 2.4,
-        _ => 2.0,
+/// Tells them the beat of the music once it isn't where they take it to be, and which song it is. They count on from
+/// where they are and slip towards it, so that nobody jumps.
+fn hear(groove: &Groove, music: &mut Vec4, clock: f32, dt: f32) -> bool {
+    let (speed, song) = (1.0 / groove.period, (groove.song % 3) as f32);
+    let count = clock * music.x + music.y;
+    // Left and right take two beats.
+    let off = (groove.beat - count + 1.0).rem_euclid(2.0) - 1.0;
+    if off.abs() < 0.04 && (speed - music.x).abs() < 0.004 && song == music.z {
+        return false;
     }
+    let count = count + off * (dt * 4.0).min(1.0);
+    *music = Vec4::new(speed, count - clock * speed, song, 0.0);
+    true
 }
 
 /// Where the crowd takes something to be that was somewhere and moved on: the same sum as in `crowd.wesl`.
@@ -675,7 +684,7 @@ fn watch_car(w: &World, now: &mut Moods, it: &mut Memory, dt: f32) -> bool {
     now.pace = speed.extend(it.clock);
     // Sideways it takes more room.
     let wide = if w.phase == Phase::Playing { 3.7 + 6.0 * car.drift.abs().min(0.8) } else { 0.0 };
-    now.near = Vec4::new(wide, car.drift.abs(), now.near.z, 0.0);
+    now.near = Vec4::new(wide, car.drift.abs(), 0.0, 0.0);
     true
 }
 

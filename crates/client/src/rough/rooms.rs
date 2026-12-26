@@ -1,10 +1,10 @@
 //! What is behind the windows of the shops: a room each, as deep as one can see from the road, with what they
 //! sell in it. Everybody's own things are large and few, as one has half a second to look.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::*;
-use crate::scene::{CHROME, DARK, PAINT, TEAL};
+use crate::{people::{Character, rig}, scene::{CHROME, DARK, PAINT, TEAL}};
 
 /// From the glass to the back wall, and how high the floor is.
 pub const DEEP: f32 = 2.6;
@@ -102,15 +102,23 @@ fn lamplight(m: &mut Shape, pane: &Pane, low: f32, light: Rgb) {
     *m = out;
 }
 
-/// Someone standing in there, seen from outside.
-pub fn someone(m: &mut Shape, at: Vec3, up: bool, color: Rgb) {
-    m.block_at(at.x, (at.y, at.y + 0.8), (0.13, at.z - 0.08, at.z + 0.08), (0.17, at.z - 0.1, at.z + 0.1), 0x3E3560);
-    m.block_at(at.x, (at.y + 0.8, at.y + 1.42), (0.18, at.z - 0.1, at.z + 0.1), (0.25, at.z - 0.11, at.z + 0.11), color);
-    m.sphere(at + Vec3::Y * 1.62, v(0.14, 0.17, 0.15), (6, 9), |r, _| if r > 3 { 0x3B3350 } else { 0xB9775A });
-    for side in [-1.0, 1.0] {
-        let hand = if up { v(side * 0.42, 1.85, 0.05) } else { v(side * 0.3, 0.86, 0.14) };
-        m.rod(at + v(side * 0.24, 1.36, 0.0), at + hand, 0.055, 6, color);
+/// Somebody in there: a person like all the others, only without a life of their own.
+pub fn person(m: &mut Shape, at: Vec3, turn: f32, pose: &rig::Pose) {
+    let seed = (at.x * 131.0 + at.z * 57.0 + at.y * 17.0).abs() * 10.0;
+    let figure = crate::crowd::eased(&rig::figure(&Character::random(seed as u32 * 7 + 3), pose), 0.014);
+    m.add(&figure, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn)));
+}
+
+/// Someone standing in there, seen from outside. Some lean on what is before them, and some explain something.
+pub fn someone(m: &mut Shape, at: Vec3) {
+    let r = |k: i32| rand((at.x * 10.0) as i32 + 900, k);
+    let mut pose = rig::Pose::default();
+    match (r(1) * 3.0) as i32 {
+        0 => _ = pose.arm(-1.0, 0.75, 0.35, 0.75).arm(1.0, 0.95, 0.3, 0.55),
+        1 => _ = pose.arm(1.0, 0.9, 0.25, 1.1),
+        _ => {}
     }
+    person(m, at, PI + (r(2) - 0.5) * 1.1, &pose);
 }
 
 fn counter(m: &mut Shape, pane: &Pane, z: f32, color: Rgb) {
@@ -170,7 +178,7 @@ pub fn goods(m: &mut Shape, pane: &Pane, which: Icon, seed: i32) {
                     }
                 }
             }
-            someone(m, v(mid + 1.2, FLOOR, -1.0), false, 0xD9902E);
+            someone(m, v(mid + 1.2, FLOOR, -1.0));
         }
         Icon::Drum => {
             for (i, x) in pane.row(2.2) {
@@ -191,7 +199,7 @@ pub fn goods(m: &mut Shape, pane: &Pane, which: Icon, seed: i32) {
                 }
                 m.add(&chair, Transform::from_xyz(x, FLOOR, -1.15).with_rotation(Quat::from_rotation_y(0.5 - r(i, 9))));
             }
-            someone(m, v(mid + 0.8, FLOOR, -1.7), false, CREAM);
+            someone(m, v(mid + 0.8, FLOOR, -1.7));
         }
         Icon::Tire => {
             for (i, x) in pane.row(0.92) {
@@ -217,7 +225,7 @@ pub fn goods(m: &mut Shape, pane: &Pane, which: Icon, seed: i32) {
             counter(m, pane, -1.3, 0x5B4F75);
             let bell = [(0.42, 0.0), (0.36, 0.08), (0.28, 0.3), (0.2, 0.52), (0.0, 0.6)];
             m.lathe(v(mid - 1.4, FLOOR + 1.02, -1.25), &bell, 14, |_| GOLD);
-            someone(m, v(mid + 0.9, FLOOR, -1.8), false, 0x8E9BA8);
+            someone(m, v(mid + 0.9, FLOOR, -1.8));
         }
         Icon::Coin => {
             // The safe is large. What is in it, less so.
@@ -352,7 +360,7 @@ pub fn goods(m: &mut Shape, pane: &Pane, which: Icon, seed: i32) {
                 }
             }
             counter(m, pane, -0.95, 0x8C5848);
-            someone(m, v(pane.x.1 - 0.9, FLOOR, -1.6), false, CREAM);
+            someone(m, v(pane.x.1 - 0.9, FLOOR, -1.6));
         }
         Icon::Polish => {
             let heights = [1.35, 1.85, 2.35];
@@ -371,7 +379,7 @@ pub fn goods(m: &mut Shape, pane: &Pane, which: Icon, seed: i32) {
                 m.rod(v(x - 0.45, FLOOR + 1.2, -1.1), v(x, FLOOR + 1.25, -1.0), 0.025, 5, CHROME);
                 m.glowing().cube(v(x, FLOOR + 1.21, -1.0), v(0.36, 0.05, 0.16), 0xFFF6E0).surface(Surface::Lit);
                 if i % 2 == 0 {
-                    someone(m, v(x + 0.2, FLOOR - 0.35, -1.55), false, VIOLET);
+                    someone(m, v(x + 0.2, FLOOR - 0.35, -1.55));
                 }
             }
         }
@@ -470,7 +478,7 @@ pub fn goods(m: &mut Shape, pane: &Pane, which: Icon, seed: i32) {
                     m.add(&pie, Transform::from_xyz(x, FLOOR + 1.28, -0.95).with_rotation(Quat::from_rotation_x(0.95)));
                 }
             }
-            someone(m, v(mid + pane.wide() * 0.22, FLOOR, -1.7), false, CREAM);
+            someone(m, v(mid + pane.wide() * 0.22, FLOOR, -1.7));
         }
         Icon::Soda => {
             let heights = [1.55, 2.15];
@@ -484,7 +492,7 @@ pub fn goods(m: &mut Shape, pane: &Pane, which: Icon, seed: i32) {
             for (i, x) in pane.row(0.95) {
                 m.lathe(v(x, FLOOR, -0.55), &[(0.2, 0.0), (0.04, 0.05), (0.04, 0.62), (0.2, 0.66), (0.2, 0.74), (0.0, 0.76)], 9, |i| if i < 2 { CHROME } else { TEAL });
                 if r(i, 6) > 0.6 {
-                    someone(m, v(x, FLOOR + 0.12, -0.6), false, any(&[MINT, 0xD9902E, 0x5C8FB8], r(i, 7)));
+                    someone(m, v(x, FLOOR + 0.12, -0.6));
                 }
             }
         }

@@ -31,8 +31,10 @@ struct Crowd {
     car: vec4<f32>,
     /// How fast it moves, with when it was there.
     pace: vec4<f32>,
-    /// How close it has to pass to frighten somebody, how far it is sideways, and how many beats a second the music has.
+    /// How close it has to pass to frighten somebody, and how far it is sideways.
     near: vec4<f32>,
+    /// How many beats a second the music has, how many there were when the clock began, and which of three kinds of song it is.
+    music: vec4<f32>,
     guests: array<Guest, 240>,
 }
 
@@ -205,13 +207,20 @@ fn ready(r: f32, t: f32, lamps: f32) -> Pose {
     return Pose(mix(low, h, up), mix(low, h, up), vec4<f32>(0.0, 0.05, 0.03, 0.0), vec4<f32>(bend, 2.0 * bend, 0.0, 0.0), STILL, STILL);
 }
 
+fn beats(t: f32) -> f32 {
+    return t * crowd.music.x + crowd.music.y;
+}
+
 fn dance(who: vec4<f32>, t: f32) -> Pose {
     let r = who.x;
-    let beat = t * 6.2832 * crowd.near.z * 0.5 + floor(r * 2.0) * 3.1416;
+    // Half of them go to the other side. Down on the beat, and never all at the very same moment.
+    let count = beats(t) - 0.08 * chance(r, 22.0);
+    let beat = (count + 0.5 + floor(r * 2.0)) * 3.1416;
     let s = sin(beat);
     let bob = abs(s);
-    // Everybody has three steps, and goes from one to the next.
-    let step = (u32(t / (7.0 + 3.0 * r) + r * 17.0) + u32(r * 91.0)) % 3u;
+    // Everybody has three steps, and goes from one to the next every sixteen beats. Most of them do what goes with the song.
+    let round = u32(max(count, 0.0) / 16.0 + r);
+    let step = select((round + u32(r * 91.0)) % 3u, u32(crowd.music.z), chance(r, f32(round % 97u) + 30.0) < 0.6);
     var it = Pose(
         vec4<f32>(0.75 + 0.5 * s, 0.35, 1.5, 0.35),
         vec4<f32>(0.75 - 0.5 * s, 0.35, 1.5, 0.35),
@@ -225,6 +234,9 @@ fn dance(who: vec4<f32>, t: f32) -> Pose {
         it.right = vec4<f32>(2.8, -0.28 + 0.28 * s, 0.45, 0.0);
         it.left = vec4<f32>(2.8, -0.28 - 0.28 * s, 0.45, 0.0);
         it.body.y = 0.0;
+        // Off the ground between two beats.
+        it.feet = STILL;
+        it.legs.z = 0.07 * (1.0 - bob) * (1.0 - bob);
     } else if step == 2u {
         // Down and up again with a twist.
         let low = 0.3 + 0.2 * sin(beat * 0.25);
@@ -245,7 +257,8 @@ fn ways(who: vec4<f32>, t: f32, seen: f32, yaw: f32, wild: f32) -> Pose {
     let r = who.x;
     let way = who.w;
     var it = idle(who, t);
-    let beat = t * 6.2832 * crowd.near.z * 0.5 + r;
+    // Up between two beats, and down on each.
+    let nod = -cos((beats(t) - 0.08 * chance(r, 22.0)) * 6.2832);
     let turn = fract(t / (8.0 + 6.0 * chance(r, 3.0)) + r * 7.0);
     if way == WAVE {
         let hello = max(during(turn, 0.1, 0.28, 0.04), seen);
@@ -271,17 +284,16 @@ fn ways(who: vec4<f32>, t: f32, seen: f32, yaw: f32, wild: f32) -> Pose {
         it.right = mix(it.right, vec4<f32>(2.70, -0.35 + 0.30 * sin(t * 8.0 + r * 9.0), 0.40, 0.0), hello);
     } else if way == LEAN {
         it.head.z = 0.17;
-        it.head.y = -0.05 + 0.07 * sin(beat * 2.0);
+        it.head.y = -0.05 + 0.07 * nod;
         it.legs = vec4<f32>(0.17, 0.0, 0.0, 0.0);
         it.feet = vec4<f32>(0.0, 0.0, 0.62, 1.32);
         it.right = select(vec4<f32>(0.42, 0.10, 1.62, 0.95), POCKET, chance(r, 4.0) < 0.5);
         it.left = select(vec4<f32>(0.34, 0.10, 1.50, 0.95), POCKET, chance(r, 4.0) < 0.5);
     } else if way == NOD {
-        let on = sin(beat * 2.0);
-        it.head.y = 0.10 + 0.10 * on;
+        it.head.y = 0.10 + 0.10 * nod;
         it.right = vec4<f32>(0.42, 0.10, 1.62, 0.95);
         it.left = vec4<f32>(0.34, 0.10, 1.50, 0.95);
-        it.legs = vec4<f32>(0.07 + 0.06 * on, 0.14 + 0.12 * on, 0.0, it.legs.w);
+        it.legs = vec4<f32>(0.07 - 0.06 * nod, 0.14 - 0.12 * nod, 0.0, it.legs.w);
     } else if way == FILM {
         it.right = mix(it.right, FILMS, seen);
         it.left = mix(it.left, select(FILMS, POCKET, chance(r, 15.0) < 0.35), seen);

@@ -14,9 +14,10 @@ use crate::{
     art::{Ink, Lamp, Palette, Rgb, Shape, Surface, scatter, tone},
     courses::{CourseLook, Piece},
     crowd::{Holds, Seat, Way},
+    epic::Groove,
     garage,
     lettering::letters_in,
-    people::{Character, rig::{self, Person}},
+    people::{Character, moves as made, rig::{self, Joint, Person}},
     rough::palm,
     scene::Ground,
     signs::Face,
@@ -331,7 +332,9 @@ pub fn crowd() -> Vec<Vec<Seat>> {
         let r = |k: i32| rand(i + 800, k);
         let x = -50.0 + i as f32 * 4.6 + r(1) * 1.6;
         let at = stand(x, HIGH, meet::TO + 1.0 + r(2) * 1.6, PI + (r(3) - 0.5) * 0.8 + x * 0.008);
-        Seat::new(who(i + 100), at, WAYS[(i as usize * 4 + 1) % WAYS.len()])
+        // Around the stage hardly anybody can stand still.
+        let near = (x - meet::BOOTH.x).abs() < 16.0;
+        Seat::new(who(i + 100), at, if near { [Way::Dance, Way::Nod, Way::Dance][i as usize % 3] } else { WAYS[(i as usize * 4 + 1) % WAYS.len()] })
     });
     vec![left, right, front.collect()]
 }
@@ -362,7 +365,11 @@ enum How {
     Run { turn: usize, of: usize },
     /// Across the desert behind the street, with the wind.
     Roll,
+    /// Somebody with something to do.
     Dance { step: fn(f32) -> rig::Pose, phase: f32 },
+    /// In time with the music. Which moves depends on the song, and those with the same number have the same ones.
+    /// 0 is the one behind the records.
+    Groove { with: u32 },
 }
 
 /// The car that hops, and those who pass by on the street.
@@ -384,22 +391,63 @@ fn drive_by(road: Road, commands: &mut Commands, meshes: &mut Assets<Mesh>, ink:
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     drive_by(Road::CarMeet, commands, meshes, ink, &tag);
     let booth = meet::BOOTH;
-    let steps: [(f32, f32, f32, fn(f32) -> rig::Pose); 6] = [
+    let dancers = [
         // The one behind the records, and the ones who have come for them.
-        (booth.x, 0.42, booth.s + 0.75, rig::fist_pump),
-        (booth.x - 5.4, HIGH, meet::TO + 1.2, rig::sprinkler), (booth.x + 5.6, HIGH, meet::TO + 1.4, rig::fist_pump),
-        (booth.x + 7.4, HIGH, meet::TO + 2.2, rig::sprinkler), (-meet::HALF - 1.6, HIGH, -200.0, rig::slow_clap),
-        (-meet::HALF - 1.4, HIGH, -202.4, rig::fist_pump),
+        (booth.x, 0.42, booth.s + 0.75, 0),
+        (booth.x - 5.4, HIGH, meet::TO + 1.2, 1), (booth.x + 5.6, HIGH, meet::TO + 1.4, 2), (booth.x + 7.4, HIGH, meet::TO + 2.2, 2),
+        (-meet::HALF - 1.6, HIGH, -200.0, 3), (-meet::HALF - 1.4, HIGH, -202.4, 3),
     ];
-    for (i, (x, y, s, step)) in steps.into_iter().enumerate() {
+    for (i, (x, y, s, with)) in dancers.into_iter().enumerate() {
         let turn = if x < -50.0 { -FRAC_PI_2 } else { PI };
         let spot = commands.spawn((tag.clone(), stand(x, y, s, turn), Visibility::default())).id();
         let person = rig::spawn(commands, meshes, ink, &Character::random(i as u32 * 97 + 613), spot, 0, None, false);
-        commands.entity(person).insert(Moves(How::Dance { step, phase: i as f32 * 0.9 }));
+        commands.entity(person).insert(Moves(How::Groove { with }));
     }
 }
 
-pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut Transform, Option<&mut Person>)>) {
+/// The moves for a song, each for sixteen beats. Seconds are what they are made for, two beats in each.
+fn moves(song: u32, with: u32, beat: f32) -> rig::Pose {
+    type Step = fn(f32) -> rig::Pose;
+    const PUMP: Step = |t| rig::fist_pump(t * 2.0 / 1.6);
+    const SPRINKLER: Step = |t| rig::sprinkler(t * 2.0 * 0.8 / 5.0 / 0.45);
+    const SETS: [[Step; 4]; 6] = [
+        [PUMP, made::switch_up, SPRINKLER, made::quick_feet],
+        [made::too_smooth, made::barbecue, made::too_smooth, made::wave_machine],
+        [rig::robot, made::wave_machine, rig::robot, made::switch_up],
+        [made::quick_feet, PUMP, made::quick_feet, made::too_smooth],
+        [made::barbecue, SPRINKLER, made::wave_machine, PUMP],
+        [made::switch_up, made::too_smooth, made::switch_up, rig::robot],
+    ];
+    let beat = beat.max(0.0);
+    let round = |k: u32| -> rig::Pose {
+        // Every other time there is work to do behind the records.
+        if with == 0 && k.is_multiple_of(2) {
+            return records(beat);
+        }
+        let k = if with == 0 { k / 2 } else { k + with };
+        SETS[song as usize % SETS.len()][k as usize % 4](beat * 0.5)
+    };
+    let (k, into) = ((beat / 16.0) as u32, beat % 16.0);
+    let now = round(k);
+    if into > 15.0 { now.blend(&round(k + 1), (into - 15.0) * (into - 15.0)) } else { now }
+}
+
+/// A hand on each record, the head goes along, and one hand goes up for the last four of eight beats.
+fn records(beat: f32) -> rig::Pose {
+    let down = 0.5 + 0.5 * (beat * TAU).cos();
+    let up = { let b = beat % 8.0; ((b - 4.0).min(8.0 - b) * 2.0).clamp(0.0, 1.0) };
+    let up = up * up * (3.0 - 2.0 * up);
+    let mut pose = rig::Pose::default();
+    pose.crouch(0.08 + 0.16 * down);
+    let scratch = 0.10 * (beat * PI).sin();
+    pose.arm(-1.0, 0.72 + scratch, 0.16, 0.85);
+    pose.arm(1.0, 0.72 + (2.0 + 0.25 * (1.0 - down) - 0.72) * up, 0.16 + 0.1 * up, 0.85 - 0.45 * up);
+    pose.turn(Joint::Torso, Quat::from_rotation_y(0.10 * (beat * PI * 0.5).sin()) * Quat::from_rotation_x(-0.10 - 0.05 * down + 0.08 * up));
+    pose.turn(Joint::Head, Quat::from_rotation_x(-0.12 * down + 0.12 * up));
+    pose
+}
+
+pub fn animate(time: Res<Time>, game: Res<Game>, groove: Res<Groove>, mut things: Query<(&Moves, &mut Transform, Option<&mut Person>)>) {
     if game.paused || !game.world.is_meet() {
         return;
     }
@@ -451,6 +499,11 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
             How::Dance { step, phase } => {
                 if let Some(mut person) = person {
                     person.pose = step(now + phase);
+                }
+            }
+            How::Groove { with } => {
+                if let Some(mut person) = person {
+                    person.pose = moves(groove.song, with, groove.beat);
                 }
             }
         }

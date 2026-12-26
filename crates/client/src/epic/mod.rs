@@ -119,17 +119,20 @@ pub struct Groove {
     pub beat: f32,
     /// Seconds from one to the next.
     pub period: f32,
+    /// See `Shared::song`. Whoever dances has other moves for another one.
+    pub song: u32,
 }
 
 impl Default for Groove {
     fn default() -> Self {
-        Self { beat: 0.0, period: 0.5 }
+        Self { beat: 0.0, period: 0.5, song: 0 }
     }
 }
 
 fn keep_time(time: Res<Time<Real>>, ears: Res<Ears>, mut groove: ResMut<Groove>) {
     let dt = time.delta_secs().min(0.1);
     let heard = ears.beat.beat();
+    groove.song = ears.beat.song();
     // A picture is always taken at the same moment of a dance.
     groove.period = heard.map_or(0.5, |b| b.period);
     groove.beat += dt / groove.period;

@@ -161,7 +161,8 @@ pub fn run(folders: Receiver<(Folder, Folder)>, mut out: Producer<[f32; 2]>, rat
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
     let mut jukebox = Jukebox::new(default_roots(), SONGS, seed);
     let mut chunk = [[0.0; 2]; 512];
-    let mut listener = beat::Listener::new(beat);
+    let mut listener = beat::Listener::new(beat.clone());
+    let mut plays = None;
     let room = out.slots();
     loop {
         match folders.recv_timeout(Duration::from_millis(15)) {
@@ -179,6 +180,10 @@ pub fn run(folders: Receiver<(Folder, Folder)>, mut out: Producer<[f32; 2]>, rat
             let hertz = rate.load(Ordering::Relaxed) as f32;
             if !jukebox.fill(&mut chunk, hertz) {
                 break;
+            }
+            if plays != jukebox.last {
+                plays.clone_from(&jukebox.last);
+                beat.begins(&plays.as_ref().map(ToString::to_string).unwrap_or_default());
             }
             for frame in chunk {
                 let _ = out.push(frame);

@@ -3,8 +3,11 @@
 
 use super::{craft::*, fronts::*, *};
 use crate::{
+    bodywork,
+    people::seat,
     rough::rooms::{self, Pane, goods, inside, someone},
     scene::{CHROME, DARK},
+    shop::Wear,
     signs::{self, Corner, Icon},
 };
 
@@ -100,8 +103,8 @@ pub fn slush_fund(m: &mut Shape) {
             painted(m, Face::Fat, text, c + Vec3::Z * 0.07, ([1.4, 1.7, 2.0][i], 0.30), [0x7FB0E4, 0x4A78CC, 0x2E4694][i]);
         }
         m.lit();
-        someone(m, v(-1.5, STEP, -2.0), false, CREAM);
-        someone(m, v(5.4, STEP, -2.1), false, 0xD9902E);
+        someone(m, v(-1.5, STEP, -2.0));
+        someone(m, v(5.4, STEP, -2.1));
     });
     shade(m, (window.x.0 - 0.15, window.x.1 + 0.15), 3.74, 13, (0x5C74B0, CREAM));
     // Nine drops hang off its lower edge.
@@ -175,8 +178,8 @@ pub fn extra_life(m: &mut Shape) {
             m.lit();
         }
         // Those who play, from behind. One of them has just won.
-        for (x, up, color) in [(-8.4, false, 0xD9902E), (-5.4, false, 0x4F9A8C), (-3.9, false, CREAM), (-0.9, true, 0xD9A92E), (2.1, false, 0x8FA4D8), (5.1, false, 0xC98B8A)] {
-            player(m, v(x, STEP, -1.85), up, color);
+        for (x, up) in [(-8.4, false), (-5.4, false), (-3.9, false), (-0.9, true), (2.1, false), (5.1, false)] {
+            player(m, v(x, STEP, -1.85), up);
         }
         // Specks on the carpet that only show in the dark.
         m.glowing();
@@ -200,14 +203,12 @@ pub fn extra_life(m: &mut Shape) {
 }
 
 /// Somebody at a machine, seen from behind, with both hands on it or up in the air.
-fn player(m: &mut Shape, at: Vec3, up: bool, color: Rgb) {
-    m.block_at(at.x, (at.y, at.y + 0.8), (0.14, at.z - 0.08, at.z + 0.08), (0.17, at.z - 0.1, at.z + 0.1), 0x3E3560);
-    m.block_at(at.x, (at.y + 0.8, at.y + 1.42), (0.18, at.z - 0.1, at.z + 0.1), (0.25, at.z - 0.11, at.z + 0.11), color);
-    m.sphere(at + v(0.0, 1.62, 0.0), v(0.15, 0.18, 0.16), (6, 9), |_, _| 0x57406A);
-    for side in [-1.0f32, 1.0] {
-        let hand = if up { v(side * 0.42, 1.92, -0.05) } else { v(side * 0.20, 1.10, -0.42) };
-        m.rod(at + v(side * 0.24, 1.36, 0.0), at + hand, 0.055, 6, color);
+fn player(m: &mut Shape, at: Vec3, up: bool) {
+    let mut pose = rig::Pose::default();
+    for side in [-1.0, 1.0] {
+        if up { pose.arm(side, 2.7, 0.35, 0.3) } else { pose.arm(side, 0.75, 0.12, 0.65) };
     }
+    rooms::person(m, at, 0.0, &pose);
 }
 
 // ------------------------------------------------------------------- Backspin Records
@@ -241,8 +242,8 @@ pub fn backspin(m: &mut Shape) {
         // What is playing right now.
         m.cube(v(1.6, STEP + 0.50, -2.4), v(2.2, 1.0, 0.7), 0x6B4A3A);
         m.lathe(v(1.6, STEP + 1.0, -2.4), &[(0.30, 0.0), (0.30, 0.05), (0.10, 0.055), (0.0, 0.055)], 14, |i| if i < 2 { DARK } else { AMBER });
-        someone(m, v(2.4, STEP, -2.95), false, 0x5C8FB8);
-        someone(m, v(-4.4, STEP, -2.3), false, 0xD9902E);
+        someone(m, v(2.4, STEP, -2.95));
+        someone(m, v(-4.4, STEP, -2.3));
     });
     // All of the wall over the windows is one dark field with the name painted on it.
     m.cube(v(0.45, 4.95, 0.02), v(18.6, 2.7, 0.10), 0x4F4672);
@@ -286,20 +287,25 @@ pub fn rim_reaper(m: &mut Shape) {
             m.cube(at + v(x, 1.6, -0.6), v(0.30, 3.2, 0.34), TANGERINE);
             m.cube(at + v(x * 0.78, TOP - 0.10, 0.10), v(0.95, 0.12, 0.9), 0x57536E);
         }
-        let body = [(-2.0, 0.30), (-1.95, 0.75), (-1.05, 0.86), (-0.55, 1.32), (0.75, 1.32), (1.25, 0.88), (2.0, 0.80), (2.05, 0.30)];
-        let mut ring: Vec<Vec2> = body.iter().rev().map(|&(x, y)| Vec2::new(x + at.x, y + STEP + TOP - 0.2)).collect();
-        let base = STEP + TOP - 0.2;
-        for x in [-1.25f32, 1.30] {
-            ring.extend(arc((at.x + x, base + 0.28), 0.40, PI, 0.0, 8));
+        const KIND: CarKind = CarKind::Coupe;
+        const COLOR: Rgb = 0x4F8A86;
+        let mut car = garage::loaded(KIND, COLOR);
+        car.add(&seat::vacant(KIND, COLOR, Wear::default()), Transform::IDENTITY);
+        for (hub, wheel) in garage::turning(KIND) {
+            if hub.x < 0.0 && hub.z > 0.0 {
+                // Only what it was bolted to.
+                let mut bare = Shape::new();
+                bare.lathe(Vec3::ZERO, &[(0.17, 0.0), (0.17, 0.10), (0.05, 0.12), (0.05, 0.2), (0.0, 0.2)], 12, |_| 0xB9A9B4);
+                car.add(&bare, Transform::from_translation(hub + Vec3::X * 0.12).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+            } else {
+                car.add(&wheel, Transform::from_translation(hub));
+            }
         }
-        plate(m, &[ring], (at.z - 0.8, at.z + 0.75), (0x4F8A86, 0x3A6A6C), false);
-        let glass = [(-0.95, 0.88), (-0.50, 1.24), (0.70, 1.24), (1.08, 0.90)];
-        plate(m, &[glass.iter().rev().map(|&(x, y)| Vec2::new(x + at.x, y + base)).collect()], (at.z + 0.7, at.z + 0.78), (0x2E2A4C, 0x2E2A4C), false);
-        rooms::tire(m, v(at.x - 1.25, base + 0.28, at.z + 0.68), 0.36, CHROME);
-        turned(m, v(at.x + 1.30, base + 0.28, at.z + 0.55), &[(0.17, 0.0), (0.17, 0.10), (0.05, 0.12), (0.05, 0.2), (0.0, 0.2)], 12, |_| 0xB9A9B4);
+        // Its nose is to the left, and it stands on the arms with its sills.
+        m.add(&car, Transform::from_translation(at + Vec3::Y * (TOP - bodywork::COUPE.sill)).with_rotation(Quat::from_rotation_y(FRAC_PI_2)));
         rooms::tire(m, v(at.x + 3.0, STEP + 0.37, -0.9), 0.38, CHROME);
-        someone(m, v(at.x + 2.15, STEP, -0.75), false, 0x3E3560);
-        someone(m, v(7.3, STEP, -2.6), false, TANGERINE);
+        someone(m, v(at.x + 2.15, STEP, -0.75));
+        someone(m, v(7.3, STEP, -2.6));
     });
     // The gate is rolled up half of the way, and stays like that.
     let (x, w) = (gate.middle(), gate.wide());
@@ -384,8 +390,8 @@ pub fn sole_mates(m: &mut Shape) {
             m.cube(v(x + 2.0, STEP + 0.36, -1.35), v(0.62, 0.72, 0.10), 0x6B4A3A);
             m.glowing().cube(v(x + 2.0, STEP + 0.37, -1.31), v(0.48, 0.56, 0.06), 0xDCE8E4).lit();
         }
-        someone(m, v(-6.1, STEP - 0.32, -1.45), false, 0xC98B3A);
-        someone(m, v(3.3, STEP, -1.7), false, 0x5B4F75);
+        someone(m, v(-6.1, STEP - 0.32, -1.45));
+        someone(m, v(3.3, STEP, -1.7));
     });
     for it in windows {
         shade(m, (it.x.0 - 0.15, it.x.1 + 0.15), 3.52, 7, (LEATHER, CREAM));
@@ -428,9 +434,9 @@ pub fn hole_19(m: &mut Shape) {
             m.lathe(at, &[(0.22, 0.0), (0.05, 0.05), (0.05, 0.72), (0.25, 0.74), (0.26, 0.86), (0.0, 0.88)], 12, |k| if k < 3 { CHROME } else { 0xC9573C });
         }
         for x in [-6.4, -2.2] {
-            someone(m, v(x, STEP + 0.12, -1.15), false, if x < -5.0 { 0x5C8FB8 } else { 0xD9902E });
+            someone(m, v(x, STEP + 0.12, -1.15));
         }
-        someone(m, v(-4.3, STEP, -2.7), false, CREAM);
+        someone(m, v(-4.3, STEP, -2.7));
         m.cube(v(-3.6, 1.60, -3.2), v(9.6, 0.08, 0.36), CHROME);
         for i in 0..9 {
             m.lathe(v(-8.0 + i as f32 * 0.34, 1.64, -3.2), &[(0.08, 0.0), (0.11, 0.16), (0.0, 0.16)], 8, |_| CREAM);
@@ -501,8 +507,8 @@ pub fn phone_home(m: &mut Shape) {
             goods(&mut all, &it, Icon::Phone, 72 + i as i32);
         }
         m.add(&all, Transform::from_xyz(0.0, STEP - rooms::FLOOR, 0.0));
-        someone(m, v(7.0, STEP, -1.7), false, 0x5C8FB8);
-        someone(m, v(2.6, STEP, -1.75), false, 0x4F8A86);
+        someone(m, v(7.0, STEP, -1.7));
+        someone(m, v(2.6, STEP, -1.75));
     });
     const SIZE: (f32, f32) = (9.4, 2.5);
     let mut sign = Shape::new();
@@ -607,7 +613,7 @@ fn snacks(m: &mut Shape) {
         m.lathe(v(-4.9 + i as f32 * 0.24, STEP + 1.08, -1.4), &[(0.075, 0.0), (0.075, 0.24), (0.02, 0.34), (0.0, 0.38)], 8, |_| color);
     }
     m.cube(v(-3.4, STEP + 1.24, -1.5), v(0.52, 0.32, 0.42), 0x5A4A5E);
-    someone(m, v(-4.2, STEP, -2.2), false, TANGERINE);
+    someone(m, v(-4.2, STEP, -2.2));
     m.glowing();
     for i in 0..2 {
         let c = v(-7.9 + i as f32 * 3.4, 2.60, -3.10);
@@ -634,5 +640,5 @@ fn snacks(m: &mut Shape) {
     for i in 0..6 {
         m.cube(v(7.7 + i as f32 * 0.36, STEP + 1.06, -1.2), v(0.26, 0.34, 0.3), [0xD9902E, 0x4F8A86, CREAM][i % 3]);
     }
-    someone(m, v(5.4, STEP, -1.8), false, 0x5C8FB8);
+    someone(m, v(5.4, STEP, -1.8));
 }
