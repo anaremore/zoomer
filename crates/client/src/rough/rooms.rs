@@ -8,7 +8,7 @@ use crate::scene::{CHROME, DARK, PAINT, TEAL};
 
 /// From the glass to the back wall, and how high the floor is.
 pub const DEEP: f32 = 2.6;
-const FLOOR: f32 = 0.35;
+pub const FLOOR: f32 = 0.35;
 const WOOD: Rgb = 0x9A6A4A;
 const TIRE: Rgb = 0x352D4E;
 
@@ -20,16 +20,16 @@ pub struct Pane {
 }
 
 impl Pane {
-    fn wide(&self) -> f32 {
+    pub fn wide(&self) -> f32 {
         self.x.1 - self.x.0
     }
 
-    fn middle(&self) -> f32 {
+    pub fn middle(&self) -> f32 {
         (self.x.0 + self.x.1) / 2.0
     }
 
     /// So many places next to each other, about `every` apart.
-    fn row(&self, every: f32) -> impl Iterator<Item = (i32, f32)> + use<> {
+    pub fn row(&self, every: f32) -> impl Iterator<Item = (i32, f32)> + use<> {
         let count = (self.wide() / every).floor().max(1.0) as i32;
         let (from, step) = (self.x.0, self.wide() / count as f32);
         (0..count).map(move |i| (i, from + (i as f32 + 0.5) * step))
@@ -48,18 +48,29 @@ pub fn room(m: &mut Shape, pane: Pane, which: Icon, light: Rgb, seed: i32) {
         Icon::Soda => (0x7A4C50, 0x5C3F40),
         _ => (0xD9B98E, 0xA8845E),
     };
+    inside(m, pane, (FLOOR, DEEP), (paper, tile), light, !matches!(which, Icon::Star | Icon::Eye), |it| goods(it, &pane, which, seed));
+}
+
+/// The same with a floor that is as high and a back wall that is as far away as one likes, and with what `fill` puts in it.
+/// It may have lamps along its ceiling.
+pub fn inside(m: &mut Shape, pane: Pane, (low, deep): (f32, f32), (paper, tile): (Rgb, Rgb), light: Rgb, lamps: bool, fill: impl FnOnce(&mut Shape)) {
     let mut it = Shape::new();
     let (x, high) = ((pane.x.0 + 0.02, pane.x.1 - 0.02), pane.y.1 - 0.02);
     let q = |x: f32, y: f32, z: f32| v(x, y, z);
-    it.quad(q(x.0, FLOOR, -DEEP), q(x.1, FLOOR, -DEEP), q(x.1, high, -DEEP), q(x.0, high, -DEEP), paper);
-    it.quad(q(x.0, FLOOR, 0.0), q(x.0, FLOOR, -DEEP), q(x.0, high, -DEEP), q(x.0, high, 0.0), paper);
-    it.quad(q(x.1, FLOOR, -DEEP), q(x.1, FLOOR, 0.0), q(x.1, high, 0.0), q(x.1, high, -DEEP), paper);
-    it.quad(q(x.0, high, -DEEP), q(x.1, high, -DEEP), q(x.1, high, 0.0), q(x.0, high, 0.0), paper);
-    it.floor(x, (-DEEP, 0.0), FLOOR, tile);
-    it.cube(v(pane.middle(), FLOOR + 0.1, -DEEP + 0.03), v(pane.wide() - 0.05, 0.2, 0.05), tile);
-    goods(&mut it, &pane, which, seed);
-    lamplight(&mut it, &pane, light);
-    if !matches!(which, Icon::Star | Icon::Eye) {
+    // In a wide room the light has to be told where the middle is.
+    let parts = if pane.wide() > 10.0 { 6 } else { 1 };
+    for i in 0..parts {
+        let (a, b) = (mix(x.0, x.1, i as f32 / parts as f32), mix(x.0, x.1, (i + 1) as f32 / parts as f32));
+        it.quad(q(a, low, -deep), q(b, low, -deep), q(b, high, -deep), q(a, high, -deep), paper);
+        it.quad(q(a, high, -deep), q(b, high, -deep), q(b, high, 0.0), q(a, high, 0.0), paper);
+        it.floor((a, b), (-deep, 0.0), low, tile);
+    }
+    it.quad(q(x.0, low, 0.0), q(x.0, low, -deep), q(x.0, high, -deep), q(x.0, high, 0.0), paper);
+    it.quad(q(x.1, low, -deep), q(x.1, low, 0.0), q(x.1, high, 0.0), q(x.1, high, -deep), paper);
+    it.cube(v(pane.middle(), low + 0.1, -deep + 0.03), v(pane.wide() - 0.05, 0.2, 0.05), tile);
+    fill(&mut it);
+    lamplight(&mut it, &pane, low, light);
+    if lamps {
         it.glowing();
         for (_, x) in pane.row(3.2) {
             it.cube(v(x, high - 0.05, -1.2), v(1.5, 0.06, 0.22), 0xFFF6E0);
@@ -69,7 +80,7 @@ pub fn room(m: &mut Shape, pane: Pane, which: Icon, light: Rgb, seed: i32) {
 }
 
 /// Everything in the room as its own lamps show it, whatever the night outside does.
-fn lamplight(m: &mut Shape, pane: &Pane, light: Rgb) {
+fn lamplight(m: &mut Shape, pane: &Pane, low: f32, light: Rgb) {
     let tint = crate::art::linear(light, 0.0);
     let mut out = Shape::new();
     for mut face in m.faces() {
@@ -79,7 +90,7 @@ fn lamplight(m: &mut Shape, pane: &Pane, light: Rgb) {
             for (color, p) in face.colors.iter_mut().zip(face.at) {
                 // Less of it reaches the corners.
                 let edge = ((p.x - pane.middle()).abs() / pane.wide() * 2.0).powi(2);
-                let bright = turned * (1.0 - 0.28 * edge) * (0.80 + 0.20 * ((p.y - FLOOR) / 2.0).clamp(0.0, 1.0));
+                let bright = turned * (1.0 - 0.28 * edge) * (0.80 + 0.20 * ((p.y - low) / 2.0).clamp(0.0, 1.0));
                 for i in 0..3 {
                     color[i] *= bright * (0.45 + 0.55 * tint[i]);
                 }
@@ -92,7 +103,7 @@ fn lamplight(m: &mut Shape, pane: &Pane, light: Rgb) {
 }
 
 /// Someone standing in there, seen from outside.
-fn someone(m: &mut Shape, at: Vec3, up: bool, color: Rgb) {
+pub fn someone(m: &mut Shape, at: Vec3, up: bool, color: Rgb) {
     m.block_at(at.x, (at.y, at.y + 0.8), (0.13, at.z - 0.08, at.z + 0.08), (0.17, at.z - 0.1, at.z + 0.1), 0x3E3560);
     m.block_at(at.x, (at.y + 0.8, at.y + 1.42), (0.18, at.z - 0.1, at.z + 0.1), (0.25, at.z - 0.11, at.z + 0.11), color);
     m.sphere(at + Vec3::Y * 1.62, v(0.14, 0.17, 0.15), (6, 9), |r, _| if r > 3 { 0x3B3350 } else { 0xB9775A });
@@ -115,7 +126,7 @@ fn shelves(m: &mut Shape, pane: &Pane, heights: &[f32]) {
 }
 
 /// A tire that leans or hangs with its face to the road.
-fn tire(m: &mut Shape, at: Vec3, r: f32, rim: Rgb) {
+pub fn tire(m: &mut Shape, at: Vec3, r: f32, rim: Rgb) {
     let mut it = Shape::new();
     it.lathe(Vec3::ZERO, &[(r * 0.6, -0.1), (r, -0.08), (r, 0.08), (r * 0.6, 0.1), (r * 0.52, 0.03), (0.0, 0.05)], 16, |i| if i < 3 { TIRE } else { rim });
     m.add(&it, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
@@ -136,7 +147,8 @@ fn bottle(m: &mut Shape, at: Vec3, high: f32, color: Rgb) {
 
 const GLASSWARE: [Rgb; 5] = [0x4F9A5C, 0xD9902E, 0x8C6FC4, 0x4FB8C4, 0xE9D9A8];
 
-fn goods(m: &mut Shape, pane: &Pane, which: Icon, seed: i32) {
+/// What they sell, on a floor as high as `FLOOR` and before a wall as far away as `DEEP`.
+pub fn goods(m: &mut Shape, pane: &Pane, which: Icon, seed: i32) {
     let back = -DEEP + 0.05;
     let mid = pane.middle();
     let r = |a: i32, b: i32| rand(seed * 7 + a, b + 300);
@@ -556,7 +568,7 @@ fn stocked(m: &mut Shape, pane: Pane, seed: i32, fill: impl Fn(&mut Shape, &Pane
     room(m, pane, Icon::Ball, 0xFFE7B8, seed);
     let mut it = Shape::new();
     fill(&mut it, &pane, -DEEP + 0.05);
-    lamplight(&mut it, &pane, 0xFFE7B8);
+    lamplight(&mut it, &pane, FLOOR, 0xFFE7B8);
     m.add(&it, Transform::IDENTITY);
 }
 

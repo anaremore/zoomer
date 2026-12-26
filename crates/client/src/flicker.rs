@@ -408,8 +408,8 @@ fn nothing_flickers_beside_the_road() {
         add(format!("landmark {which}"), &|m| crate::beach::front::landmark(m, which));
         add(format!("gap {which}"), &|m| crate::beach::front::gap(m, which, which as i32));
     }
-    use crate::lot::yard;
-    for (name, draw) in yard::MADE {
+    use crate::lot::{shops, yard};
+    for (name, draw) in yard::MADE.into_iter().chain(shops::MADE) {
         add(name.into(), &|m| draw(m));
     }
     all.extend(crate::fairway::samples());

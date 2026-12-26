@@ -241,11 +241,15 @@ mod tests {
     #[test]
     #[ignore = "prints what the lot costs"]
     fn what_the_lot_costs() {
-        for (name, draw) in MADE {
+        for (name, draw) in MADE.into_iter().chain(shops::MADE) {
             let mut m = Shape::new();
             draw(&mut m);
             println!("{name}: {} triangles, {:?}", m.triangles(), m.bounds());
         }
+        let (mut a, mut b) = (Shape::new(), Shape::new());
+        old::mall(&mut a, &mut Vec::new());
+        old::snack_swing(&mut b);
+        println!("OLD mall {} triangles, snack {} triangles", a.triangles(), b.triangles());
         for (i, piece) in build().into_iter().enumerate() {
             println!("piece {i}: {} triangles", piece.shape.triangles());
         }
