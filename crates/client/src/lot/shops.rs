@@ -1,15 +1,11 @@
-//! The mall and its shops, the gas station, and what is sold and played on the lot. Everything is built with its
-//! front at z = 0, facing +z.
+//! The mall and its shops. Everything is built with its front at z = 0, facing +z.
 
 use super::{casino::logos::{Maker, bent, board_around, glows, large_word, lit, word}, *};
 use crate::{
     rough::{rooms::{Pane, room}, shops::{awning, block, door, frame, hollow}},
-    scene::{CHROME, DARK, GLASS, TEAL},
+    scene::{DARK, TEAL},
     signs::{self, Corner, Front, Icon, neon, write},
 };
-
-/// The roof over the pumps, from below.
-pub const CANOPY: f32 = 5.0;
 
 const WALL: [Rgb; 3] = [0xB79DBE, 0xA58FB8, 0xC4A6B4];
 const TRIM: Rgb = 0xF1D9B8;
@@ -199,65 +195,8 @@ fn name(m: &mut Shape, at: Vec3) {
     m.add(&k.m, Transform::from_translation(at));
 }
 
-/// What stands out on the lot: the gas station, the pizza truck and the booth.
-pub fn stands(m: &mut Shape, lamps: &mut Vec<Lamp>) {
-    gas_station(m);
-    let mut it = Shape::new();
-    pizza_truck(&mut it);
-    m.add(&it, stand(meet::TRUCK.x, 0.0, meet::TRUCK.s, 0.0));
-    let mut it = Shape::new();
-    booth(&mut it);
-    m.add(&it, stand(meet::BOOTH.x, 0.0, meet::BOOTH.s, 0.0));
-    let (truck, booth) = (meet::TRUCK, meet::BOOTH);
-    lamps.push(lamp((truck.x, 2.0, truck.s - truck.half_length), 0xFFE2A0, 1.2, 7.0));
-    lamps.push(lamp((booth.x, 2.6, booth.s - booth.half_length), VIOLET, 1.8, 9.0));
-}
-
-fn gas_station(m: &mut Shape) {
-    let (left, right) = (meet::PUMPS[0], meet::PUMPS[1]);
-    let c = v((left.x + right.x) / 2.0, 0.0, -left.s);
-    // The roof, with its edge lit all around.
-    m.cube(c + v(0.0, CANOPY + 0.5, 0.0), v(19.0, 1.0, 17.0), CREAM);
-    m.cube(c + v(0.0, CANOPY + 0.42, 0.0), v(19.1, 0.4, 17.1), 0xD9902E);
-    m.glowing().cube(c + v(0.0, CANOPY + 0.14, 0.0), v(19.14, 0.09, 17.14), CYAN);
-    for x in [-6.3, 0.0, 6.3] {
-        for z in [-4.5, 4.5] {
-            m.cube(c + v(x, CANOPY - 0.03, z), v(3.0, 0.08, 1.3), 0xFFF6E0);
-        }
-    }
-    m.lit();
-    for (i, island) in meet::PUMPS.into_iter().enumerate() {
-        let at = v(island.x, 0.0, -island.s);
-        m.cube(at + Vec3::Y * 0.12, v(island.half_width * 2.0, 0.24, island.half_length * 2.0), CONCRETE);
-        for z in [-4.3, 4.3] {
-            m.rod(at + v(0.0, 0.2, z), at + v(0.0, CANOPY, z), 0.2, 9, CREAM);
-        }
-        for (k, z) in [-2.0f32, 2.0].into_iter().enumerate() {
-            let p = at + v(0.0, 0.24, z);
-            m.cube(p + Vec3::Y * 0.95, v(0.75, 1.9, 1.15), 0xD9902E);
-            m.cube(p + Vec3::Y * 1.95, v(0.85, 0.2, 1.25), CREAM);
-            m.cube(p + Vec3::Y * 0.12, v(0.8, 0.24, 1.2), PLUM);
-            for side in [-1.0f32, 1.0] {
-                m.glowing().cube(p + v(side * 0.36, 1.45, 0.0), v(0.06, 0.45, 0.75), [CYAN, LIME][(i + k) % 2]).lit();
-                m.cube(p + v(side * 0.38, 1.44, 0.12), v(0.05, 0.1, 0.4), DARK);
-                // The handle, and the hose down to the ground and back.
-                m.cube(p + v(side * 0.42, 0.95, 0.35), v(0.1, 0.34, 0.12), DARK);
-                let hose = [v(0.42, 1.1, 0.35), v(0.6, 0.3, 0.45), v(0.6, 0.12, 0.2), v(0.45, 0.7, -0.35), v(0.4, 1.7, -0.45)];
-                for w in hose.windows(2) {
-                    let on = |q: Vec3| p + v(q.x * side, q.y, q.z);
-                    m.rod(on(w[0]), on(w[1]), 0.035, 4, DARK);
-                }
-            }
-        }
-    }
-    // Its name on the side towards the ring, and on the one towards the street.
-    for (place, turn) in [(c + v(-9.6, CANOPY + 0.52, 0.0), -FRAC_PI_2), (c + v(0.0, CANOPY + 0.52, 8.6), 0.0)] {
-        let mut name = Shape::new();
-        signs::board(&mut name, Vec3::ZERO, (11.0, 1.7), Corner::Round(0.4), (0.12, 0.1), AMBER, 0x2A2148);
-        neon(&mut name, Face::Block, "LONG DRIVE GAS", v(0.0, 0.0, 0.06), 1.25, 10.0, CYAN);
-        m.add(&name, Transform::from_translation(place).with_rotation(Quat::from_rotation_y(turn)));
-    }
-    // The shop, with its front to the pumps.
+/// Behind the pumps, with its front to them.
+pub fn snack_swing(m: &mut Shape) {
     let shop = meet::SHOP;
     let mut store = Shape::new();
     let panes = [Pane { x: (-9.6, -1.6), y: (0.6, 2.9) }, Pane { x: (1.6, 9.6), y: (0.6, 2.9) }];
@@ -271,119 +210,4 @@ fn gas_station(m: &mut Shape) {
         way: 1, face: Face::Fat, name: "Snack Swing", under: "HOT DOGS OF ALL AGES", icon: Icon::Soda, color: LIME,
     }, CREAM);
     m.add(&store, stand(shop.x - shop.half_width, 0.0, shop.s, -FRAC_PI_2));
-    // What one pays, on a post. Nobody has ever seen the last one come down.
-    let it = meet::PRICES;
-    for x in [-0.9, 0.9] {
-        m.rod(v(it.x + x, 0.0, -it.s), v(it.x + x, 4.6, -it.s), 0.14, 7, STEEL);
-    }
-    for turn in [0.0, PI] {
-        let mut board = Shape::new();
-        signs::board(&mut board, v(0.0, 6.7, 0.25), (4.4, 5.0), Corner::Round(0.4), (0.25, 0.14), 0xD9902E, 0x2A2148);
-        neon(&mut board, Face::Block, "LONG DRIVE", v(0.0, 8.35, 0.3), 0.85, 3.7, CYAN);
-        for (i, (name, price)) in [("PAR", "3.99"), ("BIRDIE", "4.59"), ("EAGLE", "9.99")].into_iter().enumerate() {
-            let y = 7.3 - i as f32 * 0.98;
-            neon(&mut board, Face::Tube, name, v(-0.9, y, 0.3), 0.6, 1.9, WARM);
-            neon(&mut board, Face::Block, price, v(1.05, y, 0.3), 0.74, 1.7, [LIME, AMBER, VIOLET][i]);
-        }
-        m.add(&board, stand(it.x, 0.0, it.s, turn));
-    }
-}
-
-/// Parked with its hatch open towards the lot, and a slice on top that no car could finish.
-fn pizza_truck(m: &mut Shape) {
-    let (long, deep) = (meet::TRUCK.half_length, meet::TRUCK.half_length.min(meet::TRUCK.half_width).min(1.3));
-    let (paint, band) = (0x2F9E8C, CREAM);
-    let long = long.max(meet::TRUCK.half_width);
-    m.cube(v(-0.75, 1.75, 0.0), v(long * 2.0 - 1.6, 2.5, deep * 2.0), paint);
-    m.cube(v(-0.75, 0.85, 0.0), v(long * 2.0 - 1.56, 0.3, deep * 2.0 + 0.04), band);
-    m.cube(v(long - 0.85, 1.15, 0.0), v(1.6, 1.3, deep * 1.9), paint);
-    m.surface(Surface::Glass).cube(v(long - 1.05, 2.15, 0.0), v(1.15, 0.75, deep * 1.8), GLASS).lit();
-    m.cube(v(long - 1.1, 2.6, 0.0), v(1.3, 0.14, deep * 1.9), paint);
-    m.glowing().cube(v(long - 0.03, 0.95, deep * 0.62), v(0.06, 0.24, 0.34), 0xFFF3CF).cube(v(long - 0.03, 0.95, -deep * 0.62), v(0.06, 0.24, 0.34), 0xFFF3CF).lit();
-    for x in [-2.2, 2.35] {
-        for side in [-1.0, 1.0] {
-            let mut tire = Shape::new();
-            tire.wheel(Vec3::ZERO, 0.44, 0.26, CHROME);
-            m.add(&tire, Transform::from_xyz(x, 0.44, side * (deep - 0.12)).with_rotation(Quat::from_rotation_y(FRAC_PI_2)));
-        }
-    }
-    // The hatch with the light behind it, the oven, and a counter.
-    let z = deep + 0.01;
-    m.glowing().cube(v(-0.9, 2.05, z), v(4.2, 1.2, 0.05), 0xFFE2A0);
-    m.cube(v(0.35, 1.85, z + 0.03), v(0.9, 0.5, 0.04), AMBER).lit();
-    m.lathe(v(-1.6, 1.45, z - 0.1), &[(0.3, 0.0), (0.3, 0.75), (0.0, 0.8)], 9, |_| 0x8C5F86);
-    m.cube(v(-0.9, 1.4, z + 0.28), v(4.5, 0.08, 0.6), CHROME);
-    for x in [-2.6, -0.4] {
-        m.lathe(v(x, 1.44, z + 0.3), &[(0.26, 0.0), (0.28, 0.04), (0.0, 0.05)], 12, |_| 0xF0B050);
-    }
-    let mut roof = Shape::new();
-    awning(&mut roof, (-3.2, 1.4), 3.1, (TEAL, CREAM));
-    m.add(&roof, Transform::from_xyz(0.0, 0.0, deep - 0.05));
-    neon(m, Face::Fat, "Hook & Slice", v(-0.75, 0.86, z + 0.02), 0.36, 4.6, 0x7A3FA0);
-    // The slice, held up by its crust. Both sides are worth looking at.
-    let (y, wide) = (3.2, 1.9);
-    for face in [0.0, PI] {
-        let mut slice = Shape::new();
-        let p = |x: f32, y: f32| v(x, y, 0.22);
-        slice.glowing();
-        slice.tri(p(0.0, 0.0), p(wide, 3.0), p(-wide, 3.0), 0xFFCB5C);
-        for (x, y, r) in [(0.0, 1.15, 0.32), (-0.75, 2.2, 0.38), (0.7, 2.35, 0.36), (0.0, 2.65, 0.22)] {
-            signs::disk(&mut slice, v(x, y, 0.24), r, 0xC96A3E);
-        }
-        for (x, y) in [(0.35, 1.75), (-0.3, 1.7), (-1.2, 2.75), (1.25, 2.8)] {
-            signs::disk(&mut slice, v(x, y, 0.25), 0.11, LIME);
-        }
-        slice.lit();
-        m.add(&slice, Transform::from_xyz(-0.75, y, 0.0).with_rotation(Quat::from_rotation_y(face)));
-    }
-    for side in [-1.0f32, 1.0] {
-        let (a, b) = (v(-0.75, y, 0.22), v(-0.75 + side * wide, y + 3.0, 0.22));
-        let (c, d) = (b - Vec3::Z * 0.44, a - Vec3::Z * 0.44);
-        if side > 0.0 { m.quad(a, d, c, b, 0xDD9A44) } else { m.quad(a, b, c, d, 0xDD9A44) };
-    }
-    m.rod(v(-0.75 - wide - 0.1, y + 3.05, 0.0), v(-0.75 + wide + 0.1, y + 3.05, 0.0), 0.34, 10, 0xB8743C);
-    m.rod(v(-0.75, 2.9, 0.0), v(-0.75, y + 0.2, 0.0), 0.1, 6, STEEL);
-}
-
-/// Records, two walls of loudspeakers and lights on a beam. What is played is the music of the place.
-fn booth(m: &mut Shape) {
-    let (w, d) = (meet::BOOTH.half_width, meet::BOOTH.half_length);
-    m.cube(v(0.0, 0.2, 0.0), v(w * 2.0, 0.4, d * 2.0), 0x3A2F62);
-    m.glowing().cube(v(0.0, 0.33, d + 0.01), v(w * 2.0 - 0.1, 0.06, 0.03), CYAN).lit();
-    // The table, with its name across the front.
-    m.cube(v(0.0, 0.95, 0.7), v(3.5, 1.1, 0.8), 0x2A2148);
-    m.cube(v(0.0, 1.53, 0.7), v(3.7, 0.08, 1.0), CHROME);
-    neon(m, Face::Block, "DJ MULLIGAN", v(0.0, 1.0, 1.13), 0.55, 3.2, LIME);
-    for x in [-0.95, 0.95] {
-        m.lathe(v(x, 1.57, 0.7), &[(0.36, 0.0), (0.36, 0.05), (0.13, 0.055), (0.0, 0.055)], 16, |i| if i < 2 { DARK } else { AMBER });
-    }
-    m.glowing();
-    for i in 0..5 {
-        m.cube(v(-0.32 + i as f32 * 0.16, 1.6, 0.72), v(0.08, 0.06, 0.3), [LIME, CYAN, AMBER, VIOLET, LIME][i]);
-    }
-    m.lit();
-    for side in [-1.0f32, 1.0] {
-        for (y, r) in [(0.95, 0.42), (2.0, 0.42)] {
-            let c = v(side * (w - 0.75), y, 0.3);
-            m.cube(c, v(1.35, 1.0, 1.1), 0x352C58);
-            m.cube(c + Vec3::Z * 0.56, v(1.22, 0.88, 0.04), 0x221B3E);
-            m.ring(c + Vec3::Z * 0.6, r, 0.06, CHROME);
-            signs::disk(m, c + Vec3::Z * 0.6, r * 0.72, 0x51487A);
-            signs::disk(m, c + Vec3::Z * 0.62, r * 0.28, AMBER);
-        }
-        m.rod(v(side * (w - 0.1), 0.4, -0.5), v(side * (w - 0.1), 3.9, -0.5), 0.08, 6, STEEL);
-    }
-    for y in [3.5, 3.9] {
-        m.rod(v(-w + 0.1, y, -0.5), v(w - 0.1, y, -0.5), 0.06, 5, STEEL);
-    }
-    for i in 0..14 {
-        let x = |i: usize| -w + 0.1 + i as f32 * (w * 2.0 - 0.2) / 14.0;
-        let (a, b) = if i % 2 == 0 { (3.5, 3.9) } else { (3.9, 3.5) };
-        m.rod(v(x(i), a, -0.5), v(x(i + 1), b, -0.5), 0.03, 4, STEEL);
-    }
-    for (i, x) in [-2.9f32, -1.45, 0.0, 1.45, 2.9].into_iter().enumerate() {
-        let color = [VIOLET, CYAN, LIME, AMBER, VIOLET][i];
-        m.rod(v(x, 3.42, -0.5), v(x, 3.1, -0.28), 0.2, 9, DARK);
-        m.glowing().sphere(v(x, 3.08, -0.26), Vec3::splat(0.19), (5, 9), |_, _| color).lit();
-    }
 }
