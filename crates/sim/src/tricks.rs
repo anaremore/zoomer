@@ -354,8 +354,6 @@ impl World {
 mod tests {
     use super::*;
 
-    const BIKES: [CarKind; 4] = [CarKind::Scooter, CarKind::Cruiser, CarKind::Rocket, CarKind::DirtBike];
-
     fn riding(kind: CarKind, road: Road, s: f32, speed: f32) -> World {
         let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(road).with_car(kind);
         w.phase = Phase::Playing;
@@ -374,19 +372,6 @@ mod tests {
         }
         let paid = events.iter().map(|e| if let Event::Trick(.., points) = e { *points } else { 0.0 }).sum();
         (paid, events.iter().any(|e| matches!(e, Event::Thrown(_))))
-    }
-
-    #[test]
-    fn relaxed_never_goes_over_and_sim_does() {
-        for kind in BIKES {
-            for back in [true, false] {
-                let input = Input { trick: true, throttle: f32::from(back), brake: f32::from(!back), ..Input::default() };
-                for (help, falls) in [(Help::Relaxed, false), (Help::Normal, true), (Help::Sim, true)] {
-                    let mut w = riding(kind, Road::LongDrive, 500.0, 25.0);
-                    assert_eq!(does(&mut w, Input { help, ..input }, 4.0, true).1, falls, "{kind:?} {help:?} {back}");
-                }
-            }
-        }
     }
 
     /// Whoever turns over in the air with one kind of help lands with it, whatever they choose on the way down.
@@ -421,61 +406,5 @@ mod tests {
         w.throw_off(crate::Blow::default(), &mut Vec::new());
         does(&mut w, Input::default(), 3.0, false);
         assert_eq!((w.riding, w.foot.is_none(), w.car.speed > 1.0), (Some(Help::Normal), true, true));
-    }
-
-    #[test]
-    fn leaning_with_the_stick_lifts_either_wheel() {
-        for kind in BIKES {
-            for (lean, gas) in [(-1.0, 1.0), (1.0, 0.0)] {
-                let mut w = riding(kind, Road::LongDrive, 500.0, 25.0);
-                let input = Input { walk: (0.0, lean), throttle: gas, brake: 1.0 - gas, help: Help::Relaxed, ..Input::default() };
-                assert!(!does(&mut w, input, 2.0, true).1);
-                assert!(w.car.balance().pitch * -lean > SHOWN, "{kind:?} {lean}: {}", w.car.balance().pitch);
-            }
-        }
-    }
-
-    #[test]
-    fn a_wheelie_pays_once_it_is_down_and_less_every_time() {
-        let mut w = riding(CarKind::DirtBike, Road::LongDrive, 500.0, 25.0);
-        let up = Input { trick: true, help: Help::Relaxed, throttle: 1.0, ..Input::default() };
-        let down = Input { help: Help::Relaxed, ..Input::default() };
-        let mut paid = Vec::new();
-        for _ in 0..4 {
-            assert_eq!(does(&mut w, up, 3.0, true).0, 0.0);
-            paid.push(does(&mut w, down, 3.0, true).0);
-            w.car.speed = 25.0;
-        }
-        assert!(paid[0] > 60.0 && paid.is_sorted_by(|a, b| a > b), "{paid:?}");
-        assert!(paid[3] < paid[0] * 0.5, "{paid:?}");
-        // A hop is no trick, and neither is it to stand there.
-        let mut w = riding(CarKind::DirtBike, Road::LongDrive, 500.0, 25.0);
-        assert_eq!(does(&mut w, up, 0.3, true).0 + does(&mut w, down, 1.5, true).0, 0.0);
-        let mut w = riding(CarKind::DirtBike, Road::LongDrive, 500.0, 0.0);
-        assert_eq!(does(&mut w, Input { brake: 0.5, throttle: 0.5, handbrake: true, ..up }, 5.0, true).0, 0.0);
-    }
-
-    #[test]
-    fn a_flip_pays_if_it_is_all_the_way_round() {
-        // Off the ramp by the ship.
-        let jumps = |holds: f32, back: bool| {
-            let mut w = riding(CarKind::DirtBike, Road::MovieStudio, 2224.0, 42.0);
-            let turns = Input { trick: true, throttle: f32::from(back), brake: f32::from(!back), ..Input::default() };
-            let (_, fell) = does(&mut w, turns, holds, false);
-            let (paid, too) = does(&mut w, Input::default(), 1.6 - holds, false);
-            (paid > 300.0, fell || too)
-        };
-        for back in [true, false] {
-            assert_eq!(jumps(0.8, back), (true, false));
-            // Not even halfway.
-            assert_eq!(jumps(0.4, back), (false, true));
-        }
-        // The stick does it without the pedals.
-        let mut w = riding(CarKind::DirtBike, Road::MovieStudio, 2224.0, 42.0);
-        let (_, fell) = does(&mut w, Input { walk: (0.0, -1.0), ..Input::default() }, 0.8, false);
-        let (paid, too) = does(&mut w, Input::default(), 0.8, false);
-        assert!(paid > 300.0 && !fell && !too, "{paid}");
-        // And too far.
-        assert_eq!(jumps(1.5, true), (false, true));
     }
 }

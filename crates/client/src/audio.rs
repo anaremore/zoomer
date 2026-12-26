@@ -8,8 +8,6 @@ mod around;
 mod beat;
 mod caddie;
 pub mod casino;
-pub mod films;
-pub mod range;
 mod dsp;
 mod engine;
 pub mod garage;
@@ -64,12 +62,10 @@ pub enum UiSound {
 }
 
 /// Which music a course gets. Set this when loading a course.
-#[allow(dead_code)] // Not every course is there yet.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Venue {
     #[default]
     Coast,
-    City,
     Drift,
     Street,
     Beach,
@@ -84,8 +80,6 @@ pub enum Venue {
     CutUpCanyon,
     Mall,
     Casino,
-    DriveIn,
-    Rooftop,
 }
 
 /// Something in the casino for which the music of the place makes room. Set by whoever knows when.
@@ -269,7 +263,6 @@ fn describe(
 
     let course = match *venue {
         Venue::Coast => Folder::Coast,
-        Venue::City => Folder::City,
         Venue::Drift => Folder::Drift,
         Venue::Street => Folder::Street,
         Venue::Beach => Folder::Beach,
@@ -284,8 +277,6 @@ fn describe(
         Venue::CutUpCanyon => Folder::CutUpCanyon,
         Venue::Mall => Folder::Mall,
         Venue::Casino => Folder::Casino,
-        Venue::DriveIn => Folder::DriveIn,
-        Venue::Rooftop => Folder::Rooftop,
     };
     let podium = session.status == Status::Results && session.card.as_ref().is_some_and(|r| r.is_ceremony());
     let folder = match screen.get() {
@@ -316,7 +307,7 @@ fn describe(
         if game.onlooker { w.car.speed } else if done { sound.coasting * (-1.2 * time.delta_secs()).exp() } else { w.car.speed };
     let drive = Drive {
         car: w.car.kind,
-        bought: settings.worn().wear.horn(),
+        bought: settings.worn(w.own_kind()).wear.horn(),
         speed: sound.coasting,
         throttle: if done || w.disabled() || w.car.misfiring { 0.0 } else { pedals.throttle },
         brake: pedals.brake,
@@ -515,6 +506,8 @@ fn one_shots(
             // A near miss at the same moment is the louder of the two.
             Event::CutUp(..) => play(shots::near_miss(w.combo, 1.0).vary(rng, 0.004)),
             Event::Threaded(_) => play(shots::near_miss(w.combo, 0.3).vary(rng, 0.004)),
+            // The bump itself is loud enough.
+            Event::Touched(_) => {}
             Event::Overtook(_) => play(shots::near_miss(w.combo, 2.0).vary(rng, 0.004).placed(0.0, 0.45)),
             // The fanfare is for strokes, for what is unlocked, for the best places, and for tricks on a bike.
             Event::StyleStroke | Event::Trick(..) => play(shots::style_stroke()),

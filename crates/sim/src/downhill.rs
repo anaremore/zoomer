@@ -53,12 +53,6 @@ const STRAW: (f32, f32) = (0.32, 0.30);
 /// How much one side of a car is held back by it, rad/s at 40 m/s for all of a share.
 const CATCHES: f32 = 2.0;
 
-/// Feet push up to this speed, and that hard.
-const FEET: (f32, f32) = (4.0, 2.6);
-/// What a rocket made of soda adds, m/s^2.
-const SODA: f32 = 4.2;
-/// For how many seconds in all it does. There is one bottle, and nothing fills it up again.
-pub(crate) const BOTTLE: f32 = 5.0;
 /// The wind against a car of 1.4 tonnes, for every (m/s)^2. Without an engine, heavy things roll faster.
 const WIND: f32 = 0.00062;
 /// What is left of the wind close behind somebody, how close that is, and how far to the side.
@@ -70,7 +64,7 @@ pub(crate) const GRASS: f32 = 0.35;
 pub(crate) const AGAIN: f32 = 9.0;
 /// Whoever is slower than this can go back to the start.
 const STUCK: f32 = 6.0;
-/// Nobody is any faster than this down here, not even with soda (m/s).
+/// Nobody is any faster than this down here (m/s).
 pub const FASTEST: f32 = 85.0;
 /// This far past the ball on the tee it is missed.
 const MISSED: f32 = 8.0;
@@ -78,12 +72,6 @@ const MISSED: f32 = 8.0;
 pub(crate) const FLOW: f32 = 23.0;
 /// Where the green begins, on which it rolls like anywhere.
 pub(crate) const GREEN: f32 = 2850.0;
-
-/// What pushes a car or bike that has no engine, m/s^2. `forward` is its speed the way it is put in gear.
-pub(crate) fn push(gas: f32, forward: f32, soda: bool) -> f32 {
-    let feet = gas * FEET.1 * (FEET.0 - forward).clamp(0.0, 1.0);
-    if soda { feet + SODA } else { feet }
-}
 
 /// What the wind takes, m/s^2.
 pub(crate) fn wind(mass: f32, forward: f32) -> f32 {
@@ -147,7 +135,7 @@ impl World {
         self.refresh_ahead();
     }
 
-    /// What is left of the controls without an engine. Nobody gets out, but whoever stands about or lies on the roof
+    /// What is left of the controls without an engine: the wheel and the brakes. Nobody gets out, but whoever stands about or lies on the roof
     /// can begin again at the start. The clock goes on, and that is all it costs.
     pub(crate) fn coast(&mut self, input: Input) -> Input {
         if !self.is_downhill() {
@@ -161,8 +149,7 @@ impl World {
             self.invulnerable = 2.0;
             self.refresh_ahead();
         }
-        let soda = input.boost && self.twist == Some(Twist::FullTank);
-        Input { door: false, fix: false, manual: false, shift_up: false, shift_down: false, boost: soda, ..input }
+        Input { throttle: 0.0, door: false, fix: false, manual: false, shift_up: false, shift_down: false, boost: false, ..input }
     }
 
     /// Whether a stack of straw is no longer where it stood.
@@ -269,38 +256,37 @@ impl World {
 mod tests {
     use super::*;
 
-    /// Without an engine nobody gets out of anywhere but down, so there must be a slope all the way.
+    /// The time in the air counts for the car that was in it, not for the one that comes after the wreck.
     #[test]
-    fn it_never_goes_up() {
-        for s in -225..2955 {
-            assert!(Road::Downhill.climb(s as f32) <= 0.0, "up at {s}");
-        }
-    }
-
-    /// Whoever is stuck begins again, on their wheels and without a crash. Nobody does it on the way.
-    #[test]
-    fn stuck_cars_begin_again() {
+    fn nobody_is_paid_for_a_flight_that_ended_in_a_wreck() {
         let mut w = World::with_mode(1, crate::SPACINGS[crate::NO_TRAFFIC as usize], Mode::Race).with_road(Road::Downhill);
-        let door = Input { door: true, ..Input::default() };
-        (0..20 * TICK_RATE).for_each(|_| w.step(crate::bot::drive(&w), &mut Vec::new()));
-        let on_the_way = w.car.s;
-        w.step(door, &mut Vec::new());
-        assert!(w.car.speed > STUCK && w.car.s >= on_the_way);
-        w.car.speed = 0.0;
+        w.phase = Phase::Playing;
+        (w.car.s, w.car.speed, w.car.fall.y) = (600.0, 20.0, Road::Downhill.floor(w.car.x, 600.0) + 40.0);
+        (0..TICK_RATE / 4).for_each(|_| w.step(Input::default(), &mut Vec::new()));
         let mut events = Vec::new();
-        w.step(door, &mut events);
-        assert!((w.car.s - crate::GRID).abs() < 1.0 && w.crashed <= 0.0 && !events.contains(&Event::Crash), "at {}", w.car.s);
+        w.crash(&mut events);
+        (0..3 * TICK_RATE).for_each(|_| w.step(Input::default(), &mut events));
+        assert!(w.crashed <= 0.0 && w.car.speed > 8.0 && !events.iter().any(|e| matches!(e, Event::Flew(..))), "{events:?}");
     }
 
-    /// Soda is for one good push, not for an engine: whoever never lets go of the button has none left soon.
+    /// The hill, the wheel and the brakes, and nothing else: with full gas everybody is exactly where they are without,
+    /// from the grid on, and whoever stands on the brake stays there, and doesn't back up.
     #[test]
-    fn there_is_one_bottle() {
-        let mut w = World::with_mode(1, crate::SPACINGS[crate::NO_TRAFFIC as usize], Mode::Race).with_road(Road::Downhill).with_twist(Some(Twist::FullTank));
-        let mut open = 0;
-        for _ in 0..40 * TICK_RATE {
-            w.step(Input { boost: true, ..crate::bot::drive(&w) }, &mut Vec::new());
-            open += u32::from(w.car.boosting);
+    fn there_is_no_gas_and_no_reverse() {
+        for kind in [CarKind::Coupe, CarKind::Bus, CarKind::Scooter] {
+            let go = |input: Input, seconds: u32| {
+                let mut w = World::with_mode(1, crate::SPACINGS[crate::NO_TRAFFIC as usize], Mode::Race).with_road(Road::Downhill).with_car(kind);
+                w.phase = Phase::Playing;
+                (0..seconds * TICK_RATE).for_each(|_| w.step(input, &mut Vec::new()));
+                w.car.s
+            };
+            let none = Input::default();
+            assert!(go(none, 8) > go(none, 0) + 40.0, "{kind:?} doesn't roll off");
+            assert_eq!(go(Input { throttle: 1.0, ..none }, 8), go(none, 8), "{kind:?}");
+            for held in [Input { brake: 1.0, ..none }, Input { brake: 1.0, shift_down: true, ..none }] {
+                let crept = go(held, 4) - go(none, 0);
+                assert!(crept.abs() < 0.3, "{kind:?} moves {crept} m on the brake");
+            }
         }
-        assert!(w.car.s > 200.0 && open.abs_diff(5 * TICK_RATE) <= 2, "{open} steps, at {}", w.car.s);
     }
 }

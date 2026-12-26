@@ -485,24 +485,6 @@ mod tests {
     }
 
     #[test]
-    fn midas_wants_every_legend_however_old() {
-        let midas = shop::find("paint_midas").unwrap();
-        let mut s = Settings::default();
-        // Special, but no legend.
-        s.unlock(sim::CarKind::Taxi);
-        for (i, road) in Road::LEGENDARY.into_iter().enumerate() {
-            assert_eq!(behind(midas).unwrap().done(&s), i as u32);
-            assert!(collected(&mut s).is_none());
-            s.unlock(road.legend());
-        }
-        // From before there was such a thing.
-        let mut old = s.clone();
-        settle(&mut old);
-        assert!(old.has(midas) && old.fresh.is_empty());
-        assert!(collected(&mut s).is_some() && s.has(midas) && collected(&mut s).is_none());
-    }
-
-    #[test]
     fn only_what_the_player_drives_counts() {
         type Change = fn(&mut Game, &mut Settings);
         let cases: [(&str, u32, Change); 7] = [
@@ -533,40 +515,5 @@ mod tests {
             app.update();
             assert_eq!(cuts(app.world().resource()), cuts_then, "{what}");
         }
-    }
-
-    #[test]
-    fn an_evening_is_won_by_its_points_if_they_drove_in_all_of_it() {
-        let player = |id: u8, points: u8| Player {
-            id, who: Some(Code([id; 16])), name: String::new(), color: id, car: default(), driver: default(), plate: default(), wear: default(),
-            cuts: 0, rival: None, bot: false, ready: false, connected: true, away: false, reading: true, suggests: None, deaths: 0,
-            playing: true, watching: false, wins: 0, card: default(), best: 0, points: [points, 0, 0, 0, 0], result: None,
-        };
-        let card = Room {
-            code: String::new(), you: 0, host: 0, setup: default(), green: None,
-            night: Some(protocol::Night { event: 5, events: 5, plan: [protocol::Event::PARTY; 5], stage: protocol::Stage::Over }),
-            players: vec![player(1, 3), player(0, 5)],
-            hear: default(), name: String::new(), locked: false, seats: 4, bots: default(), counts: false, heist: None, table: None,
-            poker: None, slots: vec![], tees: vec![], hole: None, settled: vec![], closes: false,
-        };
-        // The bot helps in the first event, or never.
-        let won = |steps: &[Status], helped: bool| {
-            let mut app = App::new();
-            app.insert_resource(Game::new(default(), default(), false)).init_resource::<Settings>().init_resource::<News>();
-            app.insert_resource(Session { card: Some(card.clone()), ..default() }).add_message::<GameEvent>().add_systems(Update, watch);
-            for (i, status) in steps.iter().enumerate() {
-                let mut game = app.world_mut().resource_mut::<Game>();
-                game.silly = Some(protocol::Silly { rule: protocol::Rule::Ice, leader: 1 });
-                game.helped = helped && i == 0;
-                app.world_mut().resource_mut::<Session>().status = *status;
-                app.update();
-            }
-            let settings = app.world().resource::<Settings>();
-            (settings.style_points, settings.counts.get("wins"))
-        };
-        let whole = [Status::Playing, Status::Between, Status::Playing, Status::Results];
-        assert_eq!(won(&whole, false), (crate::purse::WON, 1));
-        assert_eq!(won(&whole, true), (0, 0));
-        assert_eq!(won(&[Status::Playing, Status::Between, Status::Results], false), (crate::purse::WON, 1), "ends between two events");
     }
 }

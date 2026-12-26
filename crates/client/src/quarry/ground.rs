@@ -102,7 +102,7 @@ fn cuts(from: f32, to: f32) -> Vec<f32> {
     all
 }
 
-/// Strips along the road between two cuts: `x` from left to right, at the height of the ground plus `y`.
+/// Strips along the road between two cuts: `x` from left to right, on the ground.
 struct Way<'a> {
     m: &'a mut Shape,
     a: f32,
@@ -110,16 +110,16 @@ struct Way<'a> {
 }
 
 impl Way<'_> {
-    fn strip(&mut self, x: (f32, f32), y: f32, color: Rgb) {
+    fn strip(&mut self, x: (f32, f32), color: Rgb) {
         // Just inside, as the ground ends at the cuts.
-        let p = |x: f32, s: f32, look: f32| at(ROAD, x, floor(x.min(SIDE - 0.01).max(-HALF_ROAD) + if x > SIDE { 99.0 } else { 0.0 }, look) + y, s);
+        let p = |x: f32, s: f32, look: f32| at(ROAD, x, floor(x.min(SIDE - 0.01).max(-HALF_ROAD) + if x > SIDE { 99.0 } else { 0.0 }, look), s);
         let (a, b) = (after(self.a), before(self.b));
         self.m.quad(p(x.0, self.a, a), p(x.1, self.a, a), p(x.1, self.b, b), p(x.0, self.b, b), color);
     }
 
     /// The same on the haul road.
-    fn low(&mut self, x: (f32, f32), y: f32, color: Rgb) {
-        let p = |x: f32, s: f32| at(ROAD, x, y, s);
+    fn low(&mut self, x: (f32, f32), color: Rgb) {
+        let p = |x: f32, s: f32| at(ROAD, x, 0.0, s);
         self.m.quad(p(x.0, self.a), p(x.1, self.a), p(x.1, self.b), p(x.0, self.b), color);
     }
 }
@@ -159,22 +159,22 @@ fn road(from: f32, to: f32) -> Shape {
             ((SIDE, 14.6), HAUL), ((14.6, 15.6), HAUL_WORN), ((15.6, 17.0), HAUL), ((17.0, 18.0), HAUL_WORN), ((18.0, 20.3), HAUL),
             ((20.3, 21.3), HAUL_WORN), ((21.3, 22.7), HAUL), ((22.7, 23.7), HAUL_WORN), ((23.7, RIGHT), HAUL),
         ] {
-            way.low(x, 0.0, color);
+            way.low(x, color);
         }
         match gap {
             // Down there it is all broken stone.
-            Some(_) => way.low((LEFT, SIDE), 0.0, dusty(PIT, 0.4, 0xC9A169)),
+            Some(_) => way.low((LEFT, SIDE), dusty(PIT, 0.4, 0xC9A169)),
             None => {
                 let ramp = jump.filter(|j| mid > j.lip - j.ramp);
                 let deck = if ramp.is_some() { RAMP } else { dusty(DECK, 0.12, 0xD9B377) };
                 let worn = if ramp.is_some() { RAMP } else { dusty(WORN, 0.12, 0xC99F63) };
-                way.strip((LEFT, -11.3), 0.0, dusty(VERGE, 0.45, 0xD3AE76));
-                way.strip((-11.3, -10.9), 0.0, CREAM);
+                way.strip((LEFT, -11.3), dusty(VERGE, 0.45, 0xD3AE76));
+                way.strip((-11.3, -10.9), CREAM);
                 for x in [(-10.9, -9.3), (-9.3, -7.4), (-7.4, -5.0), (-5.0, -4.25), (-4.25, -3.5), (-3.5, -2.75), (-2.75, -2.0), (-2.0, 1.0)] {
-                    way.strip(x, 0.0, if x.0 == -9.3 { worn } else { deck });
+                    way.strip(x, if x.0 == -9.3 { worn } else { deck });
                 }
                 for (x, color) in [((1.0, 2.7), worn), ((2.7, 4.7), deck), ((4.7, 6.4), worn), ((6.4, 12.3), deck), ((12.3, SIDE), CREAM)] {
-                    way.strip(x, 0.0, color);
+                    way.strip(x, color);
                 }
             }
         }

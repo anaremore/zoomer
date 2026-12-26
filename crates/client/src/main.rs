@@ -1,7 +1,7 @@
-//! Golf prototype: one straight road, box vehicles, a ball and a hole.
+//! The game: its window, its options, and what happens to a round from one frame to the next.
 //!
 //! `--bot` lets the computer play. `--race` starts in race mode and
-//! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-4>` the road, `--view <0-4>` the camera, and `--practice` starts
+//! `--car <n>` picks the car, `--driver <0-5>` who drives it, `--road <n>` the road, `--view <0-4>` the camera, and `--practice` starts
 //! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
 //! bot plays, then exits. With `--clip <n>` as well it saves n of them 24 times a second of play, for a video. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
@@ -47,6 +47,7 @@ mod cargo;
 mod chat;
 mod cliffs;
 mod clips;
+mod cluster;
 mod coast;
 mod country;
 mod courses;
@@ -84,6 +85,7 @@ mod input;
 mod legends;
 mod speakers;
 mod lettering;
+mod livery;
 mod logo;
 mod lot;
 #[cfg(feature = "player")]
@@ -120,8 +122,10 @@ mod shade;
 mod shop;
 mod signals;
 mod signs;
+mod siren;
 mod skids;
 mod spiral;
+mod spun;
 mod steel;
 mod stroll;
 mod studio;
@@ -403,7 +407,7 @@ impl Game {
             seed: self.seed,
         };
         let counts = !self.chase && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
-        // The putting course has no leaderboards until it is finished.
+        // Mini golf, Downhill and the meets have no leaderboards.
         let counts = counts && (Road::ALL.contains(&self.road) || self.road == Road::CutUp && !self.endless);
         self.recorder = counts.then(|| sim::Recorder::new(setup));
         if let Some(run) = &mut self.world.cut {
@@ -603,10 +607,10 @@ impl Game {
     }
 }
 
-/// The bot of the menus and of tests knows which way its wheel turns.
 /// Steps between two thoughts of the bot, as in the proof of the simulation.
 const THINKS: u32 = 8;
 
+/// The bot of the menus and of tests knows which way its wheel turns.
 fn mirrored(input: sim::Input, w: &Course) -> sim::Input {
     if w.twist == Some(sim::Twist::Mirror) { sim::Input { steer: -input.steer, ..input } } else { input }
 }
@@ -667,7 +671,6 @@ impl Effects {
 #[derive(Resource)]
 struct Screenshots(Option<String>, Option<u32>);
 
-/// Returns an error to the shell when `--menu-shots` finds a problem.
 /// Gives memory back after a millisecond instead of ten. Making a course uses a lot for a moment, and
 /// with ten it took half as much again.
 fn tidy_memory() {
@@ -680,6 +683,7 @@ fn tidy_memory() {
     unsafe { mi_option_set(PURGE_DELAY, 1) };
 }
 
+/// Returns an error to the shell when `--menu-shots` finds a problem.
 fn main() -> AppExit {
     tidy_memory();
     let args: Vec<String> = std::env::args().collect();
@@ -765,7 +769,9 @@ fn main() -> AppExit {
         settings.driver = people::cast::look(who);
     }
     if let Some(wear) = value("--wear") {
-        settings.wear = shop::Wear::from_text(&wear);
+        // On all of them, as a round may be one in a cart.
+        let wear = shop::Wear::from_text(&wear);
+        CarKind::GARAGE.into_iter().for_each(|car| settings.looks.put(car, wear));
     }
     if let Some(view) = value("--view").and_then(|v| v.parse().ok()) {
         settings.view = settings::View::Chase.step(view);
@@ -801,7 +807,7 @@ fn main() -> AppExit {
     let album = menu_shots.as_ref().map(|dir| std::path::Path::new(dir).join("pictures"));
     let only = value("--car").and(Some(settings.car));
 
-    let wear = settings.wear;
+    let wear = settings.outfit().wear;
     let mut app = App::new();
     app
         .add_plugins(
@@ -853,7 +859,7 @@ fn main() -> AppExit {
             art::plugin,
             audio::plugin,
             (scene::plugin, skids::plugin, shade::plugin, brakes::plugin, flame::plugin, rain::plugin),
-            (cargo::plugin, bass::plugin, lot::casino::table::plugin, lot::drive_in::screen::plugin, lot::rooftop::tee::plugin),
+            (cargo::plugin, bass::plugin, lot::casino::table::plugin),
             mirror::plugin,
             ((hud::plugin, hurry::plugin), badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
             (people::plugin, podium::plugin),
@@ -861,7 +867,7 @@ fn main() -> AppExit {
             flyover::plugin,
             (foot::plugin, doors::swing::plugin, doors::rehearsal::plugin, mend::plugin, legends::plugin, epic::plugin, palace::plugin, crowd::plugin, emotes::plugin),
             settings::plugin,
-            signals::plugin,
+            (signals::plugin, siren::plugin),
             (threads::plugin, update::plugin, highway::plugin, getaway::plugin),
             (
                 timing::plugin,
@@ -892,7 +898,7 @@ fn main() -> AppExit {
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
-            (pay_out, menu::drive, menu_keys, input::read, (input::look_around, lot::casino::table::play, lot::rooftop::tee::play).chain(), (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
+            (pay_out, menu::drive, menu_keys, input::read, (input::look_around, lot::casino::table::play).chain(), (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),
@@ -959,7 +965,7 @@ const CHOSEN: f32 = 0.2;
 
 /// At a car meet everybody can have another of their cars at any time: with the key for it, in the menu or from the shop.
 /// It stands where the last one stood.
-fn change_cars(menu: &menu::Menu, controls: &input::Controls, settings: &mut Settings, game: &mut Game, session: &net::Session, requests: &mut MessageWriter<net::Request>, swap: &mut Swap) {
+fn change_cars(menu: &menu::Menu, controls: &input::Controls, settings: &mut Settings, game: &mut Game, session: &net::Session, requests: &mut MessageWriter<net::Request>, doors: &doors::swing::Doors, swap: &mut Swap) {
     let keeps = keeps_car(&game.world);
     if !menu.open && controls.newly(Action::Car) {
         match (settings.next_car(1), keeps) {
@@ -978,7 +984,8 @@ fn change_cars(menu: &menu::Menu, controls: &input::Controls, settings: &mut Set
     let closed = std::mem::replace(&mut swap.open, menu.open) && !menu.open;
     if own != settings.car {
         match keeps {
-            None if swap.age >= CHOSEN => {
+            // Not while they get in or out: the door they hold would be gone.
+            None if swap.age >= CHOSEN && !doors.in_use(game.world.own(game.world.me.into())) => {
                 game.world.swap_car(settings.car);
                 game.say(settings.car.spec().name, 1.5);
             }
@@ -1005,13 +1012,14 @@ fn menu_keys(
     mut controls: ResMut<input::Controls>,
     time: Res<Time<Real>>,
     (mut finished, mut swap): (Local<f32>, Local<Swap>),
+    doors: Res<doors::swing::Doors>,
     mut settings: ResMut<Settings>,
     mut game: ResMut<Game>,
     mut requests: MessageWriter<net::Request>,
 ) {
     swap.age += time.delta_secs();
     if game.world.is_meet() && !game.backdrop && !session.watching && game.world.phase == Phase::Playing {
-        change_cars(&menu, &controls, &mut settings, &mut game, &session, &mut requests, &mut swap);
+        change_cars(&menu, &controls, &mut settings, &mut game, &session, &mut requests, &doors, &mut swap);
     }
     let focused = menu.automated || window.single().is_ok_and(|w| w.focused);
     // Seconds on the finish screen. The same button is the handbrake or the horn, so one
@@ -1159,7 +1167,7 @@ fn advance(
                 game.tally,
                 &game.purse,
                 counts.then_some(before),
-                settings.worn().wear.blast().is_some() && !game.world.is_out() && game.world.putt.is_none(),
+                settings.worn(game.world.own_kind()).wear.blast().is_some() && !game.world.is_out() && game.world.putt.is_none(),
             ));
             game.leftover = 0.0;
         }

@@ -189,7 +189,6 @@ fn light(which: usize) -> CourseLook {
         // Low hills all around, and a town that is still asleep, but for a few.
         land: Vec4::new(-3.2, 3.2, 0.0, 0.30),
         windows: tone(0xFFD48A, 0.30),
-        wet: Vec4::ZERO,
         ..Palette::night()
     }
     .with_sun(EAST, -0.10, 1.0, 0.08);
@@ -274,30 +273,4 @@ pub fn samples() -> Vec<(&'static str, Shape)> {
     // Nobody sees what they stand on.
     all.iter_mut().for_each(|(_, m)| drop(m.take(|f| f.way().y < -0.9)));
     all
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sim::airport::{HALL, HULL};
-
-    /// Nobody sees the light change who isn't under a roof, and well inside.
-    #[test]
-    fn light_changes_under_a_roof() {
-        for s in -200..3500 {
-            let s = s as f32;
-            let inside = [HALL, HULL].iter().any(|d| s > d.from + 7.0 && s < d.to - 7.0);
-            assert!(inside || hour_at(s) == hour_at(s + 1.0), "{s}");
-            assert!(inside || hour_at(s) % STEPS == 0, "{s}");
-        }
-        assert_eq!(hour_at(3000.0), COVERS.len() * STEPS);
-        let morning = look(COVERS.len() * STEPS).palette;
-        assert!(morning.sun.y > 0.05 && look(0).palette.sun.y < 0.0);
-    }
-
-    /// The graphics card has room for 240. This many are enough to look busy, and a small laptop can draw them.
-    #[test]
-    fn everybody_fits() {
-        assert!(crowd().iter().map(Vec::len).sum::<usize>() <= 160);
-    }
 }

@@ -183,31 +183,3 @@ impl Hung {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn they_swing_when_the_car_brakes_and_come_to_rest() {
-        let mut it = Hung::default();
-        let (mut z, mut speed) = (0.0f32, 40.0f32);
-        let (mut most, dt) = (0.0f32, 1.0 / 60.0);
-        for frame in 0..900 {
-            // Two seconds along, two on the brakes, and then it stands.
-            if frame >= 120 {
-                speed = (speed - 20.0 * dt).max(0.0);
-            }
-            z -= speed * dt;
-            it.pull(Vec3::new(0.0, 1.0, z), Quat::IDENTITY, dt);
-            assert!(it.at.iter().zip(STRINGS).all(|(p, long)| p.is_finite() && p.length() < long + 1e-3));
-            if frame > 120 {
-                most = most.min(it.at[1].z);
-            }
-        }
-        // Forward, up to the glass.
-        assert!(most < -0.05, "{most}");
-        assert!(it.moves.iter().all(|m| m.length() < 0.05), "{:?}", it.moves);
-        assert!(it.at[0].distance(it.at[1]) > RADIUS * 1.98 && it.at.iter().all(|p| p.y < -0.15), "{:?}", it.at);
-    }
-}

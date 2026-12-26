@@ -265,7 +265,7 @@ impl Mixer {
         let (loud, side) = self.state.bass;
         let deep = (self.bass_low.tick((song[0] + song[1]) * 0.5).low * DEEPER).tanh();
         let sides = pan(finite(side));
-        let bass: [f32; 2] = std::array::from_fn(|i| deep * self.bass[i].tick(finite(loud).clamp(0.0, 1.0) * sides[i]));
+        let bass: [f32; 2] = std::array::from_fn(|i| deep * self.bass[i].tick(finite(loud).clamp(0.0, 1.5) * sides[i]));
 
         let mut out = [0.0; 2];
         for i in 0..2 {

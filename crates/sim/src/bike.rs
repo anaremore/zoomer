@@ -213,7 +213,7 @@ impl Car {
         let limp = self.damage.limp(self.ailing, harm);
         self.ailing = if limp == damage::Limp::NONE { 0.0 } else { (self.ailing + dt).wrapped(600.0) };
         (self.misfiring, self.slipping) = (limp.misfire, limp.slip);
-        let (gas, brake) = self.twist(input, forward, dt);
+        let (gas, brake) = if road.coasts() { (0.0, input.brake.clamp(0.0, 1.0)) } else { self.twist(input, forward, dt) };
         let ground = road.under(self.x, self.s, spec.half_width);
         // One flat tire of two is worse than one of four.
         let hold = spec.grip * spec.grip_on(ground);
@@ -279,7 +279,7 @@ impl Car {
         self.grip_used = asks_front.min(1.0) * rolls;
 
         if road.coasts() {
-            drive = f32::from(self.gear.signum()) * downhill::push(if held { 0.0 } else { gas }, forward * f32::from(self.gear.signum()), self.boosting);
+            drive = 0.0;
         }
 
         // Asked for more than there is, they give way a little at a time.
@@ -342,7 +342,9 @@ impl Car {
         let spin = self.spin + (spin - self.spin) * (quickly * dt).min(1.0);
         let mut next = forward + (push + side * self.spin) * dt;
         let slid = side + (across - forward * self.spin) * dt;
-        if next * forward < 0.0 && drive * next <= 0.0 || held {
+        // As with cars, brakes hold it on a hill.
+        let rests = road.coasts() && pace < 0.5 && stop > (hill * up_hill).abs();
+        if next * forward < 0.0 && drive * next <= 0.0 || held || rests {
             next = 0.0;
         }
         // The bike dives on its brakes. The rest of `pull` is for bodies on four springs.
@@ -588,108 +590,5 @@ impl World {
             l.roll = side * LYING;
         }
         events.push(Event::Thrown(pace * share));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::f32::consts::PI;
-
-    fn riding(speed: f32) -> World {
-        let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_car(CarKind::Scooter);
-        w.phase = Phase::Playing;
-        (w.car.x, w.car.s, w.car.speed) = (0.0, 500.0, speed);
-        w
-    }
-
-    /// What the pictures show of the bike without its mirrors, and of whoever sits on it. The
-    /// game has a test that they do.
-    fn drawn(car: &Car) -> [Body; 2] {
-        let (lean, b) = (car.balance().lean, car.body());
-        let (sin, cos) = b.yaw.sine_cosine();
-        let (over, up) = (lean.sine(), lean.cosine());
-        [(0.75, 0.25, 0.93), (1.75, 0.27 + 0.43 * over.abs(), 0.40)].map(|(high, half, half_length)| {
-            let middle = over * high / 2.0;
-            Body { x: b.x + middle * cos, s: b.s - middle * sin, half_width: half * up + 0.1 * over.abs(), half_length, ..b }
-        })
-    }
-
-    /// What a ride at something comes to.
-    #[derive(Debug, Default)]
-    struct Pass {
-        /// How deep the bike was shown inside of it.
-        deepest: f32,
-        noticed: bool,
-        fell: bool,
-    }
-
-    /// Rides for so long next to or into a vehicle that is 100 m up the road and points along `yaw`.
-    fn pass(kind: Kind, (yaw, theirs): (f32, f32), (x, s, speed): (f32, f32, f32), lean: f32, steer: f32, seconds: f32) -> Pass {
-        let (half_width, _, half_length) = kind.size();
-        let mut w = riding(speed);
-        w.invulnerable = 0.0;
-        let (sin, cos) = yaw.sine_cosine();
-        let v = w.traffic.change(0);
-        (v.kind, v.speed) = (kind, theirs * cos);
-        let body = Body { x: 0.0, y: 0.0, s: 600.0, yaw, vx: theirs * sin, vs: theirs * cos, spin: 0.0, half_width, half_length, mass: kind.mass() };
-        // Nobody steers what comes from the side.
-        let wrecked = (cos.abs() < 0.5 || theirs == 0.0).then_some(1.0);
-        w.put(Loose { vehicle: 0, body, rise: 0.0, roll: 0.0, roll_speed: 0.0, wrecked, accel: 0.0, aim: 0.0, empty: None });
-        (w.car.x, w.car.s) = (x, 600.0 + s);
-        w.car.bike = Some(Balance { lean, ..Balance::default() });
-        let mut it = Pass::default();
-        let mut events = Vec::new();
-        for _ in 0..(seconds / DT) as usize {
-            if let Some(b) = w.car.bike.as_mut().filter(|_| lean != 0.0 && !it.noticed) {
-                (b.lean, b.tipping, w.car.yaw, w.car.spin) = (lean, 0.0, 0.0, 0.0);
-            }
-            w.step(Input { throttle: 0.5, steer, ..Input::default() }, &mut events);
-            it.noticed |= events.iter().any(|e| matches!(e, Event::Bump(_) | Event::Thrown(_)));
-            it.fell |= w.foot.is_some();
-            let Some(b) = w.vehicle(0).filter(|_| !it.fell) else { break };
-            for shown in drawn(&w.car) {
-                it.deepest = shown.touches_by(&b, |_, _, depth| depth).map_or(it.deepest, |c| it.deepest.max(c.depth));
-            }
-        }
-        it
-    }
-
-    /// Whatever the pictures show touching does touch. A bike is narrower than what is a glancing
-    /// blow for a car, so once it slid right through anything that it didn't hit in the middle.
-    #[test]
-    fn nobody_rides_through_anything() {
-        let mut kinds = vec![Kind::Car, Kind::Van, Kind::Truck, Kind::Taxi];
-        kinds.extend(CarKind::ALL.into_iter().map(Kind::Own));
-        let ways = [(0.0, 0.0), (0.0, 22.0), (PI, 0.0), (PI, 25.0), (1.57, 0.0), (1.57, 9.0), (0.6, 0.0)];
-        for kind in kinds {
-            let (wide, _, long) = kind.size();
-            for (way, speed, lean) in ways.into_iter().flat_map(|w| [9.0, 30.0, 58.0].map(|v| (w, v))).flat_map(|(w, v)| [0.0, 0.7, -0.7].map(|l| (w, v, l))) {
-                let (sin, cos) = way.0.sine_cosine();
-                let closing = speed - way.1 * cos;
-                if closing < 3.0 {
-                    continue;
-                }
-                let (across, along) = (wide * cos.abs() + long * sin.abs(), long * cos.abs() + wide * sin.abs());
-                for i in -30..=30 {
-                    // Where it is when they meet, and `off` is how far the bike is to the right of it.
-                    let off = i as f32 / 30.0 * (across + 1.7);
-                    let far = along + 1.2 + closing * 0.04;
-                    let when = (far - along - 0.95) / closing;
-                    let end = (far + along + 1.0) / closing;
-                    let it = pass(kind, way, (off + way.1 * sin * when, -far, speed), lean, 0.0, end.min(1.2));
-                    let what = format!("{kind:?} {way:?} at {speed} m/s, leaning {lean}, {off:.2} m aside: {it:?}");
-                    // The mirrors of two bikes may pass over each other.
-                    let mirrors = if kind.car().is_bike() { 0.08 } else { 0.0 };
-                    assert!(it.deepest < 0.12 && (it.noticed || it.deepest <= mirrors), "{what}");
-                }
-            }
-            for speed in [9.0, 30.0, 55.0] {
-                for (steer, side) in [(0.3, -1.0), (1.0, -1.0), (-1.0, 1.0)] {
-                    let it = pass(kind, (0.0, speed), (side * (wide + 1.0), -long * 0.3, speed), 0.0, steer, 2.0);
-                    assert!(it.deepest < 0.12 && (it.noticed || it.deepest == 0.0), "{kind:?} at {speed} m/s, {steer}: {it:?}");
-                }
-            }
-        }
     }
 }

@@ -28,6 +28,7 @@ use bevy::prelude::*;
 use sim::{CarKind, Event, HOLE_HALF_SIZE, Phase};
 
 use crate::{
+    film::Aside,
     Game,
     art::Ink,
     audio::{Ears, GameEvent, Play, shows as sounds},
@@ -118,17 +119,20 @@ pub struct Groove {
     pub beat: f32,
     /// Seconds from one to the next.
     pub period: f32,
+    /// See `Shared::song`. Whoever dances has other moves for another one.
+    pub song: u32,
 }
 
 impl Default for Groove {
     fn default() -> Self {
-        Self { beat: 0.0, period: 0.5 }
+        Self { beat: 0.0, period: 0.5, song: 0 }
     }
 }
 
 fn keep_time(time: Res<Time<Real>>, ears: Res<Ears>, mut groove: ResMut<Groove>) {
     let dt = time.delta_secs().min(0.1);
     let heard = ears.beat.beat();
+    groove.song = ears.beat.song();
     // A picture is always taken at the same moment of a dance.
     groove.period = heard.map_or(0.5, |b| b.period);
     groove.beat += dt / groove.period;
@@ -439,11 +443,14 @@ fn mine(
     car: Single<(&Transform, &Visibility), With<PlayerCar>>,
     mut bodies: Bodies,
     mut made: Local<(Made, Made)>,
-    mut moods: Local<Option<(Mood, Mood)>>,
-    mut last: Local<f32>,
+    (mut moods, mut last): (Local<Option<(Mood, Mood)>>, Local<f32>),
+    mut aside: Local<(Aside<Option<(Mood, Mood)>>, Aside<f32>)>,
 ) {
+    let clip = game.film.clip();
+    aside.0.turn(clip, &mut moods);
+    aside.1.turn(clip, &mut last);
     let w = &game.world;
-    let outfit = settings.worn();
+    let outfit = settings.worn(w.own_kind());
     let cast = Cast { me: outfit.driver, rival: settings.rival, cuts: feats::cuts(&settings) };
     let ink: &Handle<Ink> = &look.ink;
     change(&mut commands, &mut meshes, &skins.buddy, &mut made.0, outfit.wear.buddy().map(|d| (d, Cast::default())), false);
@@ -506,7 +513,8 @@ fn mine(
     {
         let before = moods.1.cry;
         let feel = moods.1.feel(&m, groove.beat, true, dt);
-        let place = dash(w.car.kind, view.on_board());
+        // Whoever sits on a front fender turns with it.
+        let place = crate::bikes::ahead(w.car.kind, w.car.steered) * dash(w.car.kind, view.on_board());
         puppet.feel = turned(feel, std::f32::consts::PI);
         *t = *car * place;
         v.set_if_neq(there(view != View::Hood));

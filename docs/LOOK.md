@@ -17,7 +17,7 @@ Read this before you add or change anything that is drawn in the world. Words on
 - **Marks are quiet, and fade before they get too small.** Whatever flickers at speed is worse than nothing.
 - **Shade has a color**: the thing's own, times a cool violet or blue. Never black or gray.
 - **Nothing shines back from the street.** No neon, lamp or sign is mirrored in asphalt, on any map, in the rain neither.
-  Wet ground is only darker (`Palette::wet` stays zero). Light on the ground is a pool with an edge.
+  Wet ground is only darker. Light on the ground is a pool with an edge.
 - **No** photo textures, realistic materials, bloom or temporal anti-aliasing.
 
 ## Color and light
@@ -41,8 +41,6 @@ Read this before you add or change anything that is drawn in the world. Words on
 | Final Approach | sunrise | navy, yellow, white, orange barriers on the runway |
 | Fairway Mall | late evening | orange under violet |
 | The Lucky Lie | desert dusk | teal over apricot. Inside dark aubergine, teal, red, brass |
-| The Driving Range | half past ten at night | blue-green, butter, mint |
-| The Loft | clear morning | pale gray, green, amber, brick |
 | Putt Palace | noon at hole 1, night at hole 9 | felt green, cream, lemon, aqua, tangerine, timber |
 | Cut Up | sunset, night, clear day | as Long Drive on the coast, indigo and mixed neon in the city, red rock and dust in the canyon |
 | Movie Studio | afternoon on the avenue, then each film its own | see `light` in `studio/mod.rs`: hot dust, black and gray, swamp green, pale ice blue, teal storm, violet night |
@@ -75,6 +73,7 @@ A new course takes an hour and a family that are not in this table, and adds its
 - **Only a landmark, a finish or the name of a place may shout**, with bulbs and rays too. Its neighbors are calm boards.
 - **Letters are flat on their board.** Thick ones with real depth are for THE BUNKER, the
   machines of the casino, and the names of Fairway Mall and The Lucky Lie.
+  Shops may have letters cut out of a sheet instead: a hand before the wall, at most 0.10 thick, flat in front, no slanted edges.
 - **No real brands, people or cars** on anything.
 - **A drawing is not the thing.** Outlines, highlights and shadows of a drawn logo become steps, depth and the game's
   own light. A star sign that looks like a sticker is not done. A machine one stands before has a body of its own.

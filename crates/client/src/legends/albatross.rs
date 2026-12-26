@@ -8,6 +8,8 @@ use crate::{
 };
 
 const SALT: Rgb = 0xF6F2E8;
+/// Under its number and its name. A step off the paint, so that stripes go around them.
+const PLATE: Rgb = 0xF8F4EB;
 const COBALT: Rgb = 0x2450C8;
 /// The beacon on the fin, which shows from the far end of the straight.
 const BEACON: Rgb = 0x9DF0FF;
@@ -27,6 +29,8 @@ const HEADREST: Tube = Tube {
 /// Middle of the front and back wheels.
 const AXLES: (f32, f32) = (-2.85, 2.75);
 
+const NUMBER_PLATE: Vec3 = Vec3::new(0.0, 0.305, 4.553);
+
 pub fn make() -> Make {
     Make {
         paint: SALT,
@@ -40,7 +44,7 @@ pub fn make() -> Make {
         rear: (0.79, AXLES.1, 0.42, 0.26),
         hollow: (0.40, -0.48, 0.92),
         room: (0.24, 0.86, 1.50, 0.78),
-        plate: v(0.0, 0.33, 4.60),
+        plate: NUMBER_PLATE,
         mirror: v(0.70, 1.06, -0.378),
         open: true,
         body,
@@ -61,17 +65,26 @@ fn wheel(radius: f32, width: f32, side: f32) -> Shape {
     upright(&it, side)
 }
 
-/// The covers over the wheels, thin and long like everything on it.
+/// The covers over the wheels, thin and long like everything on it. Each has a round opening, so that any wheel from
+/// the shop stands free in it, and one that is steered too.
 fn spat(m: &mut Shape, z: f32, radius: f32, paint: Rgb, front: bool) {
-    let long = radius * 2.6;
-    let rows: Vec<Vec<Vec3>> = (0..=8)
+    let (long, open) = (radius * 2.6, radius * 1.10);
+    // Back to front: the tail, the arch over the wheel and the nose.
+    let mut along: Vec<f32> = (0..6).map(|i| long + (open - long) * i as f32 / 6.0).collect();
+    along.extend((0..=12).map(|i| (i as f32 / 12.0 * PI).cos() * open));
+    along.extend((1..=6).map(|i| -open + (open - long) * i as f32 / 6.0));
+    // The last row is the first one again, and closes it from below.
+    let rows: Vec<Vec<Vec3>> = (0..=9)
         .map(|i| {
-            let a = i as f32 / 8.0 * PI;
-            (0..=20)
-                .map(|j| {
-                    let t = 1.0 - j as f32 / 10.0;
-                    let thick = (1.0 - t.abs().powf(2.4)).max(0.0).powf(0.6);
-                    v(0.79 + a.cos() * 0.165 * thick, radius * 1.02 + a.sin() * (radius * 0.36 + 0.10) * thick, z + t * long)
+            let a = (i % 9) as f32 / 8.0 * PI;
+            along
+                .iter()
+                .map(|&at| {
+                    let t = (at / long).abs().min(1.0);
+                    let thick = (1.0 - t.powf(2.4)).max(0.0).powf(0.6);
+                    let low = radius * 0.98 + (open * open - at * at).max(0.0).sqrt();
+                    let high = radius + (radius * 1.10 + 0.075) * (1.0 - t.powf(1.7));
+                    v(0.79 + a.cos() * 0.165 * thick, low + a.sin().max(0.0) * (high - low).max(0.0), z + at)
                 })
                 .collect()
         })
@@ -85,8 +98,8 @@ fn spat(m: &mut Shape, z: f32, radius: f32, paint: Rgb, front: bool) {
         lamp(m, v(0.79, y, z + end), 0.080, false, TAIL);
     }
     // An arm to hold each of them.
-    for dz in [-0.45, 0.45] {
-        m.rod(v(0.45, 0.42, z + dz), v(0.76, 0.42, z + dz), 0.05, 6, paint);
+    for dz in [-open - 0.07, open + 0.07] {
+        m.bar(v(0.45, 0.42, z + dz), v(0.76, 0.42, z + dz), 0.05, 6, paint);
     }
 }
 
@@ -106,19 +119,19 @@ fn body(paint: Rgb) -> Shape {
     let rim = [(0.0, hollow.1), (0.30, hollow.1), (0.40, hollow.1 + 0.12), (0.40, hollow.2 - 0.12), (0.24, hollow.2)];
     for pair in rim.windows(2) {
         let on = |(x, z): (f32, f32)| v(x, curve(HULL.high, z) - 0.02 - x * x * 0.35, z);
-        m.rod(on(pair[0]), on(pair[1]), 0.026, 6, DARK);
+        m.bar(on(pair[0]), on(pair[1]), 0.026, 6, DARK);
     }
     shield(&mut m);
     mirror(&mut m, v(0.60, 1.03, -0.44), paint);
-    m.rod(v(0.40, 0.84, -0.42), v(0.58, 1.03, -0.44), 0.012, 4, CHROME);
+    m.bar(v(0.40, 0.84, -0.42), v(0.58, 1.03, -0.44), 0.012, 4, CHROME);
     spat(&mut m, AXLES.0, 0.38, paint, true);
     spat(&mut m, AXLES.1, 0.42, paint, false);
     // Twelve short pipes: it burns more fuel than some countries.
     for i in 0..6 {
         let z = -2.3 + i as f32 * 0.24;
         let from = HULL.at(z, 0.70);
-        m.rod(from - Vec3::X * 0.05, from + v(0.07, 0.05, 0.05), 0.042, 8, CHROME);
-        m.rod(from + v(0.07, 0.05, 0.05), from + v(0.085, 0.055, 0.12), 0.040, 8, RUBBER);
+        m.bar(from - Vec3::X * 0.05, from + v(0.07, 0.05, 0.05), 0.042, 8, CHROME);
+        m.bar(from + v(0.07, 0.05, 0.05), from + v(0.085, 0.055, 0.12), 0.040, 8, RUBBER);
     }
     // The belt of rivets behind the driver.
     for i in 0..7 {
@@ -129,10 +142,15 @@ fn body(paint: Rgb) -> Shape {
 
     // The fin, with the score on it.
     m.surface(Surface::Paint);
-    m.block((0.86, 1.72), (0.055, 2.35, 4.40), (0.03, 3.62, 4.48), paint);
+    let mut fin = Shape::new();
+    fin.surface(Surface::Paint).block((0.86, 1.72), (0.055, 2.35, 4.40), (0.03, 3.62, 4.48), paint);
+    livery::finer(&mut fin, |_| true);
+    m.add(&fin, Transform::IDENTITY);
     m.block((1.50, 1.725), (0.045, 3.45, 4.47), (0.034, 3.615, 4.485), COBALT);
     m.surface(Surface::Lit);
-    on_both_sides(&mut m, "-3", 0.34, (0.062, 1.22, 3.92), COBALT);
+    // It leans in as it goes up, and so does its number.
+    let fin = |y: f32, _: f32| 0.055 - (y - 0.86) * 0.029;
+    livery::sides(&mut m, &livery::roundel("-3", 0.27, Face::Kanit, (PLATE, COBALT)), (1.19, 3.95), 0.010, fin);
     m.glowing().sphere(v(0.0, 1.79, 4.02), v(0.075, 0.06, 0.13), (6, 10), |_, _| BEACON);
     m.cube(v(0.0, 1.28, 4.455), v(0.035, 0.62, 0.02), BEACON);
     m.surface(Surface::Lit);
@@ -141,11 +159,16 @@ fn body(paint: Rgb) -> Shape {
     pipe.lathe(Vec3::ZERO, &[(0.26, -0.12), (0.25, 0.10), (0.215, 0.10), (0.18, -0.10)], 20, |i| if i < 2 { CHROME } else { 0x3B3156 });
     pipe.glowing().lathe(Vec3::ZERO, &[(0.19, -0.06), (0.11, -0.05), (0.0, -0.05)], 20, |i| if i == 0 { 0xF58B3C } else { 0xFFDFA0 });
     m.add(&pipe, Transform::from_xyz(0.0, 0.58, 4.50).with_rotation(Quat::from_rotation_x(PI / 2.0)));
-    m.cube(v(0.0, 0.33, 4.44), v(0.56, 0.18, 0.28), SEAL);
-    for x in [-0.23, 0.23] {
-        m.cube(v(x, 0.33, 4.45), v(0.05, 0.19, 0.29), ACCENT);
+    m.cube(v(0.0, 0.30, 4.44), v(0.76, 0.24, 0.28), 0x55506E);
+    for x in [-0.33, 0.33] {
+        m.cube(v(x, 0.30, 4.442), v(0.05, 0.25, 0.29), ACCENT);
     }
-    on_both_sides(&mut m, "ALBATROSS", 0.20, (0.632, 0.40, -0.05), COBALT);
+    crate::plate::pocket(&mut m, NUMBER_PLATE, CHROME);
+    // Its name along the sill, on white whatever its paint is.
+    HULL.wear(&mut m, &livery::field((3.10, 0.235), 0.02, PLATE), (0.372, -0.10), livery::FIELD);
+    let mut name = Shape::new();
+    name.add(&livery::spaced(Face::Deco, "ALBATROSS", 0.170, 2.10, COBALT), Transform::from_scale(v(1.30, 1.0, 1.0)));
+    HULL.wear(&mut m, &name, (0.375, -0.10), livery::OVER);
     // The mouth: hardly one at all.
     m.surface(Surface::Lit).cube(v(0.0, 0.40, -4.56), v(0.10, 0.05, 0.06), RUBBER);
     // Seams of the long bonnet, and a badge.

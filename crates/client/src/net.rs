@@ -1,8 +1,6 @@
 //! The client's side of multiplayer. The menus read [`Session`] and send
 //! [`Request`]s; the networking code is the only writer of `Session`.
 
-#![allow(dead_code)] // The menus don't show everything yet.
-
 mod auto;
 mod browse;
 mod client;
@@ -139,7 +137,6 @@ pub struct Room {
     pub table: Option<protocol::cards::Table>,
     pub poker: Option<protocol::poker::Table>,
     pub slots: Vec<protocol::slots::Play>,
-    pub tees: Vec<protocol::tees::Shot>,
     /// What we hold there.
     pub hole: Option<[protocol::cards::Card; 2]>,
     /// How our hand ended when the last meet was closed.
@@ -157,6 +154,19 @@ pub struct Left {
 }
 
 impl Room {
+    /// What everybody has on right now.
+    pub fn wears(&self) -> Vec<(u8, crate::shop::Wear)> {
+        self.players.iter().map(|p| (p.id, p.wear)).collect()
+    }
+
+    /// The same room with what they had on back then. Whoever wasn't there yet keeps what they have.
+    pub fn as_worn(mut self, then: &[(u8, crate::shop::Wear)]) -> Self {
+        for p in &mut self.players {
+            p.wear = then.iter().find(|(id, _)| *id == p.id).map_or(p.wear, |t| t.1);
+        }
+        self
+    }
+
     /// Best first: in the match that was played here, or in the whole of Party Night once that is over.
     pub fn ranking(&self) -> Vec<&Player> {
         if self.is_ceremony() {
@@ -330,9 +340,6 @@ pub struct Session {
     /// Shown to the player, in plain words.
     pub error: Option<String>,
     pub ping_ms: f32,
-    /// How old the last news of the other cars is, on average. They are drawn
-    /// where they should be by now.
-    pub remote_age_ms: f32,
     /// A match is running that you joined too late for. `status` is `Lobby`.
     pub waiting: bool,
     /// We see that match all the same. `status` is `Playing`.
@@ -427,7 +434,6 @@ pub enum Request {
     Table(protocol::cards::Wish),
     Poker(protocol::poker::Wish),
     Slots(protocol::slots::Wish),
-    Tee(protocol::tees::Drive),
     /// Done with this hole of mini golf, and no need to wait for bots.
     GoOn(u8),
     /// One of the rules on offer for the next event of Party Night, by its place.
@@ -540,7 +546,7 @@ pub fn plugin(app: &mut App) {
 
 fn receive(
     time: Res<Time<Real>>,
-    settings: Res<Settings>,
+    mut settings: ResMut<Settings>,
     signals: Res<Signals>,
     auto: Res<Auto>,
     mut requests: MessageReader<Request>,
@@ -586,6 +592,10 @@ fn receive(
         session.runners.clear();
     }
     if let Some(setup) = begins {
+        // Nothing else sees that end, and the new round forgets what was earned.
+        if let Some(best) = online.0.missed.take() {
+            game.settle_up(&mut settings, best);
+        }
         game.robber = online.0.robber().unwrap_or(protocol::NOBODY);
         game.begin(setup, online.0.car(), auto.on);
         // Everyone sees the introduction, in step with the server's clock.

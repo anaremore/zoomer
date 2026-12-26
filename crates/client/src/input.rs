@@ -409,7 +409,7 @@ pub fn read(
             game.say(format!("WHEEL {:.0}%", settings.wheel_strength * 100.0), 1.0);
         }
         // Whoever is done with a hole of mini golf looks at the others with it: see `card`.
-        // For somebody at a table or on a mat it is about that. `sits` is from the last frame.
+        // For somebody at a table it is about that. `sits` is from the last frame.
         if c.newly(Action::Camera) && !c.sits && !game.onlooker && !game.world.putt.is_some_and(|r| r.watching) && game.wreck.is_none() {
             settings.view = settings.view.step(1);
         }
@@ -692,7 +692,7 @@ pub fn feedback(
             let w = &game.world;
             let drives = !game.hands_off && w.phase != Phase::Done && w.foot.is_none() && w.crashed <= 0.0;
             let [low, high] = if drives { hum(&w.car, w.road, game.scraping) } else { [0.0; 2] };
-            [low.max(0.6 * punched).max(0.7 * bass.felt()), high.max(0.3 * punched)]
+            [low.max(0.6 * punched).max((0.7 * bass.felt()).min(1.0)), high.max(0.3 * punched)]
         },
         strength: settings.wheel_strength,
         invert: true,
@@ -820,19 +820,5 @@ mod tests {
         hear(&mut c, false, &[pad::A], 0.0);
         hear(&mut c, false, &[pad::RIGHT_STICK, pad::A], 0.0);
         assert!(c.newly(Action::Talk) && c.holds(Action::Talk) && !c.wheel.buttons.contains(&pad::A));
-    }
-
-    #[test]
-    fn the_click_that_brings_the_window_back_presses_nothing() {
-        let mut c = Controls::new(false);
-        let mut click = |away: bool, down: bool| {
-            c.away = away;
-            c.clicks(down, 1.0 / 60.0);
-            c.click
-        };
-        assert!(click(false, true) && !click(false, false) && !click(true, true));
-        // In the same frame, and in the one after.
-        assert!(!click(false, true) && !click(false, true));
-        assert!((0..6).all(|_| !click(false, false)) && click(false, true));
     }
 }

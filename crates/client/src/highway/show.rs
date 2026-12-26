@@ -5,7 +5,7 @@
 //! points. The rest of the ordinary display is hidden, see `hud::Ordinary`.
 
 use bevy::{prelude::*, text::FontSize};
-use sim::{COMBO_SECONDS, Event, HALF_ROAD, cutup::{MOST_TIMES, Run, STEP}};
+use sim::{COMBO_SECONDS, Event, HALF_ROAD, cutup::{MOST_TIMES, Run, STEP, TOUCHES}};
 
 use super::ROAD;
 use crate::{
@@ -136,6 +136,9 @@ struct Left;
 /// One of the steps to the next multiplier.
 #[derive(Component)]
 struct Pip(u32);
+/// One of the touches that are left until the points start over.
+#[derive(Component)]
+struct Spare(u8);
 
 /// The points as they are shown, which run after the real ones.
 #[derive(Resource, Default)]
@@ -156,20 +159,17 @@ pub fn plugin(app: &mut App) {
 
 struct Fonts {
     bold: Handle<Font>,
-    medium: Handle<Font>,
 }
 
 impl Fonts {
     fn new(assets: &AssetServer) -> Self {
         Self {
             bold: assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf"),
-            medium: assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf"),
         }
     }
 
-    fn write(&self, text: impl ToString, heavy: bool, size: f32, color: Color) -> (Text, TextFont, TextColor) {
-        let font = if heavy { &self.bold } else { &self.medium };
-        (Text::new(text.to_string()), TextFont { font: font.clone().into(), font_size: FontSize::Px(size), ..default() }, TextColor(color))
+    fn write(&self, text: impl ToString, size: f32, color: Color) -> (Text, TextFont, TextColor) {
+        (Text::new(text.to_string()), TextFont { font: self.bold.clone().into(), font_size: FontSize::Px(size), ..default() }, TextColor(color))
     }
 }
 
@@ -188,7 +188,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         ..default()
     };
     commands.spawn((Dash, top, Visibility::Hidden)).with_children(|all| {
-        all.spawn((Label::Score, fonts.write("0", true, 76.0, CREAM), shadow(4.0), UiTransform::default()));
+        all.spawn((Label::Score, fonts.write("0", 76.0, CREAM), shadow(4.0), UiTransform::default()));
         all.spawn((
             Combo,
             Node { align_items: AlignItems::Center, column_gap: px(12), margin: UiRect::top(px(-14)), padding: UiRect::axes(px(14), px(0)), ..default() },
@@ -197,7 +197,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         .with_children(|row| {
             // As wide as the widest, so that nothing moves.
             row.spawn(Node { width: px(58), justify_content: JustifyContent::Center, ..default() })
-                .with_children(|it| _ = it.spawn((Label::Times, fonts.write("", true, 34.0, ACCENT))));
+                .with_children(|it| _ = it.spawn((Label::Times, fonts.write("", 34.0, ACCENT))));
             row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(5), ..default() }).with_children(|it| {
                 it.spawn(Node { column_gap: px(5), ..default() }).with_children(|pips| {
                     for i in 0..STEP {
@@ -206,6 +206,11 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 });
                 it.spawn((Node { width: px(179), height: px(5), ..default() }, BackgroundColor(EMPTY)))
                     .with_children(|bar| _ = bar.spawn((Left, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(CREAM))));
+            });
+            row.spawn(Node { column_gap: px(5), margin: UiRect::left(px(6)), ..default() }).with_children(|it| {
+                for i in 0..TOUCHES {
+                    it.spawn((Spare(i), Node { width: px(9), height: px(18), ..default() }, BackgroundColor(CREAM)));
+                }
             });
         });
     });
@@ -226,9 +231,11 @@ fn hear(
     }
     let Game { world: w, callouts, .. } = &mut *game;
     let dt = time.delta_secs().min(0.05);
-    let points = w.points() as f32;
+    let points = w.stretch() as f32;
     if points < feed.shown {
-        *feed = default();
+        // Another run, or the third touch in this one.
+        let beaten = feed.beaten && w.points() > w.stretch();
+        *feed = Feed { beaten, ..default() };
     }
     let feed = &mut *feed;
     feed.pop = (feed.pop - dt * 5.0).max(0.0);
@@ -243,8 +250,13 @@ fn hear(
             Event::CutUp(left, tight, points) => (points, if tight { "SQUEEZED IN" } else if left < 0.4 { "LAST SECOND" } else { "CUT UP" }),
             Event::NearMiss(gap, points) => (points, if gap < 0.45 { "PAINT TO PAINT" } else { "CLOSE" }),
             Event::Overtook(points) => (points, "FLYING BY"),
-            Event::Bump(_) | Event::Scrape if feed.combo >= STEP && w.combo == 0 => {
-                callouts.feed(Callout::new(Kind::Trouble, "SCRAPED", FEED));
+            Event::Touched(left) => {
+                let what = match left {
+                    0 => "BACK TO ZERO",
+                    1 => "TOUCHED, 1 LEFT",
+                    _ => "TOUCHED, 2 LEFT",
+                };
+                callouts.feed(Callout::new(Kind::Trouble, what, FEED + 0.5));
                 continue;
             }
             _ => continue,
@@ -268,8 +280,9 @@ fn draw(
     feed: Res<Feed>,
     mut dash: Single<&mut Visibility, With<Dash>>,
     mut labels: Query<(&Label, &mut Text, &mut TextColor, Option<&mut UiTransform>)>,
-    mut combo: Single<&mut BackgroundColor, (With<Combo>, Without<Pip>)>,
-    mut pips: Query<(&Pip, &mut BackgroundColor), Without<Combo>>,
+    mut combo: Single<&mut BackgroundColor, (With<Combo>, Without<Pip>, Without<Spare>)>,
+    mut pips: Query<(&Pip, &mut BackgroundColor), (Without<Combo>, Without<Spare>)>,
+    mut spares: Query<(&Spare, &mut BackgroundColor), Without<Combo>>,
     mut left: Single<&mut Node, With<Left>>,
 ) {
     let w = &game.world;
@@ -297,6 +310,10 @@ fn draw(
     let full = if times == MOST_TIMES { STEP } else { w.combo % STEP };
     for (pip, mut color) in &mut pips {
         color.set_if_neq(BackgroundColor(if pip.0 < full { ACCENT } else { EMPTY }));
+    }
+    let touches = w.cut.map_or(0, |run| run.touches);
+    for (spare, mut color) in &mut spares {
+        color.set_if_neq(BackgroundColor(if spare.0 < TOUCHES - touches { CREAM } else { EMPTY }));
     }
     // In steps of a pixel or so, as any change makes the whole page get laid out again.
     let share = if w.combo > 0 { (w.combo_left / COMBO_SECONDS).clamp(0.0, 1.0) } else { 0.0 };

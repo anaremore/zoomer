@@ -85,15 +85,18 @@ apron a jet engine blows across the road from the left every 12 seconds. It move
 
 ## Style points
 
-They buy things in the shop, and nothing in there makes you faster, except that a bike rides like a bike. You earn them
-in every mode, for driving close and for doing well at what the mode is about:
+They buy things in the shop, and nothing in there makes you faster, except that a bike rides like a bike. What you buy fits
+every car and bike, and each keeps its own on. Your ball, your driver and the letters on your plate are the same in all of
+them. You earn points in every mode, for driving close and for doing well at what the mode is about:
 
 - **Everywhere:** near misses, cutting through traffic, drifts, jumps and tricks on a bike, 300 for a win, and something for every round
   that you finish.
-- **Putt Palace:** holes in one, strokes under par, putts that went off a wall, and sending somebody else's ball away.
+- **Mini Golf at Putt Palace:** holes in one, strokes under par, putts that went off a wall, and sending somebody else's ball away.
 - **Getaway:** the robber for swapping cars unseen, slipping away and every bag that gets out; the police for being
   there at the arrest, for closing in from two sides and for loot that falls out.
 - **Final Approach:** passing a suitcase on the belt closely, and being between the wheels of the jet when it lifts off.
+- **Cut Up:** near misses and cuts, times your combo. A touch ends the combo. The third touch of a car or wall sets your
+  points back to zero, but the best stretch of the run still counts. A crash ends the run.
 - **Downhill:** seconds in a slipstream, giant balls that only just missed you, and a run without touching anything.
 
 ## Leaderboards
@@ -166,8 +169,8 @@ computer players or in a lobby. A round takes a little over two minutes at most.
 ## Car Meet
 
 A place to hang out, for up to four of you. There is no clock: show your car, turn circles, honk, wave, play your music,
-talk. Choose it as the mode in a lobby, or alone to look around, and then the place: Fairway Mall at dusk, The Lucky Lie,
-a casino in the desert, The Driving Range, a cinema for cars, or The Loft, the roof of a parking garage downtown.
+talk. Choose it as the mode in a lobby, or alone to look around, and then the place: Fairway Mall at dusk, or The Lucky
+Lie, a casino in the desert.
 
 - **Come and go:** the host can start with nobody else there, and friends who join the lobby later drive right in.
 - Cars break and crash as on any road, but nobody is thrown out, and nobody runs out of lives. After a crash the car is back
@@ -210,27 +213,6 @@ All of it works alone too.
   host closes the meet, the hands and bonuses that are on are still played to their end. When the host removes somebody, the computer
   plays their poker hand to its end.
 
-### Films at The Driving Range
-
-Park with the nose towards the screen, or walk onto the lawn. Five short films and an intermission, about three and a half minutes in all,
-over and over, and everybody sees the same picture at the same time. The snack bar behind the rows is open: cars stay outside.
-
-- **The dial under the screen** says what the lot thinks. A short honk is applause, and so are the gestures Clap, Thumbs up
-  and Laugh. Hold the horn, or shake your head at it with Facepalm, Shrug or Shake a fist, and it goes the other way.
-- A full dial brings five stars. Alone it takes four or five honks in a row, and four friends need two each.
-
-### Golf off the roof of The Loft
-
-Walk onto the lawn at the far edge, step onto one of the four mats and tee up with the button for the door. Steer to aim.
-Press once to start the swing and once more to hit: how full the bar beside the ball is then says how far it goes. The marks on
-the bar show what each target needs.
-
-- **Five targets on the roofs across the street:** the landing pad (100), the water tower (200), the billboard (300), the two who
-  clean windows, and never stand still (400), and the pool of a hotel (500).
-- Everybody sees everybody's balls, and the board beside the first mat counts for all. Two hits within three seconds are a
-  group eagle.
-- It is only for the board: no style points, no leaderboard.
-
 ## Party Night
 
 Five short events in one evening of about 12 minutes, for a lobby of up to four. Choose it as the mode, and fill the
@@ -248,8 +230,8 @@ holes of Putt Palace and two minutes of Cut Up in between.
 
 ## Downhill
 
-Four short rounds down a mountain, without engines. Only gravity, steering and brakes. Choose it as the mode, alone with
-computer players or in a lobby.
+Four short rounds down a mountain, without engines. Only gravity, steering and brakes: gas and reverse do nothing.
+Choose it as the mode, alone with computer players or in a lobby.
 
 - **Cars are drawn.** Every round you get something else to roll down in, from the scooter to the bus. Nobody gets the same,
   unless everybody has to.
@@ -334,6 +316,7 @@ everyone. For the match the host picks one of these, and everybody gets a line i
 
 - **Natural**: everyone hears everyone. Whoever is close is heard from where they are in the picture,
   and whoever is far away over the radio.
+- **All talk**: everyone hears everyone clearly and equally loud, wherever they are.
 - **Nearby only**: voices fade with distance. Those who are done or only watch talk among themselves.
 - **Off**: nobody is heard until the match is over.
 

@@ -107,8 +107,8 @@ impl Pen<'_> {
         }
     }
 
-    fn steam(&mut self, x: f32, y: f32, layer: i32, color: Rgb) {
-        self.line(&[(x, y), (x + 0.1, y + 0.13), (x - 0.02, y + 0.27), (x + 0.08, y + 0.4)], 0.09, layer, color);
+    fn steam(&mut self, x: f32, y: f32, color: Rgb) {
+        self.line(&[(x, y), (x + 0.1, y + 0.13), (x - 0.02, y + 0.27), (x + 0.08, y + 0.4)], 0.09, 0, color);
     }
 }
 
@@ -189,7 +189,7 @@ pub fn icon(m: &mut Shape, which: Icon, at: Vec3, size: f32, (ink, mark): (Rgb, 
             d.arc((0.5, -0.18), 0.27, (-0.25, 0.25), 0.14, 0, ink);
             d.area(&[(-0.34, -0.68), (0.14, -0.68), (0.42, -0.4), (0.5, 0.14), (-0.7, 0.14), (-0.62, -0.4)], 0, ink);
             for x in [-0.42, -0.12, 0.18] {
-                d.steam(x, 0.34, 0, ink);
+                d.steam(x, 0.34, ink);
             }
         }
         Icon::Cone => {
@@ -253,7 +253,7 @@ pub fn icon(m: &mut Shape, which: Icon, at: Vec3, size: f32, (ink, mark): (Rgb, 
             d.line(&[(0.1, 0.02), (0.72, 0.94)], 0.08, 0, ink);
             d.line(&[(0.32, 0.02), (0.94, 0.8)], 0.08, 0, ink);
             for x in [-0.6, -0.3] {
-                d.steam(x, 0.22, 0, ink);
+                d.steam(x, 0.22, ink);
             }
         }
         Icon::Umbrella => {

@@ -262,7 +262,7 @@ const GS5: f32 = 830.61;
 const B5: f32 = 987.77;
 const E6: f32 = 1318.51;
 
-/// In one: trumpets, a drum and everything. `Park::cheer` has the crowd.
+/// In one: trumpets, a drum and everything. `crowd.rs` has the crowd.
 pub fn ace() -> [Shot; 4] {
     // Note, beginning, and how long it lasts.
     const TUNE: [(f32, f32, f32); 8] = [
@@ -545,18 +545,6 @@ pub fn drums(rng: &mut Noise) -> Shot {
         hit(0.20, 196.0, 0.0), hit(0.15, 294.0, 0.14), hit(0.15, 294.0, 0.28), hit(0.20, 196.0, 0.42), hit(0.17, 247.0, 0.56),
         hit(0.22, 196.0, 0.70), noise(0.05, 5200.0, 1.0, 0.02).at(0.14), noise(0.05, 5200.0, 1.0, 0.02).at(0.42),
     ])
-}
-
-/// Three reels turn, and stop one after the other. Then it pays.
-pub fn reels() -> [Shot; 2] {
-    [
-        Shot::new::<8>(std::array::from_fn(|k| noise(0.075, 2700.0, 1.8, 0.006).at(k as f32 * 0.068))),
-        Shot::new([
-            tone(0.12, E5, 0.09).at(0.58), tone(0.12, E5, 0.09).at(0.74), tone(0.12, B5, 0.20).at(0.90),
-            tone(0.060, 2637.0, 0.10).at(1.05), tone(0.055, 2960.0, 0.10).at(1.13), tone(0.055, 2637.0, 0.10).at(1.20),
-            tone(0.045, 3136.0, 0.12).at(1.29), noise(0.05, 5200.0, 1.2, 0.08).at(1.05).attack(0.03),
-        ]),
-    ]
 }
 
 /// The long lever of the slot machine comes down, and its spring winds up something.

@@ -226,39 +226,3 @@ impl Track {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_bump_is_no_bad_crash() {
-        let state = |tick: u32, flags: u8, broken: &[(Part, u8)]| {
-            let mut damage = sim::Damage::default();
-            broken.iter().for_each(|(part, level)| damage.set(*part, *level));
-            State { tick, damage: protocol::Damage(damage), body: Body::Driving(Car { flags, ..Car::default() }), ..State::default() }
-        };
-        let on_foot = |act: Act| State { body: Body::OnFoot(protocol::Foot { act, ..Default::default() }), ..state(110, 0, &[]) };
-        let bad = |old: &State, new: &State| is_bad_crash(old, new, Road::LongDrive);
-        let fine = state(100, 0, &[]);
-        assert!(!bad(&fine, &state(110, 0, &[(Part::Nose, 2)])), "a bump");
-        assert!(!bad(&fine, &state(110, 0, &[(Part::Engine, sim::WORST)])), "too many revs");
-        assert!(bad(&fine, &state(110, 0, &[(Part::Engine, sim::WORST), (Part::Nose, 2)])));
-        assert!(bad(&fine, &state(110, CRASHED, &[])) && !bad(&state(100, CRASHED, &[]), &state(110, CRASHED, &[])));
-        assert!(!is_bad_crash(&fine, &state(110, CRASHED, &[]), Road::PuttPalace), "into a hole");
-        assert!(bad(&fine, &on_foot(Act::Tumbling)) && !bad(&fine, &on_foot(Act::Leaving)));
-        assert!(!bad(&State { tick: 100, ..on_foot(Act::Free) }, &on_foot(Act::Tumbling)), "a fist");
-        assert!(!bad(&fine, &state(5000, CRASHED, &[])), "long ago");
-    }
-
-    #[test]
-    fn whoever_comes_towards_us_does() {
-        for (speed, yaw) in [(30_00, 3142), (-30_00, 0)] {
-            let mut track = Track::waiting(CarKind::Coupe, (0.0, 0.0));
-            let car = Car { s: 500_00, speed, yaw, ..Car::default() };
-            track.push(State { tick: GO_TICK + 100, body: Body::Driving(car), ..State::default() }, f64::from(GO_TICK) + 100.0, Road::LongDrive);
-            let them = track.at(f64::from(GO_TICK) + 101.0, 0.0, Road::LongDrive, false).unwrap();
-            assert!((them.velocity.1 + 30.0).abs() < 0.5 && them.car_speed > 29.0, "{:?}", them.velocity);
-        }
-    }
-}

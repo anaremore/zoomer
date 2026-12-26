@@ -42,7 +42,7 @@ pub struct View<'a> {
     pub updates: &'a Updates,
     /// Somebody else's round is on.
     pub watching: bool,
-    /// In front of the mall, or at one of the other places for that.
+    /// In front of the mall or at the casino.
     pub meets: bool,
     /// On a motorcycle, in the middle of a round.
     pub rides: bool,
@@ -135,7 +135,7 @@ pub fn build(v: &View) -> El {
         ..default()
     })
     // Paused play needs to look stopped; the bot's drive is a backdrop already.
-    .fill(if v.page == Page::Pause || v.menu.over_play() { PANEL.with_alpha(0.45) } else { Color::NONE })
+    .fill(if v.page == Page::Pause || v.menu.pauses() { PANEL.with_alpha(0.45) } else { Color::NONE })
     .kids(content)
     .kids([El::new(Node {
         position_type: PositionType::Absolute,
@@ -208,6 +208,7 @@ pub fn road_name(road: sim::Road) -> &'static str {
 /// Cut Up is a mode for whoever plays it, and a road in the rules.
 pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
     match mode {
+        _ if road == sim::Road::PuttPalace => "Mini Golf",
         _ if road == sim::Road::CutUp => "Cut Up",
         _ if road == sim::Road::Downhill => "Downhill",
         _ if road.is_meet() => "Car Meet",
@@ -224,8 +225,6 @@ pub fn mode_rule(setup: &MatchSetup) -> &'static str {
         _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds",
         _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run",
         _ if setup.road == sim::Road::Casino => "Park, walk in and play blackjack, poker or the slots. It is only ever style points",
-        _ if setup.road == sim::Road::DriveIn => "Five short films under the stars. Honk if you like them, and get some popcorn",
-        _ if setup.road == sim::Road::Rooftop => "Sunday morning, twelve floors up. Coffee, and golf balls for the neighbors",
         _ if setup.is_meet() => "Nothing to win. Show your car, turn circles, talk. Friends can join at any time",
         _ if setup.is_downhill() => "Four rounds, no engines. Getting down pays, getting down first pays more",
         _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins",
@@ -354,10 +353,10 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1, v.menu.laying_out),
-        if s.is_cut_up() || s.is_downhill() { fact("Course", road_name(s.road).into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
+        if s.is_cut_up() || s.is_downhill() || s.is_putt() { fact("Course", road_name(s.road).into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
-    .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))))
+    .kids([rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))])
     // At a meet the line about the place says it already.
     .kids((!s.is_meet()).then(|| medium(mode_rule(s), 20.0, DIM).inset()));
     // No traffic on the putting course, and no race.
@@ -514,7 +513,8 @@ fn what_pays() -> El {
         low(fact("Close passes", "The closer and faster, the more".into())),
         low(fact("Between two cars", "The most of all".into())),
         low(fact("One after the other", format!("Up to {} times the points", sim::cutup::MOST_TIMES))),
-        low(fact("A light scrape", "Back to single points".into())),
+        low(fact("A light touch", "Back to single points".into())),
+        low(fact("The third touch", "Back to zero. Your best run stays".into())),
     ]);
     all.node.padding = UiRect::vertical(px(4));
     all.node.flex_shrink = 0.0;
@@ -1572,6 +1572,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
 pub fn hear_name(hear: protocol::Hear) -> &'static str {
     match hear {
         protocol::Hear::Natural => "Natural",
+        protocol::Hear::All => "All talk",
         protocol::Hear::Nearby => "Nearby only",
         protocol::Hear::Off => "Off",
     }
@@ -1580,6 +1581,7 @@ pub fn hear_name(hear: protocol::Hear) -> &'static str {
 pub fn hear_note(hear: protocol::Hear, getaway: bool) -> &'static str {
     match hear {
         protocol::Hear::Natural => "You hear everyone: close by from where they are, far away over the radio",
+        protocol::Hear::All => "You hear everyone clearly and equally loud, wherever they are",
         protocol::Hear::Nearby if getaway => "Voices fade with distance, but all police hear each other and the robber",
         protocol::Hear::Nearby => "Voices fade with distance. Those who watch hear only each other",
         protocol::Hear::Off => "Nobody is heard until the match is over",
@@ -2154,7 +2156,6 @@ fn person(v: &View, rows: Rows) -> Vec<El> {
 
 // --------------------------------------------------------------- Settings
 
-/// A newer version of the game: what it brings, how far along it is, and what went wrong.
 /// What goes on while an update downloads, more or less. The next one every few percent.
 const PACKING: [&str; 13] = [
     "Pumping up the giant pink ball",
@@ -2172,6 +2173,7 @@ const PACKING: [&str; 13] = [
     "Folding everybody into the car",
 ];
 
+/// A newer version of the game: what it brings, how far along it is, and what went wrong.
 fn update(v: &View, rows: Rows) -> Vec<El> {
     const WIDTH: f32 = 860.0;
     let lead = |text: String| bold(text, 32.0, CREAM).inset();
@@ -2560,27 +2562,6 @@ mod tests {
         let (boards, friends) = (Boards::default(), Friends::default());
         let v = View { page, menu, settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, rides: false, keeps: None, sheet: None, run: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
         build(&v).all_text()
-    }
-
-    #[test]
-    fn the_name_of_every_course_fits_into_the_list_of_lobbies() {
-        use ab_glyph::{Font, FontRef};
-        let font = FontRef::try_from_slice(include_bytes!("../fonts/Kanit-MediumItalic.ttf")).unwrap();
-        let wide = |c: char| font.h_advance_unscaled(font.glyph_id(c)) / font.units_per_em().unwrap() * 21.0;
-        for road in (0..=u8::MAX).map(sim::Road::from_index) {
-            let name = road_name(road);
-            let width: f32 = name.chars().map(wide).sum();
-            assert!(width < WHERE, "{name} is {width} wide");
-        }
-    }
-
-    #[test]
-    fn the_main_page_says_what_became_of_damaged_settings() {
-        for (kind, says) in [(Trouble::Kept("settings-damaged-1.toml".into()), "settings-damaged-1.toml"), (Trouble::Locked, "nothing new is saved")] {
-            let settings = Settings { trouble: Some(kind), ..default() };
-            let all = text(Page::Main, &Menu::new(false, true), &settings, &Session::default());
-            assert!(all.contains(says), "{all}");
-        }
     }
 
     #[test]

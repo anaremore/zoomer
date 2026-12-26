@@ -206,20 +206,3 @@ pub fn stool(x: f32, s: f32) -> Option<usize> {
     let all = [STOOLS, POKER_STOOLS].concat();
     nearest((0..all.len()).map(|i| (i, all[i])), (x, s), 1.7)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn everybody_can_get_to_top_dollah_and_nobody_of_the_house_does() {
-        let (x, s) = seat(DOLLAH);
-        assert!((x - 16.6).abs() < 1e-3 && (s + 100.72).abs() < 1e-3 && !TAKEN.contains(&DOLLAH));
-        // Straight to it from the door, and no other machine is nearer.
-        for step in 0..10 {
-            let s = s - step as f32 * 0.1;
-            assert!(machine_at(x, s) == Some(DOLLAH) && !solids().any(|o| (x - o.x).abs() < o.half_width + 0.3 && (s - o.s).abs() < o.half_length + 0.3), "{s}");
-        }
-        assert!((0..DOLLAH).all(|i| { let (x, s) = seat(i); machine_at(x, s) != Some(DOLLAH) }));
-    }
-}

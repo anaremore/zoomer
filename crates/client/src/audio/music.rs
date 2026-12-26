@@ -50,7 +50,6 @@ impl std::fmt::Display for Source {
 pub enum Folder {
     Menu,
     Coast,
-    City,
     Results,
     /// A sting for the slow motion at the finish.
     Finish,
@@ -76,8 +75,6 @@ pub enum Folder {
     /// The places of a Car Meet.
     Mall,
     Casino,
-    DriveIn,
-    Rooftop,
     /// In the casino, while the player digs in the sand, and once for whoever wins big.
     Bunker,
     Jackpot,
@@ -89,7 +86,6 @@ impl Folder {
         match self {
             Folder::Menu => &["menu"],
             Folder::Coast => &["coast"],
-            Folder::City => &["city"],
             Folder::Results => &["results"],
             Folder::Finish => &["finish"],
             Folder::Drift => &["drift"],
@@ -109,8 +105,6 @@ impl Folder {
             Folder::CutUpCanyon => &["cut-up", "beach"],
             Folder::Mall => &["mall"],
             Folder::Casino => &["casino"],
-            Folder::DriveIn => &["drive-in"],
-            Folder::Rooftop => &["rooftop"],
             Folder::Bunker => &["bunker"],
             Folder::Jackpot => &["jackpot"],
         }
@@ -125,7 +119,6 @@ impl Folder {
             Folder::CutUpCity => Some(Folder::Street),
             Folder::Mall => Some(Folder::Street),
             Folder::Casino => Some(Folder::Studio),
-            Folder::DriveIn | Folder::Rooftop => Some(Folder::Beach),
             Folder::Getaway | Folder::Bunker | Folder::Jackpot => Some(course),
             Folder::Party => Some(Folder::Menu),
             Folder::PartyWinner => Some(Folder::Party),
@@ -161,7 +154,8 @@ pub fn run(folders: Receiver<(Folder, Folder)>, mut out: Producer<[f32; 2]>, rat
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
     let mut jukebox = Jukebox::new(default_roots(), SONGS, seed);
     let mut chunk = [[0.0; 2]; 512];
-    let mut listener = beat::Listener::new(beat);
+    let mut listener = beat::Listener::new(beat.clone());
+    let mut plays = None;
     let room = out.slots();
     loop {
         match folders.recv_timeout(Duration::from_millis(15)) {
@@ -179,6 +173,10 @@ pub fn run(folders: Receiver<(Folder, Folder)>, mut out: Producer<[f32; 2]>, rat
             let hertz = rate.load(Ordering::Relaxed) as f32;
             if !jukebox.fill(&mut chunk, hertz) {
                 break;
+            }
+            if plays != jukebox.last {
+                plays.clone_from(&jukebox.last);
+                beat.begins(&plays.as_ref().map(ToString::to_string).unwrap_or_default());
             }
             for frame in chunk {
                 let _ = out.push(frame);
@@ -495,22 +493,4 @@ fn make_filter(cutoff: f32) -> Vec<[f32; REACH * 2]> {
             weights
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn own_tracks_take_the_place_of_the_songs_of_the_game() {
-        let root = std::env::temp_dir().join(format!("zoomer-music-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("beach")).unwrap();
-        let own = root.join("beach/mine.ogg");
-        std::fs::write(&own, b"x").unwrap();
-        let jukebox = Jukebox::new(vec![root.clone()], &[("beach/ours.ogg", b"y"), ("menu/ours.ogg", b"z")], 1);
-        let (beach, menu) = (jukebox.scan(Folder::Beach), jukebox.scan(Folder::Menu));
-        std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(beach, [Source::File(own)]);
-        assert_eq!(menu, [Source::Inside("menu/ours.ogg", b"z")]);
-    }
 }

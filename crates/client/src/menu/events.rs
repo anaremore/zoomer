@@ -21,12 +21,10 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// All that there are cards for, golf and races in the same order as in the menu. Every other combination is on the
 /// page with the rules. A new kind of match goes in here, and has a card then.
-const EVENTS: [Event; 26] = [
+const EVENTS: [Event; 24] = [
     Event::PARTY,
     event(Race, Road::CarMeet),
     event(Race, Road::Casino),
-    event(Race, Road::DriveIn),
-    event(Race, Road::Rooftop),
     event(Golf, Road::PuttPalace),
     event(Golf, Road::LongDrive),
     event(Golf, Road::CoastBends),
@@ -66,7 +64,7 @@ pub fn event_name(event: Event) -> String {
     let road = Road::from_index(event.road);
     match event.mode {
         _ if event == Event::PARTY => "Party Night".into(),
-        _ if road == Road::PuttPalace => road.name().into(),
+        _ if road == Road::PuttPalace => format!("Mini Golf at {}", road.name()),
         _ if road == Road::CutUp => pages::mode_name(road, Race).into(),
         _ if road.is_meet() => format!("Meet at {}", road.name()),
         Golf if road == Road::Downhill => "Downhill with a ball".into(),
@@ -345,9 +343,9 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let all = panel(780.0)
         .kids([
             pages::course_picture(s, 180.0, v.menu.laying_out),
-            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill { fact("Course", pages::road_name(s.road).into()) } else if meet { if host { rows.choice(Id::Road, "Place", s.road.name()) } else { fact("Place", s.road.name().into()) } } else { choice(Id::Road, "Course", s.road.name(), house.courses, u16::BITS as usize) }),
+            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill || s.is_putt() { fact("Course", pages::road_name(s.road).into()) } else if meet { if host { rows.choice(Id::Road, "Place", s.road.name()) } else { fact("Place", s.road.name().into()) } } else { choice(Id::Road, "Course", s.road.name(), house.courses, u16::BITS as usize) }),
         ])
-        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", mode_of(s), house.modes.into(), 7))))
+        .kids([low(choice(Id::Mode, "Mode", mode_of(s), house.modes.into(), 7))])
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])
         .kids([low(if host && house.voice { rows.choice(Id::Hear, "Voices in the match", hear) } else { fact("Voices in the match", hear.into()) })])
         .kids(house.voice.then(|| medium(pages::hear_note(room.hear, chase), 20.0, DIM).inset()))

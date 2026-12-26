@@ -72,6 +72,8 @@ pub struct Studio {
     rested: f32,
     stage: Stage,
     roll: Option<Roll>,
+    /// Counts the clips, and those that began again after a break.
+    takes: u32,
     /// The real world, while a picture is drawn.
     live: Option<Box<Live>>,
     /// In the place of the real ones meanwhile, or whoever reads them would miss some later.
@@ -130,7 +132,7 @@ struct Live {
 pub fn plugin(app: &mut App) {
     let picture = Image::new_target_texture(SIZE.0, SIZE.1, TextureFormat::Rgba8UnormSrgb, None);
     let picture = app.world_mut().resource_mut::<Assets<Image>>().add(picture);
-    app.insert_resource(Studio { picture, rested: 0.0, stage: Stage::Off, roll: None, live: None, happened: default(), number: None })
+    app.insert_resource(Studio { picture, rested: 0.0, stage: Stage::Off, roll: None, takes: 0, live: None, happened: default(), number: None })
         .configure_sets(Update, (Draw.in_set(Cast), Cast.after(begin).before(end), Told.after(end)))
         .add_systems(Startup, setup)
         .add_systems(Update, end);
@@ -269,6 +271,9 @@ pub fn begin(
     // Where nothing was kept before the first picture, that one is there for longer.
     let index = roll.cut.frame(at);
     let (was, last) = roll.was.unwrap_or((at, index));
+    if roll.was.is_none() {
+        studio.takes += 1;
+    }
     let scene = roll.cut.scene(at);
     let kept: &Arc<Kept> = &roll.cut.frames[index];
     let new = roll.cut.frames.get(last + 1..=index).unwrap_or_default();
@@ -296,9 +301,9 @@ pub fn begin(
     let live = Live {
         world: std::mem::replace(&mut game.world, scene.world),
         remotes: std::mem::replace(&mut session.remotes, scene.remotes),
-        room: std::mem::replace(&mut session.room, roll.cut.room.clone().filter(|_| guided)),
+        room: std::mem::replace(&mut session.room, roll.cut.room.clone().filter(|_| guided).map(|r| r.as_worn(&kept.wears))),
         status: std::mem::replace(&mut session.status, if guided { Status::Playing } else { Status::Offline }),
-        film: std::mem::replace(&mut game.film, Film::for_clip(shot, cut)),
+        film: std::mem::replace(&mut game.film, Film::for_clip(studio.takes, shot, cut)),
         finale: game.finale.take(),
         wreck: game.wreck.take(),
         guest: game.guest.take(),

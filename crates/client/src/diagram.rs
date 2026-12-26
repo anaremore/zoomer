@@ -223,8 +223,7 @@ impl Plan {
         }
 
         let fit = garage::fit(kind);
-        // Those whose wheels are part of the body have them where the rules say.
-        let axles = [fit.front.1.abs() * scale.y, crate::bikes::make(kind).map_or(half.y * 0.62, |m| m.rear.0 * scale.y)];
+        let axles = [fit.front.1.abs() * scale.y, garage::rear(kind).1 * scale.y];
         let round = if slim { 12.0 * FINE } else { (fit.front.2 * scale.y).clamp(12.0 * FINE, 15.0 * FINE) };
         let wheel = Vec2::new(if slim { 5.0 } else { 6.5 } * FINE, round);
         Self { colors, areas, half, doors, slim, open, wheel, axles }

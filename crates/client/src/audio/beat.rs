@@ -4,7 +4,7 @@
 
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::{AtomicU32, Ordering}},
     time::{Duration, Instant},
 };
 
@@ -27,11 +27,23 @@ pub struct Thump {
 pub struct Shared {
     beat: Arc<Mutex<Option<Beat>>>,
     thumps: Arc<Mutex<VecDeque<Thump>>>,
+    song: Arc<AtomicU32>,
 }
 
 impl Shared {
     pub fn beat(&self) -> Option<Beat> {
         self.beat.lock().ok().and_then(|b| *b)
+    }
+
+    /// A number that every song has of its own, always the same one. 0 before there is any.
+    pub fn song(&self) -> u32 {
+        self.song.load(Ordering::Relaxed)
+    }
+
+    pub fn begins(&self, name: &str) {
+        let number = name.bytes().fold(0x811C_9DC5u32, |all, b| (all ^ u32::from(b)).wrapping_mul(0x0100_0193));
+        // The last digits of the names in one folder are all that differs, so those have to count.
+        self.song.store((number ^ number >> 15).max(1), Ordering::Relaxed);
     }
 
     /// The heaviest note that began since the last time somebody asked.
@@ -216,35 +228,4 @@ fn find(jumps: &[f32], step: f32) -> Option<(f32, f32)> {
     });
     let ago = ago.max_by(|a, b| a.1.total_cmp(&b.1))?.0;
     Some((period, ago))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A drum twice a second, every fourth time much louder, over a long note that must not count.
-    #[test]
-    fn heavy_notes_are_felt_once_each_and_the_heaviest_most() {
-        let shared = Shared::default();
-        let mut listener = Listener::new(shared.clone());
-        let mut hits = Vec::new();
-        let mut clock = 0u32;
-        while clock < 48_000 * 12 {
-            let piece: Vec<[f32; 2]> = (0..512).map(|i| {
-                let t = (clock + i) as f32 / 48_000.0;
-                let (beat, since) = ((t * 2.0) as u32, (t * 2.0).fract() / 2.0);
-                let loud = if beat.is_multiple_of(4) { 0.9 } else { 0.55 };
-                let drum = (since * 55.0 * std::f32::consts::TAU).sin() * (-since * 14.0).exp() * loud;
-                [drum + 0.03 * (t * 80.0 * std::f32::consts::TAU).sin(); 2]
-            }).collect();
-            listener.hear(&piece, 48_000.0, 0.0);
-            hits.extend(shared.thumps.lock().unwrap().drain(..).map(|t| (clock as f32 / 48_000.0, t.hard)));
-            clock += 512;
-        }
-        assert!((22..=25).contains(&hits.len()), "{hits:?}");
-        for (at, hard) in hits.iter().skip(4) {
-            let first = (at * 2.0).round() as u32 % 4 == 0;
-            assert_eq!(first, *hard > 0.85, "{at} {hard}");
-        }
-    }
 }

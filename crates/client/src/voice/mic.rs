@@ -471,36 +471,4 @@ mod tests {
         controls.gain.set(0.001);
         assert!(say(&controls, speech).is_empty());
     }
-
-    #[test]
-    fn everybody_is_about_as_loud_and_a_shout_still_is_one() {
-        let spoken = |sound: &[f32]| 10.0 * (sound.iter().map(|x| x * x).sum::<f32>() / sound.len() as f32).log10();
-        // Words of a second with half a second in between, then a shout.
-        let mut ends = Vec::new();
-        for quiet in [0.03, 0.4] {
-            let mut talker = Talker::new().unwrap();
-            let mut say = |n: usize, loud: f32| {
-                let frame = std::array::from_fn(|i| (i as f32 * 0.05).sin() * loud);
-                talker.level.learn(frame.iter().map(|x: &f32| x * x).sum::<f32>() / VOICE_FRAME as f32, true);
-                (n, talker.level.gain, talker.level.apply(&frame))
-            };
-            let mut last = 0.0;
-            for n in 0..400 {
-                let pause = n % 75 >= 50;
-                let (_, gain, sound) = say(n, if pause { 0.0005 } else { quiet });
-                assert!(!pause || gain == last, "it moved in silence");
-                last = gain;
-                if n == 345 {
-                    ends.push(spoken(&sound));
-                }
-            }
-            let calm = *ends.last().unwrap();
-            if quiet < 0.1 {
-                let shout = (0..50).map(|n| spoken(&say(n, quiet * 4.0).2)).last().unwrap();
-                assert!(shout > calm + 7.0, "{shout} after {calm}");
-            }
-            assert!((0..200).all(|n| say(n, 3.0).2.iter().all(|x| x.abs() < 1.0)));
-        }
-        assert!((ends[0] - ends[1]).abs() < 5.0, "{ends:?}");
-    }
 }

@@ -538,4 +538,34 @@ mod tests {
         let now = p.table.until;
         assert!(p.step(now) && p.table.seats[0].is_none());
     }
+
+    #[test]
+    fn no_chips_appear_or_get_lost() {
+        for plays in [Choice::Call, Choice::AllIn] {
+            let (mut p, mut now, mut round, mut done) = (Parlor::default(), 1, None, 0);
+            while done < 300 {
+                if p.table.seat_of(7).is_none() {
+                    assert!(p.wish(7, Wish::Sit(1, BRINGS), now));
+                }
+                let at = p.table.seat_of(7).unwrap();
+                let all: u32 = p.table.seats.iter().flatten().map(|s| s.stack).sum::<u32>() + p.table.pot();
+                match p.table.stage {
+                    Stage::Bets { turn: Some(t) } if usize::from(t) == at => {
+                        let then = p.table.moment(at).unwrap();
+                        assert!(p.wish(7, Wish::Play(plays, then), now) || p.wish(7, Wish::Play(Choice::Call, then), now));
+                    }
+                    _ => {
+                        now = p.table.until;
+                        p.step(now);
+                    }
+                }
+                if p.table.stage == Stage::Over && round != Some(p.table.round) {
+                    let left: u32 = p.table.seats.iter().flatten().map(|s| s.stack).sum();
+                    // But for what the house keeps.
+                    assert!(left <= all && left + RAKE >= all, "{all} {left} {:?}", p.table);
+                    (round, done) = (Some(p.table.round), done + 1);
+                }
+            }
+        }
+    }
 }

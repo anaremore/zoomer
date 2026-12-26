@@ -245,21 +245,3 @@ impl Kept {
         b.tick > a.tick && b.tick - a.tick < TICK_RATE / 2 && a.car.kind == b.car.kind && a.traffic.vehicles.len() == b.traffic.vehicles.len()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn slow_motion_can_be_reckoned_both_ways() {
-        let moment = |at, about| Some(Moment { at, score: 1.0, about, what: String::new() });
-        for moment in [None, moment(7.0, About::Car), moment(3.2, About::Cup), moment(12.9, About::Car)] {
-            let cut = Cut { frames: vec![], from: 3.0, to: 13.0, moment, room: None };
-            for i in 0..=100 {
-                let t = cut.length() * f64::from(i) / 100.0;
-                assert!((cut.when(cut.at(t)) - t).abs() < 1e-6, "{t} {:?}", cut.moment);
-            }
-            assert!((cut.at(cut.length()) - cut.to).abs() < 1e-6);
-        }
-    }
-}

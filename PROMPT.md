@@ -339,8 +339,8 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   it. Whoever is done is on foot until the next one. Fewest strokes wins, and time only breaks a tie.
   `Road::ALL` are the courses for a drive, with records and legendary cars, and `Road::EVERY` all that can be chosen.
 - Cut Up (`Road::CutUp`): an endless highway where traffic gets denser and faster. Near misses, cuts and
-  fast overtakes give points times a combo, which runs out when nothing happens. One crash ends the run, a scrape only
-  the combo. A run follows from its seed and inputs alone, so that a server can check it later.
+  fast overtakes give points times a combo, which runs out when nothing happens. One crash ends the run, a touch only
+  the combo. Three touches of cars or walls set the points back to zero, and the run is worth its best stretch. A run follows from its seed and inputs alone, so that a server can check it later.
   In a match everybody rolls up side by side into the same traffic, for five minutes. Whoever is out watches the
   others or goes again beside the nearest friend, as often as they like, and the best single run wins. Everybody has
   a window of their own on that traffic, on the server too, as friends may end up kilometers apart. Points are the
@@ -407,6 +407,9 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
 - The cockpit is a showpiece: chunky low-poly dashboard, working gauges and
   mirrors, and driver's hands that follow the real steering input. Let wheel users
   hide the in-game wheel and hands.
+- Decided for dashboards: one thing of its own per car, in its real size. No plates with
+  letters stuck on: a word is on a dial or a display, or it is part of the material.
+  Exactly one car, the Dogleg, has digits and bars like the 80s instead of needles.
 - Before building out the first course, make one short, fully polished stretch of
   road as the visual target. Show me screenshots and get my approval.
 - Minimal HUD in bold, slanted type on dark panels with one accent color: speed,
@@ -957,6 +960,8 @@ In this order, after the first release:
   balls, ball trails, and hit effects. Cosmetics never change how the game plays.
 - The shop has four tabs, Car, Extras, Driver and Ball, with groups under headings, and shows all
   of it, only what is theirs, or what they can afford.
+- Decided: a thing is bought once and fits every car, but every car and bike remembers what was put on it. Ball,
+  driver and the letters on the plate are the player's, and the same in all of them.
 - Some things are earned and not sold, such as the gold paint for the best ten on a leaderboard of the week.
   The shop says what to do for them and how far it is. They are for good, and only for looks,
   so only the game itself counts. Bots are nobody to beat, and what the computer drives counts for nothing.

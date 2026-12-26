@@ -28,6 +28,7 @@ use crate::{
     hud::ACCENT,
     lot::casino::table::Playing,
     menu::INK,
+    spun,
     plate::Plate,
     rides,
     scene::{self, BallMarker, BallMesh, Draw, Eye, Look, TrailDot},
@@ -131,11 +132,18 @@ struct BubbleText(usize);
 /// Seconds a phrase stays over the car.
 const BUBBLE: f32 = 4.0;
 
+/// A wheel as it is, and turning fast.
+type Looks = [Handle<Mesh>; 2];
+
+fn looks(meshes: &mut Assets<Mesh>, home: Vec3, wheel: &Shape) -> Looks {
+    [wheel.build(), spun::of(wheel, home.x).build()].map(|mesh| meshes.add(mesh))
+}
+
 #[derive(Resource)]
 struct Models {
     /// By color and then kind of car, and the loose wheels of each kind.
     cars: Vec<Vec<Handle<Mesh>>>,
-    wheels: Vec<Vec<(Vec3, Handle<Mesh>)>>,
+    wheels: Vec<Vec<(Vec3, Looks)>>,
     balls: Vec<Handle<Mesh>>,
 }
 
@@ -152,7 +160,7 @@ struct Dress {
     /// The car they are in: what it is, its paint without a bought one, and what it has on.
     car: Option<(CarKind, Rgb, Wear)>,
     body: Handle<Mesh>,
-    wheels: Vec<(Vec3, Handle<Mesh>)>,
+    wheels: Vec<(Vec3, Looks)>,
     /// Their color, and what their ball has on.
     ball: Option<(usize, Wear)>,
     marked: Handle<Mesh>,
@@ -189,16 +197,12 @@ fn setup(
         .iter()
         .map(|&kind| {
             let wheels = garage::turning(kind).into_iter();
-            wheels.map(|(home, wheel)| (home, meshes.add(wheel.build()))).collect::<Vec<_>>()
+            wheels.map(|(home, wheel)| (home, looks(&mut meshes, home, &wheel))).collect::<Vec<_>>()
         })
         .collect();
     let balls = COLORS.map(|c| meshes.add(scene::ball_mesh(c, false))).to_vec();
 
-    let lamps = [0xFF3B46, 0x4C8DFF].map(|c| {
-        let mut lamp = Shape::new();
-        lamp.glowing().cube(Vec3::ZERO, Vec3::new(0.6, 0.2, 0.3), c);
-        meshes.add(lamp.build())
-    });
+    let lamps = [-1.0, 1.0].map(|side| meshes.add(crate::siren::lens(side).build()));
     let font: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf");
     let bold: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf");
     for i in 0..OTHERS {
@@ -215,6 +219,7 @@ fn setup(
                 let (middle, apart) = garage::SIREN;
                 car.spawn((
                     Lamp(i, side),
+                    crate::siren::Lens(side),
                     Mesh3d(lamp.clone()),
                     MeshMaterial3d(skin.clone()),
                     Transform::from_translation(middle + Vec3::X * side * apart)
@@ -225,10 +230,10 @@ fn setup(
             for flame in flame::pair(Some(i), &fire, &skin) {
                 car.spawn(flame);
             }
-            for which in 0..4 {
+            for which in 0..rides::WHEELS {
                 car.spawn((
                     Wheel(i, which),
-                    Mesh3d(wheels[0][0].1.clone()),
+                    Mesh3d(wheels[0][0].1[0].clone()),
                     MeshMaterial3d(skin.clone()),
                     Transform::from_scale(Vec3::ZERO),
                 ));
@@ -323,10 +328,10 @@ fn color_of(session: &Session, id: u8) -> usize {
     color.min(COLORS.len() - 1)
 }
 
-fn wear_of(session: &Session, settings: &Settings, id: u8) -> Wear {
+fn wear_of(session: &Session, settings: &Settings, own: CarKind, id: u8) -> Wear {
     let Some(room) = &session.room else { return default() };
     if room.you == id {
-        return settings.worn().wear;
+        return settings.worn(own).wear;
     }
     room.players.iter().find(|p| p.id == id).map_or(default(), |p| p.wear)
 }
@@ -349,7 +354,7 @@ fn paint_own(
 ) {
     let mine = session.room.as_ref().filter(|_| in_match(&session));
     let paint = mine.map_or(COLORS.len(), |room| color_of(&session, room.you));
-    let wear = settings.worn().wear;
+    let wear = settings.worn(game.world.own_kind()).wear;
     // Whose own car stands where follows from its color.
     let w = &game.world;
     let on: [(Wear, Plate); sim::PLAYERS] = std::array::from_fn(|slot| {
@@ -422,10 +427,10 @@ fn dress(
             if let Some((kind, paint, wear)) = car {
                 it.body = meshes.add(trim::loaded(kind, paint, wear).build());
                 let wheels = trim::turning(kind, wear).into_iter();
-                it.wheels = wheels.map(|(home, wheel)| (home, meshes.add(wheel.build()))).collect();
+                it.wheels = wheels.map(|(home, wheel)| (home, looks(&mut meshes, home, &wheel))).collect();
             }
         }
-        let (color, wear) = (color_of(&session, r.id), wear_of(&session, &settings, r.id));
+        let (color, wear) = (color_of(&session, r.id), wear_of(&session, &settings, w.own_kind(), r.id));
         let ball = Some((color, wear.of_ball())).filter(|(_, wear)| *wear != Wear::default());
         if it.ball != ball {
             it.ball = ball;
@@ -522,10 +527,10 @@ fn cars(
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
         // Out of the garage in their own color, or taken from the road as it was.
-        let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
+        let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|v| rides::from_the_road(r.kind) && v.kind.car() == r.kind);
         let taken = taken.and_then(|v| {
             if let Some(theirs) = club.taken(r.ride as usize, v.color) {
-                return Some(theirs);
+                return Some(&theirs[1]);
             }
             let style = rides::style(v.kind, v.color);
             Some(&*opened.entry((v.kind, style)).or_insert_with(|| meshes.add(rides::driven(v.kind, style).build())))
@@ -536,20 +541,21 @@ fn cars(
         let own = r.kind.spot().and_then(|i| models.cars[color].get(i));
         let dressed = dressed.car(car.0, &game.world, r);
         let Some(want) = dressed.map(|d| &d.body).or(taken).or(own) else { continue };
-        let tires = rides::from_the_road(r.kind);
-        let want = if wear::looks(&r.damage, tires) == 0 {
+        let theirs = rides::from_the_road(r.kind);
+        let want = if wear::looks(&r.damage, false) == 0 {
             want.clone()
         } else if let Some((kind, paint, on)) = dressed.and_then(|d| d.car) {
             let what = (sim::Kind::Own(kind), color as u32, u32::MAX - 1, on);
-            yard.get(&mut meshes, what, &r.damage, tires, || trim::loaded(kind, paint, on))
+            yard.get(&mut meshes, what, &r.damage, false, || trim::loaded(kind, paint, on))
         } else {
             // Theirs, or whatever they took, but broken.
             // The number of it comes from the server, and needn't be one that is here.
-            let v = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| tires);
+            let v = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| theirs);
             let (kind, tint) = v.map_or((sim::Kind::Own(r.kind), color as u32), |v| (v.kind, v.color));
-            let which = if tires && club.has(r.ride as usize) { r.ride } else { u32::MAX - 1 };
-            yard.get(&mut meshes, (kind, tint, which, default()), &r.damage, tires, || match kind {
-                sim::Kind::Own(_) if !tires => garage::loaded(r.kind, COLORS[color]),
+            // Not to be mixed up with those that nobody sits in, which have their wheels on.
+            let which = u32::MAX - 1 - u32::from(theirs && club.has(r.ride as usize));
+            yard.get(&mut meshes, (kind, tint, which, default()), &r.damage, false, || match kind {
+                sim::Kind::Own(_) if !theirs => garage::loaded(r.kind, COLORS[color]),
                 _ => crate::rough::crew::ride(&game.world, r.ride).unwrap_or_else(|| rides::driven(kind, tint)),
             })
         };
@@ -627,6 +633,9 @@ fn drivers(
     }
 }
 
+/// What of a car from the road its wheels depend on: whether it is a golf cart, or the club's.
+type Found = (CarKind, bool, bool);
+
 /// Wheels roll, and the front ones turn with each player's steering, also on the grid.
 fn wheels(
     game: Res<Game>,
@@ -634,28 +643,42 @@ fn wheels(
     session: Res<Session>,
     models: Res<Models>,
     time: Res<Time>,
+    club: Res<crate::rough::crew::Club>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut found: Local<std::collections::HashMap<Found, Vec<(Vec3, Looks)>>>,
     mut wheels: Query<(&Wheel, &mut Mesh3d, &mut Transform)>,
-    mut rolled: Local<[f32; OTHERS]>,
+    mut rolled: Local<[spun::Roll; OTHERS]>,
 ) {
     for (rolled, r) in rolled.iter_mut().zip(&session.remotes) {
-        *rolled = (*rolled + r.car_speed * time.delta_secs()) % 1000.0;
+        rolled.on(r.car_speed / 0.35, time.delta_secs());
     }
     for (wheel, mut mesh, mut t) in &mut wheels {
         let Some(r) = session.remotes.get(wheel.0) else { continue };
-        // Some cars have their rear wheels built in.
         let dressed = dressed.car(wheel.0, &game.world, r);
+        // Taken from the road, or else one of their own.
+        let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|v| rides::from_the_road(r.kind) && v.kind.car() == r.kind);
+        let taken = taken.filter(|_| dressed.is_none()).map(|v| {
+            let theirs = club.has(r.ride as usize);
+            let what = (r.kind, rides::is_cart(v.kind, v.color), theirs);
+            &*found.entry(what).or_insert_with(|| {
+                let wheels = if theirs { crate::rough::crew::wheels() } else { rides::wheels(v.kind, v.color) };
+                wheels.into_iter().map(|(home, wheel)| (home, looks(&mut meshes, home, &wheel))).collect()
+            })
+        });
         let usual = r.kind.spot().and_then(|i| models.wheels.get(i));
-        let wheels = dressed.map(|d| &d.wheels).or(usual);
+        let wheels = dressed.map(|d| &d.wheels).or(taken).or(usual);
         let Some((home, want)) = wheels.and_then(|w| w.get(wheel.1)) else {
             t.scale = Vec3::ZERO;
             continue;
         };
+        let roll = rolled[wheel.0];
+        let want = &want[usize::from(roll.fast)];
         let bike = r.kind.is_bike();
         let (down, size) = wear::flat(&r.damage, if bike { wheel.1 * 2 } else { wheel.1 }).unwrap_or((0.0, Vec3::ONE));
         t.scale = size;
         t.translation = *home - Vec3::Y * home.y * down;
         let steered = if wheel.1 < 2 && !bike { r.steered } else { 0.0 };
-        t.rotation = Quat::from_rotation_y(-steered) * Quat::from_rotation_x(-rolled[wheel.0] / home.y);
+        t.rotation = Quat::from_rotation_y(-steered) * Quat::from_rotation_x(-roll.angle);
         if mesh.0 != *want {
             mesh.0 = want.clone();
         }

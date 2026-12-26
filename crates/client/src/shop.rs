@@ -313,11 +313,11 @@ pub static ITEMS: [Item; 111] = [
     item("glow_violet", "Night club glow", 3_750, Make::Glow(&[0x8A62FF]), "Your name is on the list"),
     item("glow_disco", "Disco floor", 8_000, Make::Glow(&[0x25E0D0, 0xFFB52E, 0x8A62FF, 0xA8F03C]), "All of them at once"),
 
-    item("plate_night", "Black and amber", 750, Make::Plate(PlateLook { base: 0x241D3A, ink: 0xF5B82E, margin: 0.0, extra: trim::frame }), "Like the old days"),
-    item("plate_green", "Fairway", 750, Make::Plate(PlateLook { base: 0x2F6B55, ink: 0xFBEBCF, margin: 0.09, extra: trim::flag }), "With a flag on the green"),
-    item("plate_europe", "Continental", 1_000, Make::Plate(PlateLook { base: 0xFBEBCF, ink: 0x241D3A, margin: 0.075, extra: trim::continental }), "Drives on the right, mostly"),
-    item("plate_sunset", "Sunset state", 1_250, Make::Plate(PlateLook { base: 0xF7C873, ink: 0x3A2A5E, margin: 0.0, extra: trim::sunset }), "Wish you were here"),
-    item("plate_gold", "Gold bar", 3_000, Make::Plate(PlateLook { base: 0xF0BE3C, ink: 0x5A3A12, margin: 0.0, extra: trim::bolts }), "999.9 fine"),
+    item("plate_night", "Black and amber", 750, Make::Plate(PlateLook { base: 0x241D3A, ink: 0xF5B82E, rim: 0xF5B82E, screws: Some(trim::SCREW), margin: 0.0, lift: 0.0, extra: |_| {} }), "Like the old days"),
+    item("plate_green", "Fairway", 750, Make::Plate(PlateLook { base: 0x2F6B55, ink: 0xFBEBCF, rim: 0xFBEBCF, screws: Some(trim::SCREW), margin: 0.09, lift: 0.006, extra: trim::flag }), "With a flag on the green"),
+    item("plate_europe", "Continental", 1_000, Make::Plate(PlateLook { base: 0xFBEBCF, ink: 0x241D3A, rim: 0xE2D3BC, screws: None, margin: 0.075, lift: 0.0, extra: trim::continental }), "Drives on the right, mostly"),
+    item("plate_sunset", "Sunset state", 1_250, Make::Plate(PlateLook { base: 0xF7C873, ink: 0x3A2A5E, rim: 0xE0A04E, screws: Some(trim::SCREW), margin: 0.0, lift: 0.008, extra: trim::sunset }), "Wish you were here"),
+    item("plate_gold", "Gold bar", 3_000, Make::Plate(PlateLook { base: 0xF0BE3C, ink: 0x5A3A12, rim: 0xFFDF85, screws: None, margin: 0.0, lift: 0.0, extra: trim::bolts }), "999.9 fine"),
 
     item("ball_dimples", "Dimples", 1_000, Make::Ball(trim::dimples), "A proper golf ball at last"),
     item("ball_stars", "Stars", 1_750, Make::Ball(|m, ball| trim::marked(m, ball, trim::stars)), "Cream stars all around"),
@@ -479,6 +479,16 @@ impl Wear {
         it
     }
 
+    /// Only what is on the shelves of these aisles.
+    fn of_aisles(mut self, takes: impl Fn(Aisle) -> bool) -> Self {
+        for (it, shelf) in self.0.iter_mut().zip(Shelf::WORN) {
+            if !takes(shelf.aisle()) {
+                *it = 0;
+            }
+        }
+        self
+    }
+
     /// The number of a bought horn plus one, or 0.
     pub fn horn(&self) -> u8 {
         match self.on(Shelf::Horn).map(|i| i.make) {
@@ -547,6 +557,43 @@ impl Wear {
             it.put(item.shelf(), Some(item));
         }
         it
+    }
+}
+
+/// What everything of a player's has on. Each car and bike of the garage remembers its own, and what is on the ball
+/// goes along from one to the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Looks {
+    /// In the order of `GARAGE`.
+    cars: [Wear; CarKind::GARAGE.len()],
+    ball: Wear,
+}
+
+impl Looks {
+    /// Both together. A car that is only ever borrowed has nothing on.
+    pub fn of(&self, car: CarKind) -> Wear {
+        let mut wear = car.spot().map_or(Wear::default(), |i| self.cars[i]);
+        for (to, from) in wear.0.iter_mut().zip(self.ball.0) {
+            *to = (*to).max(from);
+        }
+        wear
+    }
+
+    /// Puts it on this car, and what is for the ball on the ball.
+    pub fn put(&mut self, car: CarKind, wear: Wear) {
+        if let Some(i) = car.spot() {
+            self.cars[i] = wear.of_aisles(|a| a != Aisle::Ball);
+        }
+        self.put_on_ball(wear);
+    }
+
+    pub fn put_on_ball(&mut self, wear: Wear) {
+        self.ball = wear.of_aisles(|a| a == Aisle::Ball);
+    }
+
+    /// Those that aren't as they came from the factory, and what they have on.
+    pub fn cars(&self) -> impl Iterator<Item = (CarKind, Wear)> {
+        CarKind::GARAGE.into_iter().zip(self.cars).filter(|(_, wear)| *wear != Wear::default())
     }
 }
 

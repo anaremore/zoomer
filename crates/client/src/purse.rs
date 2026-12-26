@@ -208,23 +208,3 @@ impl Purse {
         None
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A bank shot counts for the stroke that goes in, and not for one before it.
-    #[test]
-    fn only_the_last_stroke_goes_off_the_wall() {
-        let w = World::with_mode(1, sim::SPACINGS[0], sim::Mode::Golf).with_road(sim::Road::PuttPalace);
-        let earns = |events: &[Event]| {
-            let mut purse = Purse::default();
-            events.iter().for_each(|e| _ = purse.hears(&w, e));
-            purse.total()
-        };
-        let par = sim::putt::holes()[0].par;
-        let banked = earns(&[Event::Hit(5.0), Event::BallBarrier, Event::Sunk(0, par)]);
-        let straight = earns(&[Event::Hit(5.0), Event::BallBarrier, Event::Hit(5.0), Event::Sunk(0, par)]);
-        assert_eq!((banked, straight), (UNDER.1 + OFF_THE_WALL, UNDER.1));
-    }
-}

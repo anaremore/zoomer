@@ -238,8 +238,15 @@ fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
     let fit = garage::fit(kind);
     let mut m = standing(kind, paint, wear);
     m.add(&garage::cabin(kind, trim::paint(wear, paint)), Transform::from_translation(fit.eye));
-    let turned = Quat::from_rotation_x(-0.38);
-    m.add(&garage::steering_wheel(kind, who.arms().hands), Transform::from_translation(fit.eye + garage::steering(kind)).with_rotation(turned));
+    if kind.is_bike() {
+        m.add(&crate::bikes::clock(kind), Transform::IDENTITY).add(&crate::bikes::hands(kind, who.arms().hands), Transform::IDENTITY);
+    } else {
+        let turned = Quat::from_rotation_x(-0.38);
+        m.add(&crate::panels::steering_wheel(kind, who.arms().hands), Transform::from_translation(fit.eye + garage::steering(kind)).with_rotation(turned));
+    }
+    if crate::panels::digital::has(kind) {
+        m.add(&crate::cluster::all_on(), Transform::from_translation(fit.eye));
+    }
     // The glass of the mirrors, in a color of its own.
     for (at, frame, _) in garage::mirrors(kind) {
         let mut pane = Shape::new();
@@ -394,7 +401,7 @@ fn nothing_flickers_beside_the_road() {
     };
     for which in 0..3 {
         add(format!("stand {which}"), &|m| crate::coast::stall(m, which));
-        add(format!("bell tower {which}"), &|m| crate::coast::bell_tower(m, Vec3::ZERO, which as i32));
+        add(format!("bell tower {which}"), &|m| crate::coast::bell_tower(m, which as i32));
     }
     for which in 0..4 {
         add(format!("overpass {which}"), &|m| *m = crate::highway::build::overpass(which, None));
@@ -407,6 +414,10 @@ fn nothing_flickers_beside_the_road() {
     for which in 0..6 {
         add(format!("landmark {which}"), &|m| crate::beach::front::landmark(m, which));
         add(format!("gap {which}"), &|m| crate::beach::front::gap(m, which, which as i32));
+    }
+    use crate::lot::{shops, yard};
+    for (name, draw) in yard::MADE.into_iter().chain(shops::MADE) {
+        add(name.into(), &|m| draw(m));
     }
     all.extend(crate::fairway::samples());
     all.extend(crate::cliffs::samples());
@@ -537,6 +548,81 @@ fn nothing_flickers_on_people() {
                 look(&format!("{} {i}", item.key), &figure, &Eyes::Around, 0.5)
             }));
         }
+    }
+    look_at_all(jobs);
+}
+
+/// Round ends that nobody closed: how large, where, and from how many of a hundred sides one looks through them.
+/// The backs of faces are not drawn, so there one sees the world behind the car.
+fn open_ends(shape: &Shape) -> Vec<(f32, Vec3, usize, [u32; 4])> {
+    let all = faces(shape);
+    let key = |p: Vec3| (p * 20_000.0).round().as_ivec3();
+    let mut edges: HashMap<(IVec3, IVec3), (Vec3, usize)> = HashMap::new();
+    for (n, f) in all.iter().enumerate() {
+        for k in 0..3 {
+            edges.insert((key(f.at[k]), key(f.at[(k + 1) % 3])), (f.at[k], n));
+        }
+    }
+    let mut next: HashMap<IVec3, Vec<(IVec3, Vec3, usize)>> = HashMap::new();
+    for (&(a, b), &(at, n)) in edges.iter().filter(|((a, b), _)| !edges.contains_key(&(*b, *a))) {
+        next.entry(a).or_default().push((b, at, n));
+    }
+    let mut found = Vec::new();
+    while let Some(&first) = next.keys().min_by_key(|k| k.to_array()) {
+        let (mut ring, mut at) = (Vec::new(), first);
+        while let Some((b, p, n)) = next.get_mut(&at).and_then(Vec::pop) {
+            ring.push((p, n));
+            at = b;
+            if at == first || ring.len() > 32 {
+                break;
+            }
+        }
+        next.retain(|_, ways| !ways.is_empty());
+        if at != first || !(4..=32).contains(&ring.len()) {
+            continue;
+        }
+        let middle = ring.iter().map(|r| r.0).sum::<Vec3>() / ring.len() as f32;
+        let radius = ring[0].0.distance(middle);
+        if !(0.012..0.4).contains(&radius) || ring.iter().any(|r| (r.0.distance(middle) - radius).abs() > radius * 0.04) {
+            continue;
+        }
+        let back = ring.iter().map(|r| all[r.1].at.iter().sum::<Vec3>() / 3.0).sum::<Vec3>() / ring.len() as f32;
+        let out = (0..ring.len()).map(|i| (ring[i].0 - middle).cross(ring[(i + 1) % ring.len()].0 - middle)).sum::<Vec3>().normalize_or_zero();
+        // A flat face on its own is no pipe.
+        if out.dot(middle - back).abs() < radius * 0.1 {
+            continue;
+        }
+        let out = if out.dot(middle - back) < 0.0 { -out } else { out };
+        let sides = (0..100)
+            .filter(|&i| {
+                let y = 1.0 - 1.1 * (i as f32 + 0.5) / 100.0;
+                let (sin, cos) = (i as f32 * 2.399_963).sin_cos();
+                let r = (1.0 - y * y).sqrt();
+                let way = Vec3::new(cos * r, y, sin * r);
+                // Something a little way in is as good as a lid.
+                out.dot(way) > 0.25 && open(&all, middle - way * 0.12, way, 30.0)
+            })
+            .count();
+        if sides > 5 {
+            found.push((radius, middle, sides, all[ring[0].1].color));
+        }
+    }
+    found
+}
+
+/// Bars are drawn without their ends, which is fine as long as those are in something.
+#[test]
+#[ignore = "by hand, after changes to what things look like"]
+fn nobody_looks_into_an_open_end() {
+    let mut jobs: Vec<Job> = Vec::new();
+    for kind in kinds() {
+        jobs.push(Box::new(move || {
+            let found = open_ends(&outside(kind, Wear::default(), &Character::default()));
+            for (radius, at, sides, color) in &found {
+                println!("{kind:?}: {:.0} mm at {at:.3}, seen from {sides} sides, {color:?}", radius * 1000.0);
+            }
+            found.len()
+        }));
     }
     look_at_all(jobs);
 }

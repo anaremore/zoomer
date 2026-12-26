@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use ab_glyph::{Font, FontRef, OutlineCurve, Point, ScaleFont};
 use bevy::prelude::*;
 
-use crate::art::{Rgb, Shape};
+use crate::art::{Rgb, Shape, Surface};
 
 pub static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
     FontRef::try_from_slice(include_bytes!("fonts/Kanit-BoldItalic.ttf")).expect("the font is built in")
@@ -201,7 +201,15 @@ pub fn letters(m: &mut Shape, text: &str, height: f32, color: Rgb) -> f32 {
 }
 
 pub fn letters_in(m: &mut Shape, face: Face, text: &str, height: f32, color: Rgb) -> f32 {
-    let (all, wide) = outline(face, text);
+    filled(m, outline(face, text), height, color)
+}
+
+/// The same for large letters that people stand right in front of, with rounder curves.
+pub fn letters_near(m: &mut Shape, face: Face, text: &str, height: f32, color: Rgb) -> f32 {
+    filled(m, traced(face, text, ROUND * 1.5, Some(LEVEL * 0.4)), height, color)
+}
+
+fn filled(m: &mut Shape, (all, wide): (Vec<Vec<(Vec2, Vec2)>>, f32), height: f32, color: Rgb) -> f32 {
     let size = height / DETAIL;
     for s in all.iter().flat_map(|edges| slices(edges)) {
         let [a, b, c, d] = corners(&s).map(|p| place(p, wide, size));
@@ -232,6 +240,45 @@ pub fn blocks(m: &mut Shape, face: Face, text: &str, height: f32, back: Vec3, (f
         }
     }
     wide
+}
+
+/// A plate of metal `w` by `h` with a word pressed `deep` into it, whose capitals are `high` and which is `wide` from
+/// edge to edge. It faces +z around the origin, and `floor` is the color down in the letters.
+pub fn pressed(m: &mut Shape, face: Face, text: &str, (high, wide): (f32, f32), (w, h): (f32, f32), deep: f32, (front, floor): (Rgb, Rgb)) {
+    let size = high / 0.45 / DETAIL;
+    let mut all = traced(face, text, ROUND * 1.5, Some(LEVEL * 0.4)).0;
+    all.retain(|edges| !edges.is_empty());
+    let ends = |edges: &[(Vec2, Vec2)]| edges.iter().fold((f32::MAX, f32::MIN), |(low, top), e| (low.min(e.0.x), top.max(e.0.x)));
+    let ink: f32 = all.iter().map(|edges| ends(edges)).map(|(low, top)| top - low).sum();
+    let gap = (wide / size - ink) / (all.len().max(2) - 1) as f32;
+    let mut x = -wide / size / 2.0;
+    for edges in &mut all {
+        let (low, top) = ends(edges);
+        let by = Vec2::new(x - low, 0.0);
+        edges.iter_mut().for_each(|e| *e = (e.0 + by, e.1 + by));
+        x += top - low + gap;
+    }
+    // What is ink here is the metal around the letters, so they run the other way round.
+    let (half, up) = (Vec2::new(w, h) / size / 2.0, DETAIL * 0.225);
+    let rim = [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)].map(|(x, y)| Vec2::new(x * half.x, y * half.y + up));
+    let mut metal: Vec<(Vec2, Vec2)> = (0..4).map(|i| (rim[i], rim[(i + 1) % 4])).collect();
+    metal.extend(all.iter().flatten().map(|e| (e.1, e.0)));
+    for s in slices(&metal) {
+        let [a, b, c, d] = corners(&s).map(|p| place(p, 0.0, size));
+        for [a, b, c] in [[a, b, c], [a, c, d]] {
+            if (b - a).cross(c - a).length() > 1e-9 {
+                m.tri(a, b, c, front);
+            }
+        }
+    }
+    let back = Vec3::NEG_Z * deep;
+    for (a, b) in metal {
+        let (a, b) = (place(a, 0.0, size), place(b, 0.0, size));
+        m.quad(a, b, b + back, a + back, front);
+    }
+    m.surface(Surface::Lit);
+    let [a, d, c, b] = rim.map(|p| place(p, 0.0, size) + back);
+    m.quad(a, b, c, d, floor);
 }
 
 fn corners(s: &Slice) -> [Vec2; 4] {

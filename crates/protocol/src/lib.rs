@@ -10,7 +10,6 @@ mod boards;
 pub mod cards;
 pub mod poker;
 pub mod slots;
-pub mod tees;
 mod chase;
 mod damage;
 mod foot;
@@ -53,7 +52,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 46;
+pub const VERSION: u16 = 47;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -68,9 +67,8 @@ pub fn about(program: &str) -> String {
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
-/// Average distance between vehicles in a lane, for each `Setup::density`. The last
-/// is an empty road.
-pub const SPACINGS: [f32; 4] = [130.0, 80.0, 50.0, 100_000.0];
+/// By `Setup::density`.
+pub use sim::SPACINGS;
 /// How long a match on the endless highway goes on, in steps.
 pub const CUT_UP: u32 = 5 * 60 * TICK_RATE;
 pub const NAME_LENGTH: usize = 16;
@@ -242,8 +240,6 @@ pub enum ToServer {
     Poker(poker::Wish),
     /// At a machine.
     Slots(slots::Wish),
-    /// A golf ball leaves the roof.
-    Tee(tees::Drive),
 }
 
 /// Somebody who is blocked, so that only a server that meets them can tell who that is: it learns
@@ -532,8 +528,6 @@ pub struct Room {
     pub settled: Vec<cards::Settled>,
     /// Whoever sits at a machine there.
     pub slots: Vec<slots::Play>,
-    /// The last golf ball of everybody who has hit one from the roof.
-    pub tees: Vec<tees::Shot>,
     /// The host closes the meet, and it ends with the hands in the casino that are on.
     pub closes: bool,
 }
@@ -1143,7 +1137,6 @@ impl Room {
             && self.poker.as_ref().is_none_or(poker::Table::is_sane)
             && self.settled.len() <= cards::SETTLED && self.settled.iter().all(cards::Settled::is_sane)
             && self.slots.len() <= MAX_PLAYERS && self.slots.iter().all(slots::Play::is_sane)
-            && self.tees.len() <= MAX_PLAYERS
             && self.players.iter().all(|p| p.card.is_sane() && p.suggests.is_none_or(|e| e.is_valid()))
             && self.players.iter().all(|p| p.color < COLORS && (p.slot as usize) < MAX_PLAYERS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
@@ -1347,7 +1340,6 @@ mod tests {
             hole: Some([cards::Card(51); 2]),
             settled: vec![cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }; cards::SETTLED],
             slots: vec![slots::Play { player: u8::MAX, machine: sim::casino::DOLLAH as u8, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }), last: Some((u32::MAX, 36)), roll: Some(slots::Roll { hits: 2, at: 9, from: 8, hard: true, until: u32::MAX }) }; MAX_PLAYERS],
-            tees: vec![tees::Shot { player: u8::MAX, count: u32::MAX, drive: tees::Drive { mat: 3, aim: -127, power: u8::MAX } }; MAX_PLAYERS],
             closes: true,
             poker: Some(poker::Table {
                 last: vec![(u8::MAX, cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }); 3 * MAX_PLAYERS],

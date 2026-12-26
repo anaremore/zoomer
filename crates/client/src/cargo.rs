@@ -3,9 +3,10 @@
 //! They are for show: they never slow a car or move the ball.
 
 use bevy::prelude::*;
-use sim::{CarKind, Road, wrap};
+use sim::{CarKind, Life, Road, wrap};
 
 use crate::{
+    film::Aside,
     Burst, Game,
     art::{Rgb, Shape, scatter},
     clips::Cast,
@@ -117,6 +118,11 @@ pub fn surfboard(m: &mut Shape, half: Vec3, color: Rgb, stripe: Rgb) {
         let s = half.x * 0.16;
         m.quad(at(-s, h + 0.006, j), at(s, h + 0.006, j), at(s, h + 0.006, i), at(-s, h + 0.006, i), stripe);
     }
+    // Neither end is quite a point.
+    for (i, side) in [(0, 1.0), (PARTS, -1.0)] {
+        let (w, h) = (wide(i) * side, half.y);
+        m.quad(at(w, -h, i), at(-w, -h, i), at(-w, h, i), at(w, h, i), color);
+    }
     // They travel upside down, with the fin up.
     let (a, b, c) = (Vec3::new(0.0, half.y, half.z * 0.62), Vec3::new(0.0, half.y, half.z * 0.86), Vec3::new(0.0, half.y + 0.14, half.z * 0.92));
     m.tri(a, b, c, stripe).tri(c, b, a, stripe);
@@ -151,15 +157,15 @@ fn basket(m: &mut Shape, c: Vec3, half: Vec3) {
             }
         }
     }
-    m.rod(at(-0.55, 0.72, 0.5), at(0.45, 0.86, -0.3), 0.045, 7, 0xE0A050);
-    m.rod(at(0.62, 0.45, 0.35), at(0.72, 1.25, 0.25), 0.036, 8, 0x2C6B45);
-    m.rod(at(0.72, 1.25, 0.25), at(0.75, 1.62, 0.22), 0.014, 6, 0x2C6B45);
+    m.bar(at(-0.55, 0.72, 0.5), at(0.45, 0.86, -0.3), 0.045, 7, 0xE0A050);
+    m.bar(at(0.62, 0.45, 0.35), at(0.72, 1.25, 0.25), 0.036, 8, 0x2C6B45);
+    m.bar(at(0.72, 1.25, 0.25), at(0.75, 1.62, 0.22), 0.014, 6, 0x2C6B45);
     // Two handles, standing up.
     for side in [-1.0, 1.0] {
         let x = side * 0.86;
-        m.rod(at(x, 0.4, -0.45), at(x, 1.0, -0.25), 0.014, 5, WEAVE[1]);
-        m.rod(at(x, 1.0, -0.25), at(x, 1.0, 0.25), 0.014, 5, WEAVE[1]);
-        m.rod(at(x, 1.0, 0.25), at(x, 0.4, 0.45), 0.014, 5, WEAVE[1]);
+        m.bar(at(x, 0.4, -0.45), at(x, 1.0, -0.25), 0.014, 5, WEAVE[1]);
+        m.bar(at(x, 1.0, -0.25), at(x, 1.0, 0.25), 0.014, 5, WEAVE[1]);
+        m.bar(at(x, 1.0, 0.25), at(x, 0.4, 0.45), 0.014, 5, WEAVE[1]);
     }
 }
 
@@ -203,16 +209,16 @@ fn mower(m: &mut Shape, c: Vec3, half: Vec3) {
     }
     m.block_at(c.x, (low + 0.39, low + 0.48), (0.17, c.z - 0.13, c.z + 0.25), (0.12, c.z - 0.08, c.z + 0.20), RED);
     m.column(at(0.0, 0.48, 0.06), 0.035, (0.07, 0.06), 9, ACCENT);
-    m.rod(at(0.13, 0.34, 0.20), at(0.20, 0.34, 0.30), 0.035, 7, scene::CHROME);
+    m.bar(at(0.13, 0.34, 0.20), at(0.20, 0.34, 0.30), 0.035, 7, scene::CHROME);
     for (x, z, r) in [(-0.27, -0.22, 0.12), (0.27, -0.22, 0.12), (-0.27, 0.28, 0.09), (0.27, 0.28, 0.09)] {
         m.wheel(at(x, r, z), r, 0.07, ACCENT);
     }
     // The handle goes up at the front and lies back over the engine.
     for x in [-0.21, 0.21] {
-        m.rod(at(x, 0.2, -0.26), at(x, 0.50, -0.40), 0.016, 5, scene::CHROME);
-        m.rod(at(x, 0.50, -0.40), at(x, 0.54, 0.22), 0.016, 5, scene::CHROME);
+        m.bar(at(x, 0.2, -0.26), at(x, 0.50, -0.40), 0.016, 5, scene::CHROME);
+        m.bar(at(x, 0.50, -0.40), at(x, 0.54, 0.22), 0.016, 5, scene::CHROME);
     }
-    m.rod(at(-0.21, 0.54, 0.22), at(0.21, 0.54, 0.22), 0.026, 6, scene::DARK);
+    m.bar(at(-0.21, 0.54, 0.22), at(0.21, 0.54, 0.22), 0.026, 6, scene::DARK);
 }
 
 fn draw(m: &mut Shape, thing: &Thing, c: Vec3) {
@@ -417,8 +423,11 @@ struct Piece(usize);
 
 #[derive(Default)]
 struct Hold {
-    kind: Option<CarKind>,
+    /// What we drive, and whether it is a lowrider of the club, which has no luggage.
+    kind: Option<(CarKind, bool)>,
     hole: Option<usize>,
+    /// Whether we were dead.
+    dead: bool,
     /// Whether it lies in the cup or in a pit.
     down: bool,
     things: Vec<(Thing, State)>,
@@ -440,34 +449,41 @@ fn carry(
     mut meshes: ResMut<Assets<Mesh>>,
     car: Query<&Visibility, (With<PlayerCar>, Without<Piece>)>,
     mut pieces: Query<(Entity, &Piece, &mut Transform, &mut Visibility)>,
-    mut hold: Local<Hold>,
+    (mut hold, mut aside): (Local<Hold>, Local<Aside<Hold>>),
+    // The pieces that there are, in whichever world.
+    mut made: Local<Option<(CarKind, bool)>>,
 ) {
+    aside.turn(game.film.take(), &mut hold);
     let game = &mut *game;
     let (w, hold) = (&game.world, &mut *hold);
     let kind = w.car.kind;
+    let what = (kind, crate::rough::crew::style(w, w.ride).is_some());
     // Somebody picks everything up between two holes, and when the car is put back on the felt.
     let hole = w.putt.as_ref().map(|round| round.hole);
     let tough = if hole.is_some() { ON_FELT } else { 1.0 };
     let down = crate::palace::is_down(w);
-    if hold.kind != Some(kind) || w.time < hold.time || hold.hole != hole || hold.down && !down {
-        let changed = hold.kind != Some(kind);
-        (hold.kind, hold.hole, hold.down) = (Some(kind), hole, false);
+    // Nor does a car come back from the dead without its load.
+    let was_dead = std::mem::replace(&mut hold.dead, matches!(w.life, Life::Dying(_)));
+    if hold.kind != Some(what) || w.time < hold.time || hold.hole != hole || hold.down && !down || was_dead && !hold.dead {
+        (hold.kind, hold.hole, hold.down) = (Some(what), hole, false);
         hold.before = None;
+        let load = if what.1 { Vec::new() } else { things(kind) };
         hold.things =
-            things(kind).into_iter().map(|t| (t, State::Tied(Vec3::ZERO, Vec3::ZERO, 0.0))).collect();
-        if changed {
-            pieces.iter().for_each(|(e, ..)| commands.entity(e).despawn());
-            for (i, (thing, _)) in hold.things.iter().enumerate() {
-                let mut m = Shape::new();
-                draw(&mut m, thing, Vec3::ZERO);
-                commands.spawn((
-                    Piece(i),
-                    Mesh3d(meshes.add(m.build())),
-                    MeshMaterial3d(look.ink.clone()),
-                    Transform::default(),
-                    Visibility::Hidden,
-                ));
-            }
+            load.into_iter().map(|t| (t, State::Tied(Vec3::ZERO, Vec3::ZERO, 0.0))).collect();
+    }
+    // In every frame: a clip may have put the load of another car there, and the real round knows nothing of it.
+    if made.replace(what) != Some(what) {
+        pieces.iter().for_each(|(e, ..)| commands.entity(e).despawn());
+        for (i, (thing, _)) in hold.things.iter().enumerate() {
+            let mut m = Shape::new();
+            draw(&mut m, thing, Vec3::ZERO);
+            commands.spawn((
+                Piece(i),
+                Mesh3d(meshes.add(m.build())),
+                MeshMaterial3d(look.ink.clone()),
+                Transform::default(),
+                Visibility::Hidden,
+            ));
         }
     }
     let passed = w.time - hold.time;

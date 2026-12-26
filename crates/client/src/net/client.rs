@@ -42,6 +42,8 @@ pub struct Client {
     pass: Option<(String, Password)>,
     base: Instant,
     clock: Clock,
+    /// A match ended while we were away, and the next one is on already. How good our best run in it was.
+    pub missed: Option<u32>,
     /// The time of the server in our own game, if we are on that one.
     home: Option<Arc<Pace>>,
     you: u8,
@@ -61,8 +63,6 @@ pub struct Client {
     /// The computer drove for some of this match.
     pub helped: bool,
     updated: Option<Instant>,
-    /// How old what we show of others is, in steps. Averaged.
-    age: f64,
     /// What the others drive at the moment, and where that is.
     kinds: HashMap<u8, CarKind>,
     bodies: Vec<sim::Body>,
@@ -128,6 +128,7 @@ fn grant(wish: &Request, room: &mut Room) -> bool {
 fn who_hears(room: &protocol::Room, session: &mut Session) {
     let text = match room.hear {
         Hear::Natural => "Now everyone hears everyone in a match, and those far away over the radio",
+        Hear::All => "Now everyone hears everyone clearly in a match, wherever they are",
         Hear::Nearby => "Now only those nearby hear each other in a match. In Getaway all police hear each other and the robber",
         Hear::Off => "Now nobody hears anyone in a match",
     };
@@ -246,18 +247,19 @@ fn wear_in(look: &Look) -> Wear {
     Wear::from_bytes(&[first, later(look)].concat())
 }
 
-fn look(me: &Settings) -> Look {
+fn look(me: &Settings, car: CarKind) -> Look {
+    let wear = me.outfit_in(car).wear;
     // First the driver and the license plate, always as long, and then what was bought.
-    let mut look = [&me.driver.to_bytes()[..], me.plate.bytes(), me.wear.bytes().0].concat();
+    let mut look = [&me.driver.to_bytes()[..], me.plate.bytes(), wear.bytes().0].concat();
     // How often they cut up traffic, and how the last one looked who was beaten. Nobody gets to know
     // either of them from somebody who doesn't show it on the dashboard.
-    let bobble = me.wear.bobble();
+    let bobble = wear.bobble();
     let shows = |doll| bobble.is_some_and(|b| std::ptr::eq(b, doll));
     look.push(if shows(&bobbles::FLAG) { feats::squeeze(feats::cuts(me)) } else { 0 });
     if let Some(rival) = me.rival.filter(|_| shows(&bobbles::RIVAL)) {
         look.extend(rival.to_bytes());
     }
-    look.extend(me.wear.bytes().1);
+    look.extend(wear.bytes().1);
     Look(look)
 }
 
@@ -266,6 +268,7 @@ impl Default for Client {
         let base = Instant::now();
         Self {
             link: None,
+            missed: None,
             server: String::new(),
             asked: None,
             token: None,
@@ -284,7 +287,6 @@ impl Default for Client {
             signals: 0,
             helped: false,
             updated: None,
-            age: 0.0,
             kinds: HashMap::new(),
             bodies: Vec::new(),
             driven: Vec::new(),
@@ -360,7 +362,6 @@ impl Client {
             Request::Table(wish) => return self.send(ToServer::Table(*wish)),
             Request::Poker(wish) => return self.send(ToServer::Poker(*wish)),
             Request::Slots(wish) => return self.send(ToServer::Slots(*wish)),
-            Request::Tee(drive) => return self.send(ToServer::Tee(*drive)),
             Request::GoOn(hole) => return self.send(ToServer::GoOn(*hole)),
             Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
             Request::Alone(..) => Enter::Create { name: String::new(), password: Password::default() },
@@ -370,7 +371,7 @@ impl Client {
         let hello = Hello {
             name: protocol::clean_name(&me.player_name),
             car: me.car.index(),
-            look: look(me),
+            look: look(me, me.car),
             password: self.password(&me.server).unwrap_or_default(),
             enter,
         };
@@ -425,10 +426,20 @@ impl Client {
         }
     }
 
-    /// Tells the others when our driver has changed clothes or plates.
+    /// The car that the others see us with. A round may have lent us another than our own.
+    fn shows_in(&self, room: &protocol::Room, me: &Settings) -> CarKind {
+        // One we have just changed to isn't in what the room says yet.
+        let asked = self.wishes.iter().find_map(|w| if let Request::SetCar(car) = w.0 { Some(car) } else { None });
+        match room.phase {
+            Phase::Lobby => from_wire(&room.setup).car(me.car),
+            _ => asked.unwrap_or(self.car()),
+        }
+    }
+
+    /// Tells the others when our driver has changed clothes, plates or cars. Each car has its own things on.
     pub fn dress(&mut self, me: &Settings) {
-        let look = look(me);
         let Some(room) = &self.room else { return };
+        let look = look(me, self.shows_in(room, me));
         // The number on the dashboard goes up all the time in a match. Others see it after it.
         let playing = matches!(room.phase, Phase::Playing { .. });
         let same = |from: usize, to: usize| part(&look, from, to - from) == part(&self.look, from, to - from);
@@ -610,7 +621,6 @@ impl Client {
         }
         self.seen_at = tick;
         let road = self.road();
-        let (mut oldest, mut count) = (0.0, 0.0);
         if let Some(room) = &self.room {
             let watches = self.playing.as_ref().is_some_and(|m| m.watches);
             for p in room.players.iter().filter(|p| p.playing && p.id != self.you && !(watches && p.has_left())) {
@@ -631,9 +641,6 @@ impl Client {
                 if let Some(&(_, place, speed, hits)) = ball {
                     (remote.ball, remote.ball_speed, remote.hits) = (place, speed, hits);
                 }
-                if !finished {
-                    (oldest, count) = (oldest + track.age(tick), count + 1.0);
-                }
                 self.busy.extend(remote.foot.filter(|w| w.fixing));
                 if matches!(remote.life, sim::Life::Alive) {
                     self.people.extend(remote.foot.map(|w| (p.id, w)));
@@ -649,10 +656,6 @@ impl Client {
                 session.remotes.push(remote);
             }
         }
-        if count > 0.0 {
-            self.age += (oldest / count - self.age) * 0.05;
-        }
-        session.remote_age_ms = (self.age * 1000.0 / TICK_RATE as f64) as f32;
         begin
     }
 
@@ -746,7 +749,6 @@ impl Client {
             table: room.table.clone(),
             poker: room.poker.clone(),
             slots: room.slots.clone(),
-            tees: room.tees.clone(),
             hole: room.hole,
             settled: room.settled.clone(),
             closes: room.closes,
@@ -796,6 +798,7 @@ impl Client {
 
     fn enter(&mut self, room: protocol::Room, session: &mut Session) -> Option<MatchSetup> {
         let (setup, phase) = (from_wire(&room.setup), room.phase);
+        let best = self.best();
         if self.room.as_ref().is_some_and(|old| old.code == room.code && old.hear != room.hear) {
             who_hears(&room, session);
         }
@@ -826,6 +829,7 @@ impl Client {
                     }
                     return None;
                 }
+                self.missed = self.playing.as_ref().filter(|m| m.number != number).map(|_| best);
                 self.tracks.clear();
                 self.kinds.clear();
                 self.news.clear();
@@ -1012,5 +1016,54 @@ impl Client {
             m.finish = Some((world.tick, finish));
             link.send(ToServer::Finish(finish));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::*;
+
+    use super::*;
+    use crate::{Game, input, net::{Online, auto::Auto, receive}, scene, settings::Screen, signals::Signals};
+
+    /// What was earned in an event counts, even if we were away when it ended and come back into the next one.
+    #[test]
+    fn an_event_that_ended_without_us_is_paid() {
+        let setup = MatchSetup { mode: Mode::Race, ..default() };
+        let me = protocol::Player {
+            id: 1, who: None, name: "Robin".into(), color: 0, car: 0, look: default(), ready: true, connected: true, away: false, reading: false,
+            suggests: None, playing: true, watching: false, wins: 0, slot: 0, bot: false, deaths: 0, card: default(), best: 0, points: default(), result: None,
+        };
+        let room = |number: u32| protocol::Room {
+            code: "KTRW".into(), name: String::new(), locked: false, host: 1, setup: to_wire(&setup), phase: Phase::Playing { number, start: 0, deadline: None },
+            players: vec![me.clone()], hear: default(), seats: 4, bots: default(), starts: None, green: None, heist: None, night: None, table: None, poker: None, hole: None, settled: vec![], closes: default(), slots: default(),
+        };
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .insert_state(Screen::Playing)
+            .insert_resource(Game::new(default(), default(), false))
+            .insert_resource(input::Controls::new(false))
+            .init_resource::<Settings>()
+            .init_resource::<Signals>()
+            .init_resource::<Auto>()
+            .init_resource::<Session>()
+            .init_resource::<Online>()
+            .init_resource::<scene::Ahead>()
+            .init_resource::<Time<Real>>()
+            .add_message::<Request>()
+            .add_systems(Update, receive);
+        let mut paid = Vec::new();
+        // The same event says more than once how it stands.
+        for number in [1, 1, 2] {
+            app.world_mut().resource_scope(|world, mut online: Mut<Online>| {
+                let mut session = world.resource_mut::<Session>();
+                online.0.you = 1;
+                online.1 = online.0.enter(room(number), &mut session);
+            });
+            app.update();
+            paid.push(app.world().resource::<Settings>().style_points);
+            app.world_mut().resource_mut::<Game>().world.style = 240.0;
+        }
+        assert_eq!(paid, [0, 0, 240]);
     }
 }

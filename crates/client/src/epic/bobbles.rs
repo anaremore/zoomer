@@ -392,7 +392,7 @@ pub static FLAG: Doll = Doll {
         }),
         // 3, 4: the cloth, in two pieces so that it can wave.
         bone(2, 0.0, 0.055, 0.0, |m, cast| {
-            cloth(m, 0.0, 0.040, 0.026, 0.0235, 0xE0733C);
+            cloth(m, 0.040, 0.026, 0.0235, 0xE0733C);
             let text = cast.cuts.min(99_999).to_string();
             let mut digits = Shape::new();
             // As large as it fits.
@@ -406,7 +406,7 @@ pub static FLAG: Doll = Doll {
                 m.add(&digits, place);
             }
         }),
-        bone(3, -0.040, 0.0, 0.0, |m, _| cloth(m, 0.0, 0.026, 0.0235, 0.010, 0xCF6330)),
+        bone(3, -0.040, 0.0, 0.0, |m, _| cloth(m, 0.026, 0.0235, 0.010, 0xCF6330)),
     ],
     pose: |f, j| {
         j.turn(1, sway(f, 0.45)).turn(2, sway(f, 0.75));
@@ -418,10 +418,10 @@ pub static FLAG: Doll = Doll {
 };
 
 /// Out to the left from the pole, so that it can be read by who sits behind it.
-fn cloth(m: &mut Shape, from: f32, to: f32, half: f32, end: f32, color: Rgb) {
+fn cloth(m: &mut Shape, to: f32, half: f32, end: f32, color: Rgb) {
     let t = 0.0012;
     for (z, flip) in [(-t, false), (t, true)] {
-        let c = [v(-from, -half, z), v(-to, -end, z), v(-to, end, z), v(-from, half, z)];
+        let c = [v(0.0, -half, z), v(-to, -end, z), v(-to, end, z), v(0.0, half, z)];
         if flip { m.quad(c[3], c[2], c[1], c[0], color) } else { m.quad(c[0], c[1], c[2], c[3], color) };
     }
 }

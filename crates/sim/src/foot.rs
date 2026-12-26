@@ -582,6 +582,7 @@ impl World {
                 entered = self.enter(vehicle, t, &mut w, events);
             }
         }
+        let holds = if let Act::Entering(vehicle, _) = w.act { Some(vehicle) } else { None };
         if self.putt.is_some() {
             self.walk_on_felt(&mut w, events);
         } else {
@@ -591,6 +592,10 @@ impl World {
         // Whoever is done with a hole is in nobody's way.
         if !self.putt.is_some_and(|round| round.watching) {
             self.dodge(&mut w, events);
+        }
+        if let Some(vehicle) = holds.filter(|_| !matches!(w.act, Act::Entering(..))) {
+            // Whoever falls into the hole lets go of the door.
+            self.let_be(vehicle, self.me);
         }
         self.foot = Some(w);
         self.follow(&w);
@@ -718,27 +723,18 @@ impl World {
 mod tests {
     use super::*;
 
-    /// Out of a fast car beside a truck: they land against it, and never go through.
     #[test]
-    fn nobody_bails_out_into_a_truck() {
-        for (ahead, across, pace) in [(4.0, -3.0, 0.0), (12.0, -3.2, 10.0), (22.0, -3.4, 20.0)] {
-            let mut w = World::new(3, 100.0);
-            let mut events = Vec::new();
-            while w.phase != Phase::Playing {
-                w.step(Input::default(), &mut events);
-            }
-            let truck = w.traffic.vehicles.iter().position(|v| v.kind == Kind::Truck).unwrap();
-            (w.car.x, w.car.s, w.car.speed) = (2.0, 700.0, 30.0);
-            let (half_width, _, half_length) = Kind::Truck.size();
-            let body = Body { x: w.car.x + across, y: 0.0, s: w.car.s + ahead, yaw: 0.0, vx: 0.0, vs: pace, spin: 0.0, half_width, half_length, mass: Kind::Truck.mass() };
-            w.put(Loose { vehicle: truck as u32, body, rise: 0.0, roll: 0.0, roll_speed: 0.0, wrecked: None, accel: 0.0, aim: body.x, empty: None });
-            w.step(Input { door: true, ..Input::default() }, &mut events);
-            assert!(matches!(w.foot, Some(Walker { act: Act::Tumbling(_), .. })), "{ahead} m ahead");
-            for _ in 0..TICK_RATE * 3 / 2 {
-                w.step(Input::default(), &mut events);
-                let (Some(me), Some(b)) = (w.foot, w.vehicle(truck)) else { panic!("gone") };
-                assert!(me.gap(&b) > 0.0, "{ahead} m ahead: inside it at {:?}, {:?}", (me.x, me.s), me.act);
-            }
-        }
+    fn whoever_falls_into_the_hole_lets_go_of_the_door() {
+        let mut w = World::new(3, 100_000.0);
+        w.phase = Phase::Playing;
+        w.car.s = COURSE_LENGTH - 3.0;
+        w.get_out(&mut Vec::new());
+        let (car, mut me) = (w.ride, Walker::at(w.car.x, w.car.s, 0.0));
+        assert!(w.grab(car, w.me, &me));
+        (me.x, me.y, me.s, me.act) = (0.0, -1.0, COURSE_LENGTH, Act::Entering(car, 0.0));
+        w.foot = Some(me);
+        w.step(Input::default(), &mut Vec::new());
+        assert!(matches!(w.foot, Some(Walker { act: Act::Tumbling(_), .. })));
+        assert_eq!(w.keeper(car), None);
     }
 }

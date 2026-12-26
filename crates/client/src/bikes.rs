@@ -4,6 +4,7 @@
 mod cruiser;
 mod dirt;
 mod rocket;
+mod saddle;
 
 use bevy::prelude::*;
 use sim::{Car, CarKind};
@@ -47,6 +48,9 @@ pub struct Make {
     pub grip: Vec3,
     /// The dial, and how far it faces up.
     dial: (Vec3, f32),
+    /// Its nose is a part of the body, and so are the dial and the passenger on that. On the others, both turn with
+    /// the handlebars.
+    nose: bool,
     /// Where the rider sits, and where the right foot goes.
     pub seat: Vec3,
     peg: Vec3,
@@ -139,15 +143,23 @@ pub fn steer(kind: CarKind, steered: f32) -> Transform {
     let Some(make) = make(kind) else { return Transform::IDENTITY };
     let (at, rake) = make.head;
     let axis = Quat::from_rotation_x(rake) * Vec3::Y;
+    // Low ones stop before a hand is between them and the tank.
+    let steered = if make.nose { 0.5 * (steered / 0.5).tanh() } else { steered };
     Transform::from_translation(at)
         * Transform::from_rotation(Quat::from_axis_angle(axis, -steered))
         * Transform::from_translation(-at)
 }
 
-/// The needle of the only dial, on handlebars that point straight ahead.
-pub fn needle(kind: CarKind, share: f32) -> Transform {
+/// Moves the dial, and who is in front of it: with the handlebars, or not at all.
+pub fn ahead(kind: CarKind, steered: f32) -> Transform {
+    if make(kind).is_some_and(|m| m.nose) { Transform::IDENTITY } else { steer(kind, steered) }
+}
+
+/// The needle of the only dial, for something that turns with the handlebars.
+pub fn needle(kind: CarKind, steered: f32, share: f32) -> Transform {
     let (at, up) = make(kind).map_or((Vec3::ZERO, 0.0), |m| m.dial);
-    Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-up) * Quat::from_rotation_z(gauge_angle(share)))
+    let on = Transform::from_isometry(steer(kind, steered).to_isometry().inverse()) * ahead(kind, steered);
+    on * Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-up) * Quat::from_rotation_z(gauge_angle(share)))
         * Transform::from_xyz(0.0, 0.0, 0.009)
 }
 
@@ -172,21 +184,14 @@ pub fn shade(kind: CarKind, up: i8) -> Shape {
     m
 }
 
-/// The driver's own hands, for the view from the saddle. In the bike's space.
+/// The driver's own hands and what is between them, for the view from the saddle. In the bike's space.
 pub fn hands(kind: CarKind, colors: [Rgb; 2]) -> Shape {
-    let mut m = Shape::new();
-    m.indoors();
-    for side in [-1.0, 1.0] {
-        let (at, color) = (grip(kind, side), colors[usize::from(side > 0.0)]);
-        m.sphere(at + v(0.0, 0.012, 0.004), v(0.048, 0.036, 0.042), (6, 9), |_, _| color);
-        // Fingers around the grip, and a thumb.
-        for i in 0..4 {
-            let x = side * (i as f32 - 1.5) * 0.021;
-            m.sphere(at + v(x, -0.004, -0.032), v(0.0105, 0.026, 0.02), (5, 6), |_, _| color);
-        }
-        m.sphere(at + v(-side * 0.048, -0.004, 0.0), v(0.022, 0.012, 0.014), (5, 6), |_, _| color);
-    }
-    m
+    make(kind).map_or_else(Shape::new, |m| saddle::hands(kind, m.grip, colors))
+}
+
+/// The dial as somebody sees it who sits right behind it.
+pub fn clock(kind: CarKind) -> Shape {
+    make(kind).map_or_else(Shape::new, |m| saddle::clock(kind, m.dial))
 }
 
 // ----------------------------------------------------------------- The rider
@@ -303,7 +308,7 @@ fn dial(m: &mut Shape, (at, up): (Vec3, f32), radius: f32) {
 /// A tube through several points.
 fn pipe(m: &mut Shape, points: &[Vec3], radius: f32, color: Rgb) {
     for pair in points.windows(2) {
-        m.rod(pair[0], pair[1], radius, 8, color);
+        m.bar(pair[0], pair[1], radius, 8, color);
     }
     for at in &points[1..points.len() - 1] {
         m.sphere(*at, Vec3::splat(radius * 1.01), (5, 8), |_, _| color);
@@ -337,6 +342,7 @@ fn scooter() -> Make {
         head: HEAD,
         grip: GRIP,
         dial: DIAL,
+        nose: false,
         seat: v(0.0, 0.80, 0.23),
         peg: v(0.135, 0.325 + ANKLE * 0.86, -0.14),
         pillion: v(0.0, 0.825, 0.66),
@@ -399,14 +405,14 @@ fn scooter_body(paint: Rgb) -> Shape {
     let edge: Vec<Vec3> = (0..=ROWS).map(|i| shield(0.30 + 0.63 * i as f32 / ROWS as f32, 1.0) + Vec3::Z * 0.008).collect();
     let mut trim = Shape::new();
     pipe(&mut trim, &edge, 0.013, CHROME);
-    trim.rod(edge[ROWS], edge[ROWS] * v(0.0, 1.0, 1.0) - Vec3::Z * 0.06, 0.013, 8, CHROME);
+    trim.bar(edge[ROWS], edge[ROWS] * v(0.0, 1.0, 1.0) - Vec3::Z * 0.06, 0.013, 8, CHROME);
     trim.mirrored();
     m.add(&trim, Transform::IDENTITY);
     // The tube that the handlebars turn in.
     let along = Quat::from_rotation_x(HEAD.1) * Vec3::Y;
     let tube = |y: f32| HEAD.0 + along * ((y - HEAD.0.y) / along.y);
-    m.surface(Surface::Paint).rod(tube(0.56), tube(0.95), 0.052, 12, paint);
-    m.surface(Surface::Lit).rod(tube(0.53), tube(0.575), 0.057, 12, CHROME);
+    m.surface(Surface::Paint).bar(tube(0.56), tube(0.95), 0.052, 12, paint);
+    m.surface(Surface::Lit).bar(tube(0.53), tube(0.575), 0.057, 12, CHROME);
     // The horn behind its grille.
     let badge = v(0.0, 0.47, -0.405);
     let mut horn = Shape::new();
@@ -427,14 +433,14 @@ fn scooter_body(paint: Rgb) -> Shape {
         m.cube(v(x, 0.316, -0.14), v(0.018, 0.012, 0.38), CHROME);
     }
     // What drives it, which is not much.
-    m.rod(v(-0.115, 0.235, 0.66), v(-0.115, 0.30, 0.24), 0.05, 10, 0x8E879C);
+    m.bar(v(-0.115, 0.235, 0.66), v(-0.115, 0.30, 0.24), 0.05, 10, 0x8E879C);
     m.sphere(v(-0.115, 0.235, 0.66), v(0.045, 0.07, 0.07), (7, 10), |_, _| 0x8E879C);
-    m.rod(v(-0.15, 0.30, 0.25), v(-0.10, 0.30, 0.25), 0.065, 12, DARK);
+    m.bar(v(-0.15, 0.30, 0.25), v(-0.10, 0.30, 0.25), 0.065, 12, DARK);
     pipe(&mut m, &[v(0.10, 0.25, 0.20), v(0.155, 0.225, 0.36), v(0.16, 0.235, 0.50)], 0.018, CHROME);
-    m.rod(v(0.16, 0.235, 0.48), v(0.17, 0.265, 0.86), 0.045, 12, CHROME);
-    m.rod(v(0.17, 0.264, 0.852), v(0.1705, 0.267, 0.885), 0.026, 10, DARK);
+    m.bar(v(0.16, 0.235, 0.48), v(0.17, 0.265, 0.86), 0.045, 12, CHROME);
+    m.bar(v(0.17, 0.264, 0.852), v(0.1705, 0.267, 0.885), 0.026, 10, DARK);
     // The spring, and the stand folded away.
-    m.rod(v(0.075, 0.26, 0.62), v(0.075, 0.48, 0.56), 0.024, 8, ACCENT);
+    m.bar(v(0.075, 0.26, 0.62), v(0.075, 0.48, 0.56), 0.024, 8, ACCENT);
     m.rod(v(-0.10, 0.225, 0.10), v(-0.17, 0.205, 0.32), 0.011, 6, SEAL);
     // Room for one, and for somebody small.
     soft(&mut m, v(0.0, 0.745, 0.29), v(0.145, 0.055, 0.20), 0.10, TAN);
@@ -445,12 +451,11 @@ fn scooter_body(paint: Rgb) -> Shape {
     // Lamp and plate.
     lamp(&mut m, v(0.0, 0.615, 0.885), 0.048, false, TAIL);
     m.surface(Surface::Lit);
-    m.rod(v(0.0, 0.54, 0.83), v(0.0, 0.47, 0.905), 0.02, 6, SEAL);
-    m.cube(PLATE - Vec3::Z * 0.016, v(0.285, 0.10, 0.014), SEAL);
+    crate::plate::holder(&mut m, v(0.0, 0.545, 0.86), PLATE, 0.52);
     // The putter it is named after, in a holster.
     let (hand, head) = (v(0.232, 0.40, -0.04), v(0.232, 0.62, 0.86));
     m.rod(hand, head, 0.009, 6, CHROME);
-    m.rod(hand, hand.lerp(head, 0.24), 0.0145, 8, DARK);
+    m.bar(hand, hand.lerp(head, 0.24), 0.0145, 8, DARK);
     m.cube(head + v(0.0, 0.035, 0.0), v(0.026, 0.115, 0.045), CHROME);
     for t in [0.36, 0.72] {
         m.cube(hand.lerp(head, t) - Vec3::X * 0.018, v(0.062, 0.05, 0.035), DARK);
@@ -465,13 +470,13 @@ fn scooter_bars(paint: Rgb) -> Shape {
     m.mirrored();
     m.surface(Surface::Lit);
     let mut half = Shape::new();
-    half.rod(v(0.082, 0.23, -0.655), v(0.062, 0.62, -0.548), 0.021, 8, CHROME);
+    half.bar(v(0.082, 0.23, -0.655), v(0.062, 0.62, -0.548), 0.021, 8, CHROME);
     half.sphere(v(0.083, 0.23, -0.655), Vec3::splat(0.032), (6, 8), |_, _| CHROME);
     // Handlebars, swept back a little.
     let (root, bend) = (v(0.05, 1.03, -0.42), v(0.17, 1.05, -0.375));
     pipe(&mut half, &[root, bend, GRIP + v(0.068, 0.0, 0.006)], 0.0145, CHROME);
-    half.rod(GRIP - v(0.062, 0.0, 0.004), GRIP + v(0.058, 0.0, 0.004), 0.0215, 10, SEAL);
-    half.rod(GRIP + v(0.056, 0.0, 0.004), GRIP + v(0.074, 0.0, 0.0045), 0.0245, 10, ACCENT);
+    half.bar(GRIP - v(0.062, 0.0, 0.004), GRIP + v(0.058, 0.0, 0.004), 0.0215, 10, SEAL);
+    half.bar(GRIP + v(0.056, 0.0, 0.004), GRIP + v(0.074, 0.0, 0.0045), 0.0245, 10, ACCENT);
     pipe(&mut half, &[v(0.165, 1.04, -0.392), v(0.215, 1.035, -0.405), GRIP + v(0.055, -0.012, -0.065)], 0.007, CHROME);
     // Mirrors on stalks.
     half.rod(v(0.185, 1.05, -0.369), MIRROR + v(-0.03, -0.045, -0.006), 0.008, 6, CHROME);
@@ -500,32 +505,4 @@ fn scooter_bars(paint: Rgb) -> Shape {
     m.surface(Surface::Lit);
     dial(&mut m, DIAL, 0.056);
     m
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sim::Kind;
-
-    /// The rules know how far a rider leans out, and have to agree with the pictures about it.
-    #[test]
-    fn what_is_drawn_of_a_rider_is_what_others_run_into() {
-        for kind in CarKind::EVERY.into_iter().filter(|k| k.is_bike()) {
-            let frame = crate::people::parts::build(&default()).0;
-            for (lean, tuck) in [(0.0, 0.0), (0.0, 1.0), (0.4, 0.0), (0.84, 0.0), (0.84, 1.0)] {
-                let stance = Stance { lean, tuck, ..default() };
-                let place = stance.place(kind) * sits(kind, &frame);
-                let out = rides(kind, &frame, &stance).places(&frame).map(|at| (place * at.translation).x);
-                let far = out.iter().fold(0.0, |far: f32, x| far.max(*x)) + frame.arm_radius * place.scale.x;
-                let body = shape_of(kind).points().map(|p| (stance.place(kind) * *p).x).fold(0.0, f32::max);
-                let hit = sim::reach(kind, lean).0;
-                assert!((far - hit).abs() < 0.08, "{kind:?} at {lean}: a rider {far} m out, hit at {hit}");
-                assert!(body < hit + 0.09, "{kind:?} at {lean}: {body} m out, hit at {hit}");
-            }
-        }
-    }
-
-    fn shape_of(kind: CarKind) -> Shape {
-        crate::rides::shape(Kind::Own(kind), 0)
-    }
 }

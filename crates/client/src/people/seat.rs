@@ -230,7 +230,6 @@ pub enum Act {
     /// Waiting, looking around.
     Idle,
     /// A look over at whoever is on the left (-1) or the right (1).
-    #[allow(dead_code)] // For anyone who wants to stage a scene.
     Glance(f32),
     /// Out of the driver's window.
     Wave,
@@ -529,7 +528,8 @@ fn furnished(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> 
         m.quad(p(w, low, back), p(-w, low, back), p(-w, top, back), p(w, top, back), INSIDE);
         // Dashboard, up to the steering column.
         let dash = (seat.wheel.z - 0.1).min(front + 0.55);
-        m.block((high - 0.18, high + 0.03), (w, front, dash), (w, front, dash - 0.06), DARK);
+        let shell = crate::panels::covers(kind, usual).0;
+        m.block((high - 0.18, high + 0.03), (w, front, dash), (w, front, dash - 0.06), crate::panels::shade(shell, 1.12));
     }
     // Seats up to the shoulders, so the driver's head stands out from behind too.
     let s = room.scale;

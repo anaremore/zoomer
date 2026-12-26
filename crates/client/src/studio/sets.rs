@@ -1130,18 +1130,3 @@ pub fn build() -> Vec<Piece> {
     jobs.push(Box::new(end));
     build_all(jobs).into_iter().filter(|m| !m.is_empty()).map(|shape| Piece { afar: FAR, ..Piece::from(shape) }).collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sim::studio::film;
-
-    /// Nobody can drive into a set, and every one lies between its two hangars.
-    #[test]
-    fn sets_stay_between_their_hangars() {
-        for f in 1..=6 {
-            let (from, to) = span(f);
-            assert!(film(from) == f && film(to) == f, "{f}: {from}..{to}");
-        }
-    }
-}

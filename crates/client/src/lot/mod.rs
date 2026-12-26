@@ -1,7 +1,7 @@
 //! Car Meet: the parking lot of a mall at the end of the day, when the shops are closing and the cars come out.
 //!
-//! `sim::meet` says where everything solid is, and everything here stands exactly there. `shops` is the mall and
-//! what is sold on the lot. It all stands around the start grid, whose cars look at the front of the mall. The road is
+//! `sim::meet` says where everything solid is, and everything here stands exactly there. `shops` is the mall, and `yard`
+//! what stands on the lot before it. It is all around the start grid, whose cars look at the front of the mall. The road is
 //! straight there, so a place on the lot is `(x, y, -s)` in the world. All names and signs are made up.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -14,18 +14,25 @@ use crate::{
     art::{Ink, Lamp, Palette, Rgb, Shape, Surface, scatter, tone},
     courses::{CourseLook, Piece},
     crowd::{Holds, Seat, Way},
+    epic::Groove,
     garage,
     lettering::letters_in,
-    people::{Character, rig::{self, Person}},
+    people::{Character, moves as made, rig::{self, Joint, Person}},
     rough::palm,
     scene::Ground,
     signs::Face,
 };
 
 pub mod casino;
-pub mod drive_in;
-pub mod rooftop;
-mod shops;
+mod craft;
+mod fronts;
+mod gas;
+pub mod shops;
+mod staff;
+mod stage;
+mod truck;
+mod wing;
+pub mod yard;
 
 const CYAN: Rgb = 0x4FE3EA;
 const AMBER: Rgb = 0xFFBE45;
@@ -78,7 +85,6 @@ pub fn look() -> CourseLook {
         cloud_under: tone(0x74427F, 0.0),
         hills: [tone(0x6B4480, 1.0), tone(0x46326F, 1.0), tone(0x2C2355, 1.0)],
         // Dry, as everywhere: nobody likes a street that is a mirror.
-        wet: Vec4::ZERO,
         ..night.palette
     };
     CourseLook { palette, ..night }
@@ -93,13 +99,13 @@ pub fn floor(x: f32, s: f32) -> f32 {
 pub fn build() -> Vec<Piece> {
     let mut lamps: Vec<Lamp> = meet::LAMPS.iter().map(|l| lamp((l.x, l.high, l.s), LAMPLIGHT_DIM, 0.45, 19.0)).collect();
     let pumps = (meet::PUMPS[0].x + meet::PUMPS[1].x) / 2.0;
-    lamps.extend([-154.0, -146.0].map(|s| lamp((pumps, shops::CANOPY, s), 0xC9AE8C, 1.5, 12.0)));
+    lamps.extend([-154.0, -146.0].map(|s| lamp((pumps, gas::CANOPY, s), 0xC9AE8C, 1.5, 12.0)));
     let mut ground = ground();
     let mut mall = Shape::new();
     shops::mall(&mut mall, &mut lamps);
     let mut stands = Shape::new();
-    shops::stands(&mut stands, &mut lamps);
-    lamps_and_trees(&mut stands);
+    yard::stands(&mut stands, &mut lamps);
+    yard::lamps_and_trees(&mut stands);
     let around = around();
     parked(Road::CarMeet, &mut ground);
     vec![Piece { shape: ground, lamps, afar: &[] }, mall.into(), stands.into(), around.into()]
@@ -194,40 +200,6 @@ fn ground() -> Shape {
     m
 }
 
-/// The tall lamps with their two arms, and the trees in tubs.
-fn lamps_and_trees(m: &mut Shape) {
-    for it in meet::LAMPS {
-        let foot = v(it.x, 0.0, -it.s);
-        m.lathe(foot, &[(0.5, 0.0), (0.5, 0.85), (0.42, 0.95), (0.0, 0.95)], 12, |i| if i == 0 { AMBER } else { CONCRETE });
-        m.rod(foot + Vec3::Y * 0.9, foot + Vec3::Y * it.high, 0.11, 7, STEEL);
-        for side in [-1.0, 1.0] {
-            let head = foot + v(side * 1.5, it.high, 0.0);
-            m.rod(foot + Vec3::Y * (it.high - 0.5), head, 0.06, 5, STEEL);
-            m.cube(head + v(side * 0.2, 0.05, 0.0), v(1.2, 0.18, 0.5), STEEL);
-            m.glowing().cube(head + v(side * 0.2, -0.07, 0.0), v(1.0, 0.08, 0.4), 0xFFF1CE).lit();
-        }
-    }
-    for (i, it) in meet::TUBS.into_iter().enumerate() {
-        let foot = v(it.x, 0.0, -it.s);
-        m.cube(foot + Vec3::Y * 0.5, v(it.half_width * 1.8, 1.0, it.half_length * 1.8), CONCRETE);
-        m.cube(foot + Vec3::Y * 1.02, v(it.half_width * 1.95, 0.14, it.half_length * 1.95), CREAM);
-        m.cube(foot + Vec3::Y * 1.1, v(it.half_width * 1.6, 0.06, it.half_length * 1.6), 0x5A4148);
-        m.rod(foot + Vec3::Y, foot + v(0.1, 3.1, 0.0), 0.13, 7, 0x6E4F52);
-        m.surface(Surface::Leaves);
-        for (k, (x, y, z, r)) in [(0.0, 4.2, 0.0, 1.35), (0.85, 3.6, 0.35, 0.95), (-0.8, 3.7, -0.3, 1.0)].into_iter().enumerate() {
-            m.blob(foot + v(x, y, z), v(r, r * 0.85, r), 0.22, (i * 5 + k) as i32, [0x3F7A60, 0x4E8A66, 0x356A58][k]);
-        }
-        m.glowing();
-        for k in 0..16 {
-            let a = k as f32 * 2.4;
-            let up = k as f32 / 15.0;
-            let out = 1.55 * (up * PI).sin().max(0.35);
-            m.sphere(foot + v(a.cos() * out, 3.1 + up * 2.1, a.sin() * out), Vec3::splat(0.06), (3, 5), |_, _| WARM);
-        }
-        m.lit();
-    }
-}
-
 /// How the cars of others are painted. Cars that are what they are by their paint keep it.
 fn paint(kind: CarKind, i: usize) -> Rgb {
     const PAINTS: [Rgb; 11] =
@@ -246,8 +218,6 @@ fn hops(kind: CarKind) -> bool {
 fn all(road: Road) -> Vec<(CarKind, Transform)> {
     let (rows, open): (&[_], &[_]) = match road {
         Road::Casino => (&sim::casino::PARKED, &sim::casino::OPEN),
-        Road::DriveIn => (&sim::drive_in::PARKED, &sim::drive_in::OPEN),
-        Road::Rooftop => (&sim::rooftop::PARKED, &sim::rooftop::OPEN),
         _ => (&meet::PARKED, &meet::OPEN),
     };
     let rows = rows.iter().map(|&(kind, side, s)| {
@@ -288,32 +258,7 @@ fn around() -> Shape {
         let x = -416.0 + i as f32 * 12.0;
         m.floor((x, x + 5.0), (street - 0.1, street + 0.1), 0.0, AMBER);
     }
-    // Hedges towards the street and along the right, on a low wall.
-    let mut hedge = |a: Vec3, b: Vec3, seed: i32| {
-        let (long, way) = ((b - a).length(), (b - a).normalize());
-        let turn = Quat::from_rotation_arc(Vec3::X, way);
-        let mut it = Shape::new();
-        it.cube(v(long / 2.0, 0.28, 0.0), v(long, 0.56, 1.1), CONCRETE);
-        it.surface(Surface::Leaves);
-        let count = (long / 1.5) as i32;
-        for i in 0..count {
-            let r = |k: i32| rand(seed + i, k);
-            let x = (i as f32 + 0.5) * long / count as f32;
-            it.blob(v(x, 0.98, 0.0), v(1.0, 0.52 + r(1) * 0.12, 0.58), 0.16, seed + i, HEDGE[(r(2) * 2.0) as usize % 2]);
-        }
-        it.lit();
-        m.add(&it, Transform::from_translation(a).with_rotation(turn));
-    };
-    hedge(v(-half, 0.0, -from), v(-6.7, 0.0, -from), 0);
-    hedge(v(6.7, 0.0, -from), v(half, 0.0, -from), 100);
-    hedge(v(half + WIDE + 0.6, 0.0, -from), v(half + WIDE + 0.6, 0.0, 163.0), 200);
-    hedge(v(half + WIDE + 0.6, 0.0, 137.0), v(half + WIDE + 0.6, 0.0, -to), 300);
-    // The bar across the way out. The machine beside it takes every card but yours.
-    m.cube(v(-7.1, 0.6, -from), v(0.5, 1.2, 0.5), AMBER);
-    for i in 0..13 {
-        m.cube(v(-6.4 + i as f32, 1.0, -from), v(1.0, 0.16, 0.1), if i % 2 == 0 { CREAM } else { AMBER });
-    }
-    m.glowing().cube(v(-7.1, 0.95, -from - 0.27), v(0.3, 0.2, 0.04), CYAN).lit();
+    yard::edges(&mut m);
     // Palms along the street and on the right, and low houses with their lights on behind them.
     for i in 0..26 {
         let r = |k: i32| rand(i + 40, k);
@@ -383,7 +328,9 @@ pub fn crowd() -> Vec<Vec<Seat>> {
         let r = |k: i32| rand(i + 800, k);
         let x = -50.0 + i as f32 * 4.6 + r(1) * 1.6;
         let at = stand(x, HIGH, meet::TO + 1.0 + r(2) * 1.6, PI + (r(3) - 0.5) * 0.8 + x * 0.008);
-        Seat::new(who(i + 100), at, WAYS[(i as usize * 4 + 1) % WAYS.len()])
+        // Around the stage hardly anybody can stand still.
+        let near = (x - meet::BOOTH.x).abs() < 16.0;
+        Seat::new(who(i + 100), at, if near { [Way::Dance, Way::Nod, Way::Dance][i as usize % 3] } else { WAYS[(i as usize * 4 + 1) % WAYS.len()] })
     });
     vec![left, right, front.collect()]
 }
@@ -402,19 +349,15 @@ enum How {
     Turn { home: Transform, speed: f32 },
     /// A little taller and a little less tall.
     Breathe { home: Transform },
-    /// Hangs and swings, this far to each side.
-    Sway { home: Transform, wide: f32, speed: f32 },
-    /// The same, to the left and right.
-    Turning { home: Transform, wide: f32, speed: f32 },
-    /// Along a street far below, from one end to the other.
-    Drive { from: Vec3, to: Vec3, phase: f32 },
     /// There for a second and gone for a second.
     Blink { odd: bool },
     /// Lamps that run: there for less than a second, each in its turn.
     Run { turn: usize, of: usize },
     /// Across the desert behind the street, with the wind.
     Roll,
-    Dance { step: fn(f32) -> rig::Pose, phase: f32 },
+    /// In time with the music. Which moves depends on the song, and those with the same number have the same ones.
+    /// 0 is the one behind the records.
+    Dance { with: u32 },
 }
 
 /// The car that hops, and those who pass by on the street.
@@ -436,22 +379,63 @@ fn drive_by(road: Road, commands: &mut Commands, meshes: &mut Assets<Mesh>, ink:
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     drive_by(Road::CarMeet, commands, meshes, ink, &tag);
     let booth = meet::BOOTH;
-    let steps: [(f32, f32, f32, fn(f32) -> rig::Pose); 6] = [
+    let dancers = [
         // The one behind the records, and the ones who have come for them.
-        (booth.x, 0.42, booth.s + 0.75, rig::fist_pump),
-        (booth.x - 5.4, HIGH, meet::TO + 1.2, rig::sprinkler), (booth.x + 5.6, HIGH, meet::TO + 1.4, rig::fist_pump),
-        (booth.x + 7.4, HIGH, meet::TO + 2.2, rig::sprinkler), (-meet::HALF - 1.6, HIGH, -200.0, rig::slow_clap),
-        (-meet::HALF - 1.4, HIGH, -202.4, rig::fist_pump),
+        (booth.x, stage::STAND, booth.s + 0.75, 0),
+        (booth.x - 5.4, HIGH, meet::TO + 1.2, 1), (booth.x + 5.6, HIGH, meet::TO + 1.4, 2), (booth.x + 7.4, HIGH, meet::TO + 2.2, 2),
+        (-meet::HALF - 1.6, HIGH, -200.0, 3), (-meet::HALF - 1.4, HIGH, -202.4, 3),
     ];
-    for (i, (x, y, s, step)) in steps.into_iter().enumerate() {
+    for (i, (x, y, s, with)) in dancers.into_iter().enumerate() {
         let turn = if x < -50.0 { -FRAC_PI_2 } else { PI };
         let spot = commands.spawn((tag.clone(), stand(x, y, s, turn), Visibility::default())).id();
         let person = rig::spawn(commands, meshes, ink, &Character::random(i as u32 * 97 + 613), spot, 0, None, false);
-        commands.entity(person).insert(Moves(How::Dance { step, phase: i as f32 * 0.9 }));
+        commands.entity(person).insert(Moves(How::Dance { with }));
     }
 }
 
-pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut Transform, Option<&mut Person>)>) {
+/// The moves for a song, each for sixteen beats. Seconds are what they are made for, two beats in each.
+fn moves(song: u32, with: u32, beat: f32) -> rig::Pose {
+    type Step = fn(f32) -> rig::Pose;
+    const PUMP: Step = |t| rig::fist_pump(t * 2.0 / 1.6);
+    const SPRINKLER: Step = |t| rig::sprinkler(t * 2.0 * 0.8 / 5.0 / 0.45);
+    const SETS: [[Step; 4]; 6] = [
+        [PUMP, made::switch_up, SPRINKLER, made::quick_feet],
+        [made::too_smooth, made::barbecue, made::too_smooth, made::wave_machine],
+        [rig::robot, made::wave_machine, rig::robot, made::switch_up],
+        [made::quick_feet, PUMP, made::quick_feet, made::too_smooth],
+        [made::barbecue, SPRINKLER, made::wave_machine, PUMP],
+        [made::switch_up, made::too_smooth, made::switch_up, rig::robot],
+    ];
+    let beat = beat.max(0.0);
+    let round = |k: u32| -> rig::Pose {
+        // Every other time there is work to do behind the records.
+        if with == 0 && k.is_multiple_of(2) {
+            return records(beat);
+        }
+        let k = if with == 0 { k / 2 } else { k + with };
+        SETS[song as usize % SETS.len()][k as usize % 4](beat * 0.5)
+    };
+    let (k, into) = ((beat / 16.0) as u32, beat % 16.0);
+    let now = round(k);
+    if into > 15.0 { now.blend(&round(k + 1), (into - 15.0) * (into - 15.0)) } else { now }
+}
+
+/// A hand on each record, the head goes along, and one hand goes up for the last four of eight beats.
+fn records(beat: f32) -> rig::Pose {
+    let down = 0.5 + 0.5 * (beat * TAU).cos();
+    let up = { let b = beat % 8.0; ((b - 4.0).min(8.0 - b) * 2.0).clamp(0.0, 1.0) };
+    let up = up * up * (3.0 - 2.0 * up);
+    let mut pose = rig::Pose::default();
+    pose.crouch(0.08 + 0.16 * down);
+    let scratch = 0.10 * (beat * PI).sin();
+    pose.arm(-1.0, 0.55 + scratch, 0.16, 0.55);
+    pose.arm(1.0, 0.55 + (2.45 + 0.25 * (1.0 - down)) * up, 0.16 + 0.1 * up, 0.55 - 0.15 * up);
+    pose.turn(Joint::Torso, Quat::from_rotation_y(0.10 * (beat * PI * 0.5).sin()) * Quat::from_rotation_x(-0.10 - 0.05 * down + 0.08 * up));
+    pose.turn(Joint::Head, Quat::from_rotation_x(-0.12 * down + 0.12 * up));
+    pose
+}
+
+pub fn animate(time: Res<Time>, game: Res<Game>, groove: Res<Groove>, mut things: Query<(&Moves, &mut Transform, Option<&mut Person>)>) {
     if game.paused || !game.world.is_meet() {
         return;
     }
@@ -473,7 +457,6 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
                 let x = (now * speed / (FAR * 2.0) + phase).rem_euclid(1.0) * FAR * 2.0 - FAR;
                 let from = match game.world.road {
                     Road::Casino => sim::casino::FROM,
-                    Road::DriveIn => sim::drive_in::FROM,
                     _ => meet::FROM,
                 };
                 *place = stand(x, 0.0, from - 14.0 - over, if speed > 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 });
@@ -483,15 +466,6 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
                 let (a, b) = ((now * 5.0).sin() * 0.04, (now * 8.2).sin() * 0.02);
                 *place = home.with_scale(Vec3::new(1.0 - a * 0.5, 1.0 + a + b, 1.0 - a * 0.5));
             }
-            How::Sway { ref home, wide, speed } => *place = *home * Transform::from_rotation(Quat::from_rotation_x((now * speed).sin() * wide)),
-            How::Turning { ref home, wide, speed } => {
-                let (a, b) = ((now * speed).sin() * wide, (now * speed * 2.7).sin() * wide * 0.25);
-                *place = *home * Transform::from_rotation(Quat::from_rotation_y(a) * Quat::from_rotation_z(b));
-            }
-            How::Drive { from, to, phase } => {
-                let t = (now * 0.026 + phase).fract();
-                *place = Transform::from_translation(from.lerp(to, t)).looking_to(to - from, Vec3::Y);
-            }
             How::Blink { odd } => place.scale = Vec3::splat(if (now as i32 % 2 == 1) == odd { 1.0 } else { 0.0 }),
             How::Run { turn, of } => place.scale = Vec3::splat(if (now * 1.6) as usize % of == turn { 1.0 } else { 0.0 }),
             How::Roll => {
@@ -500,9 +474,9 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
                 let hop = (now * 2.1).sin().abs() * 0.45;
                 *place = stand(x, 0.45 + hop, sim::casino::FROM - 23.0 + (x * 0.11).sin() * 1.5, 0.0) * Transform::from_rotation(Quat::from_rotation_z(-x * 1.7) * Quat::from_rotation_x((x * 0.3).sin() * 0.4));
             }
-            How::Dance { step, phase } => {
+            How::Dance { with } => {
                 if let Some(mut person) = person {
-                    person.pose = step(now + phase);
+                    person.pose = moves(groove.song, with, groove.beat);
                 }
             }
         }

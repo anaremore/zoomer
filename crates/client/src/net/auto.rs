@@ -300,7 +300,7 @@ fn obey(
     mut requests: MessageWriter<Request>,
     mut exit: MessageWriter<AppExit>,
     (mut printed, mut lobby_printed): (Local<String>, Local<String>),
-    (mut golfer, mut playing): (ResMut<crate::lot::rooftop::tee::Golfer>, ResMut<crate::lot::casino::table::Playing>),
+    mut playing: ResMut<crate::lot::casino::table::Playing>,
 ) {
     let Some(orders) = &auto.orders else { return };
     let password = |p: Option<&str>| protocol::Password(p.unwrap_or("").into());
@@ -354,12 +354,6 @@ fn obey(
                 requests.write(wish);
                 println!("net: {} points, slots {:?}", settings.style_points, session.room.as_ref().map(|r| &r.slots));
             }
-            // Which mat, how far to the right and how hard, both up to 127 and 255.
-            ("tee", _) => {
-                let number = |t: Option<&str>| t.and_then(|n| n.parse::<i32>().ok()).unwrap_or(0);
-                golfer.hits(protocol::tees::Drive { mat: number(Some(first)) as u8, aim: number(second) as i8, power: number(parts.next()) as u8 });
-                println!("net: {}, tees {:?}", *golfer, session.room.as_ref().map(|r| &r.tees));
-            }
             ("cards", _) => {
                 use protocol::cards::{Choice, Moment, Wish};
                 let now = session.room.as_ref().and_then(|r| r.table.as_ref()?.moment(r.you));
@@ -404,7 +398,7 @@ fn obey(
                 }
             }
             ("watch", _) => drop(requests.write(Request::Watch(rest != "off"))),
-            ("hear", _) => drop(requests.write(Request::SetHear(if rest == "off" { protocol::Hear::Off } else if rest == "nearby" { protocol::Hear::Nearby } else { protocol::Hear::Natural }))),
+            ("hear", _) => drop(requests.write(Request::SetHear(if rest == "off" { protocol::Hear::Off } else if rest == "all" { protocol::Hear::All } else if rest == "nearby" { protocol::Hear::Nearby } else { protocol::Hear::Natural }))),
             ("leave", _) => drop(requests.write(Request::Leave)),
             ("say", _) => drop(requests.write(Request::Say(protocol::Say::Text(rest.into())))),
             ("shot", _) => drop(commands.spawn(canvas.shot()).observe(save_to_disk(rest.to_owned()))),

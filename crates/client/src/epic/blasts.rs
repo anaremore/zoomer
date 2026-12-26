@@ -83,7 +83,7 @@ fn ball(m: &mut Shape, color: Rgb) {
 }
 
 /// Drops of water or bits of ground: thrown up around `from`, `t` seconds ago.
-fn thrown(i: usize, t: f32, from: Vec3, up: f32, out: f32, size: f32) -> Option<Transform> {
+fn thrown(i: usize, t: f32, from: Vec3, up: f32, out: f32) -> Option<Transform> {
     if t < 0.0 {
         return None;
     }
@@ -94,7 +94,7 @@ fn thrown(i: usize, t: f32, from: Vec3, up: f32, out: f32, size: f32) -> Option<
         return None;
     }
     let turn = Quat::from_euler(EulerRot::XYZ, t * 7.0 * rnd(i, 4), t * 9.0, a);
-    at(p, size * (0.5 + rnd(i, 5) * 0.7)).map(|p| p.with_rotation(turn))
+    at(p, 0.5 + rnd(i, 5) * 0.7).map(|p| p.with_rotation(turn))
 }
 
 // --------------------------------------------------------------- Fireworks
@@ -456,10 +456,10 @@ fn splash(n: usize, t: f32, stage: Stage) -> Option<Transform> {
     if stage == Line {
         // Two small ones, where they come out.
         let side = if n % 2 == 0 { -1.0 } else { 1.0 };
-        return thrown(n, t - 0.2, v(side * POST, 0.0, 0.0), 8.0, 2.6, 1.0);
+        return thrown(n, t - 0.2, v(side * POST, 0.0, 0.0), 8.0, 2.6);
     }
     let (when, from, up, out) = SPLASHES[n / 16];
-    thrown(i + n, t - when, from, up, out, 1.0)
+    thrown(i + n, t - when, from, up, out)
 }
 
 fn pool(m: &mut Shape, _: Rgb) {

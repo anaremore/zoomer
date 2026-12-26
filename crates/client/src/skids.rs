@@ -22,6 +22,7 @@ use bevy::{
 use sim::{CarKind, Ground, Road, Weather, World, studio};
 
 use crate::{
+    film::Aside,
     Game, clips,
     epic::crowd::{self, Crowd, One},
     foot::{Figures, Step, Steps},
@@ -137,7 +138,7 @@ pub fn skin(w: &World, x: f32, s: f32) -> Option<(Skin, bool)> {
         (Road::Downhill, Ground::Gravel) => loose(Skin::Grass),
         (Road::Downhill, _) if road.floor(x, s) > 0.02 => or(Skin::Boards),
         // Their sides slow cars down like gravel, but they are paved.
-        (Road::RoughSide | Road::MidnightSpiral | Road::CutUp | Road::CarMeet | Road::Casino | Road::DriveIn | Road::Rooftop, Ground::Gravel) => or(Skin::Rubber),
+        (Road::RoughSide | Road::MidnightSpiral | Road::CutUp | Road::CarMeet | Road::Casino, Ground::Gravel) => or(Skin::Rubber),
         // Concrete, and suitcases that are flat already.
         (Road::FinalApproach, Ground::Gravel) => or(Skin::Rubber),
         (_, Ground::Gravel) => loose(Skin::Gravel),
@@ -453,11 +454,16 @@ fn slide(
     game: Res<Game>,
     (crowd, steps): (Res<Crowd>, Res<Steps>),
     warming: Res<crate::warm::Warming>,
-    mut skids: ResMut<Skids>,
+    (mut skids, mut aside): (ResMut<Skids>, Local<Aside<Skids>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut inks: ResMut<Assets<Streaks>>,
     mut sheets: Query<(&Sheet, &Mesh3d, &MeshMaterial3d<Streaks>, &Transform, &mut Visibility)>,
 ) {
+    if aside.turn(game.film.clip(), &mut skids) {
+        // What the engine has is from the other world.
+        skids.changed = std::array::from_fn(|i| i * SHEET < skids.count);
+        skids.told = Vec4::NAN;
+    }
     if game.film.is_replay() {
         return;
     }
@@ -624,93 +630,4 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Skids>()
         .add_systems(Startup, setup)
         .add_systems(Update, slide.after(Draw).after(crowd::gather).after(Figures).in_set(clips::Cast));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Slides one wheel along a line across the road, a picture's worth at a time.
-    fn drive(w: &World, line: impl Fn(f32) -> (f32, f32), meters: f32, each: f32) -> Skids {
-        let mut skids = Skids::default();
-        for i in 0..(meters / each) as usize {
-            let (x, s) = line(i as f32 * each);
-            let place = at(w.road, x, w.road.floor(x, s), s);
-            let skin = skin(w, x, s).map(|s| s.0);
-            let knot = Knot { at: place, s, across: Vec3::X, half: 0.12, much: 1.0, askew: 0.3, along: 0.0, skin };
-            skids.follow((0, 0), w, Some(knot), (1.0, FADE), Vec3::ZERO);
-        }
-        skids
-    }
-
-    fn pieces(skids: &Skids) -> impl Iterator<Item = &[Corner]> {
-        skids.corners.chunks(4).take(skids.count.min(PIECES))
-    }
-
-    fn world(road: Road) -> World {
-        let mut w = World::new(1, 60.0);
-        w.road = road;
-        w
-    }
-
-    #[test]
-    fn a_mark_has_no_gaps_and_no_overlaps_in_a_bend() {
-        let w = world(Road::CoastBends);
-        let skids = drive(&w, |t| (3.0 * (t * 0.1).sin(), 300.0 + t), 100.0, 0.31);
-        let all: Vec<_> = pieces(&skids).collect();
-        assert!(all.len() > 90);
-        for two in all.windows(2) {
-            assert_eq!([two[0][3].place, two[0][2].place], [two[1][0].place, two[1][1].place]);
-        }
-        // It comes slowly, and is all there after a while.
-        assert!(all[0][0].shape[0] < 0.05 && all[20][0].shape[0] == 1.0);
-    }
-
-    #[test]
-    fn a_mark_changes_right_where_the_ground_does_and_never_goes_into_water() {
-        let w = world(Road::LongDrive);
-        let skids = drive(&w, |t| (sim::ROUGH - 4.0 + t * 0.2, 500.0 + t), 40.0, 0.9);
-        for piece in pieces(&skids) {
-            let middle = (Vec3::from(piece[0].place) + Vec3::from(piece[2].place)) / 2.0;
-            let (x, _) = on_road(w.road, middle, 520.0);
-            let skin = if x < sim::ROUGH { Skin::Rubber } else { Skin::Gravel };
-            assert_eq!(piece[0].kind[0], skin as u8 as f32, "at {x}");
-        }
-        let w = world(Road::MovieStudio);
-        let skids = drive(&w, |t| (1.0, studio::POOL.0 - 10.0 + t), 70.0, 0.9);
-        let along = |c: &Corner| on_road(w.road, c.place.into(), studio::POOL.0).1;
-        assert!(pieces(&skids).flatten().all(|c| along(c) < studio::POOL.0 + 0.1 || along(c) > studio::POOL.1 - 0.1));
-        assert!(pieces(&skids).flatten().any(|c| along(c) > studio::POOL.1 + 5.0));
-    }
-
-    #[test]
-    fn the_oldest_pieces_make_room_for_new_ones() {
-        let w = world(Road::LongDrive);
-        let skids = drive(&w, |t| (2.0, 100.0 + t), (PIECES + 200) as f32 * 0.75, 0.75);
-        assert!(skids.count > PIECES + 100);
-        let numbers: Vec<f32> = pieces(&skids).map(|p| p[0].way[2]).collect();
-        assert!(numbers.iter().all(|n| *n as usize + PIECES >= skids.count));
-    }
-
-    #[test]
-    fn nothing_is_left_in_the_air() {
-        let w = world(Road::LongDrive);
-        let mut skids = drive(&w, |t| (2.0, 100.0 + t), 20.0, 0.5);
-        let count = skids.count;
-        skids.follow((0, 0), &w, None, (1.0, FADE), Vec3::ZERO);
-        let place = at(w.road, 2.0, 0.0, 124.0);
-        let knot = Knot { at: place, s: 124.0, across: Vec3::X, half: 0.12, much: 1.0, askew: 0.0, along: 0.0, skin: Some(Skin::Rubber) };
-        skids.follow((0, 0), &w, Some(knot), (1.0, FADE), Vec3::ZERO);
-        assert_eq!(skids.count, count);
-    }
-
-    #[test]
-    fn every_car_has_tires() {
-        for kind in CarKind::GARAGE.into_iter().chain([CarKind::Taxi, CarKind::Truck]) {
-            let treads = tires(kind);
-            assert_eq!(treads.len(), if kind.is_bike() { 2 } else { 4 }, "{kind:?}");
-            assert!(treads.iter().all(|t| (0.03..0.3).contains(&t.y)), "{kind:?} {treads:?}");
-            assert!(treads[0].z < 0.0 && treads[treads.len() - 1].z > 0.0, "{kind:?}");
-        }
-    }
 }

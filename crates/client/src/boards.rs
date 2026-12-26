@@ -856,7 +856,7 @@ pub fn run(
         b.finished(&mut game, &settings);
     }
     if game.world.phase != sim::Phase::Done {
-        (b.fate, b.near, b.among) = (Fate::None, None, None);
+        (b.fate, b.latest, b.near, b.among) = (Fate::None, None, None, None);
     }
 
     // Only while somebody is about to play, so that a game that is just open says nothing.

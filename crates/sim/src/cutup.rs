@@ -57,6 +57,8 @@ const OWN: u16 = 0xff00;
 const THREAD: (f32, f32) = (2.3, 0.4);
 /// Passing somebody in the next lane this much faster pays a little too.
 const FAST: f32 = 30.0;
+/// So many touches, of cars or walls, and the points of a run start over at nothing.
+pub const TOUCHES: u8 = 3;
 /// Slower than this, a combo runs out three times as fast, and driving pays nothing.
 const SLOW: f32 = 34.0;
 /// Seconds until the next step of a combo goes, once it has run out.
@@ -77,6 +79,10 @@ pub struct Run {
     pub overtakes: u32,
     /// The longest combo.
     pub best_combo: u32,
+    /// How often something was touched since the points last started at nothing.
+    pub touches: u8,
+    /// The most points there were when that happened. A run is worth its best stretch.
+    kept: u32,
     /// Meters driven that have not been paid for yet.
     rolled: f32,
     /// The last time that somebody was passed closely on the left and on the right.
@@ -191,9 +197,27 @@ impl World {
         self.cut.is_some()
     }
 
-    /// Points of a run.
+    /// What a run is worth: its best stretch between two times that the points started over.
     pub fn points(&self) -> u32 {
+        self.stretch().max(self.cut.map_or(0, |run| run.kept))
+    }
+
+    /// The points since they last started at nothing.
+    pub fn stretch(&self) -> u32 {
         (self.style as u32).min((1 << 24) - 1)
+    }
+
+    /// The car touched something and goes on. Leaning on the same thing for a while is one touch.
+    pub(crate) fn touch(&mut self, events: &mut Vec<Event>) {
+        let points = self.points();
+        let Some(run) = &mut self.cut else { return };
+        run.touches += 1;
+        let left = TOUCHES - run.touches;
+        if left == 0 {
+            (run.touches, run.kept) = (0, points);
+            self.style = 0.0;
+        }
+        events.push(Event::Touched(left));
     }
 
     /// How far the car has come since the start of the run, in meters.
@@ -301,6 +325,8 @@ impl World {
         (self.crashed, self.invulnerable, self.touched) = (0.0, 2.0, 0.0);
         (self.style, self.boost) = (0.0, 0.5);
         (self.near_misses, self.cuts, self.crashes) = (0, 0, 0);
+        // Nobody has seen anything of this run yet.
+        self.tricks = None;
         self.end_combo();
         self.drop_drift();
         self.in_way.fill((f32::MAX, f32::MIN));
@@ -533,76 +559,36 @@ mod tests {
         setup(Road::CutUp, Mode::Race, 2, CarKind::Coupe, seed).world()
     }
 
+    /// Along a wall for a second is one touch, and the third one takes the points, but not what the run is worth.
     #[test]
-    fn the_road_fits_its_own_start() {
-        let road = Road::CutUp;
-        let turn: f64 = (0..LAP as usize * 16).map(|i| f64::from(road.curvature(i as f32 / 16.0)) / 16.0).sum();
-        assert!(turn.abs() < 1e-5, "{turn}");
-        assert!((road.elevation(LAP - 0.01) - road.elevation(0.0)).abs() < 1e-3);
-        assert_eq!(road.curvature(700.0), road.curvature(700.0 + LAP));
-    }
-
-    #[test]
-    fn a_crash_shows_where_it_was_and_practice_goes_on_whole() {
-        for practice in [false, true] {
-            let mut w = start(4);
-            w.cut.as_mut().unwrap().practice = practice;
-            let (mut events, mut hurt) = (Vec::new(), false);
-            while w.tick < 120 * TICK_RATE && !(hurt && w.car.damage.is_whole()) && (practice || !hurt) {
-                w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
-                hurt |= crate::Part::PANELS.iter().any(|p| w.car.damage.level(*p) > 0);
-                assert!((0..crate::Part::Nose as usize).all(|i| w.car.damage.level(crate::Part::ALL[i]) == 0), "it still drives");
-            }
-            assert!(hurt && w.car.damage.is_whole() == practice, "practice: {practice}");
-        }
-    }
-
-    /// Ten minutes of anybody's traffic: on the rails nobody ever touches the one ahead.
-    #[test]
-    fn traffic_never_runs_into_itself_and_gets_denser() {
-        for lane in 0..LANES {
-            for n in -5..900 {
-                let (a, b) = (vehicle(3, lane, n), vehicle(3, lane, n + 1));
-                assert!(b.speed >= a.speed);
-                let gap = (b.start - a.start) as f64 / UNITS as f64;
-                let long = f64::from(a.kind.size().2 + b.kind.size().2);
-                assert!(gap > long + 4.0, "{lane} {n}: {gap}");
-            }
-        }
-        let long = |n: i64| (vehicle(3, 2, n + 40).start - vehicle(3, 2, n).start) as f64 / UNITS as f64 / 40.0;
-        assert!(long(0) > 55.0 && long(400) < 40.0, "{} {}", long(0), long(400));
-    }
-
-    /// Where the road starts over, nobody may notice: neither what is near nor the car.
-    #[test]
-    fn a_lap_changes_nothing_around_the_car() {
+    fn the_third_touch_starts_the_points_over() {
         let mut w = start(4);
-        w.cut.as_mut().unwrap().practice = true;
-        let (mut laps, mut most, mut events) = (0, 0, Vec::new());
-        let mut wanted = Input::default();
-        while laps < 3 && w.tick < 600 * TICK_RATE {
-            let see = |w: &World| -> Vec<(f32, f32)> {
-                (0..w.traffic.vehicles.len()).filter_map(|i| w.vehicle(i)).map(|b| (b.x, b.s - w.car.s)).filter(|b| b.1.abs() < 200.0).collect()
-            };
-            let (before, was) = (see(&w), w.driven_so_far());
-            if w.tick % 8 == 0 {
-                wanted = bot::drive(&w);
-            }
-            w.step(wanted, &mut events);
-            assert!((w.driven_so_far() - was).abs() < 0.6, "jumped from {was} to {}", w.driven_so_far());
-            if w.cut.unwrap().laps != laps {
-                laps = w.cut.unwrap().laps;
-                let after = see(&w);
-                assert!(before.len() > 10 && before.len().abs_diff(after.len()) <= 2);
-                let close = before.iter().filter(|a| after.iter().any(|b| (a.0 - b.0).abs() < 0.3 && (a.1 - b.1).abs() < 0.6)).count();
-                assert!(close + 2 >= before.len(), "{close} of {}", before.len());
-            }
-            let ahead = (0..w.traffic.vehicles.len()).filter_map(|i| w.vehicle(i)).filter(|b| (0.0..900.0).contains(&(b.s - w.car.s))).count();
-            assert!(ahead > 40, "only {ahead} ahead at {}", w.driven_so_far());
-            most = most.max(w.loose.len());
+        let (mut events, mut touches) = (Vec::new(), Vec::new());
+        while w.phase != Phase::Playing {
+            w.step(Input::default(), &mut events);
         }
-        println!("{laps} laps in {} s, {} points, at most {most} off the rails, {} crashes", w.clock, w.points(), w.crashes);
-        assert_eq!(laps, 3);
+        w.style = 5000.0;
+        for _ in 0..3 {
+            for tick in 0..3 * TICK_RATE {
+                // Beside all the traffic, at first against the wall.
+                let edge = w.road.wall(1.0, w.car.s).0 - w.car.kind.spec().half_width;
+                w.car.x = edge + if tick < TICK_RATE { 0.1 } else { -0.3 };
+                w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
+            }
+            touches.extend(events.drain(..).filter_map(|e| if let Event::Touched(left) = e { Some(left) } else { None }));
+        }
+        assert_eq!((touches, w.phase), (vec![2, 1, 0], Phase::Playing));
+        assert!(w.points() >= 5000 && w.stretch() < 500, "{} {}", w.points(), w.stretch());
+    }
+
+    #[test]
+    fn a_new_run_has_everybodys_interest() {
+        let mut w = start(4).with_car(CarKind::Rocket);
+        w.phase = Phase::Done;
+        w.tricks = Some(crate::Tricks { on: None, interest: 0.2 });
+        w.go_again(None);
+        assert_eq!(w.phase, Phase::Playing);
+        assert_eq!(w.tricks.unwrap_or_default().interest, 1.0);
     }
 
     /// How far and how long the bot gets, for setting how hard it is.

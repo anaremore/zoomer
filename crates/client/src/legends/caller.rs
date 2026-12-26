@@ -15,6 +15,7 @@ const GOLD: Rgb = 0xE8B23A;
 const CREAM: Rgb = 0xFFF1D6;
 /// The club's cars glow lime, cyan and violet. Nobody else gets gold.
 const GLOW: Rgb = 0xFFC23C;
+const PLATE: Vec3 = Vec3::new(0.0, 0.62, 2.657);
 pub const LIGHT: Underglow = Underglow { half: (0.96, 2.66), colors: [GLOW, 0xFFE9A8] };
 
 const HULL: Hull = Hull {
@@ -43,7 +44,7 @@ pub fn make() -> Make {
         rear: (0.84, 1.60, 0.32, 0.20),
         hollow: (0.80, -0.55, 1.40),
         room: (0.30, 0.83, 1.45, 0.82),
-        plate: v(0.0, 0.50, 2.80),
+        plate: PLATE,
         mirror: v(1.00, 0.96, -0.378),
         open: true,
         body,
@@ -69,7 +70,7 @@ fn body(paint: Rgb) -> Shape {
     m.surface(Surface::Paint);
     m.block_at(0.86, (0.80, 1.06), (0.055, 1.55, 2.68), (0.025, 2.38, 2.72), paint);
     m.surface(Surface::Lit);
-    m.rod(v(0.86, 0.90, 1.75), v(0.86, 1.065, 2.42), 0.014, 5, CHROME);
+    m.bar(v(0.86, 0.90, 1.75), v(0.86, 1.065, 2.42), 0.014, 5, CHROME);
     for y in [0.78, 0.93] {
         lamp(&mut m, v(0.86, y, 2.72), 0.055, false, TAIL);
     }
@@ -78,8 +79,8 @@ fn body(paint: Rgb) -> Shape {
     m.surface(Surface::Glass);
     m.quad(v(foot.x, foot.y, foot.z), v(0.0, foot.y + 0.02, foot.z - 0.06), v(0.0, head.y, head.z - 0.04), head, GLASS);
     m.surface(Surface::Lit);
-    m.rod(foot, head, 0.022, 7, CHROME);
-    m.rod(head, v(0.0, head.y, head.z - 0.04), 0.022, 7, CHROME);
+    m.bar(foot, head, 0.022, 7, CHROME);
+    m.bar(head, v(0.0, head.y, head.z - 0.04), 0.022, 7, CHROME);
     // The roof, folded away behind the seats, and the reason for the noise.
     m.block_at(0.0, (0.84, 0.95), (0.80, 1.42, 1.78), (0.74, 1.46, 1.74), CREAM);
     // It is upholstered towards the seats.
@@ -93,20 +94,20 @@ fn body(paint: Rgb) -> Shape {
     for (x, place) in SPEAKERS {
         m.add(&cone(x), Transform::from_translation(place).with_rotation(Quat::from_rotation_x(PI / 2.0 - 0.030)));
     }
-    m.rod(v(0.62, 0.24, 2.52), v(0.62, 0.24, 2.80), 0.045, 9, CHROME);
+    m.bar(v(0.62, 0.24, 2.52), v(0.62, 0.24, 2.80), 0.045, 9, CHROME);
     m.mirrored();
 
     m.cube(v(0.0, 0.61, -2.66), v(0.80, 0.16, 0.05), RUBBER);
     for i in 0..13 {
         m.cube(v(-0.37 + i as f32 * 0.062, 0.61, -2.69), v(0.02, 0.15, 0.015), CHROME);
     }
-    m.cube(v(0.0, 0.50, 2.70), v(0.56, 0.18, 0.16), SEAL);
+    crate::plate::pocket(&mut m, PLATE, CHROME);
     lids(&mut m);
     // A crown on the nose, because of course.
     for i in 0..5 {
         let a = i as f32 / 5.0 * TAU;
         let foot = v(a.sin() * 0.045, 0.80, -2.52 + a.cos() * 0.045);
-        m.rod(foot, foot + v(a.sin() * 0.02, 0.09, a.cos() * 0.02), 0.012, 4, GOLD);
+        m.bar(foot, foot + v(a.sin() * 0.02, 0.09, a.cos() * 0.02), 0.012, 4, GOLD);
     }
     m.lathe(v(0.0, 0.79, -2.52), &[(0.06, 0.0), (0.06, 0.03), (0.0, 0.03)], 10, |_| GOLD);
     // The spare wheel, dressed up, leans on the boot.
@@ -157,16 +158,16 @@ pub fn load(m: &mut Shape, floor: f32, wide: f32, (front, back): (f32, f32)) {
     // Two pumps and their batteries.
     for x in [-1.0, 1.0] {
         let z = middle + 0.17;
-        m.rod(v(x * 0.10, floor + 0.09, z), v(x * 0.36, floor + 0.09, z), 0.07, 9, CHROME);
-        m.rod(v(x * 0.36, floor + 0.09, z), v(x * 0.40, floor + 0.09, z), 0.08, 9, GOLD);
+        m.bar(v(x * 0.10, floor + 0.09, z), v(x * 0.36, floor + 0.09, z), 0.07, 9, CHROME);
+        m.bar(v(x * 0.36, floor + 0.09, z), v(x * 0.40, floor + 0.09, z), 0.08, 9, GOLD);
         m.cube(v(x * 0.56, floor + 0.08, z), v(0.17, 0.14, 0.20), CREAM);
         m.cube(v(x * 0.56, floor + 0.155, z), v(0.15, 0.012, 0.18), EMERALD);
     }
     m.glowing();
     for x in [-1.0, 1.0] {
-        m.rod(v(x * (wide - 0.03), floor + 0.17, front + 0.05), v(x * (wide - 0.03), floor + 0.17, back - 0.05), 0.012, 4, GLOW);
+        m.bar(v(x * (wide - 0.03), floor + 0.17, front + 0.05), v(x * (wide - 0.03), floor + 0.17, back - 0.05), 0.012, 4, GLOW);
     }
-    m.rod(v(-wide + 0.03, floor + 0.17, back - 0.03), v(wide - 0.03, floor + 0.17, back - 0.03), 0.012, 4, GLOW);
+    m.bar(v(-wide + 0.03, floor + 0.17, back - 0.03), v(wide - 0.03, floor + 0.17, back - 0.03), 0.012, 4, GLOW);
 }
 
 /// What the sign in the lid of the boot can say.

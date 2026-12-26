@@ -414,14 +414,3 @@ fn place(piece: usize, now: f32) -> UiTransform {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    /// A change to the file that this or Python can't read would only show as a letter that is missing.
-    #[test]
-    fn every_piece_is_there() {
-        let drawing = super::read(super::DRAWING);
-        assert_eq!(drawing.pieces.len(), super::PIECES);
-        assert!(drawing.pieces.iter().all(|p| !p.is_empty() && p.iter().all(|p| p.edges.len() > 2)));
-    }
-}

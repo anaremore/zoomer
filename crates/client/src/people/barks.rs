@@ -361,6 +361,11 @@ fn listen(
     let w = &game.world;
     let dt = time.delta_secs().min(0.05);
     barks.tick(dt);
+    // The replay of a crash is no new round.
+    if game.film.is_rolling() {
+        events.clear();
+        return;
+    }
     if w.clock < before.clock {
         barks.new_round();
         *before = Before::default();

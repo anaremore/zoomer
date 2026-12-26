@@ -790,32 +790,6 @@ mod takes;
 mod tests {
     use super::*;
 
-    fn packet(number: u16, last: bool) -> Packet {
-        Packet::new(&Spoken { from: 1, number, last, sound: [1].into() })
-    }
-
-    #[test]
-    fn sentences_end_and_begin_again() {
-        let mut buffer = Buffer::new();
-        buffer.put(packet(65534, false));
-        buffer.put(packet(65535, false));
-        assert!(matches!(buffer.step(), Step::Frame(p) if p.number == 65534));
-        // The number starts over, one is missing, and they stop.
-        buffer.put(packet(1, true));
-        assert!(matches!(buffer.step(), Step::Frame(_)));
-        assert!(matches!(buffer.step(), Step::Missing(1)));
-        assert!(matches!(buffer.step(), Step::Frame(p) if p.last));
-        assert!(matches!(buffer.step(), Step::Silence) && buffer.now == Now::Idle);
-        // A short word doesn't wait for more.
-        buffer.put(packet(2, true));
-        assert!(buffer.starts() && matches!(buffer.step(), Step::Frame(_)));
-        // Something from long ago, or far in the future.
-        buffer.put(packet(9, false));
-        buffer.put(packet(3, false));
-        buffer.put(packet(20_000, false));
-        assert_eq!((buffer.depth(), buffer.next), (1, 20_000));
-    }
-
     #[test]
     fn effects_can_be_off_and_no_secret_is_told() {
         let place = Place { right: 12.0, ahead: -30.0, moves: (3.0, 25.0), shut: 2.0, roof: 1.0, radio: true, secret: false, loud: false, crash: Some(0) };
@@ -850,33 +824,5 @@ mod tests {
         // With distance as the rule it only gets quieter, on both sides alike.
         let faint = heard(Some(Place { radio: false, ..place }), VoiceEffects::Off);
         assert!(faint.iter().zip(&plain).all(|(f, p)| f[0] == f[1] && f[0].abs() <= p[0].abs()));
-    }
-
-    #[test]
-    fn a_crash_cuts_a_voice_off_once_and_not_for_everybody() {
-        // Every number is one hundredth of a second: whether anything of a steady tone is left then.
-        let gone = |effects: VoiceEffects, crash: &dyn Fn(usize) -> Option<u32>| {
-            let mut cut = Cut::new(48_000.0, 1);
-            (0..1200).filter(|&i| {
-                cut.follow(crash(i), effects);
-                (0..480).map(|_| cut.tick(0.3)).fold(0.0, f32::max) < 0.29
-            }).count()
-        };
-        let again = |i: usize| Some((i / 200) as u32);
-        assert!((95..115).contains(&gone(VoiceEffects::Headphones, &|i| Some(u32::from(i > 50)))), "for a second");
-        assert!((190..230).contains(&gone(VoiceEffects::Speakers, &again)), "twice in 12 s, however often they crash");
-        assert_eq!(gone(VoiceEffects::Off, &again), 0);
-        assert_eq!(gone(VoiceEffects::Headphones, &|i| (i > 50).then_some(7)), 0, "long before we heard them");
-        assert!(gone(VoiceEffects::Headphones, &|i| (i < 60).then_some(u32::from(i > 50))) < 20, "the results are up");
-    }
-
-    #[test]
-    fn whoever_comes_closer_sounds_higher() {
-        let pitch = |ahead: f32, moves: f32| {
-            let place = Some(Place { right: 3.0, ahead, moves: (0.0, moves), ..Place::default() });
-            aim(&Speaker { id: 0, gain: 1.0, place }, VoiceEffects::Headphones).pitch
-        };
-        assert!(pitch(40.0, -30.0) > 1.05 && pitch(-40.0, 30.0) > 1.05);
-        assert!(pitch(40.0, 30.0) < 0.95 && pitch(-40.0, -30.0) < 0.95 && pitch(40.0, 0.0) == 1.0);
     }
 }

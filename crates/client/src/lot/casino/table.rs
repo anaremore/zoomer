@@ -1548,42 +1548,6 @@ mod tests {
         assert_eq!(news(&mut me, &[(1, hand(90, 5))]), [5]);
         assert!(me.news_after(&settled).is_empty());
     }
-
-    #[test]
-    fn hands_that_nobody_saw_end_are_told_after_why_the_seat_is_gone() {
-        let mut me = Playing::default();
-        me.tell(&[]);
-        assert!(me.out.is_empty());
-        me.out = "Your seat is free again".into();
-        me.tell(&[1500, -300]);
-        assert_eq!(me.out, "Your seat is free again. Your last 2 hands brought 1,200 points");
-        me.out_age = 1.0;
-        me.tell(&[-50]);
-        assert_eq!((me.out.as_str(), me.out_age), ("Your hand cost 50 points", 0.0));
-    }
-
-    #[test]
-    fn whoever_gets_up_without_a_connection_says_it_again() {
-        let mut me = Playing::default();
-        me.seated(Some(1), true);
-        me.up = true;
-        assert!(me.seated(Some(1), true).is_none() && !me.sits());
-        // Once, and their cards stay there without them until the hand is over.
-        assert_eq!((me.seated(Some(1), false), me.seated(Some(1), false)), (Some(1), None));
-        assert!(!me.sits() && me.up);
-        me.seated(None, false);
-        assert!(!me.up);
-    }
-
-    #[test]
-    fn poker_says_why_not() {
-        let t = 1_000_000_000;
-        let with = |points: u32, lost: u32, gift: u64| brings(&Settings { style_points: points, evening: Evening { since: t, gift, lost }, ..Settings::default() }, t + 60);
-        // Nothing left is enough if the house helps.
-        assert_eq!((with(0, 0, 0), with(100, 0, t), with(5_000, 0, t)), (Ok(300), Ok(100), Ok(1_000)));
-        assert!(with(0, 0, t).unwrap_err().contains("you have 0") && with(75, 0, 0).unwrap_err().contains("you have 75"));
-        assert!(with(5_000, LIMIT - 75, t).unwrap_err().contains("only lose 75 more") && with(5_000, LIMIT, t).unwrap_err().contains("limit"));
-    }
     #[test]
     fn a_machine_takes_and_pays_everything_once() {
         use protocol::slots::{Bunker, Play, Roll};

@@ -63,7 +63,7 @@ with it. Everything can be left out:
   `traffic` light, medium (if left out), heavy or none, `damage` off, normal (if left out) or
   brutal, `weather` clear (if left out), rain or surprise me, `contact` off or on (whether the
   cars of players push each other; if left out on for Putt Palace and off elsewhere), `hit_balls`
-  off or on (if left out: whether they can hit each other's balls in golf), and `voice` natural (the same as everyone), nearby or off
+  off or on (if left out: whether they can hit each other's balls in golf), and `voice` natural (the same as everyone), all talk, nearby or off
   (who hears whom during a match). `password` and `players_per_lobby` work as above, and
   `count` makes several, with a number after the name. The lists of courses, modes,
   traffic, damage, weather, contact, balls and carts are only for the players' lobbies.
@@ -78,8 +78,8 @@ with it. Everything can be left out:
 - The mode `downhill` is four rounds down a hill without engines, in cars that the server draws. It needs no `course` and is
   a race there. Contact is always on, damage off, and it takes 8 to 12 minutes, whatever `match_minutes` says.
 - The mode `car meet` is a parking lot to hang out in. Its `course` is `Fairway Mall`, unless it says `The Lucky Lie`,
-  `The Driving Range` or `The Loft`. The Lucky Lie has blackjack, poker and slots for style points, dealt by the server. It has no traffic and no damage, and `match_minutes`
-  doesn't matter there. It begins with one person, whoever comes later joins at once, and it is over when nobody is left. Whoever neither
+  which has blackjack, poker and slots for style points, dealt by the server. A meet has no traffic
+  and no damage, and `match_minutes` doesn't matter there. It begins with one person, whoever comes later joins at once, and it is over when nobody is left. Whoever neither
   moves, talks nor plays anything there for `idle_minutes` is let go.
 - The course `Putt Palace` is nine holes of mini golf. It is always golf without traffic, whatever
   else is asked for, and everybody drives a golf cart unless `putt_cars` is `any car`. A hole ends

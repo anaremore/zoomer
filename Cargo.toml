@@ -11,17 +11,6 @@ members = [
     "crates/wheel",
     "crates/wheel_test",
 ]
-default-members = [
-    "crates/client",
-    "crates/identity",
-    "crates/protocol",
-    "crates/release",
-    "crates/server",
-    "crates/sim",
-    "crates/update",
-    "crates/wheel",
-    "crates/wheel_test",
-]
 
 [workspace.package]
 version = "0.2.0"

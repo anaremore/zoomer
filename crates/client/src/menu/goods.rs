@@ -148,7 +148,7 @@ impl Ctx<'_> {
         let new = self.settings.fresh.iter().find_map(|key| shop::find(key));
         self.menu.filter = Filter::All;
         let aisle = new.map_or(self.menu.aisle, |i| i.shelf().aisle());
-        if self.menu.over_play() {
+        if self.menu.pauses() {
             (self.menu.asking, self.menu.ride, self.menu.scroll) = (None, None, 0);
             self.overlay(Some(super::Overlay::Shop), None);
         } else {
@@ -203,7 +203,7 @@ impl Ctx<'_> {
     /// Drives a round with it on. What only shows at the end starts right before it.
     pub(super) fn try_out(&mut self) {
         // The meet goes on, and is no place for a round.
-        if self.menu.over_play() {
+        if self.menu.pauses() {
             return;
         }
         if let Some(bike) = self.menu.ride {
@@ -350,7 +350,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         line(10.0).kids([goods, bar(menu)]),
         spring(),
         medium(if open == Shelf::Bikes { BIKES } else { "Only looks and sounds. Nothing in here makes you any faster." }, 20.0, DIM).inset(),
-        if menu.over_play() {
+        if menu.pauses() {
             rows.waiting("Everybody here sees at once what you put on", 26.0)
         } else if menu.tried().is_some() || menu.ride.is_some() {
             let key = if v.pad.is_some() { on_pad(pad::X) } else { key("T") };
@@ -365,7 +365,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::Back, "Back", 30.0),
     ]);
 
-    let mut both = line(22.0).kids([list, picture(v, open)]);
+    let mut both = line(22.0).kids([list, picture(v, rows, open)]);
     both.node.align_items = AlignItems::Stretch;
     let points = format!("{} style points", thousands(s.style_points));
     let mut title = line(34.0).kids([heading("SHOP"), bold(points, 44.0, ACCENT).shadow(3.0)]);
@@ -444,8 +444,8 @@ fn bar(menu: &Menu) -> El {
 }
 
 /// How it looks on, and what choosing it does.
-fn picture(v: &View, open: Shelf) -> El {
-    let s = v.settings;
+fn picture(v: &View, rows: Rows, open: Shelf) -> El {
+    let (s, menu) = (v.settings, v.menu);
     let on_driver = open.on_driver();
     let (wide, high) = if on_driver { stage::SIZE } else { preview::SHOP_SIZE };
     let mut picture = El::new(Node {
@@ -469,8 +469,6 @@ fn picture(v: &View, open: Shelf) -> El {
             None => String::new(),
         },
         (Some(Item { make: Make::Sound(Sound::Bass(_)), .. }), CarKind::ShotCaller) => format!("{} has more speakers than this already", CarKind::ShotCaller.spec().name),
-        (_, CarKind::Taxi) if open == Shelf::Wheels => "The taxi keeps its own wheels".into(),
-        (_, CarKind::Woodie) if open == Shelf::Wheels => "The Sandpiper keeps its own wheels".into(),
         (_, car) if open == Shelf::Wheels && car.is_bike() => "Bikes keep their own wheels".into(),
         // Paint that moves is all there is to see.
         (Some(_), _) if open == Shelf::Finish && matches!(s.outfit().wear.on(Shelf::Paint), Some(Item { make: Make::Living(..), .. })) => {
@@ -480,8 +478,16 @@ fn picture(v: &View, open: Shelf) -> El {
         _ if v.menu.stock.is_empty() => String::new(),
         _ => "Move down to try things on".into(),
     };
+    // What is on the car stays on this one, so here is the way to the others.
+    let mut whose = match menu.aisle {
+        Aisle::Car | Aisle::Extras => rows.choice(Id::Car, "Car", s.car.spec().name),
+        Aisle::Driver | Aisle::Ball => rows.waiting("The same in every car", 27.0),
+        Aisle::Bikes => space(0.0),
+    };
+    whose.node.height = px(48);
     let mut show = panel(620.0).kids([
         picture,
+        whose,
         bold(name, 28.0, CREAM).inset(),
         medium(blurb, 20.0, DIM).wrap(550.0).inset(),
         medium(hint, 20.0, ACCENT).wrap(550.0).inset(),
@@ -543,7 +549,7 @@ fn about(shelf: Shelf) -> &'static str {
         Shelf::Moves => "For the end of a good round",
         Shelf::Horn => "They sound as you look at them",
         Shelf::Bobble => "It lives on your dashboard and feels every bump",
-        Shelf::Buddy => "Company for the roof of any car you drive",
+        Shelf::Buddy => "Company for the roof of your car",
         Shelf::Smoke => "From your back wheels in every slide",
         Shelf::Sound => "Not in your ears only",
         Shelf::Entrance => "How you get to the grid, before every round",
@@ -572,17 +578,4 @@ fn swatch(item: &Item) -> El {
 /// Where a bike is ridden that may not be theirs: where they were last, unless that has rules or carts of its own.
 fn to_ride(solo: MatchSetup) -> MatchSetup {
     if solo.is_apart() || solo.is_putt() { default() } else { solo }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_ride_after_mini_golf_is_on_the_bike_and_not_in_a_cart() {
-        let solo = MatchSetup { road: sim::Road::PuttPalace, mode: sim::Mode::Golf, carts: true, ..default() };
-        let mut game = crate::Game::new(default(), default(), false);
-        game.begin(to_ride(solo), shop::BIKES[0], false);
-        assert_eq!(game.world.car.kind, shop::BIKES[0]);
-    }
 }

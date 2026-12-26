@@ -298,7 +298,8 @@ fn headlights(world: vec3<f32>) -> f32 {
         }
         let across = to.x * ahead.y - to.z * ahead.x;
         // How far off the middle of the nearer beam, where 1 is its edge.
-        let off = abs(abs(across) - (lamp.position_radius.w - 10.0)) / (0.30 + far * 0.15);
+        let opens = select(0.15, 0.42, lamp.color_inverse_square_range.y > 0.0);
+        let off = abs(abs(across) - (lamp.position_radius.w - 10.0)) / (0.30 + far * opens);
         let beam = 0.55 * (1.0 - smoothstep(0.88, 1.0, off)) + 0.45 * (1.0 - smoothstep(0.50, 0.62, off));
         return beam * smoothstep(0.0, 2.5, far) * (1.0 - smoothstep(22.0, 70.0, far));
     }

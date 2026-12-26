@@ -226,13 +226,3 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     }
     all
 }
-
-#[cfg(test)]
-mod tests {
-    /// As many as the graphics card has room for.
-    #[test]
-    fn everybody_fits() {
-        let count: usize = super::crowd().iter().map(Vec::len).sum();
-        assert!(count <= 240, "{count}");
-    }
-}

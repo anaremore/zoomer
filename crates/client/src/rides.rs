@@ -8,7 +8,8 @@ use crate::{
     art::{Rgb, Shape, Surface},
     bodywork::{self, Hull, Top},
     garage::{self, Fit},
-    lettering::letters,
+    lettering::{Face, blocks},
+    livery, plate,
     scene::{ACCENT, CHROME, DARK, LAMP, PAINT, TAIL, TEAL},
     settings::PLAYER_COLORS,
 };
@@ -40,8 +41,73 @@ pub fn own_paint(kind: CarKind, color: u32) -> Rgb {
     mine.map_or(garage::paint(kind), |c| c.1)
 }
 
+/// The wheels of the cars in here: how far out they are, how large, and where along the car. The first pair steers, and
+/// the second one is what the rules call the rear tires. A truck has more behind those.
+fn axles(kind: CarKind) -> Option<(f32, f32, &'static [f32])> {
+    Some(match kind {
+        CarKind::Taxi | CarKind::Sedan => (0.80, 0.33, &[-1.364, 1.364]),
+        CarKind::Van => (0.90, 0.36, &[-1.62, 1.62]),
+        CarKind::Woodie => (0.80, 0.36, &[-1.5, 1.5]),
+        CarKind::Truck => (1.11, 0.5, &[-6.3, 5.3, 6.4, 4.2, -4.1]),
+        _ => return None,
+    })
+}
+
+/// The most wheels that anything has.
+pub const WHEELS: usize = 10;
+const WIDE: f32 = 0.24;
+
+/// Half the distance between the back wheels, z, radius and width, as in `garage::rear`.
+pub fn rear(kind: CarKind) -> Option<(f32, f32, f32, f32)> {
+    axles(kind).map(|(x, radius, zs)| (x, zs[1], radius, WIDE))
+}
+
+/// As `garage::turning`, for the cars in here.
+pub fn turning(kind: CarKind) -> Option<Vec<(Vec3, Shape)>> {
+    let (x, radius, zs) = axles(kind)?;
+    let wheel = |side: f32| match kind {
+        CarKind::Woodie => bodywork::steel(Vec3::ZERO, radius, WIDE, side, (CREAM, CHROME)),
+        _ => bodywork::alloy(Vec3::ZERO, radius, WIDE, side),
+    };
+    Some(zs.iter().flat_map(|&z| [-1.0, 1.0].map(|side| (Vec3::new(side * x, radius, z), wheel(side)))).collect())
+}
+
+/// The wheels of a vehicle as it is found on the road, each around its own middle.
+pub fn wheels(kind: Kind, color: u32) -> Vec<(Vec3, Shape)> {
+    if kind == Kind::Dumper {
+        return Vec::new();
+    }
+    let mut wheels = garage::turning(if is_cart(kind, color) { CarKind::GolfCart } else { kind.car() });
+    if is_cart(kind, color) {
+        for (at, wheel) in &mut wheels {
+            let small = std::mem::take(wheel);
+            wheel.add(&small, Transform::from_scale(Vec3::splat(LARGER)));
+            *at *= LARGER;
+        }
+    }
+    wheels
+}
+
+/// One of the larger golf carts of the film studio.
+pub fn is_cart(kind: Kind, color: u32) -> bool {
+    kind == Kind::Car && color >= PROP && style(kind, color) == PROP + 4
+}
+
+/// Puts wheels on something that will never need them to turn.
+pub fn rolling(mut m: Shape, wheels: Vec<(Vec3, Shape)>) -> Shape {
+    for (at, wheel) in wheels {
+        m.add(&wheel, Transform::from_translation(at));
+    }
+    m
+}
+
 /// A whole vehicle with its wheels, as it stands on the road.
 pub fn shape(kind: Kind, color: u32) -> Shape {
+    rolling(bare(kind, color), wheels(kind, color))
+}
+
+/// The same without its wheels.
+fn bare(kind: Kind, color: u32) -> Shape {
     // So that one keeps what is on its roof when somebody takes it.
     let color = style(kind, color);
     let paint = CAR_PAINTS[color as usize % CAR_PAINTS.len()];
@@ -56,10 +122,10 @@ pub fn shape(kind: Kind, color: u32) -> Shape {
         Kind::Taxi => taxi(),
         Kind::Dumper => crate::quarry::machines::dumper(),
         // Made to be looked into, because their drivers want to be seen.
-        Kind::Legend(car) => garage::with_front_wheels(car, garage::paint(car)),
+        Kind::Legend(car) => garage::loaded(car, garage::paint(car)),
         Kind::Own(car) => {
             let paint = own_paint(car, color);
-            let mut m = garage::with_front_wheels(car, paint);
+            let mut m = garage::loaded(car, paint);
             garage::pillars(&mut m, car, paint);
             m
         }
@@ -83,7 +149,7 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
             m.lit();
             star(&mut m, 0.905, 0.62, 0.65, 0.2);
             for x in [-0.72f32, 0.72] {
-                m.rod(Vec3::new(x, 0.8, -1.9), Vec3::new(x, 1.16, -1.9), 0.014, 4, CHROME);
+                m.bar(Vec3::new(x, 0.8, -1.9), Vec3::new(x, 1.16, -1.9), 0.014, 4, CHROME);
                 let (a, b, c) = (Vec3::new(x, 1.16, -1.9), Vec3::new(x, 0.98, -1.9), Vec3::new(x, 1.06, -1.6));
                 m.tri(a, b, c, ACCENT).tri(a, c, b, ACCENT);
             }
@@ -98,9 +164,7 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
             }
             for side in [-1.0f32, 1.0] {
                 let turn = Quat::from_rotation_y(side * std::f32::consts::FRAC_PI_2);
-                let mut round = Shape::new();
-                round.disc(Vec3::ZERO, 0.24, PAINT);
-                letters(&mut round, "7", 0.34, DARK);
+                let round = livery::roundel("7", 0.26, Face::Slab, (PAINT, DARK));
                 m.add(&round, Transform::from_xyz(side * 0.90, 0.62, 0.55).with_rotation(turn));
             }
             m
@@ -108,14 +172,14 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
         // One of the crew, filming whoever is behind it.
         (Kind::Car, 3) => {
             let mut m = bodywork::saloon(0x2A8C92, 1, 1);
-            m.lit().rod(Vec3::new(0.0, 1.40, 0.7), Vec3::new(0.0, 1.72, 0.7), 0.07, 6, CHROME);
+            m.lit().bar(Vec3::new(0.0, 1.40, 0.7), Vec3::new(0.0, 1.72, 0.7), 0.07, 6, CHROME);
             m.add(&crate::studio::film_camera(), Transform::from_xyz(0.0, 1.95, 0.8).with_scale(Vec3::splat(0.7)));
             m
         }
         // A golf cart of the studio, a size up.
         (Kind::Car, _) => {
             let mut m = Shape::new();
-            let cart = garage::with_front_wheels(CarKind::GolfCart, 0xF0B93E);
+            let cart = garage::loaded(CarKind::GolfCart, 0xF0B93E);
             m.add(&cart, Transform::from_scale(Vec3::splat(LARGER)));
             m
         }
@@ -152,10 +216,12 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
 }
 
 /// The same with a player in it: traffic has dark windows, but whoever took one of these
-/// wants to be seen at the wheel.
+/// wants to be seen at the wheel. Without its wheels, which turn on their own: see `wheels`.
 pub fn driven(kind: Kind, color: u32) -> Shape {
-    let it = shape(kind, color);
-    if from_the_road(kind.car()) { it.opened(room(kind.car()).1, LINING) } else { it }
+    let it = bare(kind, color);
+    // Those from a garage are open already.
+    let dark = from_the_road(kind.car()) && !matches!(kind, Kind::Own(_) | Kind::Legend(_));
+    if dark { it.opened(room(kind.car()).1, LINING) } else { it }
 }
 
 /// Takes the posts beside the windshield off a body. They are as wide as looks right from outside, and right in
@@ -195,7 +261,7 @@ pub fn body(kind: CarKind) -> Option<Shape> {
     })
 }
 
-/// Whether a car is one of the closed ones in here, with wheels that are part of it.
+/// Whether a car is one of the closed ones in here.
 pub fn from_the_road(kind: CarKind) -> bool {
     matches!(kind, CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie)
 }
@@ -213,28 +279,86 @@ fn taxi() -> Shape {
             }
         }
     }
-    m.block((1.43, 1.47), (0.36, 0.1, 0.42), (0.34, 0.12, 0.40), DARK);
-    m.glowing().block((1.47, 1.65), (0.33, 0.14, 0.38), (0.29, 0.19, 0.33), PAINT).lit();
-    for (z, turn) in [(0.365, 0.0), (0.155, std::f32::consts::PI)] {
-        let mut words = Shape::new();
-        letters(&mut words, "TAXI", 0.13, DARK);
-        let place = Transform::from_xyz(0.0, 1.56, z).with_rotation(Quat::from_rotation_y(turn));
-        m.add(&words, place);
-    }
+    roof_light(&mut m);
     // A board on the boot, for those who are stuck behind it.
     let z = 1.80;
     let y = bodywork::SALOON.top(0.0, z) + 0.05;
     for x in [-0.3, 0.3] {
         m.cube(Vec3::new(x, y, z), Vec3::new(0.05, 0.14, 0.05), DARK);
     }
-    m.cube(Vec3::new(0.0, y + 0.21, z), Vec3::new(1.04, 0.36, 0.06), DARK);
-    m.glowing().cube(Vec3::new(0.0, y + 0.21, z + 0.02), Vec3::new(0.97, 0.29, 0.05), PAINT).lit();
-    for (text, up, size) in [("FORE HIRE", 0.26, 0.15), ("WE TAKE THE LONG WAY", 0.13, 0.062)] {
-        let mut words = Shape::new();
-        letters(&mut words, text, size, DARK);
-        m.add(&words, Transform::from_xyz(0.0, y + up, z + 0.05));
-    }
+    // Round corners in a frame of chrome, and the small print on a band of its own.
+    let at = |up: f32, out: f32| Transform::from_xyz(0.0, y + up, z + out);
+    let mut plate = |size: (f32, f32), round: f32, up: f32, out: f32, color: Rgb, glows: bool| {
+        let mut it = livery::field(size, round, color);
+        if glows {
+            it.lamplit(1.0);
+        }
+        m.add(&it, at(up, out));
+    };
+    plate((1.06, 0.40), 0.07, 0.215, 0.030, CHROME, false);
+    plate((1.02, 0.36), 0.055, 0.215, 0.034, DARK, false);
+    plate((0.98, 0.205), 0.035, 0.275, 0.038, PAINT, true);
+    plate((0.98, 0.095), 0.035, 0.100, 0.038, AMBER, true);
+    m.add(&livery::field((1.06, 0.40), 0.07, CHROME), Transform::from_xyz(0.0, y + 0.215, z - 0.030).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)));
+    m.cube(Vec3::new(0.0, y + 0.215, z), Vec3::new(1.0, 0.34, 0.056), CHROME);
+    let mut word = Shape::new();
+    blocks(&mut word, Face::Slab, "FORE HIRE", 0.115 / 0.45, Vec3::NEG_Z * 0.012, (DARK, SHADE));
+    let (low, high) = word.bounds();
+    m.add(&word, at(0.275, 0.050).with_scale(Vec3::new((0.86 / (high.x - low.x)).min(1.0), 1.0, 1.0)));
+    m.add(&livery::plain(Face::Road, "WE TAKE THE LONG WAY", 0.052, 0.86, DARK), at(0.100, 0.044));
     m
+}
+
+const AMBER: Rgb = 0xFF9A2E;
+/// The edges of raised letters.
+const SHADE: Rgb = 0x6B4A2A;
+
+/// The light on the roof: a loaf of milk glass with amber ends, on two feet, with raised letters on both faces.
+fn roof_light(m: &mut Shape) {
+    const FOOT: f32 = 1.475;
+    let z = 0.26;
+    m.block((1.442, FOOT), (0.365, z - 0.12, z + 0.12), (0.350, z - 0.11, z + 0.11), CHROME);
+    // Its slice from front to back: it leans in, and its shoulders are round.
+    let half = [(0.106, 0.0), (0.100, 0.045), (0.086, 0.150), (0.074, 0.180), (0.048, 0.200), (0.0, 0.206)];
+    let slice: Vec<(f32, f32)> = half.iter().copied().chain(half[..5].iter().rev().map(|p| (-p.0, p.1))).collect();
+    let across = [(-0.350, 0.40), (-0.344, 0.72), (-0.325, 0.93), (-0.300, 1.0), (-0.262, 1.0), (0.262, 1.0), (0.300, 1.0), (0.325, 0.93), (0.344, 0.72), (0.350, 0.40)];
+    let rows: Vec<Vec<Vec3>> = across.iter().rev().map(|&(x, size)| slice.iter().map(|p| Vec3::new(x, FOOT + p.1 * size, z + p.0 * size)).collect()).collect();
+    let ends = across.len() - 2;
+    m.glowing().skin(&rows, |i, j| {
+        let top = (3..7).contains(&j);
+        Some(match (i == ends / 2, top) {
+            (true, false) => PAINT,
+            (true, true) => 0xFFDF9A,
+            (false, false) => AMBER,
+            (false, true) => 0xFFBE5C,
+        })
+    });
+    // Flat ends close it.
+    for row in [&rows[0], &rows[ends + 1]] {
+        let way = row[0].x.signum();
+        for j in 1..row.len() - 1 {
+            let (b, c) = if way > 0.0 { (row[j + 1], row[j]) } else { (row[j], row[j + 1]) };
+            m.tri(row[0], b, c, AMBER);
+        }
+    }
+    m.lit();
+    // Where glass and ends meet.
+    for x in [-0.262, 0.262] {
+        for two in slice.windows(2) {
+            let p = |s: (f32, f32)| Vec3::new(x, FOOT + s.1, z + s.0);
+            m.rod(p(two[0]), p(two[1]), 0.0075, 5, CHROME);
+        }
+    }
+    for turn in [0.0, std::f32::consts::PI] {
+        let turned = Quat::from_rotation_y(turn);
+        let lean = turned * Quat::from_rotation_x(-0.133);
+        for (letter, x) in [("T", -0.180), ("A", -0.062), ("X", 0.068), ("I", 0.176)] {
+            let mut it = Shape::new();
+            blocks(&mut it, Face::Block, letter, 0.112 / 0.45, Vec3::NEG_Z * 0.016, (DARK, SHADE));
+            let place = Vec3::new(0.0, FOOT + 0.098, z) + turned * Vec3::new(x, 0.0, 0.107);
+            m.add(&it, Transform::from_translation(place).with_rotation(lean));
+        }
+    }
 }
 
 /// The everyday saloon of somebody who has packed for a week by the sea. See `cargo` for what is on the rack.
@@ -244,29 +368,27 @@ fn holiday() -> Shape {
     let hull = &bodywork::SALOON;
     let high = hull.top(0.0, 1.8) + 0.045;
     for x in [-0.52, -0.26, 0.0, 0.26, 0.52] {
-        m.rod(Vec3::new(x, high, 1.50), Vec3::new(x, high, 2.04), 0.013, 5, CHROME);
+        m.bar(Vec3::new(x, high, 1.50), Vec3::new(x, high, 2.04), 0.013, 5, CHROME);
     }
     for z in [1.50, 2.04] {
-        m.rod(Vec3::new(-0.56, high, z), Vec3::new(0.56, high, z), 0.016, 5, CHROME);
+        m.bar(Vec3::new(-0.56, high, z), Vec3::new(0.56, high, z), 0.016, 5, CHROME);
         for x in [-0.5, 0.5] {
-            m.rod(Vec3::new(x, high - 0.08, z), Vec3::new(x, high, z), 0.013, 4, CHROME);
+            m.bar(Vec3::new(x, high - 0.08, z), Vec3::new(x, high, z), 0.013, 4, CHROME);
         }
     }
     // A cream roof line and lower half, as on the good ones.
     hull.panel(&mut m, (-0.90, 0.90), (0.06, 0.44), CREAM);
     // What everybody behind it gets to read.
     m.cube(Vec3::new(-0.44, 0.42, 2.235), Vec3::new(0.44, 0.10, 0.03), TEAL);
-    let mut words = Shape::new();
-    letters(&mut words, "OUT OF OFFICE", 0.062, PAINT);
-    m.add(&words, Transform::from_xyz(-0.44, 0.42, 2.253));
+    m.add(&livery::line(Face::Road, "OUT OF OFFICE", 0.056, 0.39, PAINT), Transform::from_xyz(-0.44, 0.42, 2.253));
     m
 }
 
 const CREAM: Rgb = 0xF4E6C6;
 pub const SEAFOAM: Rgb = 0x7CD0C4;
-const WOOD: Rgb = 0xB8743E;
-const WOOD_DARK: Rgb = 0x9C5E31;
-const ASH: Rgb = 0xEBC68C;
+const WOOD: Rgb = 0x9C5A30;
+const GRAIN: Rgb = 0x8F5029;
+const ASH: Rgb = 0xF0D096;
 
 pub const WAGON: Hull = Hull {
     half: (0.93, 2.44),
@@ -281,6 +403,85 @@ pub const WAGON: Hull = Hull {
     bed: None,
 };
 
+/// The middle of the lower rails, on the doors and at the tail, where the bumper is under them, and that of the upper one.
+const LOW: (f32, f32) = (0.375, 0.545);
+const HIGH: f32 = 0.955;
+/// How wide the pieces of the frame are.
+const THICK: f32 = 0.066;
+
+/// A frame of pale ash around calm darker panels, one for each door and one over the back wheel. Its posts stand
+/// beside the gaps of the doors and under those of the windows. Right half only.
+fn coachwork(m: &mut Shape) {
+    let hull = &WAGON;
+    let on = |z: f32, y: f32, out: f32| Vec3::new(hull.out(y, z) + out, y, z);
+    // A piece of the frame, along points given as z and height.
+    let batten = |m: &mut Shape, path: &[Vec2]| {
+        let way = |i: usize| (path[(i + 1).min(path.len() - 1)] - path[i.saturating_sub(1)]).normalize();
+        let edge = |i: usize, share: f32, out: f32| {
+            let p = path[i] + way(i).perp() * share * THICK / 2.0;
+            on(p.x, p.y, out)
+        };
+        for i in 0..path.len() - 1 {
+            for (a, b) in [((-1.0, 0.0), (-0.72, 0.034)), ((-0.72, 0.034), (0.72, 0.034)), ((0.72, 0.034), (1.0, 0.0))] {
+                m.quad(edge(i, a.0, a.1), edge(i, b.0, b.1), edge(i + 1, b.0, b.1), edge(i + 1, a.0, a.1), ASH);
+            }
+        }
+    };
+    let straight = |a: (f32, f32), b: (f32, f32)| -> Vec<Vec2> {
+        let (a, b) = (Vec2::from(a), Vec2::from(b));
+        let steps = (a.distance(b) / 0.12).ceil() as usize;
+        (0..=steps).map(|i| a.lerp(b, i as f32 / steps as f32)).collect()
+    };
+    // A panel between two places, down to wherever `low` says.
+    let panel = |m: &mut Shape, (from, to): (f32, f32), low: &dyn Fn(f32) -> f32| {
+        let steps = ((to - from) / 0.07).ceil() as usize;
+        let z = |i: usize| to + (from - to) * i as f32 / steps as f32;
+        for i in 0..steps {
+            for k in 0..6 {
+                let p = |i: usize, k: usize| on(z(i), low(z(i)) + (HIGH - low(z(i))) * k as f32 / 6.0, 0.012);
+                m.quad(p(i, k), p(i + 1, k), p(i + 1, k + 1), p(i, k + 1), WOOD);
+            }
+        }
+    };
+    let half = THICK / 2.0;
+    for (from, to) in [(-0.62, 0.22), (0.22, 1.02)] {
+        let (from, to) = (from + 0.008, to - 0.008);
+        panel(m, (from + half, to - half), &|_| LOW.0);
+        // Two long lines of grain, hardly darker.
+        for (y, a, b) in [(0.56, 0.10, 0.74), (0.76, 0.30, 0.92)] {
+            let z = |t: f32| from + half + (to - from - THICK) * t;
+            let p = |t: f32, dy: f32| on(z(t), y + dy + (t - a) * 0.03, 0.017);
+            let middle = (a + b) / 2.0;
+            m.tri(p(b, 0.0), p(middle, -0.012), p(middle, 0.012), GRAIN);
+            m.tri(p(a, 0.0), p(middle, 0.012), p(middle, -0.012), GRAIN);
+        }
+        for z in [from + half, to - half] {
+            batten(m, &straight((z, LOW.0 - half), (z, HIGH + half)));
+        }
+        for y in [LOW.0, HIGH] {
+            batten(m, &straight((to - half, y), (from + half, y)));
+        }
+    }
+    // Over the back wheel one piece is bent like the arch, from the door to the tail.
+    let (from, to) = (1.02 + 0.008 + half, 2.215);
+    let (at, r) = (hull.arches[1].0, hull.arches[1].1 + 0.055 + half);
+    let arch = |z: f32| hull.axle + (r * r - (z - at) * (z - at)).max(0.0).sqrt();
+    panel(m, (from, to), &|z| if z < at + r { arch(z).max(LOW.1) } else { LOW.1 });
+    let first = ((from - at) / r).acos();
+    let last = ((LOW.1 - hull.axle) / r).asin();
+    batten(m, &(0..=16).map(|i| {
+        let a = last + (first - last) * i as f32 / 16.0;
+        Vec2::new(at + a.cos() * r, hull.axle + a.sin() * r)
+    }).collect::<Vec<_>>());
+    batten(m, &straight((from, arch(from)), (from, HIGH + half)));
+    batten(m, &straight((to, LOW.1 - half), (to, HIGH + half)));
+    batten(m, &straight((to, HIGH), (from, HIGH)));
+    batten(m, &straight((to, LOW.1), (at + last.cos() * r, LOW.1)));
+    for z in [-0.62, 0.22, 1.02] {
+        hull.seam(m, z, (0.05, 1.0));
+    }
+}
+
 /// The legend of the beach: an old surf wagon in cream and turquoise, with real wood
 /// along its sides and little lights around the roof. The boards on top are cargo.
 fn woodie() -> Shape {
@@ -290,35 +491,16 @@ fn woodie() -> Shape {
         y: (1.03, 1.70),
         low: (0.84, -0.78, 2.36),
         high: (0.74, -0.34, 2.26),
-        posts: &[0.02, 0.36, 0.68],
+        posts: &[0.02, 0.44, 0.68],
         open: false,
     };
     top.sides(&mut m, ASH);
     top.roof(&mut m, CREAM);
     m.surface(Surface::Lit);
-    let on = |z: f32, t: f32| hull.on_side(z, t) + Vec3::X * 0.016;
-    // Around the back wheel, not across it.
-    for (from, to, low) in [(-0.62, 0.22, 0.10), (0.22, 1.02, 0.10), (1.02, 1.98, 0.74), (1.98, 2.24, 0.10)] {
-        let steps = 5;
-        for i in 0..steps {
-            let z = |i: i32| to + (from - to) * i as f32 / steps as f32;
-            let q = |i: i32, t: f32| on(z(i), t);
-            let color = if i % 2 == 0 { WOOD } else { WOOD_DARK };
-            for k in 0..8 {
-                let (a, b) = (low + (0.93 - low) * k as f32 / 8.0, low + (0.93 - low) * (k + 1) as f32 / 8.0);
-                m.quad(q(i, a), q(i + 1, a), q(i + 1, b), q(i, b), color);
-            }
-        }
-        for z in [from, to] {
-            m.rod(on(z, low), on(z, 0.94), 0.026, 5, ASH);
-        }
-        for t in [low, 0.94] {
-            m.rod(on(from, t), on(to, t), 0.026, 5, ASH);
-        }
-    }
-    m.cube(hull.on_side(0.08, 0.84) + Vec3::X * 0.03, Vec3::new(0.03, 0.03, 0.15), CHROME);
+    coachwork(&mut m);
+    m.cube(hull.on_side(0.08, 0.80) + Vec3::X * 0.03, Vec3::new(0.03, 0.03, 0.15), CHROME);
     hull.band(&mut m, (0.33, 0.47), 0.08, |z| z.abs() > 2.12, CHROME);
-    bodywork::mirror(&mut m, Vec3::new(0.86, 1.10, -0.55), SEAFOAM);
+    bodywork::mirror_from(&mut m, Vec3::new(0.76, 1.01, -0.55), Vec3::new(0.86, 1.16, -0.55), SEAFOAM);
     // Big round eyes, and small round lights at the back.
     m.surface(Surface::Lit);
     bodywork::lamp(&mut m, Vec3::new(0.62, 0.70, -2.43), 0.15, true, LAMP);
@@ -332,22 +514,21 @@ fn woodie() -> Shape {
     }
     // The rack.
     for z in [-0.05, 1.0, 2.0] {
-        m.rod(Vec3::new(0.0, 1.80, z), Vec3::new(0.78, 1.80, z), 0.025, 5, CHROME);
-        m.rod(Vec3::new(0.72, 1.66, z), Vec3::new(0.72, 1.80, z), 0.022, 4, CHROME);
+        m.bar(Vec3::new(0.0, 1.80, z), Vec3::new(0.78, 1.80, z), 0.025, 5, CHROME);
+        m.bar(Vec3::new(0.70, 1.692, z), Vec3::new(0.70, 1.80, z), 0.022, 4, CHROME);
     }
     m.mirrored();
-    // The tailgate is wood as well.
-    m.cube(Vec3::new(0.0, 0.78, 2.45), Vec3::new(1.24, 0.40, 0.03), WOOD);
-    for y in [0.58, 0.98] {
-        m.cube(Vec3::new(0.0, y, 2.46), Vec3::new(1.30, 0.05, 0.04), ASH);
+    // The tailgate is made like the sides, at the same heights.
+    m.cube(Vec3::new(0.0, (LOW.1 + HIGH) / 2.0, 2.45), Vec3::new(1.30, HIGH - LOW.1, 0.03), WOOD);
+    for y in [LOW.1, HIGH] {
+        m.cube(Vec3::new(0.0, y, 2.461), Vec3::new(1.30 + THICK, THICK, 0.048), ASH);
     }
+    for x in [-0.65, 0.65] {
+        m.cube(Vec3::new(x, (LOW.1 + HIGH) / 2.0, 2.461), Vec3::new(THICK, HIGH - LOW.1 - THICK, 0.048), ASH);
+    }
+    plate::pocket(&mut m, plate::place(CarKind::Woodie), CHROME);
     for i in 0..7 {
         m.cube(Vec3::new(-0.42 + i as f32 * 0.14, 0.68, -2.445), Vec3::new(0.05, 0.22, 0.03), CHROME);
-    }
-    for z in [-1.5, 1.5] {
-        for side in [-1.0, 1.0] {
-            m.add(&bodywork::steel(Vec3::ZERO, 0.36, 0.24, side, (CREAM, CHROME)), Transform::from_xyz(side * 0.80, 0.36, z));
-        }
     }
     m
 }
@@ -365,30 +546,31 @@ pub fn fit(kind: CarKind) -> Fit {
     let spec = kind.spec();
     let (w, l) = (spec.half_width, spec.half_length);
     let back = l + 4.2;
+    let front = axles(kind).map_or((w, -l, 0.0), |(x, radius, zs)| (x, zs[0], radius));
     match kind {
         CarKind::Truck => Fit {
-            front: (w - 0.14, -l + 1.2, 0.5),
+            front,
             exhaust: Vec3::new(1.02, 3.6, -l + 2.6),
             camera: (6.0, back + 4.5),
             eye: Vec3::new(-0.55, 2.42, -l + 1.25),
             hood: Vec3::new(0.0, 2.1, -l - 0.15),
         },
         CarKind::Van => Fit {
-            front: (0.9, -1.62, 0.36),
+            front,
             exhaust: Vec3::new(0.6, 0.3, l + 0.1),
             camera: (3.5, back + 0.9),
             eye: Vec3::new(-0.42, 1.62, -1.35),
             hood: Vec3::new(0.0, 1.4, -2.75),
         },
         CarKind::Woodie => Fit {
-            front: (0.8, -1.5, 0.36),
+            front,
             exhaust: Vec3::new(0.5, 0.28, l + 0.05),
             camera: (2.8, back + 0.4),
             eye: Vec3::new(-0.38, 1.38, 0.2),
             hood: Vec3::new(0.0, 1.30, -1.05),
         },
         _ => Fit {
-            front: (0.8, -1.364, 0.33),
+            front,
             exhaust: Vec3::new(0.5, 0.27, l + 0.1),
             camera: (2.5, back),
             eye: Vec3::new(-0.36, 1.17, 0.12),
@@ -407,13 +589,28 @@ pub fn room(kind: CarKind) -> (f32, f32, f32, f32) {
     }
 }
 
-/// Where the license plate goes.
-pub fn plate(kind: CarKind) -> Vec3 {
-    let l = kind.spec().half_length;
-    match kind {
-        CarKind::Truck => Vec3::new(0.0, 1.28, l + 0.05),
-        CarKind::Van => Vec3::new(0.0, 0.70, l - 0.015),
-        CarKind::Woodie => Vec3::new(0.0, 0.78, l + 0.0),
-        _ => Vec3::new(0.0, 0.66, l + 0.005),
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{rough::crew, shop::Wear, trim};
+
+    /// None may be part of the body as well, or there would be one that stands still inside the one that turns.
+    #[test]
+    fn whatever_players_drive_has_wheels_that_turn() {
+        let plain = Wear::default();
+        let mut all: Vec<_> = CarKind::EVERY.map(|k| (format!("{k:?}"), trim::loaded(k, garage::paint(k), plain), trim::turning(k, plain))).into();
+        for (kind, color) in [(Kind::Car, 0), (Kind::Car, PROP), (Kind::Car, PROP + 4), (Kind::Van, 1), (Kind::Truck, 2), (Kind::Taxi, 0)] {
+            all.push((format!("{kind:?} {color}"), driven(kind, color), wheels(kind, color)));
+        }
+        all.push(("lowrider".into(), crew::taken(0), crew::wheels()));
+        let key = |at: [Vec3; 3]| at.map(|p| (p * 2000.0).round().as_ivec3().to_array());
+        for (name, body, wheels) in all {
+            assert!(wheels.len() >= 2, "{name}");
+            let body: std::collections::HashSet<_> = body.faces().map(|f| key(f.at)).collect();
+            for (at, wheel) in wheels {
+                let twice = wheel.faces().filter(|f| body.contains(&key(f.at.map(|p| p + at)))).count();
+                assert_eq!(twice, 0, "{name} has a wheel in its body at {at}");
+            }
+        }
     }
 }

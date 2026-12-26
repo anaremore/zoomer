@@ -26,6 +26,7 @@ best with `--size 3440x1440` and the like. Text that runs over the edge of its b
 cuts the pictures on the cards of the events (`crates/client/src/courses`) out of those.
 `--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
 `front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`). `--rain` makes it rain.
+`--no-effects` is without motion blur, speed lines and paper, `--bass` holds the speakers at a hard beat, and `--page` has the page that waits for the graphics card in hidden runs too.
 `--diagrams DIR` draws the part diagram of every car, whole and broken, as bare dots (`crates/client/src/diagram.rs`).
 
 `--clips DIR` makes a clip in a hidden run and exits, for example with `--bot`, `--stroll --doom` or `--road 5`.
@@ -111,7 +112,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
   To add something, add one entry after the last of its kind, with its shape in `trim.rs`,
   `people/parts.rs`, `people/glasses.rs`, `people/moves.rs`, `audio/horn.rs` or `epic`.
-  `Shelf::aisle` says which tab of the page its kind is on. The page, saving, and showing it to the other players
+  `Shelf::aisle` says which tab of the page its kind is on, and with it whether it stays on the car (Car and Extras) or goes
+  along from car to car. `Settings::outfit_in` says what shows in a car. The page, saving, and showing it to the other players
   follow from there. `cargo run -- --showroom FILE --car 0 --wear "gold flames donut"` takes a picture.
 - What is earned and not sold: `FEATS` in `crates/client/src/feats.rs` has a line for each, with the name of its
   counter in the settings file, the item, what to do, how often, and what counts. The item itself is an
@@ -133,12 +135,17 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   while nobody drives (`draw.rs`), with sound that is mixed anew (`audio/tape.rs`). What counts as a moment, what it
   is called and how it is filmed is in `cut.rs`. The encoders are those of the system: Media Foundation on Windows,
   AVFoundation on macOS, an installed `ffmpeg` on Linux. Whatever draws the world must be in the set `Cast`, and what
-  is laid over it in `Told`, or it shows the wrong one while a clip is made.
+  is laid over it in `Told`, or it shows the wrong one while a clip is made. A clip and the replay of a crash are an
+  older world, so a system in `Cast` that remembers something of the round puts that aside with `film::Aside`.
 - Car doors are in `crates/client/src/doors`. A door is cut out of the finished shape of a car, with its paint and
   dents, and only while somebody uses it (`swing.rs`). A new car needs a line in the table of `door` in `mod.rs`: where
   the seams are, and which kind of door it has. How people get in and out is in `entry.rs`, as places over time.
   `cargo run -- --doors DIR --only "0:out 0:in:back van:steal"` takes a picture of every third frame, and
   `rehearsal.rs` says what else it can do. `hood` cuts out the hood in the same way.
+- Words and numbers on cars are in `crates/client/src/livery.rs`. They are drawn flat, and `Hull::wear` or `livery::sides` bends
+  them onto the metal. `ink` picks a color that can be read on the paint, `parted` leaves room for the gap between two doors, and
+  `plain` is for traffic, with fewer triangles. Look at words on a field dented too (`hurt=left=95,tail=95`): they need the
+  distance `OVER`, and large flat metal under them `finer`.
 - Repairs are in `crates/client/src/mend`. `acts.rs` says who has what in which hand and how far the part is, all from
   how much is done, so the rules alone decide how long it takes. `tools.rs` draws what they work with.
   `cargo run -- --repairs DIR --only "0:front-left=90 1:engine=90:near"` takes pictures, see `rehearsal.rs`.

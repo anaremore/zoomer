@@ -177,7 +177,7 @@ impl Roll {
 pub struct Play {
     /// `Player::id`.
     pub player: u8,
-    /// See `sim::casino::machines`.
+    /// See `sim::casino::machine`.
     pub machine: u8,
     /// Counts up, so that nothing is paid twice.
     pub pull: u32,

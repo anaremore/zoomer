@@ -7,7 +7,7 @@ use crate::{
     bikes, cargo, fleet, legends, panels,
     bodywork::{self, CAB_MIRROR, DOOR_MIRROR, Frame, glass_of},
     art::{Rgb, Shape},
-    people::{Arms, seat},
+    people::seat,
     rides,
     spiral::dogleg,
     scene::{ACCENT, CHROME, DARK, PAINT, TEAL},
@@ -149,9 +149,18 @@ pub fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
         CarKind::GolfCart => (0.55, 0.86, 0.26, 0.20),
         CarKind::IceCream => (0.93, 1.56, 0.36, 0.26),
         CarKind::Bus => (1.04, 2.75, 0.50, 0.42),
-        // Theirs are part of the body.
-        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => (0.0, 0.0, 0.0, 0.0),
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => rides::rear(kind).unwrap_or_default(),
     }
+}
+
+fn front_width(kind: CarKind) -> f32 {
+    if matches!(kind, CarKind::GolfCart | CarKind::ShotCaller) { 0.18 } else { 0.25 }
+}
+
+/// The front and the back wheels of a car: half the distance between them, z, radius and width.
+pub fn axles(kind: CarKind) -> [(f32, f32, f32, f32); 2] {
+    let (x, z, radius) = fit(kind).front;
+    [(x, z, radius, front_width(kind)), rear(kind)]
 }
 
 /// Where the tires touch the ground, across and along, with half their width as `y`: the front ones first, left before
@@ -161,27 +170,25 @@ pub fn treads(kind: CarKind) -> Vec<Vec3> {
     if let Some(make) = bikes::make(kind) {
         return vec![v(0.0, make.slim * 0.42, z), v(0.0, make.rear.2 * 0.42, make.rear.0)];
     }
-    let front = if kind == CarKind::GolfCart { 0.18 } else { 0.25 };
-    // Those that come from the road have wheels that are part of the body.
-    let back = if rides::from_the_road(kind) { (x, -z, 0.0, front) } else { rear(kind) };
+    let front = front_width(kind);
+    let back = rear(kind);
     [(x, z, front), (back.0, back.1, back.3)].into_iter().flat_map(|(x, z, width)| [-x, x].map(|x| v(x, width * 0.46, z))).collect()
 }
 
-/// The wheels that are not part of the body, each around its own middle: the front ones
-/// first, left before right. Bikes have one of each.
+/// The wheels, which are never part of the body, each around its own middle: the front ones
+/// first, left before right. Bikes have one of each, and a truck has more after the first four.
 pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
-    let (x, z, radius) = fit(kind).front;
-    let width = if kind == CarKind::GolfCart { 0.18 } else { 0.25 };
-    let mut wheels = Vec::new();
-    if rides::from_the_road(kind) {
-        return wheels;
+    if let Some(theirs) = rides::turning(kind) {
+        return theirs;
     }
+    let mut wheels = Vec::new();
     if let Some(make) = bikes::make(kind) {
+        let (_, z, radius) = fit(kind).front;
         let wheel = |z: f32, radius: f32, width: f32| (v(0.0, radius, z), (make.wheel)(radius, width));
         return vec![wheel(z, radius, make.slim), wheel(make.rear.0, make.rear.1, make.rear.2)];
     }
     let special = legends::make(kind);
-    for (x, z, radius, width) in [(x, z, radius, width), rear(kind)] {
+    for (x, z, radius, width) in axles(kind) {
         for side in [-1.0, 1.0] {
             let steel = |colors| bodywork::steel(Vec3::ZERO, radius, width, side, colors);
             let wheel = match kind {
@@ -280,9 +287,11 @@ pub fn roofless(kind: CarKind) -> bool {
     kind == CarKind::GolfCart || kind.is_bike() || legends::make(kind).is_some_and(|m| m.open)
 }
 
-/// The middle of the steering wheel, also from the eyes. Its rim stays below the gauges.
+/// The middle of the steering wheel, also from the eyes. Its rim stays below what is written on the gauges.
 pub fn steering(kind: CarKind) -> Vec3 {
-    v(0.0, -0.155 - wheel_radius(kind), -0.46)
+    // A large one leans further away at the top.
+    let r = wheel_radius(kind);
+    v(0.0, -0.170 - r * 1.18, -0.46)
 }
 
 /// The inside of the car as the driver sees it, without anything that moves.
@@ -336,13 +345,14 @@ pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Frame, (f32, f32))> {
     let door = match kind {
         CarKind::Coupe => (v(0.98, 0.89, -0.294), DOOR_MIRROR),
         CarKind::Muscle => (v(1.07, 0.89, 0.036), DOOR_MIRROR),
-        CarKind::Dogleg => (v(1.00, 0.96, -0.334), DOOR_MIRROR),
+        CarKind::Dogleg => (v(1.00, 0.93, -0.334), DOOR_MIRROR),
         CarKind::Police => (v(1.07, 0.95, -0.414), DOOR_MIRROR),
-        CarKind::Pickup => (v(1.13, 1.22, -0.704), fleet::TRUCK_MIRROR),
+        CarKind::Pickup => (v(1.13, 1.34, -0.704), fleet::TRUCK_MIRROR),
         CarKind::Sedan | CarKind::Taxi => (v(0.94, 0.98, -0.614), DOOR_MIRROR),
-        CarKind::Van => (v(1.03, 1.39, -2.034), DOOR_MIRROR),
-        CarKind::Woodie => (v(0.96, 1.13, -0.504), DOOR_MIRROR),
-        CarKind::Truck => (v(1.38, 2.2, 0.396 - kind.spec().half_length), CAB_MIRROR),
+        CarKind::Van => (v(1.03, 1.44, -2.034), DOOR_MIRROR),
+        CarKind::IceCream => (v(1.04, 1.37, -2.234), DOOR_MIRROR),
+        CarKind::Woodie => (v(0.96, 1.19, -0.504), DOOR_MIRROR),
+        CarKind::Truck => (v(1.38, 2.39, 0.396 - kind.spec().half_length), CAB_MIRROR),
         CarKind::Bus => (v(1.41, 1.95, -4.844), fleet::BUS_MIRROR),
         _ => match legends::make(kind) {
             Some(make) => (make.mirror - Vec3::Z * 0.016, DOOR_MIRROR),
@@ -362,27 +372,7 @@ pub fn gauge_angle(share: f32) -> f32 {
     2.2 - 4.4 * share.clamp(0.0, 1.0)
 }
 
-/// Steering wheel with the driver's hands on it, facing +z.
-pub fn steering_wheel(kind: CarKind, hands: [Rgb; 2]) -> Shape {
-    let r = wheel_radius(kind);
-    let mut m = Shape::new();
-    m.indoors();
-    m.ring(Vec3::ZERO, r, 0.016, 0x1D1830);
-    m.cube(Vec3::ZERO, v(0.1, 0.075, 0.03), DARK);
-    m.cube(v(0.0, 0.0, 0.016), v(0.035, 0.035, 0.004), ACCENT);
-    m.cube(v(0.0, -r / 2.0, -0.004), v(0.03, r, 0.012), CHROME);
-    for side in [-1.0, 1.0] {
-        m.cube(v(side * r / 2.0, 0.0, -0.004), v(r, 0.028, 0.012), CHROME);
-        let (hand, color) = (hand(kind, side), hands[usize::from(side > 0.0)]);
-        m.sphere(hand + Vec3::Z * 0.012, v(0.034, 0.045, 0.032), (5, 7), |_, _| color);
-        m.cube(hand + v(-side * 0.022, 0.034, 0.024), v(0.034, 0.02, 0.022), color);
-    }
-    // Shows which way is up.
-    m.cube(v(0.0, r, 0.0), v(0.03, 0.036, 0.036), ACCENT);
-    m
-}
-
-fn wheel_radius(kind: CarKind) -> f32 {
+pub fn wheel_radius(kind: CarKind) -> f32 {
     match kind {
         CarKind::Bus | CarKind::Truck => 0.22,
         CarKind::IceCream | CarKind::Pickup | CarKind::Van => 0.185,
@@ -390,26 +380,8 @@ fn wheel_radius(kind: CarKind) -> f32 {
     }
 }
 
-/// Where each hand holds the wheel, a little above the middle.
+/// Where each hand holds the wheel, well above the middle.
 pub fn hand(kind: CarKind, side: f32) -> Vec3 {
     let r = wheel_radius(kind);
-    v(side * r * 0.98, r * 0.17, 0.0)
-}
-
-/// Forearm and sleeve, reaching from the elbow at the origin to a hand at z = -1.
-pub fn arm(look: Arms) -> Shape {
-    let mut m = Shape::new();
-    m.indoors();
-    let bar = |m: &mut Shape, z: (f32, f32), r: (f32, f32), color: Rgb| {
-        let ring = |r: f32, z: f32| [v(-r, -r, z), v(r, -r, z), v(r, r, z), v(-r, r, z)];
-        let (near, far) = (ring(r.0, z.0), ring(r.1, z.1));
-        for i in 0..4 {
-            let j = (i + 1) % 4;
-            m.quad(near[j], near[i], far[i], far[j], color);
-        }
-        m.quad(near[0], near[1], near[2], near[3], color);
-    };
-    bar(&mut m, (-0.5, -1.0), (0.038, 0.026), look.forearm);
-    bar(&mut m, (0.1, -0.62), (0.062, 0.048), look.sleeve);
-    m
+    v(side * r * 0.90, r * 0.43, 0.0)
 }

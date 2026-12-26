@@ -93,6 +93,8 @@ pub enum Hear {
     /// Everyone. Those who are near are heard from where they are, the others over the radio.
     #[default]
     Natural,
+    /// Everyone, clear and equally loud wherever they are, as in the lobby.
+    All,
     /// Louder as cars get closer. Those who only watch talk among themselves.
     Nearby,
     Off,

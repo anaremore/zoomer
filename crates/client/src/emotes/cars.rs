@@ -118,7 +118,7 @@ pub fn places(settings: &Settings, game: &Game) -> [Choice; PLACES] {
     }
     let w = &game.world;
     if w.foot.is_none() && w.life == sim::Life::Alive {
-        let wear = if w.ride == w.own(w.me as usize) { settings.wear } else { Wear::default() };
+        let wear = if w.ride == w.own(w.me as usize) { settings.outfit_in(w.car.kind).wear } else { Wear::default() };
         let can: Vec<Trick> = Trick::ALL.iter().copied().filter(|t| t.fits(w.car.kind, wear)).collect();
         for (place, trick) in all[PLACES - can.len()..].iter_mut().zip(can) {
             *place = Choice::Car(trick);

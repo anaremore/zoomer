@@ -29,7 +29,7 @@ use sim::{CarKind, Help, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
 
 use crate::{
-    Effects, Game, NO_TRAFFIC, SPACINGS,
+    Effects, Game, SPACINGS,
     audio::{UiSound, VoiceEffects},
     binds::{Action, Labels, Names, OPTIONS_BUTTON, Press},
     boards::Boards,
@@ -750,7 +750,7 @@ impl Menu {
         }
     }
 
-    /// Solo play stops behind these.
+    /// Whether the menus lie over a round. Solo play stops behind them.
     pub fn pauses(&self) -> bool {
         self.overlay.is_some()
     }
@@ -795,7 +795,7 @@ impl Menu {
 
     /// What the player has on, together with what they are looking at in the shop.
     pub fn dressed(&self, settings: &Settings) -> Outfit {
-        let mut outfit = settings.outfit();
+        let mut outfit = settings.outfit_in(self.car(settings).0);
         if let Some(item) = self.tried() {
             outfit.put_on(item);
         }
@@ -857,10 +857,6 @@ impl Menu {
     /// The next button that is pressed belongs to the settings.
     pub fn asks(&self) -> bool {
         self.ask.is_some() || self.asked
-    }
-
-    fn over_play(&self) -> bool {
-        self.overlay.is_some()
     }
 
     /// The lobby we were in last, if it is still there.
@@ -960,7 +956,8 @@ fn setup(
         film: film.0.clone(),
         driver: portrait.0.clone(),
         podium: podium.0.clone(),
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "drive-in", "rooftop", "final-approach"]
+        // By number, and two of those belong to no course any more: see `Road::FinalApproach`.
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "casino", "casino", "final-approach"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
         // All of them from the start, or they would pop in when somebody has seconds to pick.
         rules: protocol::Rule::EVERY.map(|rule| assets.load(format!("embedded://zoomer/rules/{}.png", rule.key()))),
@@ -1177,6 +1174,7 @@ impl Ctx<'_> {
                 None => events::remember(&mut self.settings.recent, room.setup),
             }
         }
+        let layers = self.menu.layers.len();
         if !matches!(now, Status::Lobby) {
             // There is no next match to choose here any more.
             self.menu.layers.retain(|(layer, _)| !matches!(layer, Layer::Events | Layer::Rules));
@@ -1216,7 +1214,10 @@ impl Ctx<'_> {
                     // The room doesn't know yet what this player drives.
                     self.requests.write(Request::SetCar(self.settings.car));
                 }
-                self.menu.focus = None;
+                // Whoever is busy on a page over it goes on there.
+                if self.menu.layers.is_empty() || self.menu.layers.len() != layers {
+                    self.menu.focus = None;
+                }
             }
         }
     }
@@ -1394,8 +1395,8 @@ impl Ctx<'_> {
                     knob.put(&mut self.settings, value);
                 }
             }
-            // At a meet, among those that are theirs. See `change_cars`.
-            Id::Car if self.menu.over_play() => {
+            // In the shop and at a meet, among those that are theirs. See `change_cars`.
+            Id::Car if self.menu.pauses() || self.page() == Some(Page::Shop) => {
                 if let Some(car) = self.settings.next_car(by) {
                     self.settings.car = car;
                 }
@@ -1418,10 +1419,11 @@ impl Ctx<'_> {
             Id::Mode => {
                 let (was, usual) = (self.chosen(), self.menu.usual);
                 // Nobody has a party alone.
-                let order: &[i32] = if self.lobby().is_some() { &[0, 1, 2, 3, 4, 5, 6] } else { &[0, 1, 2, 3, 4, 6] };
-                // Cut Up, Downhill and the meet have a road of their own, and a party has all of them.
+                let order: &[i32] = if self.lobby().is_some() { &[0, 7, 1, 2, 3, 4, 5, 6] } else { &[0, 7, 1, 2, 3, 4, 6] };
+                // Mini golf, Cut Up, Downhill and the meet have a road of their own, and a party has all of them.
                 self.step_setup(by, order.len(), |s, by| {
                     let now = match () {
+                        _ if s.is_putt() => 7,
                         _ if s.is_meet() => 6,
                         _ if s.is_party() => 5,
                         _ if s.is_downhill() => 4,
@@ -1432,22 +1434,23 @@ impl Ctx<'_> {
                     let place = order.iter().position(|o| *o == now).unwrap_or(0) as i32;
                     let next = order[(place + by).rem_euclid(order.len() as i32) as usize];
                     s.evening = default();
-                    if s.is_apart() {
+                    if s.is_apart() || s.is_putt() {
                         // Nothing is known from before if the game was closed there. Its empty road is not what anybody chose.
-                        *s = MatchSetup { seed: s.seed, ..usual.unwrap_or_default() };
+                        *s = MatchSetup { seed: s.seed, carts: s.carts, ..usual.unwrap_or_default() };
                     }
                     if next == 5 {
                         (s.road, s.contact, s.evening) = (default(), false, protocol::Evening::Whole);
                     }
-                    if let 2 | 4 | 6 = next {
+                    if let 2 | 4 | 6 | 7 = next {
                         s.road = match next {
                             2 => sim::Road::CutUp,
                             4 => sim::Road::Downhill,
+                            7 => sim::Road::PuttPalace,
                             _ => sim::Road::CarMeet,
                         };
                         s.contact = s.road.contact();
                     }
-                    s.mode = if next == 0 || next == 5 { Mode::Golf } else { Mode::Race };
+                    s.mode = if let 0 | 5 | 7 = next { Mode::Golf } else { Mode::Race };
                     s.chase = next == 3;
                     if s.chase && !sim::Road::LEGENDARY.contains(&s.road) {
                         s.road = default();
@@ -1459,11 +1462,8 @@ impl Ctx<'_> {
             Id::Road => {
                 let count = sim::Road::EVERY.len();
                 let was = self.chosen();
-                // Nobody can turn round in the quarry, or on the putting course.
+                // Nobody can turn round in the quarry.
                 let chase = was.is_getaway();
-                // The server knows that there is only golf and no traffic on the putting course. The
-                // next one after it gets back what there was before.
-                let back = self.menu.usual.filter(|_| was.is_putt());
                 self.step_setup(by, count, |s, by| {
                     if s.is_meet() {
                         let all = sim::Road::MEETS;
@@ -1477,14 +1477,11 @@ impl Ctx<'_> {
                         s.road = all[(now + by).rem_euclid(all.len() as i32) as usize];
                         return;
                     }
-                    let next = (s.road.place() as i32 + by).rem_euclid(count as i32);
-                    s.road = sim::Road::EVERY[next as usize];
+                    // The putting course is a mode of its own.
+                    let all = sim::Road::EVERY.into_iter().filter(|r| *r != sim::Road::PuttPalace).collect::<Vec<_>>();
+                    let now = all.iter().position(|r| *r == s.road).unwrap_or(0) as i32;
+                    s.road = all[(now + by).rem_euclid(all.len() as i32) as usize];
                     s.contact = s.road.contact();
-                    if let Some(back) = back.filter(|_| !s.is_putt()) {
-                        (s.mode, s.density) = (back.mode, back.density);
-                    } else if was.is_putt() && !s.is_putt() && s.density == NO_TRAFFIC {
-                        s.density = MatchSetup::default().density;
-                    }
                 });
                 self.menu.remember(was);
             }
@@ -1583,9 +1580,9 @@ impl Ctx<'_> {
             }
             Id::Hear => {
                 let Some(room) = self.session.room.as_ref().filter(|r| r.you == r.host) else { return true };
-                let all = [Hear::Natural, Hear::Nearby, Hear::Off];
+                let all = [Hear::Natural, Hear::All, Hear::Nearby, Hear::Off];
                 let at = all.iter().position(|h| *h == room.hear).unwrap_or(0) as i32;
-                self.requests.write(Request::SetHear(all[(at + by).rem_euclid(3) as usize]));
+                self.requests.write(Request::SetHear(all[(at + by).rem_euclid(4) as usize]));
             }
             // None, and then every number of every skill.
             Id::Bots if self.page() == Some(Page::Setup) => {
@@ -2016,9 +2013,7 @@ impl Ctx<'_> {
         let solo = &mut self.settings.solo;
         solo.road = road;
         // They may have been changed on the road.
-        if !solo.is_putt() {
-            (solo.mode, solo.density) = (mode, density);
-        }
+        (solo.mode, solo.density) = (mode, density);
         self.step(Id::Road, 1);
         self.start();
     }
@@ -2157,13 +2152,22 @@ impl Ctx<'_> {
             Page::Between if self.menu.sure != Some(Id::Leave) => (self.menu.focus, self.menu.sure) = (Some(Id::Leave), Some(Id::Leave)),
             Page::Room | Page::Between | Page::Connecting => {
                 self.requests.write(Request::Leave);
+                // They came from there, and not from the lobby.
+                if page == Page::Connecting && self.session.alone {
+                    self.go(Screen::Setup);
+                }
             }
             Page::Settings if self.menu.overlay.is_some() => {
                 self.overlay(Some(Overlay::Pause), Some(Id::OpenSettings));
             }
-            Page::Shop if self.menu.over_play() => {
+            Page::Shop if self.menu.pauses() => {
                 (self.menu.asking, self.menu.ride, self.menu.scroll) = (None, None, 0);
                 self.overlay(Some(Overlay::Pause), Some(Id::Shop));
+            }
+            // Or the round would begin over the main menu.
+            Page::Setup | Page::Today if self.session.alone && self.session.status == Status::Connecting => {
+                self.requests.write(Request::Leave);
+                self.go(Screen::MainMenu);
             }
             Page::Setup | Page::Today | Page::Driver | Page::Shop | Page::Records | Page::Door | Page::Settings => self.go(Screen::MainMenu),
             Page::Host if self.settings.server.is_empty() => self.go(Screen::MainMenu),
@@ -2353,7 +2357,7 @@ pub fn drive(
     let over = *ctx.screen.get() == Screen::Playing && results::is_up(&ctx.game, &ctx.session);
     if ctx.menu.finish != over {
         // Whatever had focus before the round means nothing now.
-        (ctx.menu.finish, ctx.menu.focus) = (over, ctx.menu.focus.filter(|_| ctx.menu.over_play()));
+        (ctx.menu.finish, ctx.menu.focus) = (over, ctx.menu.focus.filter(|_| ctx.menu.pauses()));
     }
     let cart = ctx.choosing() && ctx.chosen().is_putt() && ctx.chosen().carts;
     if ctx.menu.cart != cart {
