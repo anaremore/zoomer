@@ -18,11 +18,28 @@ enum Manner {
     Blast(f32),
     /// Short beeps: how long each one lasts, and the time from one to the next.
     Beeps(f32, f32),
-    /// A rubber bulb. It honks while squeezed empty, and squeaks as it refills.
+    /// A mouth that says this. It says all of it, and again while it is held.
+    Mouth(&'static [Say]),
+    /// A rubber bulb: `HONK` as it is squeezed, and `REFILL` as it is let go.
     Bulb,
     /// Notes in a row, each as a share of the horn's own pitch (0 is a rest) and its
     /// seconds. It plays to the end, and over again while it is held.
     Tune(&'static [(f32, f32)]),
+}
+
+/// A moment in what a mouth says. In between it goes smoothly from one to the next.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Say {
+    at: f32,
+    /// A share of the horn's own pitch.
+    pitch: f32,
+    loud: f32,
+    /// What the mouth rings at, in place of the notes of its `Body`.
+    mouth: [f32; 3],
+}
+
+const fn say(at: f32, pitch: f32, loud: f32, mouth: [f32; 3]) -> Say {
+    Say { at, pitch, loud, mouth }
 }
 
 /// What the sound comes out of rings at three notes of its own: how high, how sharply
@@ -55,6 +72,10 @@ struct Horn {
     apart: f32,
     /// How unsteady its notes are, as a fraction.
     rough: f32,
+    /// How much weaker every other swing is, which growls an octave below.
+    growl: f32,
+    /// Trembles so many times a second, and how much of it that takes away.
+    shake: (f32, f32),
     /// Breath in the note, and what is let out of the valve afterwards.
     air: f32,
     hiss: f32,
@@ -73,6 +94,8 @@ const PLAIN: Horn = Horn {
     sag: 0.05,
     apart: 0.007,
     rough: 0.0025,
+    growl: 0.0,
+    shake: (0.0, 0.0),
     air: 0.0,
     hiss: 0.0,
     level: 1.45,
@@ -88,8 +111,8 @@ const AIR: Horn = Horn {
     sag: 0.08,
     apart: 0.028,
     rough: 0.004,
-    air: 0.10,
-    hiss: 0.10,
+    air: 0.025,
+    hiss: 0.025,
     level: 1.30,
     ..PLAIN
 };
@@ -109,14 +132,14 @@ fn horn(kind: CarKind) -> Horn {
         // Meant for ships.
         CarKind::Albatross => Horn {
             notes: [73.4, 110.0, 146.8], bite: 190.0, bright: 520.0, body: [(180.0, 1.2, 1.1), (430.0, 1.6, 1.1), (980.0, 1.6, 0.6)],
-            attack: 0.13, release: 0.28, sag: 0.05, apart: 0.07, rough: 0.003, air: 0.07, hiss: 0.05, level: 1.55, ..AIR
+            attack: 0.13, release: 0.28, sag: 0.05, apart: 0.07, rough: 0.003, air: 0.015, hiss: 0.012, level: 1.55, ..AIR
         },
         // Even smaller than it looks.
         CarKind::Scooter => Horn {
             notes: [440.0, 0.0, 0.0], bite: 38.0, bright: 500.0, body: [(1500.0, 3.0, 0.9), (2900.0, 6.0, 1.7), (4100.0, 5.0, 0.6)], rough: 0.012, sag: 0.10, level: 2.26, ..PLAIN
         },
         // Two from an old locomotive.
-        CarKind::Cruiser => Horn { notes: [233.1, 293.7, 0.0], bite: 90.0, body: TRUMPET, bright: 1100.0, attack: 0.03, apart: 0.035, air: 0.05, hiss: 0.04, level: 1.41, ..AIR },
+        CarKind::Cruiser => Horn { notes: [233.1, 293.7, 0.0], bite: 90.0, body: TRUMPET, bright: 1100.0, attack: 0.03, apart: 0.035, air: 0.02, hiss: 0.015, level: 1.41, ..AIR },
         // One, in a great hurry.
         CarKind::Rocket => Horn { notes: [622.3, 784.0, 0.0], bite: 40.0, bright: 1700.0, body: [(1900.0, 2.0, 0.6), (3300.0, 5.0, 1.5), (4700.0, 5.0, 0.6)], release: 0.018, level: 1.57, ..PLAIN },
         // For cows.
@@ -133,7 +156,7 @@ fn horn(kind: CarKind) -> Horn {
         },
         CarKind::Van => Horn { notes: [330.0, 392.0, 0.0], bite: 60.0, bright: 1100.0, body: COIL, level: 1.46, ..PLAIN },
         // One long air horn, lower than the bus.
-        CarKind::Truck => Horn { notes: [87.3, 110.0, 146.8], bite: 260.0, attack: 0.06, release: 0.16, sag: 0.10, apart: 0.035, air: 0.13, hiss: 0.20, level: 1.38, ..AIR },
+        CarKind::Truck => Horn { notes: [87.3, 110.0, 146.8], bite: 260.0, attack: 0.06, release: 0.16, sag: 0.10, apart: 0.035, air: 0.03, hiss: 0.045, level: 1.38, ..AIR },
         // Three big trumpets that do not quite agree.
         CarKind::Muscle => Horn {
             notes: [277.0, 349.0, 418.0], bite: 120.0, bright: 1500.0, body: TRUMPET, attack: 0.018, release: 0.05, sag: 0.07, apart: 0.018, rough: 0.005, level: 1.01, ..PLAIN
@@ -145,8 +168,8 @@ fn horn(kind: CarKind) -> Horn {
             attack: 0.004, release: 0.03, sag: 0.0, rough: 0.0, level: 1.29, ..PLAIN
         },
         CarKind::IceCream => Horn {
-            manner: Manner::Bulb, notes: [262.0, 0.0, 0.0], bite: 110.0, bright: 500.0, body: [(640.0, 3.5, 1.5), (1250.0, 4.5, 1.2), (2600.0, 4.0, 0.5)],
-            attack: 0.012, release: 0.035, sag: 0.0, rough: 0.012, air: 0.07, level: 2.82, ..PLAIN
+            manner: Manner::Bulb, notes: [262.0, 0.0, 0.0], bite: 120.0, bright: 380.0, body: [(760.0, 6.0, 1.6), (1450.0, 7.0, 1.3), (2750.0, 7.0, 0.7)],
+            attack: 0.006, release: 0.012, sag: 0.0, rough: 0.006, growl: 0.10, level: 2.80, ..PLAIN
         },
         CarKind::Bus => AIR,
         // The buzzing blast from a siren box.
@@ -157,9 +180,40 @@ fn horn(kind: CarKind) -> Horn {
     }
 }
 
-/// A quack: it opens high and closes low.
-const QUACK: &[(f32, f32)] =
-    &[(1.12, 0.03), (1.0, 0.05), (0.80, 0.06), (0.0, 0.11), (1.15, 0.03), (1.02, 0.05), (0.78, 0.07), (0.0, 0.16)];
+const HONK: &[Say] = &[
+    say(0.0, 0.84, 0.3, [600.0, 1200.0, 2500.0]),
+    say(0.03, 1.0, 1.0, [760.0, 1450.0, 2750.0]),
+    say(0.15, 1.0, 1.0, [760.0, 1450.0, 2750.0]),
+    say(0.25, 0.93, 0.5, [620.0, 1250.0, 2500.0]),
+    say(0.32, 0.86, 0.0, [560.0, 1150.0, 2400.0]),
+];
+const REFILL: &[Say] = &[
+    say(0.0, 0.70, 0.0, [500.0, 1050.0, 2300.0]),
+    say(0.02, 0.75, 0.55, [520.0, 1100.0, 2300.0]),
+    say(0.07, 0.83, 0.45, [560.0, 1200.0, 2400.0]),
+    say(0.12, 0.80, 0.0, [500.0, 1050.0, 2300.0]),
+];
+/// Opens wide at once and closes again, falling all the way.
+const QUACK: &[Say] = &[
+    say(0.0, 0.94, 0.0, [500.0, 1300.0, 2600.0]),
+    say(0.02, 1.08, 1.0, [900.0, 1700.0, 2900.0]),
+    say(0.08, 1.04, 1.0, [1050.0, 1900.0, 3000.0]),
+    say(0.13, 0.90, 0.75, [850.0, 1650.0, 2800.0]),
+    say(0.18, 0.74, 0.25, [550.0, 1300.0, 2600.0]),
+    say(0.20, 0.70, 0.0, [500.0, 1200.0, 2500.0]),
+    say(0.36, 0.94, 0.0, [500.0, 1300.0, 2600.0]),
+];
+/// It begins with the mouth closed, as an M does.
+const BLEAT: &[Say] = &[
+    say(0.0, 0.80, 0.0, [300.0, 1000.0, 2300.0]),
+    say(0.05, 0.86, 0.4, [320.0, 1000.0, 2300.0]),
+    say(0.12, 1.05, 1.0, [720.0, 1750.0, 2650.0]),
+    say(0.35, 1.08, 1.0, [760.0, 1800.0, 2700.0]),
+    say(0.70, 1.0, 0.85, [720.0, 1750.0, 2650.0]),
+    say(0.95, 0.87, 0.45, [600.0, 1600.0, 2500.0]),
+    say(1.05, 0.80, 0.0, [500.0, 1500.0, 2400.0]),
+    say(1.35, 0.80, 0.0, [300.0, 1000.0, 2300.0]),
+];
 /// The first line of the old Spanish song.
 const CUCARACHA: &[(f32, f32)] = &[
     (0.749, 0.12), (0.749, 0.12), (0.749, 0.12), (1.0, 0.30), (1.26, 0.20),
@@ -168,26 +222,21 @@ const CUCARACHA: &[(f32, f32)] = &[
 const FANFARE: &[(f32, f32)] = &[
     (1.0, 0.13), (1.0, 0.09), (1.0, 0.09), (1.26, 0.22), (1.0, 0.13), (1.26, 0.13), (1.498, 0.55), (0.0, 0.25),
 ];
-const BLEAT: &[(f32, f32)] = &[
-    (1.10, 0.05), (0.98, 0.045), (1.09, 0.045), (0.97, 0.045), (1.08, 0.045), (0.95, 0.045), (1.05, 0.045),
-    (0.93, 0.045), (1.02, 0.045), (0.90, 0.045), (0.98, 0.05), (0.86, 0.05), (0.90, 0.06), (0.0, 0.30),
-];
-
 /// What the shop sells. Only add new ones at the end.
 const BOUGHT: [Horn; 5] = [
     Horn {
-        manner: Manner::Tune(QUACK), notes: [262.0, 0.0, 0.0], bite: 120.0, bright: 350.0, body: [(980.0, 4.5, 1.6), (1750.0, 6.0, 1.4), (2900.0, 5.0, 0.8)],
-        rough: 0.02, air: 0.05, level: 2.60, ..PLAIN
+        manner: Manner::Mouth(QUACK), notes: [270.0, 0.0, 0.0], bite: 150.0, bright: 300.0, body: [(900.0, 7.0, 1.6), (1700.0, 9.0, 1.7), (2900.0, 9.0, 0.9)],
+        attack: 0.004, release: 0.006, sag: 0.0, rough: 0.012, growl: 0.35, level: 3.20, ..PLAIN
     },
     // Five notes would be right. Three have to do.
     Horn {
-        notes: [155.6, 233.1, 311.1], bite: 130.0, bright: 1000.0, body: TRUMPET, attack: 0.08, release: 0.26, sag: 0.05, apart: 0.05, rough: 0.003, air: 0.16, hiss: 0.10, level: 1.33, ..AIR
+        notes: [155.6, 233.1, 311.1], bite: 130.0, bright: 1000.0, body: TRUMPET, attack: 0.08, release: 0.26, sag: 0.05, apart: 0.05, rough: 0.003, air: 0.04, hiss: 0.03, level: 1.33, ..AIR
     },
     Horn { manner: Manner::Tune(CUCARACHA), notes: [466.2, 587.3, 0.0], bite: 45.0, body: TRUMPET, attack: 0.008, apart: 0.0, level: 1.20, ..PLAIN },
     Horn { manner: Manner::Tune(FANFARE), notes: [293.7, 294.9, 587.3], bite: 70.0, body: TRUMPET, attack: 0.018, apart: 0.004, sag: 0.03, level: 0.94, ..PLAIN },
     Horn {
-        manner: Manner::Tune(BLEAT), notes: [392.0, 0.0, 0.0], bite: 60.0, bright: 500.0, body: [(820.0, 3.5, 1.3), (1500.0, 5.0, 1.4), (2800.0, 4.5, 0.8)],
-        rough: 0.02, air: 0.10, level: 2.51, ..PLAIN
+        manner: Manner::Mouth(BLEAT), notes: [340.0, 0.0, 0.0], bite: 100.0, bright: 420.0, body: [(720.0, 7.0, 1.6), (1750.0, 10.0, 1.5), (2650.0, 10.0, 0.9)],
+        attack: 0.006, release: 0.010, sag: 0.0, rough: 0.012, growl: 0.12, shake: (9.0, 0.6), level: 3.20, ..PLAIN
     },
 ];
 
@@ -200,10 +249,20 @@ fn pick(kind: CarKind, bought: u8) -> Horn {
 /// A quick tap still sounds for this long.
 const SHORTEST: f32 = 0.09;
 
+/// What is said at that moment.
+fn speak(all: &[Say], t: f32) -> Say {
+    let next = all.iter().position(|k| k.at > t).unwrap_or(all.len() - 1).max(1);
+    let (a, b) = (all[next - 1], all[next]);
+    let u = smoothstep(a.at, b.at, t);
+    say(t, lerp(a.pitch, b.pitch, u), lerp(a.loud, b.loud, u), std::array::from_fn(|i| lerp(a.mouth[i], b.mouth[i], u)))
+}
+
 /// One trumpet, or one disk.
 #[derive(Clone, Default)]
 struct Reed {
     phase: f32,
+    /// This swing is one of the weaker ones.
+    weak: bool,
     /// Its own strength, 0..1, and its wander from the note.
     level: f32,
     strength: Ramp,
@@ -289,7 +348,8 @@ impl Horns {
 
         let h = &self.horn;
         let sounding = held || self.since < SHORTEST;
-        let (on, note) = match h.manner {
+        let mut said = None;
+        let (mut on, mut note) = match h.manner {
             Manner::Held => (f32::from(sounding), 1.0),
             Manner::Blast(length) => (f32::from(sounding && self.since < length), 1.0),
             Manner::Beeps(length, every) => {
@@ -312,21 +372,28 @@ impl Horns {
                 }
                 now
             }
+            Manner::Mouth(all) => {
+                let long = all[all.len() - 1].at;
+                let until = ((self.since - self.released).max(0.0) / long).ceil().max(1.0) * long;
+                said = Some(if held || self.since < until { speak(all, self.since % long) } else { all[all.len() - 1] });
+                (said.unwrap().loud, said.unwrap().pitch)
+            }
             Manner::Bulb => {
-                let t = self.since;
-                if sounding && t < 0.5 {
-                    // The note jumps up, then flops as the bulb runs out.
-                    let flop = smoothstep(0.16, 0.45, t);
-                    (1.0 - 0.75 * flop, lerp(0.72, 1.0, smoothstep(0.0, 0.07, t)) - 0.28 * flop)
-                } else if !held && self.released < 0.13 {
-                    (0.3, lerp(1.25, 1.62, self.released / 0.13))
-                } else {
-                    // Keep the last note while it dies away.
-                    (0.0, if held { 0.72 } else { 1.62 })
-                }
+                // Even the shortest squeeze is a whole one.
+                let let_go = (self.since - self.released).max(0.20);
+                said = Some(if held || self.since < let_go { speak(HONK, self.since) } else { speak(REFILL, self.since - let_go) });
+                (said.unwrap().loud, said.unwrap().pitch)
             }
         };
         self.note = note;
+        if let Some(Say { mouth, .. }) = said {
+            for (ring, (note, (_, q, _))) in self.body.iter_mut().zip(mouth.into_iter().zip(h.body)) {
+                ring.set(note, q, self.rate);
+            }
+            let trembles = (self.since * h.shake.0 * TAU).sin();
+            on *= 1.0 - h.shake.1 * (0.5 - 0.5 * trembles);
+            note *= 1.0 + 0.08 * h.shake.1 * trembles;
+        }
         let mut most = 0.0f32;
         for (i, (reed, &own)) in self.reeds.iter_mut().zip(&h.notes).enumerate() {
             if own == 0.0 {
@@ -371,17 +438,23 @@ impl Horns {
             }
             let strength = reed.strength.tick().clamp(0.0, 1.0);
             reed.phase += reed.pitch.tick() / self.rate;
+            // Between two knocks, where nobody hears it change.
+            if reed.phase >= 0.5 && reed.phase - reed.pitch.now() / self.rate < 0.5 {
+                reed.weak = !reed.weak;
+            }
             reed.phase -= reed.phase.floor();
             // One smooth knock in every swing, narrower when it is hit harder. It has no
             // overtones beyond the ones that are wanted, so nothing folds back as a whistle.
             let bite = 1.0 + h.bite * strength * strength;
-            sum += (bite * ((reed.phase * TAU).cos() - 1.0)).exp() * bite.sqrt().sqrt() * strength;
+            sum += (bite * ((reed.phase * TAU).cos() - 1.0)).exp() * bite.sqrt().sqrt() * strength * if reed.weak { 1.0 - h.growl } else { 1.0 };
         }
         let raw = self.dc.tick(sum);
         let noise = self.noise.tick();
         let mut out = self.tone.tick(raw).low;
-        for (ring, (_, _, loud)) in self.body.iter_mut().zip(h.body) {
-            out += ring.tick(raw).band * loud;
+        for (i, (ring, (_, _, loud))) in self.body.iter_mut().zip(h.body).enumerate() {
+            // In a mouth, two neighbors would silence what is between them.
+            let turned = if i == 1 && matches!(h.manner, Manner::Mouth(_) | Manner::Bulb) { -1.0 } else { 1.0 };
+            out += ring.tick(raw).band * loud * turned;
         }
         let air = self.breath.tick(noise).band * (h.air * level.sqrt() + valve);
         // It is always a little too loud for the tin around it.
