@@ -16,6 +16,8 @@ const CAPITAL: f32 = 0.45;
 /// How far words are in front of the metal, and what is painted under them.
 pub const WORDS: f32 = 0.014;
 pub const FIELD: f32 = 0.008;
+/// And words on such a field. Closer to it a dent would push it through them.
+pub const OVER: f32 = 0.024;
 
 /// A line with capitals this high and no wider than `most`, around the origin.
 pub fn line(face: Face, text: &str, high: f32, most: f32, color: Rgb) -> Shape {
@@ -61,7 +63,7 @@ pub fn parted(face: Face, (left, right): (&str, &str), high: f32, apart: f32, co
     m
 }
 
-/// A painted field with round corners, in strips that can be bent.
+/// A painted field with round corners, in pieces small enough to be bent and dented like the words on it.
 pub fn field((w, h): (f32, f32), round: f32, color: Rgb) -> Shape {
     const CORNER: usize = 4;
     let mut rows: Vec<(f32, f32)> = (0..=CORNER).map(|i| {
@@ -74,7 +76,7 @@ pub fn field((w, h): (f32, f32), round: f32, color: Rgb) -> Shape {
     rows.extend((1..steps as usize).map(|i| (straight / 2.0 - straight * i as f32 / steps, w / 2.0)));
     let lower: Vec<(f32, f32)> = rows[..=CORNER].iter().rev().map(|r| (-r.0, r.1)).collect();
     rows.extend(lower);
-    let parts = (w / 0.35).ceil().max(1.0) as usize;
+    let parts = (w / 0.14).ceil().max(1.0) as usize;
     let mut m = Shape::new();
     for two in rows.windows(2) {
         for i in 0..parts {
@@ -85,12 +87,18 @@ pub fn field((w, h): (f32, f32), round: f32, color: Rgb) -> Shape {
     m
 }
 
-/// A number on a round plate with a ring around it.
+/// A number on a round plate with a ring around it, which don't lie on each other: all of it has to survive a dent.
 pub fn roundel(text: &str, radius: f32, face: Face, (plate, ink): (Rgb, Rgb)) -> Shape {
     let mut m = Shape::new();
-    signs::disk(&mut m, Vec3::ZERO, radius, ink);
-    signs::disk(&mut m, Vec3::Z * 0.004, radius * 0.88, plate);
-    m.add(&line(face, text, radius * 1.05, radius * 1.42, ink), Transform::from_xyz(0.0, 0.0, 0.009));
+    const SIDES: usize = 20;
+    let at = |i: usize, r: f32| (Vec2::from_angle(i as f32 / SIDES as f32 * TAU) * radius * r).extend(0.0);
+    for i in 0..SIDES {
+        for (inner, outer, color) in [(0.88, 1.0, ink), (0.44, 0.88, plate)] {
+            m.quad(at(i, inner), at(i, outer), at(i + 1, outer), at(i + 1, inner), color);
+        }
+        m.tri(Vec3::ZERO, at(i, 0.44), at(i + 1, 0.44), plate);
+    }
+    m.add(&line(face, text, radius * 1.05, radius * 1.42, ink), Transform::from_xyz(0.0, 0.0, OVER - FIELD));
     m
 }
 
@@ -105,6 +113,14 @@ pub fn star(radius: f32, color: Rgb) -> Shape {
         m.tri(Vec3::ZERO, at(i), at(i + 1), color);
     }
     m
+}
+
+/// Makes the pieces of metal smaller whose middle `under` picks. Large flat ones fold elsewhere than what is painted on
+/// them, and a dent would show them through it.
+pub fn finer(m: &mut Shape, under: impl Fn(Vec3) -> bool) {
+    let mut metal = Shape::new();
+    m.take(|f| under((f.at[0] + f.at[1] + f.at[2]) / 3.0)).iter().for_each(|f| metal.put(f));
+    m.add(&metal.refined(0.15), Transform::IDENTITY);
 }
 
 /// Lays something flat onto both sides of a car, to be read from there. `y` and `z` say where its middle goes,
