@@ -8,8 +8,6 @@ mod around;
 mod beat;
 mod caddie;
 pub mod casino;
-pub mod films;
-pub mod range;
 mod dsp;
 mod engine;
 pub mod garage;
@@ -84,8 +82,6 @@ pub enum Venue {
     CutUpCanyon,
     Mall,
     Casino,
-    DriveIn,
-    Rooftop,
 }
 
 /// Something in the casino for which the music of the place makes room. Set by whoever knows when.
@@ -284,8 +280,6 @@ fn describe(
         Venue::CutUpCanyon => Folder::CutUpCanyon,
         Venue::Mall => Folder::Mall,
         Venue::Casino => Folder::Casino,
-        Venue::DriveIn => Folder::DriveIn,
-        Venue::Rooftop => Folder::Rooftop,
     };
     let podium = session.status == Status::Results && session.card.as_ref().is_some_and(|r| r.is_ceremony());
     let folder = match screen.get() {

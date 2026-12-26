@@ -853,7 +853,7 @@ fn main() -> AppExit {
             art::plugin,
             audio::plugin,
             (scene::plugin, skids::plugin, shade::plugin, brakes::plugin, flame::plugin, rain::plugin),
-            (cargo::plugin, bass::plugin, lot::casino::table::plugin, lot::drive_in::screen::plugin, lot::rooftop::tee::plugin),
+            (cargo::plugin, bass::plugin, lot::casino::table::plugin),
             mirror::plugin,
             ((hud::plugin, hurry::plugin), badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
             (people::plugin, podium::plugin),
@@ -892,7 +892,7 @@ fn main() -> AppExit {
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
-            (pay_out, menu::drive, menu_keys, input::read, (input::look_around, lot::casino::table::play, lot::rooftop::tee::play).chain(), (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
+            (pay_out, menu::drive, menu_keys, input::read, (input::look_around, lot::casino::table::play).chain(), (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),

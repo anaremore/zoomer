@@ -83,7 +83,7 @@ pub fn grid(slot: usize) -> (f32, f32) {
 pub fn solids(road: Road) -> impl Iterator<Item = Solid> {
     let mall = (road == Road::CarMeet).then(mall).into_iter().flatten();
     let casino = (road == Road::Casino).then(casino::solids).into_iter().flatten();
-    mall.chain(casino).chain((road == Road::DriveIn).then(drive_in::solids).into_iter().flatten()).chain((road == Road::Rooftop).then(rooftop::solids).into_iter().flatten())
+    mall.chain(casino)
 }
 
 /// Whether a view from there is out in the open, with this much room around it.
@@ -96,8 +96,6 @@ pub fn is_clear(road: Road, p: Vec3, room: f32) -> bool {
 pub fn ceiling(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::Casino => casino::ceiling(x, s),
-        Road::DriveIn => drive_in::ceiling(x, s),
-        Road::Rooftop => rooftop::ceiling(x, s),
         _ => f32::MAX,
     }
 }
@@ -109,8 +107,6 @@ pub(crate) fn off_street(road: Road, (s, vs): (f32, f32), room: f32) -> (f32, f3
     let from = room + match road {
         Road::CarMeet => FROM + BAR,
         Road::Casino => casino::FROM + BAR,
-        Road::DriveIn => drive_in::FROM + BAR,
-        Road::Rooftop => rooftop::FROM,
         _ => return (s, vs),
     };
     if s < from { (from, vs.max(0.0)) } else { (s, vs) }
@@ -120,8 +116,6 @@ pub(crate) fn off_street(road: Road, (s, vs): (f32, f32), room: f32) -> (f32, f3
 pub(crate) fn gates(road: Road) -> &'static [Solid] {
     match road {
         Road::Casino => &[casino::GATE],
-        Road::DriveIn => &drive_in::GATES,
-        Road::Rooftop => &rooftop::GATES,
         _ => &[],
     }
 }
@@ -208,8 +202,6 @@ mod tests {
             // Stools are allowed at their table.
             let edges = match road {
                 Road::Casino => casino::EDGES.len(),
-                Road::DriveIn => drive_in::EDGES.len(),
-                Road::Rooftop => rooftop::EDGES.len(),
                 _ => EDGES.len(),
             };
             let all: Vec<_> = solids(road).skip(edges).filter(|b| b.half_width > 0.21).collect();
@@ -225,7 +217,7 @@ mod tests {
 
     #[test]
     fn nobody_gets_out_of_the_lot_or_into_what_stands_there() {
-        for (road, from, to) in [(Road::CarMeet, FROM, TO), (Road::Casino, casino::FROM, casino::POSTS), (Road::DriveIn, drive_in::FROM, drive_in::RAIL), (Road::Rooftop, rooftop::FROM, rooftop::TO)] {
+        for (road, from, to) in [(Road::CarMeet, FROM, TO), (Road::Casino, casino::FROM, casino::POSTS)] {
             for way in 0..24 {
                 let mut w = lot(road);
                 let mut events = Vec::new();
@@ -267,7 +259,7 @@ mod tests {
 
     #[test]
     fn nobody_is_lost_in_the_street() {
-        for (road, from) in [(Road::CarMeet, FROM), (Road::Casino, casino::FROM), (Road::DriveIn, drive_in::FROM), (Road::Rooftop, rooftop::FROM)] {
+        for (road, from) in [(Road::CarMeet, FROM), (Road::Casino, casino::FROM)] {
             for x in [0.0, 9.0, 16.0] {
                 // Knocked over whatever stands there.
                 let mut w = lot(road);
@@ -306,8 +298,7 @@ mod tests {
         let quarter = std::f32::consts::FRAC_PI_2;
         // With the driver's door against it: where the wall is, and on which side of the car.
         let walls = [
-            (Road::CarMeet, 0.0, FROM + BAR, -1.0), (Road::Casino, 0.0, casino::FROM + BAR, -1.0), (Road::DriveIn, 0.0, drive_in::FROM + BAR, -1.0),
-            (Road::Rooftop, 0.0, rooftop::FROM, -1.0), (Road::Casino, 20.0, casino::FRONT, 1.0),
+            (Road::CarMeet, 0.0, FROM + BAR, -1.0), (Road::Casino, 0.0, casino::FROM + BAR, -1.0), (Road::Casino, 20.0, casino::FRONT, 1.0),
         ];
         for (road, x, wall, side) in walls {
             let mut w = lot(road);

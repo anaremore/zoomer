@@ -224,8 +224,6 @@ pub fn mode_rule(setup: &MatchSetup) -> &'static str {
         _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds",
         _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run",
         _ if setup.road == sim::Road::Casino => "Park, walk in and play blackjack, poker or the slots. It is only ever style points",
-        _ if setup.road == sim::Road::DriveIn => "Five short films under the stars. Honk if you like them, and get some popcorn",
-        _ if setup.road == sim::Road::Rooftop => "Sunday morning, twelve floors up. Coffee, and golf balls for the neighbors",
         _ if setup.is_meet() => "Nothing to win. Show your car, turn circles, talk. Friends can join at any time",
         _ if setup.is_downhill() => "Four rounds, no engines. Getting down pays, getting down first pays more",
         _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins",

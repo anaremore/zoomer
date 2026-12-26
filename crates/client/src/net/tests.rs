@@ -469,7 +469,7 @@ fn check_results(bots: &[Bot]) -> Vec<PlayerResult> {
 /// The server inside the game has no time before this one, and must not take the first steps for those of a cheat.
 #[test]
 fn whoever_is_alone_at_a_meet_can_go_right_away() {
-    let places = [sim::Road::CarMeet, sim::Road::Casino, sim::Road::DriveIn, sim::Road::Rooftop];
+    let places = sim::Road::MEETS;
     let mut bots = places.map(|road| {
         let mut bot = Bot::new("Alone", String::new(), CarKind::Coupe, 0.0);
         let setup = MatchSetup { mode: Mode::Race, road, seed: 3, ..MatchSetup::default() };

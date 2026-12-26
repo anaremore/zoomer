@@ -166,8 +166,8 @@ computer players or in a lobby. A round takes a little over two minutes at most.
 ## Car Meet
 
 A place to hang out, for up to four of you. There is no clock: show your car, turn circles, honk, wave, play your music,
-talk. Choose it as the mode in a lobby, or alone to look around, and then the place: Fairway Mall at dusk, The Lucky Lie,
-a casino in the desert, The Driving Range, a cinema for cars, or The Loft, the roof of a parking garage downtown.
+talk. Choose it as the mode in a lobby, or alone to look around, and then the place: Fairway Mall at dusk, or The Lucky
+Lie, a casino in the desert.
 
 - **Come and go:** the host can start with nobody else there, and friends who join the lobby later drive right in.
 - Cars break and crash as on any road, but nobody is thrown out, and nobody runs out of lives. After a crash the car is back
@@ -209,27 +209,6 @@ All of it works alone too.
   of a hand loses the bet. A lost connection costs nothing by itself: the hand goes on, and you hear how it ended. When the
   host closes the meet, the hands and bonuses that are on are still played to their end. When the host removes somebody, the computer
   plays their poker hand to its end.
-
-### Films at The Driving Range
-
-Park with the nose towards the screen, or walk onto the lawn. Five short films and an intermission, about three and a half minutes in all,
-over and over, and everybody sees the same picture at the same time. The snack bar behind the rows is open: cars stay outside.
-
-- **The dial under the screen** says what the lot thinks. A short honk is applause, and so are the gestures Clap, Thumbs up
-  and Laugh. Hold the horn, or shake your head at it with Facepalm, Shrug or Shake a fist, and it goes the other way.
-- A full dial brings five stars. Alone it takes four or five honks in a row, and four friends need two each.
-
-### Golf off the roof of The Loft
-
-Walk onto the lawn at the far edge, step onto one of the four mats and tee up with the button for the door. Steer to aim.
-Press once to start the swing and once more to hit: how full the bar beside the ball is then says how far it goes. The marks on
-the bar show what each target needs.
-
-- **Five targets on the roofs across the street:** the landing pad (100), the water tower (200), the billboard (300), the two who
-  clean windows, and never stand still (400), and the pool of a hotel (500).
-- Everybody sees everybody's balls, and the board beside the first mat counts for all. Two hits within three seconds are a
-  group eagle.
-- It is only for the board: no style points, no leaderboard.
 
 ## Party Night
 

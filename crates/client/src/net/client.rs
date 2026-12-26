@@ -363,7 +363,6 @@ impl Client {
             Request::Table(wish) => return self.send(ToServer::Table(*wish)),
             Request::Poker(wish) => return self.send(ToServer::Poker(*wish)),
             Request::Slots(wish) => return self.send(ToServer::Slots(*wish)),
-            Request::Tee(drive) => return self.send(ToServer::Tee(*drive)),
             Request::GoOn(hole) => return self.send(ToServer::GoOn(*hole)),
             Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
             Request::Alone(..) => Enter::Create { name: String::new(), password: Password::default() },
@@ -749,7 +748,6 @@ impl Client {
             table: room.table.clone(),
             poker: room.poker.clone(),
             slots: room.slots.clone(),
-            tees: room.tees.clone(),
             hole: room.hole,
             settled: room.settled.clone(),
             closes: room.closes,
@@ -1037,7 +1035,7 @@ mod tests {
         };
         let room = |number: u32| protocol::Room {
             code: "KTRW".into(), name: String::new(), locked: false, host: 1, setup: to_wire(&setup), phase: Phase::Playing { number, start: 0, deadline: None },
-            players: vec![me.clone()], hear: default(), seats: 4, bots: default(), starts: None, green: None, heist: None, night: None, table: None, poker: None, hole: None, settled: vec![], closes: default(), slots: default(), tees: default(),
+            players: vec![me.clone()], hear: default(), seats: 4, bots: default(), starts: None, green: None, heist: None, night: None, table: None, poker: None, hole: None, settled: vec![], closes: default(), slots: default(),
         };
         let mut app = App::new();
         app.add_plugins(bevy::state::app::StatesPlugin)

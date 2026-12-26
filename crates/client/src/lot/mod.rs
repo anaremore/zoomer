@@ -23,8 +23,6 @@ use crate::{
 };
 
 pub mod casino;
-pub mod drive_in;
-pub mod rooftop;
 mod shops;
 
 const CYAN: Rgb = 0x4FE3EA;
@@ -246,8 +244,6 @@ fn hops(kind: CarKind) -> bool {
 fn all(road: Road) -> Vec<(CarKind, Transform)> {
     let (rows, open): (&[_], &[_]) = match road {
         Road::Casino => (&sim::casino::PARKED, &sim::casino::OPEN),
-        Road::DriveIn => (&sim::drive_in::PARKED, &sim::drive_in::OPEN),
-        Road::Rooftop => (&sim::rooftop::PARKED, &sim::rooftop::OPEN),
         _ => (&meet::PARKED, &meet::OPEN),
     };
     let rows = rows.iter().map(|&(kind, side, s)| {
@@ -402,12 +398,6 @@ enum How {
     Turn { home: Transform, speed: f32 },
     /// A little taller and a little less tall.
     Breathe { home: Transform },
-    /// Hangs and swings, this far to each side.
-    Sway { home: Transform, wide: f32, speed: f32 },
-    /// The same, to the left and right.
-    Turning { home: Transform, wide: f32, speed: f32 },
-    /// Along a street far below, from one end to the other.
-    Drive { from: Vec3, to: Vec3, phase: f32 },
     /// There for a second and gone for a second.
     Blink { odd: bool },
     /// Lamps that run: there for less than a second, each in its turn.
@@ -473,7 +463,6 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
                 let x = (now * speed / (FAR * 2.0) + phase).rem_euclid(1.0) * FAR * 2.0 - FAR;
                 let from = match game.world.road {
                     Road::Casino => sim::casino::FROM,
-                    Road::DriveIn => sim::drive_in::FROM,
                     _ => meet::FROM,
                 };
                 *place = stand(x, 0.0, from - 14.0 - over, if speed > 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 });
@@ -482,15 +471,6 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
             How::Breathe { ref home } => {
                 let (a, b) = ((now * 5.0).sin() * 0.04, (now * 8.2).sin() * 0.02);
                 *place = home.with_scale(Vec3::new(1.0 - a * 0.5, 1.0 + a + b, 1.0 - a * 0.5));
-            }
-            How::Sway { ref home, wide, speed } => *place = *home * Transform::from_rotation(Quat::from_rotation_x((now * speed).sin() * wide)),
-            How::Turning { ref home, wide, speed } => {
-                let (a, b) = ((now * speed).sin() * wide, (now * speed * 2.7).sin() * wide * 0.25);
-                *place = *home * Transform::from_rotation(Quat::from_rotation_y(a) * Quat::from_rotation_z(b));
-            }
-            How::Drive { from, to, phase } => {
-                let t = (now * 0.026 + phase).fract();
-                *place = Transform::from_translation(from.lerp(to, t)).looking_to(to - from, Vec3::Y);
             }
             How::Blink { odd } => place.scale = Vec3::splat(if (now as i32 % 2 == 1) == odd { 1.0 } else { 0.0 }),
             How::Run { turn, of } => place.scale = Vec3::splat(if (now * 1.6) as usize % of == turn { 1.0 } else { 0.0 }),

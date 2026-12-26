@@ -51,8 +51,6 @@
 //!   so that many seconds into the clip. From 12 to 15 it is Top Dollah: 12 is his jackpot, 15 gives the stake back,
 //!   and 13 and 14 are three keys. He is hit 6 and 10 seconds after the pull, up into his garage or back down, so
 //!   `pulls=-5` shows the open driveway with its first choice, `pulls=-7` how he rolls, and `pulls=-9` the second one
-//! - `film=62`: that many seconds into the program of the drive-in
-//! - `tee=MAT,AIM,POWER,WHEN`: hits a ball off the roof of The Loft from there, so many seconds before the picture
 //! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
 //!   the flames on
@@ -152,8 +150,6 @@ struct Card {
     laps: u32,
     table: u32,
     pulls: Option<f32>,
-    film: f32,
-    tee: Option<[f32; 4]>,
     alone: bool,
     speed: f32,
     turn: f32,
@@ -250,8 +246,6 @@ impl Card {
                 "laps" => c.laps = number(value)?,
                 "table" => c.table = number(value)?,
                 "pulls" => c.pulls = Some(number(value)?),
-                "film" => c.film = number(value)?,
-                "tee" => c.tee = numbers(value)?,
                 "alone" => c.alone = true,
                 "speed" => c.speed = number(value)?,
                 "turn" => c.turn = number(value)?,
@@ -399,13 +393,7 @@ fn people(rack: Res<Rack>, mut all: Query<&mut Visibility, With<crate::crowd::St
 }
 
 /// The other player, whom the connection would have cleared away.
-fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<Game>, mut reel: ResMut<crate::lot::drive_in::screen::Skip>, mut golfer: ResMut<crate::lot::rooftop::tee::Golfer>) {
-    reel.0 = rack.cards.get(rack.now).map_or(0.0, |card| f64::from(card.film));
-    if let Some(([mat, aim, power, when], after)) = rack.cards.get(rack.now).and_then(|c| Some((c.tee?, c.after)))
-        && rack.frame == ((after - when) * RATE as f32) as u32
-    {
-        golfer.hits(protocol::tees::Drive { mat: mat as u8, aim: aim as i8, power: power as u8 });
-    }
+fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<Game>) {
     if let Some(theirs) = &rack.rival {
         session.status = crate::net::Status::Playing;
         session.remotes = vec![seen(theirs)];
@@ -499,7 +487,6 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             table: None,
             poker: None,
             slots: Vec::new(),
-            tees: Vec::new(),
             hole: None,
             settled: vec![],
             closes: false,

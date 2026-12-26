@@ -547,7 +547,7 @@ mod tests {
             night: Some(protocol::Night { event: 5, events: 5, plan: [protocol::Event::PARTY; 5], stage: protocol::Stage::Over }),
             players: vec![player(1, 3), player(0, 5)],
             hear: default(), name: String::new(), locked: false, seats: 4, bots: default(), counts: false, heist: None, table: None,
-            poker: None, slots: vec![], tees: vec![], hole: None, settled: vec![], closes: false,
+            poker: None, slots: vec![], hole: None, settled: vec![], closes: false,
         };
         // The bot helps in the first event, or never.
         let won = |steps: &[Status], helped: bool| {

@@ -235,6 +235,8 @@ pub fn plugin(app: &mut App) {
             Update,
             (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, (crate::spiral::animate, crate::spiral::animate_night).chain(), crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, in_front).chain(), aim_line).chain().in_set(Draw),
         )
+        // The credits of Movie Studio are written in `Draw`, and name the players.
+        .add_systems(Update, crate::film::hide_names.after(Draw).in_set(crate::clips::Cast))
         // Where the light changes along the way, it goes by where the camera is by now.
         .add_systems(Update, (relight.after(crate::flyover::fly), lamps_on).after(Draw));
 }
@@ -2164,7 +2166,7 @@ fn camera(
     settings: Res<Settings>,
     controls: Res<Controls>,
     time: Res<Time<Real>>,
-    (still, arrivals, doors, playing, golfer, falls): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<crate::lot::rooftop::tee::Golfer>, Res<Falls>),
+    (still, arrivals, doors, playing, falls): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<Falls>),
     mut camera: Single<
         (&mut Transform, &mut Projection, Option<&mut MotionBlur>, &mut Print),
         (With<Eye>, Without<SkyDome>),
@@ -2294,9 +2296,6 @@ fn camera(
     if let Some(there) = table::eyes(&playing, **transform, controls.glance) {
         **transform = there;
     }
-    if let Some(there) = golfer.eyes(**transform) {
-        **transform = there;
-    }
     let mut fov = *fov;
     if let Some(left) = game.intro() {
         let (eye, aim, wide) = if road == Road::PuttPalace {
@@ -2348,9 +2347,6 @@ fn camera(
     if road == Road::Casino {
         crate::lot::casino::light::seen_from(transform.translation);
     }
-    if road == Road::DriveIn {
-        crate::lot::drive_in::snacks::seen_from(transform.translation);
-    }
     if let Projection::Perspective(p) = &mut **projection {
         p.near = if view.on_board() { 0.04 } else { 0.1 };
         p.fov = fov.to_radians().min(1.6);
@@ -2396,7 +2392,7 @@ mod tests {
     /// `Shape::build` stops at a corner that is not a number: a Mac draws nothing of a mesh that has one.
     #[test]
     fn every_corner_of_every_course_is_a_number() {
-        for road in Road::EVERY.into_iter().chain([Road::CutUp, Road::Downhill, Road::CarMeet, Road::DriveIn, Road::Rooftop]) {
+        for road in Road::EVERY.into_iter().chain([Road::CutUp, Road::Downhill, Road::CarMeet]) {
             println!("{road:?}");
             build_course(road, Mode::Golf);
             let mut world = World::new();

@@ -26,8 +26,6 @@ mod hops;
 mod input;
 pub mod meet;
 pub mod casino;
-pub mod drive_in;
-pub mod rooftop;
 mod pit;
 #[cfg(test)]
 mod proof;

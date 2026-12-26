@@ -22,6 +22,4 @@ bikes           race calm road=4 car=18 driver=2 traffic=1 at=900 speed=30 trick
 # Of a clip the last frame is taken, so that nothing that was just put there is blurred.
 casino          bare race road=11 view=0 car=15 drive=0,-190,0,0 after=4 spot=8,2.2,-104,20,3.4,-97,70
 mall            bare race road=10 view=0 car=15 drive=-2,-131,2.4,0 with=11,5,1,0.4,0,0,3;14,-5,1,0.9,0,0,5 spot=1,1.5,-139,1,4.2,-104,58 after=4 clip=1.5
-drive-in        bare race road=12 view=0 car=15 drive=0,-150,0,0 after=4 clip=0.8 film=39 with=11,5,1,0.1,0,0,3;14,-5,1,-0.1,0,0,5 spot=1.5,1.9,-155,-0.3,7,-102,62
-rooftop         bare race road=13 view=0 car=1 drive=8.5,-125,0.7,0 after=11 clip=0.4 with=11,-7,1,0.1,0,0,3 spot=17,2.0,-134,0.5,4.4,-100,46
 final-approach  race bare calm road=14 traffic=0 car=0 driver=1 at=300 after=7.4 clip=0.4 drive=0,2389,0,55 spot=3,1.2,2420,-0.3,5.6,2380,52

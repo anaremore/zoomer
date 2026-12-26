@@ -38,12 +38,9 @@ pub enum Road {
     CarMeet,
     /// Another place for that, where one can also go inside: see `casino.rs`.
     Casino,
-    /// A third one, with films: see `drive_in.rs`.
-    DriveIn,
-    /// The top of a parking garage, with golf balls: see `rooftop.rs`.
-    Rooftop,
-    /// Across an airport, onto a runway in use: see `airport.rs`.
-    FinalApproach,
+    /// Across an airport, onto a runway in use: see `airport.rs`. 12 and 13 were places that are gone. Numbers are saved and
+    /// sent, so nothing moves up, and nothing else gets those two.
+    FinalApproach = 14,
 }
 
 /// What is under the wheels, from the best to the worst.
@@ -163,14 +160,14 @@ impl Road {
 
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
-        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino, Road::DriveIn, Road::Rooftop].into_iter().find(|r| r.index() == index) {
+        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino].into_iter().find(|r| r.index() == index) {
             return own;
         }
         Self::EVERY.into_iter().find(|r| r.index() == index).unwrap_or_default()
     }
 
     /// All places for a Car Meet, in the order of the menu.
-    pub const MEETS: [Road; 4] = [Road::CarMeet, Road::Casino, Road::DriveIn, Road::Rooftop];
+    pub const MEETS: [Road; 2] = [Road::CarMeet, Road::Casino];
 
     pub fn is_meet(self) -> bool {
         Self::MEETS.contains(&self)
@@ -190,7 +187,7 @@ impl Road {
             Road::MidnightSpiral => CarKind::Dogleg,
             Road::BeachBoulevard => CarKind::Woodie,
             // None turns up here, so it is one that everybody has anyway.
-            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::CarMeet | Road::Casino | Road::DriveIn | Road::Rooftop | Road::FinalApproach => CarKind::Coupe,
+            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::CarMeet | Road::Casino | Road::FinalApproach => CarKind::Coupe,
         }
     }
 
@@ -208,8 +205,6 @@ impl Road {
             Road::Downhill => "Downhill Lie",
             Road::CarMeet => "Fairway Mall",
             Road::Casino => "The Lucky Lie",
-            Road::DriveIn => "The Driving Range",
-            Road::Rooftop => "The Loft",
             Road::FinalApproach => "Final Approach",
         }
     }
@@ -228,8 +223,6 @@ impl Road {
             Road::Downhill => "No engines. Only gravity, steering and brakes",
             Road::CarMeet => "Show off your car, talk and look around. Nobody wins",
             Road::Casino => "Park in front, walk in and play cards for style points",
-            Road::DriveIn => "Park in a row, honk at short films and get popcorn",
-            Road::Rooftop => "Coffee, cars and golf balls, twelve floors up",
             Road::FinalApproach => "Runway 18 is also hole 18, and a jet needs it too",
         }
     }
@@ -237,7 +230,7 @@ impl Road {
     /// Whether the cars of players push each other here, unless whoever sets up the match
     /// says otherwise.
     pub fn contact(self) -> bool {
-        matches!(self, Road::PuttPalace | Road::Downhill | Road::CarMeet | Road::Casino | Road::DriveIn | Road::Rooftop)
+        matches!(self, Road::PuttPalace | Road::Downhill | Road::CarMeet | Road::Casino)
     }
 
     /// Strokes for a good round, after style. In half of its rounds the bot needs more.
@@ -248,7 +241,7 @@ impl Road {
             Road::CoastBends | Road::RoughSide => 21,
             Road::BeachBoulevard => 25,
             Road::PuttPalace => putt::par(),
-            Road::CutUp | Road::CarMeet | Road::Casino | Road::DriveIn | Road::Rooftop => 0,
+            Road::CutUp | Road::CarMeet | Road::Casino => 0,
             Road::QuarryDrop => 13,
             Road::MovieStudio => 21,
             Road::Downhill => 9,
@@ -263,7 +256,7 @@ impl Road {
             Road::MidnightSpiral => 195.0,
             Road::CoastBends | Road::RoughSide => 200.0,
             Road::BeachBoulevard => 220.0,
-            Road::PuttPalace | Road::CutUp | Road::CarMeet | Road::Casino | Road::DriveIn | Road::Rooftop => 360.0,
+            Road::PuttPalace | Road::CutUp | Road::CarMeet | Road::Casino => 360.0,
             Road::QuarryDrop => 150.0,
             Road::MovieStudio => 205.0,
             Road::Downhill => 85.0,
@@ -274,7 +267,7 @@ impl Road {
     /// One over the radius at a distance along the road. Positive turns right.
     pub fn curvature(self, s: f32) -> f32 {
         let bends: &[Bend] = match self {
-            Road::LongDrive | Road::PuttPalace | Road::CarMeet | Road::Casino | Road::DriveIn | Road::Rooftop => &[],
+            Road::LongDrive | Road::PuttPalace | Road::CarMeet | Road::Casino => &[],
             Road::CoastBends => &COAST,
             Road::RoughSide => &ROUGH,
             Road::MidnightSpiral => &SPIRAL,
@@ -297,7 +290,7 @@ impl Road {
 
     fn climbs(self) -> &'static [Climb] {
         match self {
-            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace | Road::MovieStudio | Road::CarMeet | Road::Casino | Road::DriveIn | Road::Rooftop | Road::FinalApproach => &[],
+            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace | Road::MovieStudio | Road::CarMeet | Road::Casino | Road::FinalApproach => &[],
             Road::MidnightSpiral => &SPIRAL_CLIMBS,
             Road::CutUp => &HIGHWAY_CLIMBS,
             Road::QuarryDrop => &quarry::CLIMBS,
@@ -315,8 +308,6 @@ impl Road {
         match self {
             Road::CarMeet => meet::END,
             Road::Casino => crate::casino::BACK + 2.0,
-            Road::DriveIn => crate::drive_in::SCREEN + 2.0,
-            Road::Rooftop => crate::rooftop::TO + 2.0,
             Road::CutUp => COURSE_LENGTH + LAP,
             _ => COURSE_LENGTH + 500.0,
         }

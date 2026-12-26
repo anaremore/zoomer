@@ -1,6 +1,6 @@
 ## What is new
 
-- Car Meet: a mall, a drive-in, a rooftop and a casino, for style points only, never money.
+- Car Meet: a mall and a casino, for style points only, never money.
 - Final Approach, a new course through an airport. Three older courses look new.
 - Three cars start side by side. With four, the last winner starts behind them.
 - Watch the best rounds on the leaderboards. Motorcycles have their own.
