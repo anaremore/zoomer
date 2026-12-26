@@ -76,7 +76,6 @@ pub fn look() -> CourseLook {
         cloud_under: tone(0x74427F, 0.0),
         hills: [tone(0x6B4480, 1.0), tone(0x46326F, 1.0), tone(0x2C2355, 1.0)],
         // Dry, as everywhere: nobody likes a street that is a mirror.
-        wet: Vec4::ZERO,
         ..night.palette
     };
     CourseLook { palette, ..night }

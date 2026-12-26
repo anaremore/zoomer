@@ -134,9 +134,6 @@ pub struct Palette {
     pub land: Vec4,
     /// Lit windows in the skyline, and the share of them that is lit.
     pub windows: Vec4,
-    /// What wet ground shows of the sky, and how much. Nothing on every course so far, as
-    /// reflections take the eye off the ball. See `Surface::Wet`.
-    pub wet: Vec4,
     /// First: how much rain has darkened the ground, 0..1. Second: how clearly drops are seen
     /// to land on it. Third: how much ice is on it. See `rain.rs`.
     pub rain: Vec4,
@@ -181,7 +178,6 @@ impl Palette {
             hills: [v(0.78, 0.36, 0.36, 1.0), v(0.52, 0.22, 0.35, 1.0), v(0.30, 0.13, 0.30, 1.0)],
             land: v(-0.10, 0.55, 0.35, 0.0),
             windows: Vec4::ZERO,
-            wet: Vec4::ZERO,
             rain: Vec4::ZERO,
         }
     }
@@ -218,7 +214,6 @@ impl Palette {
             land: Vec4::new(-0.10, 0.55, 0.0, 1.0),
             windows: tone(0xFFCE7A, 0.34),
             // Dry: reflections on the road take the eye off the ball.
-            wet: Vec4::ZERO,
             ..Self::sunset()
         }
         .with_sun(-0.32, 0.30, 0.8, 0.16)
@@ -251,7 +246,6 @@ impl Palette {
             hills: all(self.hills, to.hills),
             land: mix(self.land, to.land),
             windows: mix(self.windows, to.windows),
-            wet: mix(self.wet, to.wet),
             rain: mix(self.rain, to.rain),
             ..self
         }

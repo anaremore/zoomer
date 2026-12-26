@@ -29,7 +29,7 @@
 //! piece: each one throws a pool of light with a hard edge. No lamp and no sign is ever
 //! mirrored in the road, as that takes the eye off the ball. A piece may list up to
 //! `art::LAMPS` of them; those of the pieces next to it are added by themselves if there is
-//! room. `Palette::wet` sets how much sky the ground shows; leave its last number at 0.
+//! room.
 //!
 //! Hot pink belongs to the ball and pure red to tail lights, so neon uses other colors.
 

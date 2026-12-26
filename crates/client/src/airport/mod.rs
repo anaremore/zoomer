@@ -189,7 +189,6 @@ fn light(which: usize) -> CourseLook {
         // Low hills all around, and a town that is still asleep, but for a few.
         land: Vec4::new(-3.2, 3.2, 0.0, 0.30),
         windows: tone(0xFFD48A, 0.30),
-        wet: Vec4::ZERO,
         ..Palette::night()
     }
     .with_sun(EAST, -0.10, 1.0, 0.08);

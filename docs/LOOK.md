@@ -17,7 +17,7 @@ Read this before you add or change anything that is drawn in the world. Words on
 - **Marks are quiet, and fade before they get too small.** Whatever flickers at speed is worse than nothing.
 - **Shade has a color**: the thing's own, times a cool violet or blue. Never black or gray.
 - **Nothing shines back from the street.** No neon, lamp or sign is mirrored in asphalt, on any map, in the rain neither.
-  Wet ground is only darker (`Palette::wet` stays zero). Light on the ground is a pool with an edge.
+  Wet ground is only darker. Light on the ground is a pool with an edge.
 - **No** photo textures, realistic materials, bloom or temporal anti-aliasing.
 
 ## Color and light

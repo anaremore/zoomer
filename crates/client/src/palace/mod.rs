@@ -222,7 +222,6 @@ fn between(a: &Palette, b: &Palette, t: f32) -> Palette {
         hills: std::array::from_fn(|i| all(&a.hills, &b.hills, i)),
         land: l(|p| p.land),
         windows: l(|p| p.windows),
-        wet: Vec4::ZERO,
         rain: Vec4::ZERO,
         ..Palette::sunset()
     }
