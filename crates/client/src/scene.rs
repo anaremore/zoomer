@@ -44,6 +44,7 @@ use crate::{
     trim,
     signals::Signals,
     siren,
+    spun,
     steel::{footing, hazard, lattice},
     track::{at, facing, heading, lying, on_road},
     wear,
@@ -103,6 +104,8 @@ struct RoadWheel {
     /// Where it goes when the car stands level.
     home: Vec3,
     steers: bool,
+    /// As it is, and turning fast.
+    looks: [Handle<Mesh>; 2],
 }
 /// The handlebars of a bike, in the bike's own space.
 #[derive(Component)]
@@ -1478,12 +1481,13 @@ fn spawn_player(
                 car.spawn(flame);
             }
             for (i, (home, wheel)) in trim::turning(kind, wear).into_iter().enumerate() {
+                let looks = [wheel.build(), spun::of(&wheel, home.x).build()].map(|mesh| meshes.add(mesh));
                 car.spawn((
-                    Mesh3d(meshes.add(wheel.build())),
+                    Mesh3d(looks[0].clone()),
                     MeshMaterial3d(look.ink.clone()),
                     Transform::from_translation(home),
                     // A bike's back wheel comes second, and counts as the left one.
-                    RoadWheel { which: if bike { i * 2 } else { i }, home, steers: i < if bike { 1 } else { 2 } },
+                    RoadWheel { which: if bike { i * 2 } else { i }, home, steers: i < if bike { 1 } else { 2 }, looks },
                 ));
             }
             if let Some(bars) = trim::bars(kind, paint, wear) {
@@ -1709,15 +1713,15 @@ fn place(
     mut ball: Single<&mut Transform, (Only<BallMesh>, Without<BallMarker>)>,
     mut marker: Single<&mut Transform, (Only<BallMarker>, Without<BallMesh>)>,
     mut wheels: Query<
-        (&mut Transform, &RoadWheel),
+        (&mut Transform, &mut Mesh3d, &RoadWheel),
         (Only<RoadWheel>, Without<Bars>, Without<Needle>, Without<BallMesh>, Without<BallMarker>),
     >,
     mut traffic: Query<(&TrafficBody, &mut Transform, &mut Visibility)>,
     mut bars: Query<&mut Transform, (Only<Bars>, Without<Needle>, Without<BallMesh>, Without<BallMarker>, Without<PlayerCar>)>,
     mut needles: Query<&mut Transform, (Only<Needle>, Without<BallMesh>, Without<BallMarker>, Without<PlayerCar>)>,
     hop: Res<tricks::Hop>,
-    // How far round the front and back wheels are, and when that was.
-    mut rolled: Local<([f32; 2], f32)>,
+    // The front and back wheels, and when that was.
+    mut rolled: Local<([spun::Roll; 2], f32)>,
 ) {
     let w = &game.world;
     let (transform, visible) = &mut *car;
@@ -1738,21 +1742,26 @@ fn place(
     let passed = (w.time - rolled.1).clamp(0.0, 0.1);
     rolled.1 = w.time;
     let forward = w.car.speed * w.car.drift.cos();
-    rolled.0[0] = (rolled.0[0] + forward * passed / 0.35) % std::f32::consts::TAU;
-    let back = forward + w.car.spun;
-    rolled.0[1] = (rolled.0[1] + back * passed / 0.35) % std::f32::consts::TAU;
+    for (roll, speed) in rolled.0.iter_mut().zip([forward, forward + w.car.spun]) {
+        roll.on(speed / 0.35, passed);
+    }
     let kind = w.car.kind;
     let handlebars = bikes::steer(kind, w.car.steered);
     bars.iter_mut().for_each(|mut t| *t = handlebars);
     let share = w.car.speed.abs() / kind.spec().boost_top_speed;
     needles.iter_mut().for_each(|mut t| *t = bikes::needle(kind, share));
-    for (mut t, wheel) in &mut wheels {
+    for (mut t, mut mesh, wheel) in &mut wheels {
+        let roll = rolled.0[usize::from(!wheel.steers)];
+        let want = &wheel.looks[usize::from(roll.fast)];
+        if mesh.0 != *want {
+            mesh.0 = want.clone();
+        }
         let steered = if wheel.steers { -w.car.steered } else { 0.0 };
         t.translation = level * wheel.home;
         let turn = if kind.is_bike() && wheel.steers { handlebars.rotation } else { Quat::from_rotation_y(steered) };
         t.rotation = level
             * turn
-            * Quat::from_rotation_x(-rolled.0[usize::from(!wheel.steers)]);
+            * Quat::from_rotation_x(-roll.angle);
         t.scale = Vec3::ONE;
         if let Some((down, size)) = wear::flat(&w.car.damage, wheel.which) {
             t.translation -= level * Vec3::Y * wheel.home.y * down;

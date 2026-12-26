@@ -124,6 +124,7 @@ mod signs;
 mod siren;
 mod skids;
 mod spiral;
+mod spun;
 mod steel;
 mod stroll;
 mod studio;
