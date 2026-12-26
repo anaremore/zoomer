@@ -404,7 +404,7 @@ fn obey(
                 }
             }
             ("watch", _) => drop(requests.write(Request::Watch(rest != "off"))),
-            ("hear", _) => drop(requests.write(Request::SetHear(if rest == "off" { protocol::Hear::Off } else if rest == "nearby" { protocol::Hear::Nearby } else { protocol::Hear::Natural }))),
+            ("hear", _) => drop(requests.write(Request::SetHear(if rest == "off" { protocol::Hear::Off } else if rest == "all" { protocol::Hear::All } else if rest == "nearby" { protocol::Hear::Nearby } else { protocol::Hear::Natural }))),
             ("leave", _) => drop(requests.write(Request::Leave)),
             ("say", _) => drop(requests.write(Request::Say(protocol::Say::Text(rest.into())))),
             ("shot", _) => drop(commands.spawn(canvas.shot()).observe(save_to_disk(rest.to_owned()))),

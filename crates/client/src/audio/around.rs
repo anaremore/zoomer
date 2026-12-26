@@ -133,11 +133,11 @@ impl Ear {
         })
     }
 
-    /// None if it doesn't matter where they are: in the lobby, at the results, and for those who only
+    /// None if it doesn't matter where they are: in the lobby, at the results, with All talk, and for those who only
     /// watch. What the server lets us hear of them is all there is to hear then.
     fn voice_of(&self, p: &Player, room: &Room, game: &Game, session: &Session, loud: bool) -> Option<Place> {
         let nearby = room.hear == Hear::Nearby;
-        if session.status != Status::Playing || looks_on(p, game, session) || nearby && we_look_on(room, game, session) {
+        if session.status != Status::Playing || room.hear == Hear::All || looks_on(p, game, session) || nearby && we_look_on(room, game, session) {
             return None;
         }
         let w = &game.world;
@@ -207,7 +207,7 @@ fn hearers(game: &Game, session: &Session, voice: &Voice, reach: f32) -> String 
     let near = |id: u8| session.remotes.iter().any(|r| r.id == id && (r.car.s - here).abs() < reach);
     let robber = game.world.chase.map(|c| c.robber).filter(|_| !ours);
     let hears = |p: &Player| match hear {
-        Hear::Natural => true,
+        Hear::Natural | Hear::All => true,
         Hear::Nearby if ours => looks_on(p, game, session),
         // Everybody but the robber has a radio.
         Hear::Nearby => (robber.is_some_and(|r| r != p.id) || near(p.id)) && !looks_on(p, game, session),

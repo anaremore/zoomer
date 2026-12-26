@@ -130,6 +130,7 @@ fn grant(wish: &Request, room: &mut Room) -> bool {
 fn who_hears(room: &protocol::Room, session: &mut Session) {
     let text = match room.hear {
         Hear::Natural => "Now everyone hears everyone in a match, and those far away over the radio",
+        Hear::All => "Now everyone hears everyone clearly in a match, wherever they are",
         Hear::Nearby => "Now only those nearby hear each other in a match. In Getaway all police hear each other and the robber",
         Hear::Off => "Now nobody hears anyone in a match",
     };
