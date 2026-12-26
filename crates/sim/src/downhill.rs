@@ -66,8 +66,9 @@ const LEE: f32 = 0.45;
 const BEHIND: (f32, f32) = (28.0, 1.7);
 /// Grass takes less than gravel does, or nobody would ever get going again.
 pub(crate) const GRASS: f32 = 0.35;
-/// Off again after a crash at this speed, and slower than that anybody can ask for it.
+/// Off again at this speed after a crash.
 pub(crate) const AGAIN: f32 = 9.0;
+/// Whoever is slower than this can go back to the start.
 const STUCK: f32 = 6.0;
 /// Nobody is any faster than this down here, not even with soda (m/s).
 pub const FASTEST: f32 = 85.0;
@@ -146,14 +147,19 @@ impl World {
         self.refresh_ahead();
     }
 
-    /// What is left of the controls without an engine. Nobody gets out, but whoever stands about can ask to be put
-    /// back on the road, which costs as much as a crash.
-    pub(crate) fn coast(&mut self, input: Input, events: &mut Vec<Event>) -> Input {
+    /// What is left of the controls without an engine. Nobody gets out, but whoever stands about or lies on the roof
+    /// can begin again at the start. The clock goes on, and that is all it costs.
+    pub(crate) fn coast(&mut self, input: Input) -> Input {
         if !self.is_downhill() {
             return input;
         }
         if input.door && self.phase == Phase::Playing && self.crashed <= 0.0 && self.car.speed.abs() < STUCK {
-            self.crash(events);
+            let (x, s) = grid(self.me.into());
+            self.car = Car { x, s, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
+            self.car.fall.y = self.road.floor(x, s);
+            self.riding = None;
+            self.invulnerable = 2.0;
+            self.refresh_ahead();
         }
         let soda = input.boost && self.twist == Some(Twist::FullTank);
         Input { door: false, fix: false, manual: false, shift_up: false, shift_down: false, boost: soda, ..input }
@@ -269,6 +275,21 @@ mod tests {
         for s in -225..2955 {
             assert!(Road::Downhill.climb(s as f32) <= 0.0, "up at {s}");
         }
+    }
+
+    /// Whoever is stuck begins again, on their wheels and without a crash. Nobody does it on the way.
+    #[test]
+    fn stuck_cars_begin_again() {
+        let mut w = World::with_mode(1, crate::SPACINGS[crate::NO_TRAFFIC as usize], Mode::Race).with_road(Road::Downhill);
+        let door = Input { door: true, ..Input::default() };
+        (0..20 * TICK_RATE).for_each(|_| w.step(crate::bot::drive(&w), &mut Vec::new()));
+        let on_the_way = w.car.s;
+        w.step(door, &mut Vec::new());
+        assert!(w.car.speed > STUCK && w.car.s >= on_the_way);
+        w.car.speed = 0.0;
+        let mut events = Vec::new();
+        w.step(door, &mut events);
+        assert!((w.car.s - crate::GRID).abs() < 1.0 && w.crashed <= 0.0 && !events.contains(&Event::Crash), "at {}", w.car.s);
     }
 
     /// Soda is for one good push, not for an engine: whoever never lets go of the button has none left soon.

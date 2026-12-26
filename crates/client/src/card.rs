@@ -392,11 +392,36 @@ fn is_eager(room: &Room) -> bool {
     room.players.iter().any(|p| p.id == room.you && p.card.eager)
 }
 
+/// On the roads: who we wait for once we are done, and what to press if only bots are left.
+pub fn rest(game: &Game, session: &Session, names: Names) -> Option<String> {
+    let room = in_match(session).filter(|_| is_through(game))?;
+    Some(if !waits_for_bots(room) {
+        "Waiting for the others".into()
+    } else if is_eager(room) {
+        "On to the results".into()
+    } else {
+        format!("Only bots are still on the road    {} Don't wait for them", names.hint(Action::Door))
+    })
+}
+
+fn is_through(game: &Game) -> bool {
+    // Those end at a time of their own.
+    let ends_for_all = game.world.putt.is_some() || game.world.chase.is_some() || game.world.is_cut_up();
+    !ends_for_all && (game.world.phase == Phase::Done || game.world.is_out())
+}
+
+/// All people are through, but not everybody.
+fn waits_for_bots(room: &Room) -> bool {
+    let mut left = room.players.iter().filter(|p| p.playing && p.connected && p.id != room.you && p.result.is_none()).peekable();
+    left.peek().is_some() && left.all(|p| p.bot)
+}
+
 /// There is no car to get into meanwhile, so the button for that says that we are ready.
 fn go_on(session: Res<Session>, controls: Res<Controls>, game: Res<Game>, mut requests: MessageWriter<Request>) {
-    let Some(round) = game.world.putt.as_ref().filter(|r| r.done && r.next.is_none()) else { return };
+    let hole = game.world.putt.as_ref().filter(|r| r.done && r.next.is_none()).map(|r| r.hole as u8);
+    let Some(hole) = hole.or_else(|| in_match(&session).filter(|room| is_through(&game) && waits_for_bots(room)).map(|_| 0)) else { return };
     if controls.newly(Action::Door) && !game.hands_off && in_match(&session).is_some_and(|room| !is_eager(room)) {
-        requests.write(Request::GoOn(round.hole as u8));
+        requests.write(Request::GoOn(hole));
     }
 }
 

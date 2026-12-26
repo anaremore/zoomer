@@ -53,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 45;
+pub const VERSION: u16 = 46;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -209,7 +209,7 @@ pub enum ToServer {
     Finish(Finish),
     /// Instead of that, for every hole of mini golf.
     Putted(Putted),
-    /// Done with this hole, and ready for the next.
+    /// Done with this hole, and ready for the next. In other matches: done, and in no mood to wait for bots.
     GoOn(u8),
     Play(Play),
     Say(Say),

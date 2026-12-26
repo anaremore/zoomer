@@ -1529,7 +1529,7 @@ impl Party {
                 run: protocol::Run::default(),
                 body: Body::Driving(Car::of(&car, 0.0, 0.0)),
             };
-            let ball = protocol::Ball::of(&sim::Ball::resting_at(sim::TEE_X, 0.0));
+            let ball = protocol::Ball::of(&sim::Ball::resting_at(car.x, 0.0));
             seat.ball = Report { ball, ..Report::default() };
             (seat.ball_lead, seat.hit_by) = (0, None);
             seat.strikes = 0;
@@ -2523,15 +2523,16 @@ impl Party {
         }
     }
 
-    /// People who are done don't wait for bots for long, and nobody waits for bots that
-    /// have nobody left to race. Returns whether the end has moved.
+    /// People who are done don't wait for bots for long, and not at all if they all say so. Nobody waits for bots
+    /// that have nobody left to race. Returns whether the end has moved.
     fn hurry(&mut self, tick: u32) -> bool {
         let Phase::Playing { number, start, deadline } = self.phase else { return false };
         if self.bots_here() == 0 || self.seats.iter().any(|s| s.playing && s.bot.is_none() && s.result.is_none()) {
             return false;
         }
-        let anyone = self.seats.iter().any(|s| s.playing && s.bot.is_none() && !s.gone);
-        let last = if anyone { tick + BOTS_WAIT[usize::from(self.setup.mode == Mode::Golf)] } else { tick.saturating_sub(GRACE_TICKS) };
+        let people = || self.seats.iter().filter(|s| s.playing && s.bot.is_none() && !s.gone);
+        let eager = people().any(|s| s.round.card.eager) && people().all(|s| s.round.card.eager || s.lost.is_some());
+        let last = if people().next().is_some() && !eager { tick + BOTS_WAIT[usize::from(self.setup.mode == Mode::Golf)] } else { tick.saturating_sub(GRACE_TICKS) };
         if deadline.is_some_and(|d| d <= last) {
             return false;
         }
@@ -2948,7 +2949,10 @@ fn plausible(last: &State, new: &State, now: u32, top_speed: i64, road: sim::Roa
     let ahead = (lead + moved - driven).max(0);
     // Nobody leaves the grid before the start, not even bit by bit.
     let most = if new.tick < GO_TICK { 50 } else { 12_00 };
-    let put_back = put_back(last, new, hole, driven);
+    // Down the hill anybody may begin again, and gains nothing by it.
+    let start = (sim::GRID * 100.0) as i64;
+    let begins_again = road.coasts() && new.tick > GO_TICK && (start - 14_00..=start + 1_00 + driven).contains(&to.s.into());
+    let put_back = begins_again || put_back(last, new, hole, driven);
     let fine = on_course(road, to.x, to.s)
         && (to.speed as i64).abs() <= top_speed
         && ROAD.contains(&to.s)
@@ -3362,6 +3366,18 @@ mod tests {
         let now = t.until(15.0);
         t.say(0, ToServer::Play(Play { ball: Some(Report { tick: now, strokes: 2, ..fast }), ..Play::default() })).unwrap();
         assert_eq!(t.ball(0), rests);
+    }
+
+    /// Whoever is stuck on Downhill begins again, and nobody jumps back anywhere else, or on another road.
+    #[test]
+    fn only_downhill_begins_again() {
+        let at = |tick: u32, s: f32| State {
+            tick,
+            body: Body::Driving(Car { s: (s * 100.0) as i32, ..Car::default() }),
+            ..State::default()
+        };
+        let goes = |road, to| plausible(&at(GO_TICK + 100, 900.0), &at(GO_TICK + 124, to), GO_TICK + 124, 95_00 + SPARE_SPEED, road, false, 0).is_some();
+        assert!(goes(sim::Road::Downhill, sim::GRID) && !goes(sim::Road::Downhill, 300.0) && !goes(sim::Road::LongDrive, sim::GRID));
     }
 
     /// Straight across the cove there is less way to go than along the road.
@@ -4480,6 +4496,32 @@ mod tests {
         t.rooms = Rooms::new(Config { lobbies: vec![preset], ..config }).with_crew(send);
         let code = t.rooms.list().lobbies[0].code.clone();
         (t, crate::bots::Crew::default(), hired, code)
+    }
+
+    #[test]
+    fn nobody_has_to_wait_for_bots() {
+        let (mut t, _, _hired, code) = with_bots(Mode::Race, 0, Bots { count: 2, skill: Skill::Normal }, Config::default());
+        (0..2).for_each(|_| _ = t.enter("A", join(&code, "")).unwrap());
+        (0..2).for_each(|who| t.say(who, ToServer::Ready(true)).unwrap());
+        while !matches!(t.room().phase, Phase::Playing { .. }) {
+            t.wait(0.5);
+        }
+        for who in 0..2 {
+            // Not before one is done, and not before the other is.
+            t.say(who, ToServer::GoOn(0)).unwrap();
+            t.wait(0.1);
+            assert!(t.over().is_none() && !t.room().players[who].card.eager);
+            if who == 0 {
+                t.drive(0, 68).unwrap();
+                t.say(1, play(State { ride: t.last(1).ride, ..t.last(0) })).unwrap();
+            }
+            let ticks = t.last(who).tick - GO_TICK + 24;
+            t.say(who, ToServer::Finish(Finish { ticks, strokes: 0, style_strokes: 0, helped: false })).unwrap();
+            t.say(who, ToServer::GoOn(0)).unwrap();
+        }
+        t.wait(0.1);
+        let card = t.over().expect("over at once");
+        assert_eq!(card.players.iter().map(|p| p.result.unwrap().holed).collect::<Vec<_>>(), card.players.iter().map(|p| !p.bot).collect::<Vec<_>>());
     }
 
     /// Whole matches in no time, with one person who never moves. What the bots say has to

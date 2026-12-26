@@ -126,7 +126,7 @@ pub const HOLE_DEPTH: f32 = 2.8;
 pub const HOLE_MAX_SPEED: f32 = 34.0;
 pub const FUNNEL_LENGTH: f32 = 70.0;
 pub const BACKSTOP: f32 = COURSE_LENGTH + 30.0;
-/// The ball starts here, in the fast lane going your way.
+/// The first one on the grid starts here, in the fast lane going your way. Everybody's ball is ahead of them.
 pub const TEE_X: f32 = LANE_WIDTH / 2.0;
 /// The front row starts here. The next one is `ROW` further back.
 pub const GRID: f32 = -180.0;
@@ -1148,6 +1148,9 @@ impl World {
     /// Our place on the grid, which also says which car is ours.
     pub fn take_place(&mut self, slot: usize) {
         (self.car.x, self.car.s) = if self.chase.is_some() { chase::grid(slot) } else if self.is_meet() { meet::grid(slot) } else { grid(slot) };
+        if self.mode == Mode::Golf {
+            self.ball.pos.x = self.car.x;
+        }
         self.ride = self.own(slot);
         self.me = slot as u8;
         self.set_player(slot, self.car.kind, 0);
@@ -1441,7 +1444,7 @@ impl World {
             return;
         }
         let input = self.twisted(input.rounded());
-        let input = self.coast(input, events);
+        let input = self.coast(input);
         if self.role != Role::Guided {
             self.tick += 1;
             self.time = self.tick as f32 / TICK_RATE as f32;
@@ -1494,7 +1497,7 @@ impl World {
         // What is saved of a round has to be what it was played with.
         let input = self.twisted(input.rounded());
         let input = self.settled(input);
-        let input = self.coast(input, events);
+        let input = self.coast(input);
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
         match self.phase {

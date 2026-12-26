@@ -918,7 +918,7 @@ pub fn prompt(game: &Game, names: Names, has_sprinted: bool, has_walked: bool) -
     let Some(walker) = &w.foot else {
         if w.road.coasts() {
             let still = w.car.speed.abs() < 3.0 && w.clock > 6.0 && w.crashed <= 0.0;
-            return still.then(|| format!("Stuck?  {door} Somebody gives you a push"));
+            return still.then(|| format!("Stuck?  {door} Back to the start"));
         }
         // The tables, the snacks and the golf balls are all for people on foot.
         if w.is_meet() && !has_walked && w.clock >= WELCOME && w.car.speed.abs() < 0.5 {

@@ -192,9 +192,13 @@ impl Party {
         }
     }
 
-    /// Somebody who is done doesn't want to wait for bots.
+    /// Somebody who is done doesn't want to wait for bots. Off the putting course `hurry` sees to it.
     pub(super) fn wants_on(&mut self, id: u8, hole: u8, now: u32) {
-        let on = self.green.map(|g| g.hole);
+        let Some(green) = self.green else {
+            self.seat(id).filter(|s| s.playing && s.result.is_some()).into_iter().for_each(|s| s.round.card.eager = true);
+            return;
+        };
+        let on = Some(green.hole);
         if let Some(seat) = self.seat(id)
             && on == Some(hole) && seat.is_watching() && !seat.round.card.eager
         {

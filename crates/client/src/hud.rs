@@ -604,7 +604,7 @@ fn text(
             Label::PaidFor => payout[1].clone(),
             Label::Banked => payout[2].clone(),
             // Alone there are buttons: see `results`.
-            Label::Next if w.phase == Phase::Done && !rolling && online => "Waiting for the others".into(),
+            Label::Next if !rolling && online => crate::card::rest(&game, &session, names).unwrap_or_default(),
             Label::Next => String::new(),
             Label::Help => help(names, &game, online, controls.wheel.device.as_deref()),
         };

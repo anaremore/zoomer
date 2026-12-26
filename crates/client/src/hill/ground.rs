@@ -16,6 +16,8 @@ pub const FIRST: f32 = -500.0;
 pub const LAST: f32 = 3500.0;
 /// The strips along the road reach this far, and the coarse mountain goes on from there.
 const STRIP: f32 = 58.0;
+/// So long is every face of them.
+const ROW: f32 = 10.0;
 /// The mountain is made of squares of this size, so many to a piece.
 const CELL: f32 = 30.0;
 const TILE: i32 = 9;
@@ -69,8 +71,51 @@ fn land(p: Vec2) -> (f32, f32) {
     (y.max(VALLEY + 2.0), near)
 }
 
-/// How high the ground beside the road is, seen from the road at that place.
+/// How high the ground beside the road is as it is drawn, seen from the road at that place. Between the corners of
+/// its faces that is up to meters from where the mountain would be, and whatever stands there would float or sink in.
 pub fn beside(x: f32, s: f32) -> f32 {
+    let row = |s: f32| {
+        let line = edges(x.signum(), s);
+        let k = line.iter().rposition(|q| q.0.abs() <= x.abs()).unwrap_or(0).min(line.len() - 2);
+        let (a, b) = (line[k], line[k + 1]);
+        let t = ((x - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
+        (a.1 + (b.1 - a.1) * t, if x.abs() < line[0].0.abs() { 0.0 } else { 1.0 })
+    };
+    let from = (s / ROW).floor() * ROW;
+    let (a, b) = (row(from), row(from + ROW));
+    let p = at(ROAD, x, 0.0, s);
+    ((a.0 + (b.0 - a.0) * (s - from) / ROW) * a.1).max(coarse(p.xz()) - p.y)
+}
+
+/// Where the meadow has its corners on that side at this place: across, and how high.
+fn edges(side: f32, s: f32) -> [(f32, f32); 6] {
+    // The inside of a bend runs out of room.
+    let most = if ROAD.curvature(s) * side > 0.001 { 0.86 / ROAD.curvature(s).abs() } else { 999.0 };
+    [13.4, 17.0, 23.0, 32.0, 44.0, STRIP].map(|x: f32| {
+        let x = side * x.min(most);
+        (x, slope(x, s) - if x.abs() > 13.4 { 0.06 } else { 0.0 })
+    })
+}
+
+/// How high the coarse mountain is drawn there: see `tile`. Far below where it isn't.
+fn coarse(q: Vec2) -> f32 {
+    let cell = (q / CELL).floor();
+    let (u, w) = ((q / CELL - cell).x, (q / CELL - cell).y);
+    let [a, b, c, d] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(i, k)| corner((cell + Vec2::new(i, k)) * CELL));
+    if [a, b, c, d].iter().all(|c| c.1 < STRIP - 6.0) {
+        return f32::MIN;
+    }
+    if u + w > 1.0 { c.0 + (1.0 - u) * (d.0 - c.0) + (1.0 - w) * (b.0 - c.0) } else { a.0 + u * (b.0 - a.0) + w * (d.0 - a.0) }
+}
+
+/// A corner of the coarse mountain, and how far it is from the road. It lies below the strips along the road where both are.
+fn corner(q: Vec2) -> (f32, f32) {
+    let (y, near) = land(q);
+    (if near < STRIP + CELL { y - 1.4 } else { y }, near)
+}
+
+/// The mountain beside the road, before it is made of faces.
+fn slope(x: f32, s: f32) -> f32 {
     let p = at(ROAD, x, 0.0, s);
     let t = ((x.abs() - 15.0) / (STRIP - 15.0)).clamp(0.0, 1.0);
     (land(p.xz()).0 - p.y) * t * t * (3.0 - 2.0 * t)
@@ -79,7 +124,7 @@ pub fn beside(x: f32, s: f32) -> f32 {
 /// A pine with three skirts.
 pub fn pine(m: &mut Shape, p: Vec3, size: f32, seed: i32) {
     let color = [0x3F8F63, 0x4C9C62, 0x35805F, 0x5BA765][(rand(seed, 3) * 3.99) as usize];
-    m.rod(p - Vec3::Y * 1.5, p + Vec3::Y * 1.4 * size, 0.22 * size, 5, BEAM);
+    m.rod(p - Vec3::Y * (1.5 + size), p + Vec3::Y * 1.4 * size, 0.22 * size, 5, BEAM);
     for i in 0..3 {
         let k = i as f32;
         let from = m.count();
@@ -93,12 +138,11 @@ pub fn pine(m: &mut Shape, p: Vec3, size: f32, seed: i32) {
 
 fn tile(tx: i32, tz: i32) -> Shape {
     let mut m = Shape::new();
-    let corner = v(tx as f32, 0.0, tz as f32) * CELL * TILE as f32;
+    let from = v(tx as f32, 0.0, tz as f32) * CELL * TILE as f32;
     let p = |i: i32, k: i32| {
-        let q = Vec2::new(corner.x + i as f32 * CELL, corner.z + k as f32 * CELL);
-        let (y, near) = land(q);
-        // Below the strips along the road where both are.
-        (v(q.x, if near < STRIP + CELL { y - 1.4 } else { y }, q.y), near)
+        let q = Vec2::new(from.x + i as f32 * CELL, from.z + k as f32 * CELL);
+        let (y, near) = corner(q);
+        (v(q.x, y, q.y), near)
     };
     for k in 0..TILE {
         for i in 0..TILE {
@@ -126,7 +170,11 @@ fn tile(tx: i32, tz: i32) -> Shape {
                 let (y, near) = land(q.xz());
                 let woods = (q.x / 97.0).sin() + (q.z / 71.0).cos() + rand(seed, 40 + n) * 1.2;
                 if near > STRIP + 6.0 && woods > 0.65 && y - nearest_height(q) < 105.0 && y > VALLEY + 4.0 {
-                    pine(&mut m, v(q.x, y - 0.8, q.z), 1.9 + rand(seed, 50 + n) * 1.5, seed + n);
+                    // The lowest branches stay out of the slope.
+                    let steep = [Vec2::X, Vec2::Y].map(|d| coarse(q.xz() + d * 2.0) - coarse(q.xz() - d * 2.0));
+                    let (size, rise) = (1.9 + rand(seed, 50 + n) * 1.5, steep[0].hypot(steep[1]) / 4.0);
+                    let up = (rise * 2.0 - 0.8).max(0.0) * size;
+                    pine(&mut m, v(q.x, coarse(q.xz()) + up, q.z), size, seed + n);
                 }
             }
         }
@@ -264,17 +312,14 @@ fn road(from: f32, to: f32) -> Shape {
         }
     }
     // The meadow beside it, in rows as long as a mower likes them.
-    let xs = [13.4, 17.0, 23.0, 32.0, 44.0, STRIP];
-    let steps = ((to - from) / 10.0) as i32;
+    let steps = ((to - from) / ROW) as i32;
     for side in [-1.0f32, 1.0] {
         let line: Vec<Vec<Vec3>> = (0..=steps).map(|i| {
-            let s = from + i as f32 * 10.0;
-            // The inside of a bend runs out of room.
-            let most = if ROAD.curvature(s) * side > 0.001 { 0.86 / ROAD.curvature(s).abs() } else { 999.0 };
-            xs.iter().map(|x| { let x = side * x.min(most); at(ROAD, x, beside(x, s) - if x.abs() > 13.4 { 0.06 } else { 0.0 }, s) }).collect()
+            let s = from + i as f32 * ROW;
+            edges(side, s).map(|(x, y)| at(ROAD, x, y, s)).to_vec()
         }).collect();
         for (i, w) in line.windows(2).enumerate() {
-            for k in 0..xs.len() - 1 {
+            for k in 0..w[0].len() - 1 {
                 let seed = (from / 10.0) as i32 + i as i32;
                 let color = if k == 0 { MOWN[seed.rem_euclid(2) as usize] } else { MEADOW[(rand(seed, k as i32 + if side > 0.0 { 9 } else { 0 }) * 2.99) as usize] };
                 let (a, b, c, d) = (w[0][k], w[0][k + 1], w[1][k + 1], w[1][k]);

@@ -27,7 +27,7 @@ pub struct Card {
     pub sunk: bool,
     /// Steps spent on them, which break a tie.
     pub spent: u32,
-    /// Done with the last one, and in no mood to wait for bots.
+    /// Done with the last one, or with a match of any other kind, and in no mood to wait for bots.
     pub eager: bool,
 }
 

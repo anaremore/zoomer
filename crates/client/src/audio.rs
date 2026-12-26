@@ -155,7 +155,7 @@ pub fn plugin(app: &mut App) {
         let (send, takes) = std::sync::mpsc::sync_channel(0);
         tape = Some(send);
         Some(Mode::Film(takes))
-    } else if args.iter().any(|a| ["--screenshots", "--along", "--menu-shots", "--clips", "--net-create", "--net-join", "--net-alone"].contains(&a.as_str())) {
+    } else if args.iter().any(|a| ["--offscreen", "--screenshots", "--postcards", "--along", "--menu-shots", "--clips", "--net-create", "--net-join", "--net-alone"].contains(&a.as_str())) {
         None
     } else {
         Some(Mode::Speakers)

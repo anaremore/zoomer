@@ -142,7 +142,7 @@ little, and it falls back onto its wheels, but too much, and it doesn't.
 - In the air, steering and the pedals turn the car a little. That can save a landing that is nearly right.
 - On its side or roof the wheels do nothing. Get out with **C**, stand beside it and hold **E** (X on a gamepad) until it
   is back on its wheels. From the roof it goes onto its side first. Friends who hold it beside you make it quicker.
-- On Downhill nobody gets out. There C has somebody put you back on your wheels, as it does when you are stuck.
+- On Downhill nobody gets out. There C takes you back to the start, as it does when you are stuck.
 - In Cut Up it ends the run, like any crash.
 - In Getaway the police are back on their wheels after a moment. The robber is not, and is easily caught there: run, take
   another car or turn yours over.
@@ -254,7 +254,7 @@ computer players or in a lobby.
 - **The first round is plain,** to get to know the hill. After that **every round has a twist:** giant golf balls that
   roll faster than you do, traffic that comes up, thick fog, ice, no brakes and more.
 - **Speed is all you have.** Straw bales, grass and hard braking cost some of it. Close behind somebody there is less
-  wind. If you are stuck, the button to get out has somebody give you a push.
+  wind. If you are stuck, the button to get out takes you back to the start.
 - **Points:** 2 for getting down at all, and 3, 2 or 1 more for the first three. The last round counts double.
 - With the **golf ball** set to roll along, it is golf: few strokes and a short time are what counts.
 - Nothing of it counts for the leaderboards.
