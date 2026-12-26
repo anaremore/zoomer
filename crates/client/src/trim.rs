@@ -601,7 +601,7 @@ pub fn golden(r: f32, w: f32) -> Shape {
     m.numbered(POLISHED);
     m.lathe(Vec3::ZERO, &[(r * 0.19, w * 0.02), (r * 0.19, w * 1.02), (r * 0.16, w * 1.08), (r * 0.125, w * 1.08)], 14, |_| GOLD);
     m.lit();
-    m.lathe(Vec3::ZERO, &[(r * 0.13, w * 1.08), (r * 0.115, w * 1.00), (r * 0.07, w * 1.00)], 12, |_| DARK);
+    m.lathe(Vec3::ZERO, &[(r * 0.13, w * 1.08), (r * 0.115, w * 1.00), (r * 0.04, w * 1.00)], 12, |_| DARK);
     m.lathe(Vec3::ZERO, &[(r * 0.075, w * 0.98), (r * 0.065, w * 1.12), (0.0, w * 1.15)], 6, |_| GOLD);
     m
 }
@@ -694,11 +694,14 @@ pub fn citrus(r: f32, w: f32) -> Shape {
 pub fn donut(r: f32, w: f32) -> Shape {
     const SIDES: usize = 28;
     let mut m = Shape::new();
-    m.lathe(Vec3::ZERO, &rubber(r, w), 24, |_| RUBBER);
+    // The rubber ends lower than usual, under the dough, or one could see through between them.
+    let mut side = rubber(r, w);
+    side[5] = (r * 0.89, w * 0.96);
+    m.lathe(Vec3::ZERO, &side, 24, |_| RUBBER);
     // Across the ring, from its outer edge at 0 over the top to the hole at PI.
     let on = |a: f32, more: f32| (r * (0.575 + a.cos() * (0.325 + more * 0.3)), w * (0.94 + a.sin() * (0.24 + more)));
     let from = m.count();
-    m.lathe(Vec3::ZERO, &[on(0.0, 0.0), on(0.28, 0.0), on(0.70, 0.0), on(1.25, -0.03)], SIDES, |i| if i == 0 { 0xA86C34 } else { 0xD39A55 });
+    m.lathe(Vec3::ZERO, &[(r * 0.915, w * 0.95), on(0.28, 0.0), on(0.70, 0.0), on(1.25, -0.03)], SIDES, |i| if i == 0 { 0xA86C34 } else { 0xD39A55 });
     m.lathe(Vec3::ZERO, &[on(2.3, 0.0), on(2.85, 0.0), (r * 0.25, w * 0.90), (r * 0.27, w * 0.40)], 14, |i| if i == 2 { 0xA86C34 } else { 0xD39A55 });
     let drops = [1.05, 0.45, 0.30, 0.95, 1.10, 0.90, 0.25, 0.50, 1.00, 1.08, 0.35, 0.60, 1.05, 0.75];
     let icing = |row: usize, i: usize| {
