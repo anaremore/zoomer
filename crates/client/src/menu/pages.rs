@@ -514,7 +514,7 @@ fn what_pays() -> El {
         low(fact("Between two cars", "The most of all".into())),
         low(fact("One after the other", format!("Up to {} times the points", sim::cutup::MOST_TIMES))),
         low(fact("A light touch", "Back to single points".into())),
-        low(fact("The third touch", "Back to zero. Your best score of the run stays".into())),
+        low(fact("The third touch", "Back to zero. Your best run stays".into())),
     ]);
     all.node.padding = UiRect::vertical(px(4));
     all.node.flex_shrink = 0.0;
