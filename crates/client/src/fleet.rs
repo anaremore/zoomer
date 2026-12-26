@@ -8,10 +8,11 @@ use crate::{
     art::{Rgb, Shape, Surface, scatter},
     bodywork::{Frame, Hull, RUBBER, SEAL, Top, housing, lamp, mirror, mirror_from, v},
     garage::{SIREN, TAN},
-    lettering::Face,
+    lettering::{Face, pressed},
     livery::{self, ink},
     spiral::dogleg,
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL},
+    trim::mix,
 };
 
 const WAFFLE: Rgb = 0xD9964A;
@@ -396,10 +397,12 @@ pub fn pickup(paint: Rgb) -> Shape {
     // Tailgate.
     m.surface(Surface::Paint);
     m.cube(v(0.0, 0.93, 2.60), v(1.62, 0.33, 0.05), paint);
+    // The name is pressed into its metal.
+    let mut name = Shape::new();
+    name.surface(Surface::Paint);
+    pressed(&mut name, Face::Block, "MASHIE", (0.165, 1.34), (1.60, 0.30), 0.022, (paint, mix(paint, DARK, 0.38)));
+    on_the_end(&mut m, &name, v(0.0, 0.945, 2.652), false);
     m.surface(Surface::Lit);
-    // The band from its sides goes on across it, with the name.
-    m.cube(v(0.0, 0.955, 2.62), v(1.56, 0.25, 0.03), PAINT);
-    on_the_end(&mut m, &livery::spaced(Face::Slab, "MASHIE", 0.165, 1.30, DARK), v(0.0, 0.955, 2.640), false);
     bracket(&mut m, 0.72, 2.72);
     pipe(&mut m, v(0.70, 0.40, 2.50), 0.055, 0.2);
     for x in [-0.46, 0.12] {
