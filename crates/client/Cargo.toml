@@ -19,8 +19,9 @@ identity = { path = "../identity" }
 getrandom = "0.4.4"
 sim = { path = "../sim" }
 wheel = { path = "../wheel" }
-# Outlines of letters, for signs.
-ab_glyph = "0.2.33"
+# Outlines of letters for signs, and what paints them into pictures.
+skrifa = "0.50.0"
+ab_glyph_rasterizer = "0.1.10"
 protocol = { path = "../protocol" }
 # Getaway needs a referee and bots, so whoever plays it alone has a small server in their own game.
 server = { path = "../server" }

@@ -2,14 +2,11 @@
 
 use std::sync::LazyLock;
 
-use ab_glyph::{Font, FontRef, OutlineCurve, Point, ScaleFont};
 use bevy::prelude::*;
 
-use crate::art::{Rgb, Shape, Surface};
+use crate::{art::{Rgb, Shape, Surface}, font::{Curve, Font}};
 
-pub static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
-    FontRef::try_from_slice(include_bytes!("fonts/Kanit-BoldItalic.ttf")).expect("the font is built in")
-});
+pub static FONT: LazyLock<Font> = LazyLock::new(|| Font::new(include_bytes!("fonts/Kanit-BoldItalic.ttf")));
 
 /// What signs are written in. Everything on the glass is in `Kanit`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,8 +30,8 @@ pub enum Face {
 
 impl Face {
     /// The font, and how much larger than Kanit it has to be for capitals of the same height.
-    fn font(self) -> &'static (FontRef<'static>, f32) {
-        static ALL: LazyLock<Vec<(FontRef<'static>, f32)>> = LazyLock::new(|| {
+    fn font(self) -> (&'static Font, f32) {
+        static ALL: LazyLock<Vec<(Font, f32)>> = LazyLock::new(|| {
             let files: [&'static [u8]; 12] = [
                 include_bytes!("fonts/BarlowCondensed-Bold.ttf"),
                 include_bytes!("fonts/Righteous-Regular.ttf"),
@@ -49,22 +46,15 @@ impl Face {
                 include_bytes!("fonts/TiltNeon-Regular.ttf"),
                 include_bytes!("fonts/Shrikhand-Regular.ttf"),
             ];
-            let capital = |font: &FontRef| {
-                let curves = font.outline(font.glyph_id('H')).map(|o| o.curves).unwrap_or_default();
-                let top = |c: &OutlineCurve| match c {
-                    OutlineCurve::Line(a, b) | OutlineCurve::Quad(a, _, b) | OutlineCurve::Cubic(a, _, _, b) => a.y.max(b.y),
-                };
-                curves.iter().map(top).fold(0.0, f32::max) / font.height_unscaled()
-            };
-            let usual = capital(&FONT);
-            let others = files.into_iter().map(|f| {
-                let font = FontRef::try_from_slice(f).expect("the font is built in");
-                let more = usual / capital(&font);
+            let usual = FONT.capitals / FONT.tall;
+            files.into_iter().map(|f| {
+                let font = Font::new(f);
+                let more = usual * font.tall / font.capitals;
                 (font, more)
-            });
-            std::iter::once((FONT.clone(), 1.0)).chain(others).collect()
+            }).collect()
         });
-        &ALL[self as usize]
+        // Kanit is the first, and has a place of its own.
+        (self as usize).checked_sub(1).map_or((&*FONT, 1.0), |i| (&ALL[i].0, ALL[i].1))
     }
 }
 
@@ -88,16 +78,15 @@ pub fn finely(face: Face, text: &str, round: f32) -> Vec<Vec<(Vec2, Vec2)>> {
 }
 
 fn traced(face: Face, text: &str, round: f32, level: Option<f32>) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
-    let (plain, more) = face.font();
-    let font = plain.as_scaled(DETAIL * more);
-    let scale = DETAIL * more / plain.height_unscaled();
+    let (font, more) = face.font();
+    let scale = DETAIL * more / font.tall;
     let (mut x, mut last, mut all) = (0.0, None, Vec::new());
     for c in text.chars() {
-        let id = font.glyph_id(c);
+        let id = font.glyph(c);
         if let Some(last) = last.replace(id) {
-            x += font.kern(last, id);
+            x += font.kern(last, id) * scale;
         }
-        let at = |p: Point| Vec2::new(p.x * scale + x, p.y * scale);
+        let at = |p: Vec2| Vec2::new(p.x * scale + x, p.y * scale);
         let mut edges = Vec::new();
         let mut bend = |a: Vec2, b: Vec2, c: Vec2, d: Vec2| {
             let n = ((a - 2.0 * b + c).length().max((b - 2.0 * c + d).length()) * 0.75 / round).sqrt().ceil().max(1.0) as i32;
@@ -109,15 +98,15 @@ fn traced(face: Face, text: &str, round: f32, level: Option<f32>) -> (Vec<Vec<(V
                 from = to;
             }
         };
-        for curve in plain.outline(id).map(|o| o.curves).unwrap_or_default() {
+        for curve in font.outline(id) {
             match curve {
-                OutlineCurve::Line(a, b) => bend(at(a), at(a).lerp(at(b), 1.0 / 3.0), at(a).lerp(at(b), 2.0 / 3.0), at(b)),
-                OutlineCurve::Quad(a, b, c) => bend(at(a), at(a).lerp(at(b), 2.0 / 3.0), at(c).lerp(at(b), 2.0 / 3.0), at(c)),
-                OutlineCurve::Cubic(a, b, c, d) => bend(at(a), at(b), at(c), at(d)),
+                Curve::Line(a, b) => bend(at(a), at(a).lerp(at(b), 1.0 / 3.0), at(a).lerp(at(b), 2.0 / 3.0), at(b)),
+                Curve::Quad(a, b, c) => bend(at(a), at(a).lerp(at(b), 2.0 / 3.0), at(c).lerp(at(b), 2.0 / 3.0), at(c)),
+                Curve::Cubic(a, b, c, d) => bend(at(a), at(b), at(c), at(d)),
             }
         }
         all.push(match level { Some(level) => straightened(&edges, round, level), None => edges });
-        x += font.h_advance(id);
+        x += font.advance(id) * scale;
     }
     (all, x)
 }
