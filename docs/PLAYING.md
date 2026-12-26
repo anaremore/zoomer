@@ -91,10 +91,12 @@ them. You earn points in every mode, for driving close and for doing well at wha
 
 - **Everywhere:** near misses, cutting through traffic, drifts, jumps and tricks on a bike, 300 for a win, and something for every round
   that you finish.
-- **Putt Palace:** holes in one, strokes under par, putts that went off a wall, and sending somebody else's ball away.
+- **Mini Golf at Putt Palace:** holes in one, strokes under par, putts that went off a wall, and sending somebody else's ball away.
 - **Getaway:** the robber for swapping cars unseen, slipping away and every bag that gets out; the police for being
   there at the arrest, for closing in from two sides and for loot that falls out.
 - **Final Approach:** passing a suitcase on the belt closely, and being between the wheels of the jet when it lifts off.
+- **Cut Up:** near misses and cuts, times your combo. A touch ends the combo. The third touch of a car or wall sets your
+  points back to zero, but the best stretch of the run still counts. A crash ends the run.
 - **Downhill:** seconds in a slipstream, giant balls that only just missed you, and a run without touching anything.
 
 ## Leaderboards
