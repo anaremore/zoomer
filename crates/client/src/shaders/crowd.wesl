@@ -66,6 +66,7 @@ const PLAY: f32 = 11.0;
 const POLISH: f32 = 12.0;
 const SERVE: f32 = 13.0;
 const PUTT: f32 = 14.0;
+const LOUNGE: f32 = 15.0;
 
 /// The arms of somebody who films, who looks at the picture, who looks through binoculars, and with a phone at the ear.
 /// Then how much that changes with a longer upper arm and with wider shoulders, so that the hands of all are in place.
@@ -82,6 +83,13 @@ const KNEE: vec4<f32> = vec4<f32>(0.41, 0.35, 1.29, 0.79);
 const PROPS: vec4<f32> = vec4<f32>(-0.52, 0.39, 0.45, 0.9);
 const POCKET: vec4<f32> = vec4<f32>(-0.42, 0.36, 1.18, 0.80);
 const SHIELDS: vec4<f32> = vec4<f32>(1.17, 0.70, 1.33, -0.10);
+/// On the hip, where more of that than of the shoulders counts.
+const HIPS: mat3x4<f32> = mat3x4<f32>(vec4<f32>(-0.80, 0.27, 1.80, 0.47), vec4<f32>(0.45, -1.12, -0.86, -0.54), vec4<f32>(1.36, 3.89, -1.85, 0.78));
+/// On the belly, before the eyes to read a watch, on top of the head, and up in the air.
+const BELLY: vec4<f32> = vec4<f32>(0.10, 0.16, 1.42, 0.85);
+const WATCH: vec4<f32> = vec4<f32>(0.72, 0.30, 1.72, 0.95);
+const SCRATCHES: vec4<f32> = vec4<f32>(2.84, -0.81, 1.91, 1.51);
+const STRETCHES: vec4<f32> = vec4<f32>(2.95, -0.06, 0.25, 0.6);
 
 /// How somebody stands.
 struct Pose {
@@ -90,11 +98,11 @@ struct Pose {
     left: vec4<f32>,
     /// Which way the head looks and how far up, how far back the body leans, and to which side.
     head: vec4<f32>,
-    /// How far forward the thighs are, the bend of the knees, how high off the ground, and how far to the side.
+    /// How far forward the thighs are, the bend of the knees, how high off the ground, and how far the hips are to the side.
     legs: vec4<f32>,
     /// How much more of the first two for the left leg, then for the right one.
     feet: vec4<f32>,
-    /// How far back somebody has stepped, which way they turned, whether they lie or sit there with their toes up, and
+    /// How far back somebody has stepped, which way they turned over their feet, whether they lie or sit there with their toes up, and
     /// how much further the shoulders turn.
     body: vec4<f32>,
     /// How far back the phone is tilted, whether its light is on, how busy somebody is with it, and how far both arms swing a club.
@@ -112,7 +120,9 @@ fn mixed(a: Pose, b: Pose, share: f32) -> Pose {
 }
 
 fn chance(seed: f32, k: f32) -> f32 {
-    return fract(sin(seed * 91.7 + k * 12.9898) * 4375.85);
+    // Without a sine, as every corner asks for many of these.
+    let p = fract(seed * 43.7581 + k * 0.618034);
+    return fract(p * (p + 33.33) * 47.0);
 }
 
 /// 1 between two times, with soft ends.
@@ -132,16 +142,62 @@ fn fitted(arms: mat3x4<f32>, guest: Guest) -> vec4<f32> {
     return arms * vec3<f32>(1.0, guest.limbs.x - 0.28, guest.build.z - 0.235);
 }
 
-fn idle(who: vec4<f32>, t: f32) -> Pose {
+/// A wave from the elbow, beside the head. Some raise the whole arm for it, and take their time.
+fn waves(r: f32, t: f32) -> vec4<f32> {
+    let high = step(chance(r, 24.0), 0.35);
+    let swing = sin(t * mix(9.0, 6.5, high) + r * 9.0);
+    return vec4<f32>(0.30, 1.25 + 0.65 * high, 1.62 - 0.74 * high + 0.40 * swing, -1.57);
+}
+
+/// Which leg somebody stands on: 1 is the right one and -1 the other. They change with one quick, soft move.
+fn weight(r: f32, t: f32) -> f32 {
+    let steps = t / (4.5 + 3.0 * chance(r, 1.0)) + r * 50.0;
+    let k = floor(steps);
+    let was = select(-1.0, 1.0, chance(r, k + 39.0) < 0.5);
+    let is = select(-1.0, 1.0, chance(r, k + 40.0) < 0.5);
+    return mix(was, is, smoothstep(0.0, 0.17, steps - k));
+}
+
+/// Where the feet stay, for good: how much further out, how far behind the right one is and the left one ahead, and how
+/// far the toes point out. Half of them stand on one leg, others with the feet apart, or with one in front.
+fn spots(r: f32) -> vec3<f32> {
+    let stand = chance(r, 21.0);
+    let front = select(-1.0, 1.0, fract(stand * 16.0) < 0.5);
+    let out = 0.10 + 0.20 * fract(stand * 7.0);
+    if stand < 0.5 {
+        return vec3<f32>(0.01, 0.03 * front, out);
+    } else if stand < 0.72 {
+        return vec3<f32>(0.045, 0.01 * front, out);
+    }
+    return vec3<f32>(0.02, 0.085 * front, out);
+}
+
+/// Whether both feet are on the ground.
+fn stands(way: f32) -> bool {
+    return !(way == LIE || way == LEAN || way == SIT || way == PLAY || way == LOUNGE);
+}
+
+fn idle(guest: Guest, t: f32) -> Pose {
+    let who = guest.who;
     let r = who.x;
+    let hip = HIPS * vec3<f32>(1.0, guest.limbs.x - 0.28, guest.build.w - 0.0825);
     let breath = sin(t * (1.6 + 0.5 * r) + r * 40.0);
-    let weight = sin(t * (0.45 + 0.3 * chance(r, 1.0)) + r * 50.0);
+    var leg = 0.0;
+    var apart = 0.0;
+    if stands(who.w) {
+        leg = weight(r, t);
+        let stand = chance(r, 21.0);
+        apart = select(0.0, 1.0, stand >= 0.5 && stand < 0.72);
+    }
     let glance = clamp(sin(t * (0.35 + 0.3 * chance(r, 2.0)) + r * 60.0) * 2.5, -1.0, 1.0);
     let hang = vec4<f32>(0.06 + breath * 0.02, 0.16 + breath * 0.015, 0.24, 0.0);
-    var it = Pose(hang, hang, vec4<f32>(glance * 0.42, breath * 0.02, breath * 0.014, weight * 0.025), vec4<f32>(0.0, 0.0, 0.0, weight * 0.035), STILL, STILL, STILL);
+    var it = Pose(hang, hang, vec4<f32>(glance * 0.42, breath * 0.02, breath * 0.014, -0.035 * leg), vec4<f32>(0.0, 0.0, 0.0, leg * mix(0.058, 0.025, apart) + 0.005 * sin(t * 0.9 + r * 50.0)), STILL, STILL, STILL);
     // What somebody does now and then, each at a time of its own.
-    let turn = fract(t / (8.0 + 6.0 * chance(r, 3.0)) + r * 7.0);
+    let turns = t / (8.0 + 6.0 * chance(r, 3.0)) + r * 7.0;
+    let turn = fract(turns);
+    let habit = chance(r, 4.0);
     if who.y == CUP {
+        it.left = select(it.left, select(hip, POCKET, habit < 0.35), habit < 0.55);
         let sip = during(turn, 0.1, 0.24, 0.05);
         it.right = mix(vec4<f32>(0.25, 0.14, 1.35, 0.25), vec4<f32>(1.37, 1.09, 1.98, -0.30), sip);
         it.head.y += sip * 0.16;
@@ -150,20 +206,51 @@ fn idle(who: vec4<f32>, t: f32) -> Pose {
         let hot = during(turn, 0.1, 0.7, 0.05);
         it.right = mix(vec4<f32>(0.15, 0.14, 0.9, 0.2), vec4<f32>(0.73, 0.54, 2.10 + 0.22 * sin(t * 13.0), 0.12), hot);
         it.head.y += hot * 0.08;
-    } else if who.w == 0.0 && who.y != PHONE {
-        let habit = chance(r, 4.0);
-        if habit < 0.22 {
+    } else if (who.w == 0.0 || who.w == WAVE || who.w == RAVE) && who.y != PHONE {
+        if habit < 0.18 && who.w != WAVE {
             // Arms folded.
             it.right = vec4<f32>(0.42 + breath * 0.02, 0.10, 1.62, 0.95);
             it.left = vec4<f32>(0.34 + breath * 0.02, 0.10, 1.50, 0.95);
-        } else if habit < 0.40 {
-            // A hand on the hip.
-            it.left = vec4<f32>(-0.35, 0.75, 1.25, 1.0);
+        } else if habit < 0.34 {
+            it.left = hip;
         } else if habit < 0.60 {
-            // Waves to somebody.
-            let hello = during(turn, 0.1, 0.32, 0.04);
-            it.right = mix(it.right, vec4<f32>(2.90, -0.45 + 0.28 * sin(t * 9.0), 0.30, 0.0), hello);
+            it.left = POCKET;
+            it.right = select(it.right, POCKET, habit < 0.46 && who.w != WAVE);
         }
+        if who.w != WAVE {
+            it = busy(it, r, t, chance(r, floor(turns) + 60.0), during(turn, 0.1, 0.27, 0.05), leg);
+        }
+    }
+    return it;
+}
+
+/// Small things people do between two looks, one of them at a time. `what` says which, or none, and `does` how far they are.
+fn busy(was: Pose, r: f32, t: f32, what: f32, does: f32, leg: f32) -> Pose {
+    var it = was;
+    if what < 0.14 {
+        // What time it is.
+        it.left = mix(it.left, WATCH, does);
+        it.head = mix(it.head, vec4<f32>(0.10, -0.42, -0.02, it.head.w), does);
+    } else if what < 0.26 {
+        it.right = mix(it.right, SCRATCHES + vec4<f32>(0.0, 0.0, 0.10, 0.0) * sin(t * 12.0), does);
+        it.head = mix(it.head, vec4<f32>(-0.10, -0.08, 0.0, 0.05), does);
+    } else if what < 0.33 {
+        it.right = mix(it.right, STRETCHES, does);
+        it.left = mix(it.left, STRETCHES, does);
+        it.head.y += 0.16 * does;
+        it.head.z += 0.10 * does;
+    } else if what < 0.52 {
+        // Tells whoever stands beside them, with a hand.
+        let side = select(-1.0, 1.0, chance(r, 25.0) < 0.5);
+        it.right = mix(it.right, vec4<f32>(0.62 + 0.16 * sin(t * 3.1), 0.32, 1.35 + 0.28 * sin(t * 4.3 + r), 0.10), does);
+        it.head.x = mix(it.head.x, 0.85 * side, does);
+        it.head.y += 0.05 * sin(t * 4.3) * does;
+    } else if what < 0.68 {
+        // Kicks at the ground with the foot that has nothing to do.
+        let kick = vec2<f32>(0.24 + 0.18 * sin(t * 5.0), 0.36) * does * smoothstep(0.8, 1.0, abs(leg));
+        it.feet = select(vec4<f32>(0.0, 0.0, kick), vec4<f32>(kick, 0.0, 0.0), leg > 0.0);
+        it.head.y -= 0.32 * does;
+        it.head.x *= 1.0 - does;
     }
     return it;
 }
@@ -206,11 +293,12 @@ fn clap(r: f32, t: f32) -> Pose {
     return Pose(h, h, vec4<f32>(0.0, 0.03, 0.02, 0.03 * sin(t * 3.0 + r * 9.0)), vec4<f32>(0.04, 0.08, 0.0, 0.0), STILL, STILL, STILL);
 }
 
-/// All together, once for each lamp and twice in between. More of them the more lamps are on.
+/// All together, once for each lamp and twice in between. More of them the more lamps are on, and they stay up until it begins.
 fn ready(r: f32, t: f32, lamps: f32) -> Pose {
     let apart = sqrt(abs(sin(t * 6.2832)));
     let h = vec4<f32>(2.75, 0.42 - 0.62 * apart, 0.12, 0.0);
-    let up = step(r, 0.15 + 0.3 * lamps);
+    let joins = select(select(3.0, 2.0, r < 0.75), 1.0, r < 0.45) + 0.12 * chance(r, 8.0);
+    let up = smoothstep(joins, joins + 0.3, t + lamps);
     let low = hands(apart);
     let bend = 0.10 + 0.14 * (1.0 - apart);
     return Pose(mix(low, h, up), mix(low, h, up), vec4<f32>(0.0, 0.05, 0.03, 0.0), vec4<f32>(bend, 2.0 * bend, 0.0, 0.0), STILL, STILL, STILL);
@@ -335,16 +423,17 @@ fn ways(guest: Guest, t: f32, seen: f32, passing: f32, yaw: f32, wild: f32) -> P
     let who = guest.who;
     let r = who.x;
     let way = who.w;
-    var it = idle(who, t);
+    var it = idle(guest, t);
     let beat = t * 6.2832 * crowd.near.z * 0.5 + r;
     let turn = fract(t / (8.0 + 6.0 * chance(r, 3.0)) + r * 7.0);
     if way == WAVE {
         let hello = max(during(turn, 0.1, 0.28, 0.04), seen);
-        let hand = vec4<f32>(2.90, -0.45 + 0.30 * sin(t * (8.0 + 2.0 * r) + r * 9.0), 0.30, 0.0);
-        it.right = mix(it.right, hand, hello);
-        if chance(r, 11.0) < 0.4 {
-            it.left = mix(it.left, vec4<f32>(2.90, -0.45 - 0.30 * sin(t * (8.0 + 2.0 * r) + r * 9.0), 0.30, 0.0), seen);
-            it.legs.z = seen * 0.07 * abs(sin(t * 7.0 + r * 9.0));
+        it.right = mix(it.right, waves(r, t), hello);
+        // The body goes with it a little.
+        it.head.w += 0.05 * hello;
+        if chance(r, 11.0) < 0.3 {
+            it.left = mix(it.left, waves(r, t + 0.3), passing);
+            it.legs.z = passing * 0.07 * abs(sin(t * 7.0 + r * 9.0));
         }
     } else if way == DANCE {
         it = dance(who, t);
@@ -359,19 +448,24 @@ fn ways(guest: Guest, t: f32, seen: f32, passing: f32, yaw: f32, wild: f32) -> P
         it.feet = vec4<f32>(0.75, 1.35, 0.0, 0.0) * mix(step(0.4, chance(r, 13.0)), 1.0, up) + vec4<f32>(0.0, 0.0, 0.06, 0.12) * foot;
         it.body = vec4<f32>(0.0, 0.0, 1.0, 0.0);
         let hello = seen * step(chance(r, 14.0), 0.5);
-        it.right = mix(it.right, vec4<f32>(2.70, -0.35 + 0.30 * sin(t * 8.0 + r * 9.0), 0.40, 0.0), hello);
+        it.right = mix(it.right, waves(r, t), hello);
     } else if way == LEAN {
         it.head.z = 0.17;
         it.head.y = -0.05 + 0.07 * sin(beat * 2.0);
         it.legs = vec4<f32>(0.17, 0.0, 0.0, 0.0);
         it.feet = vec4<f32>(0.0, 0.0, 0.62, 1.32);
-        it.right = select(vec4<f32>(0.42, 0.10, 1.62, 0.95), POCKET, chance(r, 4.0) < 0.5);
-        it.left = select(vec4<f32>(0.34, 0.10, 1.50, 0.95), POCKET, chance(r, 4.0) < 0.5);
+        let pocket = chance(r, 4.0) < 0.5 || who.y == CUP;
+        it.right = select(select(vec4<f32>(0.42, 0.10, 1.62, 0.95), POCKET, pocket), it.right, who.y == CUP);
+        it.left = select(vec4<f32>(0.34, 0.10, 1.50, 0.95), POCKET, pocket);
     } else if way == NOD {
         let on = sin(beat * 2.0);
         it.head.y = 0.10 + 0.10 * on;
-        it.right = vec4<f32>(0.42, 0.10, 1.62, 0.95);
-        it.left = vec4<f32>(0.34, 0.10, 1.50, 0.95);
+        if who.y == CUP {
+            it.left = POCKET;
+        } else {
+            it.right = vec4<f32>(0.42, 0.10, 1.62, 0.95);
+            it.left = vec4<f32>(0.34, 0.10, 1.50, 0.95);
+        }
         it.legs = vec4<f32>(0.07 + 0.06 * on, 0.14 + 0.12 * on, 0.0, it.legs.w);
     } else if way == FILM || (way == 0.0 && who.y == PHONE) {
         it = photo(it, guest, t, passing, yaw);
@@ -379,7 +473,7 @@ fn ways(guest: Guest, t: f32, seen: f32, passing: f32, yaw: f32, wild: f32) -> P
         it.right = fitted(SPIES, guest);
         it.left = it.right;
         it.head = vec4<f32>(0.10 * sin(t * 0.7 + r * 5.0), 0.0, 0.03, 0.0);
-        it.body.y = mix(0.45 * sin(t * 0.33 + r * 40.0), yaw * 0.8, seen);
+        it.body.y = mix(0.45 * sin(t * 0.33 + r * 40.0), clamp(yaw * 0.8, -0.55, 0.55), seen);
     } else if way == CALL {
         it.right = fitted(CALLS, guest);
         it.left = mix(POCKET, vec4<f32>(0.75 + 0.2 * sin(t * 3.1), 0.45, 1.3 + 0.3 * sin(t * 4.3 + r), 0.1), during(turn, 0.1, 0.6, 0.05));
@@ -395,9 +489,20 @@ fn ways(guest: Guest, t: f32, seen: f32, passing: f32, yaw: f32, wild: f32) -> P
         it.body.z = 1.0;
         it.head.z = 0.02;
         if who.y == 0.0 {
-            it.right = mix(KNEE, vec4<f32>(2.90, -0.45 + 0.30 * sin(t * 8.0 + r * 9.0), 0.30, 0.0), seen * step(chance(r, 14.0), 0.6));
+            it.right = mix(KNEE, waves(r, t), seen * step(chance(r, 14.0), 0.6));
         }
         it.left = KNEE;
+    } else if way == LOUNGE {
+        // All the way back in a deck chair, with the heels on the bar in front.
+        it.legs = vec4<f32>(1.80, 0.32, 0.0, 0.0);
+        it.feet = vec4<f32>(0.0, 0.0, 0.05, 0.10) * (0.5 + 0.5 * sin(t * 0.5 + r * 30.0));
+        it.body.z = 1.0;
+        it.head = vec4<f32>(it.head.x * 0.5, -0.44, 0.65, 0.0);
+        let belly = BELLY + vec4<f32>(6.0, 0.0, -3.0, 0.0) * (guest.build.w - 0.0825);
+        it.left = select(belly, RESTS, chance(r, 12.0) < 0.4);
+        if who.y == 0.0 {
+            it.right = mix(belly, waves(r, t), seen * step(chance(r, 14.0), 0.5));
+        }
     } else if way == PLAY {
         // One pull after the other. Most of them bring nothing, and some people show it.
         let pulls = t / (6.0 + 3.0 * r) + r * 17.0;
@@ -436,7 +541,7 @@ fn ways(guest: Guest, t: f32, seen: f32, passing: f32, yaw: f32, wild: f32) -> P
 fn stance(guest: Guest, t: f32) -> Pose {
     let r = guest.who.x;
     let way = guest.who.w;
-    let low = way == LIE || way == SIT || way == PLAY;
+    let low = way == LIE || way == SIT || way == PLAY || way == LOUNGE;
     let s = sin(guest.place.w);
     let c = cos(guest.place.w);
     // The car comes by.
@@ -477,6 +582,10 @@ fn stance(guest: Guest, t: f32) -> Pose {
         if crowd.mood.x == CHEER {
             // They see it before the band and their own voices are heard, and go on until those are gone.
             let long = (2.0 + 4.0 * much) * (0.7 + 0.6 * chance(r, 10.0));
+            if crowd.mood.w > 0.0 {
+                // Their arms are still up from the lamps.
+                it = mixed(it, ready(r, 3.0 + since, 1.0), 1.0 - smoothstep(0.22, 0.5, own));
+            }
             it = mixed(it, cheer(r, t, much), during(own, 0.0, long, 0.22));
         } else if crowd.mood.x == OOH {
             it = mixed(it, ooh(r, own), during(own, 0.0, 1.5 + 0.8 * chance(r, 10.0), 0.16));
@@ -490,17 +599,16 @@ fn stance(guest: Guest, t: f32) -> Pose {
             it.right = before.right;
             it.does = before.does;
         }
-        if way == SPY {
-            it.left = before.left;
-        }
-        if guest.who.y == UMBRELLA {
+        // One hand can be glad with a phone in the other, but it can't clap.
+        if way == SPY || guest.who.y == UMBRELLA || (crowd.mood.x != CHEER && (way == FILM || guest.who.y == PHONE)) {
             it.left = before.left;
         }
         if low {
             it.legs = before.legs;
             it.feet = before.feet;
             it.body = before.body;
-            it.head.z = min(before.head.z, 0.45);
+            it.head.z = select(min(before.head.z, 0.45), before.head.z, way == LOUNGE);
+            it.head.y = select(it.head.y, before.head.y, way == LOUNGE);
         }
         if way == PUTT {
             it = before;
@@ -553,6 +661,15 @@ fn around_z(p: vec3<f32>, a: f32) -> vec3<f32> {
     return vec3<f32>(p.x * c - p.y * s, p.x * s + p.y * c, p.z);
 }
 
+/// The same with the cosine and the sine of the angle.
+fn bent_x(p: vec3<f32>, a: vec2<f32>) -> vec3<f32> {
+    return vec3<f32>(p.x, p.y * a.x - p.z * a.y, p.y * a.y + p.z * a.x);
+}
+
+fn bent_z(p: vec3<f32>, a: vec2<f32>) -> vec3<f32> {
+    return vec3<f32>(p.x * a.x - p.y * a.y, p.x * a.y + p.y * a.x, p.z);
+}
+
 /// Where a corner is now. `whose` is the number of the person and of the joint.
 fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corner {
     let guest = crowd.guests[u32(whose.x + 0.5)];
@@ -589,6 +706,61 @@ fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corn
         max(limbs.z * cos(left.x) + limbs.w * cos(left.x - left.y), limbs.z * cos(right.x) + limbs.w * cos(right.x - right.y)),
         0.05,
     );
+    let planted = stands(guest.who.w);
+    var hips = vec3<f32>(pose.legs.w, high, 0.0);
+    var roll = 0.0;
+    var half = vec3<f32>(guest.build.w, 0.0, 0.0);
+    var feet = vec3<f32>(0.0);
+    if planted {
+        // The hip over the leg that carries is the higher one.
+        roll = clamp(pose.legs.w * 1.9, -0.13, 0.13);
+        half = guest.build.w * vec3<f32>(cos(pose.body.y), roll, -sin(pose.body.y));
+        feet = spots(guest.who.x);
+        feet.x += guest.build.w + 0.07 * (limbs.z + limbs.w);
+        // As high as both feet let them be, which stay where they are.
+        let gap = vec2<f32>(feet.x - half.x, feet.y - half.z);
+        let a = vec2<f32>(gap.x + hips.x, gap.y);
+        let b = vec2<f32>(gap.x - hips.x, gap.y);
+        let long = (limbs.z + limbs.w) * (limbs.z + limbs.w) * 0.997;
+        hips.y = min(hips.y, min(sqrt(max(long - dot(a, a), 0.01)) + half.y, sqrt(max(long - dot(b, b), 0.01)) - half.y));
+    }
+    let ground = guest.build.x - limbs.z - limbs.w + pose.legs.z;
+    if joint >= 9u && joint < 15u && planted {
+        // A leg from the hip to where the foot is. Only a foot that is lifted leaves its place.
+        let right_one = (joint & 1u) == 0u;
+        let side = select(-1.0, 1.0, right_one);
+        let leg = select(left, right, right_one);
+        let hip = hips + side * half;
+        let ankle = vec3<f32>(
+            side * feet.x,
+            high - limbs.z * cos(leg.x) - limbs.w * cos(leg.x - leg.y),
+            side * feet.y - limbs.z * (sin(leg.x) - sin(pose.legs.x)) - limbs.w * (sin(leg.x - leg.y) - sin(pose.legs.x - pose.legs.y)),
+        );
+        if joint >= 13u {
+            p = around_y(p, -side * feet.z) + ankle;
+            n = around_y(n, -side * feet.z);
+        } else {
+            let ahead = 0.5 * (pose.body.y - side * feet.z);
+            let to = around_y(ankle - hip, -ahead);
+            let down = length(to.xy);
+            let far = clamp(length(to), abs(limbs.z - limbs.w) + 0.02, (limbs.z + limbs.w) * 0.9999);
+            // Every bend as its cosine and its sine, so that no angle has to be found and taken apart again.
+            let bent = clamp((far * far - limbs.z * limbs.z - limbs.w * limbs.w) / (2.0 * limbs.z * limbs.w), -1.0, 1.0);
+            let knee = vec2<f32>(bent, sqrt(1.0 - bent * bent));
+            if joint >= 11u {
+                p = bent_x(p, vec2<f32>(knee.x, -knee.y)) - vec3<f32>(0.0, limbs.z, 0.0);
+                n = bent_x(n, vec2<f32>(knee.x, -knee.y));
+            }
+            let lies = vec2<f32>(down, -to.z);
+            let more = vec2<f32>(limbs.z + limbs.w * knee.x, limbs.w * knee.y);
+            let thigh = normalize(vec2<f32>(lies.x * more.x - lies.y * more.y, lies.y * more.x + lies.x * more.y));
+            let out = vec2<f32>(-to.y, to.x) / down;
+            p = around_y(bent_z(bent_x(p, thigh), out), ahead) + hip;
+            n = around_y(bent_z(bent_x(n, thigh), out), ahead);
+        }
+        p += vec3<f32>(0.0, ground, pose.body.x);
+        return Corner(around_y(p, guest.place.w) + guest.place.xyz, around_y(n, guest.place.w));
+    }
     if joint >= 9u && joint < 15u {
         // Legs: thigh, shin and foot, left before right.
         let side = select(-1.0, 1.0, (joint & 1u) == 0u);
@@ -636,9 +808,12 @@ fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corn
         }
         p = around_z(around_y(around_x(p, pose.head.z), twist), pose.head.w);
         n = around_z(around_y(around_x(n, pose.head.z), twist), pose.head.w);
+    } else {
+        p = around_z(p, roll);
+        n = around_z(n, roll);
     }
     p = around_y(p, pose.body.y);
     n = around_y(n, pose.body.y);
-    p += vec3<f32>(pose.legs.w, guest.build.x - limbs.z - limbs.w + high + pose.legs.z, pose.body.x);
+    p += hips + vec3<f32>(0.0, ground, pose.body.x);
     return Corner(around_y(p, guest.place.w) + guest.place.xyz, around_y(n, guest.place.w));
 }

@@ -147,6 +147,8 @@ pub enum Way {
     Serve,
     /// Putts a ball that never goes in, and looks at it all the way. The club fits somebody round.
     Putt,
+    /// Lies back in a deck chair, with the hips as high as they are placed and the heels on its front bar.
+    Lounge,
 }
 
 /// What is in the hand, as in `crowd.wesl`.
@@ -236,6 +238,11 @@ pub struct Rows {
 impl Rows {
     /// So many of them on one side, from `s` on.
     pub fn fill(&self, side: f32, s: f32, count: u32, seed: u32) -> Vec<Seat> {
+        self.over(|_, _| self.y, side, s, count, seed)
+    }
+
+    /// The same where the ground isn't level: it says how high it is, that far right of the road and along it.
+    pub fn over(&self, ground: impl Fn(f32, f32) -> f32, side: f32, s: f32, count: u32, seed: u32) -> Vec<Seat> {
         (0..count)
             .map(|i| {
                 let r = |k: i32| rand((seed * 100 + i) as i32, k);
@@ -244,7 +251,7 @@ impl Rows {
                 let s = s + (i as f32 * 0.8 + r(2) * 0.3) * self.apart;
                 let who = Character::bystander(seed * 1009 + i * 31);
                 let holds = if r(3) < 0.15 { Holds::Cup } else { Holds::Nothing };
-                Seat::new(who, beside(self.road, x, self.y, s, 0.25 + 0.4 * (r(4) - 0.5)), self.ways[(i as usize + seed as usize) % self.ways.len()]).with(holds)
+                Seat::new(who, beside(self.road, x, ground(x, s), s, 0.25 + 0.4 * (r(4) - 0.5)), self.ways[(i as usize + seed as usize) % self.ways.len()]).with(holds).simpler(0.008)
             })
             .collect()
     }
@@ -497,9 +504,15 @@ fn one(k: usize, nth: usize, it: &Seat) -> (Mesh, Guest) {
     }
     let ahead = it.at.rotation * Vec3::NEG_Z;
     // Whoever sits has the hips where the seat is.
-    let low = if matches!(it.way, Way::Sit | Way::Play) { frame.shin + rig::ANKLE - frame.waist.1 * 0.6 } else { 0.0 };
+    let low = match it.way {
+        Way::Sit | Way::Play => frame.shin + rig::ANKLE - frame.waist.1 * 0.6,
+        Way::Lounge => rig::ANKLE + 0.05,
+        _ => 0.0,
+    };
+    // A big back needs more of a deck chair.
+    let big = if it.way == Way::Lounge { frame.waist.1 - 0.125 } else { 0.0 };
     let guest = Guest {
-        place: (it.at.translation - Vec3::Y * low).extend((-ahead.x).atan2(-ahead.z)),
+        place: (it.at.translation - Vec3::Y * (low - big * 0.6) + ahead * big).extend((-ahead.x).atan2(-ahead.z)),
         build: Vec4::new(frame.thigh + frame.shin + rig::ANKLE, frame.torso, frame.shoulders, frame.waist.0 * 0.5),
         limbs: Vec4::new(frame.arm, frame.forearm, frame.thigh, frame.shin),
         who: Vec4::new(if snaps(it) { (slot as f32 + 0.5) / SHOTS as f32 } else { rand(k as i32, 71) }, f32::from(holds as u8), frame.head, f32::from(it.way as u8)),
@@ -675,7 +688,9 @@ fn feel(
         let busy = mood.kind == Kind::Cheer && mood.lasts();
         if let Some(felt) = felt.filter(|f| !busy || f.kind != Kind::Clap && f.much >= mood.much) {
             *mood = Mood { kind: felt.kind, age: 0.0, much: felt.much };
-            now.mood = Vec4::new(felt.kind as u8 as f32, it.clock, felt.much, 0.0);
+            // Arms that are up for the lamps stay there until the cheer.
+            let up = it.lamps == 4 && now.mood.x == Kind::Ready as u8 as f32;
+            now.mood = Vec4::new(felt.kind as u8 as f32, it.clock, felt.much, f32::from(u8::from(up)));
             now.spot = felt.at;
             told = true;
         }
@@ -733,7 +748,9 @@ fn watch_car(w: &World, now: &mut Moods, it: &mut Memory, dt: f32) -> bool {
     let here = at(w.road, car.x, 0.0, car.s);
     let speed = (here - std::mem::replace(&mut it.car, here)) / dt.max(0.001);
     // Nobody stares at somebody on foot, or at a car that only stands there.
-    let rolls = w.foot.is_none() && w.car.speed.abs() > if it.rolls { 2.0 } else { 4.5 };
+    // Where everybody has a car, one that only looks for a place to park is nothing to stare at either.
+    let (from, to) = if w.road.is_meet() { (9.0, 6.0) } else { (4.5, 2.0) };
+    let rolls = w.foot.is_none() && w.car.speed.abs() > if it.rolls { to } else { from };
     let turned = rolls != std::mem::replace(&mut it.rolls, rolls);
     if turned {
         (now.eyes.z, now.eyes.w) = (f32::from(u8::from(rolls)), it.clock);
@@ -766,6 +783,8 @@ fn on_the_road(w: &World, events: impl Iterator<Item = Event>, it: &mut Memory, 
         felt = match lamps {
             0 => None,
             4 if before == 0 => None,
+            // They count on by themselves.
+            2 | 3 if before == lamps - 1 => None,
             4 => Some(Felt::new(Kind::Cheer, 0.9).around(start, 130.0)),
             _ => Some(Felt::new(Kind::Ready, lamps as f32).around(start, 130.0)),
         };

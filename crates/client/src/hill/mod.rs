@@ -128,16 +128,17 @@ const PLACES: [(f32, f32, u32); 13] = [
 
 pub fn crowd() -> Vec<Vec<Seat>> {
     const WAYS: [Way; 7] = [Way::Wave, Way::Any, Way::Dance, Way::Film, Way::Wave, Way::Any, Way::Spy];
-    let rows = Rows { road: ROAD, x: 14.9, y: -0.06, deep: 1.0, apart: 1.3, ways: &WAYS };
-    let mut all: Vec<Vec<Seat>> = PLACES.iter().enumerate().map(|(i, &(side, s, count))| rows.fill(side, s, count, 700 + i as u32)).collect();
+    let rows = Rows { road: ROAD, x: 14.9, y: 0.0, deep: 1.0, apart: 1.3, ways: &WAYS };
+    let mut all: Vec<Vec<Seat>> = PLACES.iter().enumerate().map(|(i, &(side, s, count))| rows.over(ground::lawn, side, s, count, 700 + i as u32)).collect();
     for (i, side) in [-1.0f32, 1.0].into_iter().enumerate() {
-        all.push(rows.fill(side, sim::COURSE_LENGTH - 26.0, 18, 740 + i as u32));
+        all.push(rows.over(ground::lawn, side, sim::COURSE_LENGTH - 26.0, 18, 740 + i as u32));
     }
     // Whoever built the ramp, with a cup of tea and no doubts at all.
     let builder = "body=broad; skin=plain:copper; hair=short:silver; face=handlebar:silver; hat=flat_cap:olive/brown; top=polo:teal/cream; bottoms=chinos:brown/tan; shoes=boots:brown/ink";
-    all.push(sim::downhill::RAMPS.iter().map(|r| {
-        Seat::new(Character::from_text(builder), beside(ROAD, 13.9, 0.0, r.lip - r.long - 3.0, 0.4), Way::Nod).with(Holds::Cup)
-    }).collect());
+    // Each a place of his own, as nobody is seen from further away than 200 m.
+    all.extend(sim::downhill::RAMPS.iter().map(|r| {
+        vec![Seat::new(Character::from_text(builder), beside(ROAD, 14.6, ground::lawn(14.6, r.lip - r.long - 3.0), r.lip - r.long - 3.0, 0.4), Way::Nod).with(Holds::Cup)]
+    }));
     all
 }
 

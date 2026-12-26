@@ -289,7 +289,7 @@ fn lawn(m: &mut Shape) {
             it.rod(v(side, 0.02, -0.42), v(side, 0.95, 0.68), 0.025, 5, TIMBER);
         }
         it.rod(v(-0.38, 0.95, 0.68), v(0.38, 0.95, 0.68), 0.025, 5, TIMBER).rod(v(-0.38, 0.44, -0.64), v(0.38, 0.44, -0.64), 0.025, 5, TIMBER);
-        m.add(&it, stand(x, 0.02, s, (rand(i as i32, 2510) - 0.5) * 0.3));
+        m.add(&it, stand(x, 0.02, s, aslant(i)));
     }
     // Blankets, with a basket or a radio.
     for (i, (x, s)) in [(-1.6f32, -119.4f32), (1.9, -114.8), (17.0, -118.2), (-17.4, -116.0)].into_iter().enumerate() {
@@ -545,11 +545,16 @@ fn around() -> Shape {
 
 // ------------------------------------------------------------------- People
 
+/// How a deck chair is turned, and whoever is in it.
+fn aslant(i: usize) -> f32 {
+    (rand(i as i32, 2510) - 0.5) * 0.3
+}
+
 pub fn crowd() -> Vec<Vec<Seat>> {
     let who = |i: i32| Character::bystander(i as u32 * 43 + 8117);
     let mut out = Vec::new();
     for (i, (x, s)) in CHAIRS.into_iter().enumerate().filter(|(i, _)| i * 5 % 12 < 8) {
-        out.push(Seat::new(who(i as i32), stand(x, 0.34, s - 0.02, 0.0), Way::Sit).with(if i % 3 == 0 { Holds::Cup } else { Holds::Nothing }));
+        out.push(Seat::new(who(i as i32), stand(x, 0.02, s, aslant(i)) * Transform::from_xyz(0.0, 0.47, 0.15), Way::Lounge).with(if i % 3 == 0 { Holds::Cup } else { Holds::Nothing }));
     }
     // Around the fire, at the rail, and on their feet behind the chairs.
     for (i, (x, s, turn)) in [

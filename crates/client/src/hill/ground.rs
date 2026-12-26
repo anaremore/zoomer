@@ -69,11 +69,19 @@ fn land(p: Vec2) -> (f32, f32) {
     (y.max(VALLEY + 2.0), near)
 }
 
+/// How far out the first strip of the meadow goes.
+const MEADOW_AT: f32 = 17.0;
+
 /// How high the ground beside the road is, seen from the road at that place.
 pub fn beside(x: f32, s: f32) -> f32 {
     let p = at(ROAD, x, 0.0, s);
     let t = ((x.abs() - 15.0) / (STRIP - 15.0)).clamp(0.0, 1.0);
     (land(p.xz()).0 - p.y) * t * t * (3.0 - 2.0 * t)
+}
+
+/// The same where people stand: the first strip of the meadow is flat from the shoulder to its other side.
+pub fn lawn(x: f32, s: f32) -> f32 {
+    (beside(x.signum() * MEADOW_AT, s) - 0.06) * (x.abs() - 13.4) / (MEADOW_AT - 13.4)
 }
 
 /// A pine with three skirts.
@@ -264,7 +272,7 @@ fn road(from: f32, to: f32) -> Shape {
         }
     }
     // The meadow beside it, in rows as long as a mower likes them.
-    let xs = [13.4, 17.0, 23.0, 32.0, 44.0, STRIP];
+    let xs = [13.4, MEADOW_AT, 23.0, 32.0, 44.0, STRIP];
     let steps = ((to - from) / 10.0) as i32;
     for side in [-1.0f32, 1.0] {
         let line: Vec<Vec<Vec3>> = (0..=steps).map(|i| {

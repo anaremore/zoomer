@@ -63,7 +63,7 @@ pub fn guests() -> Vec<Seat> {
     // Nobody can bump into a guest, so they stand where one hardly walks: in corners, or close to something solid. The
     // runners and the aisle of the machines are free.
     // Around the tables, at the outer corners of the railings.
-    on(33, (-6.05, -83.1), cards, Way::Nod, Holds::Nothing);
+    on(33, (-6.16, -82.99), cards, Way::Nod, Holds::Nothing);
     on(34, (6.05, -83.1), cards, Way::Any, Holds::Cup);
     on(35, (6.05, -94.9), cards, Way::Nod, Holds::Nothing);
     on(36, (-9.1, -95.8), poker, Way::Any, Holds::Cup);

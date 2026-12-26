@@ -385,7 +385,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
         let at = stand(x, HIGH, meet::TO + 1.0 + r(2) * 1.6, PI + (r(3) - 0.5) * 0.8 + x * 0.008);
         Seat::new(who(i + 100), at, WAYS[(i as usize * 4 + 1) % WAYS.len()])
     });
-    vec![left, right, front.collect()]
+    vec![left, right, front.collect()].into_iter().map(|all: Vec<Seat>| all.into_iter().map(|it| it.simpler(0.008)).collect()).collect()
 }
 
 // --------------------------------------------------------------- What moves
