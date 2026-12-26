@@ -156,20 +156,17 @@ pub fn plugin(app: &mut App) {
 
 struct Fonts {
     bold: Handle<Font>,
-    medium: Handle<Font>,
 }
 
 impl Fonts {
     fn new(assets: &AssetServer) -> Self {
         Self {
             bold: assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf"),
-            medium: assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf"),
         }
     }
 
-    fn write(&self, text: impl ToString, heavy: bool, size: f32, color: Color) -> (Text, TextFont, TextColor) {
-        let font = if heavy { &self.bold } else { &self.medium };
-        (Text::new(text.to_string()), TextFont { font: font.clone().into(), font_size: FontSize::Px(size), ..default() }, TextColor(color))
+    fn write(&self, text: impl ToString, size: f32, color: Color) -> (Text, TextFont, TextColor) {
+        (Text::new(text.to_string()), TextFont { font: self.bold.clone().into(), font_size: FontSize::Px(size), ..default() }, TextColor(color))
     }
 }
 
@@ -188,7 +185,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         ..default()
     };
     commands.spawn((Dash, top, Visibility::Hidden)).with_children(|all| {
-        all.spawn((Label::Score, fonts.write("0", true, 76.0, CREAM), shadow(4.0), UiTransform::default()));
+        all.spawn((Label::Score, fonts.write("0", 76.0, CREAM), shadow(4.0), UiTransform::default()));
         all.spawn((
             Combo,
             Node { align_items: AlignItems::Center, column_gap: px(12), margin: UiRect::top(px(-14)), padding: UiRect::axes(px(14), px(0)), ..default() },
@@ -197,7 +194,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         .with_children(|row| {
             // As wide as the widest, so that nothing moves.
             row.spawn(Node { width: px(58), justify_content: JustifyContent::Center, ..default() })
-                .with_children(|it| _ = it.spawn((Label::Times, fonts.write("", true, 34.0, ACCENT))));
+                .with_children(|it| _ = it.spawn((Label::Times, fonts.write("", 34.0, ACCENT))));
             row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(5), ..default() }).with_children(|it| {
                 it.spawn(Node { column_gap: px(5), ..default() }).with_children(|pips| {
                     for i in 0..STEP {

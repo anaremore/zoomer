@@ -217,27 +217,26 @@ pub fn stall(m: &mut Shape, which: usize) {
 }
 
 /// A bell tower, as on a hill with a club house.
-pub fn bell_tower(m: &mut Shape, base: Vec3, seed: i32) {
+pub fn bell_tower(m: &mut Shape, seed: i32) {
     let wall = any(&PLASTER, scatter(seed, 3));
-    let at = |x: f32, y: f32, z: f32| base + v(x, y, z);
-    m.cube(at(0.0, 4.4, 0.0), v(4.0, 12.8, 4.0), wall);
-    m.cube(at(0.0, -0.4, 0.0), v(4.3, 3.2, 4.3), STONE[1]);
+    m.cube(v(0.0, 4.4, 0.0), v(4.0, 12.8, 4.0), wall);
+    m.cube(v(0.0, -0.4, 0.0), v(4.3, 3.2, 4.3), STONE[1]);
     for y in [6.3, 10.8] {
-        m.cube(at(0.0, y, 0.0), v(4.4, 0.36, 4.4), COPING);
+        m.cube(v(0.0, y, 0.0), v(4.4, 0.36, 4.4), COPING);
     }
     // The bell hangs between four posts.
     for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        m.cube(at(x * 1.55, 12.4, z * 1.55), v(0.8, 3.0, 0.8), wall);
+        m.cube(v(x * 1.55, 12.4, z * 1.55), v(0.8, 3.0, 0.8), wall);
     }
-    m.lathe(at(0.0, 11.7, 0.0), &[(0.95, 0.0), (0.8, 0.25), (0.6, 0.8), (0.45, 1.3), (0.0, 1.5)], 10, |_| BRONZE);
-    m.rod(at(0.0, 13.1, 0.0), at(0.0, 14.0, 0.0), 0.08, 4, DARK);
-    m.cube(at(0.0, 14.1, 0.0), v(4.5, 0.5, 4.5), COPING);
-    m.block_at(base.x, (base.y + 14.35, base.y + 17.2), (2.6, base.z - 2.6, base.z + 2.6), (0.06, base.z - 0.06, base.z + 0.06), TILE[0]);
-    m.sphere(at(0.0, 17.4, 0.0), Vec3::splat(0.32), (4, 6), |_, _| BRONZE);
+    m.lathe(v(0.0, 11.7, 0.0), &[(0.95, 0.0), (0.8, 0.25), (0.6, 0.8), (0.45, 1.3), (0.0, 1.5)], 10, |_| BRONZE);
+    m.rod(v(0.0, 13.1, 0.0), v(0.0, 14.0, 0.0), 0.08, 4, DARK);
+    m.cube(v(0.0, 14.1, 0.0), v(4.5, 0.5, 4.5), COPING);
+    m.block_at(0.0, (14.35, 17.2), (2.6, -2.6, 2.6), (0.06, -0.06, 0.06), TILE[0]);
+    m.sphere(v(0.0, 17.4, 0.0), Vec3::splat(0.32), (4, 6), |_, _| BRONZE);
     // Narrow windows up the two sides that are seen.
     for y in [4.2, 8.4] {
-        m.cube(at(0.0, y, 2.0), v(0.9, 1.7, 0.14), COPING).cube(at(0.0, y, 2.05), v(0.5, 1.3, 0.14), SHADE);
-        m.cube(at(-2.0, y, 0.0), v(0.14, 1.7, 0.9), COPING).cube(at(-2.05, y, 0.0), v(0.14, 1.3, 0.5), SHADE);
+        m.cube(v(0.0, y, 2.0), v(0.9, 1.7, 0.14), COPING).cube(v(0.0, y, 2.05), v(0.5, 1.3, 0.14), SHADE);
+        m.cube(v(-2.0, y, 0.0), v(0.14, 1.7, 0.9), COPING).cube(v(-2.05, y, 0.0), v(0.14, 1.3, 0.5), SHADE);
     }
 }
 

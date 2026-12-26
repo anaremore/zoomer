@@ -359,9 +359,9 @@ fn clap(open: f32) -> Transform {
 /// Steps that the lamps are on and the wood creaks before a front goes down. It stands for three seconds.
 const WARNING: u32 = TICK_RATE * 5 / 2;
 
-/// Whether a front goes down within so many steps from now.
-fn is_about_to_fall(front: usize, tick: u32, steps: u32) -> bool {
-    fallen(front, tick) < 0.1 && (1..=6).any(|k| fallen(front, tick + steps * k / 6) > 0.12)
+/// Whether a front goes down within that time.
+fn is_about_to_fall(front: usize, tick: u32) -> bool {
+    fallen(front, tick) < 0.1 && (1..=6).any(|k| fallen(front, tick + WARNING * k / 6) > 0.12)
 }
 
 pub fn animate(time: Res<Time>, game: Res<Game>, torn: Res<Torn>, lit: Res<Lit>, mut things: Query<(&Show, &mut Transform)>) {
@@ -385,7 +385,7 @@ pub fn animate(time: Res<Time>, game: Res<Game>, torn: Res<Torn>, lit: Res<Lit>,
             }
             Show::Lamp(i, side) => {
                 // A steady light, as some people can't stand quick flashes. The same for the ring.
-                let on = is_about_to_fall(i, tick, WARNING);
+                let on = is_about_to_fall(i, tick);
                 *t = there(0.0, 0.0, FRONTS[i])
                     * Transform::from_rotation(Quat::from_rotation_x(fallen(i, tick)))
                     * Transform::from_xyz(side * (FRONT.1 - 0.4), FRONT.0 + 0.5, 0.0).with_scale(Vec3::splat(if on { 0.55 } else { 0.0 }));
@@ -586,7 +586,7 @@ pub fn warn(
             play.write(Play(shots::landing(1.4, 0.7).placed(0.0, faint)));
             dust(&mut air, there(0.0, 0.0, s + -FRONT.0 / 2.0), Vec2::new(FRONT.1, FRONT.0 / 2.0), 14, 0xF1CF9A);
         }
-        let creaks = |tick: u32| is_about_to_fall(i, tick, WARNING);
+        let creaks = |tick: u32| is_about_to_fall(i, tick);
         if near && !creaks(old) && creaks(w.tick) {
             play.write(Play(shots::snap(false).placed(0.0, faint)));
         }
