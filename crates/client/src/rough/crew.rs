@@ -341,7 +341,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
             (17.4, 0.14, 2599.6, Way::Film, right + 0.6), (16.4, 0.14, 2607.6, Way::Call, right + 0.5), (17.6, 0.14, 2608.8, Way::Nod, right + 0.1),
             (18.3, 0.14, 2610.2, Way::Film, right - 0.5), (20.4, 6.36, 2591.0, Way::Spy, PI - 0.4),
         ], 0),
-        // Lookouts on the freeway, and one on a bucket at the first block.
+        // Lookouts on the freeway, and one on a crate at the first block.
         people(&[(-15.4, 9.0, 1561.1, Way::Spy, PI), (15.6, 9.0, 1561.1, Way::Spy, PI + 0.3)], 5),
         people(&[(17.0, 0.55, 262.0, Way::Spy, PI - 0.6), (17.4, 0.14, 262.8, Way::Call, right + 0.8)], 8),
         people(&[(-17.2, 0.14, 1713.0, Way::Spy, PI + 0.5)], 9),
@@ -443,9 +443,13 @@ fn boombox() -> Shape {
 
 pub(super) fn build(plot: &mut Plot) {
     plot.put(&trailer(), GREEN.0, 0.0, GREEN.1, 0.0);
-    let mut bucket = Shape::new();
-    bucket.lathe(Vec3::ZERO, &[(0.24, 0.0), (0.19, 0.41), (0.0, 0.41)], 12, |_| CREAM);
-    plot.put(&bucket, 17.0, 0.14, 262.0, 0.0);
+    // Room for both feet of whoever looks out from it, and turned as he is.
+    let mut wood = Shape::new();
+    wood.cube(v(0.0, 0.205, 0.0), v(0.66, 0.41, 0.60), 0x7E553F);
+    for y in [0.09, 0.32] {
+        wood.cube(v(0.0, y, 0.0), v(0.70, 0.17, 0.64), 0xB08058);
+    }
+    plot.put(&wood, 17.0, 0.14, 262.0, -0.6);
     // Parked at the curb with nothing to prove.
     for (n, (x, s)) in [(17.6, 1222.0), (-17.4, 2585.0), (17.4, 2154.0)].into_iter().enumerate() {
         let mut car = lowrider(CANDY[n + 1], n as u32 + 1);

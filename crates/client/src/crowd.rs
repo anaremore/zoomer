@@ -159,6 +159,9 @@ pub enum Holds {
     Fan,
     Phone,
     Umbrella,
+    /// Something of their own in the right hand, or in both: see `Seat::wearing`.
+    Tool,
+    Tools,
 }
 
 /// Somebody who watches.
@@ -203,6 +206,12 @@ impl Seat {
     }
 
     pub fn wearing(mut self, joint: Joint, what: Shape) -> Self {
+        // A hand with something in it doesn't go into a pocket or up to the head.
+        self.holds = match joint {
+            Joint::HandL => Holds::Tools,
+            Joint::HandR if self.holds != Holds::Tools => Holds::Tool,
+            _ => self.holds,
+        };
         self.wears.push((joint, what));
         self
     }

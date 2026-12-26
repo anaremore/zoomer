@@ -50,6 +50,9 @@ const PHONE: f32 = 3.0;
 const SHOTS: f32 = 23.0;
 const APART: f32 = 0.7;
 const UMBRELLA: f32 = 4.0;
+/// Something of their own in the right hand, or in both.
+const TOOL: f32 = 5.0;
+const TOOLS: f32 = 6.0;
 
 // `crowd::Way`.
 const WAVE: f32 = 1.0;
@@ -70,7 +73,7 @@ const LOUNGE: f32 = 15.0;
 
 /// The arms of somebody who films, who looks at the picture, who looks through binoculars, and with a phone at the ear.
 /// Then how much that changes with a longer upper arm and with wider shoulders, so that the hands of all are in place.
-const FILMS: mat3x4<f32> = mat3x4<f32>(vec4<f32>(1.60, 0.08, 1.16, 0.42), vec4<f32>(-5.57, -1.53, 8.34, -1.22), vec4<f32>(1.64, 2.04, -1.13, 1.80));
+const FILMS: mat3x4<f32> = mat3x4<f32>(vec4<f32>(1.50, 0.10, 1.18, 0.41), vec4<f32>(-5.25, -1.25, 7.82, -1.39), vec4<f32>(1.84, 2.05, -1.25, 2.08));
 const CHECKS: mat3x4<f32> = mat3x4<f32>(vec4<f32>(0.55, 0.21, 1.80, 0.51), vec4<f32>(-2.29, 1.19, 5.21, -0.69), vec4<f32>(1.66, -1.97, -1.65, 3.33));
 const SPIES: mat3x4<f32> = mat3x4<f32>(vec4<f32>(1.67, -0.09, 1.25, 0.58), vec4<f32>(-6.53, -2.65, 11.32, -1.35), vec4<f32>(1.31, 1.73, -0.18, 1.66));
 const CALLS: mat3x4<f32> = mat3x4<f32>(vec4<f32>(1.74, -0.32, 2.24, 0.38), vec4<f32>(-1.93, 0.13, 3.80, 0.22), vec4<f32>(0.67, 2.23, -0.32, 2.01));
@@ -149,6 +152,11 @@ fn waves(r: f32, t: f32) -> vec4<f32> {
     return vec4<f32>(0.30, 1.25 + 0.65 * high, 1.62 - 0.74 * high + 0.40 * swing, -1.57);
 }
 
+/// The same with a paddle in each hand, far out to the sides and upright, so that whoever comes sees both of them.
+fn signals(r: f32, t: f32) -> vec4<f32> {
+    return vec4<f32>(0.10, 1.15, 0.55 + 0.40 * sin(t * 5.0 + r * 9.0), -1.57);
+}
+
 /// Which leg somebody stands on: 1 is the right one and -1 the other. They change with one quick, soft move.
 fn weight(r: f32, t: f32) -> f32 {
     let steps = t / (4.5 + 3.0 * chance(r, 1.0)) + r * 50.0;
@@ -206,7 +214,7 @@ fn idle(guest: Guest, t: f32) -> Pose {
         let hot = during(turn, 0.1, 0.7, 0.05);
         it.right = mix(vec4<f32>(0.15, 0.14, 0.9, 0.2), vec4<f32>(0.73, 0.54, 2.10 + 0.22 * sin(t * 13.0), 0.12), hot);
         it.head.y += hot * 0.08;
-    } else if (who.w == 0.0 || who.w == WAVE || who.w == RAVE) && who.y != PHONE {
+    } else if (who.w == 0.0 || who.w == WAVE || who.w == RAVE) && who.y != PHONE && who.y < TOOL {
         if habit < 0.18 && who.w != WAVE {
             // Arms folded.
             it.right = vec4<f32>(0.42 + breath * 0.02, 0.10, 1.62, 0.95);
@@ -220,6 +228,10 @@ fn idle(guest: Guest, t: f32) -> Pose {
         if who.w != WAVE {
             it = busy(it, r, t, chance(r, floor(turns) + 60.0), during(turn, 0.1, 0.27, 0.05), leg);
         }
+    } else if who.y == TOOL && who.w == 0.0 {
+        // The hand is taken, so a foot has to do.
+        let what = chance(r, floor(turns) + 60.0);
+        it = busy(it, r, t, select(1.0, what, what > 0.52), during(turn, 0.1, 0.27, 0.05), leg);
     }
     return it;
 }
@@ -255,12 +267,21 @@ fn busy(was: Pose, r: f32, t: f32, what: f32, does: f32, leg: f32) -> Pose {
     return it;
 }
 
+/// How long somebody is glad.
+fn cheers(r: f32, much: f32) -> f32 {
+    return (2.0 + 4.0 * much) * (0.7 + 0.6 * chance(r, 10.0));
+}
+
+/// A quiet one only gets applause from most of them.
+fn applauds(r: f32, much: f32) -> bool {
+    return chance(r, 6.0) > 0.15 + much * 1.7;
+}
+
 fn cheer(r: f32, t: f32, much: f32) -> Pose {
     let beat = t * (5.6 + 1.6 * chance(r, 5.0)) + r * 6.0;
     let high = abs(sin(beat));
     let style = chance(r, 6.0);
-    // A quiet one only gets applause from most of them.
-    if style > 0.15 + much * 1.7 {
+    if applauds(r, much) {
         let h = hands(sqrt(high));
         return Pose(h, h, vec4<f32>(0.0, 0.06, 0.03, 0.0), STILL, STILL, STILL, STILL);
     }
@@ -293,10 +314,11 @@ fn clap(r: f32, t: f32) -> Pose {
     return Pose(h, h, vec4<f32>(0.0, 0.03, 0.02, 0.03 * sin(t * 3.0 + r * 9.0)), vec4<f32>(0.04, 0.08, 0.0, 0.0), STILL, STILL, STILL);
 }
 
-/// All together, once for each lamp and twice in between. More of them the more lamps are on, and they stay up until it begins.
+/// All together, once for each lamp and twice in between. More of them the more lamps are on, and their arms stay up until it
+/// begins, wide enough for any hat between them.
 fn ready(r: f32, t: f32, lamps: f32) -> Pose {
     let apart = sqrt(abs(sin(t * 6.2832)));
-    let h = vec4<f32>(2.75, 0.42 - 0.62 * apart, 0.12, 0.0);
+    let h = vec4<f32>(2.60 + 0.20 * apart, -0.30 - 0.22 * apart, 0.45 - 0.30 * apart, 0.0);
     let joins = select(select(3.0, 2.0, r < 0.75), 1.0, r < 0.45) + 0.12 * chance(r, 8.0);
     let up = smoothstep(joins, joins + 0.3, t + lamps);
     let low = hands(apart);
@@ -341,27 +363,27 @@ fn dance(who: vec4<f32>, t: f32) -> Pose {
 }
 
 /// Raises a phone, holds it still, takes one picture, lowers it and looks at it. Whoever comes by at speed is filmed, that
-/// is `passing`. Everybody has a moment of their own for the light, so that there is never more than one of them in `APART`.
-fn photo(was: Pose, guest: Guest, t: f32, passing: f32, yaw: f32) -> Pose {
+/// is `films`, with the body turned by `turn`. Everybody has a moment of their own for the light, so that there is never more than one of them in `APART`.
+fn photo(was: Pose, guest: Guest, t: f32, films: f32, turn: f32) -> Pose {
     var it = was;
     let r = guest.who.x;
     let u = fract(t / (SHOTS * APART) + r) * SHOTS * APART;
     let aims = during(u, 2.8, 6.5, 0.4);
-    let up = max(aims, passing);
-    let check = during(u, 6.9, 9.8, 0.4) * (1.0 - passing);
-    let films = fitted(FILMS, guest);
+    let up = max(aims, films);
+    let check = during(u, 6.9, 9.8, 0.4) * (1.0 - films);
+    let raised = fitted(FILMS, guest);
     let checks = fitted(CHECKS, guest);
     // A third of them hold it upright, in one hand.
     let alone = u32(r * SHOTS) % 3u == 0u;
-    it.right = mix(mix(LOW, checks, check), films, up);
-    it.left = select(mix(mix(it.left, checks, check), films, up), POCKET, alone);
+    it.right = mix(mix(LOW, checks, check), raised, up);
+    it.left = select(mix(mix(it.left, checks, check), raised, up), POCKET, alone);
     it.head = mix(it.head, vec4<f32>(0.0, -0.42, -0.03, 0.04), check);
-    it.head = mix(it.head, vec4<f32>(0.0, 0.0, 0.03, 0.05 * sin(t * 1.3 + r * 40.0)), aims * (1.0 - passing));
+    it.head = mix(it.head, vec4<f32>(0.0, 0.0, 0.03, 0.05 * sin(t * 1.3 + r * 40.0)), aims * (1.0 - films));
     // Some go down a little for a better picture.
     let low = 0.24 * up * step(0.55, chance(r, 15.0));
     it.legs = vec4<f32>(low, 2.0 * low, 0.0, it.legs.w * (1.0 - up));
-    it.body.y = passing * yaw * 0.35;
-    it.does = vec4<f32>(mix(mix(-1.1, -0.75, check), 0.0, up), step(5.9, u) * step(u, 6.02), max(aims, check) * (1.0 - passing), 0.0);
+    it.body.y = turn * 0.35;
+    it.does = vec4<f32>(mix(mix(-1.1, -0.75, check), 0.0, up), step(5.9, u) * step(u, 6.02), max(aims, check) * (1.0 - films), 0.0);
     return it;
 }
 
@@ -419,14 +441,19 @@ fn putt(t: f32) -> Pose {
 }
 
 /// What somebody does with `seen` of their mind on a car, which is that far round to the left, and `passing` if it moves.
-fn ways(guest: Guest, t: f32, seen: f32, passing: f32, yaw: f32, wild: f32) -> Pose {
+/// `films` is how sure somebody with a phone is that this has to be filmed.
+fn ways(guest: Guest, t: f32, seen: f32, passing: f32, films: f32, yaw: f32, wild: f32) -> Pose {
     let who = guest.who;
     let r = who.x;
     let way = who.w;
     var it = idle(guest, t);
     let beat = t * 6.2832 * crowd.near.z * 0.5 + r;
     let turn = fract(t / (8.0 + 6.0 * chance(r, 3.0)) + r * 7.0);
-    if way == WAVE {
+    if way == WAVE && who.y == TOOLS {
+        let hello = max(during(turn, 0.1, 0.28, 0.04), seen);
+        it.right = mix(it.right, signals(r, t), hello);
+        it.left = mix(it.left, signals(r, t), hello);
+    } else if way == WAVE {
         let hello = max(during(turn, 0.1, 0.28, 0.04), seen);
         it.right = mix(it.right, waves(r, t), hello);
         // The body goes with it a little.
@@ -468,7 +495,7 @@ fn ways(guest: Guest, t: f32, seen: f32, passing: f32, yaw: f32, wild: f32) -> P
         }
         it.legs = vec4<f32>(0.07 + 0.06 * on, 0.14 + 0.12 * on, 0.0, it.legs.w);
     } else if way == FILM || (way == 0.0 && who.y == PHONE) {
-        it = photo(it, guest, t, passing, yaw);
+        it = photo(it, guest, t, films, min(seen, films) * yaw);
     } else if way == SPY {
         it.right = fitted(SPIES, guest);
         it.left = it.right;
@@ -481,7 +508,7 @@ fn ways(guest: Guest, t: f32, seen: f32, passing: f32, yaw: f32, wild: f32) -> P
         it.body.y = 0.35 * sin(t * 0.4 + r * 30.0);
     } else if way == RAVE {
         let pump = cheer(r, t, 0.25 + 0.75 * wild);
-        it = mixed(it, pump, seen);
+        it = mixed(it, pump, passing);
     } else if way == SIT {
         let swing = 0.10 * sin(t * 1.7 + r * 20.0);
         it.legs = vec4<f32>(1.48, 1.40, 0.0, 0.0);
@@ -523,11 +550,11 @@ fn ways(guest: Guest, t: f32, seen: f32, passing: f32, yaw: f32, wild: f32) -> P
         it.left = mix(it.left, vec4<f32>(2.84, -0.81, 1.91, 1.51), lost);
     } else if way == POLISH {
         let up = during(turn, 0.55, 0.78, 0.06);
-        it.left = mix(vec4<f32>(0.62, 0.10, 1.55, 0.60), vec4<f32>(1.55, 0.05, 0.95, 0.35), up);
+        it.left = mix(vec4<f32>(0.62, 0.10, 1.55, 0.60), vec4<f32>(1.16, 0.00, 1.55, 0.10), up);
         it.right = mix(vec4<f32>(0.72 + 0.07 * sin(t * 5.0), 0.12 + 0.06 * cos(t * 5.0), 1.50, 0.72), vec4<f32>(0.45, 0.14, 1.45, 0.45), up);
         it.head = vec4<f32>(mix(it.head.x, 0.18, up), mix(-0.12, 0.22, up), it.head.z, 0.05 * up);
     } else if way == SERVE {
-        it.right = vec4<f32>(0.60, 0.42, 2.38, -0.10);
+        it.right = vec4<f32>(0.60, 0.60, 2.38, -0.10);
         it.left = vec4<f32>(-0.40, 0.30, 1.35, 1.1);
     } else if way == PUTT {
         it = putt(t);
@@ -553,17 +580,26 @@ fn stance(guest: Guest, t: f32) -> Pose {
     let moves = smoothstep(0.0, 0.7, t - crowd.eyes.w - 0.4 * chance(r, 17.0));
     let passing = near * select(1.0 - moves, moves, crowd.eyes.z > 0.5);
     let glance = during(fract(t / (9.0 + 5.0 * chance(r, 17.0)) + r * 5.0), 0.06, 0.22 + 0.16 * (1.0 - smoothstep(3.0, 9.0, away)), 0.05);
-    let seen = max(passing, near * glance);
+    let here = guest.place.z >= crowd.here.x && guest.place.z <= crowd.here.y && (crowd.spot.w == 0.0 || distance(guest.place.xz, crowd.spot.xz) < crowd.spot.w);
+    let snaps = way == FILM || guest.who.y == PHONE;
+    // Whoever has a phone films what the others are glad about, from the first lamp on.
+    var films = passing;
+    let own = t - crowd.mood.y - 0.35 * chance(r, 9.0);
+    if snaps && here && (crowd.mood.x == READY || crowd.mood.x == CHEER) {
+        let ends = select(5.0, cheers(r, crowd.mood.z), crowd.mood.x == CHEER);
+        films = max(films, max(smoothstep(0.0, 0.4, own), step(0.5, crowd.mood.w)) * (1.0 - smoothstep(ends, ends + 0.5, own)));
+    }
+    let seen = max(max(passing, near * glance), select(0.0, near * films, snaps));
     let round = clamp(atan2(-(to.x * c - to.z * s), -(to.x * s + to.z * c)), -1.35, 1.35);
     let wild = clamp(crowd.near.y * 2.0, 0.0, 1.0);
-    var it = ways(guest, t, seen, passing, round, wild);
+    var it = ways(guest, t, seen, passing, films, round, wild);
     // What somebody is busy with goes first.
     let free = 1.0 - it.does.z;
     it.head.x = mix(it.head.x, round - it.body.y, seen * free);
     if !low {
         it.head.y = mix(it.head.y, clamp(atan2(to.y - 0.6, away + 0.5), -0.6, 0.4), seen * free);
     }
-    if guest.place.z >= crowd.here.x && guest.place.z <= crowd.here.y && (crowd.spot.w == 0.0 || distance(guest.place.xz, crowd.spot.xz) < crowd.spot.w) {
+    if here {
         // Nobody turns the head at the same moment.
         let late = 0.3 * chance(r, 8.0);
         let begun = smoothstep(0.0, 0.45, t - crowd.eyes.y - late);
@@ -577,16 +613,19 @@ fn stance(guest: Guest, t: f32) -> Pose {
         it.head.y = mix(it.head.y, clamp(atan2(ball.y - 1.5, gone + 0.5), -0.6, 0.4), looks);
         let since = t - crowd.mood.y;
         let much = crowd.mood.z;
-        let own = since - 0.35 * chance(r, 9.0);
         let before = it;
+        // A phone at the ear or something in one hand leaves the other one to be glad with, but not to clap.
+        let single = way == CALL || guest.who.y == TOOL;
         if crowd.mood.x == CHEER {
             // They see it before the band and their own voices are heard, and go on until those are gone.
-            let long = (2.0 + 4.0 * much) * (0.7 + 0.6 * chance(r, 10.0));
             if crowd.mood.w > 0.0 {
                 // Their arms are still up from the lamps.
                 it = mixed(it, ready(r, 3.0 + since, 1.0), 1.0 - smoothstep(0.22, 0.5, own));
+                if single {
+                    it.left = before.left;
+                }
             }
-            it = mixed(it, cheer(r, t, much), during(own, 0.0, long, 0.22));
+            it = mixed(it, cheer(r, t, much), during(own, 0.0, cheers(r, much), 0.22));
         } else if crowd.mood.x == OOH {
             it = mixed(it, ooh(r, own), during(own, 0.0, 1.5 + 0.8 * chance(r, 10.0), 0.16));
         } else if crowd.mood.x == CLAP {
@@ -595,14 +634,22 @@ fn stance(guest: Guest, t: f32) -> Pose {
             it = mixed(it, ready(r, since, much), during(own, 0.0, 3.0, 0.3));
         }
         // Some things one doesn't put down for that.
-        if way == SPY || way == CALL || way == FILM || guest.who.y == PHONE {
+        let carries = way == SERVE || guest.who.y == TOOLS;
+        if way == SPY || snaps || single || carries {
             it.right = before.right;
             it.does = before.does;
         }
-        // One hand can be glad with a phone in the other, but it can't clap.
-        if way == SPY || guest.who.y == UMBRELLA || (crowd.mood.x != CHEER && (way == FILM || guest.who.y == PHONE)) {
+        if way == SPY || snaps || carries || guest.who.y == UMBRELLA || (single && (crowd.mood.x != CHEER || applauds(r, much))) {
             it.left = before.left;
         }
+        if carries {
+            // They don't bend over it either.
+            it.legs = before.legs;
+            it.head.y = max(it.head.y, -0.08);
+            it.head.z = max(it.head.z, before.head.z);
+        }
+        // Nobody hops with something before the eyes.
+        it = mixed(it, before, select(0.0, smoothstep(-0.6, 0.0, before.does.x), way == SPY || snaps));
         if low {
             it.legs = before.legs;
             it.feet = before.feet;
@@ -616,7 +663,9 @@ fn stance(guest: Guest, t: f32) -> Pose {
     }
     // What is before the eyes or at the ear goes where the head goes, and so do both arms.
     let held = select(smoothstep(-0.6, 0.0, it.does.x), 1.0, way == SPY || way == CALL);
-    if way == SPY || way == CALL || way == FILM || guest.who.y == PHONE {
+    if way == SPY || way == CALL || snaps {
+        // No further than shoulders turn over the hips.
+        it.head.x = mix(it.head.x, clamp(it.head.x, -0.8, 0.8), held);
         it.body.w = 0.67 * it.head.x * held;
         it.head.y *= 1.0 - 0.7 * held;
     }
@@ -627,8 +676,8 @@ fn stance(guest: Guest, t: f32) -> Pose {
     let scare = (1.0 - smoothstep(crowd.near.x * 0.65, crowd.near.x + 0.01, gap)) * smoothstep(8.0, 18.0, sqrt(quick))
         * smoothstep(-1.5, -0.1, soon) * (1.0 - smoothstep(0.4, 0.9, soon));
     if scare > 0.0 && way != PUTT {
-        it.right = mix(it.right, SHIELDS, scale_of(way, scare));
-        it.left = mix(it.left, SHIELDS, select(scare, 0.0, guest.who.y == UMBRELLA));
+        it.right = mix(it.right, SHIELDS, scare * yields(guest.who));
+        it.left = mix(it.left, SHIELDS, select(scare, 0.0, guest.who.y == UMBRELLA || guest.who.y == TOOLS));
         it.head.z += 0.22 * scare * (1.0 - it.body.z);
         if !low && way != LEAN {
             it.body.x += 0.7 * scare;
@@ -638,8 +687,9 @@ fn stance(guest: Guest, t: f32) -> Pose {
     return it;
 }
 
-fn scale_of(way: f32, scare: f32) -> f32 {
-    return select(scare, scare * 0.4, way == FILM || way == SPY);
+/// How far the right hand goes up to protect somebody, with whatever is in it.
+fn yields(who: vec4<f32>) -> f32 {
+    return select(select(1.0, 0.4, who.w == FILM || who.w == SPY), 0.0, who.y >= TOOL);
 }
 
 // Turns around an axis, the same way as `Quat::from_rotation_x` and so on.
