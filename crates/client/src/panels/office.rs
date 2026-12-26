@@ -1,6 +1,6 @@
 //! Those that somebody has to drive: one flat box, and dials like old televisions.
 
-use super::{AMBER, CREAM, Colors, EDGE, FRONT, ICE, INK, Place, craft::{key, knob, lid, plate, recess, tell, vent}, hood, mount, readout, shade, v};
+use super::{AMBER, CREAM, Colors, EDGE, FRONT, ICE, INK, Place, craft::{key, knob, lid, plate, recess, screen, tell, tuner, vent}, hood, mount, shade, v};
 use crate::{art::{Rgb, Shape}, scene::CHROME, signs::Face};
 use bevy::prelude::*;
 
@@ -22,15 +22,14 @@ pub fn police(m: &mut Shape, p: &Place) {
     let shell = p.it.shell;
     boxes(m, p, &Colors { top: shade(shell, 1.12), edge: shade(shell, EDGE), band: 0x8C96AD, low: shade(shell, 0.86) }, [0x4FA8F0, AMBER, shade(shell, 0.8)]);
     // Nobody was that fast. Yet.
-    recess(m, v(0.312, -0.190, FRONT + 0.0005), (Vec2::new(0.077, 0.0265), 0.005), (0.004, 0.007), shade(shell, 1.32), INK);
-    readout(m, v(0.312, -0.190, FRONT + 0.001), v(0.140, 0.040, 0.004), Face::Road, "LOCK 199", ICE);
+    screen(m, v(0.314, -0.190, FRONT + 0.0005), (Vec2::new(0.070, 0.0265), 0.005), (0.004, 0.007), shade(shell, 1.32), (Face::Road, "LOCK 199", ICE));
     for (i, color) in [0x4FA8F0, AMBER, CREAM].into_iter().enumerate() {
         key(m, v(0.264 + i as f32 * 0.048, -0.2375, FRONT), (0.038, 0.024), color, None);
     }
     // The radio, and what the lights on the roof do.
     mount(m, (0.393, 0.28), |m| {
         plate(m, Vec3::ZERO, (Vec2::new(0.130, 0.027), 0.005), 0.007, 0.002, shade(shell, 0.52));
-        readout(m, v(-0.022, 0.0, 0.008), v(0.112, 0.032, 0.003), Face::Road, "DISPATCH", ICE);
+        screen(m, v(-0.022, 0.0, 0.0072), (Vec2::new(0.058, 0.0180), 0.004), (0.002, 0.004), shade(shell, 1.32), (Face::Road, "DISPATCH", ICE));
         for (x, share) in [(-0.104, 0.5), (0.060, 0.2), (0.104, 0.8)] {
             knob(m, v(x, 0.0, 0.007), 0.0150, 0.016, (shade(shell, 1.5), CREAM), share);
         }
@@ -53,14 +52,13 @@ pub fn taxi(m: &mut Shape, p: &Place) {
         m.cube(v(p.middle - p.w * 0.80 + (i as f32 + 0.5) * p.w * 1.6 / count as f32, -0.2815, -0.6475), v(0.026, 0.0165, 0.0050), p.paint);
     }
     // The meter runs, whatever happens.
-    recess(m, v(0.312, -0.190, FRONT + 0.0005), (Vec2::new(0.078, 0.0275), 0.006), (0.005, 0.009), AMBER, INK);
-    readout(m, v(0.312, -0.190, FRONT + 0.001), v(0.140, 0.042, 0.004), Face::Road, "$ 18.00", AMBER);
+    screen(m, v(0.314, -0.190, FRONT + 0.0005), (Vec2::new(0.070, 0.0275), 0.006), (0.004, 0.009), AMBER, (Face::Road, "$ 18.00", AMBER));
     for (i, color) in [AMBER, CREAM, 0xC98B5A].into_iter().enumerate() {
         key(m, v(0.264 + i as f32 * 0.048, -0.2375, FRONT), (0.038, 0.024), color, None);
     }
     mount(m, (0.393, 0.30), |m| {
         plate(m, Vec3::ZERO, (Vec2::new(0.120, 0.028), 0.006), 0.007, 0.002, shade(shell, 1.24));
-        readout(m, v(0.0, 0.0, 0.008), v(0.112, 0.032, 0.003), Face::Road, "AM 1010", 0xFFD890);
+        tuner(m, v(0.0, 0.0, 0.0072), Vec2::new(0.062, 0.0190), shade(shell, 1.7), CREAM, 0.80);
         for (x, share) in [(-0.090, 0.5), (0.090, 0.2)] {
             knob(m, v(x, 0.0, 0.007), 0.0165, 0.016, (shade(shell, 0.62), CREAM), share);
         }
@@ -92,7 +90,7 @@ pub fn sedan(m: &mut Shape, p: &Place) {
     }
     mount(m, (0.393, 0.30), |m| {
         plate(m, Vec3::ZERO, (Vec2::new(0.120, 0.030), 0.008), 0.007, 0.002, shade(shell, 0.52));
-        readout(m, v(0.0, 0.006, 0.008), v(0.112, 0.026, 0.003), Face::Road, "FM 104", 0xFFD890);
+        screen(m, v(0.0, 0.0075, 0.0072), (Vec2::new(0.060, 0.0150), 0.004), (0.002, 0.004), shade(shell, 1.24), (Face::Road, "FM 104", 0xFFD890));
         for (x, share) in [(-0.090, 0.5), (0.090, 0.3)] {
             knob(m, v(x, 0.0, 0.007), 0.0165, 0.015, (shade(shell, 1.24), CREAM), share);
         }

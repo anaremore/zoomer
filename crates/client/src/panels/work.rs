@@ -1,6 +1,6 @@
 //! Those that earn their keep: flat, wide and wiped down once a week.
 
-use super::{AMBER, CREAM, Colors, EDGE, FRONT, INK, Place, RUST, craft::{key, knob, lid, plate, recess, tell, vent}, hood, mount, readout, shade, small_dial, v};
+use super::{AMBER, CREAM, Colors, EDGE, FRONT, INK, Place, RUST, craft::{key, knob, lid, plate, recess, screen, tell, tuner, vent}, hood, mount, shade, small_dial, v};
 use crate::{art::Shape, scene::CHROME, signs::Face};
 use bevy::prelude::*;
 
@@ -20,9 +20,9 @@ pub fn pickup(m: &mut Shape, p: &Place) {
     }
     // A radio that gets one station.
     mount(m, (0.405, 0.34), |m| {
-        plate(m, Vec3::ZERO, (Vec2::new(0.128, 0.034), 0.010), 0.007, 0.002, CHROME);
-        readout(m, v(0.0, 0.006, 0.008), v(0.120, 0.030, 0.004), Face::Road, "AM 540", AMBER);
-        for (x, share) in [(-0.096, 0.55), (0.096, 0.2)] {
+        plate(m, Vec3::ZERO, (Vec2::new(0.128, 0.034), 0.010), 0.007, 0.002, shade(shell, 1.36));
+        tuner(m, v(0.0, 0.0085, 0.0072), Vec2::new(0.066, 0.0165), CHROME, CREAM, 0.12);
+        for (x, share) in [(-0.098, 0.55), (0.098, 0.2)] {
             knob(m, v(x, 0.002, 0.007), 0.0185, 0.018, (shade(shell, 0.80), CREAM), share);
         }
         for i in 0..5 {
@@ -97,7 +97,7 @@ pub fn truck(m: &mut Shape, p: &Place) {
     });
     mount(m, (0.415, 0.74), |m| {
         plate(m, Vec3::ZERO, (Vec2::new(0.140, 0.028), 0.006), 0.006, 0.002, INK);
-        readout(m, v(-0.034, 0.0, 0.007), v(0.110, 0.034, 0.003), Face::Road, "CB 19", AMBER);
+        screen(m, v(-0.034, 0.0, 0.0062), (Vec2::new(0.056, 0.0185), 0.004), (0.002, 0.004), shade(shell, 1.5), (Face::Road, "CB 19", AMBER));
         for (x, share) in [(0.052, 0.4), (0.104, 0.75)] {
             knob(m, v(x, 0.0, 0.006), 0.0165, 0.016, (shade(shell, 1.5), CREAM), share);
         }

@@ -1,7 +1,7 @@
 //! Those that were made to be driven: two domes, and nothing in the way.
 
-use super::{AMBER, Colors, EDGE, FRONT, INK, Place, craft::{eyeball, key, knob, lid, plate, recess, vent}, mount, readout, shade, small_dial, v};
-use crate::{art::Shape, scene::CHROME, signs::{Face, write}};
+use super::{AMBER, CREAM, Colors, EDGE, FRONT, INK, Place, craft::{eyeball, key, knob, lid, plate, recess, screen, tuner, vent}, digital, mount, shade, v};
+use crate::{art::Shape, scene::CHROME, signs::Face};
 use bevy::prelude::*;
 
 /// Lamps between the dials that say when to shift, lowest first.
@@ -26,7 +26,7 @@ pub fn coupe(m: &mut Shape, p: &Place) {
     for x in [0.2725, 0.3515] {
         vent(m, v(x, -0.191, FRONT + 0.0005), (Vec2::new(0.0365, 0.0255), 0.008), 3, shade(shell, 1.30), shade(shell, 1.75));
     }
-    readout(m, v(0.312, -0.2375, FRONT + 0.002), v(0.112, 0.026, 0.004), Face::Kanit, "PAR 4", p.it.hot);
+    screen(m, v(0.312, -0.2375, FRONT + 0.0005), (Vec2::new(0.052, 0.0135), 0.004), (0.002, 0.005), shade(shell, 1.30), (Face::Kanit, "PAR 4", p.it.hot));
     // The radio, with the heater below it.
     mount(m, (0.388, 0.32), |m| {
         plate(m, v(0.0, 0.0, 0.0), (Vec2::new(0.118, 0.030), 0.008), 0.007, 0.002, shade(shell, 1.42));
@@ -59,13 +59,12 @@ pub fn muscle(m: &mut Shape, p: &Place) {
     for x in [0.2725, 0.3515] {
         eyeball(m, v(x, -0.196, FRONT + 0.0005), 0.0335, CHROME, shade(shell, 1.9));
     }
-    // What it has under the hood, on a plate across all of the car.
+    // The radio it left the factory with. Nobody has heard it over the engine yet.
     mount(m, (0.388, 0.30), |m| {
-        plate(m, Vec3::ZERO, (Vec2::new(0.140, 0.032), 0.006), 0.007, 0.002, p.paint);
-        plate(m, v(0.0, 0.0, 0.007), (Vec2::new(0.046, 0.024), 0.005), 0.004, 0.0015, CHROME);
-        write(m, Face::Slab, "V8", v(0.0, 0.0, 0.0126), 0.036, 0.074, INK);
-        for (x, share) in [(-0.094, 0.62), (0.094, 0.30)] {
-            knob(m, v(x, 0.0, 0.007), 0.0165, 0.017, (shade(shell, 0.80), AMBER), share);
+        plate(m, Vec3::ZERO, (Vec2::new(0.140, 0.032), 0.006), 0.007, 0.002, shade(shell, 1.30));
+        tuner(m, v(0.0, 0.0, 0.0072), Vec2::new(0.066, 0.0205), CHROME, CREAM, 0.64);
+        for (x, share) in [(-0.102, 0.62), (0.102, 0.30)] {
+            knob(m, v(x, 0.0, 0.007), 0.0165, 0.017, (CHROME, INK), share);
         }
     });
     // Switches, all of them down but one.
@@ -80,30 +79,49 @@ pub fn muscle(m: &mut Shape, p: &Place) {
     mount(m, (0.755, 0.50), |m| {
         lid(m, Vec3::ZERO, (Vec2::new(0.215, 0.054), 0.010), shade(shell, 1.04), CHROME);
         m.cube(v(0.0, -0.020, 0.0100), v(0.36, 0.010, 0.0016), p.paint);
+        // What it has under the hood.
+        for side in [-1.0f32, 1.0] {
+            let mut bar = Shape::new();
+            bar.indoors();
+            plate(&mut bar, Vec3::ZERO, (Vec2::new(0.0040, 0.0215), 0.0012), 0.0045, 0.0016, CHROME);
+            m.add(&bar, Transform::from_xyz(0.150 + side * 0.0095, 0.006, 0.0094).with_rotation(Quat::from_rotation_z(-side * 0.46)));
+        }
     });
     mount(m, (-0.340, 0.42), |m| eyeball(m, Vec3::ZERO, 0.036, CHROME, shade(shell, 1.9)));
 }
 
+/// The only one without a needle. Whoever ordered it could not wait for the future.
 pub fn dogleg(m: &mut Shape, p: &Place) {
     let shell = p.it.shell;
     p.body(m, &Colors { top: shade(shell, 1.10), edge: shade(shell, EDGE), band: p.it.hot, low: shade(shell, 0.84) });
     p.column(m, shade(shell, 0.80), CHROME);
-    p.domes(m, 0.101, 3.2, [shade(shell, 0.76), shade(shell, 1.36), shade(shell, 1.10)]);
-    p.dials(m);
-    ladder(m, [p.it.hot, p.it.hot, AMBER, 0xE0533A]);
-    p.hump(m, (0.312, 0.086), -0.150, -0.80, [shade(shell, 0.76), shade(shell, 1.36), shade(shell, 1.10)]);
-    for x in [0.2725, 0.3515] {
-        vent(m, v(x, -0.191, FRONT + 0.0005), (Vec2::new(0.0365, 0.0255), 0.004), 3, shade(shell, 1.36), shade(shell, 1.9));
+    let sides = [shade(shell, 0.76), shade(shell, 1.36), shade(shell, 1.10)];
+    digital::hood(m, sides);
+    digital::cluster(m, shade(shell, 0.62));
+    digital::box_beside(m, sides);
+    let soft = shade(shell, 1.75);
+    for x in [0.2750, 0.3510] {
+        vent(m, v(x, -0.187, FRONT + 0.0005), (Vec2::new(0.0350, 0.0245), 0.003), 4, shade(shell, 1.36), shade(shell, 1.9));
     }
-    readout(m, v(0.312, -0.2375, FRONT + 0.002), v(0.124, 0.026, 0.004), Face::Kanit, "HOLE 18", p.it.hot);
-    // Two more dials for whoever built the engine, and a knob for how much of it there is.
+    // Square keys, and all but one are off.
+    for i in 0..4 {
+        key(m, v(0.2565 + i as f32 * 0.0375, -0.2345, FRONT), (0.0330, 0.0215), soft, (i == 2).then_some(AMBER));
+    }
+    // Warm or cold, up or down, and how much of it.
     mount(m, (0.388, 0.48), |m| {
-        plate(m, Vec3::ZERO, (Vec2::new(0.128, 0.050), 0.016), 0.007, 0.002, shade(shell, 1.20));
-        for (x, share) in [(-0.080, 0.62), (0.002, 0.38)] {
-            small_dial(m, v(x, 0.0, 0.007), 0.036, &p.it, share);
+        plate(m, Vec3::ZERO, (Vec2::new(0.128, 0.0460), 0.004), 0.007, 0.002, shade(shell, 1.36));
+        for (i, share) in [0.72, 0.30].into_iter().enumerate() {
+            let y = 0.0300 - i as f32 * 0.0255;
+            recess(m, v(-0.004, y, 0.0072), (Vec2::new(0.100, 0.0048), 0.0015), (0.0014, 0.0030), shade(shell, 1.8), 0x0C0D15);
+            for k in 0..9 {
+                m.cube(v(-0.084 + k as f32 * 0.020, y - 0.0090, 0.0080), v(if k % 4 == 0 { 0.0030 } else { 0.0016 }, 0.0040, 0.0024), soft);
+            }
+            plate(m, v(-0.088 + share * 0.168, y, 0.0078), (Vec2::new(0.0072, 0.0092), 0.002), 0.012, 0.003, if i == 0 { p.it.hot } else { CREAM });
         }
-        knob(m, v(0.082, 0.0, 0.007), 0.0215, 0.020, (shade(shell, 0.70), p.it.hot), 0.85);
+        for i in 0..5 {
+            key(m, v(-0.088 + i as f32 * 0.044, -0.0275, 0.007), (0.036, 0.022), soft, (i == 1).then_some(p.it.hot));
+        }
     });
-    mount(m, (0.755, 0.50), |m| lid(m, Vec3::ZERO, (Vec2::new(0.215, 0.054), 0.010), shade(shell, 1.06), CHROME));
-    mount(m, (-0.335, 0.42), |m| eyeball(m, Vec3::ZERO, 0.036, shade(shell, 1.36), shade(shell, 1.9)));
+    mount(m, (0.755, 0.50), |m| lid(m, Vec3::ZERO, (Vec2::new(0.215, 0.054), 0.005), shade(shell, 1.06), INK));
+    mount(m, (-0.335, 0.42), |m| vent(m, Vec3::ZERO, (Vec2::new(0.054, 0.032), 0.003), 4, shade(shell, 1.36), shade(shell, 1.9)));
 }

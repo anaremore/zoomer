@@ -9,6 +9,8 @@ use super::{INK, shade, v};
 use crate::{
     art::{Rgb, Shape},
     bodywork::{Frame, outline},
+    lettering::blocks,
+    signs::{Face, write},
 };
 
 /// How much lighter an edge is that looks up, and how much darker one that looks down.
@@ -115,6 +117,45 @@ pub fn recess(m: &mut Shape, at: Vec3, frame: Frame, (rim, out): (f32, f32), col
     m.skin(&[front, inner.clone()], |_, _| Some(color));
     m.skin(&[inner, low.clone()], |_, _| Some(shade(floor, 0.6)));
     fill(m, &low, floor);
+}
+
+/// Letters that glow at the bottom of a dark window.
+pub fn screen(m: &mut Shape, at: Vec3, frame: Frame, edge: (f32, f32), rim: Rgb, (face, text, color): (Face, &str, Rgb)) {
+    recess(m, at, frame, edge, rim, INK);
+    let was = m.number();
+    let (w, h) = ((frame.0.x - edge.0) * 2.0, (frame.0.y - edge.0) * 2.0);
+    write(m.glowing(), face, text, at + Vec3::Z * (FLOOR + 0.0015), h * 0.80, w * 0.84, color);
+    m.numbered(was);
+}
+
+/// The window of an old radio: a scale of fine marks, and the pointer on the only station that comes in here.
+pub fn tuner(m: &mut Shape, at: Vec3, half: Vec2, rim: Rgb, marks: Rgb, share: f32) {
+    recess(m, at, (half, 0.005), (0.0028, 0.0052), rim, INK);
+    let was = m.number();
+    m.glowing();
+    let (w, h) = ((half.x - 0.0028) * 0.86, half.y - 0.0028);
+    let mut line = |x: f32, (low, high): (f32, f32), wide: f32, z: f32, color: Rgb| {
+        let q = |x: f32, y: f32| at + v(x, y, FLOOR + z);
+        m.quad(q(x - wide, low), q(x + wide, low), q(x + wide, high), q(x - wide, high), color);
+    };
+    line(0.0, (-h * 0.34, -h * 0.34 + 0.0012), w, 0.0015, marks);
+    for i in 0..=24 {
+        let long = if i % 6 == 0 { 0.62 } else if i % 2 == 0 { 0.22 } else { 0.0 };
+        line(w * (i as f32 / 12.0 - 1.0), (-h * 0.34, h * long), 0.0006, 0.0015, marks);
+    }
+    line(w * (share * 2.0 - 1.0), (-h * 0.78, h * 0.86), 0.0013, 0.0030, super::AMBER);
+    m.numbered(was);
+}
+
+/// A word that stands off what it is on, in the same material: the light catches its front, and it is dark below and
+/// to the right. `high` is how large the line is, and `most` how wide it may get.
+pub fn raised(m: &mut Shape, face: Face, text: &str, at: Vec3, (high, most): (f32, f32), color: Rgb) {
+    let mut it = Shape::new();
+    it.numbered(m.number());
+    let deep = high * 0.11;
+    let wide = blocks(&mut it, face, text, high, v(deep * 0.6, -deep * 0.8, -deep), (shade(color, 1.12), shade(color, 0.40)));
+    let narrow = (most / wide).min(1.0);
+    m.add(&it, Transform::from_translation(at + Vec3::Z * deep).with_scale(Vec3::new(narrow, (narrow / 0.86).min(1.0), 1.0)));
 }
 
 /// Turned like a pot, but lying with its opening to the driver. The profile is radius and how far out.

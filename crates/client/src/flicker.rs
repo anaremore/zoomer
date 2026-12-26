@@ -244,6 +244,9 @@ fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
         let turned = Quat::from_rotation_x(-0.38);
         m.add(&crate::panels::steering_wheel(kind, who.arms().hands), Transform::from_translation(fit.eye + garage::steering(kind)).with_rotation(turned));
     }
+    if crate::panels::digital::has(kind) {
+        m.add(&crate::cluster::all_on(), Transform::from_translation(fit.eye));
+    }
     // The glass of the mirrors, in a color of its own.
     for (at, frame, _) in garage::mirrors(kind) {
         let mut pane = Shape::new();

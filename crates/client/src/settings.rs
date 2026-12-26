@@ -68,12 +68,21 @@ impl Units {
         }
     }
 
+    /// What a speedometer shows, from meters per second.
+    pub fn per(self, speed: f32) -> f32 {
+        match self {
+            Units::Standard => speed * 2.236_94,
+            Units::Metric => speed * 3.6,
+        }
+    }
+
     /// From meters per second.
     pub fn speed(self, speed: f32) -> String {
-        match self {
-            Units::Standard => format!("{:.0} mph", speed * 2.236_94),
-            Units::Metric => format!("{:.0} km/h", speed * 3.6),
-        }
+        let unit = match self {
+            Units::Standard => "mph",
+            Units::Metric => "km/h",
+        };
+        format!("{:.0} {unit}", self.per(speed))
     }
 
     /// From meters.

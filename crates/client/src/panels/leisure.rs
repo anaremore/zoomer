@@ -1,7 +1,7 @@
 //! Those that are in no hurry: a counter with a round frame on it, and the long ones for the boulevard.
 
-use super::{AMBER, BRASS, CREAM, Colors, EDGE, FRONT, Place, Visor, WOOD, craft::{key, knob, lid, plate, recess, tell, turned, vent}, mount, readout, shade, v};
-use crate::{art::{Rgb, Shape}, scene::{CHROME, DARK}, signs::{Face, write}};
+use super::{AMBER, BRASS, CREAM, Colors, EDGE, FRONT, Place, Visor, WOOD, craft::{key, knob, lid, plate, raised, recess, screen, tell, tuner, turned, vent}, mount, shade, v};
+use crate::{art::{Rgb, Shape}, scene::CHROME, signs::{Face, write}};
 use bevy::prelude::*;
 
 /// A round frame on a foot, with a dial on both sides of the lever's letters.
@@ -37,7 +37,7 @@ pub fn golf_cart(m: &mut Shape, p: &Place) {
         recess(m, Vec3::ZERO, (Vec2::new(0.225, 0.058), 0.016), (0.007, 0.012), shade(shell, 1.24), shade(shell, 0.40));
         let mut card = Shape::new();
         card.indoors().cube(Vec3::ZERO, v(0.110, 0.080, 0.004), CREAM);
-        card.cube(v(0.0, 0.030, 0.0026), v(0.110, 0.020, 0.0016), p.paint);
+        card.cube(v(0.0, 0.0290, 0.0028), v(0.108, 0.018, 0.0020), p.paint);
         for i in 0..3 {
             card.cube(v(0.0, 0.006 - i as f32 * 0.016, 0.0026), v(0.090, 0.004, 0.0016), 0x9A96AE);
         }
@@ -63,9 +63,9 @@ pub fn ice_cream(m: &mut Shape, p: &Place) {
             }
             m.rod(v(-long - 0.006, 0.018, 0.029), v(long + 0.006, 0.018, 0.029), 0.0065, 8, CHROME);
             if i == 1 {
-                write(m, Face::Deco, "CONES", v(0.0, -0.020, 0.0118), 0.026, 0.150, shade(shell, 0.62));
+                raised(m, Face::Deco, "CONES", v(0.0, -0.020, 0.0106), (0.034, 0.170), CREAM);
             } else if i == 2 {
-                write(m, Face::Deco, "SPRINKLES", v(0.0, -0.020, 0.0118), 0.026, 0.260, shade(shell, 0.62));
+                raised(m, Face::Deco, "SPRINKLES", v(0.0, -0.020, 0.0106), (0.034, 0.290), CREAM);
             }
         });
     }
@@ -87,7 +87,7 @@ fn window(m: &mut Shape, p: &Place, top: Rgb, crest: &str) {
             shield.tri(Vec3::Z * z, edge[i] * size + Vec3::Z * z, edge[(i + 1) % 6] * size + Vec3::Z * z, color);
         }
     }
-    write(&mut shield, Face::Cinema, crest, Vec3::Z * 0.0024, 0.026, 0.034, DARK);
+    raised(&mut shield, Face::Cinema, crest, v(0.0, 0.002, 0.0012), (0.027, 0.034), rim);
     m.add(&shield, Transform::from_translation(at + Vec3::Z * 0.006));
     m.indoors();
 }
@@ -108,7 +108,7 @@ pub fn shot_caller(m: &mut Shape, p: &Place) {
     });
     mount(m, (0.388, 0.34), |m| {
         plate(m, Vec3::ZERO, (Vec2::new(0.120, 0.031), 0.014), 0.007, 0.002, BRASS);
-        readout(m, v(0.0, 0.0, 0.008), v(0.112, 0.036, 0.003), Face::Deco, "SLOW JAMS", 0xFFD890);
+        screen(m, v(0.0, 0.0, 0.0072), (Vec2::new(0.060, 0.0200), 0.006), (0.0025, 0.0045), shade(BRASS, 1.12), (Face::Deco, "SLOW JAMS", 0xFFD890));
         for (x, share) in [(-0.089, 0.6), (0.089, 0.3)] {
             knob(m, v(x, 0.0, 0.007), 0.0175, 0.017, (CREAM, shell), share);
         }
@@ -129,7 +129,7 @@ pub fn woodie(m: &mut Shape, p: &Place) {
     window(m, p, shade(p.paint, 0.80), "SW");
     let reach = p.w * 0.97;
     for (i, by) in [1.02, 0.90, 1.08].into_iter().enumerate() {
-        mount(m, (p.middle, 0.175 + i as f32 * 0.325), |m| {
+        mount(m, (p.middle, 0.195 + i as f32 * 0.318), |m| {
             plate(m, Vec3::ZERO, (Vec2::new(reach, 0.0225), 0.003), 0.004, 0.0015, shade(WOOD, by));
             // Grain, a few long strokes of it.
             for k in 0..5 {
@@ -140,10 +140,10 @@ pub fn woodie(m: &mut Shape, p: &Place) {
     }
     mount(m, (0.388, 0.50), |m| {
         plate(m, v(0.0, 0.0, 0.004), (Vec2::new(0.120, 0.040), 0.018), 0.008, 0.003, CREAM);
-        readout(m, v(0.0, 0.0, 0.012), v(0.108, 0.036, 0.003), Face::Deco, "SURF 55", 0xFFD890);
+        tuner(m, v(0.0, 0.0, 0.0122), Vec2::new(0.059, 0.0200), CHROME, 0xFFD890, 0.30);
         for (x, share) in [(-0.087, 0.6), (0.087, 0.3)] {
             knob(m, v(x, 0.0, 0.012), 0.0180, 0.017, (p.paint, CREAM), share);
         }
     });
-    mount(m, (0.755, 0.50), |m| lid(m, Vec3::Z * 0.004, (Vec2::new(0.205, 0.050), 0.012), shade(WOOD, 1.16), CHROME));
+    mount(m, (0.755, 0.50), |m| lid(m, Vec3::Z * 0.0058, (Vec2::new(0.205, 0.050), 0.012), shade(WOOD, 1.16), CHROME));
 }

@@ -47,6 +47,7 @@ mod cargo;
 mod chat;
 mod cliffs;
 mod clips;
+mod cluster;
 mod coast;
 mod country;
 mod courses;

@@ -1,27 +1,24 @@
 //! Two that were built around one person: an arch in the color of the car, with two dials that stick out of it.
 
-use super::{BRASS, CREAM, Colors, FRONT, ICE, Place, Visor, craft::{arch, knob, plate, tell, turned}, gauges, mount, shade, v};
-use crate::{art::{Rgb, Shape}, scene::CHROME, signs::{Face, bolts, write}};
+use super::{BRASS, CREAM, Colors, FRONT, ICE, Place, Visor, craft::{arch, knob, plate, raised, tell, turned}, gauges, mount, shade, v};
+use crate::{art::{Rgb, Shape}, scene::CHROME, signs::{Face, bolts}};
 use bevy::prelude::*;
 
-fn cowl(m: &mut Shape, p: &Place, plaque: (Face, &str), rim: Rgb) {
+fn cowl(m: &mut Shape, p: &Place, number: (Face, &str), rim: Rgb) {
     let shell = p.it.shell;
     let wide = p.w.min(0.46);
     let visor = Visor { low: -0.262, wall: FRONT, out: 0.008, front: -0.88, thick: 0.007, colors: [shade(p.paint, 0.90), p.paint, shade(p.paint, 1.06)] };
     for (from, to) in [(-wide, 0.0), (0.0, wide)] {
         visor.draw(m, (from, to), 14, |x| -0.262 + 0.125 * arch(x / wide, 0.7));
     }
-    // A plate of its own for what is to be read, with the screws that hold it.
+    // A plate of its own for what is to be read, with its number standing on it.
     plate(m, v(0.0, -0.200, FRONT), (Vec2::new(0.200, 0.052), 0.030), 0.0035, 0.001, shell);
     for gauge in gauges(p.kind) {
         turned(m, gauge.at - Vec3::Z * 0.10, &[(0.060, 0.0), (0.0685, 0.03), (0.0705, 0.10)], 28, |_| rim);
     }
     p.dials(m);
     tell(m, v(0.0, -0.166, FRONT + 0.0035), 0.0075, p.it.hot);
-    plate(m, v(0.0, -0.213, FRONT + 0.003), (Vec2::new(0.024, 0.026), 0.007), 0.005, 0.0015, CREAM);
-    m.glowing();
-    write(m, plaque.0, plaque.1, v(0.0, -0.213, FRONT + 0.0097), 0.032, 0.040, shell);
-    m.indoors();
+    raised(m, number.0, number.1, v(0.0, -0.213, FRONT + 0.0035), (0.046, 0.046), rim);
 }
 
 /// Little levers in a row, each on its own round plate.
@@ -47,8 +44,7 @@ pub fn albatross(m: &mut Shape, p: &Place) {
             if x < 0.0 {
                 levers(m, &[true, true, false], 0.056, CHROME, ICE);
             } else {
-                plate(m, v(0.0, 0.014, 0.005), (Vec2::new(0.060, 0.013), 0.003), 0.003, 0.001, CREAM);
-                write(m, Face::Stencil, "CHUTE", v(0.0, 0.014, 0.0097), 0.021, 0.100, shell);
+                raised(m, Face::Stencil, "CHUTE", v(0.0, 0.015, 0.0050), (0.036, 0.130), shade(shell, 1.9));
                 m.rod(v(0.0, -0.018, 0.004), v(0.0, -0.018, 0.022), 0.006, 8, CHROME);
                 m.rod(v(-0.030, -0.018, 0.025), v(0.030, -0.018, 0.025), 0.0075, 9, p.it.hot);
             }
