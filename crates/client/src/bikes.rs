@@ -4,6 +4,7 @@
 mod cruiser;
 mod dirt;
 mod rocket;
+mod saddle;
 
 use bevy::prelude::*;
 use sim::{Car, CarKind};
@@ -47,6 +48,9 @@ pub struct Make {
     pub grip: Vec3,
     /// The dial, and how far it faces up.
     dial: (Vec3, f32),
+    /// Its nose is a part of the body, and so are the dial and the passenger on that. On the others, both turn with
+    /// the handlebars.
+    nose: bool,
     /// Where the rider sits, and where the right foot goes.
     pub seat: Vec3,
     peg: Vec3,
@@ -139,15 +143,23 @@ pub fn steer(kind: CarKind, steered: f32) -> Transform {
     let Some(make) = make(kind) else { return Transform::IDENTITY };
     let (at, rake) = make.head;
     let axis = Quat::from_rotation_x(rake) * Vec3::Y;
+    // Low ones stop before a hand is between them and the tank.
+    let steered = if make.nose { 0.5 * (steered / 0.5).tanh() } else { steered };
     Transform::from_translation(at)
         * Transform::from_rotation(Quat::from_axis_angle(axis, -steered))
         * Transform::from_translation(-at)
 }
 
-/// The needle of the only dial, on handlebars that point straight ahead.
-pub fn needle(kind: CarKind, share: f32) -> Transform {
+/// Moves the dial, and who is in front of it: with the handlebars, or not at all.
+pub fn ahead(kind: CarKind, steered: f32) -> Transform {
+    if make(kind).is_some_and(|m| m.nose) { Transform::IDENTITY } else { steer(kind, steered) }
+}
+
+/// The needle of the only dial, for something that turns with the handlebars.
+pub fn needle(kind: CarKind, steered: f32, share: f32) -> Transform {
     let (at, up) = make(kind).map_or((Vec3::ZERO, 0.0), |m| m.dial);
-    Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-up) * Quat::from_rotation_z(gauge_angle(share)))
+    let on = Transform::from_isometry(steer(kind, steered).to_isometry().inverse()) * ahead(kind, steered);
+    on * Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-up) * Quat::from_rotation_z(gauge_angle(share)))
         * Transform::from_xyz(0.0, 0.0, 0.009)
 }
 
@@ -172,21 +184,14 @@ pub fn shade(kind: CarKind, up: i8) -> Shape {
     m
 }
 
-/// The driver's own hands, for the view from the saddle. In the bike's space.
+/// The driver's own hands and what is between them, for the view from the saddle. In the bike's space.
 pub fn hands(kind: CarKind, colors: [Rgb; 2]) -> Shape {
-    let mut m = Shape::new();
-    m.indoors();
-    for side in [-1.0, 1.0] {
-        let (at, color) = (grip(kind, side), colors[usize::from(side > 0.0)]);
-        m.sphere(at + v(0.0, 0.012, 0.004), v(0.048, 0.036, 0.042), (6, 9), |_, _| color);
-        // Fingers around the grip, and a thumb.
-        for i in 0..4 {
-            let x = side * (i as f32 - 1.5) * 0.021;
-            m.sphere(at + v(x, -0.004, -0.032), v(0.0105, 0.026, 0.02), (5, 6), |_, _| color);
-        }
-        m.sphere(at + v(-side * 0.048, -0.004, 0.0), v(0.022, 0.012, 0.014), (5, 6), |_, _| color);
-    }
-    m
+    make(kind).map_or_else(Shape::new, |m| saddle::hands(kind, m.grip, colors))
+}
+
+/// The dial as somebody sees it who sits right behind it.
+pub fn clock(kind: CarKind) -> Shape {
+    make(kind).map_or_else(Shape::new, |m| saddle::clock(kind, m.dial))
 }
 
 // ----------------------------------------------------------------- The rider
@@ -337,6 +342,7 @@ fn scooter() -> Make {
         head: HEAD,
         grip: GRIP,
         dial: DIAL,
+        nose: false,
         seat: v(0.0, 0.80, 0.23),
         peg: v(0.135, 0.325 + ANKLE * 0.86, -0.14),
         pillion: v(0.0, 0.825, 0.66),

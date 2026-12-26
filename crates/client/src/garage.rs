@@ -7,7 +7,7 @@ use crate::{
     bikes, cargo, fleet, legends, panels,
     bodywork::{self, CAB_MIRROR, DOOR_MIRROR, Frame, glass_of},
     art::{Rgb, Shape},
-    people::{Arms, seat},
+    people::seat,
     rides,
     spiral::dogleg,
     scene::{ACCENT, CHROME, DARK, PAINT, TEAL},
@@ -287,9 +287,11 @@ pub fn roofless(kind: CarKind) -> bool {
     kind == CarKind::GolfCart || kind.is_bike() || legends::make(kind).is_some_and(|m| m.open)
 }
 
-/// The middle of the steering wheel, also from the eyes. Its rim stays below the gauges.
+/// The middle of the steering wheel, also from the eyes. Its rim stays below what is written on the gauges.
 pub fn steering(kind: CarKind) -> Vec3 {
-    v(0.0, -0.155 - wheel_radius(kind), -0.46)
+    // A large one leans further away at the top.
+    let r = wheel_radius(kind);
+    v(0.0, -0.170 - r * 1.18, -0.46)
 }
 
 /// The inside of the car as the driver sees it, without anything that moves.
@@ -370,27 +372,7 @@ pub fn gauge_angle(share: f32) -> f32 {
     2.2 - 4.4 * share.clamp(0.0, 1.0)
 }
 
-/// Steering wheel with the driver's hands on it, facing +z.
-pub fn steering_wheel(kind: CarKind, hands: [Rgb; 2]) -> Shape {
-    let r = wheel_radius(kind);
-    let mut m = Shape::new();
-    m.indoors();
-    m.ring(Vec3::ZERO, r, 0.016, 0x1D1830);
-    m.cube(Vec3::ZERO, v(0.1, 0.075, 0.03), DARK);
-    m.cube(v(0.0, 0.0, 0.016), v(0.035, 0.035, 0.004), ACCENT);
-    m.cube(v(0.0, -r / 2.0, -0.004), v(0.03, r, 0.012), CHROME);
-    for side in [-1.0, 1.0] {
-        m.cube(v(side * r / 2.0, 0.0, -0.004), v(r, 0.028, 0.012), CHROME);
-        let (hand, color) = (hand(kind, side), hands[usize::from(side > 0.0)]);
-        m.sphere(hand + Vec3::Z * 0.012, v(0.034, 0.045, 0.032), (5, 7), |_, _| color);
-        m.cube(hand + v(-side * 0.022, 0.034, 0.024), v(0.034, 0.02, 0.022), color);
-    }
-    // Shows which way is up.
-    m.cube(v(0.0, r, 0.0), v(0.03, 0.036, 0.036), ACCENT);
-    m
-}
-
-fn wheel_radius(kind: CarKind) -> f32 {
+pub fn wheel_radius(kind: CarKind) -> f32 {
     match kind {
         CarKind::Bus | CarKind::Truck => 0.22,
         CarKind::IceCream | CarKind::Pickup | CarKind::Van => 0.185,
@@ -398,26 +380,8 @@ fn wheel_radius(kind: CarKind) -> f32 {
     }
 }
 
-/// Where each hand holds the wheel, a little above the middle.
+/// Where each hand holds the wheel, well above the middle.
 pub fn hand(kind: CarKind, side: f32) -> Vec3 {
     let r = wheel_radius(kind);
-    v(side * r * 0.98, r * 0.17, 0.0)
-}
-
-/// Forearm and sleeve, reaching from the elbow at the origin to a hand at z = -1.
-pub fn arm(look: Arms) -> Shape {
-    let mut m = Shape::new();
-    m.indoors();
-    let bar = |m: &mut Shape, z: (f32, f32), r: (f32, f32), color: Rgb| {
-        let ring = |r: f32, z: f32| [v(-r, -r, z), v(r, -r, z), v(r, r, z), v(-r, r, z)];
-        let (near, far) = (ring(r.0, z.0), ring(r.1, z.1));
-        for i in 0..4 {
-            let j = (i + 1) % 4;
-            m.quad(near[j], near[i], far[i], far[j], color);
-        }
-        m.quad(near[0], near[1], near[2], near[3], color);
-    };
-    bar(&mut m, (-0.5, -1.0), (0.038, 0.026), look.forearm);
-    bar(&mut m, (0.1, -0.62), (0.062, 0.048), look.sleeve);
-    m
+    v(side * r * 0.90, r * 0.43, 0.0)
 }

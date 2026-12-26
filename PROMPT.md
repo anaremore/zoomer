@@ -407,6 +407,9 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
 - The cockpit is a showpiece: chunky low-poly dashboard, working gauges and
   mirrors, and driver's hands that follow the real steering input. Let wheel users
   hide the in-game wheel and hands.
+- Decided for dashboards: one thing of its own per car, in its real size. No plates with
+  letters stuck on: a word is on a dial or a display, or it is part of the material.
+  Exactly one car, the Dogleg, has digits and bars like the 80s instead of needles.
 - Before building out the first course, make one short, fully polished stretch of
   road as the visual target. Show me screenshots and get my approval.
 - Minimal HUD in bold, slanted type on dark panels with one accent color: speed,

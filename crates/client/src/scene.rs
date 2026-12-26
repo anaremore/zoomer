@@ -123,6 +123,8 @@ enum Inside {
     Arm(f32),
     Revs,
     Speed,
+    /// The dial of a bike, from close up.
+    Clock,
     /// See `rides::front_posts`. Only there from outside, like the driver.
     Posts,
     /// Sits where the camera goes, so it is only there from outside.
@@ -238,7 +240,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, (crate::spiral::animate, crate::spiral::animate_night).chain(), crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, in_front).chain(), aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, crate::cluster::shows, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, (crate::spiral::animate, crate::spiral::animate_night).chain(), crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, in_front).chain(), aim_line).chain().in_set(Draw),
         )
         // Where the light changes along the way, it goes by where the camera is by now.
         .add_systems(Update, (relight.after(crate::flyover::fly), lamps_on).after(Draw));
@@ -1500,7 +1502,7 @@ fn spawn_player(
                         bars.spawn((
                             Mesh3d(meshes.add(needle.build())),
                             MeshMaterial3d(look.ink.clone()),
-                            bikes::needle(kind, 0.0),
+                            bikes::needle(kind, 0.0, 0.0),
                             NotShadowCaster,
                             Needle,
                         ));
@@ -1521,12 +1523,13 @@ fn spawn_player(
             let eye = fit.eye;
             if bike {
                 part(bikes::hands(kind, who.arms().hands), Vec3::ZERO, Inside::Steering);
+                part(bikes::clock(kind), Vec3::ZERO, Inside::Clock);
             } else {
                 part(garage::cabin(kind, trim::paint(wear, garage::paint(kind))), eye, Inside::Cabin);
-                part(garage::steering_wheel(kind, who.arms().hands), eye + garage::steering(kind), Inside::Steering);
+                part(panels::steering_wheel(kind, who.arms().hands), eye + garage::steering(kind), Inside::Steering);
             }
             for side in [-1.0, 1.0] {
-                part(garage::arm(who.arms()), eye, Inside::Arm(side));
+                part(panels::arm(who.arms()), eye, Inside::Arm(side));
             }
             for (gauge, which) in panels::gauges(kind).into_iter().zip([Inside::Revs, Inside::Speed]).filter(|_| !bike) {
                 let mut needle = Shape::new();
@@ -1534,6 +1537,9 @@ fn spawn_player(
                 needle.glowing().cube(Vec3::Y * 0.021 * s, Vec3::new(0.007 * s, 0.062 * s, 0.002), gauge.needle);
                 needle.disc(Vec3::Z * 0.0015, 0.009 * s, gauge.needle);
                 part(needle, eye + gauge.at + Vec3::Z * 0.017, which);
+            }
+            if panels::digital::has(kind) {
+                crate::cluster::spawn(car, &mut meshes, &look.ink, eye);
             }
         })
         .id();
@@ -1679,6 +1685,7 @@ fn inside(
         visible.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
         match *part {
             Inside::Steering if bike => *t = bars,
+            Inside::Clock => *t = bikes::ahead(car.kind, car.steered),
             Inside::Steering => t.rotation = turned,
             Inside::Arm(side) => {
                 let hand = if bike {
@@ -1751,7 +1758,7 @@ fn place(
     let handlebars = bikes::steer(kind, w.car.steered);
     bars.iter_mut().for_each(|mut t| *t = handlebars);
     let share = w.car.speed.abs() / kind.spec().boost_top_speed;
-    needles.iter_mut().for_each(|mut t| *t = bikes::needle(kind, share));
+    needles.iter_mut().for_each(|mut t| *t = bikes::needle(kind, w.car.steered, share));
     for (mut t, mut mesh, wheel) in &mut wheels {
         let roll = rolled.0[usize::from(!wheel.steers)];
         let want = &wheel.looks[usize::from(roll.fast)];

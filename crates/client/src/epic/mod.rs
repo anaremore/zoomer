@@ -513,7 +513,8 @@ fn mine(
     {
         let before = moods.1.cry;
         let feel = moods.1.feel(&m, groove.beat, true, dt);
-        let place = dash(w.car.kind, view.on_board());
+        // Whoever sits on a front fender turns with it.
+        let place = crate::bikes::ahead(w.car.kind, w.car.steered) * dash(w.car.kind, view.on_board());
         puppet.feel = turned(feel, std::f32::consts::PI);
         *t = *car * place;
         v.set_if_neq(there(view != View::Hood));
