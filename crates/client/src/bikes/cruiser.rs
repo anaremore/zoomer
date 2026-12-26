@@ -136,6 +136,7 @@ fn body(paint: Rgb) -> Shape {
     let along = (high - low).normalize();
     m.rod(low, high, 0.082, 14, PAINT);
     m.rod(low - along * 0.012, low + along * 0.07, 0.089, 14, 0x9A5F38);
+    m.rod(low - along * 0.016, low - along * 0.011, 0.089, 14, 0x9A5F38);
     m.rod(high - along * 0.07, high + along * 0.012, 0.091, 14, 0x9A5F38);
     m.rod(high + along * 0.010, high + along * 0.016, 0.076, 14, DARK);
     for (x, y, long, color) in [(-0.035, 0.030, 0.20, CHROME), (0.030, 0.034, 0.25, CHROME), (0.0, -0.030, 0.17, 0xC6533B)] {
