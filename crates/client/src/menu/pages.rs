@@ -369,6 +369,8 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     .kids([rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))])
     // At a meet the line about the place says it already.
     .kids((!s.is_meet()).then(|| medium(mode_rule(s), 20.0, DIM).inset()));
+    // The road is the same wherever it begins, so this is no rule.
+    let round = round.kids(s.is_on_highway().then(|| rows.choice(Id::Begins, if s.chase { "Scenery" } else { "Begins in" }, crate::highway::scenery_name(s.begins))));
     // No traffic on the putting course, and no race.
     let mut round = round.kids([if s.is_cut_up() {
         what_pays()

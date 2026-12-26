@@ -11,6 +11,7 @@ use sim::{HALF_ROAD, LANE_WIDTH, LANES, lane_x};
 use super::{CHUNK, COUNT, LAP, ROAD, TUNNEL, Theme, theme};
 use crate::{
     art::{Lamp, Rgb, Shape, Surface, scatter},
+    beach,
     coast,
     courses::Piece,
     lettering::{Face, letters_in},
@@ -64,6 +65,8 @@ struct Plot {
     /// Where it starts on the lap.
     from: f32,
     theme: Theme,
+    /// The scenery that the run began in, see `theme`.
+    begins: u8,
     /// It is part of the tunnel.
     covered: bool,
     piece: Piece,
@@ -82,6 +85,11 @@ impl Plot {
 
     fn m(&mut self) -> &mut Shape {
         &mut self.piece.shape
+    }
+
+    /// Whether the lamps are on.
+    fn night(&self) -> bool {
+        matches!(self.theme, Theme::City | Theme::Mountain)
     }
 
     /// Meters into the tunnel, or how far away it is where that is less than nothing.
@@ -104,7 +112,25 @@ impl Plot {
     fn land(&self, x: f32, s: f32) -> f32 {
         let (out, u) = (x.abs(), self.far(s));
         let base = match self.theme {
-            Theme::City => -0.05,
+            Theme::City | Theme::Rough => -0.05,
+            Theme::Mountain => {
+                let up = lean(u) * x.signum();
+                if up > 0.0 {
+                    // Cut into the hill: a wall to hold it, and the slope with its ridges behind.
+                    let slope = 58.0 + 22.0 * (u / 230.0 + x * 0.01).sin() + 9.0 * (u / 61.0).sin();
+                    up * (5.2 * smooth(15.5, 17.0, out) + slope * smooth(17.0, 150.0, out)) - 0.05
+                } else {
+                    // Down into the valley, and far off the next ridge stands up again.
+                    up * 26.0 * smooth(18.5, 70.0, out) + 48.0 * smooth(110.0, 230.0, out) - 0.05
+                }
+            }
+            Theme::Boulevard if x > 0.0 => {
+                // The promenade, then the beach down to the water, however high the road is.
+                let deep = SEA - 1.4 - ROAD.elevation(s);
+                mix(-0.05, deep, smooth(PROMENADE, 34.0 - deep * 2.6, out))
+            }
+            // Lawns that rise a little behind the town.
+            Theme::Boulevard => -0.05 + 16.0 * smooth(60.0, 220.0, out),
             Theme::Canyon => {
                 // Walls in three steps that come close and draw back again, on each side by itself.
                 let turn = if x > 0.0 { 0.6 } else { 3.4 };
@@ -175,10 +201,11 @@ impl Plot {
     }
 }
 
-pub fn chunk(n: i64) -> Piece {
+/// The chunk of that number in a run that began in the scenery `begins`.
+pub fn chunk(n: i64, begins: u8) -> Piece {
     let from = n.rem_euclid(COUNT) as f32 * CHUNK;
     let covered = n >= 0 && from >= TUNNEL.0 || n >= COUNT && from < TUNNEL.1;
-    let mut plot = Plot { n, from, theme: theme(n.div_euclid(COUNT)), covered, piece: Shape::new().into() };
+    let mut plot = Plot { n, from, theme: theme(n.div_euclid(COUNT), begins), begins, covered, piece: Shape::new().into() };
     road(&mut plot);
     land(&mut plot);
     if covered {
@@ -188,7 +215,10 @@ pub fn chunk(n: i64) -> Piece {
         match plot.theme {
             Theme::Coast => coast(&mut plot),
             Theme::City => city(&mut plot),
+            Theme::Mountain => mountain(&mut plot),
             Theme::Canyon => canyon(&mut plot),
+            Theme::Boulevard => boulevard(&mut plot),
+            Theme::Rough => rough_side(&mut plot),
         }
         over_the_road(&mut plot);
     }
@@ -200,9 +230,13 @@ pub fn chunk(n: i64) -> Piece {
 // ------------------------------------------------------------------ The road
 
 fn road(plot: &mut Plot) {
-    let night = plot.theme == Theme::City;
-    let (tones, worn, shoulder) =
-        if night { ([0x35325A, 0x322F55, 0x38355F], 0x2B2849, 0x413D6B) } else { ([0x4A4160, 0x463D5C, 0x4E4565], 0x40375A, 0x5B4B66) };
+    let night = plot.night();
+    let (tones, worn, shoulder) = match plot.theme {
+        _ if night => ([0x35325A, 0x322F55, 0x38355F], 0x2B2849, 0x413D6B),
+        // Bleached by the sun.
+        Theme::Boulevard => (beach::shore::ASPHALT, beach::shore::WORN, 0x8A869C),
+        _ => ([0x4A4160, 0x463D5C, 0x4E4565], 0x40375A, 0x5B4B66),
+    };
     let all = (plot.from, plot.from + CHUNK);
     plot.m().surface(Surface::Wet);
     for i in 0..10 {
@@ -262,27 +296,34 @@ fn road(plot: &mut Plot) {
 }
 
 fn edges(plot: &mut Plot) {
-    let night = plot.theme == Theme::City;
-    let tone = if night { NIGHT_CONCRETE } else { CONCRETE };
+    let night = plot.night();
+    let tone = match plot.theme {
+        _ if night => NIGHT_CONCRETE,
+        // The boulevard keeps its white walls, and the color on top of them.
+        Theme::Boulevard => [beach::WHITE, 0xF8EEDA],
+        Theme::Rough => [rough::CONCRETE[0], rough::CONCRETE[1]],
+        _ => CONCRETE,
+    };
     for i in 0..10 {
         let s = (plot.from + i as f32 * 10.0, plot.from + (i + 1) as f32 * 10.0);
         let color = tone[(i % 2) as usize];
+        let cap = if plot.theme == Theme::Boulevard { beach::TANGERINE } else { color };
         for side in [-1.0_f32, 1.0] {
             // Wide at its foot, so that wheels ride up on it.
             let (foot, top, behind) = (side * (HALF_ROAD + 0.12), side * (HALF_ROAD + 0.3), side * (HALF_ROAD + 0.55));
             let (a, b) = ((foot, 0.0), (top, 0.86));
             if side < 0.0 {
                 plot.strip((behind, behind), (-0.3, 0.86), s, color);
-                plot.strip((behind, top), (0.86, 0.86), s, color);
+                plot.strip((behind, top), (0.86, 0.86), s, cap);
                 plot.strip((b.0, a.0), (b.1, a.1), s, color);
             } else {
                 plot.strip((a.0, b.0), (a.1, b.1), s, color);
-                plot.strip((top, behind), (0.86, 0.86), s, color);
+                plot.strip((top, behind), (0.86, 0.86), s, cap);
                 plot.strip((behind, behind), (0.86, -0.3), s, color);
             }
         }
     }
-    if !night {
+    if matches!(plot.theme, Theme::Coast | Theme::Canyon) {
         let all = (plot.from, plot.from + CHUNK);
         let x = -(HALF_ROAD + 0.42);
         plot.beam((x - 0.05, x + 0.05), (1.14, 1.24), all, CHROME);
@@ -291,7 +332,7 @@ fn edges(plot: &mut Plot) {
         for side in [-1.0_f32, 1.0] {
             let x = side * (HALF_ROAD + 0.42);
             let mut post = Shape::new();
-            if side < 0.0 && !night {
+            if side < 0.0 && matches!(plot.theme, Theme::Coast | Theme::Canyon) {
                 post.cube(v(0.0, 1.0, 0.0), v(0.09, 0.4, 0.09), DARK);
             }
             post.glowing().cube(v(-side * 0.13, 0.7, 0.0), v(0.10, 0.16, 0.10), if side < 0.0 { ACCENT } else { COOL });
@@ -331,7 +372,23 @@ fn land(plot: &mut Plot) {
                 let steep = (plot.land(x.1, s.0) - plot.land(x.0, s.0)).abs() / (x.1 - x.0);
                 let high = q[0].y.max(q[2].y);
                 let r = plot.r(i / 2, k as i32 + if side > 0.0 { 0 } else { 40 });
+                let near = x.0.abs().max(x.1.abs()) < 20.0;
                 let color = match plot.theme {
+                    Theme::Mountain if steep > 0.8 && near => spiral::WALL,
+                    Theme::Mountain if k == 2 && high - foot > 1.5 => spiral::CAP,
+                    Theme::Mountain if near && (high - foot).abs() < 0.5 => PAVING[(i / 2 % 2) as usize],
+                    // In layers by height, as on a print.
+                    Theme::Mountain => spiral::EARTH[[0, 1, 2, 1][((high - foot + 90.0 + 5.0 * r) / 11.0) as usize % 4]],
+                    // The hills behind the town, a step paler than its lawns.
+                    Theme::Boulevard if high - foot > 0.6 => [0x8CCB79, 0x79BD78][(i / 4 % 2) as usize],
+                    Theme::Boulevard if side > 0.0 && x.0 < PROMENADE - 0.1 => beach::shore::TILE[0],
+                    Theme::Boulevard if side > 0.0 => any(&beach::shore::SAND, r),
+                    Theme::Boulevard if near => beach::shore::TILE[0],
+                    Theme::Boulevard if k == 3 || k > 6 => beach::shore::LAWN[(i / 4 % 2) as usize],
+                    Theme::Boulevard => 0xEADCC6,
+                    Theme::Rough if q[0].y - foot > 0.3 => any(&GRASS, r),
+                    Theme::Rough if near => rough::CONCRETE[(i / 2 % 2) as usize],
+                    Theme::Rough => 0x8E8494,
                     Theme::City if q[0].y - at(ROAD, 0.0, 0.0, s.0).y > 0.3 => any(&NIGHT_EARTH, r),
                     Theme::City if x.0.abs().max(x.1.abs()) < 20.0 => PAVING[(i / 2 % 2) as usize],
                     Theme::City => 0x2A2650,
@@ -342,7 +399,7 @@ fn land(plot: &mut Plot) {
                     Theme::Coast if side > 0.0 && k == 2 => EARTH,
                     _ => any(&GRASS, r),
                 };
-                let wet = plot.theme == Theme::City && color == PAVING[(i / 2 % 2) as usize];
+                let wet = plot.night() && color == PAVING[(i / 2 % 2) as usize];
                 plot.m().surface(if wet { Surface::Wet } else { Surface::Lit });
                 plot.m().quad(q[0], q[1], q[2], q[3], color).surface(Surface::Lit);
             }
@@ -353,8 +410,10 @@ fn land(plot: &mut Plot) {
             let q = [p(-EDGE, s.0), p(EDGE, s.0), p(EDGE, s.1), p(-EDGE, s.1)];
             let color = match plot.theme {
                 Theme::City => NIGHT_EARTH[0],
+                Theme::Mountain => spiral::EARTH[1],
                 Theme::Canyon => DUST[0],
-                Theme::Coast => GRASS[0],
+                Theme::Boulevard => 0x8CCB79,
+                Theme::Coast | Theme::Rough => GRASS[0],
             };
             plot.m().quad(q[0], q[1], q[2], q[3], color);
         }
@@ -621,6 +680,259 @@ fn arch(plot: &mut Plot, s: f32) {
     }
 }
 
+// -------------------------------------------------------------- The mountain
+
+/// Where the hill is up there: 1 for all of it on the right, -1 on the left. Now and then they change over.
+fn lean(u: f32) -> f32 {
+    ((u / 640.0 + 0.4).sin() * 2.2).clamp(-1.0, 1.0)
+}
+
+/// The side of the hill. The other one looks out over the valley.
+fn hill(u: f32) -> f32 {
+    if lean(u) >= 0.0 { 1.0 } else { -1.0 }
+}
+
+/// Where the pagoda stands, once a lap: which chunk, and how far from the road.
+const PAGODA: (i64, f32) = (21, 58.0);
+
+/// Midnight Spiral where it is highest: cedars before a paler hill, maples under the lamps.
+fn mountain(plot: &mut Plot) {
+    let clear = |plot: &Plot, s: f32| plot.inside(s) < -58.0;
+    let middle = plot.from + 50.0;
+    let star = (plot.n.rem_euclid(COUNT) == PAGODA.0 && clear(plot, middle)).then(|| hill(plot.far(middle)) * PAGODA.1);
+    // Nothing grows in front of it.
+    let open = |x: f32, s: f32| star.is_none_or(|at| x * at < 0.0 || (s - middle).abs() > 30.0);
+    // At even distances along the road, which makes the speed felt.
+    let red = matches!(plot.n.rem_euclid(7), 2 | 3 | 6);
+    let mut n = 0;
+    for s in plot.every(12.5, 4.0) {
+        for side in [-1.0, 1.0] {
+            n += 1;
+            let x = side * (19.8 + plot.r(n, 2) * 4.6);
+            if !clear(plot, s) || plot.r(n, 1) < 0.2 || !open(x, s) {
+                continue;
+            }
+            let mut tree = Shape::new();
+            if red && plot.r(n, 3) < 0.45 {
+                spiral::maple(&mut tree, 1.1 + plot.r(n, 4) * 0.6, plot.seed(n));
+            } else {
+                spiral::cedar(&mut tree, 0.9 + plot.r(n, 4) * 0.8, plot.seed(n), false);
+            }
+            plot.put(&tree, x, plot.land(x, s) - 0.1, s, plot.r(n, 5) * TAU);
+        }
+    }
+    // The woods up the hill and down in the valley.
+    for i in 0..44 {
+        let (s, side) = (plot.from + plot.r(i, 20) * CHUNK, if i % 2 == 0 { -1.0 } else { 1.0 });
+        let x = side * (27.0 + plot.r(i, 21).powi(2) * 150.0);
+        if !clear(plot, s) || !open(x, s) {
+            continue;
+        }
+        let mut tree = Shape::new();
+        spiral::cedar(&mut tree, 1.0 + plot.r(i, 22) * 0.9, plot.seed(i + 200), x.abs() > 60.0);
+        plot.put(&tree, x, plot.land(x, s) - 0.2, s, plot.r(i, 23) * TAU);
+    }
+    if let Some(x) = star {
+        let mut it = Shape::new();
+        spiral::pagoda(&mut it);
+        plot.put(&it, x, plot.land(x, middle) + 1.5, middle, 0.0);
+    }
+}
+
+// ------------------------------------------------------------ The boulevard
+
+/// How far out the promenade goes, where the sand begins.
+const PROMENADE: f32 = 19.4;
+/// Front of the hotels, from the middle of the road: as far behind the wall as on Beach Boulevard.
+const HOTELS: f32 = HALF_ROAD + 14.5;
+/// The chunk in which the big wheel stands, once a lap.
+const WHEEL: i64 = 14;
+
+/// Beach Boulevard: palms in rows, pastel hotels on the left, the beach on the right.
+fn boulevard(plot: &mut Plot) {
+    let clear = |plot: &Plot, s: f32| plot.inside(s) < -62.0;
+    let level = |s: f32| SEA - ROAD.elevation(s);
+    let mut n = 0;
+    for s in plot.every(25.0, 6.0) {
+        n += 1;
+        let palm = |plot: &mut Plot, x: f32, s: f32, k: i32, size: f32| {
+            if !clear(plot, s) {
+                return;
+            }
+            let mut tree = Shape::new();
+            place::palm(&mut tree, (1.0 + plot.r(n, k) * 0.25) * size, plot.seed(n * 7 + k));
+            plot.put(&tree, x, plot.land(x, s), s, plot.r(n, k + 1) * TAU);
+        };
+        palm(plot, -(HALF_ROAD + 3.4), s, 1, 1.0 + plot.r(n, 3) * 0.3);
+        palm(plot, HALF_ROAD + 5.4, s + 12.5, 4, 1.0 + plot.r(n, 6) * 0.25);
+        if n % 3 == 0 {
+            palm(plot, -(HALF_ROAD + 9.4), s + 12.5, 7, 0.75);
+        }
+    }
+    // Hotels side by side, each with its name on the roof.
+    let (mut s, mut i) = (plot.from + 2.0, 0);
+    loop {
+        i += 1;
+        let wide = 17.0 + (plot.r(i, 30) * 5.0).floor() * 2.5;
+        // On the inside of a bend they need more room to stand side by side.
+        let room = 1.0 / (1.0 + ROAD.curvature(s + wide / 2.0) * HOTELS).clamp(0.6, 1.0);
+        let step = (wide + 5.0 + plot.r(i, 31) * 7.0) * room;
+        if s + step > plot.from + CHUNK {
+            break;
+        }
+        let middle = s + wide * room / 2.0;
+        s += step;
+        if !clear(plot, middle - wide / 2.0) || !clear(plot, middle + wide / 2.0) {
+            continue;
+        }
+        let which = (plot.n * 3 + i64::from(i)) * 5;
+        let floors = 2 + (plot.r(i, 32) * plot.r(i, 33) * 6.0) as i32 + i32::from(which % 4 == 2) * 2;
+        let mut it = Shape::new();
+        beach::props::hotel(&mut it, beach::props::NAMES[which.rem_euclid(beach::props::NAMES.len() as i64) as usize], (wide, 14.0, floors), plot.seed(i + 30));
+        plot.face(&it, -HOTELS, middle);
+    }
+    // Taller ones a few streets back, plain and pale.
+    for i in 0..2 {
+        let s = plot.from + 25.0 + i as f32 * 50.0 + plot.r(i, 40) * 20.0;
+        if !clear(plot, s) || plot.r(i, 41) < 0.25 {
+            continue;
+        }
+        let (w, h) = (16.0 + plot.r(i, 42) * 14.0, 22.0 + plot.r(i, 43) * plot.r(i, 44) * 46.0);
+        let mut it = Shape::new();
+        it.block((0.0, h), (w / 2.0, -14.0, 0.0), (w / 2.0, -14.0, 0.0), any(&beach::props::PASTEL, plot.r(i, 45)));
+        it.block((h, h + 1.0), (w / 2.0 + 0.4, -14.4, 0.4), (w / 2.0 + 0.4, -14.4, 0.4), beach::WHITE);
+        for f in 0..(h / 4.4) as i32 {
+            it.cube(v(0.0, 3.0 + f as f32 * 4.4, 0.02), v(w - 2.0, 1.8, 0.2), 0x8FBFCF);
+        }
+        plot.face(&it, -(HALF_ROAD + 52.0 + plot.r(i, 46) * 55.0), s);
+    }
+    let wheel = plot.n.rem_euclid(COUNT) == WHEEL && clear(plot, plot.from + 50.0);
+    // Parasols in the sand, in the colors of the place, and somebody who watches the water.
+    for i in 0..9 {
+        let s = plot.from + plot.r(i, 50) * CHUNK;
+        let x = PROMENADE + 3.5 + plot.r(i, 51) * 15.0;
+        let y = plot.land(x, s);
+        if !clear(plot, s) || y < level(s) + 0.5 || wheel && (s - plot.from - 50.0).abs() < 14.0 {
+            continue;
+        }
+        let mut it = Shape::new();
+        beach::props::parasol(&mut it, any(&beach::BRIGHT, plot.r(i, 52)));
+        let tilt = Quat::from_rotation_z(0.18) * Quat::from_rotation_y(plot.r(i, 53) * TAU);
+        plot.m().add(&it, Transform::from_translation(at(ROAD, x, y, s)).with_rotation(tilt).with_scale(Vec3::splat(1.5)));
+    }
+    if plot.n.rem_euclid(4) == 1 && !wheel {
+        let (x, s) = (PROMENADE + 9.0, plot.from + 50.0);
+        let y = plot.land(x, s);
+        if clear(plot, s) && y > level(s) + 0.8 {
+            let mut it = Shape::new();
+            beach::props::lifeguard(&mut it, any(&beach::BRIGHT, plot.r(1, 54)));
+            plot.put(&it, x, y, s, 0.0);
+        }
+    }
+    if wheel {
+        // On its piece of the pier, out over the water, so that no cabin hangs over the lanes.
+        let out = beach::pier::RADIUS + 3.6;
+        plot.put(&beach::pier::wheel(out), PROMENADE + out, 0.06, plot.from + 50.0, 0.0);
+    }
+}
+
+// ----------------------------------------------------------- The rough side
+
+/// Front of the houses, from the middle of the road, and where the poles stand.
+const STREET: (f32, f32) = (19.4, 18.2);
+/// Meters from one pole to the next: three in a chunk.
+const POLES: f32 = CHUNK / 3.0;
+/// The chunk with the wall that the block is proud of, once a lap.
+const WALL: i64 = 23;
+
+/// Rough Side: its storefronts wall to wall, poles with too many wires, and palms far above all of it.
+fn rough_side(plot: &mut Plot) {
+    let clear = |plot: &Plot, s: f32, x: f32| plot.inside(s) < if x > 30.0 { -75.0 } else { -62.0 };
+    let middle = plot.from + 50.0;
+    let star = plot.n.rem_euclid(COUNT) == WALL && clear(plot, middle, 40.0);
+    let mut n = 0;
+    for side in [-1.0_f32, 1.0] {
+        let mut s = plot.from + 1.0;
+        let mut last = usize::MAX;
+        loop {
+            n += 1;
+            // No flats over their own parking here: nobody would see the cars.
+            // And a painted warehouse only now and then, or the wall would be one of many.
+            let kind = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2][(plot.r(n, 1) * 16.0) as usize % 16];
+            let w = [13.0 + plot.r(n, 2) * 6.0, 15.0 + plot.r(n, 2) * 6.0, 20.0 + plot.r(n, 2) * 6.0][kind];
+            // Along the inside of a bend there is less room than the distance says.
+            let long = w / (1.0 - ROAD.curvature(s + w / 2.0) * side * STREET.0).clamp(0.6, 1.0) + 0.8;
+            if s + long > plot.from + CHUNK {
+                break;
+            }
+            let mid = s + long / 2.0;
+            s += long;
+            // The wall stands alone, turned to whoever comes.
+            if !clear(plot, mid, STREET.0) || star && side < 0.0 && (mid - middle).abs() < 26.0 {
+                continue;
+            }
+            let seed = plot.seed(n);
+            let mut it = Shape::new();
+            match kind {
+                0 => {
+                    let mut which = (plot.r(n, 3) * rough::shops::SHOPS.len() as f32) as usize % rough::shops::SHOPS.len();
+                    if which == last {
+                        which = (which + 5) % rough::shops::SHOPS.len();
+                    }
+                    last = which;
+                    rough::shops::shop_front(&mut it, &rough::shops::SHOPS[which], w, seed);
+                }
+                1 => rough::shops::tenement(&mut it, w, seed),
+                _ => rough::shops::warehouse(&mut it, w, seed),
+            }
+            plot.face(&it, side * STREET.0, mid);
+            // Behind the front row, roofs and windows of the next street.
+            if kind != 1 {
+                let mut far = Shape::new();
+                rough::shops::back_row(&mut far, w + 1.0, seed);
+                plot.face(&far, side * (STREET.0 + 24.0 + (n % 3) as f32 * 0.5), mid);
+            }
+        }
+    }
+    if star {
+        let mut it = Shape::new();
+        rough::wall::build(&mut it);
+        plot.put(&it, -(STREET.0 + 9.0), 0.0, middle, FRAC_PI_2 - 0.62);
+    }
+    // Poles at the same places in every chunk, so that the wires go on from one to the next.
+    let (pole, lamp) = (rough::pole(), rough::lamp_post());
+    for (side, first, lamps, palms) in [(-1.0_f32, 8.0, [20.0, 70.0], [30.0, 88.0]), (1.0, 21.0, [45.0, 95.0], [8.0, 68.0])] {
+        let place = |s: f32| Transform::from_translation(at(ROAD, side * STREET.1, 0.0, s)).with_rotation(facing(ROAD, s, 0.0));
+        // None in front of the wall: the wires go on past it.
+        let stands = |plot: &Plot, s: f32| plot.inside(s) < -58.0 && !(star && side < 0.0 && (s - middle).abs() < 16.0);
+        for k in 0..3 {
+            let s = plot.from + first + k as f32 * POLES;
+            if !stands(plot, s) {
+                continue;
+            }
+            plot.m().add(&pole, place(s));
+            if let Some(last) = [s - POLES, s - 2.0 * POLES].into_iter().find(|s| stands(plot, *s)) {
+                for (y, x) in rough::WIRES {
+                    rough::wire(plot.m(), place(last) * v(x, y, 0.0), place(s) * v(x, y, 0.0), 0.9);
+                }
+            }
+        }
+        for (k, s) in lamps.into_iter().enumerate() {
+            let s = plot.from + s;
+            if plot.inside(s) < -12.0 {
+                plot.face(&lamp, side * 14.3, s);
+            }
+            // A mile of trunk with a small mop on top, between them.
+            let (s, k) = (plot.from + palms[k], k as i32 * 2 + i32::from(side > 0.0));
+            if clear(plot, s, 0.0) {
+                let mut tree = Shape::new();
+                rough::palm(&mut tree, 11.0 + plot.r(k, 61) * 8.0, plot.seed(k + 500));
+                plot.put(&tree, side * 16.7, 0.0, s, plot.r(k, 62) * TAU);
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------ The city
 
 fn city(plot: &mut Plot) {
@@ -697,19 +1009,22 @@ fn lamps(plot: &mut Plot) {
                 all.push(Lamp { place: at(ROAD, x, 7.0, s), color: glow(plot, s), wide: 0.4, reach: 12.0 });
             }
         }
-    } else if plot.theme == Theme::City {
+    } else if plot.night() {
+        // In the mountains they are the color of old streetlights, and only where the road looks out over the valley.
+        let old = plot.theme == Theme::Mountain;
         let mut post = Shape::new();
-        spiral::street_lamp(&mut post, COOL);
+        spiral::street_lamp(&mut post, if old { spiral::AMBER } else { COOL });
         for s in [-10.0_f32, 23.0, 57.0, 90.0, 123.0] {
             for side in [-1.0, 1.0] {
                 let s = plot.from + s + if side > 0.0 { 6.0 } else { -6.0 };
-                if plot.inside(s) > -12.0 {
+                if plot.inside(s) > -12.0 || old && side == hill(plot.far(s)) {
                     continue;
                 }
                 if (plot.from..plot.from + CHUNK).contains(&s) {
                     plot.face(&post, side * 14.4, s);
                 }
-                all.push(Lamp { place: at(ROAD, side * 11.2, 7.9, s), color: 0xFFD9A0, wide: 0.5, reach: 13.0 });
+                let (color, wide) = if old { (spiral::AMBER, 0.7) } else { (0xFFD9A0, 0.5) };
+                all.push(Lamp { place: at(ROAD, side * 11.2, 7.9, s), color, wide, reach: 13.0 });
             }
         }
     }
@@ -724,10 +1039,10 @@ fn over_the_road(plot: &mut Plot) {
     if plot.inside(s) > -70.0 || plot.n < 2 {
         return;
     }
-    let night = plot.theme == Theme::City;
+    let night = plot.night();
     match plot.n.rem_euclid(COUNT) {
         14 | 28 if plot.theme == Theme::Canyon => arch(plot, s),
-        14 if !night => {
+        14 if plot.theme == Theme::Coast => {
             let mut it = Shape::new();
             let floor: Vec<f32> = (-60..=80).map(|x| plot.land(x as f32, s)).collect();
             place::aqueduct(&mut it, |x| if x.abs() < 16.0 { 0.0 } else { floor[(x as i32 + 60).clamp(0, 140) as usize] });
@@ -821,7 +1136,7 @@ fn gantry(plot: &mut Plot, s: f32) {
         ["ENDS", "NOT YET"],
     ];
     let [big, small] = SIGNS[plot.n.div_euclid(5).rem_euclid(SIGNS.len() as i64) as usize];
-    let night = plot.theme == Theme::City;
+    let night = plot.night();
     let steel = if night { 0x6B6A96 } else { 0x5B4F75 };
     let mut m = Shape::new();
     let x = HALF_ROAD + 1.1;
@@ -877,13 +1192,17 @@ const OPENING: [(f32, f32); 4] = [(EDGE, 0.0), (EDGE + 0.35, 4.4), (10.4, 7.6), 
 fn glow(plot: &Plot, s: f32) -> Rgb {
     let into = if s > LAP / 2.0 { s - TUNNEL.0 } else { s + LAP - TUNNEL.0 };
     let lap = (plot.n + COUNT / 2).div_euclid(COUNT);
-    let end = |lap: i64| if theme(lap) == Theme::City { NEON[0] } else { WARM };
+    let end = |lap: i64| match theme(lap, plot.begins) {
+        Theme::City => NEON[0],
+        Theme::Mountain => spiral::AMBER,
+        _ => WARM,
+    };
     let ends = [end(lap - 1), 0xE59CFF, end(lap)];
     ends[((into / (LAP - TUNNEL.0 + TUNNEL.1) * 3.0) as usize).min(2)]
 }
 
 fn tunnel(plot: &mut Plot) {
-    let tones: [Rgb; 3] = if plot.theme == Theme::City { [0x8A86B4, 0x5A568C, 0x3F3B6C] } else { [0xD6B9AC, 0x8C7391, 0x5B4C74] };
+    let tones: [Rgb; 3] = if plot.night() { [0x8A86B4, 0x5A568C, 0x3F3B6C] } else { [0xD6B9AC, 0x8C7391, 0x5B4C74] };
     for i in 0..20 {
         let s = (plot.from + i as f32 * 5.0, plot.from + (i + 1) as f32 * 5.0);
         // A paler rib every so often, which is what rushes by.
@@ -927,9 +1246,12 @@ fn portal(plot: &mut Plot) {
     let (first, last) = ((TUNNEL.0 / CHUNK) as i64, (TUNNEL.1 / CHUNK) as i64);
     // One belongs to the chunk before the tunnel, the other to the one after it.
     let (s, turn, title) = if lap >= 0 && place == first - 1 {
-        (TUNNEL.0, 0.0, match theme(lap + 1) {
+        (TUNNEL.0, 0.0, match theme(lap + 1, plot.begins) {
             Theme::City => "NIGHT SHIFT",
+            Theme::Mountain => "MIDNIGHT",
             Theme::Canyon => "DAYBREAK",
+            Theme::Boulevard => "HIGH NOON",
+            Theme::Rough => "RUSH HOUR",
             Theme::Coast => "GOLDEN HOUR",
         })
     } else if lap > 0 && place == last {
@@ -937,7 +1259,7 @@ fn portal(plot: &mut Plot) {
     } else {
         return;
     };
-    let night = plot.theme == Theme::City;
+    let night = plot.night();
     let tone = if night { NIGHT_CONCRETE } else { CONCRETE };
     let mut m = Shape::new();
     // Slightly in front, or the land would show through.
@@ -990,4 +1312,56 @@ fn portal(plot: &mut Plot) {
         }
     }
     plot.put(&m, 0.0, 0.0, s, turn);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{super::{AFAR, THEMES}, *};
+
+    /// Triangles of a lap in the scenery of that number: of every third chunk, and of those with something big in them.
+    /// Each as it is from near, from further away and from far away.
+    fn weigh(which: usize) -> Vec<[usize; 3]> {
+        // Not the first lap, which has no tunnel behind it.
+        let lap = (THEMES.len() + which) as i64;
+        (0..COUNT)
+            .filter(|i| i % 3 == 0 || [WHEEL, PAGODA.0, WALL].contains(i))
+            .map(|i| {
+                let mut shape = chunk(lap * COUNT + i, 0).shape;
+                shape.as_ground();
+                [shape.triangles(), shape.from_afar(AFAR[0].1).triangles(), shape.from_afar(AFAR[1].1).triangles()]
+            })
+            .collect()
+    }
+
+    /// The city is the heaviest of the first three, and what a computer has to manage here. Run with
+    /// `--nocapture` for the numbers.
+    #[test]
+    fn no_scenery_is_heavier_than_the_city() {
+        let all: Vec<_> = (0..THEMES.len()).map(weigh).collect();
+        let sum = |which: usize, version: usize| all[which].iter().map(|c| c[version]).sum::<usize>() / all[which].len();
+        let most = |which: usize, version: usize| all[which].iter().map(|c| c[version]).max().unwrap_or(0);
+        let city = THEMES.iter().position(|t| *t == Theme::City).unwrap();
+        for (which, theme) in THEMES.iter().enumerate() {
+            println!("{theme:?}: {:?} a chunk, at most {:?}", [0, 1, 2].map(|v| sum(which, v)), [0, 1, 2].map(|v| most(which, v)));
+        }
+        for which in [Theme::Mountain, Theme::Boulevard, Theme::Rough].map(|t| THEMES.iter().position(|o| *o == t).unwrap()) {
+            for version in 0..3 {
+                assert!(sum(which, version) <= sum(city, version), "{:?} from {version}", THEMES[which]);
+                assert!(most(which, version) <= most(city, version), "the heaviest of {:?} from {version}", THEMES[which]);
+            }
+        }
+    }
+
+    /// Where a run begins only shifts the order: every scenery still comes once in six laps, in the same row.
+    #[test]
+    fn a_run_that_begins_later_has_the_sceneries_some_laps_on() {
+        for begins in 0..protocol::SCENERIES {
+            assert_eq!(theme(0, begins), THEMES[usize::from(begins)]);
+            // Behind the start it looks as it does at the start.
+            assert_eq!(theme(-1, begins), theme(0, begins));
+            for lap in 0..8 {
+                assert_eq!(theme(lap, begins), theme(lap + i64::from(begins), 0));
+            }
+        }
+    }
 }

@@ -72,6 +72,8 @@ pub const COLORS: u8 = MAX_PLAYERS as u8;
 pub use sim::SPACINGS;
 /// How long a match on the endless highway goes on, in steps.
 pub const CUT_UP: u32 = 5 * 60 * TICK_RATE;
+/// So many sceneries the endless highway goes through, one a lap. A run can begin in any of them.
+pub const SCENERIES: u8 = 6;
 pub const NAME_LENGTH: usize = 16;
 pub const LOBBY_NAME_LENGTH: usize = 24;
 pub const CODE_LENGTH: usize = 5;
@@ -475,6 +477,8 @@ pub struct Setup {
     pub evening: Evening,
     /// In such an event. Only the server says so.
     pub silly: Option<Silly>,
+    /// Which of its sceneries the endless highway begins in, of `SCENERIES`. 0 everywhere else.
+    pub begins: u8,
 }
 
 /// What it has to do with Party Night.
@@ -1178,6 +1182,7 @@ impl Setup {
             && sim::Road::is_known(self.road)
             && (self.damage as usize) < sim::Harm::ALL.len()
             && (self.weather as usize) < sim::Forecast::ALL.len()
+            && self.begins < SCENERIES
     }
 
     /// A whole evening of Party Night.
@@ -1205,6 +1210,11 @@ impl Setup {
     /// On the endless highway, where whoever has the best run wins.
     pub fn is_cut_up(&self) -> bool {
         self.road == sim::Road::CutUp.index() && self.mode != Mode::Getaway
+    }
+
+    /// On that road, for its points or for a chase.
+    pub fn is_on_highway(&self) -> bool {
+        self.road == sim::Road::CutUp.index()
     }
 
     /// Without an engine, a few rounds in a row, in whatever the server draws.
@@ -1260,7 +1270,11 @@ impl Setup {
 
     /// The same without what makes no sense: mini golf is never a race, and has no traffic. The
     /// endless highway has the traffic it has, in clear weather, and there one crash is enough.
-    pub fn tidy(self) -> Self {
+    pub fn tidy(mut self) -> Self {
+        // Only the highway has more than one place to begin in, and an evening always takes the first.
+        if !self.is_on_highway() || self.evening != Evening::None {
+            self.begins = 0;
+        }
         if self.is_party() {
             return Self { mode: Mode::Golf, road: 0, silly: None, ..self };
         }
@@ -1330,7 +1344,7 @@ mod tests {
             name: "Å".repeat(LOBBY_NAME_LENGTH),
             locked: true,
             host: 0,
-            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true, balls: true, carts: true, evening: Evening::Part, silly: Some(Silly { rule: Rule::IceCream, leader: 255 }) },
+            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true, balls: true, carts: true, evening: Evening::Part, silly: Some(Silly { rule: Rule::IceCream, leader: 255 }), begins: 0 },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
             // Four who play and leave, and as many who take their seats.
             players: (0..2 * MAX_PLAYERS as u8)
@@ -1524,6 +1538,19 @@ mod tests {
         Bump { tick: u32::MAX, with: 200, push: (i16::MIN, i16::MIN) }
     }
 
+    /// Everybody in a match is told where the highway begins, so only what it has may be said, and only there.
+    #[test]
+    fn only_the_highway_begins_somewhere_else() {
+        let highway = Setup { mode: Mode::Race, road: sim::Road::CutUp.index(), seed: 5, density: 1, damage: 0, weather: 0, contact: false, balls: true, carts: true, evening: Evening::None, silly: None, begins: SCENERIES - 1 };
+        assert!(highway.is_valid() && highway.tidy().begins == SCENERIES - 1);
+        assert!(!Setup { begins: SCENERIES, ..highway }.is_valid());
+        assert_eq!(Setup { mode: Mode::Getaway, ..highway }.tidy().begins, SCENERIES - 1);
+        assert_eq!(Setup { road: 0, ..highway }.tidy().begins, 0);
+        // As one event of an evening it is the same for every room.
+        assert_eq!(Setup { evening: Evening::Part, ..highway }.tidy().begins, 0);
+        assert_eq!(decode::<Setup>(&encode(&highway), 64).ok(), Some(highway));
+    }
+
     #[test]
     fn messages_survive_the_trip_and_fit_the_limits() {
         let hello = Hello {
@@ -1625,7 +1652,7 @@ mod tests {
             encode_knock(&Password("abc".into())),
             encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, bots: 1, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),
             encode(&ToServer::Play(play())),
-            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0, contact: false, balls: true, carts: true, evening: Evening::None, silly: None })),
+            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0, contact: false, balls: true, carts: true, evening: Evening::None, silly: None, begins: 0 })),
             encode(&ToClient::Room(room())),
             encode(&ToClient::Results(room())),
             encode(&ToServer::Suggest(Some(Event { mode: Mode::Race, road: 1 }))),

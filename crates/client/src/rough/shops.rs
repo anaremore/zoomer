@@ -205,6 +205,15 @@ pub fn block(m: &mut Shape, (w, d, h): (f32, f32, f32), wall: Rgb, trim: Rgb) {
 
 /// One floor, a sign across the front, and glass or shutters below it.
 pub fn shop(m: &mut Shape, it: &Front, w: f32, seed: i32) {
+    front(m, it, w, seed, true);
+}
+
+/// The same for where nobody is slow enough to look in: light behind the glass, and no room.
+pub(crate) fn shop_front(m: &mut Shape, it: &Front, w: f32, seed: i32) {
+    front(m, it, w, seed, false);
+}
+
+fn front(m: &mut Shape, it: &Front, w: f32, seed: i32, inside: bool) {
     let r = |i: i32| rand(seed, i);
     let (d, h) = (12.0 + r(1) * 5.0, 5.0 + r(2) * 1.3);
     let (wall, trim) = (any(&STUCCO, r(3)), any(&TRIM, r(4)));
@@ -212,7 +221,7 @@ pub fn shop(m: &mut Shape, it: &Front, w: f32, seed: i32) {
     let at = if r(6) < 0.5 { -1.0 } else { 1.0 };
     let glass = (-at * w * 0.44).min(at * w * 0.18)..(-at * w * 0.44).max(at * w * 0.18);
     let pane = Pane { x: (glass.start, glass.end), y: (0.62, 3.0) };
-    if open {
+    if open && inside {
         hollow(m, (w, d, h), &[pane], wall, trim);
     } else {
         block(m, (w, d, h), wall, trim);
@@ -220,11 +229,15 @@ pub fn shop(m: &mut Shape, it: &Front, w: f32, seed: i32) {
     crown(m, w, h, trim, r(14));
     door(m, at * w * 0.32, any(&[0x3E6E70, 0x6B4A3A, 0x5B4F75], r(7)), !open);
     if open {
-        rooms::room(m, pane, it.icon, any(&LIT, r(8)), seed);
-        frame(m, pane, r(9) > 0.55);
-        let mut out = Shape::new();
-        rooms::outside(&mut out, it.icon);
-        m.add(&out, Transform::from_xyz(at * w * 0.445, 0.09, 1.0).with_rotation(Quat::from_rotation_y((r(15) - 0.5) * 0.7)));
+        if inside {
+            rooms::room(m, pane, it.icon, any(&LIT, r(8)), seed);
+            frame(m, pane, r(9) > 0.55);
+            let mut out = Shape::new();
+            rooms::outside(&mut out, it.icon);
+            m.add(&out, Transform::from_xyz(at * w * 0.445, 0.09, 1.0).with_rotation(Quat::from_rotation_y((r(15) - 0.5) * 0.7)));
+        } else {
+            window(m, pane.x, pane.y, Some(any(&LIT, r(8))), false);
+        }
         let mut small = Shape::new();
         small.cube(v(0.0, 0.0, -0.05), v(1.25, 0.52, 0.05), DARK);
         neon(&mut small, Face::Tube, any(&["OPEN", "24 HRS", "ATM", "ABIERTO"], r(10)), Vec3::ZERO, 0.52, 1.05, any(&[LIME, CYAN, AMBER], r(11)));
@@ -242,7 +255,7 @@ pub fn shop(m: &mut Shape, it: &Front, w: f32, seed: i32) {
 }
 
 /// Three or four floors of windows, a fire escape, and shops nobody opened below.
-fn tenement(m: &mut Shape, w: f32, seed: i32) {
+pub(crate) fn tenement(m: &mut Shape, w: f32, seed: i32) {
     let r = |i: i32| rand(seed, i);
     let floors = 3 + (r(1) * 2.4) as i32;
     let (d, h) = (14.0, 0.9 + floors as f32 * 3.1);
@@ -338,7 +351,7 @@ fn dingbat(m: &mut Shape, w: f32, seed: i32) {
 }
 
 /// A warehouse with a painting on it.
-fn warehouse(m: &mut Shape, w: f32, seed: i32) {
+pub(crate) fn warehouse(m: &mut Shape, w: f32, seed: i32) {
     let (d, h) = (18.0, 8.2);
     block(m, (w, d, h), any(&STUCCO, rand(seed, 1)), TRIM[1]);
     let mut art = Shape::new();
@@ -884,7 +897,7 @@ pub(super) fn build(plot: &mut Plot) {
 }
 
 /// Never seen up close, so only boxes with lights in them.
-fn back_row(m: &mut Shape, w: f32, seed: i32) {
+pub(crate) fn back_row(m: &mut Shape, w: f32, seed: i32) {
     let h = 7.0 + rand(seed, 1) * 13.0;
     m.cube(v(0.0, h / 2.0, -7.0), v(w, h, 14.0), any(&[0x6E5F80, 0x7A6A84, 0x5F5878], rand(seed, 2)));
     m.cube(v(0.0, h + 0.2, -7.0), v(w + 0.4, 0.4, 14.4), 0x4F4868);

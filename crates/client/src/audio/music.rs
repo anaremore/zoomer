@@ -72,6 +72,8 @@ pub enum Folder {
     CutUpCoast,
     CutUpCity,
     CutUpCanyon,
+    CutUpMountain,
+    CutUpRough,
     /// The places of a Car Meet.
     Mall,
     Casino,
@@ -103,6 +105,8 @@ impl Folder {
             Folder::CutUpCoast => &["cut-up", "coast"],
             Folder::CutUpCity => &["cut-up", "city"],
             Folder::CutUpCanyon => &["cut-up", "beach"],
+            Folder::CutUpMountain => &["cut-up", "drift"],
+            Folder::CutUpRough => &["cut-up", "street"],
             Folder::Mall => &["mall"],
             Folder::Casino => &["casino"],
             Folder::Bunker => &["bunker"],

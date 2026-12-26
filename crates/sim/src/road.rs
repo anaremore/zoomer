@@ -220,7 +220,7 @@ impl Road {
             Road::MidnightSpiral => "Up the spiral, sideways down the mountain",
             Road::BeachBoulevard => "Round the cove, or straight over the boardwalk",
             Road::PuttPalace => "Nine holes of mini golf. Fewest strokes wins",
-            Road::CutUp => "Coast, city and canyon, with ever more traffic",
+            Road::CutUp => "From coast to city and on, with ever more traffic",
             Road::QuarryDrop => "Seven jumps down to the pond. Land on your wheels",
             Road::MovieStudio => "Six film sets in a row. Mind the falling scenery",
             Road::Downhill => "No engines. Only gravity, steering and brakes",

@@ -121,7 +121,7 @@ struct Live {
     onlooker: bool,
     feel: [f32; 3],
     paused: bool,
-    traffic: (u64, usize, Mode, Road),
+    traffic: (u64, usize, Mode, Road, u8),
     bursts: Vec<crate::Burst>,
     signals: Signals,
     emotes: Emotes,
@@ -218,9 +218,9 @@ pub fn begin(
         }
         if let Some(roll) = &studio.roll {
             // Another course has to be made first, while the last one can still be seen.
-            let w = &roll.cut.frames[0].scene.world;
-            let laid = (w.road, w.mode) == (real.game.world.road, real.game.world.mode);
-            if laid || ahead.is_ready(w.road, w.mode) {
+            let (w, begins) = (&roll.cut.frames[0].scene.world, roll.cut.frames[0].begins);
+            let laid = crate::scene::laid(w, begins) == crate::scene::laid(&real.game.world, real.game.begins);
+            if laid || ahead.is_ready_from(w.road, w.mode, begins) {
                 let size = cameras.eye.1.physical_target_size().unwrap_or(UVec2::new(SIZE.0, SIZE.1));
                 let photo = images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None));
                 *cameras.lens.1 = RenderTarget::Image(photo.clone().into());
@@ -296,8 +296,8 @@ pub fn begin(
     let guided = scene.world.is_guided();
     let feel = std::mem::replace(&mut game.shake, kept.feel[0]);
     let feel = [feel, std::mem::replace(&mut game.scraping, kept.feel[1]), std::mem::replace(&mut game.gray, kept.feel[2])];
-    let traffic = (game.seed, game.density, game.mode, game.road);
-    (game.seed, game.density, game.mode, game.road) = (kept.seed, kept.density, scene.world.mode, scene.world.road);
+    let traffic = (game.seed, game.density, game.mode, game.road, game.begins);
+    (game.seed, game.density, game.mode, game.road, game.begins) = (kept.seed, kept.density, scene.world.mode, scene.world.road, kept.begins);
     let live = Live {
         world: std::mem::replace(&mut game.world, scene.world),
         remotes: std::mem::replace(&mut session.remotes, scene.remotes),
@@ -388,7 +388,7 @@ fn end(
     (game.spectates, game.spectated, game.onlooker) = (live.spectates, live.spectated, live.onlooker);
     (game.paused, game.bursts) = (live.paused, live.bursts);
     [game.shake, game.scraping, game.gray] = live.feel;
-    (game.seed, game.density, game.mode, game.road) = live.traffic;
+    (game.seed, game.density, game.mode, game.road, game.begins) = live.traffic;
     (*real.signals, *real.emotes, *real.real, *real.time) = (live.signals, live.emotes, live.real, live.time);
     // What was heard in the clip is in it already.
     plays.clear();

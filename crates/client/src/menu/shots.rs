@@ -3209,7 +3209,15 @@ fn getaway() -> Vec<Step> {
         Key(KeyCode::ArrowRight),
         Check("how many there are and how good is kept", |w| settings(w).rivals == protocol::Bots { count: 1, skill: protocol::Skill::Hard }),
         Key(KeyCode::ArrowLeft),
-        Wait(1.0),
+        Do(|w| {
+            w.resource_mut::<Settings>().solo.road = sim::Road::CutUp;
+            w.resource_mut::<Menu>().focus = Some(Id::Road);
+        }),
+        Wait(0.2),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Begins)),
+        Key(KeyCode::ArrowRight),
+        Wait(4.0),
+        Check("on the highway it has a scenery of its own", |w| settings(w).solo.begins == 1 && settings(w).solo.is_getaway() && game(w).begins == 1),
         Shot("getaway-setup"),
         Click(Id::Start, 0.5),
         Release,

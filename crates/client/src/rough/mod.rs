@@ -24,9 +24,10 @@ pub mod rooms;
 pub mod shops;
 mod street;
 pub mod strips;
-mod wall;
+pub(crate) mod wall;
 
 pub use street::palm;
+pub(crate) use street::{WIRES, lamp_post, pole};
 
 pub const ROAD: Road = Road::RoughSide;
 /// The whole course has scenery of its own, from behind the start to past the end.
@@ -46,7 +47,7 @@ const MINT: Rgb = 0x9ED9BE;
 const CREAM: Rgb = 0xFBEBCF;
 const GOLD: Rgb = 0xE9B43A;
 
-const CONCRETE: [Rgb; 3] = [0xB9AFB4, 0xA89EA8, 0xC7BCBB];
+pub(crate) const CONCRETE: [Rgb; 3] = [0xB9AFB4, 0xA89EA8, 0xC7BCBB];
 const STEEL: Rgb = 0x6E6A86;
 const RUST: Rgb = 0x9A5A3F;
 
@@ -67,7 +68,7 @@ fn any<T: Copy>(from: &[T], r: f32) -> T {
 }
 
 /// A wire hanging between two places.
-fn wire(m: &mut Shape, a: Vec3, b: Vec3, sag: f32) {
+pub(crate) fn wire(m: &mut Shape, a: Vec3, b: Vec3, sag: f32) {
     let p = |t: f32| a.lerp(b, t) - Vec3::Y * sag * 4.0 * t * (1.0 - t);
     for i in 0..8 {
         m.rod(p(i as f32 / 8.0), p((i + 1) as f32 / 8.0), 0.022, 3, 0x1D1830);

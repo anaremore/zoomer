@@ -84,7 +84,7 @@ fn skins(mut commands: Commands, mut ghosts: ResMut<Assets<Ghost>>) {
 
 /// Ghosts stand in the same light as everything else.
 fn relight(game: Res<Game>, mut ghosts: ResMut<Assets<Ghost>>, mut shown: Local<Option<courses::Hour>>) {
-    let now = courses::hour(&game.world);
+    let now = courses::hour(&game);
     if shown.replace(now) == Some(now) {
         return;
     }

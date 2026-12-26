@@ -337,7 +337,7 @@ mod tests {
     use protocol::Mode;
 
     fn setup() -> Setup {
-        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2, damage: 1, weather: 0, contact: false, balls: true, carts: true, evening: Default::default(), silly: None }
+        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2, damage: 1, weather: 0, contact: false, balls: true, carts: true, evening: Default::default(), silly: None, begins: 0 }
     }
 
     /// Follows the news like a player who doesn't touch anything.

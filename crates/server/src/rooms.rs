@@ -1605,7 +1605,7 @@ impl Party {
         (self.starts, self.card, self.tonight) = (None, None, None);
         self.lobby();
         if let Some(p) = &self.preset {
-            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather, contact: p.contact, balls: p.balls, carts: p.carts, evening: p.evening, silly: None }.tidy();
+            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather, contact: p.contact, balls: p.balls, carts: p.carts, evening: p.evening, silly: None, begins: 0 }.tidy();
             self.hear = p.hear;
             self.bots = p.bots;
         }
@@ -3134,7 +3134,7 @@ mod tests {
         }
 
         fn setup(&mut self, mode: Mode) {
-            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2, damage: 1, weather: 0, contact: false, balls: true, carts: true, evening: Default::default(), silly: None })).unwrap();
+            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2, damage: 1, weather: 0, contact: false, balls: true, carts: true, evening: Default::default(), silly: None, begins: 0 })).unwrap();
         }
 
         /// Goes to this step of the match.

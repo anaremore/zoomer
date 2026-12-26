@@ -415,6 +415,8 @@ pub struct MatchSetup {
     pub silly: Option<protocol::Silly>,
     /// Getaway: a race for one, with all the others after them. `mode` is that of a race.
     pub chase: bool,
+    /// Cut Up and a Getaway there: the scenery of the first lap, see `highway::SCENERIES`.
+    pub begins: u8,
 }
 
 impl MatchSetup {
@@ -434,6 +436,11 @@ impl MatchSetup {
 
     pub fn is_cut_up(&self) -> bool {
         self.road == sim::Road::CutUp && !self.chase
+    }
+
+    /// On that road, for its points or for a chase.
+    pub fn is_on_highway(&self) -> bool {
+        self.road == sim::Road::CutUp
     }
 
     pub fn is_getaway(&self) -> bool {
@@ -470,7 +477,9 @@ impl MatchSetup {
         let race = self.mode_key();
         let bits = [self.contact, self.balls, self.carts].map(u8::from);
         let all = [self.road.index(), self.density as u8, self.harm.index(), self.weather.index(), bits[0], bits[1], bits[2]];
-        all.iter().fold(race.into(), |text, n| format!("{text}-{n}"))
+        let text = all.iter().fold(race.into(), |text, n| format!("{text}-{n}"));
+        // Only if it says something, so that files from before read the same.
+        if self.begins > 0 { format!("{text}-{}", self.begins) } else { text }
     }
 
     fn mode_key(&self) -> &'static str {
@@ -492,9 +501,15 @@ impl MatchSetup {
             _ => return None,
         };
         let numbers: Vec<u8> = rest.split('-').map(|n| n.parse().ok()).collect::<Option<_>>()?;
-        let [road, density, damage, weather, contact, balls, carts] = numbers[..] else { return None };
+        let &[road, density, damage, weather, contact, balls, carts] = numbers.first_chunk::<7>()?;
+        // Where the highway begins came later, and is left out where it says nothing.
+        let begins = match numbers[7..] {
+            [] => 0,
+            [begins] => begins,
+            _ => return None,
+        };
         let on = |n: u8| n != 0;
-        let setup = protocol::Setup { mode, road, seed: 1, density, damage, weather, contact: on(contact), balls: on(balls), carts: on(carts), evening, silly: None };
+        let setup = protocol::Setup { mode, road, seed: 1, density, damage, weather, contact: on(contact), balls: on(balls), carts: on(carts), evening, silly: None, begins };
         setup.is_valid().then(|| crate::net::from_wire(&setup))
     }
 
@@ -506,7 +521,7 @@ impl MatchSetup {
 
 impl Default for MatchSetup {
     fn default() -> Self {
-        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true, evening: default(), silly: None, chase: false }
+        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true, evening: default(), silly: None, chase: false, begins: 0 }
     }
 }
 
@@ -681,7 +696,7 @@ impl Settings {
              wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
-             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nsolo_rivals = {}\nsolo_skill = \"{}\"\nplayed_last = \"{}\"\nmuted = \"{}\"\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nsolo_begins = {}\nsolo_rivals = {}\nsolo_skill = \"{}\"\nplayed_last = \"{}\"\nmuted = \"{}\"\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
              keys_keyboard = \"{}\"\nkeys_gamepad = \"{}\"\nkeys_wheel = \"{}\"\n{later}",
             self.introduced,
             quote(&self.player_name),
@@ -744,6 +759,7 @@ impl Settings {
             self.solo.weather.index(),
             self.solo.seed,
             self.solo.carts,
+            self.solo.begins,
             self.rivals.count,
             self.rivals.skill.name(),
             self.recent.iter().map(|s| s.to_text()).collect::<Vec<_>>().join(" "),
@@ -903,6 +919,7 @@ impl Settings {
                 "solo_damage" => set(&mut s.solo.harm, plain.parse().ok().map(sim::Harm::from_index)),
                 "solo_weather" => set(&mut s.solo.weather, plain.parse().ok().map(sim::Forecast::from_index)),
                 "solo_golf_carts" => set(&mut s.solo.carts, switch),
+                "solo_begins" => set(&mut s.solo.begins, plain.parse().ok().filter(|b| *b < protocol::SCENERIES)),
                 "solo_rivals" => set(&mut s.rivals.count, plain.parse().ok().filter(|n| (1..=protocol::MAX_BOTS).contains(n))),
                 "solo_skill" => set(&mut s.rivals.skill, protocol::Skill::ALL.into_iter().find(|s| unquote(value).as_deref() == Some(s.name()))),
                 "solo_seed" => set(&mut s.solo.seed, plain.parse().ok()),
@@ -1168,7 +1185,8 @@ mod tests {
     fn unusual() -> Settings {
         Settings {
             introduced: true,
-            recent: vec![MatchSetup { mode: sim::Mode::Race, density: 3, carts: false, ..default() }, default()],
+            // The last one is the highway from another place than the first, which files from before never say.
+            recent: vec![MatchSetup { mode: sim::Mode::Race, density: 3, carts: false, ..default() }, default(), MatchSetup { road: sim::Road::CutUp, begins: 5, ..default() }.tidy()],
             muted: vec![Code([7; 16]), Code([0xfe; 16])],
             player_name: "Zoë \"#1\" \\ =".into(),
             car: CarKind::IceCream,
@@ -1252,6 +1270,7 @@ mod tests {
                 weather: sim::Forecast::Surprise,
                 contact: false,
                 chase: false,
+                begins: 4,
             },
             rivals: protocol::Bots { count: 2, skill: protocol::Skill::Hard },
             weekly: false,
@@ -1264,6 +1283,25 @@ mod tests {
     }
 
     /// `settings-0.2.0.toml` was written by that version, for somebody who has everything.
+    /// Everybody in a match has the first scenery of the highway from the room, and the menus have it from this file.
+    #[test]
+    fn where_the_highway_begins_is_kept() {
+        for begins in 0..protocol::SCENERIES {
+            let setup = MatchSetup { road: sim::Road::CutUp, begins, ..default() }.tidy();
+            let wire = crate::net::to_wire(&setup);
+            assert!(wire.is_valid());
+            assert_eq!(crate::net::from_wire(&wire.tidy()).begins, begins);
+            assert_eq!(MatchSetup::from_text(&setup.to_text()), Some(setup));
+        }
+        // No other road has it, whatever was chosen for the highway before.
+        assert_eq!(crate::net::to_wire(&MatchSetup { begins: 3, ..default() }).tidy().begins, 0);
+        // A file from before there was a choice.
+        let old = format!("race-{}-2-0-0-0-1-1", sim::Road::CutUp.index());
+        assert_eq!(MatchSetup::from_text(&old).map(|s| s.begins), Some(0));
+        assert_eq!(MatchSetup::from_text(&format!("{old}-9")), None);
+        assert_eq!(MatchSetup::from_text(&format!("{old}-1-1")), None);
+    }
+
     #[test]
     fn nothing_of_0_2_0_is_lost() {
         let old = include_str!("settings-0.2.0.toml");

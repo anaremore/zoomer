@@ -51,7 +51,8 @@
 //!   so that many seconds into the clip. From 12 to 15 it is Top Dollah: 12 is his jackpot, 15 gives the stake back,
 //!   and 13 and 14 are three keys. He is hit 6 and 10 seconds after the pull, up into his garage or back down, so
 //!   `pulls=-5` shows the open driveway with its first choice, `pulls=-7` how he rolls, and `pulls=-9` the second one
-//! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap
+//! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap. Then come the
+//!   mountain, the canyon, the boulevard and the rough side. With `chase` the Getaway there has that scenery
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
 //!   the flames on
 //! - `lift=X,Y,S`: the ball stays there, as seen from the car
@@ -726,6 +727,7 @@ fn take(
             weather: if card.rain { Forecast::Rain } else { Forecast::Clear },
             carts: !card.any,
             chase: card.chase,
+            begins: if card.chase { (card.laps % u32::from(protocol::SCENERIES)) as u8 } else { 0 },
             silly: card.rule.map(|rule| protocol::Silly { rule, leader: 0 }),
             contact: card.bots > 0,
             ..default()
