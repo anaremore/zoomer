@@ -161,6 +161,7 @@ pub enum Id {
     Knob(Knob),
     Fullscreen,
     Vsync,
+    Fps,
     Lighter,
     Quick,
     Motion,
@@ -1620,6 +1621,7 @@ impl Ctx<'_> {
             }
             Id::Fullscreen => self.settings.fullscreen ^= true,
             Id::Vsync => self.settings.vsync ^= true,
+            Id::Fps => self.settings.fps ^= true,
             Id::Lighter => self.settings.lighter ^= true,
             Id::Quick => self.settings.quick ^= true,
             Id::Units => {

@@ -2395,6 +2395,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
                     Units::Metric => "km/h and km",
                 },
             ),
+            rows.choice(Id::Fps, "Show frames per second", on_off(s.fps)),
         ],
         Tab::Controls => controls(v, rows, knob),
         Tab::Buttons => super::keys::page(v, rows),

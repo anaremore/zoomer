@@ -50,6 +50,7 @@ mod clips;
 mod cluster;
 mod coast;
 mod connection;
+mod fps;
 mod country;
 mod courses;
 mod crowd;
@@ -862,7 +863,7 @@ fn main() -> AppExit {
             (scene::plugin, skids::plugin, shade::plugin, brakes::plugin, flame::plugin, rain::plugin),
             (cargo::plugin, bass::plugin, lot::casino::table::plugin),
             mirror::plugin,
-            ((hud::plugin, hurry::plugin), badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, (voice::plugin, connection::plugin), prompts::plugin, friends::notices, card::plugin, results::plugin),
+            ((hud::plugin, hurry::plugin), badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, (voice::plugin, connection::plugin, fps::plugin), prompts::plugin, friends::notices, card::plugin, results::plugin),
             (people::plugin, podium::plugin),
             preview::plugin,
             flyover::plugin,
