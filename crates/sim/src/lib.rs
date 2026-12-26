@@ -803,6 +803,8 @@ pub enum Event {
     /// Two other vehicles ran into each other: one of them, and how hard.
     Pileup(u32, f32),
     Scrape,
+    /// That was a touch in Cut Up, and so many are left until the points start over. With none left they just did.
+    Touched(u8),
     /// Another player's car hit ours, and how much speed that changed in m/s. Hurts nobody.
     Shoved(f32),
     /// It leans on ours, and they slide along each other this fast in m/s.
@@ -1639,6 +1641,10 @@ impl World {
                 } else {
                     if self.is_cut_up() {
                         self.end_combo();
+                        if self.touched <= 0.0 && self.invulnerable <= 0.0 {
+                            self.touch(events);
+                        }
+                        self.touched = 0.6;
                     }
                     events.push(if lost > 1.5 { Event::Bump(lost) } else { Event::Scrape });
                 }
@@ -1774,7 +1780,11 @@ impl World {
             }
             // How hard it was for two of the same weight, or a heavy car could plow through all of a run.
             let felt = if self.is_cut_up() { lost.max((lost + gained) / 2.0) } else { lost };
-            if self.wrecks(felt) && self.putt.is_none() {
+            let wrecked = self.wrecks(felt) && self.putt.is_none();
+            if fresh && !wrecked && self.invulnerable <= 0.0 {
+                self.touch(events);
+            }
+            if wrecked {
                 self.crash(events);
             } else if gained > 9.0 && gained > 1.5 * lost && fresh {
                 events.push(Event::Rammed(gained));

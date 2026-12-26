@@ -13,7 +13,7 @@ use crate::{
 
 /// Goes up with every change that makes any round go differently, on any course. The
 /// test in `proof.rs` notices those. Rounds only compare within one version.
-pub const RULES: u16 = 14;
+pub const RULES: u16 = 15;
 /// Distances between vehicles, by traffic density. The last is an empty road.
 pub const SPACINGS: [f32; 4] = [130.0, 80.0, 50.0, 100_000.0];
 /// Index of the empty road.

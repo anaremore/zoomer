@@ -57,6 +57,8 @@ const OWN: u16 = 0xff00;
 const THREAD: (f32, f32) = (2.3, 0.4);
 /// Passing somebody in the next lane this much faster pays a little too.
 const FAST: f32 = 30.0;
+/// So many touches, of cars or walls, and the points of a run start over at nothing.
+pub const TOUCHES: u8 = 3;
 /// Slower than this, a combo runs out three times as fast, and driving pays nothing.
 const SLOW: f32 = 34.0;
 /// Seconds until the next step of a combo goes, once it has run out.
@@ -77,6 +79,10 @@ pub struct Run {
     pub overtakes: u32,
     /// The longest combo.
     pub best_combo: u32,
+    /// How often something was touched since the points last started at nothing.
+    pub touches: u8,
+    /// The most points there were when that happened. A run is worth its best stretch.
+    kept: u32,
     /// Meters driven that have not been paid for yet.
     rolled: f32,
     /// The last time that somebody was passed closely on the left and on the right.
@@ -191,9 +197,27 @@ impl World {
         self.cut.is_some()
     }
 
-    /// Points of a run.
+    /// What a run is worth: its best stretch between two times that the points started over.
     pub fn points(&self) -> u32 {
+        self.stretch().max(self.cut.map_or(0, |run| run.kept))
+    }
+
+    /// The points since they last started at nothing.
+    pub fn stretch(&self) -> u32 {
         (self.style as u32).min((1 << 24) - 1)
+    }
+
+    /// The car touched something and goes on. Leaning on the same thing for a while is one touch.
+    pub(crate) fn touch(&mut self, events: &mut Vec<Event>) {
+        let points = self.points();
+        let Some(run) = &mut self.cut else { return };
+        run.touches += 1;
+        let left = TOUCHES - run.touches;
+        if left == 0 {
+            (run.touches, run.kept) = (0, points);
+            self.style = 0.0;
+        }
+        events.push(Event::Touched(left));
     }
 
     /// How far the car has come since the start of the run, in meters.
@@ -557,6 +581,28 @@ mod tests {
             }
             assert!(hurt && w.car.damage.is_whole() == practice, "practice: {practice}");
         }
+    }
+
+    /// Along a wall for a second is one touch, and the third one takes the points, but not what the run is worth.
+    #[test]
+    fn the_third_touch_starts_the_points_over() {
+        let mut w = start(4);
+        let (mut events, mut touches) = (Vec::new(), Vec::new());
+        while w.phase != Phase::Playing {
+            w.step(Input::default(), &mut events);
+        }
+        w.style = 5000.0;
+        for _ in 0..3 {
+            for tick in 0..3 * TICK_RATE {
+                // Beside all the traffic, at first against the wall.
+                let edge = w.road.wall(1.0, w.car.s).0 - w.car.kind.spec().half_width;
+                w.car.x = edge + if tick < TICK_RATE { 0.1 } else { -0.3 };
+                w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
+            }
+            touches.extend(events.drain(..).filter_map(|e| if let Event::Touched(left) = e { Some(left) } else { None }));
+        }
+        assert_eq!((touches, w.phase), (vec![2, 1, 0], Phase::Playing));
+        assert!(w.points() >= 5000 && w.stretch() < 500, "{} {}", w.points(), w.stretch());
     }
 
     #[test]

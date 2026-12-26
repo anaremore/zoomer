@@ -1,6 +1,7 @@
 //! Wheels that turn fast. A camera would smear them, and turned a little per picture they seem to stand or to roll
 //! backwards. A drawn one is neither: its spokes become calm rings, each in the color that they make together, and a few
 //! strokes run around with it. This is made from any wheel there is, so whoever draws a new one has nothing to do here.
+//! Only wire wheels stay what they are, and turn slowly instead: they reach far out, and as rings they would be barrels.
 
 use crate::art::{Facet, Shape, is_living};
 use bevy::prelude::*;
@@ -161,6 +162,10 @@ pub fn of(wheel: &Shape, x: f32) -> Shape {
         return m;
     }
     let radius = wheel.points().map(|p| p.yz().length()).fold(0.0, f32::max);
+    let reach = |from: f32| wheel.points().filter(|p| p.yz().length() >= from).map(|p| p.x.abs()).fold(0.0, f32::max);
+    if x != 0.0 && reach(0.0) > 2.0 * reach(radius * 0.9) {
+        return wheel.clone();
+    }
     let sides: &[f32] = if x == 0.0 { &[-1.0, 1.0] } else if x < 0.0 { &[-1.0] } else { &[1.0] };
     for &side in sides {
         let mut rings = look(wheel, side, radius);

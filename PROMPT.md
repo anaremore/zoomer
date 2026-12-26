@@ -339,8 +339,8 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   it. Whoever is done is on foot until the next one. Fewest strokes wins, and time only breaks a tie.
   `Road::ALL` are the courses for a drive, with records and legendary cars, and `Road::EVERY` all that can be chosen.
 - Cut Up (`Road::CutUp`): an endless highway where traffic gets denser and faster. Near misses, cuts and
-  fast overtakes give points times a combo, which runs out when nothing happens. One crash ends the run, a scrape only
-  the combo. A run follows from its seed and inputs alone, so that a server can check it later.
+  fast overtakes give points times a combo, which runs out when nothing happens. One crash ends the run, a touch only
+  the combo. Three touches of cars or walls set the points back to zero, and the run is worth its best stretch. A run follows from its seed and inputs alone, so that a server can check it later.
   In a match everybody rolls up side by side into the same traffic, for five minutes. Whoever is out watches the
   others or goes again beside the nearest friend, as often as they like, and the best single run wins. Everybody has
   a window of their own on that traffic, on the server too, as friends may end up kilometers apart. Points are the

@@ -92,6 +92,20 @@ impl Units {
             Units::Metric => format!("{:.1} km", meters / 1000.0),
         }
     }
+
+    /// How far ahead of here something is, or how far behind.
+    pub fn gap(self, meters: f32) -> String {
+        let far = meters.abs();
+        let way = if meters < 0.0 { "behind" } else { "ahead" };
+        if far < 15.0 {
+            return "beside".into();
+        }
+        match self {
+            Units::Standard if far < 400.0 => format!("{:.0} ft {way}", (far * 3.2808 / 50.0).round() * 50.0),
+            Units::Metric if far < 995.0 => format!("{:.0} m {way}", (far / 10.0).round() * 10.0),
+            _ => format!("{} {way}", self.course(far)),
+        }
+    }
 }
 
 /// Where the camera sits.
