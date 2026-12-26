@@ -78,6 +78,8 @@ pub enum Venue {
     CutUpCoast,
     CutUpCity,
     CutUpCanyon,
+    CutUpMountain,
+    CutUpRough,
     Mall,
     Casino,
 }
@@ -275,6 +277,8 @@ fn describe(
         Venue::CutUpCoast => Folder::CutUpCoast,
         Venue::CutUpCity => Folder::CutUpCity,
         Venue::CutUpCanyon => Folder::CutUpCanyon,
+        Venue::CutUpMountain => Folder::CutUpMountain,
+        Venue::CutUpRough => Folder::CutUpRough,
         Venue::Mall => Folder::Mall,
         Venue::Casino => Folder::Casino,
     };

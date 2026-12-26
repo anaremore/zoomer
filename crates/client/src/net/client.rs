@@ -208,6 +208,7 @@ pub fn to_wire(setup: &MatchSetup) -> protocol::Setup {
         carts: setup.carts,
         evening: setup.evening,
         silly: setup.silly,
+        begins: setup.begins,
     }
 }
 
@@ -226,6 +227,7 @@ pub fn from_wire(setup: &protocol::Setup) -> MatchSetup {
         evening: setup.evening,
         silly: setup.silly,
         chase: setup.is_getaway(),
+        begins: setup.begins,
     }
 }
 

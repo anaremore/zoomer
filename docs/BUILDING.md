@@ -55,7 +55,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   what moves, and `quirks.rs` the small surprises. A hole gets its theme by name: see `Theme`.
 - Cut Up, the endless highway: the road, its traffic and the score are in `crates/sim/src/cutup.rs`, whose top says how
   a road without an end fits in here. What it looks like is in `crates/client/src/highway`: `mod.rs` lays it 100 m at a time
-  and takes it away behind the car, `build.rs` is what stands along it, `show.rs` the score and the card at the end,
+  and takes it away behind the car, `build.rs` is what stands along it, one scenery a lap, three of them made of the
+  parts of Midnight Spiral, Beach Boulevard and Rough Side, `show.rs` the score and the card at the end,
   and `watch.rs` all that friends add. What the server makes of a match of it is in `crates/server/src/rooms/cutup.rs`.
   It is in neither `Road::ALL` nor `Road::EVERY`, as it is a mode of its own and no course for the others:
   `cargo run -- --road 6 --race`.

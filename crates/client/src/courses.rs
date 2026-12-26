@@ -277,10 +277,11 @@ pub fn stage(road: Road) -> Stage {
 /// What the light of a world depends on: when it changes, everything has to be lit anew.
 pub type Hour = (Road, Weather, usize);
 
-pub fn hour(w: &World) -> Hour {
+pub fn hour(game: &Game) -> Hour {
+    let w = &game.world;
     let hour = match w.road {
         Road::PuttPalace => palace::hour(w),
-        Road::CutUp => highway::hour(w),
+        Road::CutUp => highway::hour(w, game.begins),
         Road::MovieStudio => studio::hour(),
         Road::Downhill => hill::hour(w),
         Road::FinalApproach => airport::hour(),

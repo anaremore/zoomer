@@ -936,7 +936,7 @@ fn relight(
     mut clear: ResMut<ClearColor>,
     mut shown: Local<Option<courses::Hour>>,
 ) {
-    let now = courses::hour(&game.world);
+    let now = courses::hour(&game);
     if shown.replace(now) == Some(now) {
         return;
     }
@@ -955,7 +955,7 @@ fn relight(
 /// Tells the graphics card about the lamps. Where evening falls during a round they are off until then.
 fn lamps_on(game: Res<Game>, lamps: Res<Lamps>, mut buffers: ResMut<Assets<ShaderBuffer>>, mut were: Local<Option<bool>>) {
     // The second as in `lamplight` of the shader.
-    let on = game.world.road != Road::PuttPalace || courses::look(courses::hour(&game.world)).palette.light.w > 0.02;
+    let on = game.world.road != Road::PuttPalace || courses::look(courses::hour(&game)).palette.light.w > 0.02;
     if were.replace(on) != Some(on) || lamps.is_changed() {
         let _ = buffers.insert(&Handle::default(), lamplight(if on { &lamps.0 } else { &[] }));
     }
@@ -1038,7 +1038,7 @@ struct Shared {
     scenery: Vec<Mesh>,
 }
 
-fn build_course(road: Road, mode: Mode) -> Built {
+fn build_course(road: Road, mode: Mode, begins: u8) -> Built {
     let Stage { own, build, crowd, finish, .. } = courses::stage(road);
     let bends = chunks(own.clone()).filter_map(|(i, start)| {
         // The road around the hole.
@@ -1109,28 +1109,42 @@ fn build_course(road: Road, mode: Mode) -> Built {
     });
     let pieces = pieces.collect();
     let finish = finish.map(|finish| finish(mode)).filter(|f| !f.is_empty()).map(|f| f.build());
-    let highway = if road == Road::CutUp { crate::highway::prepare() } else { vec![] };
+    let highway = if road == Road::CutUp { crate::highway::prepare(begins) } else { vec![] };
     Built { road: bends, shared, pieces, finish, highway, people: crate::crowd::make(&crowd()) }
 }
 
 /// The next course, made behind the menus while the last one is still there.
 #[derive(Resource, Default)]
-pub struct Ahead(Option<(Road, Mode, Task<Built>)>);
+pub struct Ahead(Option<(Laid, Task<Built>)>);
+
+/// What makes one course another: the road, what is played on it, and where the endless highway begins.
+type Laid = (Road, Mode, u8);
+
+/// That of a world. `begins` is only heard where it makes a difference.
+pub fn laid(w: &sim::World, begins: u8) -> Laid {
+    (w.road, w.mode, if w.road == Road::CutUp { begins } else { 0 })
+}
 
 impl Ahead {
     /// Whether it can be laid out without anybody waiting. Begins to make it if nobody has.
     pub fn is_ready(&mut self, road: Road, mode: Mode) -> bool {
-        if self.0.as_ref().is_none_or(|(r, m, _)| (*r, *m) != (road, mode)) {
-            let work = async move { calmly(|| build_course(road, mode)) };
-            self.0 = Some((road, mode, AsyncComputeTaskPool::get().spawn(work)));
-        }
-        self.0.as_ref().is_some_and(|(.., task)| task.is_finished())
+        self.is_ready_from(road, mode, 0)
     }
 
-    fn take(&mut self, road: Road, mode: Mode) -> Built {
+    /// The same for the endless highway, which begins in one of its sceneries.
+    pub fn is_ready_from(&mut self, road: Road, mode: Mode, begins: u8) -> bool {
+        let it = (road, mode, if road == Road::CutUp { begins } else { 0 });
+        if self.0.as_ref().is_none_or(|(laid, _)| *laid != it) {
+            let work = async move { calmly(|| build_course(it.0, it.1, it.2)) };
+            self.0 = Some((it, AsyncComputeTaskPool::get().spawn(work)));
+        }
+        self.0.as_ref().is_some_and(|(_, task)| task.is_finished())
+    }
+
+    fn take(&mut self, it: Laid) -> Built {
         match self.0.take() {
-            Some((r, m, task)) if (r, m) == (road, mode) => block_on(task),
-            _ => build_course(road, mode),
+            Some((laid, task)) if laid == it => block_on(task),
+            _ => build_course(it.0, it.1, it.2),
         }
     }
 }
@@ -1143,11 +1157,11 @@ pub fn spawn_world(
     mut meshes: ResMut<Assets<Mesh>>,
     old: Query<Entity, With<Ground>>,
     mut ahead: ResMut<Ahead>,
-    mut shown: Local<Option<(Road, Mode)>>,
+    mut shown: Local<Option<Laid>>,
     mut lit: ResMut<Lamps>,
     mut highway: ResMut<crate::highway::Scenery>,
 ) {
-    let now @ (road, mode) = (game.world.road, game.world.mode);
+    let now @ (road, mode, begins) = laid(&game.world, game.begins);
     if shown.replace(now) == Some(now) {
         return;
     }
@@ -1159,8 +1173,8 @@ pub fn spawn_world(
         lit.0.clear();
     }
     let Stage { own, liven, finish, gate, .. } = courses::stage(road);
-    let built = ahead.take(road, mode);
-    highway.begin_with(built.highway);
+    let built = ahead.take(now);
+    highway.begin_with(begins, built.highway);
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
@@ -2414,7 +2428,7 @@ mod tests {
     fn every_corner_of_every_course_is_a_number() {
         for road in Road::EVERY.into_iter().chain([Road::CutUp, Road::Downhill, Road::CarMeet]) {
             println!("{road:?}");
-            build_course(road, Mode::Golf);
+            build_course(road, Mode::Golf, 0);
             let mut world = World::new();
             world.init_resource::<Assets<StandardMaterial>>();
             let mut queue = bevy::ecs::world::CommandQueue::default();

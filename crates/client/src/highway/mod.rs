@@ -9,8 +9,11 @@
 //! `back()`, the camera with it, and nobody can tell.
 //!
 //! A lap is one kind of scenery, and between two of them is a tunnel. In there the light
-//! changes, and whatever else could be seen to jump. Another kind of scenery needs an arm in
-//! `theme` and in `build::chunk`, and a `CourseLook`.
+//! changes, and whatever else could be seen to jump. Another kind of scenery needs a place in
+//! `THEMES`, an arm in `build::chunk`, a `CourseLook`, and one more in `protocol::SCENERIES`.
+//! Three of them are courses of ours, made of the parts those are made of.
+//!
+//! A run may begin in any of them: that only says which one the first lap shows.
 
 pub(crate) mod build;
 mod show;
@@ -64,14 +67,33 @@ const STEPS: usize = 32;
 enum Theme {
     Coast,
     City,
+    /// Midnight Spiral, up where the cedars are.
+    Mountain,
     Canyon,
+    /// Beach Boulevard.
+    Boulevard,
+    /// Rough Side, before its lamps come on.
+    Rough,
 }
 
-/// From sunset through the night into the next day.
-const THEMES: [Theme; 3] = [Theme::Coast, Theme::City, Theme::Canyon];
+/// From sunset through the night into the next day, and through that until the sun is low again.
+const THEMES: [Theme; protocol::SCENERIES as usize] = [Theme::Coast, Theme::City, Theme::Mountain, Theme::Canyon, Theme::Boulevard, Theme::Rough];
 
-fn theme(lap: i64) -> Theme {
-    THEMES[lap.max(0) as usize % THEMES.len()]
+/// What a run that begins in one of them calls it.
+pub fn scenery_name(begins: u8) -> &'static str {
+    match THEMES[usize::from(begins) % THEMES.len()] {
+        Theme::Coast => "Coast",
+        Theme::City => "City",
+        Theme::Mountain => "Mountain",
+        Theme::Canyon => "Canyon",
+        Theme::Boulevard => "Boulevard",
+        Theme::Rough => "Rough Side",
+    }
+}
+
+/// The scenery of a lap of a run that began in the one of that number.
+fn theme(lap: i64, begins: u8) -> Theme {
+    THEMES[(lap.max(0) as usize + usize::from(begins)) % THEMES.len()]
 }
 
 fn light(theme: Theme) -> CourseLook {
@@ -79,6 +101,7 @@ fn light(theme: Theme) -> CourseLook {
         Theme::Coast => CourseLook::sunset(),
         // As dry as the mountain at night: pools of light under the lamps.
         Theme::City => CourseLook::night(),
+        Theme::Mountain => crate::spiral::look(),
         Theme::Canyon => {
             use crate::art::tone;
             // The clear day of the beach, with warm dust in the air and red hills far away.
@@ -90,28 +113,42 @@ fn light(theme: Theme) -> CourseLook {
             p.hills = [tone(0xD9A58C, 0.8), tone(0xC4816A, 0.7), tone(0xA9644F, 0.8)];
             look
         }
+        Theme::Boulevard => crate::beach::look(),
+        Theme::Rough => {
+            use crate::art::tone;
+            // The same streets some hours before their night: the sun is low and yellow behind the smog, and what
+            // it does not reach is already as violet as it will be.
+            let (day, evening) = (crate::beach::look(), CourseLook::sunset());
+            let mut palette = day.palette.mix(evening.palette, 0.62);
+            (palette.haze, palette.haze_sun) = (tone(0xF2C99A, 1100.0), tone(0xFFE0A8, 0.6));
+            palette.hills = [tone(0xC9A0A8, 0.8), tone(0xA98AA6, 0.7), tone(0x8C749C, 0.8)];
+            CourseLook { palette, light_from: Vec3::new(-6.0, 6.5, -2.4), sea: false, water: evening.water }
+        }
     }
 }
 
 /// How far the light has got on its way through the sceneries, in steps.
-pub fn hour(w: &Course) -> usize {
-    let laps = w.cut.map_or(0, |run| run.laps as usize) % THEMES.len();
+pub fn hour(w: &Course, begins: u8) -> usize {
+    let laps = (w.cut.map_or(0, |run| run.laps as usize) + usize::from(begins)) % THEMES.len();
     let share = ((w.car.s - DUSK.0) / (DUSK.1 - DUSK.0)).clamp(0.0, 1.0);
     (laps * STEPS + (share * STEPS as f32) as usize) % (THEMES.len() * STEPS)
 }
 
 pub fn look(hour: usize) -> CourseLook {
     let (lap, share) = (hour / STEPS, (hour % STEPS) as f32 / STEPS as f32);
-    let (a, b) = (light(theme(lap as i64)), light(theme(lap as i64 + 1)));
+    let (a, b) = (light(theme(lap as i64, 0)), light(theme(lap as i64 + 1, 0)));
     let nearer = if share < 0.5 { a } else { b };
     CourseLook { palette: a.palette.mix(b.palette, share), light_from: a.light_from.lerp(b.light_from, share), ..nearer }
 }
 
 pub fn music(hour: usize) -> Venue {
-    match theme(((hour + STEPS / 2) / STEPS) as i64) {
+    match theme(((hour + STEPS / 2) / STEPS) as i64, 0) {
         Theme::Coast => Venue::CutUpCoast,
         Theme::City => Venue::CutUpCity,
-        Theme::Canyon => Venue::CutUpCanyon,
+        Theme::Mountain => Venue::CutUpMountain,
+        // The canyon has had the songs of the beach all along.
+        Theme::Canyon | Theme::Boulevard => Venue::CutUpCanyon,
+        Theme::Rough => Venue::CutUpRough,
     }
 }
 
@@ -195,21 +232,24 @@ pub struct Scenery {
     /// The same before the graphics card has it.
     prepared: Vec<(i64, Built)>,
     laps: i64,
+    /// The scenery of the first lap. All that is laid or made belongs to a run that begins there.
+    begins: u8,
 }
 
 impl Scenery {
-    pub fn begin_with(&mut self, prepared: Vec<(i64, Built)>) {
-        self.prepared = prepared;
+    /// The ground was cleared for it, so nothing from before is left.
+    pub fn begin_with(&mut self, begins: u8, prepared: Vec<(i64, Built)>) {
+        *self = Scenery { laps: self.laps, begins, prepared, ..default() };
     }
 }
 
 /// What every run starts with. Takes a while, so it is made before anybody waits for it.
-pub fn prepare() -> Vec<(i64, Built)> {
-    START.zip(build_all(START.map(|n| move || make(n)))).collect()
+pub fn prepare(begins: u8) -> Vec<(i64, Built)> {
+    START.zip(build_all(START.map(|n| move || make(n, begins)))).collect()
 }
 
-fn make(n: i64) -> Built {
-    let mut whole = build::chunk(n);
+fn make(n: i64, begins: u8) -> Built {
+    let mut whole = build::chunk(n, begins);
     whole.shape.as_ground();
     let mut parts = VecDeque::new();
     for version in (0..=AFAR.len()).rev() {
@@ -256,7 +296,7 @@ fn lay(
         if !scenery.laid.is_empty() {
             // The scene has cleared the ground already. What is thrown about stays where it is, so the next run has
             // to know where that was.
-            *scenery = Scenery { laps: scenery.laps, ..default() };
+            *scenery = Scenery { laps: scenery.laps, begins: scenery.begins, ..default() };
         }
         return;
     };
@@ -318,7 +358,8 @@ fn lay(
     if scenery.task.is_none()
         && let Some(n) = (here..wanted.end).chain(wanted.start..here).find(|n| !scenery.laid.contains_key(n))
     {
-        scenery.task = Some((n, AsyncComputeTaskPool::get().spawn(async move { make(n) })));
+        let begins = scenery.begins;
+        scenery.task = Some((n, AsyncComputeTaskPool::get().spawn(async move { make(n, begins) })));
     }
     if !before.1.iter().eq(scenery.laid.keys()) || before.0 != laps || lit.0.len() != LISTS {
         lit.0 = vec![vec![]; LISTS];

@@ -240,7 +240,7 @@ fn draw(
         puffs.clear();
     }
     *last = game.world.time;
-    let now = courses::hour(&game.world);
+    let now = courses::hour(&game);
     let relit = shown.replace(now) != Some(now);
     let real = time.delta_secs().min(0.05);
     // Smoke stays with the car that made it, in slow motion too.

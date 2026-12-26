@@ -329,7 +329,9 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
         rules.push(choice(Id::Weather, "Weather", s.weather.name(), house.weather.into(), Forecast::ALL.len()));
     } else if hill {
         rules.extend([choice(Id::Rolls, "Golf ball", pages::rolls_name(s), 0b11, 2), fact("Cars and twists", "Drawn for every round".into())]);
-    } else if !cut_up {
+    } else if cut_up {
+        rules.push(choice(Id::Begins, "Begins in", crate::highway::scenery_name(s.begins), (1 << protocol::SCENERIES) - 1, protocol::SCENERIES.into()));
+    } else {
         rules.extend([
             choice(Id::Harm, "Damage", s.harm.name(), house.damage.into(), Harm::ALL.len()),
             choice(Id::Weather, "Weather", s.weather.name(), house.weather.into(), Forecast::ALL.len()),

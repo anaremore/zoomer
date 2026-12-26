@@ -97,7 +97,9 @@ them. You earn points in every mode, for driving close and for doing well at wha
 - **Final Approach:** passing a suitcase on the belt closely, and being between the wheels of the jet when it lifts off.
 - **Cut Up:** near misses and cuts, times your combo. A touch ends the combo. The third touch of a car or wall sets your
   points back to zero, but the best stretch of the run still counts. A crash ends the run. With friends: whoever goes
-  through the same gap within four seconds of each other gets extra points, both of them.
+  through the same gap within four seconds of each other gets extra points, both of them. Every lap of 4 km is another
+  scenery, with a tunnel in between: Coast, City, Mountain, Canyon, Boulevard, Rough Side, and around again. "Begins in"
+  on the setup page, or in the rules of a lobby, says which one comes first. The road and the traffic are the same.
 - **On a motorcycle:** near misses and cuts on one wheel count one and a half times.
 - **Downhill:** seconds in a slipstream, giant balls that only just missed you, and a run without touching anything.
 

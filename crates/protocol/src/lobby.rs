@@ -150,7 +150,7 @@ impl House {
 
     /// What such a lobby starts with: the usual, or the first that is allowed.
     pub fn setup(&self, seed: u64) -> Setup {
-        let usual = Setup { mode: Mode::Golf, road: 0, seed, density: 1, damage: 1, weather: 0, contact: sim::Road::default().contact(), balls: true, carts: true, evening: Evening::None, silly: None };
+        let usual = Setup { mode: Mode::Golf, road: 0, seed, density: 1, damage: 1, weather: 0, contact: sim::Road::default().contact(), balls: true, carts: true, evening: Evening::None, silly: None, begins: 0 };
         let modes = [Mode::Golf, Mode::Race, Mode::Getaway].into_iter();
         let mut all = modes.flat_map(|mode| {
             sim::Road::EVERY.into_iter().map(sim::Road::index).flat_map(move |road| {
@@ -161,7 +161,7 @@ impl House {
                             (0..8).map(move |other| {
                                 let contact = sim::Road::from_index(road).contact() != (other & 1 != 0);
                                 let (balls, carts) = (other & 2 == 0, other & 4 == 0);
-                                Setup { mode, road, seed, density, damage, weather, contact, balls, carts, evening: Evening::None, silly: None }
+                                Setup { mode, road, seed, density, damage, weather, contact, balls, carts, evening: Evening::None, silly: None, begins: 0 }
                             })
                         })
                     })

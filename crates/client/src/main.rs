@@ -182,6 +182,8 @@ pub struct Game {
     /// Whether it is an event of Party Night, and the silly rule there.
     pub evening: protocol::Evening,
     pub silly: Option<protocol::Silly>,
+    /// Cut Up: the scenery that the first lap goes through.
+    pub begins: u8,
     /// Getaway, and who runs in this round of it.
     pub chase: bool,
     pub robber: u8,
@@ -292,7 +294,7 @@ fn course(setup: &MatchSetup, car: CarKind) -> Course {
 
 impl Game {
     fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
-        let MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, .. } = setup;
+        let MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, begins, .. } = setup;
         Self {
             world: course(&setup, setup.car(car)),
             seed,
@@ -304,6 +306,7 @@ impl Game {
             carts,
             evening,
             silly,
+            begins,
             chase,
             robber: protocol::NOBODY,
             called: false,
@@ -385,8 +388,8 @@ impl Game {
             self.seed = week.seed(self.road, self.mode, self.density as u8);
         }
         (self.watching, self.fixed_start, self.dropped) = (None, false, false);
-        let &mut Self { mode, road, seed, density, harm, weather, carts, evening, silly, chase, .. } = self;
-        let setup = MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, ..default() };
+        let &mut Self { mode, road, seed, density, harm, weather, carts, evening, silly, chase, begins, .. } = self;
+        let setup = MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, begins, ..default() };
         let car = setup.car(car);
         let world = course(&setup, car);
         self.world = if self.chase { world.with_chase(self.robber) } else { world };
@@ -528,7 +531,7 @@ impl Game {
         self.road = setup.road;
         self.harm = setup.harm;
         self.weather = setup.weather;
-        (self.carts, self.chase, self.evening, self.silly) = (setup.carts, setup.chase, setup.evening, setup.silly);
+        (self.carts, self.chase, self.evening, self.silly, self.begins) = (setup.carts, setup.chase, setup.evening, setup.silly, setup.begins);
         self.seed = setup.seed;
         self.density = density;
         (self.week, self.daily) = (week, None);

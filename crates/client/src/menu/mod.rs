@@ -83,6 +83,8 @@ pub enum Id {
     Carts,
     /// Whether a ball comes along down the hill.
     Rolls,
+    /// The scenery that a run on the endless highway begins in.
+    Begins,
     Road,
     Pattern,
     /// On the leaderboards: rounds played alone, or matches.
@@ -985,7 +987,7 @@ impl Menu {
 
 /// What the bot plays behind the menus: the chosen course, with fresh traffic each time.
 fn backdrop(chosen: MatchSetup) -> MatchSetup {
-    MatchSetup { seed: random_seed(), mode: chosen.mode, road: chosen.road, weather: chosen.weather, ..default() }
+    MatchSetup { seed: random_seed(), mode: chosen.mode, road: chosen.road, weather: chosen.weather, begins: chosen.begins, ..default() }
 }
 
 /// Short enough to read out to a friend.
@@ -1445,7 +1447,7 @@ impl Ctx<'_> {
                     s.evening = default();
                     if s.is_apart() || s.is_putt() {
                         // Nothing is known from before if the game was closed there. Its empty road is not what anybody chose.
-                        *s = MatchSetup { seed: s.seed, carts: s.carts, ..usual.unwrap_or_default() };
+                        *s = MatchSetup { seed: s.seed, carts: s.carts, begins: s.begins, ..usual.unwrap_or_default() };
                     }
                     if next == 5 {
                         (s.road, s.contact, s.evening) = (default(), false, protocol::Evening::Whole);
@@ -1511,6 +1513,10 @@ impl Ctx<'_> {
             Id::Contact => self.step_setup(by, 2, |s, _| s.contact ^= true),
             Id::Balls => self.step_setup(by, 2, |s, _| s.balls ^= true),
             Id::Carts => self.step_setup(by, 2, |s, _| s.carts ^= true),
+            Id::Begins => {
+                let count = i32::from(protocol::SCENERIES);
+                self.step_setup(by, count as usize, |s, by| s.begins = (i32::from(s.begins) + by).rem_euclid(count) as u8);
+            }
             Id::Rolls => self.step_setup(by, 2, |s, _| s.mode = if s.mode == Mode::Golf { Mode::Race } else { Mode::Golf }),
             // Alone there is also the traffic of the week, which comes first.
             Id::Pattern if self.page() == Some(Page::Setup) => {
@@ -2492,7 +2498,7 @@ pub fn drive(
         sim::Forecast::Rain => shown.weather == sim::Weather::Rain,
         sim::Forecast::Surprise => true,
     };
-    let laid = (shown.road, shown.mode) == (chosen.road, chosen.mode);
+    let laid = crate::scene::laid(shown, ctx.game.begins) == (chosen.road, chosen.mode, if chosen.is_cut_up() { chosen.begins } else { 0 });
     let other = choosing && (!laid || !sky);
     if settling.0 != Some(chosen) {
         *settling = (Some(chosen), 0.0);
@@ -2503,7 +2509,7 @@ pub fn drive(
     let arrives = ctx.session.arrives;
     let wanted = (*idle > 3.0 || other) && !arrives && *ctx.screen.get() != Screen::Playing;
     // The last one stays until this one is made.
-    let ready = !wanted || laid || ctx.ahead.is_ready(chosen.road, chosen.mode);
+    let ready = !wanted || laid || ctx.ahead.is_ready_from(chosen.road, chosen.mode, chosen.begins);
     if wanted && ready {
         ctx.backdrop();
     }

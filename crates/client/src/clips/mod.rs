@@ -75,9 +75,10 @@ pub struct Kept {
     feel: [f32; 3],
     /// We only watched somebody else.
     onlooker: bool,
-    /// Which traffic it is.
+    /// Which traffic it is, and where the endless highway began.
     seed: u64,
     density: usize,
+    begins: u8,
 }
 
 #[derive(Resource)]
@@ -201,6 +202,7 @@ pub fn keep(
             onlooker: game.onlooker,
             seed: game.seed,
             density: game.density,
+            begins: game.begins,
         }));
         let old = clips.clock - LENGTH - RUN_UP - 0.2;
         while clips.ring.front().is_some_and(|f| f.at < old) {
