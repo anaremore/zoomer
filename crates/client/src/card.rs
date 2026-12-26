@@ -477,7 +477,8 @@ fn draw(
     mut shown: Local<Option<(El, Entity)>>,
 ) {
     let coming = game.world.putt.as_ref().and_then(|r| r.next).map(|n| n.0);
-    since.0 = coming.map(|hole| (hole, since.0.filter(|s| s.0 == hole).map_or(0.0, |s| s.1 + time.delta_secs())));
+    let passed = if game.paused { 0.0 } else { time.delta_secs() };
+    since.0 = coming.map(|hole| (hole, since.0.filter(|s| s.0 == hole).map_or(0.0, |s| s.1 + passed)));
     let visible = game.world.putt.is_some() && !menu.open;
     let held = controls.holds(Action::Card) && !game.hands_off;
     let waited = since.0.map_or(0.0, |s| s.1);
