@@ -301,6 +301,8 @@ impl World {
         (self.crashed, self.invulnerable, self.touched) = (0.0, 2.0, 0.0);
         (self.style, self.boost) = (0.0, 0.5);
         (self.near_misses, self.cuts, self.crashes) = (0, 0, 0);
+        // Nobody has seen anything of this run yet.
+        self.tricks = None;
         self.end_combo();
         self.drop_drift();
         self.in_way.fill((f32::MAX, f32::MIN));
@@ -555,6 +557,16 @@ mod tests {
             }
             assert!(hurt && w.car.damage.is_whole() == practice, "practice: {practice}");
         }
+    }
+
+    #[test]
+    fn a_new_run_has_everybodys_interest() {
+        let mut w = start(4).with_car(CarKind::Rocket);
+        w.phase = Phase::Done;
+        w.tricks = Some(crate::Tricks { on: None, interest: 0.2 });
+        w.go_again(None);
+        assert_eq!(w.phase, Phase::Playing);
+        assert_eq!(w.tricks.unwrap_or_default().interest, 1.0);
     }
 
     /// Ten minutes of anybody's traffic: on the rails nobody ever touches the one ahead.
