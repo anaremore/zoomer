@@ -238,6 +238,24 @@ fn bar(m: &mut Shape, at: Vec3) {
 mod tests {
     use super::*;
 
+    /// Or one could drive through it.
+    #[test]
+    fn nothing_as_low_as_a_car_stands_out_over_what_is_solid() {
+        let here = |draw: fn(&mut Shape), it: meet::Solid| {
+            let (mut m, mut one) = (Shape::new(), Shape::new());
+            draw(&mut one);
+            m.add(&one, stand(it.x, 0.0, it.s, 0.0));
+            m
+        };
+        let mut snacks = Shape::new();
+        super::super::wing::snack_swing(&mut snacks);
+        for (name, shape, it) in [("snacks", snacks, meet::SHOP), ("truck", here(truck::truck, meet::TRUCK), meet::TRUCK), ("stage", here(stage::stage, meet::BOOTH), meet::BOOTH)] {
+            let out = shape.faces().filter(|f| f.at.iter().any(|p| p.y < 2.2)).flat_map(|f| f.at).filter(|p| p.y < 2.2);
+            let out = out.map(|p| ((p.x - it.x).abs() - it.half_width).max((-p.z - it.s).abs() - it.half_length)).fold(f32::MIN, f32::max);
+            assert!(out < 0.03, "{name} stands out by {out:.3} m");
+        }
+    }
+
     #[test]
     #[ignore = "prints what the lot costs"]
     fn what_the_lot_costs() {

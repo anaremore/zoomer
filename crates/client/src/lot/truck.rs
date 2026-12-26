@@ -161,10 +161,12 @@ fn cab(m: &mut Shape) {
         let q: Vec<Vec3> = way(&dots(&[(2.05, 1.65), (2.70, 1.65), (2.35, 2.62), (2.05, 2.63)])).iter().map(|p| p.extend(0.012)).collect();
         it.quad(q[0], q[1], q[2], q[3], GLASS).lit();
         it.cube(v(side * 2.13, 1.46, 0.05), v(0.2, 0.05, 0.05), CHROME);
+        // On the side of the mall the mirror is folded in, as there a car passes close by.
+        let (x, out, deep) = if side > 0.0 { (2.80, 0.2, 0.17) } else { (-2.66, 0.07, 0.08) };
         for y in [1.95, 2.28] {
-            it.rod(v(side * 2.72, y, -0.02), v(side * 2.80, y, 0.2), 0.02, 5, RUBBER);
+            it.rod(v(side * 2.72, y, -0.02), v(x, y, out), 0.02, 5, RUBBER);
         }
-        it.cube(v(side * 2.80, 2.11, 0.2), v(0.1, 0.46, 0.17), RUBBER);
+        it.cube(v(x, 2.11, out), v(if side > 0.0 { 0.1 } else { 0.17 }, 0.46, deep), RUBBER);
         let turn = if side > 0.0 { 0.0 } else { PI };
         m.add(&it, Transform::from_xyz(0.0, 0.0, if side > 0.0 { front } else { back }).with_rotation(Quat::from_rotation_y(turn)));
     }

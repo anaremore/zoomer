@@ -167,23 +167,16 @@ fn piers(m: &mut Shape) {
             continue;
         }
         m.cube(v(x, 4.0, 0.12), v(1.0, 8.4, 0.5), TRIM);
-        // As high as the shadow of the roof ends on the pier.
-        m.cube(v(x, 0.55, 0.14), v(1.24, 1.22, 0.66), TRIM);
+        // The shade of the roof ends at 1.17 on the pier and at 1.71 on its base, which is that thick. So all of one lies in
+        // the shade and all of the other in the light, and its edge with its teeth is nowhere to be seen.
+        m.cube(v(x, 0.65, 0.215), v(1.24, 1.54, 0.81), TRIM);
         m.cube(v(x, 7.72, 0.14), v(1.24, 0.36, 0.66), TRIM);
     }
-    let mut panel = |x: f32, w: f32, (low, high): (f32, f32)| {
-        let (y, h) = ((low + high) / 2.0, high - low);
-        m.quad(v(x - w / 2.0, low, 0.03), v(x + w / 2.0, low, 0.03), v(x + w / 2.0, high, 0.03), v(x - w / 2.0, high, 0.03), FIELD);
-        for side in [-1.0, 1.0] {
-            m.cube(v(x + side * w / 2.0, y, 0.0), v(0.16, h + 0.16, 0.16), WALL[0]);
-            m.cube(v(x, y + side * h / 2.0, 0.0), v(w - 0.16, 0.16, 0.16), WALL[0]);
-        }
-    };
     for (x, w) in [(-52.25, 6.8), (-23.75, 6.8), (-14.8, 5.4), (14.8, 5.4), (23.75, 6.8), (52.6, 6.4)] {
-        panel(x, w, (4.95, 7.15));
+        panel(m, x, w, (4.95, 7.15), (FIELD, WALL[0]));
     }
     for (x, w) in [(-14.8, 5.4), (14.8, 5.4), (23.75, 6.8)] {
-        panel(x, w, (1.0, 3.3));
+        panel(m, x, w, (1.0, 3.3), (FIELD, WALL[0]));
     }
     // What a wall has: two pipes for the rain, and grilles for the air.
     for x in [-17.95, 55.95] {
@@ -202,6 +195,16 @@ fn piers(m: &mut Shape) {
     let ends = PICTURES - 9.0..PICTURES + 9.0;
     for (a, b, color) in [(-60.0, -19.0, MULBERRY), (-19.0, -11.4, PLUM), (11.4, ends.start, PLUM), (ends.end, 60.0, PLUM)] {
         roof_over_walk(m, (a, b), color);
+    }
+}
+
+/// A field in a wall with a frame around it.
+pub fn panel(m: &mut Shape, x: f32, w: f32, (low, high): (f32, f32), (field, frame): (Rgb, Rgb)) {
+    let (y, h) = ((low + high) / 2.0, high - low);
+    m.quad(v(x - w / 2.0, low, 0.03), v(x + w / 2.0, low, 0.03), v(x + w / 2.0, high, 0.03), v(x - w / 2.0, high, 0.03), field);
+    for side in [-1.0, 1.0] {
+        m.cube(v(x + side * w / 2.0, y, 0.0), v(0.16, h + 0.16, 0.16), frame);
+        m.cube(v(x, y + side * h / 2.0, 0.0), v(w - 0.16, 0.16, 0.16), frame);
     }
 }
 
@@ -587,8 +590,9 @@ fn marquee(m: &mut Shape) {
             face.cube(v(x * (wide / 2.0 - 0.06), HIGH / 2.0, 0.0), v(0.12, HIGH - 0.4, 0.14), PLUM);
         }
         if i != 2 {
-            // The letters stand in rails.
-            for (k, (text, w)) in [("ORBIT", 2.3), ("DRIVE 3", 3.1)].into_iter().enumerate() {
+            // The letters stand in rails, two films on each side.
+            let two = if i == 1 { [("ORBIT", 2.3), ("DRIVE 3", 3.1)] } else { [("MULLIGAN", 3.5), ("THE YIPS", 3.4)] };
+            for (k, (text, w)) in two.into_iter().enumerate() {
                 let y = 0.38 + k as f32 * 0.63;
                 face.cube(v(0.0, y, 0.05), v(wide - 0.3, 0.045, 0.05), 0xC9A890);
                 face.glowing();
@@ -611,7 +615,7 @@ fn foyer(m: &mut Shape) {
     // The booth, with somebody in it who has seen the end.
     let at = v(0.0, STEP, -0.55);
     m.lathe(at, &[(0.90, 0.0), (0.90, 0.14), (0.86, 0.16), (0.86, 0.98), (1.02, 1.02), (1.02, 1.10), (0.0, 1.10)], 12, |i| if i > 2 { TRIM } else { 0x7A4872 });
-    someone(m, at + v(0.0, 0.12, -0.15));
+    staff::usher(m, at + v(0.0, 0.12, -0.15));
     for k in 0..6 {
         let a = (k as f32 + 0.5) / 6.0 * TAU;
         m.rod(at + v(a.cos() * 0.84, 1.10, a.sin() * 0.84), at + v(a.cos() * 0.84, 2.16, a.sin() * 0.84), 0.035, 6, TRIM);
@@ -624,8 +628,9 @@ fn foyer(m: &mut Shape) {
     // Behind it glass from wall to wall.
     m.cube(v(0.0, 2.72, DOORS), v(12.0, 0.18, 0.11), PLUM);
     for x in [-5.9f32, -4.3, -1.7, 1.7, 4.3, 5.9] {
-        m.cube(v(x, 1.95, DOORS), v(0.16, 3.6, 0.16), PLUM);
+        m.cube(v(x, 1.97, DOORS), v(0.16, 3.66, 0.16), PLUM);
     }
+    m.cube(v(0.0, 3.79, DOORS), v(12.0, 0.18, 0.11), PLUM);
     for side in [-1.0f32, 1.0] {
         let x = side * 3.0;
         leaf(m, (x - 1.2, x - 0.01), (STEP, 2.63), DOORS, -1.0, 0x9A7A4E);
@@ -651,12 +656,13 @@ fn foyer(m: &mut Shape) {
         m.lathe(v(0.6 + k as f32 * 0.34, STEP + 1.08, z), &[(0.10, 0.0), (0.14, 0.34), (0.0, 0.34)], 9, |i| if i == 0 { CREAM } else { 0xF6DE9A });
     }
     someone(m, v(2.4, STEP, z - 0.55));
-    // What it costs, on lit boards.
-    m.glowing();
-    for (i, color) in [0xF5C070, 0xFFE2A0, 0xF5C070].into_iter().enumerate() {
-        let c = v((i as f32 - 1.0) * 2.3, 2.95, -5.30);
-        m.cube(c, v(2.1, 0.85, 0.08), color);
-        painted(m, Face::Deco, ["POPCORN", "MORE", "TOO MUCH"][i], c + Vec3::Z * 0.07, ([1.6, 1.0, 1.7][i], 0.22), 0x6B4058);
+    // To the screens, on both sides of the counter.
+    for side in [-1.0f32, 1.0] {
+        let at = v(side * 4.75, STEP, -5.36);
+        m.cube(at + Vec3::Y * 1.22, v(1.9, 2.44, 0.10), 0x5C3A56);
+        for x in [-0.44, 0.44] {
+            m.cube(at + v(x, 1.15, 0.06), v(0.82, 2.24, 0.08), 0x9A4A58);
+            m.cube(at + v(x * 0.35, 1.10, 0.12), v(0.05, 0.42, 0.05), 0xE0A93A);
+        }
     }
-    m.lit();
 }
