@@ -127,6 +127,11 @@ pub struct Doors {
 }
 
 impl Doors {
+    /// Whether somebody is on the way into this vehicle or out of it.
+    pub fn in_use(&self, vehicle: u32) -> bool {
+        self.moves.values().any(|m| m.vehicle == vehicle)
+    }
+
     /// Where somebody is who is on the way in or out: their limbs, and their place in the world.
     pub fn pose(&self, key: Key) -> Option<(Pose, Transform)> {
         let it = self.moves.get(&key).filter(|m| !m.sat)?;
@@ -586,6 +591,11 @@ fn hang(
             continue;
         }
         let Some((entity, stands, remote)) = host else { continue };
+        // Their car is another one now, and may have no doors at all. What was open belongs to the one that is gone.
+        let now = w.traffic.vehicles.get(vehicle as usize).map(|v| v.kind);
+        if swing.rig.as_ref().is_some_and(|r| Some(r.want.kind) != now) {
+            take_down(&mut commands, &mut cars, swing.rig.take());
+        }
         let Some(it) = recipe(w, &look, vehicle, swing.side, remote) else { continue };
         let (want, door, club) = (it.want, it.door, it.club.is_some());
         if swing.rig.as_ref().is_some_and(|r| r.on != entity) {

@@ -963,7 +963,7 @@ const CHOSEN: f32 = 0.2;
 
 /// At a car meet everybody can have another of their cars at any time: with the key for it, in the menu or from the shop.
 /// It stands where the last one stood.
-fn change_cars(menu: &menu::Menu, controls: &input::Controls, settings: &mut Settings, game: &mut Game, session: &net::Session, requests: &mut MessageWriter<net::Request>, swap: &mut Swap) {
+fn change_cars(menu: &menu::Menu, controls: &input::Controls, settings: &mut Settings, game: &mut Game, session: &net::Session, requests: &mut MessageWriter<net::Request>, doors: &doors::swing::Doors, swap: &mut Swap) {
     let keeps = keeps_car(&game.world);
     if !menu.open && controls.newly(Action::Car) {
         match (settings.next_car(1), keeps) {
@@ -982,7 +982,8 @@ fn change_cars(menu: &menu::Menu, controls: &input::Controls, settings: &mut Set
     let closed = std::mem::replace(&mut swap.open, menu.open) && !menu.open;
     if own != settings.car {
         match keeps {
-            None if swap.age >= CHOSEN => {
+            // Not while they get in or out: the door they hold would be gone.
+            None if swap.age >= CHOSEN && !doors.in_use(game.world.own(game.world.me.into())) => {
                 game.world.swap_car(settings.car);
                 game.say(settings.car.spec().name, 1.5);
             }
@@ -1009,13 +1010,14 @@ fn menu_keys(
     mut controls: ResMut<input::Controls>,
     time: Res<Time<Real>>,
     (mut finished, mut swap): (Local<f32>, Local<Swap>),
+    doors: Res<doors::swing::Doors>,
     mut settings: ResMut<Settings>,
     mut game: ResMut<Game>,
     mut requests: MessageWriter<net::Request>,
 ) {
     swap.age += time.delta_secs();
     if game.world.is_meet() && !game.backdrop && !session.watching && game.world.phase == Phase::Playing {
-        change_cars(&menu, &controls, &mut settings, &mut game, &session, &mut requests, &mut swap);
+        change_cars(&menu, &controls, &mut settings, &mut game, &session, &mut requests, &doors, &mut swap);
     }
     let focused = menu.automated || window.single().is_ok_and(|w| w.focused);
     // Seconds on the finish screen. The same button is the handbrake or the horn, so one
