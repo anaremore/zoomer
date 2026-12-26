@@ -19,9 +19,11 @@ impl Party {
         let mut changed = false;
         while let Some(at) = self.seats.iter().position(|s| !s.playing && s.is_there() && s.bot.is_none()) {
             let Some(traffic) = &mut self.traffic else { break };
-            // Each place comes with a car, and somebody else may be driving that one still.
-            let taken = |slot: u8| self.seats.iter().any(|s| s.playing && (s.slot == slot || s.sits() && s.ride == traffic.own(slot.into())));
-            let Some(slot) = (0..sim::PLAYERS as u8).find(|slot| !taken(*slot)) else { break };
+            // Each place comes with a car, and somebody else may be driving that one still. If it is the last one, both have
+            // it, or whoever came in would wait for as long as the other one likes. It is one car again when one gets out.
+            let free = |slot: &u8| self.seats.iter().all(|s| !s.playing || s.slot != *slot);
+            let driven = |slot: &u8| self.seats.iter().any(|s| s.playing && s.sits() && s.ride == traffic.own((*slot).into()));
+            let Some(slot) = (0..sim::PLAYERS as u8).filter(free).min_by_key(driven) else { break };
             let seat = &mut self.seats[at];
             traffic.set_player(slot.into(), seat.car, seat.color.into());
             let ride = traffic.own(slot.into());
@@ -64,8 +66,8 @@ impl Party {
         }
     }
 
-    /// The host sends everybody back to the lobby. The hands that are on are played to their end before that, so that it
-    /// neither costs nor saves anybody anything.
+    /// The host sends everybody back to the lobby. The hands and bonuses that are on are played to their end before
+    /// that, so that it neither costs nor saves anybody anything.
     pub(super) fn close_meet(&mut self) -> Option<Notice> {
         if !self.setup.is_meet() || !matches!(self.phase, Phase::Playing { .. }) {
             return Some(Notice::NotNow);
@@ -88,7 +90,9 @@ impl Party {
             let old = seat.settled.len().saturating_sub(protocol::cards::SETTLED);
             seat.settled.drain(..old);
         }
-        if self.pit.is_none() && self.parlor.is_none() {
+        // A bonus stands still while the line is lost, so nobody waits for that.
+        let bonus = self.bunker.plays.iter().any(|p| p.bonus().is_some() && self.seats.iter().any(|s| s.id == p.player && s.lost.is_none()));
+        if self.pit.is_none() && self.parlor.is_none() && !bonus {
             self.lobby();
             return true;
         }

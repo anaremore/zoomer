@@ -1621,6 +1621,7 @@ impl Party {
         if let Seat { friend: Some(who), wins: 1.., .. } = self.seats[at] {
             self.keep_wins(who, self.seats[at].wins);
         }
+        let shared = self.shares_car(id);
         if playing && self.seats[at].playing && !self.setup.is_meet() {
             // Keep them on the scorecard.
             self.seats[at].gone = true;
@@ -1634,8 +1635,8 @@ impl Party {
             let seat = self.seats.remove(at);
             let mut news = Vec::new();
             if let Some(traffic) = self.traffic.as_mut().filter(|_| playing && seat.playing) {
-                // Somebody else's car stays behind, and so does one they were only getting into.
-                if seat.sits() && seat.ride != traffic.own(seat.slot.into()) && let Some(body) = seat.stopped(traffic.road()) {
+                // Somebody else's car stays behind.
+                if seat.sits() && !shared && seat.ride != traffic.own(seat.slot.into()) && let Some(body) = seat.stopped(traffic.road()) {
                     news.extend(traffic.abandon(seat.ride, body, seat.last.damage.0));
                     if let Some((y, rise, tilt)) = seat.tumbles(traffic.road(), seat.last.tick) {
                         news.extend(traffic.leave_tumbling(seat.ride, y, rise, tilt));
@@ -1952,6 +1953,12 @@ impl Party {
         self.players().any(|s| s.id != id && s.sits() && s.ride == vehicle)
     }
 
+    /// Whether somebody else sits in the car that this player sits in. See `let_in`.
+    fn shares_car(&self, id: u8) -> bool {
+        let ride = self.seats.iter().find(|s| s.id == id && s.playing && s.sits()).map(|s| s.ride);
+        self.seats.iter().any(|s| s.id != id && s.playing && !s.gone && s.sits() && Some(s.ride) == ride)
+    }
+
     /// Whether a ghost can be riding on something there.
     fn goes_by(&self, id: u8, vehicle: u16, ghost: &protocol::Foot, tick: u32) -> bool {
         let Some(traffic) = &self.traffic else { return false };
@@ -1996,6 +2003,7 @@ impl Party {
     fn changes_places(&mut self, id: u8, state: &mut State, back: bool) -> bool {
         let kept = self.kept();
         let taken = back && self.is_driven(id, state.ride);
+        let shared = self.shares_car(id);
         let Some(seat) = self.seats.iter_mut().find(|s| s.id == id) else { return false };
         let Some(traffic) = &mut self.traffic else { return true };
         // Where nothing breaks, nothing is broken.
@@ -2119,6 +2127,10 @@ impl Party {
                     }
                 }
             }
+        }
+        if shared && !matches!(state.body, Body::Driving(_)) {
+            // The other one drives on in it, so nothing is left standing here.
+            news.push(traffic.drive_off(seat.ride));
         }
         if let Some(now) = only {
             seat.outbox.moves(&[now]);
@@ -4980,14 +4992,22 @@ mod tests {
         let next = t.enter("Next", join(&code, "")).unwrap();
         t.wait(0.5);
         assert!(t.seat(next).playing && t.seat(next).slot == 2, "nobody gets a car that somebody drives");
+        // Unless there is no other one: then both have it, as nobody can wait until the first one gets out.
         let last = t.enter("Last", join(&code, "")).unwrap();
         t.wait(0.5);
-        assert!(!t.seat(last).playing);
-        // It stays there when they leave as well.
+        assert!(t.seat(last).playing && t.seat(last).ride == car && t.seat(3).ride == car);
+        // When one gets out the other drives on in it, and nothing is left standing.
         let stands = |t: &Table| t.party().traffic.as_ref().unwrap().place(car).is_some();
+        let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+        let Body::Driving(at) = t.last(last).body else { panic!() };
+        t.say(last, play(foot(&t.last(last), tick_at(start, t.now), at.x + 150, at.s, Act::Free))).unwrap();
+        assert!(!t.seat(last).sits() && !stands(&t));
+        t.say(last, ToServer::Leave).unwrap();
+        // It stays there when the other one leaves as well.
         assert!(!stands(&t));
         t.say(3, ToServer::Leave).unwrap();
         assert!(stands(&t));
+        let last = t.enter("Last", join(&code, "")).unwrap();
         t.wait(0.5);
         assert!(t.seat(last).playing && t.seat(last).slot == 1);
         t.say(0, ToServer::CloseMeet).unwrap();
@@ -5157,6 +5177,26 @@ mod tests {
         assert!(t.room().players.len() == 1 && seats[1].is_some_and(|s| s.bot && s.plays && s.did != Did::Fold));
         // It is none of those who sit there already.
         assert!((0..4).all(|at| at == 1 || seats[at].is_none_or(|s| Some(s.player) != seats[1].map(|s| s.player))), "{seats:?}");
+    }
+
+    #[test]
+    fn closing_a_meet_lets_a_bonus_end() {
+        use protocol::slots::{Bunker, Wish};
+        let mut t = Table::new(2);
+        t.wait(10.0);
+        let setup = Setup { road: sim::Road::Casino.index(), ..t.room().setup };
+        t.say(0, ToServer::Setup(setup)).unwrap();
+        t.start();
+        t.say(1, ToServer::Slots(Wish::Sit(3))).unwrap();
+        let party = t.rooms.rooms.values_mut().next().unwrap();
+        let until = party.step_now().unwrap() + 2 * TICK_RATE;
+        party.bunker.plays[0].bunker = Some(Bunker { dig: 0, won: 2, picked: None, until });
+        t.say(0, ToServer::CloseMeet).unwrap();
+        t.say(1, ToServer::Slots(Wish::Dig(2))).unwrap();
+        assert!(t.room().closes && t.room().slots[0].bunker.is_some_and(|b| b.picked.is_some()));
+        // Three times at most, with the time to choose and to look.
+        t.wait(60.0);
+        assert!(t.room().phase == Phase::Lobby);
     }
 
     #[test]

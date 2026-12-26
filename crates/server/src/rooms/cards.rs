@@ -120,10 +120,10 @@ impl Pit {
         }
     }
 
-    /// Deals as soon as everybody has said how much.
+    /// Deals as soon as everybody has said how much. While nobody has, there is no hurry.
     fn close_bets(&mut self, now: u32) {
-        let mut sitting = self.table.chairs.iter().flatten().peekable();
-        if sitting.peek().is_none() {
+        let mut sitting = self.table.chairs.iter().flatten();
+        if sitting.clone().all(|c| c.bet == 0) {
             self.at(Stage::Bets, 0);
         } else if sitting.all(|c| c.bet > 0) {
             self.deal(now);
@@ -387,6 +387,14 @@ mod tests {
         // Whoever couldn't see it still finds out.
         let hand = |paid: i32| Settled { round: pit.table.round.wrapping_sub(1), paid };
         assert_eq!(pit.table.last, [(1, hand(-200)), (2, hand(-50))]);
+    }
+
+    #[test]
+    fn nobody_is_hurried_once_the_only_bet_is_gone() {
+        let mut pit = Pit::default();
+        assert!(pit.wish(1, Wish::Sit(0), 1000) && pit.wish(2, Wish::Sit(1), 1000) && pit.wish(1, Wish::Bet(100), 1000));
+        assert!(pit.table.until > 0 && pit.wish(1, Wish::Rise, 1001));
+        assert_eq!((pit.table.stage, pit.table.until), (Stage::Bets, 0));
     }
 
     #[test]
