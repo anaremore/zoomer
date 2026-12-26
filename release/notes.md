@@ -2,14 +2,17 @@
 
 - Car Meet: a mall and a casino, for style points only, never money.
 - Final Approach, a new course through an airport. Three older courses look new.
-- Three cars start side by side. With four, the last winner starts behind them.
-- Mini Golf is a mode of its own, and the DJ at the mall dances to the song.
-- In Cut Up, the third touch sets your points to zero. Your best stretch counts.
-- Every car and bike keeps its own paint, wheels and extras from the shop.
-- New voice setting: All talk, where everyone hears everyone.
-- Watch the best rounds on the leaderboards. Motorcycles have their own.
+- Mini Golf is a mode of its own. In Cut Up, the third touch sets your points to zero.
+- Every car and bike keeps its own things from the shop. Three cars start side by side.
 - Wheel: Cross boosts, R2 honks, L2 lobs, paddles shift. On foot, RT runs and B punches.
 - New rules: leaderboards and bests start afresh, and rounds not sent by now don't count.
+
+## And also
+
+- Watch the best rounds on the leaderboards. Motorcycles have boards of their own.
+- New voice setting: All talk, where everyone hears everyone clearly.
+- In Cut Up your best stretch counts, even after a third touch.
+- The DJ at the mall and the people around dance to the song that plays.
 
 ## Downloads
 
