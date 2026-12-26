@@ -59,7 +59,8 @@ fn cabinets(car: CarKind) -> Vec<Cabinet> {
         CarKind::Police => vec![cabinet([0.0, 1.08, 1.35], [1.14, 0.25, 0.30])],
         // Luggage, or an advertisement, is in the way of any other place.
         CarKind::Sedan | CarKind::Taxi => vec![cabinet([-0.22, 1.60, 0.95], [0.86, 0.24, 0.34])],
-        CarKind::Pickup => pair([0.70, 0.93, l + 0.09], [0.28, 0.28, 0.12]),
+        // In the corners of the bed, looking over the tailgate: its name stays free.
+        CarKind::Pickup => pair([0.62, 1.20, 2.46], [0.30, 0.38, 0.20]),
         CarKind::GolfCart => vec![cabinet([0.0, 1.99, 1.10], [0.92, 0.24, 0.30])],
         CarKind::IceCream => pair([0.67, 1.80, l + 0.12], [0.40, 0.40, 0.14]),
         CarKind::Bus => vec![cabinet([0.0, 1.62, l - 0.30], [1.55, 0.44, 0.45])],
