@@ -52,7 +52,11 @@ pub fn build(kind: CarKind, paint: Rgb) -> Shape {
     if let Some(top) = fleet::windows(kind) {
         // The posts, which are left out in front of the driver, and what is over their head.
         top.lining(&mut m, eye.z + 0.20, shade(shell, 1.1));
-        let (w, front, back) = top.high;
+        let (mut w, mut front, back) = top.high;
+        // The cab of the ice cream van has no roof of its own but a lip, which reaches a little further.
+        if kind == CarKind::IceCream {
+            (w, front) = (w + 0.025, front - 0.032);
+        }
         // Right up to the edge of the roof over the windshield, and as round, or they would see the sky in between.
         let half = Top::ring((w, front - 0.012, back), top.y.1 - 0.066, 0.16);
         for two in half.windows(2) {

@@ -161,7 +161,7 @@ fn screen(m: &mut Shape, half: f32, at: (f32, f32), tall: f32, glass: Rgb) {
     for i in 0..PARTS {
         let (a, b, c, d) = (point(i, 0.0), point(i + 1, 0.0), point(i + 1, 1.0), point(i, 1.0));
         m.surface(Surface::Glass).quad(b, a, d, c, glass);
-        m.surface(Surface::Lit).rod(a, b, 0.012, 5, SEAL);
+        m.surface(Surface::Lit).bar(a, b, 0.012, 5, SEAL);
     }
 }
 
