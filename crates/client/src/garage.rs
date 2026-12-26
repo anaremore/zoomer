@@ -154,6 +154,16 @@ pub fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
     }
 }
 
+fn front_width(kind: CarKind) -> f32 {
+    if matches!(kind, CarKind::GolfCart | CarKind::ShotCaller) { 0.18 } else { 0.25 }
+}
+
+/// The front and the back wheels of a car: half the distance between them, z, radius and width.
+pub fn axles(kind: CarKind) -> [(f32, f32, f32, f32); 2] {
+    let (x, z, radius) = fit(kind).front;
+    [(x, z, radius, front_width(kind)), rear(kind)]
+}
+
 /// Where the tires touch the ground, across and along, with half their width as `y`: the front ones first, left before
 /// right. Bikes have one of each.
 pub fn treads(kind: CarKind) -> Vec<Vec3> {
@@ -161,7 +171,7 @@ pub fn treads(kind: CarKind) -> Vec<Vec3> {
     if let Some(make) = bikes::make(kind) {
         return vec![v(0.0, make.slim * 0.42, z), v(0.0, make.rear.2 * 0.42, make.rear.0)];
     }
-    let front = if kind == CarKind::GolfCart { 0.18 } else { 0.25 };
+    let front = front_width(kind);
     // Those that come from the road have wheels that are part of the body.
     let back = if rides::from_the_road(kind) { (x, -z, 0.0, front) } else { rear(kind) };
     [(x, z, front), (back.0, back.1, back.3)].into_iter().flat_map(|(x, z, width)| [-x, x].map(|x| v(x, width * 0.46, z))).collect()
@@ -170,18 +180,17 @@ pub fn treads(kind: CarKind) -> Vec<Vec3> {
 /// The wheels that are not part of the body, each around its own middle: the front ones
 /// first, left before right. Bikes have one of each.
 pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
-    let (x, z, radius) = fit(kind).front;
-    let width = if kind == CarKind::GolfCart { 0.18 } else { 0.25 };
     let mut wheels = Vec::new();
     if rides::from_the_road(kind) {
         return wheels;
     }
     if let Some(make) = bikes::make(kind) {
+        let (_, z, radius) = fit(kind).front;
         let wheel = |z: f32, radius: f32, width: f32| (v(0.0, radius, z), (make.wheel)(radius, width));
         return vec![wheel(z, radius, make.slim), wheel(make.rear.0, make.rear.1, make.rear.2)];
     }
     let special = legends::make(kind);
-    for (x, z, radius, width) in [(x, z, radius, width), rear(kind)] {
+    for (x, z, radius, width) in axles(kind) {
         for side in [-1.0, 1.0] {
             let steel = |colors| bodywork::steel(Vec3::ZERO, radius, width, side, colors);
             let wheel = match kind {
