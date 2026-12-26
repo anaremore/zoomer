@@ -742,7 +742,9 @@ fn sunflowers(m: &mut Shape) {
             let shade = usize::from(scatter(row * 31 + i, 500) > 0.5);
             let (a, b) = (line(i), line(i + 1));
             for k in 0..4 {
-                let color = [STEMS, [0xF7BE36, 0xF2B52E][shade], [0xE39F22, 0xE9A828][shade], STEMS][k];
+                // Leaves behind the heads that stand on their own, and only yellow farther up.
+                let front = if row < 2 && i >= 0 { [0x5F8440, 0x587A3C] } else { [0xF7BE36, 0xF2B52E] };
+                let color = [STEMS, front[shade], [0xE39F22, 0xE9A828][shade], STEMS][k];
                 m.quad(b[k], a[k], a[k + 1], b[k + 1], color);
             }
         }
@@ -752,17 +754,21 @@ fn sunflowers(m: &mut Shape) {
                 if front { m.tri(p[0], p[i + 1], p[i], color) } else { m.tri(p[i], p[i + 1], p[0], color) };
             }
         }
-        for k in 0..2 {
-            let turn = Quat::from_rotation_y(-0.1 - k as f32 * 0.25) * Quat::from_rotation_x(-0.1);
-            let dx = 1.9 + k as f32 * 2.8;
-            sunflower(m, v(x + dx, place(-1, x + dx).0 + 1.45 + k as f32 * 0.3, 8.0), turn, 1.3);
+        for k in 0..3 {
+            let turn = Quat::from_rotation_y(-0.1 - k as f32 * 0.15) * Quat::from_rotation_x(-0.1);
+            let dx = 0.9 + k as f32 * 2.3;
+            let at = v(x + dx, place(-1, x + dx).0 + 1.5 + [0.0, 0.8, 0.2][k as usize], 8.4);
+            stem(m, at, place(-1, x + dx).0 - 0.3, turn, 1.2);
+            sunflower(m, at, turn, 1.2);
         }
         // Behind the second row one would only see dots.
-        for i in 0..if row < 2 { (long / 3.7) as i32 - 3 } else { 0 } {
+        for i in 0..if row < 2 { (long / 2.5) as i32 - 5 } else { 0 } {
             let r = |k: i32| scatter(row * 977 + i, k + 540);
-            let (z, big) = (-8.5 - (i as f32 + r(0) * 0.3) * 3.7, 1.15 + r(1) * 0.3);
-            let at = v(x - 0.25, land(x) + 1.75 + r(2) * 0.75, z);
+            let (z, big) = (-8.5 - (i as f32 + r(0) * 0.5) * 2.5, 0.92 + r(1) * 0.4);
+            // Every other one is lower, so that they don't hide each other.
+            let at = v(x - 0.95 - r(4) * 0.2, land(x) + if i % 2 == 0 { 2.35 } else { 1.45 } + r(2) * 0.45, z);
             let turn = Quat::from_rotation_y(-0.75 + (r(3) - 0.5) * 0.5) * Quat::from_rotation_x(-0.15);
+            stem(m, at, land(at.x) - 0.1, turn, big);
             sunflower(m, at, turn, big);
         }
     }
@@ -771,9 +777,32 @@ fn sunflowers(m: &mut Shape) {
     m.add(&it, Transform::from_xyz(29.0, land(29.0) + 0.6, -long * 0.5).with_rotation(Quat::from_rotation_y(-0.35)).with_scale(Vec3::splat(1.35)));
 }
 
+/// What holds a head, with two leaves. It is flat, and turned the way the head looks.
+fn stem(m: &mut Shape, at: Vec3, foot: f32, turn: Quat, big: f32) {
+    let across = turn * Vec3::X;
+    let p = |x: f32, y: f32, z: f32| v(at.x, foot + (at.y - foot) * y, at.z) + across * x * big + turn * Vec3::Z * (z - 0.08);
+    m.quad(p(-0.08, 0.0, 0.0), p(0.08, 0.0, 0.0), p(0.06, 1.0, 0.0), p(-0.06, 1.0, 0.0), 0x86A84C);
+    for (side, low) in [(1.0, 0.16), (-1.0, 0.3)] {
+        let [a, b, c, d] = [p(0.0, low, 0.02), p(side * 0.42, low - 0.02, 0.1), p(side * 0.8, low + 0.2, 0.04), p(side * 0.3, low + 0.24, 0.04)];
+        if side > 0.0 { m.quad(a, b, c, d, 0x79A045) } else { m.quad(d, c, b, a, 0x6E9440) };
+    }
+}
+
 /// One head, that looks along +z before it is turned.
 fn sunflower(m: &mut Shape, at: Vec3, turn: Quat, big: f32) {
-    for (far, size, color, n) in [(0.0, big, 0xFFD149, 9), (0.05, big * 0.46, 0x7A4A2A, 6)] {
+    const PETALS: i32 = 11;
+    // Two rings of them, the back one darker and seen between the others.
+    for (far, long, half, color) in [(0.0, 1.0, 0.5, 0xEFA32B), (0.06, 0.94, 0.0, 0xFFD149)] {
+        for k in 0..PETALS {
+            let p = |turned: f32, out: f32, far: f32| {
+                let (sin, cos) = ((k as f32 + half + turned) / PETALS as f32 * TAU).sin_cos();
+                at + turn * (v(cos * out, sin * out, far) * big)
+            };
+            let long = long * (0.92 + scatter(k, 560) * 0.16);
+            m.quad(p(0.0, 0.3, far), p(-0.45, long * 0.7, far + 0.03), p(0.0, long, far - 0.05), p(0.45, long * 0.7, far + 0.03), color);
+        }
+    }
+    for (far, size, color, n) in [(0.12, big * 0.47, 0x8A5530, 9), (0.17, big * 0.27, 0x5C3522, 7)] {
         let p = |k: i32| at + turn * v((k as f32 / n as f32 * TAU).cos() * size, (k as f32 / n as f32 * TAU).sin() * size, far);
         for k in 1..n - 1 {
             m.tri(p(0), p(k), p(k + 1), color);

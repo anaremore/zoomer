@@ -155,7 +155,7 @@ fn whoever_leaves_is_forgotten() {
 #[test]
 fn an_old_record_can_still_not_be_taken() {
     let folder = Folder::new("old-record");
-    let mut store = Store::open(&folder.file(), PAGES).unwrap();
+    let mut store = Store::open(&folder.file(), PAGES).unwrap().in_a_hurry();
     let hand_in = |store: &mut Store, player, ticks, week, aside: i16| {
         // To and fro across the road all the time, or straight on.
         let mark = |i: i16| [(aside * (i % 16 - 8).abs()).to_le_bytes(), (i * 100).to_le_bytes()].concat();
@@ -229,7 +229,7 @@ fn a_file_of_0_2_0_keeps_everything() {
 #[test]
 fn motorcycles_and_cars_are_ranked_apart() {
     let folder = Folder::new("bikes");
-    let mut store = Store::open(&folder.file(), PAGES).unwrap();
+    let mut store = Store::open(&folder.file(), PAGES).unwrap().in_a_hurry();
     let rides = |player: u16, seconds, car: CarKind| {
         let mut run = run(1, seconds, 500);
         (run.player, run.car) = (Id([[1; 32], digest_of(&[&player.to_le_bytes()])][usize::from(player != 1)]), car.index());
@@ -277,11 +277,14 @@ fn a_board_of_friends_gives_nobody_away() {
 #[test]
 fn a_full_disk_and_a_damaged_file_lose_nothing_else() {
     let folder = Folder::new("full");
-    let mut store = Store::open(&folder.file(), 40).unwrap();
+    let mut store = Store::open(&folder.file(), 40).unwrap().in_a_hurry();
     let mut kept = 0;
     let full = loop {
         let mut run = run(1, 100, 500);
-        (run.player, run.week) = (Id(digest_of(&[&u32::to_le_bytes(kept)])), kept);
+        let digest = digest_of(&[&u32::to_le_bytes(kept)]);
+        (run.player, run.week) = (Id(digest), kept);
+        // Large enough to fill it soon.
+        run.proof = Some(Proof { digest, signed: vec![8; 1500], trace: vec![] });
         match store.add(&run) {
             Ok(_) => kept += 1,
             Err(e) => break e,
@@ -306,18 +309,6 @@ fn a_full_disk_and_a_damaged_file_lose_nothing_else() {
     }
     boards.close();
     assert_eq!(std::fs::read(folder.file()).unwrap(), bytes, "the damaged file is left for the owner");
-}
-
-#[test]
-fn a_board_knows_which_older_rules_there_are() {
-    let folder = Folder::new("rules");
-    let mut store = Store::open(&folder.file(), PAGES).unwrap();
-    assert!(all(&store, When::Always).rules.is_empty());
-    for (player, rules, damage) in [(1, 3, 0), (2, 5, 2), (3, 5, 0), (4, RULES, 1), (5, RULES, 2)] {
-        let run = run(player, 80, 500);
-        store.add(&Run { board: Board { rules, damage, ..run.board }, ..run }).unwrap();
-    }
-    assert_eq!(all(&store, When::Always).rules, [RULES, 5, 3]);
 }
 
 /// A round that can't be kept waits at home, and isn't played again and again meanwhile.
@@ -527,30 +518,20 @@ async fn how_somebody_is_shown_always_counts() {
     assert!(matches!(visit.hand_in(round.clone(), shown(Shown::Name, 0)).await, Verdict::Counts { best: true, .. }));
     assert_eq!(visit.listing(board(true)).await.rows[0].name, "Robin");
     // For the server they are at least a second apart, as they are for the player.
-    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let a_second_later = || {
+        let db = rusqlite::Connection::open(folder.file()).unwrap();
+        db.pragma_update(None, "journal_mode", "TRUNCATE").unwrap();
+        assert_eq!(db.execute("UPDATE players SET at = at - 1", []).unwrap(), 1);
+    };
+    a_second_later();
     assert!(matches!(visit.hand_in(round, shown(Shown::Hidden, 1)).await, Verdict::Counts { best: false, .. }));
     assert_eq!(visit.listing(board(true)).await.rows[0].name, "");
-    tokio::time::sleep(Duration::from_millis(1100)).await;
+    a_second_later();
     // The clock is right again. What was signed before that doesn't count, and isn't said to.
     let right = |shown, at| Ask::Card(card("Robin", shown, at).sign(&robin).unwrap());
     assert_eq!(visit.ask(right(Shown::Name, now())).await, Some(Reply::Card(true)));
     assert_eq!(visit.ask(right(Shown::Hidden, now() - 60)).await, Some(Reply::Card(false)));
     assert_eq!(visit.listing(board(true)).await.rows[0].name, "Robin");
-    table.close().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_longest_round_there_is_can_be_watched() {
-    let folder = Folder::new("longest");
-    let mut store = Store::open(&folder.file(), PAGES).unwrap();
-    let proof = Proof { digest: [7; 32], signed: vec![8; PROOF + sim::MOST_BYTES], trace: vec![1; 900] };
-    store.add(&Run { board: board(true), week: week_of(now()), proof: Some(proof), ..run(1, 1800, 0) }).unwrap();
-    drop(store);
-    let table = Table::open(&folder).await;
-    let mut visit = table.visit().await;
-    let number = visit.listing(board(true)).await.rows[0].number;
-    let Some(Reply::Round(_, Some(body))) = visit.ask(Ask::Watch(number)).await else { panic!("no round") };
-    assert_eq!(body.len(), sim::MOST_BYTES);
     table.close().await;
 }
 

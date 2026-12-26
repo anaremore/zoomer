@@ -85,15 +85,18 @@ apron a jet engine blows across the road from the left every 12 seconds. It move
 
 ## Style points
 
-They buy things in the shop, and nothing in there makes you faster, except that a bike rides like a bike. You earn them
-in every mode, for driving close and for doing well at what the mode is about:
+They buy things in the shop, and nothing in there makes you faster, except that a bike rides like a bike. What you buy fits
+every car and bike, and each keeps its own on. Your ball, your driver and the letters on your plate are the same in all of
+them. You earn points in every mode, for driving close and for doing well at what the mode is about:
 
 - **Everywhere:** near misses, cutting through traffic, drifts, jumps and tricks on a bike, 300 for a win, and something for every round
   that you finish.
-- **Putt Palace:** holes in one, strokes under par, putts that went off a wall, and sending somebody else's ball away.
+- **Mini Golf at Putt Palace:** holes in one, strokes under par, putts that went off a wall, and sending somebody else's ball away.
 - **Getaway:** the robber for swapping cars unseen, slipping away and every bag that gets out; the police for being
   there at the arrest, for closing in from two sides and for loot that falls out.
 - **Final Approach:** passing a suitcase on the belt closely, and being between the wheels of the jet when it lifts off.
+- **Cut Up:** near misses and cuts, times your combo. A touch ends the combo. The third touch of a car or wall sets your
+  points back to zero, but the best stretch of the run still counts. A crash ends the run.
 - **Downhill:** seconds in a slipstream, giant balls that only just missed you, and a run without touching anything.
 
 ## Leaderboards
@@ -142,7 +145,7 @@ little, and it falls back onto its wheels, but too much, and it doesn't.
 - In the air, steering and the pedals turn the car a little. That can save a landing that is nearly right.
 - On its side or roof the wheels do nothing. Get out with **C**, stand beside it and hold **E** (X on a gamepad) until it
   is back on its wheels. From the roof it goes onto its side first. Friends who hold it beside you make it quicker.
-- On Downhill nobody gets out. There C has somebody put you back on your wheels, as it does when you are stuck.
+- On Downhill nobody gets out. There C takes you back to the start, as it does when you are stuck.
 - In Cut Up it ends the run, like any crash.
 - In Getaway the police are back on their wheels after a moment. The robber is not, and is easily caught there: run, take
   another car or turn yours over.
@@ -166,11 +169,13 @@ computer players or in a lobby. A round takes a little over two minutes at most.
 ## Car Meet
 
 A place to hang out, for up to four of you. There is no clock: show your car, turn circles, honk, wave, play your music,
-talk. Choose it as the mode in a lobby, or alone to look around, and then the place: Fairway Mall at dusk, The Lucky Lie,
-a casino in the desert, The Driving Range, a cinema for cars, or The Loft, the roof of a parking garage downtown.
+talk. Choose it as the mode in a lobby, or alone to look around, and then the place: Fairway Mall at dusk, or The Lucky
+Lie, a casino in the desert.
 
 - **Come and go:** the host can start with nobody else there, and friends who join the lobby later drive right in.
-- Cars can push each other but nothing breaks, unless contact is turned off. You can get out and walk, but there are no fists.
+- Cars break and crash as on any road, but nobody is thrown out, and nobody runs out of lives. After a crash the car is back
+  on its wheels where it was. Repair it, or take another one, which is as good as new.
+- Cars of others only touch yours if contact is on. You can get out and walk, but there are no fists.
 - **Back to the lobby** in the menu ends it for everybody, and only the host has it. Anybody can leave.
 - Whoever does nothing at a meet with others for half an hour is let go.
 - Driving around there earns no style points, and nothing of it is on a leaderboard.
@@ -205,29 +210,8 @@ All of it works alone too.
 - Whoever stands up in the middle of a hand of blackjack stands on what they have. At poker they fold, for which the game wants
   a second press, but with everything in the pot they can still win. Whoever leaves the casino or closes the game in the middle
   of a hand loses the bet. A lost connection costs nothing by itself: the hand goes on, and you hear how it ended. When the
-  host closes the meet, the hands that are on are still played to their end. When the host removes somebody, the computer
+  host closes the meet, the hands and bonuses that are on are still played to their end. When the host removes somebody, the computer
   plays their poker hand to its end.
-
-### Films at The Driving Range
-
-Park with the nose towards the screen, or walk onto the lawn. Five short films and an intermission, about three and a half minutes in all,
-over and over, and everybody sees the same picture at the same time. The snack bar behind the rows is open: cars stay outside.
-
-- **The dial under the screen** says what the lot thinks. A short honk is applause, and so are the gestures Clap, Thumbs up
-  and Laugh. Hold the horn, or shake your head at it with Facepalm, Shrug or Shake a fist, and it goes the other way.
-- A full dial brings five stars. Alone it takes four or five honks in a row, and four friends need two each.
-
-### Golf off the roof of The Loft
-
-Walk onto the lawn at the far edge, step onto one of the four mats and tee up with the button for the door. Steer to aim.
-Press once to start the swing and once more to hit: how full the bar beside the ball is then says how far it goes. The marks on
-the bar show what each target needs.
-
-- **Five targets on the roofs across the street:** the landing pad (100), the water tower (200), the billboard (300), the two who
-  clean windows, and never stand still (400), and the pool of a hotel (500).
-- Everybody sees everybody's balls, and the board beside the first mat counts for all. Two hits within three seconds are a
-  group eagle.
-- It is only for the board: no style points, no leaderboard.
 
 ## Party Night
 
@@ -246,15 +230,15 @@ holes of Putt Palace and two minutes of Cut Up in between.
 
 ## Downhill
 
-Four short rounds down a mountain, without engines. Only gravity, steering and brakes. Choose it as the mode, alone with
-computer players or in a lobby.
+Four short rounds down a mountain, without engines. Only gravity, steering and brakes: gas and reverse do nothing.
+Choose it as the mode, alone with computer players or in a lobby.
 
 - **Cars are drawn.** Every round you get something else to roll down in, from the scooter to the bus. Nobody gets the same,
   unless everybody has to.
 - **The first round is plain,** to get to know the hill. After that **every round has a twist:** giant golf balls that
   roll faster than you do, traffic that comes up, thick fog, ice, no brakes and more.
 - **Speed is all you have.** Straw bales, grass and hard braking cost some of it. Close behind somebody there is less
-  wind. If you are stuck, the button to get out has somebody give you a push.
+  wind. If you are stuck, the button to get out takes you back to the start.
 - **Points:** 2 for getting down at all, and 3, 2 or 1 more for the first three. The last round counts double.
 - With the **golf ball** set to roll along, it is golf: few strokes and a short time are what counts.
 - Nothing of it counts for the leaderboards.
@@ -325,6 +309,11 @@ Friends is in the main menu, in the lobby, at the results and in the pause menu.
 - Two people with the same name have a short number behind it. The word "friend" next to a player means
   that it really is them, whatever anybody else calls themselves.
 
+## Inviting somebody
+
+"Copy invite" in the lobby copies the server and the lobby code in one, like `golf.example.com#ACDE3`. Send it to a friend.
+They choose "Paste" under Multiplayer, or where the game asks for a server, and are in your lobby. If the lobby has a password, they need that too.
+
 ## Voices
 
 Voice chat is off until a player turns it on under Settings > Voice, and the microphone
@@ -334,6 +323,7 @@ everyone. For the match the host picks one of these, and everybody gets a line i
 
 - **Natural**: everyone hears everyone. Whoever is close is heard from where they are in the picture,
   and whoever is far away over the radio.
+- **All talk**: everyone hears everyone clearly and equally loud, wherever they are.
 - **Nearby only**: voices fade with distance. Those who are done or only watch talk among themselves.
 - **Off**: nobody is heard until the match is over.
 

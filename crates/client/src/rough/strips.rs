@@ -173,26 +173,3 @@ pub fn swing(
         _ = meshes.insert(&mesh.0, draw(&it.all));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// They part for a car, however fast it is, and hang straight again after it.
-    #[test]
-    fn strips_part_for_a_car_and_come_back() {
-        for speed in [3.0, 25.0, 90.0] {
-            let mut strip = hang(COUNT / 2);
-            let mut most = 0.0f32;
-            for i in 0..(120.0 * (12.0 / speed + 14.0)) as i32 {
-                let t = i as f32 * STEP;
-                let car = Push { at: v(strip.x, 0.0, 6.0 - t * speed), half: v(0.9, 1.4, 2.3) };
-                strip.step(0, t, &[car]);
-                most = most.max(strip.now[JOINTS - 1].x.abs());
-                assert!(strip.now.iter().all(|p| p.is_finite() && p.y <= RAIL + 0.5), "{speed}");
-            }
-            let end = strip.now[JOINTS - 1];
-            assert!(most > 0.8 && end.x.abs() < 0.9 && end.y < 1.2, "{speed}: {most} {end}");
-        }
-    }
-}

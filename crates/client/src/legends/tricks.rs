@@ -10,12 +10,13 @@ use crate::{
     Game,
     art::{Ink, Rgb, Shape, Surface},
     audio::{Play, shots},
-    bass::Bass,
+    bass::{Bass, Rig},
     clips::Cast,
     emotes::{Emotes, cars::Trick},
     garage,
     input::Controls,
     scene::{self, Look, PAINT, PlayerCar, TrafficBody},
+    shade::Glow,
     signals::Signals,
 };
 
@@ -48,14 +49,16 @@ pub struct Hop {
     pub now: Transform,
 }
 
-pub fn own(game: Res<Game>, signals: Res<Signals>, time: Res<Time<Real>>, bass: Res<Bass>, emotes: Res<Emotes>, mut play: MessageWriter<Play>, mut hop: ResMut<Hop>) {
+pub fn own(game: Res<Game>, signals: Res<Signals>, time: Res<Time<Real>>, bass: Res<Bass>, (glows, me): (Query<(&Glow, &ChildOf)>, Query<(), With<PlayerCar>>), emotes: Res<Emotes>, mut play: MessageWriter<Play>, mut hop: ResMut<Hop>) {
     let w = &game.world;
     if let Some(t) = emotes.me.filter(|m| w.foot.is_none() && m.trick() == Some(Trick::Surf)).map(|m| m.time()) {
         hop.now = crate::emotes::cars::swell(t);
         return;
     }
     if !hops(w.car.kind) {
-        *hop = Hop::default();
+        // Whatever has speakers in it trembles with them.
+        let loud = glows.iter().any(|(glow, on)| glow.bass().is_some_and(Rig::plays) && me.contains(on.parent()));
+        *hop = Hop { hard: 0.0, now: if loud { bass.shake(time.elapsed_secs()) } else { bass.shakes_near(time.elapsed_secs()) } };
         return;
     }
     // Shown off on purpose, it begins with the first one, and with the pumps.

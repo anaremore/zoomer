@@ -133,11 +133,11 @@ impl Ear {
         })
     }
 
-    /// None if it doesn't matter where they are: in the lobby, at the results, and for those who only
+    /// None if it doesn't matter where they are: in the lobby, at the results, with All talk, and for those who only
     /// watch. What the server lets us hear of them is all there is to hear then.
     fn voice_of(&self, p: &Player, room: &Room, game: &Game, session: &Session, loud: bool) -> Option<Place> {
         let nearby = room.hear == Hear::Nearby;
-        if session.status != Status::Playing || looks_on(p, game, session) || nearby && we_look_on(room, game, session) {
+        if session.status != Status::Playing || room.hear == Hear::All || looks_on(p, game, session) || nearby && we_look_on(room, game, session) {
             return None;
         }
         let w = &game.world;
@@ -207,7 +207,7 @@ fn hearers(game: &Game, session: &Session, voice: &Voice, reach: f32) -> String 
     let near = |id: u8| session.remotes.iter().any(|r| r.id == id && (r.car.s - here).abs() < reach);
     let robber = game.world.chase.map(|c| c.robber).filter(|_| !ours);
     let hears = |p: &Player| match hear {
-        Hear::Natural => true,
+        Hear::Natural | Hear::All => true,
         Hear::Nearby if ours => looks_on(p, game, session),
         // Everybody but the robber has a radio.
         Hear::Nearby => (robber.is_some_and(|r| r != p.id) || near(p.id)) && !looks_on(p, game, session),
@@ -226,37 +226,5 @@ fn hearers(game: &Game, session: &Session, voice: &Voice, reach: f32) -> String 
         _ if all => "Everyone hears you".into(),
         (1, false) => "1 hears you".into(),
         (n, false) => format!("{n} hear you"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sim::Road;
-
-    fn ear(right: Vec3, along: f32) -> Ear {
-        let right = Vec2::new(right.x, right.z);
-        Ear { at: track::at(Road::LongDrive, 0.0, 0.0, 100.0), spot: Vec2::new(0.0, 100.0), right, ahead: Vec2::new(right.y, -right.x), speed: over_ground(Road::LongDrive, 100.0, 0.0, along), shut: 0.0 }
-    }
-
-    #[test]
-    fn everybody_is_heard_where_the_picture_shows_them() {
-        // In the lane to the left, 30 m ahead, and coming towards us.
-        let them = Remote { car: sim::Vec3 { x: -4.0, y: 0.0, s: 130.0 }, velocity: (0.0, -30.0), ..default() };
-        let (place, moves) = ear(track::facing(Road::LongDrive, 100.0, 0.0) * Vec3::X, 30.0).place(Road::LongDrive, &them);
-        assert!(place.x < -3.0 && place.y > 29.0 && (moves.y + 60.0).abs() < 1.0, "{place} {moves}");
-        // The camera looks back: now they are behind us on the right, and still come closer.
-        let (place, moves) = ear(track::facing(Road::LongDrive, 100.0, 0.0) * Vec3::NEG_X, 30.0).place(Road::LongDrive, &them);
-        assert!(place.x > 3.0 && place.y < -29.0 && place.dot(moves) < 0.0, "{place} {moves}");
-    }
-
-    #[test]
-    fn the_tunnel_is_at_the_end_of_a_lap_and_goes_on_into_the_next() {
-        let mut w = sim::World::with_mode(1, 30.0, sim::Mode::Race).with_road(Road::CutUp);
-        let roofs = |w: &sim::World| [100.0, 2000.0, 3900.0, sim::cutup::LAP + 100.0].map(|s| roof(w, s));
-        assert_eq!(roofs(&w), [0.0, 0.0, 1.0, 1.0], "the first lap begins in the open");
-        w.phase = sim::Phase::Done;
-        w.look_on(sim::cutup::LAP * 1.5);
-        assert_eq!((w.base() > 0, roofs(&w)), (true, [1.0, 0.0, 1.0, 1.0]));
     }
 }

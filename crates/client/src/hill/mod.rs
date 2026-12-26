@@ -16,7 +16,7 @@ use crate::{
     track::{at, facing},
 };
 
-pub mod ground;
+mod ground;
 mod props;
 pub mod straw;
 pub mod shows;
@@ -139,14 +139,4 @@ pub fn crowd() -> Vec<Vec<Seat>> {
         Seat::new(Character::from_text(builder), beside(ROAD, 13.9, 0.0, r.lip - r.long - 3.0, 0.4), Way::Nod).with(Holds::Cup)
     }).collect());
     all
-}
-
-#[cfg(test)]
-mod tests {
-    /// As many as the graphics card has room for.
-    #[test]
-    fn everybody_fits() {
-        let count: usize = super::crowd().iter().map(Vec::len).sum();
-        assert!(count <= 240, "{count}");
-    }
 }

@@ -73,7 +73,7 @@ pub fn gather(
     let w = &game.world;
     let all = &mut crowd.0;
     all.clear();
-    let wear = settings.worn().wear;
+    let wear = settings.worn(w.own_kind()).wear;
     let golf = w.mode == Mode::Golf;
     all.push(One {
         other: None,

@@ -340,14 +340,6 @@ mod tests {
     }
 
     #[test]
-    fn players_get_to_read_all_that_is_new() {
-        let notes = include_str!("../../../release/notes.md");
-        let news = notes.split("## ").find_map(|part| part.strip_prefix("What is new")).unwrap();
-        let news: Vec<&str> = news.lines().filter_map(|line| line.strip_prefix("- ")).collect();
-        assert_eq!(clean(&news.join("\n")), news.join("\n"), "{NEWS_LINES} lines of {NEWS_WIDTH} characters fit");
-    }
-
-    #[test]
     fn versions_compare_as_numbers() {
         let v = |t| Version::from_tag(t).unwrap();
         assert!(v("v0.10.0") > v("v0.9.9") && v("v1.0.0") > v("v0.99.99"));

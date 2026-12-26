@@ -49,6 +49,45 @@ impl Frame {
 /// Eye, what it looks at, and how wide.
 pub type Shot = (Vec3, Vec3, f32);
 
+/// A world that is drawn in the place of the real one: a clip, or the replay of the crash at this step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Take {
+    Clip(u32),
+    Replay(u32),
+}
+
+/// What a system remembers of the real round, put aside while another world is drawn. Otherwise it takes the older
+/// clock there for a new round, and again when the real one is back.
+pub struct Aside<T> {
+    take: Option<Take>,
+    real: Option<T>,
+}
+
+impl<T> Default for Aside<T> {
+    fn default() -> Self {
+        Self { take: None, real: None }
+    }
+}
+
+impl<T: Default> Aside<T> {
+    /// Call it in every frame, before anything looks at `now` or returns. Every take begins with an empty memory.
+    /// True if it is another one from here on, so that whatever is drawn from it has to follow.
+    pub fn turn(&mut self, take: Option<Take>, now: &mut T) -> bool {
+        if take == self.take {
+            return false;
+        }
+        let was = std::mem::take(now);
+        if self.take.is_none() {
+            self.real = Some(was);
+        }
+        if take.is_none() && let Some(real) = self.real.take() {
+            *now = real;
+        }
+        self.take = take;
+        true
+    }
+}
+
 #[derive(Default)]
 pub struct Film {
     frames: VecDeque<Frame>,
@@ -61,8 +100,8 @@ pub struct Film {
     shown: f32,
     /// The crash itself is in this picture.
     pub struck: bool,
-    /// A clip is being drawn, which has more in it than this film: see `clips`.
-    clip: bool,
+    /// A clip is being drawn, which has more in it than this film, and which one: see `clips`.
+    clip: Option<u32>,
     /// The camera is about to be somewhere else, and must not glide there.
     pub cut: bool,
 }
@@ -74,21 +113,31 @@ impl Film {
     }
 
     pub fn is_rolling(&self) -> bool {
-        self.shot.is_some() || self.clip
+        self.shot.is_some() || self.is_clip()
     }
 
     /// It jumps back and forth in time, so nothing that adds up over time goes by it.
     pub fn is_replay(&self) -> bool {
-        self.is_rolling() && !self.clip
+        self.is_rolling() && !self.is_clip()
     }
 
     pub fn is_clip(&self) -> bool {
-        self.clip
+        self.clip.is_some()
     }
 
-    /// For a picture of a clip. Without a shot the camera follows the car.
-    pub fn for_clip(shot: Option<Shot>, cut: bool) -> Self {
-        Self { shot, clip: true, cut, ..default() }
+    /// Which world stands in for the real one in this picture: see [`Aside`].
+    pub fn take(&self) -> Option<Take> {
+        self.clip().or_else(|| self.stand.as_ref().filter(|_| self.is_replay()).map(|(crash, _)| Take::Replay(*crash)))
+    }
+
+    /// The same for what goes by the real world in a replay, or stands still in it.
+    pub fn clip(&self) -> Option<Take> {
+        self.clip.map(Take::Clip)
+    }
+
+    /// For a picture of the clip with this number. Without a shot the camera follows the car.
+    pub fn for_clip(number: u32, shot: Option<Shot>, cut: bool) -> Self {
+        Self { shot, clip: Some(number), cut, ..default() }
     }
 
     fn keep(&mut self, world: &World, remotes: &[Remote], falls: &Falls) {
@@ -421,9 +470,24 @@ mod tests {
         app.insert_resource(Game::new(default(), default(), false)).add_systems(Update, hide_names);
         let name = app.world_mut().spawn((Named, Visibility::default())).id();
         for clip in [false, true, false] {
-            app.world_mut().resource_mut::<Game>().film = if clip { Film::for_clip(None, false) } else { Film::default() };
+            app.world_mut().resource_mut::<Game>().film = if clip { Film::for_clip(0, None, false) } else { Film::default() };
             app.update();
             assert_eq!(*app.world().get::<Visibility>(name).unwrap() == Visibility::Hidden, clip);
+        }
+    }
+
+    #[test]
+    fn what_was_remembered_of_the_real_round_is_back_after_every_clip_and_replay() {
+        let (mut aside, mut now) = (Aside::default(), vec!["real"]);
+        let (first, second) = (Some(Take::Clip(1)), Some(Take::Clip(2)));
+        assert!(!aside.turn(None, &mut now) && now == ["real"]);
+        // The second one comes right after the first.
+        for take in [first, second, None, Some(Take::Replay(500)), None] {
+            assert!(aside.turn(take, &mut now) && !aside.turn(take, &mut now), "{take:?}");
+            assert_eq!(now, if take.is_none() { vec!["real"] } else { vec![] }, "{take:?}");
+            if take.is_some() {
+                now.push("made up");
+            }
         }
     }
 

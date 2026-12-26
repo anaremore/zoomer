@@ -67,20 +67,19 @@ pub enum Look {
     LeftPaddle,
     RightPaddle,
     /// The red dial of a wheel, turned, or pressed.
-    Dial,
     DialLeft,
     DialRight,
     DialPress,
 }
 
 /// Their numbers in the marks.
-const LOOKS: [Look; 41] = {
+const LOOKS: [Look; 40] = {
     use Look::*;
     [
         Key, Arrow(Up), Arrow(Right), Arrow(Down), Arrow(Left), Arrows, Mouse, RightMouse, Green, Red, Blue, Yellow, Cross,
         Circle, Square, Triangle, Button, LeftShoulder, RightShoulder, Trigger, DPad(Up), DPad(Right), DPad(Down),
         DPad(Left), Stick, Tilt(Up), Tilt(Right), Tilt(Down), Tilt(Left), Click, View, Lines, Plus, Minus, LeftPaddle,
-        RightPaddle, Dial, DialLeft, DialRight, DialPress, LeftMouse,
+        RightPaddle, DialLeft, DialRight, DialPress, LeftMouse,
     ]
 };
 
@@ -623,7 +622,7 @@ impl<'a, 'w, 's> Pen<'a, 'w, 's> {
                 self.draw(room, part(x, 0.5, 0.5, 0.09).fill(DIM));
                 self.draw(room, part(0.65 + side * 0.38, 0.5, 0.17, 0.6).round(0.07).turn(side * 8.0).fill(ACCENT));
             }
-            Look::Dial | Look::DialLeft | Look::DialRight | Look::DialPress => {
+            Look::DialLeft | Look::DialRight | Look::DialPress => {
                 self.shell(room, [0.5; 2], 0.0, SHELL, CREAM);
                 self.draw(room, disc(0.5, 0.5, 0.7).fill(DIAL));
                 self.draw(room, disc(0.5, 0.5, 0.32).edge(0.06, CREAM));

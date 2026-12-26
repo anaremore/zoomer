@@ -13,7 +13,7 @@ use bevy::{
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
-use sim::{Act, Body, CarKind, Damage, Life, Part, Phase, Walker, World};
+use sim::{Act, Body, Damage, Life, Part, Phase, Walker, World};
 
 use crate::{
     Game,
@@ -147,10 +147,10 @@ impl Repairs {
 }
 
 /// The middle of a wheel, its radius and its width.
-fn hub(kind: CarKind, part: Part) -> (Vec3, f32, f32) {
+fn hub(stand: &Stand, part: Part) -> (Vec3, f32, f32) {
     let (x, front) = part.place();
-    let spec = kind.spec();
-    let turning = garage::turning(kind);
+    let kind = stand.kind.car();
+    let turning = stand.wheels();
     // Those of a bike are in the middle.
     let own = turning.iter().find(|(at, _)| (at.x * x > 0.0 || kind.is_bike()) && at.z * front < 0.0);
     if let Some((at, wheel)) = own {
@@ -158,9 +158,7 @@ fn hub(kind: CarKind, part: Part) -> (Vec3, f32, f32) {
         return (*at, at.y, high.x - low.x);
     }
     let (wide, z, radius) = garage::fit(kind).front;
-    // Those from the road are as long behind as in front, but a truck has many at the back.
-    let back = if kind == CarKind::Truck { spec.half_length - 2.2 } else { -z };
-    (Vec3::new(x * wide, radius, if front > 0.0 { z } else { back }), radius, 0.27)
+    (Vec3::new(x * wide, radius, -z.abs() * front.signum()), radius, 0.27)
 }
 
 /// Where somebody is from a car, in its own space.
@@ -202,7 +200,7 @@ fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Ve
         lip: Vec3::new(0.0, -0.08, front - back),
         wide,
     });
-    let hub = hub(kind, part);
+    let hub = hub(stand, part);
     let (x, end) = (part.place().0, -part.place().1.signum());
     let bike = Bike::new(kind);
     // The nearer side first, but there may be a wall.
@@ -255,7 +253,7 @@ impl Order {
         let mut damage = self.damage;
         let mut things = Vec::new();
         if part.is_tire() {
-            let (at, r, width) = hub(kind, part);
+            let (at, r, width) = hub(&self.stand, part);
             let side = at.x.signum();
             // The fork is so close to the wheel of a bike that only its own faces will do.
             let own: Vec<Facet> = garage::turning(kind).iter().filter(|(hub, _)| kind.is_bike() && *hub == at).flat_map(|(_, wheel)| wheel.faces().collect::<Vec<_>>()).collect();
@@ -477,7 +475,7 @@ fn follow(
         if part != current.unwrap_or(part) || current.is_none() {
             let Some(stand) = Stand::of(w, &look, ride) else { continue };
             let who = if me {
-                settings.worn().driver
+                settings.worn(w.own_kind()).driver
             } else {
                 let players = session.room.iter().flat_map(|room| &room.players);
                 players.into_iter().find(|p| Key::Player(p.id) == key).map_or(default(), |p| p.driver)
@@ -773,7 +771,7 @@ fn fixed(w: &World, vehicle: u32, part: Part) -> bool {
 }
 
 fn bench_hub(bench: &Bench) -> Vec3 {
-    let (at, r, _) = hub(bench.order.stand.kind.car(), bench.order.part);
+    let (at, r, _) = hub(&bench.order.stand, bench.order.part);
     if fixed_size(bench) { at } else { at - Vec3::Y * r * 0.2 }
 }
 

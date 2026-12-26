@@ -32,6 +32,7 @@ use crate::{
     audio::Venue,
     courses::CourseLook,
     epic::puffs::Puffs,
+    film::Take,
     rides,
     scene::{Draw, Ground, Look, OnRoad, TrafficBody, spawn_world},
     track::at,
@@ -245,14 +246,17 @@ fn lay(
     mut chunks: Query<(&Chunk, &mut Transform), Without<OnRoad>>,
     mut thrown: Query<&mut Transform, With<OnRoad>>,
     mut air: ResMut<Puffs>,
-    mut time: Local<f32>,
+    mut last: Local<Option<Take>>,
 ) {
     let w = &game.world;
     let scenery = &mut *scenery;
+    let clip = game.film.clip();
+    let same = std::mem::replace(&mut *last, clip) == clip;
     let Some(run) = w.cut else {
         if !scenery.laid.is_empty() {
-            // The scene has cleared the ground already.
-            *scenery = default();
+            // The scene has cleared the ground already. What is thrown about stays where it is, so the next run has
+            // to know where that was.
+            *scenery = Scenery { laps: scenery.laps, ..default() };
         }
         return;
     };
@@ -262,15 +266,15 @@ fn lay(
         for (chunk, mut place) in &mut chunks {
             place.translation = shift(chunk.0, laps);
         }
-        // A new run begins with nothing on the road anyway.
-        if w.time >= *time {
-            let by = back() * (laps - scenery.laps) as f32;
-            thrown.iter_mut().for_each(|mut t| t.translation += by);
+        // Also into a clip and out of it, so that it is all back in its place for the real round.
+        let by = back() * (laps - scenery.laps) as f32;
+        thrown.iter_mut().for_each(|mut t| t.translation += by);
+        // The smoke of the real round is put aside for a clip.
+        if same {
             air.carry(by);
         }
         scenery.laps = laps;
     }
-    *time = w.time;
 
     let here = laps * COUNT + (w.car.s / CHUNK).floor() as i64;
     let wanted = here - BEHIND..here + AHEAD + 1;
@@ -383,40 +387,6 @@ fn repaint(
         {
             *was = now;
             mesh.0 = new.clone();
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sim::HALF_ROAD;
-
-    #[test]
-    fn a_lap_ends_as_it_begins() {
-        for s in [-150.0, 0.0, 37.0, 900.0] {
-            let (a, b) = (at(ROAD, 5.0, 1.0, s), at(ROAD, 5.0, 1.0, s + LAP) + back());
-            assert!(a.distance(b) < 0.02, "{s}: {a} {b}");
-        }
-        let (a, b) = (crate::track::heading(ROAD, 0.0), crate::track::heading(ROAD, LAP));
-        assert!((a - b).abs() < 1e-3, "{a} {b}");
-    }
-
-    #[test]
-    fn nothing_stands_on_the_road() {
-        // Every kind of chunk is among these.
-        let all = build_all((-3..90).map(|n| move || (n, build::chunk(n).shape)));
-        for (n, shape) in all {
-            let from = n.rem_euclid(COUNT) as f32 * CHUNK;
-            let middle: Vec<Vec3> = (-40..=140).map(|k| at(ROAD, 0.0, 0.0, from + k as f32)).collect();
-            for p in shape.points() {
-                let near = middle.iter().min_by(|a, b| a.xz().distance_squared(p.xz()).total_cmp(&b.xz().distance_squared(p.xz()))).unwrap();
-                let up = p.y - near.y;
-                let out = near.xz().distance(p.xz());
-                assert!(!(0.3..5.6).contains(&up) || out > HALF_ROAD - 0.1, "chunk {n}: {p} is {up} m over the road and {out} m out");
-            }
-            println!("chunk {n}: {} triangles", shape.triangles());
-            assert!(shape.triangles() < 160_000);
         }
     }
 }

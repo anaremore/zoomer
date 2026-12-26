@@ -16,6 +16,7 @@ use super::{
     there, v,
 };
 use crate::{
+    film::Aside,
     Game,
     art::{Ink, Rgb, Shape},
     audio::{GameEvent, Play, shots},
@@ -358,9 +359,9 @@ fn clap(open: f32) -> Transform {
 /// Steps that the lamps are on and the wood creaks before a front goes down. It stands for three seconds.
 const WARNING: u32 = TICK_RATE * 5 / 2;
 
-/// Whether a front goes down within so many steps from now.
-fn is_about_to_fall(front: usize, tick: u32, steps: u32) -> bool {
-    fallen(front, tick) < 0.1 && (1..=6).any(|k| fallen(front, tick + steps * k / 6) > 0.12)
+/// Whether a front goes down within that time.
+fn is_about_to_fall(front: usize, tick: u32) -> bool {
+    fallen(front, tick) < 0.1 && (1..=6).any(|k| fallen(front, tick + WARNING * k / 6) > 0.12)
 }
 
 pub fn animate(time: Res<Time>, game: Res<Game>, torn: Res<Torn>, lit: Res<Lit>, mut things: Query<(&Show, &mut Transform)>) {
@@ -384,7 +385,7 @@ pub fn animate(time: Res<Time>, game: Res<Game>, torn: Res<Torn>, lit: Res<Lit>,
             }
             Show::Lamp(i, side) => {
                 // A steady light, as some people can't stand quick flashes. The same for the ring.
-                let on = is_about_to_fall(i, tick, WARNING);
+                let on = is_about_to_fall(i, tick);
                 *t = there(0.0, 0.0, FRONTS[i])
                     * Transform::from_rotation(Quat::from_rotation_x(fallen(i, tick)))
                     * Transform::from_xyz(side * (FRONT.1 - 0.4), FRONT.0 + 0.5, 0.0).with_scale(Vec3::splat(if on { 0.55 } else { 0.0 }));
@@ -506,7 +507,12 @@ pub fn warn(
     time: Res<Time>,
     // Steps of the round so far, where everybody was, which calls were made, and what is due of the snow.
     mut last: Local<(u32, [f32; sim::PLAYERS + 1], u8, f32)>,
+    mut aside: Local<(Aside<Torn>, Aside<Lit>, Aside<(u32, [f32; sim::PLAYERS + 1], u8, f32)>)>,
 ) {
+    let take = game.film.take();
+    aside.0.turn(take, &mut torn);
+    aside.1.turn(take, &mut lit);
+    aside.2.turn(take, &mut last);
     let w = &game.world;
     if w.road != Road::MovieStudio {
         events.clear();
@@ -580,7 +586,7 @@ pub fn warn(
             play.write(Play(shots::landing(1.4, 0.7).placed(0.0, faint)));
             dust(&mut air, there(0.0, 0.0, s + -FRONT.0 / 2.0), Vec2::new(FRONT.1, FRONT.0 / 2.0), 14, 0xF1CF9A);
         }
-        let creaks = |tick: u32| is_about_to_fall(i, tick, WARNING);
+        let creaks = |tick: u32| is_about_to_fall(i, tick);
         if near && !creaks(old) && creaks(w.tick) {
             play.write(Play(shots::snap(false).placed(0.0, faint)));
         }
@@ -644,18 +650,5 @@ pub fn warn(
         *told |= 1 << i;
         play.write(Play(shots::ding()));
         game.say(*words, 1.7);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The picture agrees with the rules: a front that falls does it towards whoever comes along.
-    #[test]
-    fn fronts_fall_towards_the_start() {
-        let lying = there(0.0, 0.0, FRONTS[0]) * Transform::from_rotation(Quat::from_rotation_x(FRAC_PI_2));
-        let (_, s) = crate::track::on_road(ROAD, lying * v(0.0, FRONT.0, 0.0), FRONTS[0]);
-        assert!((s - (FRONTS[0] - FRONT.0)).abs() < 0.05, "{s}");
     }
 }

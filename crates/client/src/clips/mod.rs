@@ -43,10 +43,11 @@ use crate::{
     film,
     input::Controls,
     menu::Menu,
-    net::{Session, Status},
+    net::{Room, Session, Status},
     photo,
     ragdoll::Falls,
     settings::{Screen, Settings},
+    shop::Wear,
     signals::Signals,
 };
 use cut::{AFTER, Cut, LENGTH, Moment, RUN_UP};
@@ -68,6 +69,8 @@ pub struct Kept {
     notes: Vec<Note>,
     signals: Signals,
     emotes: Emotes,
+    /// What everybody had on, as at a meet they may come back in another car.
+    wears: Vec<(u8, Wear)>,
     /// Shaking, scraping, and how gray it is.
     feel: [f32; 3],
     /// We only watched somebody else.
@@ -193,6 +196,7 @@ pub fn keep(
             notes: tape.take().collect(),
             signals: *signals,
             emotes: emotes.clone(),
+            wears: session.room.as_ref().map(Room::wears).unwrap_or_default(),
             feel: [game.shake, game.scraping, game.gray],
             onlooker: game.onlooker,
             seed: game.seed,

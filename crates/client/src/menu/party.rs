@@ -8,7 +8,7 @@ use sim::Road;
 use super::{
     Id,
     events::{event_name, still},
-    pages::{View, heading, player_color, tag, what_next},
+    pages::{View, chat_box, heading, player_color, tag, what_next},
     ui::{El, INK, Rows, bold, column, dot, line, medium, panel, space, spring},
 };
 use crate::{
@@ -189,13 +189,17 @@ fn next_strip(v: &View, night: &Night, text: &str, rows: Rows) -> El {
 /// Between two events.
 pub fn page(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let Some(night) = &room.night else { return vec![] };
-    match night.stage {
+    let mut all = match night.stage {
         Stage::Picking { picker, offers, .. } => picking(v, room, night, picker, offers, rows),
         Stage::Reveal { silly, .. } if night.is_downhill() => draw(v, room, night, silly, rows),
         Stage::Reveal { silly, by, .. } => reveal(v, room, night, silly, by, rows),
         // `Playing` only lasts a moment here.
         Stage::Standings { .. } | Stage::Playing | Stage::Over => standings(v, room, night, rows),
+    };
+    if v.session.house.chat {
+        all.push(chat_box(v, rows, WIDE, 84.0));
     }
+    all
 }
 
 fn standings(v: &View, room: &Room, night: &Night, rows: Rows) -> Vec<El> {

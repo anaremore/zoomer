@@ -329,6 +329,10 @@ impl World {
         // If this ends in the hole, the next step will notice.
         self.catch_up(&mut ball, steps_ago);
         self.ball = ball;
+        if let Some(round) = &mut self.putt {
+            // It may be out of the pit. If it isn't, the next step will notice.
+            round.lost = None;
+        }
         self.ball_nudge = gap(before, ball.pos);
     }
 

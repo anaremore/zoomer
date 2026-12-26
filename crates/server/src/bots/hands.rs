@@ -34,7 +34,7 @@ impl Traits {
     }
 }
 
-/// Found by trying, see `times_and_costs`. Only at its very best is it any good at golf.
+/// Found by trying. Only at its very best is it any good at golf.
 fn traits(skill: Skill, golf: bool) -> Traits {
     match skill {
         Skill::Easy => Traits { reaction: 30, wrists: 4.0, wander: 0.03, daring: 0.5, pace: 0.52, boost: 0.0, lapse_every: 12.0, lapse: 0.5, mercy: 0.08 },
@@ -174,67 +174,5 @@ impl Hands {
             input.throttle = input.throttle.min(0.5);
         }
         (input, thinks)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sim::{Harm, Mode, Phase, Road};
-
-    /// How long bots take, and what they cost. Run it alone after changing one:
-    /// `cargo test --release -p server --lib times_and_costs -- --ignored --nocapture`,
-    /// with `EVERY=48` for bots that think less often, `DENSITY` 0 to 3 for the traffic and
-    /// `KIND=16` to put all of them into the car with that number.
-    #[test]
-    #[ignore]
-    fn times_and_costs() {
-        let every = std::env::var("EVERY").map_or(24, |e| e.parse().unwrap());
-        let density: usize = std::env::var("DENSITY").map_or(1, |e| e.parse().unwrap());
-        let seeds = std::env::var("SEEDS").map_or(4, |e| e.parse().unwrap());
-        let kind = std::env::var("KIND").ok().map(|k| k.parse().unwrap());
-        let threads = std::env::var("THREADS").map_or(8, |e| e.parse().unwrap());
-        for mode in [Mode::Race, Mode::Golf] {
-            for road in Road::ALL {
-                for skill in Skill::ALL {
-                    let runs: Vec<(u64, usize)> = (0..seeds).flat_map(|s| (0..super::super::CAST.len()).map(move |a| (s * 31 + 5, a))).collect();
-                    let next = std::sync::atomic::AtomicUsize::new(0);
-                    let done = std::sync::Mutex::new(Vec::new());
-                    std::thread::scope(|scope| {
-                        for _ in 0..threads {
-                            scope.spawn(|| {
-                                while let Some(&(seed, who)) = runs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                                    let car = kind.map_or(super::super::CAST[who].car, sim::CarKind::from_index);
-                                    let mut w = World::with_mode(seed, protocol::SPACINGS[density], mode).with_road(road).with_harm(Harm::Normal).with_car(car);
-                                    w.show_intro();
-                                    let mut hands = Hands::new(skill, mode == Mode::Golf, seed as u32 * 77 + who as u32, 0);
-                                    let (mut events, began, mut plan) = (Vec::new(), std::time::Instant::now(), 0.0);
-                                    while w.phase != Phase::Done && w.clock < 590.0 && w.deaths < sim::LIVES {
-                                        let at = (w.tick >= hands.next).then(std::time::Instant::now);
-                                        let input = hands.press(&w, every, None).0;
-                                        plan += at.map_or(0.0, |at| at.elapsed().as_secs_f64());
-                                        w.step(input, &mut events);
-                                        events.clear();
-                                    }
-                                    let all = began.elapsed().as_secs_f64();
-                                    let holed = w.phase == Phase::Done;
-                                    done.lock().unwrap().push((if holed { w.score() } else { f32::MAX }, w.strokes, (all - plan) / w.time as f64, plan / w.time as f64));
-                                }
-                            });
-                        }
-                    });
-                    let mut d = done.into_inner().unwrap();
-                    d.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    let n = d.len();
-                    let mean = |f: fn(&(f32, u32, f64, f64)) -> f64| 100.0 * d.iter().map(f).sum::<f64>() / n as f64;
-                    println!(
-                        "{:5} {:16} {:6} best {:4.0} middle {:4.0} worst {:4.0} not done {}/{n}, strokes {}, steps {:.2}% thinking {:.2}% of a core",
-                        ["golf", "race"][usize::from(mode == Mode::Race)], road.name(), skill.name(), d[0].0, d[n / 2].0,
-                        d.iter().rev().find(|x| x.0 < f32::MAX).map_or(0.0, |x| x.0),
-                        d.iter().filter(|x| x.0 == f32::MAX).count(), d[n / 2].1, mean(|x| x.2), mean(|x| x.3)
-                    );
-                }
-            }
-        }
     }
 }

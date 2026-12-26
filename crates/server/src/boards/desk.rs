@@ -98,11 +98,11 @@ pub async fn serve(
             }
             Ask::Prove { code, token, proof, card } => {
                 let (tell, told) = oneshot::channel();
-                let proven = if let (Some(address), Some(challenge)) = (address, challenge.take())
-                    && boards.ask(Job::Prove { said: entry(&challenge, &token, address), proof, card, tell })
-                    && let Ok(Ok(Some((id, card)))) = timeout(PATIENCE, told).await
-                {
-                    know(&code, &token, id, card)
+                let proven = if let (Some(address), Some(challenge)) = (address, challenge.take()) {
+                    boards.ask(Job::Prove { said: entry(&challenge, &token, address), proof, card, tell });
+                    // Too busy to look at it. A game takes a no for the whole evening, but asks again after a lost connection.
+                    let Ok(Ok(who)) = timeout(PATIENCE, told).await else { break };
+                    who.is_some_and(|(id, card)| know(&code, &token, id, card))
                 } else {
                     false
                 };

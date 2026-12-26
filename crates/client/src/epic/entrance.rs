@@ -49,7 +49,7 @@ pub fn expect(game: Res<Game>, settings: Res<Settings>, session: Res<Session>, m
     let theirs = session.room.iter().filter(|_| session.status == Status::Playing).flat_map(|r| &r.players);
     // Everybody rolls in fast in Cut Up.
     let now = game.intro().is_some() && !game.world.is_cut_up()
-        && (settings.worn().wear.entrance().is_some() || theirs.into_iter().any(|p| p.wear.entrance().is_some()));
+        && (settings.worn(game.world.own_kind()).wear.entrance().is_some() || theirs.into_iter().any(|p| p.wear.entrance().is_some()));
     if any.0 != now {
         any.0 = now;
     }
@@ -469,7 +469,7 @@ pub fn arrive(
     // They come one after another, not much apart.
     let late = |slot: usize| slot as f32 * 0.16;
     let w = &game.world;
-    if let Some(entrance) = settings.worn().wear.entrance() {
+    if let Some(entrance) = settings.worn(w.own_kind()).wear.entrance() {
         let slot = w.me as usize;
         all.push(((*entrance, w.car.kind, slot, look.ball), **own));
         **own = **own * entrance.car(now - late(slot), slot, w.car.kind.spec().height);

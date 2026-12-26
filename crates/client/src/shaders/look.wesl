@@ -24,7 +24,6 @@ struct Palette {
     hills: array<vec4<f32>, 3>,
     land: vec4<f32>,
     windows: vec4<f32>,
-    wet: vec4<f32>,
     rain: vec4<f32>,
 }
 

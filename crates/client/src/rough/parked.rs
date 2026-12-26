@@ -27,6 +27,7 @@ pub fn car(seed: i32) -> Shape {
     let style = (r(5) * 30.0) as u32;
     let (hull, axles, wheel) = if van { (&VAN, [-1.62, 1.62], (0.90, 0.36)) } else { (&SALOON, [-1.364, 1.364], (0.80, 0.33)) };
     let whole = if van { bodywork::van(paint, style) } else { bodywork::saloon(paint, (r(6) * 3.0) as u32, style) };
+    let whole = crate::rides::rolling(whole, crate::garage::turning(if van { sim::CarKind::Van } else { sim::CarKind::Sedan }));
     // Without its wheels, if they were good ones.
     let bricks = story == 1;
     let gone = |p: Vec3| p.x.abs() > wheel.0 - 0.17 && axles.iter().any(|z| v(0.0, p.y - wheel.1, p.z - z).length() < wheel.1 + 0.012);

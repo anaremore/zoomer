@@ -8,7 +8,7 @@ use sim::{CarKind, Event, Mode, NO_TRAFFIC, Phase, Road, SPACINGS, Setup, TICK_R
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let says = |what: &str| words.iter().any(|w| w == what);
-    let twists = [("moon", Twist::Moon), ("soda", Twist::FullTank), ("nobrakes", Twist::NoBrakes), ("mirror", Twist::Mirror), ("fore", Twist::Fore)];
+    let twists = [("moon", Twist::Moon), ("nobrakes", Twist::NoBrakes), ("mirror", Twist::Mirror), ("fore", Twist::Fore)];
     let twist = twists.into_iter().find(|t| says(t.0)).map(|t| t.1);
     let mode = if says("golf") { Mode::Golf } else { Mode::Race };
     let seeds = words.iter().find_map(|w| w.parse().ok()).unwrap_or(4);

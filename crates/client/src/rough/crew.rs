@@ -10,8 +10,9 @@ use crate::{
     Game,
     art::Ink,
     audio::GameEvent,
-    bodywork::{self, Hull, RUBBER, SEAL, Top, lamp, mirror, plate},
+    bodywork::{self, Hull, RUBBER, SEAL, Top, lamp, mirror},
     crowd::{Rows, Seat, Way},
+    plate, rides,
     people::{
         Character,
         barks::{Barks, Moment, Who},
@@ -60,13 +61,20 @@ pub fn wires(center: Vec3, r: f32, side: f32) -> Shape {
     m
 }
 
+/// Each around its own middle, as in `garage::turning`.
+pub fn wheels() -> Vec<(Vec3, Shape)> {
+    let axles = BOAT.arches.map(|a| a.0).into_iter();
+    axles.flat_map(|z| [-1.0, 1.0].map(|side| (v(side * 0.80, 0.29, z), wires(Vec3::ZERO, 0.29, side)))).collect()
+}
+
 /// The part that stays on the ground when the rest goes up.
 fn rolling() -> Shape {
+    rides::rolling(axles(), wheels())
+}
+
+fn axles() -> Shape {
     let mut m = Shape::new();
-    for z in [BOAT.arches[0].0, BOAT.arches[1].0] {
-        for side in [-1.0, 1.0] {
-            m.add(&wires(v(side * 0.80, 0.29, z), 0.29, side), Transform::IDENTITY);
-        }
+    for (z, _) in BOAT.arches {
         m.rod(v(-0.75, 0.29, z), v(0.75, 0.29, z), 0.04, 5, SEAL);
     }
     m
@@ -119,7 +127,9 @@ fn riding(paint: Rgb, style: u32) -> Shape {
     for i in 0..11 {
         m.cube(v(-0.32 + i as f32 * 0.064, 0.58, -2.145), v(0.02, 0.12, 0.015), CHROME);
     }
-    plate(&mut m, v(0.0, 0.50, 2.205), ["LOW 9", "B9CC", "PAR T", "2 PUTT", "HOP 18", "FORE U"][style as usize % 6]);
+    // Where that of any other car would be, so that whoever takes it has theirs in the same place.
+    let at = plate::place(sim::CarKind::Sedan) - Vec3::Y * LOWER;
+    plate::plain(&mut m, at, ["LOW 9", "B9CC", "PAR T", "2 PUTT", "HOP 18", "FORE U"][style as usize % 6], 0.066, CHROME);
     // Two crossed clubs and a ball across the bonnet.
     for side in [-1.0_f32, 1.0] {
         let y = |z: f32| bodywork::curve(hull.belt, z) + 0.034;
@@ -154,8 +164,8 @@ pub fn lowrider(paint: Rgb, style: u32) -> Shape {
 #[derive(Resource, Default)]
 pub struct Club {
     ours: Vec<bool>,
-    /// A lowrider of each style in one piece, for whoever takes one.
-    pub whole: Vec<Handle<Mesh>>,
+    /// A lowrider of each style for whoever takes one: in one piece, and without its wheels.
+    pub whole: Vec<[Handle<Mesh>; 2]>,
 }
 
 impl Club {
@@ -171,8 +181,8 @@ impl Club {
         !self.ours.contains(&true)
     }
 
-    /// What another player drives, if they took it from the club.
-    pub fn taken(&self, vehicle: usize, color: u32) -> Option<&Handle<Mesh>> {
+    /// What another player took from the club: in one piece for one that they left, and what they drive.
+    pub fn taken(&self, vehicle: usize, color: u32) -> Option<&[Handle<Mesh>; 2]> {
         self.whole.get((color % STYLES) as usize).filter(|_| self.has(vehicle))
     }
 }
@@ -191,9 +201,11 @@ pub fn style(world: &World, vehicle: u32) -> Option<u32> {
 /// How much lower people sit in one of these than in an ordinary car.
 pub const LOWER: f32 = 0.17;
 
-/// With its windows open, to see who took it.
+/// With its windows open, to see who took it. Without its wheels, which turn on their own.
 pub fn taken(style: u32) -> Shape {
-    lowrider(CANDY[style as usize], style).opened(0.77, crate::rides::LINING)
+    let mut m = riding(CANDY[style as usize], style);
+    m.add(&axles(), Transform::IDENTITY);
+    m.opened(0.77, rides::LINING)
 }
 
 fn ours(it: &Vehicle) -> bool {
@@ -202,8 +214,8 @@ fn ours(it: &Vehicle) -> bool {
     it.kind == Kind::Car && rand(pack, (it.x * 10.0) as i32) < 0.34
 }
 
-pub fn whole(meshes: &mut Assets<Mesh>) -> Vec<Handle<Mesh>> {
-    (0..STYLES).map(|i| meshes.add(taken(i).build())).collect()
+pub fn whole(meshes: &mut Assets<Mesh>) -> Vec<[Handle<Mesh>; 2]> {
+    (0..STYLES).map(|i| [rides::rolling(taken(i), wheels()), taken(i)].map(|m| meshes.add(m.build()))).collect()
 }
 
 /// The meshes of the lowriders in traffic: wheels, then bodies by style.
@@ -263,6 +275,11 @@ pub fn take_offence(
         return;
     }
     temper.left = (temper.left - time.delta_secs()).max(0.0);
+    // They have been through that already.
+    if game.film.is_rolling() {
+        events.clear();
+        return;
+    }
     let before = std::mem::replace(&mut temper.last, w.car.s);
     if settings.drivers_talk && before < CORNER && (CORNER..CORNER + 20.0).contains(&w.car.s) {
         barks.butt_in(Who::Crew, Moment::Start);
@@ -580,7 +597,8 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
 
     // Freeway traffic: lights going somewhere better.
     let deck = &ROAD.decks()[0];
-    let flowing: Vec<Mesh> = (0..4).map(|i| bodywork::saloon([0xC9C2D6, 0x5C8FB8, 0xE0B074, 0x7C8A78][i], i as u32 % 3, i as u32).build()).collect();
+    let flowing: Vec<Mesh> = (0..4).map(|i| bodywork::saloon([0xC9C2D6, 0x5C8FB8, 0xE0B074, 0x7C8A78][i], i as u32 % 3, i as u32))
+        .map(|car| rides::rolling(car, crate::garage::turning(sim::CarKind::Sedan)).build()).collect();
     let middle = stand(0.0, deck.top, (deck.from + deck.to) / 2.0, -FRAC_PI_2);
     for i in 0..14 {
         let way = if i % 2 == 0 { 1.0 } else { -1.0 };

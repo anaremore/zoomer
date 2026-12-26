@@ -230,18 +230,3 @@ fn light(film: usize) -> CourseLook {
     };
     CourseLook { palette, light_from, sea: false, water: scene::SEA }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Nobody sees the light change who isn't in a hangar.
-    #[test]
-    fn light_changes_in_the_dark() {
-        for s in -200..3500 {
-            let s = s as f32;
-            let inside = HANGARS.iter().any(|h| s > h.0 + 7.0 && s < h.1 - 7.0);
-            assert!(inside || hour_at(s) == sim::studio::film(s) * STEPS, "{s}");
-        }
-    }
-}

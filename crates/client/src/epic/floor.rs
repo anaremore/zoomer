@@ -123,7 +123,7 @@ fn light(
             i < dancers.0.len()
         } else {
             let dances = game.ending().is_some_and(|f| f.applause().is_some());
-            dances && *screen.get() == Screen::Playing && brings(&settings.worn().driver)
+            dances && *screen.get() == Screen::Playing && brings(&settings.worn(game.world.own_kind()).driver)
         };
         let step = time.delta_secs().min(0.05) * 2.6;
         it.open = if on { (it.open + step).min(1.0) } else { 0.0 };

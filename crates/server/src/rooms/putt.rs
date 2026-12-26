@@ -131,6 +131,12 @@ impl Party {
     /// Runs the round. Returns whether anything changed.
     pub(super) fn keep_round(&mut self, tick: u32) -> bool {
         let Some(green) = self.green else { return false };
+        // As in `hurry`: nobody waits for bots that have nobody left to play with.
+        if self.seats.iter().all(|s| !s.playing || s.gone || s.bot.is_some()) {
+            self.seats.iter_mut().filter(|s| s.playing).for_each(|s| s.give_up(tick));
+            self.end_if_done();
+            return true;
+        }
         if tick < green.since {
             return false;
         }
@@ -192,9 +198,13 @@ impl Party {
         }
     }
 
-    /// Somebody who is done doesn't want to wait for bots.
+    /// Somebody who is done doesn't want to wait for bots. Off the putting course `hurry` sees to it.
     pub(super) fn wants_on(&mut self, id: u8, hole: u8, now: u32) {
-        let on = self.green.map(|g| g.hole);
+        let Some(green) = self.green else {
+            self.seat(id).filter(|s| s.playing && s.result.is_some()).into_iter().for_each(|s| s.round.card.eager = true);
+            return;
+        };
+        let on = Some(green.hole);
         if let Some(seat) = self.seat(id)
             && on == Some(hole) && seat.is_watching() && !seat.round.card.eager
         {

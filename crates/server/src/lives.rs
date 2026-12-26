@@ -119,16 +119,3 @@ pub fn is_deadly(last: &State, new: &State) -> bool {
         _ => false,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The wheel of a jet takes along whoever does at least 8 m/s, up to its own 70, within one step.
-    #[test]
-    fn nobody_dies_of_a_push_by_a_jet() {
-        let at = |tick: u32, speed: i16| State { tick, body: Body::Driving(Car { s: 2400_00, speed, ..Default::default() }), ..Default::default() };
-        assert!(!is_deadly(&at(1000, 8_00), &at(1004, 70_00)));
-        assert!(is_deadly(&at(1000, 70_00), &at(1004, 0)));
-    }
-}

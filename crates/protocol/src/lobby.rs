@@ -350,6 +350,14 @@ mod tests {
         }
         let many = Lobbies { lobbies: vec![lobby(); MAX_LISTED + 1], ..Default::default() };
         assert_eq!(decode_lobbies(&encode_lobbies(&many)), Err(Error::Malformed));
+
+        let longest = default_lobby_name(&"W".repeat(99));
+        assert_eq!(clean_lobby_name(&longest).as_ref(), Some(&longest));
+        assert_eq!(clean_lobby_name(" \u{200b}\n"), None);
+        let hello = crate::Enter::Join { code: "ACDE3".into(), password: Password("hunter2".into()) };
+        assert!(!format!("{hello:?}").contains("hunter2"));
+        assert!(!Password("x".repeat(PASSWORD_LENGTH + 1)).is_valid());
+        assert!(Password("ü ß 🙂".into()).is_valid() && !Password("a\0".into()).is_valid());
     }
 
     /// A course that isn't finished can't be opened, not even by a client that knows its number.
@@ -357,7 +365,12 @@ mod tests {
     fn only_open_courses_can_be_played() {
         let house = House::default();
         let usual = house.setup(1);
-        for road in 0..=sim::Road::FinalApproach.index() {
+        // Two places for a meet are gone, and whoever still names one hears so.
+        for road in [12, 13] {
+            assert!(!sim::Road::is_known(road) && !house.offers(Event { mode: Mode::Race, road }));
+            assert!(!Setup { road, ..usual }.is_valid() && !house.allows(&Setup { mode: Mode::Race, road, ..usual }));
+        }
+        for road in (0..=sim::Road::FinalApproach.index()).filter(|r| sim::Road::is_known(*r)) {
             let it = sim::Road::from_index(road);
             // These are modes of their own.
             if matches!(it, sim::Road::CutUp | sim::Road::Downhill) || it.is_meet() {
@@ -370,16 +383,5 @@ mod tests {
             }
             assert_eq!(house.allows(&Setup { road, ..usual }), open, "{it:?}");
         }
-    }
-
-    #[test]
-    fn names_fit_and_passwords_stay_hidden() {
-        let longest = default_lobby_name(&"W".repeat(99));
-        assert_eq!(clean_lobby_name(&longest).as_ref(), Some(&longest));
-        assert_eq!(clean_lobby_name(" \u{200b}\n"), None);
-        let hello = crate::Enter::Join { code: "ACDE3".into(), password: Password("hunter2".into()) };
-        assert!(!format!("{hello:?}").contains("hunter2"));
-        assert!(!Password("x".repeat(PASSWORD_LENGTH + 1)).is_valid());
-        assert!(Password("ü ß 🙂".into()).is_valid() && !Password("a\0".into()).is_valid());
     }
 }

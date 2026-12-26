@@ -10,7 +10,6 @@ mod boards;
 pub mod cards;
 pub mod poker;
 pub mod slots;
-pub mod tees;
 mod chase;
 mod damage;
 mod foot;
@@ -53,7 +52,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 46;
+pub const VERSION: u16 = 48;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -68,9 +67,8 @@ pub fn about(program: &str) -> String {
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
-/// Average distance between vehicles in a lane, for each `Setup::density`. The last
-/// is an empty road.
-pub const SPACINGS: [f32; 4] = [130.0, 80.0, 50.0, 100_000.0];
+/// By `Setup::density`.
+pub use sim::SPACINGS;
 /// How long a match on the endless highway goes on, in steps.
 pub const CUT_UP: u32 = 5 * 60 * TICK_RATE;
 pub const NAME_LENGTH: usize = 16;
@@ -209,7 +207,7 @@ pub enum ToServer {
     Finish(Finish),
     /// Instead of that, for every hole of mini golf.
     Putted(Putted),
-    /// Done with this hole, and ready for the next.
+    /// Done with this hole, and ready for the next. In other matches: done, and in no mood to wait for bots.
     GoOn(u8),
     Play(Play),
     Say(Say),
@@ -242,8 +240,6 @@ pub enum ToServer {
     Poker(poker::Wish),
     /// At a machine.
     Slots(slots::Wish),
-    /// A golf ball leaves the roof.
-    Tee(tees::Drive),
     /// `Pong::server`, sent back at once. So the server measures by its own clock how good a connection is. Made-up
     /// ones don't count, and whoever sends none has a poor one.
     Echo(u64),
@@ -551,8 +547,6 @@ pub struct Room {
     pub settled: Vec<cards::Settled>,
     /// Whoever sits at a machine there.
     pub slots: Vec<slots::Play>,
-    /// The last golf ball of everybody who has hit one from the roof.
-    pub tees: Vec<tees::Shot>,
     /// The host closes the meet, and it ends with the hands in the casino that are on.
     pub closes: bool,
 }
@@ -1163,7 +1157,6 @@ impl Room {
             && self.poker.as_ref().is_none_or(poker::Table::is_sane)
             && self.settled.len() <= cards::SETTLED && self.settled.iter().all(cards::Settled::is_sane)
             && self.slots.len() <= MAX_PLAYERS && self.slots.iter().all(slots::Play::is_sane)
-            && self.tees.len() <= MAX_PLAYERS
             && self.players.iter().all(|p| p.card.is_sane() && p.suggests.is_none_or(|e| e.is_valid()))
             && self.players.iter().all(|p| p.color < COLORS && (p.slot as usize) < MAX_PLAYERS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
@@ -1268,7 +1261,7 @@ impl Setup {
             return Self { mode, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Off.index(), weather: 0, contact: true, balls: true, carts: true, ..self };
         }
         if self.is_meet() {
-            return Self { mode: Mode::Race, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Off.index(), balls: true, carts: true, ..self };
+            return Self { mode: Mode::Race, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Normal.index(), balls: true, carts: true, ..self };
         }
         if self.is_getaway() {
             // Without anybody in the way, or with cars that go through each other, there is nothing to it.
@@ -1367,7 +1360,6 @@ mod tests {
             hole: Some([cards::Card(51); 2]),
             settled: vec![cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }; cards::SETTLED],
             slots: vec![slots::Play { player: u8::MAX, machine: sim::casino::DOLLAH as u8, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }), last: Some((u32::MAX, 36)), roll: Some(slots::Roll { hits: 2, at: 9, from: 8, hard: true, until: u32::MAX }) }; MAX_PLAYERS],
-            tees: vec![tees::Shot { player: u8::MAX, count: u32::MAX, drive: tees::Drive { mat: 3, aim: -127, power: u8::MAX } }; MAX_PLAYERS],
             closes: true,
             poker: Some(poker::Table {
                 last: vec![(u8::MAX, cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }); 3 * MAX_PLAYERS],
@@ -1577,11 +1569,8 @@ mod tests {
         assert!(size < 38, "{size}");
         let many = Play { shoves: vec![play().shoves[0]; SHOVES_AT_ONCE + 1], ..Play::default() };
         assert!(decode_to_server(&encode(&ToServer::Play(many))).is_err());
-    }
 
-    /// The whole list of friends and the largest letter have to get through.
-    #[test]
-    fn everything_about_friends_fits_and_longer_lists_do_not() {
+        // The whole list of friends and the largest letter have to get through.
         for wish in [
             Wish::Ties { name: "Å".repeat(NAME_LENGTH), hidden: true, ties: vec![[255; 16]; MAX_TIES] },
             Wish::Meet(vec![9; MAX_PROOF]),
@@ -1595,10 +1584,8 @@ mod tests {
         for word in [Word::Letter(vec![9; MAX_PROOF + 100]), Word::Here { tie: [1; 16], who: [2; 16], name: "Å".repeat(NAME_LENGTH), place }] {
             assert_eq!(decode_word(&encode_word(&word)), Ok(word));
         }
-    }
 
-    #[test]
-    fn other_versions_hear_who_is_behind() {
+        // Other versions hear who is behind.
         let hello = Hello { name: "A".into(), car: 0, look: Look::default(), password: Password::default(), enter: Enter::Join { code: String::new(), password: Password::default() } };
         let mut bytes = encode_hello(&hello);
         bytes[3] = 99;
@@ -1683,28 +1670,6 @@ mod tests {
             }
         }
         assert!(accepted > 100, "the fuzzer must also reach valid messages");
-    }
-
-    #[test]
-    fn others_see_a_bike_turn_over() {
-        let (road, late) = (sim::Road::QuarryDrop, 24);
-        let mut w = sim::World::with_mode(1, 100_000.0, sim::Mode::Race).with_road(road).with_car(sim::CarKind::DirtBike);
-        w.phase = sim::Phase::Playing;
-        (w.car.s, w.car.speed, w.car.fall.y) = (1050.0, 48.0, road.floor(0.0, 1050.0));
-        let (mut told, mut upside_down) = (std::collections::VecDeque::new(), 0);
-        for _ in 0..4 * TICK_RATE {
-            let trick = w.car.balance().flying && w.car.s < 1110.0;
-            w.step(sim::Input { trick, throttle: f32::from(trick), ..Default::default() }, &mut Vec::new());
-            let b = w.car.balance();
-            told.push_back((Car::of(&w.car, 0.0, 0.0), b.flying));
-            // What they make of news that is a tenth of a second old.
-            if told.len() > late && let Some((news, true)) = told.pop_front() && b.flying {
-                let p = news.ahead(road, late as f32 / TICK_RATE as f32);
-                assert!(p.flies && (p.y - w.car.fall.y).abs() < 0.3 && sim::wrap(p.pitch - b.pitch).abs() < 0.6, "{p:?} but {b:?}");
-                upside_down += usize::from(p.pitch.cos() < -0.5);
-            }
-        }
-        assert!(upside_down > 20, "it only did for {upside_down} steps");
     }
 
     #[test]

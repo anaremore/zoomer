@@ -115,10 +115,10 @@ pub fn warn(
     mut last: Local<(u32, u32)>,
 ) {
     let w = &game.world;
-    let Some(flight) = w.quarry else { return };
+    let Some(flight) = w.quarry.filter(|_| !game.film.is_rolling()) else { return };
     let (was, flew) = std::mem::replace(&mut *last, (w.tick, flight.ticks));
     let passed = w.tick.wrapping_sub(was);
-    if passed == 0 || passed > TICK_RATE || game.film.is_rolling() {
+    if passed == 0 || passed > TICK_RATE {
         return;
     }
     if flew > TICK_RATE / 5 && flight.ticks == 0 {

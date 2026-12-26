@@ -26,8 +26,6 @@ mod hops;
 mod input;
 pub mod meet;
 pub mod casino;
-pub mod drive_in;
-pub mod rooftop;
 mod pit;
 #[cfg(test)]
 mod proof;
@@ -126,7 +124,7 @@ pub const HOLE_DEPTH: f32 = 2.8;
 pub const HOLE_MAX_SPEED: f32 = 34.0;
 pub const FUNNEL_LENGTH: f32 = 70.0;
 pub const BACKSTOP: f32 = COURSE_LENGTH + 30.0;
-/// The ball starts here, in the fast lane going your way.
+/// The first one on the grid starts here, in the fast lane going your way. Everybody's ball is ahead of them.
 pub const TEE_X: f32 = LANE_WIDTH / 2.0;
 /// The front row starts here. The next one is `ROW` further back.
 pub const GRID: f32 = -180.0;
@@ -803,6 +801,8 @@ pub enum Event {
     /// Two other vehicles ran into each other: one of them, and how hard.
     Pileup(u32, f32),
     Scrape,
+    /// That was a touch in Cut Up, and so many are left until the points start over. With none left they just did.
+    Touched(u8),
     /// Another player's car hit ours, and how much speed that changed in m/s. Hurts nobody.
     Shoved(f32),
     /// It leans on ours, and they slide along each other this fast in m/s.
@@ -929,8 +929,6 @@ pub struct World {
     pub ball: Ball,
     pub strokes: u32,
     pub boost: f32,
-    /// Seconds left in the bottle on the back, for whoever has one.
-    soda: Option<f32>,
     /// Stacks of straw that somebody has knocked out of the way, one bit each.
     pub(crate) strewn: Option<u32>,
     /// Seconds until a crashed car is back on the road.
@@ -1114,7 +1112,6 @@ impl World {
             ball: Ball::resting_at(TEE_X, 0.0),
             strokes: 0,
             boost: 0.5,
-            soda: None,
             strewn: None,
             crashed: 0.0,
             invulnerable: 4.0,
@@ -1148,6 +1145,9 @@ impl World {
     /// Our place on the grid, which also says which car is ours.
     pub fn take_place(&mut self, slot: usize) {
         (self.car.x, self.car.s) = if self.chase.is_some() { chase::grid(slot) } else if self.is_meet() { meet::grid(slot) } else { grid(slot) };
+        if self.mode == Mode::Golf {
+            self.ball.pos.x = self.car.x;
+        }
         self.ride = self.own(slot);
         self.me = slot as u8;
         self.set_player(slot, self.car.kind, 0);
@@ -1204,7 +1204,8 @@ impl World {
 
     pub fn with_harm(mut self, harm: Harm) -> Self {
         // Nothing breaks on the endless road, whatever was asked for: there is no time to mend it. Nor without an engine.
-        self.harm = if self.is_cut_up() || self.is_downhill() || self.is_meet() { Harm::Off } else { harm };
+        // A meet has no setting for it.
+        self.harm = if self.is_cut_up() || self.is_downhill() { Harm::Off } else if self.is_meet() { Harm::Normal } else { harm };
         self
     }
 
@@ -1441,7 +1442,7 @@ impl World {
             return;
         }
         let input = self.twisted(input.rounded());
-        let input = self.coast(input, events);
+        let input = self.coast(input);
         if self.role != Role::Guided {
             self.tick += 1;
             self.time = self.tick as f32 / TICK_RATE as f32;
@@ -1494,7 +1495,7 @@ impl World {
         // What is saved of a round has to be what it was played with.
         let input = self.twisted(input.rounded());
         let input = self.settled(input);
-        let input = self.coast(input, events);
+        let input = self.coast(input);
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
         match self.phase {
@@ -1550,7 +1551,7 @@ impl World {
         }
 
         if self.twist == Some(Twist::FullTank) {
-            self.boost = if self.is_downhill() { self.soda.unwrap_or(downhill::BOTTLE) / downhill::BOTTLE } else { 1.0 };
+            self.boost = 1.0;
         } else if self.is_meet() && !input.boost && !input.run {
             // There is nobody to win it from: whoever lets go has it back in a few seconds.
             self.boost = (self.boost + REFILL * DT).min(1.0);
@@ -1586,9 +1587,9 @@ impl World {
             self.fall_in(events);
             if self.crashed <= 0.0 {
                 self.crashed = 0.0;
-                // Whoever may get out turns the car over by hand.
-                let lies = self.car.is_overturned() && !self.is_set_right();
-                if (self.disabled() || lies) && !self.car.fall.caught() {
+                // Whoever may get out turns the car over by hand. Anybody else is set right, broken down or not.
+                let stays = if self.car.is_overturned() { !self.is_set_right() } else { self.disabled() };
+                if stays && !self.car.fall.caught() {
                     self.invulnerable = 2.0;
                 } else {
                     self.respawn();
@@ -1602,12 +1603,9 @@ impl World {
             } else {
                 input
             };
-            let boosting = input.boost && self.boost > 0.0 && (input.throttle > 0.1 || self.is_downhill());
+            let boosting = input.boost && self.boost > 0.0 && input.throttle > 0.1;
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
-                if self.is_downhill() {
-                    self.soda = Some((self.soda.unwrap_or(downhill::BOTTLE) - DT).max(0.0));
-                }
             }
             let (before, high) = (self.car.body(), self.car.fall);
             let engine = self.car.damage;
@@ -1635,6 +1633,10 @@ impl World {
                 } else {
                     if self.is_cut_up() {
                         self.end_combo();
+                        if self.touched <= 0.0 && self.invulnerable <= 0.0 {
+                            self.touch(events);
+                        }
+                        self.touched = 0.6;
                     }
                     events.push(if lost > 1.5 { Event::Bump(lost) } else { Event::Scrape });
                 }
@@ -1770,7 +1772,11 @@ impl World {
             }
             // How hard it was for two of the same weight, or a heavy car could plow through all of a run.
             let felt = if self.is_cut_up() { lost.max((lost + gained) / 2.0) } else { lost };
-            if self.wrecks(felt) && self.putt.is_none() {
+            let wrecked = self.wrecks(felt) && self.putt.is_none();
+            if fresh && !wrecked && self.invulnerable <= 0.0 {
+                self.touch(events);
+            }
+            if wrecked {
                 self.crash(events);
             } else if gained > 9.0 && gained > 1.5 * lost && fresh {
                 events.push(Event::Rammed(gained));
@@ -1802,6 +1808,10 @@ impl World {
     fn respawn(&mut self) {
         // They may choose their help again, as it may be rolling already.
         self.riding = None;
+        if let Some(flight) = &mut self.quarry {
+            // The one that ended in a wreck pays nothing.
+            flight.ticks = 0;
+        }
         if let Some(round) = &self.putt {
             let (x, s) = round.row.car(round.hole, self.me.into());
             self.car = Car { x, s, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
@@ -1810,7 +1820,7 @@ impl World {
         }
         if self.is_meet() {
             // Right where it is, on its wheels again.
-            self.car = Car { x: self.car.x, s: self.car.s, yaw: self.car.yaw, ..Car::new(self.car.kind) };
+            self.car = Car { x: self.car.x, s: self.car.s, yaw: self.car.yaw, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
             self.invulnerable = 1.0;
             return;
         }

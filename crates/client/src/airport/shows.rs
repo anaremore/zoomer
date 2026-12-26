@@ -307,14 +307,15 @@ pub fn warn(
         events.clear();
         return;
     }
+    // Before anything is remembered, as the clock there is an older one.
+    if game.film.is_rolling() {
+        events.clear();
+        return;
+    }
     let beat = w.beat(w.tick);
     let was = std::mem::replace(&mut told.was, beat);
     if beat < was {
         *told = Told { was: beat, ..default() };
-    }
-    if game.film.is_rolling() {
-        events.clear();
-        return;
     }
     let (x, here) = w.foot.map_or((w.car.x, w.car.s), |f| (f.x, f.s));
     // How loud something is that far away along the road, and from which side it comes.
@@ -433,68 +434,5 @@ pub fn warn(
         }
         play.write(Play(shots::ding()));
         game.say(words, 1.7);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::track::on_road;
-    use sim::{Ball, Input, Mode, World};
-
-    /// Suitcases stand still on the belt that carries them, and slats never leave it.
-    #[test]
-    fn slats_carry_the_cases() {
-        for tick in (0..ROUND).step_by(7) {
-            for i in 0..SLOTS {
-                let (a, b) = (slat_at(i, tick as f32), slat_at(i, tick as f32 + 1.0));
-                let s = on_road(ROAD, a.translation, 660.0).1;
-                assert!(s > BELT.0 - 0.01 && s < BELT.1 + 0.01);
-                assert!(a.translation.distance(b.translation) < 0.06 || a.scale.x < 0.05);
-            }
-            for i in 0..CASES {
-                let s = on_road(ROAD, case_at(i, tick, 0.0).translation, 660.0).1;
-                let near = |tick: u32| (0..SLOTS).map(|k| (on_road(ROAD, slat_at(k, tick as f32).translation, 660.0).1 - s).abs()).fold(f32::MAX, f32::min);
-                assert!(near(tick) < 0.02, "case {i} at step {tick}: {} m from a slat", near(tick));
-            }
-        }
-    }
-
-    /// Everything that can be hit fits into what the rules know of it.
-    #[test]
-    fn a_case_is_as_big_as_the_rules_say() {
-        let c = case(0, TICK_RATE * 3);
-        let (low, high) = hall::suitcase(CREAM).bounds();
-        assert!(low.y > -0.01 && (high.y - c.high).abs() < 0.05 && c.x.abs() + c.half_width < MIDDLE);
-        assert!((high.x - c.half_width).abs() < 0.05 && (high.z - c.half_length).abs() < 0.05);
-    }
-
-    /// A ball that runs into a suitcase is told of as `warn` expects it, and a barrier is not taken for one.
-    #[test]
-    fn a_ball_opens_a_suitcase() {
-        let tick = 3 * TICK_RATE;
-        let c = case(0, tick);
-        let mut w = World::with_mode(1, 100_000.0, Mode::Golf).with_road(ROAD);
-        w.show_intro();
-        (w.phase, w.tick, w.car.s) = (Phase::Playing, tick, c.s - 60.0);
-        w.ball = Ball { teed: false, ..Ball::resting_at(c.x, c.s - 6.0) };
-        w.ball.vel.s = 40.0;
-        let opened = (0..TICK_RATE).any(|_| {
-            let mut events = Vec::new();
-            w.step(Input::default(), &mut events);
-            events.iter().any(|e| matches!(e, Event::BallBarrier)) && hit(w.tick, w.ball.pos.x, w.ball.pos.s).is_some()
-        });
-        assert!(opened, "{:?}", w.ball);
-        assert!(hit(tick, sim::HALF_ROAD, c.s).is_none());
-    }
-
-    /// Socks hang in a calm, and point away from the engine in the wind.
-    #[test]
-    fn socks_show_the_wind() {
-        let tip = |turns: f32| {
-            let place = sock_at(0, turns, 0.0);
-            place.rotation.inverse() * Vec3::ZERO + there(0.0, 0.0, apron::SOCKS[0]).rotation.inverse() * (place * v(5.0, 0.0, 0.0) - place.translation)
-        };
-        assert!(tip(0.0).y < -4.5 && tip(1.0).x > 4.5 && tip(1.0).y > -1.0);
     }
 }

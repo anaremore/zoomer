@@ -22,7 +22,7 @@ use crate::{
     },
     net::{Room, Runner, Session, Status},
     scene::Draw,
-    settings::Settings,
+    settings::{Settings, Units},
     track::at,
 };
 
@@ -122,7 +122,13 @@ fn paper() -> El {
 }
 
 /// Everybody's best run, and the time that is left.
-fn standings(game: &Game, session: &Session, room: &Room) -> El {
+fn standings(game: &Game, session: &Session, room: &Room, units: Units) -> El {
+    // How far along the road somebody is from whoever is in the picture.
+    let here = game.spectates.and_then(|id| session.runners.iter().find(|r| r.id == id)).map_or(game.world.car.s, |r| r.s);
+    let away = |id: u8| -> String {
+        let there = session.runners.iter().find(|r| r.id == id && r.going && game.spectates != Some(id));
+        there.map_or(String::new(), |r| units.gap(r.s - here))
+    };
     let run = |id: u8| -> (u32, bool) {
         if id == room.you {
             return (game.world.points(), game.wreck.is_none());
@@ -140,10 +146,10 @@ fn standings(game: &Game, session: &Session, room: &Room) -> El {
         let name = El::new(Node { max_width: px(150), overflow: Overflow::clip(), ..default() });
         let size = if p.name.chars().count() > 11 { 15.0 } else { 21.0 };
         let name = name.kids([if p.id == room.you { bold(&p.name, size, ACCENT) } else { medium(&p.name, size, ink) }]);
-        line(10.0).kids([dot(14.0, player_color(p.color)), name, spring(), medium(thousands(points), 21.0, ink)])
+        line(10.0).kids([dot(14.0, player_color(p.color)), name, spring(), medium(away(p.id), 17.0, DIM), medium(thousands(points), 21.0, ink)])
     });
     let mut el = paper().kids([top]).kids(rows);
-    el.node.width = px(300);
+    el.node.width = px(400);
     el
 }
 
@@ -179,7 +185,7 @@ fn board(
             low.kids([paper().kids([line(26.0).kids([bold(format!("Watching {}", p.name), 25.0, ACCENT)]).kids(hint)])])
         });
         let full = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
-        El::new(full).kids([side.kids([standings(&game, &session, room)])]).kids(watched)
+        El::new(full).kids([side.kids([standings(&game, &session, room, settings.units)])]).kids(watched)
     });
     if shown.as_ref().map(|s| &s.0) == page.as_ref() {
         return;

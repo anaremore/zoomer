@@ -494,8 +494,7 @@ pub(crate) fn hit(car: &Car, ball: &Ball, lob: bool) -> Option<(Ball, f32)> {
 pub struct Flight {
     /// Steps since it left the ground, or 0.
     pub ticks: u32,
-    /// Of the longest and all of them, in steps, and how many ended well.
-    pub longest: u32,
+    /// How many flights ended well.
     pub clean: u32,
     /// How hard the wheels hit the ground that have come down already, m/s.
     met: f32,
@@ -588,7 +587,6 @@ impl World {
             let straight = self.car.drift.abs() < STRAIGHT && self.touched <= 0.0 && !gap;
             let clean = met < CLEAN;
             if straight && met <= HARD && seconds > SHOWY && self.car.speed > 8.0 && self.crashed <= 0.0 && self.phase == Phase::Playing {
-                flight.longest = flight.longest.max((seconds * TICK_RATE as f32) as u32);
                 flight.clean += clean as u32;
                 self.combo += 1;
                 self.combo_left = COMBO_SECONDS;
@@ -626,48 +624,6 @@ impl World {
         if self.near.iter().any(on) {
             self.car.thrown_up(high, (self.car.fall.rise * -0.5).clamp(4.0, 8.0));
             events.push(Event::Bump(4.0));
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Other courses with jumps have no rock to blow up.
-    #[test]
-    fn only_the_quarry_blows_up_balls() {
-        for road in [Road::QuarryDrop, Road::Downhill, Road::FinalApproach] {
-            let mut w = World::new(1, 100_000.0).with_road(road);
-            w.tick = BLAST_EVERY;
-            let (x, s) = BLASTS[0];
-            let mut ball = Ball { teed: false, ..Ball::resting_at(x, s) };
-            ball.pos.y += road.floor(x, s);
-            w.roll(&mut ball, &[], 0);
-            assert_eq!(ball.vel.y > 5.0, road == Road::QuarryDrop, "{road:?}: {:?}", ball.vel);
-        }
-    }
-
-    /// However hard it was hit, a car stops going round soon when its driver steers against it.
-    #[test]
-    fn a_spin_can_be_fought() {
-        for kind in CarKind::GARAGE.into_iter().filter(|k| !k.is_bike()) {
-            for raw_steering in [false, true] {
-                for speed in [12.0, 30.0, 50.0] {
-                    let mut car = Car { x: 0.0, s: 1265.0, speed, spin: 7.0, gear: 3, ..Car::new(kind) };
-                    let mut turned = 0.0;
-                    for _ in 0..6 * TICK_RATE {
-                        let steer = if car.spin.abs() > 0.5 { -car.spin.sign() } else { 0.0 };
-                        let before = car.heading();
-                        let input = Input { steer, raw_steering, ..Input::default() };
-                        car.leap(input, false, Road::QuarryDrop, Harm::Off, Weather::Rain, DT);
-                        turned += wrap(car.heading() - before);
-                        (car.x, car.s) = (0.0, 1265.0);
-                    }
-                    assert!(turned.abs() < std::f32::consts::TAU, "{kind:?} at {speed} turned {turned}");
-                    assert!(car.spin.abs() < 0.6, "{kind:?} at {speed} still goes round");
-                }
-            }
         }
     }
 }

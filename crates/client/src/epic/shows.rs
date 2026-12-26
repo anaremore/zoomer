@@ -15,6 +15,7 @@ use crate::{
     art::{Rgb, Shape},
     audio::{GameEvent, Play},
     clips::Cast,
+    film::Take,
     finale,
     net::{MAX_PLAYERS, Session, Status, view},
     scene::{BallMesh, Draw, Eye, Look},
@@ -52,6 +53,10 @@ pub struct Show {
     /// Which piece, and which one of those.
     pieces: Vec<(usize, usize, Entity)>,
 }
+
+/// It belongs to this clip, and is over with it.
+#[derive(Component)]
+struct Filmed(Take);
 
 pub fn spawn<M: Material>(
     commands: &mut Commands,
@@ -109,22 +114,28 @@ fn light_own(
     mut last: Local<f32>,
 ) {
     // Another round has begun, so everything that is still in the air goes.
-    if game.world.time < *last {
+    // The replay of a crash is none.
+    if game.world.time < *last && !game.film.is_rolling() {
         for (old, show) in &shows {
             if show.owner != Owner::Shop {
                 commands.entity(old).despawn();
             }
         }
     }
-    *last = game.world.time;
+    if !game.film.is_rolling() {
+        *last = game.world.time;
+    }
     let over = events.read().any(|e| matches!(e.0, Event::Holed | Event::Finished));
     if !over || *screen.get() != Screen::Playing || game.backdrop {
         return;
     }
-    let Some(blast) = settings.worn().wear.blast() else { return };
+    let Some(blast) = settings.worn(game.world.own_kind()).wear.blast() else { return };
     let kind = stage_of(&game);
     let place = stage(game.world.road, kind == Stage::Line);
-    spawn(&mut commands, &mut meshes, &mut shapes, &look.ink, (blast, kind, Owner::Me), look.ball, place, 0);
+    let show = spawn(&mut commands, &mut meshes, &mut shapes, &look.ink, (blast, kind, Owner::Me), look.ball, place, 0);
+    if let Some(clip) = game.film.clip() {
+        commands.entity(show).insert(Filmed(clip));
+    }
 }
 
 /// When the server says that somebody made it.
@@ -138,6 +149,10 @@ fn light_theirs(
     mut meshes: ResMut<Assets<Mesh>>,
     mut done: Local<[Option<u8>; MAX_PLAYERS]>,
 ) {
+    // The room of a clip is an older one, and nobody makes it twice.
+    if game.film.is_clip() {
+        return;
+    }
     if let Some(t) = game.guest {
         let t = t + time.delta_secs();
         game.guest = (t < finale::GUEST && session.status == Status::Playing).then_some(t);
@@ -180,15 +195,25 @@ fn run(
     mut commands: Commands,
     time: Res<Time<Real>>,
     game: Res<Game>,
-    mut shows: Query<(Entity, &mut Show, &Transform), (Without<ChildOf>, Without<Eye>, Without<BallMesh>)>,
+    mut shows: Query<(Entity, &mut Show, &Transform, Option<&Filmed>, &mut Visibility), (Without<ChildOf>, Without<Eye>, Without<BallMesh>)>,
     mut pieces: Query<(&mut Transform, &mut Visibility), (With<ChildOf>, Without<Eye>, Without<BallMesh>)>,
     eye: Single<&Transform, With<Eye>>,
     mut ball: Single<&mut Transform, (With<BallMesh>, Without<Eye>)>,
     mut play: MessageWriter<Play>,
 ) {
     let dt = time.delta_secs().min(0.1);
-    for (root, mut show, place) in &mut shows {
+    let clip = game.film.clip();
+    for (root, mut show, place, filmed, mut seen) in &mut shows {
         let shop = show.owner == Owner::Shop;
+        // Those of the round wait until the clip is drawn.
+        let here = shop || filmed.map(|f| f.0) == clip;
+        seen.set_if_neq(if here { Visibility::Inherited } else { Visibility::Hidden });
+        if !here {
+            if filmed.is_some() {
+                commands.entity(root).despawn();
+            }
+            continue;
+        }
         if shop || !game.paused {
             show.age += dt;
         }

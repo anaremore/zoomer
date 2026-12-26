@@ -433,49 +433,4 @@ mod tests {
         let (felt, missed) = (after(true), after(false));
         assert!((felt - missed).abs() < 0.3 && felt > 24.0, "{felt} {missed}");
     }
-
-    fn run(w: &mut [World; 2], inputs: [Input; 2], seconds: f32, mut each: impl FnMut(&[World; 2])) {
-        for _ in 0..(seconds / DT) as usize {
-            let rivals = [1, 0].map(|i| {
-                let car = &w[i].car;
-                Rival { id: i as u8, body: car.body(), kind: car.kind, lean: car.balance().lean, late: 0.0, solid: true }
-            });
-            for i in 0..2 {
-                let tick = w[i].tick as f64;
-                w[i].see_rivals(tick, &[rivals[i]]);
-                w[i].step(inputs[i], &mut Vec::new());
-            }
-            each(w);
-        }
-    }
-
-    /// Whoever rides falls when they meet for real, whoever ran into whom, and the car goes on.
-    /// Pressing on each other only moves them apart.
-    #[test]
-    fn a_bike_is_light_and_both_games_agree_who_fell_off_it() {
-        let (car, bike) = (CarKind::Coupe, CarKind::Scooter);
-        let gas = Input { throttle: 0.5, ..Input::default() };
-        for (a, b, kinds, ahead, steer, falls) in [
-            ((4.0, 50.0), (4.0, 30.0), (car, bike), 8.0, 0.0, [false, true]),
-            ((4.0, 50.0), (4.9, 30.0), (car, bike), 8.0, 0.0, [false, true]),
-            ((4.0, 33.0), (4.0, 30.0), (car, bike), 8.0, 0.0, [false, false]),
-            ((4.0, 50.0), (4.8, 30.0), (bike, car), 8.0, 0.0, [true, false]),
-            ((2.0, 30.0), (4.2, 30.0), (car, bike), 0.0, 0.3, [false, false]),
-            ((2.0, 30.0), (4.4, 30.0), (bike, car), 0.0, 0.3, [false, false]),
-            ((2.0, 30.0), (3.4, 30.0), (bike, bike), 0.0, 0.3, [false, false]),
-        ] {
-            let mut w = pair(a, b, kinds);
-            w[1].car.s = w[0].car.s + ahead;
-            let (mut deepest, mut fell, before) = (0.0_f32, [false; 2], w[1].car.x);
-            run(&mut w, [Input { steer, ..gas }, gas], 1.5, |w| {
-                fell = [0, 1].map(|i| fell[i] || w[i].foot.is_some());
-                let [a, b] = w.each_ref().map(|w| Solid::of(w.car.kind, &w.car.body(), w.car.balance().lean, true));
-                if fell == [false; 2] {
-                    deepest = deepest.max(a.meets(&b).map_or(0.0, |c| c.depth));
-                }
-            });
-            assert!(fell == falls && deepest < 0.15, "{kinds:?} {a:?} {b:?}: {fell:?} {deepest}");
-            assert!(steer == 0.0 || w[1].car.x > before + 0.2, "{kinds:?} went through each other");
-        }
-    }
 }

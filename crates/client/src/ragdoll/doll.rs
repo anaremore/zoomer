@@ -278,11 +278,6 @@ impl Doll {
         self.p[HEAD] - self.hips()
     }
 
-    #[cfg(test)]
-    pub fn balls(&self) -> [Vec3; BALLS] {
-        self.p
-    }
-
     pub fn shift(&mut self, by: Vec3) {
         self.p.iter_mut().for_each(|p| *p += by);
     }

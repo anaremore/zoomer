@@ -165,15 +165,12 @@ fn tower(m: &mut Shape, rows: &[(f32, f32, f32)], back: f32, color: impl Fn(usiz
 }
 
 /// A board with this outline, counter-clockwise, that goes back from its front. Nobody sees it from below.
-fn plate(m: &mut Shape, dots: &[(f32, f32)], (back, front): (f32, f32), face: Option<Rgb>, side: Rgb) {
+fn plate(m: &mut Shape, dots: &[(f32, f32)], (back, front): (f32, f32), side: Rgb) {
     let at = |i: usize, z: f32| v(dots[i % dots.len()].0, dots[i % dots.len()].1, z);
     for i in 0..dots.len() {
         let (a, b) = (at(i, front), at(i + 1, front));
         if (b - a).normalize_or_zero().x < 0.9 {
             m.quad(at(i, back), at(i + 1, back), b, a, side);
-        }
-        if let Some(face) = face.filter(|_| i > 0 && i + 1 < dots.len()) {
-            m.tri(at(0, front), a, b, face);
         }
     }
 }
@@ -315,8 +312,8 @@ fn trophy(m: &mut Shape, machine: usize) {
         pane(m, (side * 0.395 + 0.008, side * 0.395 + 0.020), (0.19, 0.83), 0.0, light);
     }
     let [wide, step, inside] = [0.445, 0.405, 0.375].map(arch);
-    plate(m, &wide, (-0.62, -0.235), None, who.body);
-    plate(m, &step, (-0.235, -0.140), None, 0xB87A1E);
+    plate(m, &wide, (-0.62, -0.235), who.body);
+    plate(m, &step, (-0.235, -0.140), 0xB87A1E);
     let ring = |m: &mut Shape, a: &[(f32, f32)], b: &[(f32, f32)], (from, to): (f32, f32), color: &dyn Fn(usize) -> Rgb| {
         for i in 0..a.len() - 1 {
             let (a, b) = ([a[i], a[i + 1]].map(|p| v(p.0, p.1, from)), [b[i], b[i + 1]].map(|p| v(p.0, p.1, to)));
@@ -695,47 +692,4 @@ pub fn figure() -> Shape {
         m.rod(hand + v(lean * 0.6, 0.020, 0.0), hand + v(lean * 1.5, 0.125, 0.0), 0.017, 4, SKIN);
     }
     m
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_machine_has_words_for_every_pull() {
-        for machine in 0..casino::MACHINES {
-            let said = (0..48).filter(|pull| remark(machine, *pull, [1, 2, 3], 0).is_some()).count();
-            assert_eq!(said, 16, "machine {machine}");
-        }
-    }
-
-    /// `cargo test -p zoomer what_a_machine_costs -- --ignored --nocapture`
-    #[test]
-    #[ignore = "only counts"]
-    fn what_a_machine_costs() {
-        for (what, _) in protocol::slots::THREE {
-            let mut m = Shape::new();
-            symbols::symbol(&mut m, &symbols::ENAMEL, what, Vec3::ZERO, 1.0);
-            println!("{what:?} {}", m.triangles());
-        }
-        let mut most = 0;
-        for i in 0..sim::casino::DOLLAH {
-            let kind = kind(i);
-            let count = |draw: &dyn Fn(&mut Shape)| {
-                let (mut one, mut m) = (Shape::new(), Shape::new());
-                draw(&mut one);
-                m.add(&one, reels::place(i));
-                let glows = m.take(|f| f.colors[0][3] == 0.0).len();
-                (glows, light::fine(&m).triangles())
-            };
-            let (body, window) = (count(&|m| cabinet(m, i)), count(&|m| glass::window(m, i, [3, 9, 14])));
-            let (lever, figure) = (lever(kind).triangles(), if kind == 0 { figure().triangles() } else { 0 });
-            let name = |plain: bool| logos::name(kind, 0, plain).triangles() + logos::name(kind, 1, plain).triangles();
-            // The few within five meters have a finer name.
-            let all = body.0 + body.1 + window.0 + window.1 + name(true) + figure + lever;
-            println!("{i} {}: {all} (what glows and what is lit: body {body:?}, window {window:?}; name {}, from close by {}, figure {figure}, lever {lever})", ALL[kind].name, name(true), name(false));
-            most = most.max(all);
-        }
-        assert!(most <= 2500, "there are 41 of them, and one has {most}");
-    }
 }

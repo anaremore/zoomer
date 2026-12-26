@@ -127,6 +127,11 @@ pub struct Doors {
 }
 
 impl Doors {
+    /// Whether somebody is on the way into this vehicle or out of it.
+    pub fn in_use(&self, vehicle: u32) -> bool {
+        self.moves.values().any(|m| m.vehicle == vehicle)
+    }
+
     /// Where somebody is who is on the way in or out: their limbs, and their place in the world.
     pub fn pose(&self, key: Key) -> Option<(Pose, Transform)> {
         let it = self.moves.get(&key).filter(|m| !m.sat)?;
@@ -239,7 +244,7 @@ fn follow(
     if w.phase != Phase::Playing {
         return;
     }
-    let mut people = vec![(Key::Me, w.foot, w.ride, w.me, settings.worn().driver, w.life)];
+    let mut people = vec![(Key::Me, w.foot, w.ride, w.me, settings.worn(w.own_kind()).driver, w.life)];
     if session.status == Status::Playing {
         people.extend(session.remotes.iter().map(|r| {
             let players = session.room.iter().flat_map(|room| &room.players);
@@ -382,10 +387,19 @@ impl Stand {
     pub fn shape(&self, open: bool) -> Shape {
         let Self { kind, club, color, wear } = *self;
         match (club, kind) {
-            (Some(style), _) => crew::taken(style),
+            (Some(style), _) => rides::rolling(crew::taken(style), self.wheels()),
             (_, Kind::Own(car)) if wear != Wear::default() => trim::parked(car, rides::own_paint(car, color), wear),
-            _ if open => rides::driven(kind, color),
+            _ if open => rides::rolling(rides::driven(kind, color), self.wheels()),
             _ => rides::shape(kind, color),
+        }
+    }
+
+    /// The wheels in it, each around its own middle.
+    pub fn wheels(&self) -> Vec<(Vec3, Shape)> {
+        match (self.club, self.kind) {
+            (Some(_), _) => crew::wheels(),
+            (_, Kind::Own(car)) => trim::turning(car, self.wear),
+            _ => rides::wheels(self.kind, self.color),
         }
     }
 }
@@ -400,7 +414,7 @@ impl Recipe {
         let standing = Stand { kind, club: self.club, color, wear }.shape(true);
         let driven = match self.club {
             Some(style) => crew::taken(style),
-            None if on_the_road && !kind.is_legend() => rides::driven(kind, color),
+            None if on_the_road && !matches!(kind, Kind::Own(_) | Kind::Legend(_)) => rides::driven(kind, color),
             None if remote => trim::loaded(car, paint, wear),
             None => trim::body(car, paint, wear),
         };
@@ -417,7 +431,7 @@ impl Recipe {
             }
             it
         };
-        let (stands, drives) = (open(standing, true), open(driven, on_the_road));
+        let (stands, drives) = (open(standing, true), open(driven, false));
         let mut frame = drives.frame;
         let floors = seat::floors(car);
         let low = if self.club.is_some() { crew::LOWER } else { 0.0 };
@@ -586,6 +600,11 @@ fn hang(
             continue;
         }
         let Some((entity, stands, remote)) = host else { continue };
+        // Their car is another one now, and may have no doors at all. What was open belongs to the one that is gone.
+        let now = w.traffic.vehicles.get(vehicle as usize).map(|v| v.kind);
+        if swing.rig.as_ref().is_some_and(|r| Some(r.want.kind) != now) {
+            take_down(&mut commands, &mut cars, swing.rig.take());
+        }
         let Some(it) = recipe(w, &look, vehicle, swing.side, remote) else { continue };
         let (want, door, club) = (it.want, it.door, it.club.is_some());
         if swing.rig.as_ref().is_some_and(|r| r.on != entity) {

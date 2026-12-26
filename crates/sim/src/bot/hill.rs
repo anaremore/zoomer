@@ -28,7 +28,7 @@ pub(super) fn decide(w: &World) -> Input {
         return Input { door: true, ..Input::default() };
     }
     if car.speed.abs() < 2.0 && w.clock > 6.0 && (off.abs() > 1.0 || w.touched > 0.0 || w.tick / TICK_RATE % 6 == 5) {
-        // Against a wall, or the wrong way round. Somebody gives it a push.
+        // Against a wall, or the wrong way round. It begins again.
         return Input { door: true, throttle: 1.0, ..Input::default() };
     }
     if off.abs() > 1.9 {
@@ -61,7 +61,6 @@ pub(super) fn decide(w: &World) -> Input {
         steer,
         throttle: f32::from(over < 0.0),
         brake: if over > 0.0 { (0.3 + over * 0.25).min(1.0) } else { 0.0 },
-        boost: over < -4.0 && w.twist == Some(Twist::FullTank),
         ..Input::default()
     }
 }

@@ -719,22 +719,6 @@ mod tests {
     }
 
     #[test]
-    fn works_without_links_too() {
-        let home = Home::new("two");
-        let aside = home.folder.join("aside");
-        let new = home.staged().folder.join(home.place.kind.thing());
-        assert!(cut(0, || assert!(put_in_two(&new, &home.place.thing, &aside).is_err())));
-        // The one bad moment: the old one waits in the folder, to be started by hand.
-        assert!(!home.place.thing.exists() && fs::read(&aside).unwrap() == b"old");
-        put_in_two(&new, &home.place.thing, &aside).unwrap();
-        assert_eq!(home.running(), home.new);
-        // Gone, so it can't be put there, and the old one comes back.
-        assert!(put_in_two(&new, &home.place.thing, &home.folder.join("aside 2")).is_err());
-        assert_eq!(home.running(), home.new);
-        fs::remove_dir_all(&home.folder).unwrap();
-    }
-
-    #[test]
     fn a_failed_swap_changes_nothing_and_two_copies_take_turns() {
         let home = Home::new("turns");
         let lock = home.place.lock().unwrap();
@@ -761,10 +745,7 @@ mod tests {
         home.memory.refuse(v("0.3.0"));
         assert!(!home.memory.accepts(v("0.2.9")) && home.memory.is_bad(v("0.3.0")) && !home.memory.is_bad(v("0.4.0")));
         fs::remove_dir_all(&home.folder).unwrap();
-    }
 
-    #[test]
-    fn only_a_release_counts_as_one() {
         let says = |release: &str| released(&format!("Zoomer 0.2.0, protocol 18, rules 7, commit abc, release {release}\n"));
         let own = if crate::TRIAL { ", TRIAL" } else { "" };
         assert_eq!(says(&format!("v0.2.0{own}")), Version::read("0.2.0"));

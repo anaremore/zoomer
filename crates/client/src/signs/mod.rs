@@ -162,16 +162,6 @@ pub fn bulbs(m: &mut Shape, at: Vec3, (w, h): (f32, f32), apart: f32, size: f32,
     m.lit();
 }
 
-/// Only every other one of them, to shine over the rest for a moment.
-pub fn every_other(m: &mut Shape, at: Vec3, size: (f32, f32), apart: f32, bulb: f32, color: Rgb, odd: bool) {
-    around(at, size, apart, |k, p| {
-        if (k % 2 == 1) == odd {
-            lamp(m, p, bulb, color);
-        }
-    });
-    m.lit();
-}
-
 /// Where the bulbs along an edge are.
 pub fn around(at: Vec3, (w, h): (f32, f32), apart: f32, mut each: impl FnMut(usize, Vec3)) {
     let (across, up) = ((w / apart).round().max(1.0) as i32, (h / apart).round().max(1.0) as i32);

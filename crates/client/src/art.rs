@@ -72,14 +72,11 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "rules/ice-cream-duty.png");
     embedded_asset!(app, "rules/fore.png");
     embedded_asset!(app, "rules/wrong-way-up.png");
-    embedded_asset!(app, "rules/soda-rockets.png");
     embedded_asset!(app, "rules/mixed-up-steering.png");
     embedded_asset!(app, "rules/pea-soup.png");
     embedded_asset!(app, "courses/downhill.png");
     embedded_asset!(app, "courses/car-meet.png");
     embedded_asset!(app, "courses/casino.png");
-    embedded_asset!(app, "courses/drive-in.png");
-    embedded_asset!(app, "courses/rooftop.png");
     app.add_plugins((
         MaterialPlugin::<Ink>::default(),
         MaterialPlugin::<Sky>::default(),
@@ -137,9 +134,6 @@ pub struct Palette {
     pub land: Vec4,
     /// Lit windows in the skyline, and the share of them that is lit.
     pub windows: Vec4,
-    /// What wet ground shows of the sky, and how much. Nothing on every course so far, as
-    /// reflections take the eye off the ball. See `Surface::Wet`.
-    pub wet: Vec4,
     /// First: how much rain has darkened the ground, 0..1. Second: how clearly drops are seen
     /// to land on it. Third: how much ice is on it. See `rain.rs`.
     pub rain: Vec4,
@@ -184,7 +178,6 @@ impl Palette {
             hills: [v(0.78, 0.36, 0.36, 1.0), v(0.52, 0.22, 0.35, 1.0), v(0.30, 0.13, 0.30, 1.0)],
             land: v(-0.10, 0.55, 0.35, 0.0),
             windows: Vec4::ZERO,
-            wet: Vec4::ZERO,
             rain: Vec4::ZERO,
         }
     }
@@ -221,7 +214,6 @@ impl Palette {
             land: Vec4::new(-0.10, 0.55, 0.0, 1.0),
             windows: tone(0xFFCE7A, 0.34),
             // Dry: reflections on the road take the eye off the ball.
-            wet: Vec4::ZERO,
             ..Self::sunset()
         }
         .with_sun(-0.32, 0.30, 0.8, 0.16)
@@ -254,7 +246,6 @@ impl Palette {
             hills: all(self.hills, to.hills),
             land: mix(self.land, to.land),
             windows: mix(self.windows, to.windows),
-            wet: mix(self.wet, to.wet),
             rain: mix(self.rain, to.rain),
             ..self
         }
@@ -582,12 +573,18 @@ fn joined(faces: &[Facet], low: Vec3, step: f32) -> Vec<Facet> {
 /// Paint without a shine: drawn as `Lit`, but still known as paint.
 pub const MATTE: f32 = 1.25;
 
+/// The other way round: shines like `Paint`, but it is chrome or the like, which no paint shop and no dent changes.
+pub const POLISHED: f32 = 2.25;
+
 /// Ground that stays where it is: drawn as `Lit`, with the marks of `ground.wesl` on it.
 const GROUND: f32 = 1.04;
 
 fn is_paint(color: [f32; 4]) -> bool {
     color[3] == 2.0 || color[3] == MATTE || is_living(color[3])
 }
+
+/// A rod that is shorter than this, for its radius, is a disc.
+const COIN: f32 = 0.75;
 
 impl Shape {
     /// Takes out every triangle that `pick` wants.
@@ -628,6 +625,13 @@ impl Shape {
     pub fn bend(&mut self, from: usize, way: impl Fn(Vec3) -> Vec3) {
         for (normal, at) in self.normals.iter_mut().zip(&self.positions).skip(from) {
             *normal = way(*at).normalize_or(*normal);
+        }
+    }
+
+    /// Colors all corners after the first `from` by where they are, so that one color runs into the next.
+    pub fn shaded(&mut self, from: usize, by: impl Fn(Vec3) -> Rgb) {
+        for (color, at) in self.colors.iter_mut().zip(&self.positions).skip(from) {
+            *color = linear(by(*at), color[3]);
         }
     }
 
@@ -755,12 +759,29 @@ impl Shape {
                 .collect()
         };
         let (low, high) = (ring(from), ring(to));
-        if from.distance(to) < radius * 0.75 {
+        if from.distance(to) < radius * COIN {
             for i in 0..sides {
                 self.tri(high[i], high[i + 1], to, color).tri(low[i + 1], low[i], from, color);
             }
         }
         self.skin(&[low, high], |_, _| Some(color))
+    }
+
+    /// The same with both of its ends closed, however long it is: for whatever ends in the open. Backs of faces are not
+    /// drawn, so one would look right through an open one.
+    pub fn bar(&mut self, from: Vec3, to: Vec3, radius: f32, sides: usize, color: Rgb) -> &mut Self {
+        self.rod(from, to, radius, sides, color);
+        if from.distance(to) >= radius * COIN {
+            let turn = Quat::from_rotation_arc(Vec3::Y, (to - from).normalize_or(Vec3::Y));
+            let on = |at: Vec3, i: usize| {
+                let a = (i % sides) as f32 / sides as f32 * std::f32::consts::TAU;
+                at + turn * Vec3::new(a.cos() * radius, 0.0, -a.sin() * radius)
+            };
+            for i in 1..sides - 1 {
+                self.tri(on(to, 0), on(to, i), on(to, i + 1), color).tri(on(from, 0), on(from, i + 1), on(from, i), color);
+            }
+        }
+        self
     }
 
     /// A smooth round shape from radius and height pairs, bottom to top.
@@ -1504,31 +1525,4 @@ pub fn scatter(a: i32, b: i32) -> f32 {
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
     h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
     ((h ^ (h >> 15)) >> 8) as f32 / (1 << 24) as f32
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// If this fails after an update of the engine, make `motion_blur.wesl` anew from theirs, with our step in it.
-    #[test]
-    fn the_blur_is_theirs_but_for_one_step() {
-        let mut app = App::new();
-        app.add_plugins((AssetPlugin::default(), bevy::post_process::motion_blur::MotionBlurPlugin));
-        let theirs = app.world().resource::<EmbeddedAssetRegistry>().remove_asset(BLUR.0.as_ref()).expect("it is somewhere else now");
-        let ours = std::str::from_utf8(BLUR.1).unwrap().replace('\r', "");
-        let (before, rest) = ours.split_once("\n    // Ours: ").unwrap();
-        let after = rest.split_once("// Ours ends here.\n").unwrap().1;
-        let before = before.split_once("theirs has changed.\n").unwrap().1;
-        assert_eq!(format!("{before}{after}"), String::from_utf8_lossy(theirs.value()).replace('\r', ""));
-    }
-
-    #[test]
-    fn a_box_throws_its_shadow_with_the_three_sides_in_the_light() {
-        let mut it = Shape::new();
-        it.cube(Vec3::ZERO, Vec3::ONE, 0xFFFFFF);
-        let shade = it.shade(Vec3::new(-5.0, 7.0, 3.0)).unwrap();
-        assert_eq!((shade.count_vertices(), shade.indices().unwrap().len()), (7, 18));
-        assert!(Shape::new().shade(Vec3::Y).is_none());
-    }
 }

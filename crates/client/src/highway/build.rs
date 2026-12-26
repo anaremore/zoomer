@@ -164,8 +164,8 @@ impl Plot {
     }
 
     /// Stands something there whose front is z = 0 and looks at the road.
-    fn face(&mut self, shape: &Shape, x: f32, y: f32, s: f32) {
-        self.put(shape, x, y, s, -x.signum() * FRAC_PI_2);
+    fn face(&mut self, shape: &Shape, x: f32, s: f32) {
+        self.put(shape, x, 0.0, s, -x.signum() * FRAC_PI_2);
     }
 
     /// Every so many meters on the lap that are in this chunk.
@@ -461,7 +461,7 @@ fn coast(plot: &mut Plot) {
         let tower = clear(plot, middle);
         if tower {
             let mut it = Shape::new();
-            coast::bell_tower(&mut it, Vec3::ZERO, plot.seed(299));
+            coast::bell_tower(&mut it, plot.seed(299));
             plot.put(&it, 63.0, plot.land(63.0, middle), middle, 0.0);
         }
         for i in 0..7 {
@@ -652,7 +652,7 @@ fn city(plot: &mut Plot) {
                 };
                 let mut it = Shape::new();
                 spiral::building(&mut it, (w, d, floors), plot.seed(n), (row == 0).then_some(side));
-                plot.face(&it, side * front, 0.0, mid);
+                plot.face(&it, side * front, mid);
             }
         }
     }
@@ -707,7 +707,7 @@ fn lamps(plot: &mut Plot) {
                     continue;
                 }
                 if (plot.from..plot.from + CHUNK).contains(&s) {
-                    plot.face(&post, side * 14.4, 0.0, s);
+                    plot.face(&post, side * 14.4, s);
                 }
                 all.push(Lamp { place: at(ROAD, side * 11.2, 7.9, s), color: 0xFFD9A0, wide: 0.5, reach: 13.0 });
             }

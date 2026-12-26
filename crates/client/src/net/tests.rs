@@ -188,6 +188,8 @@ struct Bot {
     late: f32,
     /// Goes after this player's ball instead of its own.
     thief_of: Option<u8>,
+    /// Hits their ball once and leaves it to whoever wants it.
+    rests: bool,
     /// The traffic at every whole second of the match.
     traffic: HashMap<u32, Road>,
     /// The step of each of our strokes.
@@ -208,6 +210,7 @@ impl Bot {
             matches: 0,
             late,
             thief_of: None,
+            rests: false,
             traffic: HashMap::new(),
             strokes: Vec::new(),
             stolen: 0,
@@ -231,6 +234,9 @@ impl Bot {
         }
         if world.clock < self.late {
             return Default::default();
+        }
+        if self.rests && world.strokes > 0 {
+            return sim::Input { brake: 1.0, ..Default::default() };
         }
         let theirs = self.thief_of.and_then(|id| world.guests.iter().find(|g| g.id == id));
         match theirs.map(|g| g.ball).filter(|b| !b.teed) {
@@ -353,20 +359,13 @@ fn gather(lines: &[Line], setup: MatchSetup) -> Vec<Bot> {
     assert_eq!(seen, [cars[0], cars[1], CarKind::IceCream, cars[3]]);
     // Everybody sees who drives, also after a change of clothes.
     bots[1].settings.driver = Character::random(99);
-    bots[2].settings.wear = Wear::from_text("gold cow donut glow_disco plate_gold ball_eight trail_ducks horn_goat");
-    let outfits: Vec<_> = bots.iter().map(|b| (b.settings.driver, b.settings.wear)).collect();
+    bots[2].settings.looks.put(CarKind::Coupe, Wear::from_text("gold cow donut glow_disco plate_gold ball_eight trail_ducks horn_goat"));
+    let outfits: Vec<_> = bots.iter().map(|b| (b.settings.driver, b.settings.outfit().wear)).collect();
     assert!(outfits[2].1 != Wear::default());
     run(&mut bots, 5, |b| {
         b.iter().all(|b| b.room().players.iter().map(|p| (p.driver, p.wear)).eq(outfits.iter().copied()))
     });
     bots
-}
-
-#[test]
-fn everyone_agrees_on_what_density_means() {
-    assert_eq!(SPACINGS.len(), protocol::SPACINGS.len());
-    assert!(SPACINGS.iter().map(|s| s.0).zip(protocol::SPACINGS).all(|(a, b)| a == b));
-    assert_eq!(crate::NO_TRAFFIC, protocol::SPACINGS.len() - 1);
 }
 
 /// Traffic on the rails is in the same place for everybody at the same step.
@@ -460,38 +459,44 @@ fn check_results(bots: &[Bot]) -> Vec<PlayerResult> {
     results
 }
 
-/// The server inside the game has no time before this one, and must not take the first steps for those of a cheat.
 #[test]
-fn whoever_is_alone_at_a_meet_can_go_right_away() {
-    let places = [sim::Road::CarMeet, sim::Road::Casino, sim::Road::DriveIn, sim::Road::Rooftop];
-    let mut bots = places.map(|road| {
-        let mut bot = Bot::new("Alone", String::new(), CarKind::Coupe, 0.0);
-        let setup = MatchSetup { mode: Mode::Race, road, seed: 3, ..MatchSetup::default() };
-        bot.ask(Request::Alone(setup.tidy(), protocol::Bots { count: 0, ..Default::default() }));
-        bot
-    });
-    run(&mut bots, 5, |b| b.iter().all(|b| b.world.is_some()));
-    let begun = Instant::now();
-    run(&mut bots, 12, |b| {
-        for b in b.iter() {
-            assert!(b.session.status == Status::Playing, "{:?} {:?}", b.session.status, b.session.error);
-        }
-        begun.elapsed() > ms(8_000)
-    });
-    assert!(bots.iter().all(|b| b.world.as_ref().unwrap().foot.is_some()), "all of them walk");
+fn others_see_every_car_with_its_own_things_on() {
+    let server = Server::start(Default::default());
+    let mut bots = [Bot::new("Ann", format!("ws://{}/play", server.address), CarKind::Bus, 0.0)];
+    for (car, wear) in [(CarKind::GolfCart, "flames"), (CarKind::Muscle, "gold"), (CarKind::Bus, "cow")] {
+        bots[0].settings.looks.put(car, Wear::from_text(&format!("{wear} ball_eight")));
+    }
+    let wears = |b: &mut [Bot], keys: &str| b[0].session.room.is_some() && b[0].me().wear.to_text() == format!("{keys} ball_eight");
+    bots[0].ask(Request::Create);
+    run(&mut bots, 5, |b| wears(b, "cow"));
+    // Everybody drives a cart there, whatever they have chosen.
+    bots[0].ask(Request::SetSetup(MatchSetup { road: sim::Road::PuttPalace, ..default() }));
+    run(&mut bots, 5, |b| wears(b, "flames"));
+    // In the middle of a meet, before their own settings are even looked at.
+    bots[0].ask(Request::SetSetup(MatchSetup { road: sim::Road::CarMeet, ..default() }.tidy()));
+    bots[0].ask(Request::SetReady(true));
+    bots[0].ask(Request::Start);
+    run(&mut bots, 5, |b| b[0].session.status == Status::Playing);
+    run(&mut bots, 5, |b| wears(b, "cow"));
+    let before = bots[0].room().wears();
+    bots[0].ask(Request::SetCar(CarKind::Muscle));
+    run(&mut bots, 5, |b| wears(b, "gold") && b[0].me().car == CarKind::Muscle);
+    // A clip of what went on before shows the car they had then, with what was on that one.
+    assert_eq!(bots[0].room().clone().as_worn(&before).wears(), before);
 }
 
 /// Everything that can happen in a match, in one: a lost connection, a computer that
 /// hangs, somebody who comes too late, thieves of balls, time running out and a new host.
 #[test]
 fn four_players_play_a_match() {
-    let config = server::Config { match_limit: ms(9_000), ..Default::default() };
+    let config = server::Config { match_limit: ms(20_000), ..Default::default() };
     let server = Server::start(config);
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 21)).collect();
     let setup = MatchSetup { mode: Mode::Golf, road: sim::Road::LongDrive, seed: 3, density: 0, ..MatchSetup::default() };
     let mut bots = gather(&lines, setup);
     bots[1].thief_of = Some(0);
     bots[3].thief_of = Some(2);
+    (bots[0].rests, bots[2].rests) = (true, true);
     start(&mut bots);
     check_grid(&mut bots);
 

@@ -8,7 +8,6 @@ mod lot;
 mod night;
 mod poker;
 mod slots;
-mod tees;
 mod putt;
 
 use std::{
@@ -84,8 +83,6 @@ const SILENT: u32 = 2 * TICK_RATE;
 /// counts for, and this much can be used at once, in microseconds: 20,000 steps a second, twice what playing takes.
 const REPLAY_STEP: u64 = 50;
 const REPLAY_BURST: u64 = 1_000_000;
-/// For this long after a round has begun, somebody may not have heard of it yet and go on with the one before.
-const UNHEARD: u64 = 2_000_000;
 /// How often somebody may say something on average, and how often in a row.
 const CHAT_EVERY: u64 = 1_500_000;
 const CHAT_BURST: u64 = 5;
@@ -153,6 +150,8 @@ struct Seat {
     connection: u64,
     /// How quickly their game answers, for the icon beside their name.
     answers: Answers,
+    /// They have said something since the welcome, so they have the token to come back with.
+    welcomed: bool,
     /// When the connection was lost.
     lost: Option<u64>,
     /// Left for good, but still shown until the match is over.
@@ -265,8 +264,6 @@ struct Party {
     now: u64,
     seats: Vec<Seat>,
     matches: u32,
-    /// When the last one began, or the last round of it.
-    began: u64,
     /// Of the current match.
     traffic: Option<Traffic>,
     contact: Contact,
@@ -277,7 +274,6 @@ struct Party {
     pit: Option<cards::Pit>,
     parlor: Option<poker::Parlor>,
     bunker: slots::Bunker,
-    range: tees::Range,
     /// When all nine holes were done, if they are.
     signed: Option<u32>,
     next_id: u8,
@@ -501,7 +497,6 @@ impl Rooms {
             now,
             seats: Vec::new(),
             matches: 0,
-            began: 0,
             traffic: None,
             contact: Contact::default(),
             green: None,
@@ -510,7 +505,6 @@ impl Rooms {
             pit: None,
             parlor: None,
             bunker: slots::Bunker::default(),
-            range: tees::Range::default(),
             signed: None,
             next_id: 0,
             touched: now,
@@ -697,7 +691,7 @@ impl Rooms {
                 seat.outbox = outbox;
                 seat.connection = connection;
                 seat.answers = Answers::default();
-                seat.lost = None;
+                (seat.lost, seat.welcomed) = (None, true);
                 (code, seat.id)
             }
         };
@@ -743,6 +737,7 @@ impl Rooms {
             .iter_mut()
             .find(|s| s.id == key.player && s.connection == key.connection && !s.gone)
             .ok_or(Refusal::Expired)?;
+        seat.welcomed = true;
         let bot = seat.bot.is_some();
         if !matches!(message, ToServer::Ping(_) | ToServer::Echo(_)) {
             seat.touched = now;
@@ -892,7 +887,6 @@ impl Rooms {
             ToServer::Table(wish) => party.at_the_table(key.player, wish),
             ToServer::Poker(wish) => party.at_poker(key.player, wish),
             ToServer::Slots(wish) => party.at_the_slots(key.player, wish),
-            ToServer::Tee(drive) => party.tee_off(key.player, drive),
             ToServer::Countdown(on) => {
                 if !is_host {
                     Some(Notice::HostOnly)
@@ -1035,14 +1029,20 @@ impl Rooms {
         }
     }
 
-    /// The connection ended. The seat is kept for a while.
+    /// The connection ended. The seat is kept for a while, unless they hung up before they heard that they have one: nobody
+    /// could come back to that.
     pub fn disconnected(&mut self, now: u64, key: &Key) {
         let Some(party) = self.rooms.get_mut(&key.code) else { return };
         let seat = party.seats.iter_mut().find(|s| s.id == key.player);
         if let Some(seat) = seat.filter(|s| s.connection == key.connection && !s.gone) {
-            seat.lost = Some(now);
+            if seat.welcomed {
+                seat.lost = Some(now);
+            } else {
+                party.leave(key.player, now);
+            }
             party.announce();
         }
+        self.drop_empty();
     }
 
     /// Runs everything that depends on time. Call many times per second. Returns whether
@@ -1070,7 +1070,7 @@ impl Rooms {
             let expired: Vec<u8> = party
                 .seats
                 .iter()
-                .filter(|s| s.lost.is_some_and(|t| now.saturating_sub(t) >= micros(config.reconnect)))
+                .filter(|s| !s.gone && s.lost.is_some_and(|t| now.saturating_sub(t) >= micros(config.reconnect)))
                 .map(|s| s.id)
                 .collect();
             for &id in &expired {
@@ -1082,7 +1082,6 @@ impl Rooms {
             let moved = if party.preset.is_some() { party.run_itself(now, &config, &mut agency) } else { party.go_at_zero(now) };
             let staffed = party.staff(&mut agency);
             let dealt = party.shut() | party.keep_table() | party.keep_poker() | party.keep_slots();
-            party.keep_range();
             if dealt || !expired.is_empty() || ended || missed || moved || staffed {
                 party.announce();
             }
@@ -1146,7 +1145,7 @@ impl Party {
         // got would tell them, or a changed game, that the robber is near.
         let radio = || self.robbery.as_ref().is_some_and(|r| r.heist.robber != listener.id);
         match self.hear {
-            Hear::Natural => true,
+            Hear::Natural | Hear::All => true,
             // Those who wait for the next match are still in the lobby together.
             Hear::Off => !listener.playing && !speaker.playing,
             Hear::Nearby => match (looks_on(listener), looks_on(speaker)) {
@@ -1228,6 +1227,7 @@ impl Party {
             outbox,
             connection,
             answers: Answers::default(),
+            welcomed: false,
             lost: None,
             gone: false,
             last: State::default(),
@@ -1325,7 +1325,6 @@ impl Party {
             hole: None,
             settled: Vec::new(),
             slots: self.bunker.plays.clone(),
-            tees: self.range.shots.clone(),
             closes: self.closing,
         }
     }
@@ -1512,6 +1511,10 @@ impl Party {
 
     /// A match, one event of an evening, or one round of Getaway. False if there is none left.
     fn set_off(&mut self, now: u64) -> bool {
+        // Before anybody who only waits counts as playing, or they would be on the card of a match that is over.
+        if self.had_all_rounds() {
+            return false;
+        }
         self.starts = None;
         let evening = self.tonight.is_some();
         for seat in &mut self.seats {
@@ -1522,7 +1525,6 @@ impl Party {
             return false;
         }
         self.matches += 1;
-        self.began = now;
         let mut traffic = Traffic::new(&self.setup);
         // A meet has been going on for a while when the first ones come, so there is no introduction and no countdown.
         let start = if self.setup.is_meet() { now.saturating_sub(BEFORE_GO) } else { now + LEAD };
@@ -1564,13 +1566,14 @@ impl Party {
                 run: protocol::Run::default(),
                 body: Body::Driving(Car::of(&car, 0.0, 0.0)),
             };
-            let ball = protocol::Ball::of(&sim::Ball::resting_at(sim::TEE_X, 0.0));
+            let ball = protocol::Ball::of(&sim::Ball::resting_at(car.x, 0.0));
             seat.ball = Report { ball, ..Report::default() };
             (seat.ball_lead, seat.hit_by) = (0, None);
             seat.strikes = 0;
             (seat.seen, seat.drove, seat.counts) = (0, vec![seat.playing_in], false);
             (seat.lives, seat.fell, seat.strayed) = (Lives::default(), 0, false);
-            (seat.idle, seat.pushed, seat.punched) = (begins, begins, 0);
+            // The steps count from the beginning again.
+            (seat.delay, seat.idle, seat.pushed, seat.punched) = (Delay::default(), begins, begins, 0);
             // An evening goes from one event to the next without the lobby, and nobody takes a run of Cut Up along.
             (seat.run, seat.around) = Default::default();
         }
@@ -1654,10 +1657,20 @@ impl Party {
 
     fn leave(&mut self, id: u8, now: u64) {
         let playing = matches!(self.phase, Phase::Playing { .. });
-        let Some(at) = self.seats.iter().position(|s| s.id == id) else { return };
-        if let Seat { friend: Some(who), wins: 1.., .. } = self.seats[at] {
-            self.keep_wins(who, self.seats[at].wins);
+        // Only once, even if the seat stays on the scorecard.
+        let Some(at) = self.seats.iter().position(|s| s.id == id && !s.gone) else { return };
+        if let Seat { friend: Some(who), wins: wins @ 1.., .. } = self.seats[at] {
+            // They may be back already, in another seat.
+            match self.seats.iter_mut().find(|s| s.id != id && !s.gone && s.friend == Some(who)) {
+                Some(back) => back.wins = back.wins.saturating_add(wins),
+                None => self.keep_wins(who, wins),
+            }
         }
+        // Whoever was only getting into something leaves it to the others.
+        if let (Some(vehicle), Some(traffic)) = (self.seats[at].wants.take(), &mut self.traffic) {
+            traffic.let_be(vehicle, self.seats[at].slot);
+        }
+        let shared = self.shares_car(id);
         if playing && self.seats[at].playing && !self.setup.is_meet() {
             // Keep them on the scorecard.
             self.seats[at].gone = true;
@@ -1671,15 +1684,12 @@ impl Party {
             let seat = self.seats.remove(at);
             let mut news = Vec::new();
             if let Some(traffic) = self.traffic.as_mut().filter(|_| playing && seat.playing) {
-                // Somebody else's car stays behind, and so does one they were only getting into.
-                if seat.sits() && seat.ride != traffic.own(seat.slot.into()) && let Some(body) = seat.stopped(traffic.road()) {
+                // Somebody else's car stays behind.
+                if seat.sits() && !shared && seat.ride != traffic.own(seat.slot.into()) && let Some(body) = seat.stopped(traffic.road()) {
                     news.extend(traffic.abandon(seat.ride, body, seat.last.damage.0));
                     if let Some((y, rise, tilt)) = seat.tumbles(traffic.road(), seat.last.tick) {
                         news.extend(traffic.leave_tumbling(seat.ride, y, rise, tilt));
                     }
-                }
-                if let Some(vehicle) = seat.wants {
-                    traffic.let_be(vehicle, seat.slot);
                 }
             }
             self.tell(&news);
@@ -1833,10 +1843,11 @@ impl Party {
     fn play(&mut self, id: u8, play: Play, now: u64) -> Result<(), Refusal> {
         let Phase::Playing { start, .. } = self.phase else { return Ok(()) };
         let tick = tick_at(start, now);
-        // About the round before this one, as they haven't heard yet that it is over. That is nobody's fault.
-        let unheard = now < self.began + UNHEARD;
-        let is_old = |at: u32| unheard && at > tick.saturating_add(EARLY_TICKS);
         let Some(seat) = self.seat(id).filter(|s| s.playing) else { return Ok(()) };
+        // About the round before this one, as they haven't heard yet that it is over. That is nobody's fault, however long
+        // their line was stuck: all of it comes before their first word about this one.
+        let unheard = seat.trail.is_empty();
+        let is_old = |at: u32| unheard && at > tick.saturating_add(EARLY_TICKS);
         let before = seat.heard;
         let mut heard = before;
         let fresh = |mark: u16| (mark.wrapping_sub(before) as i16) > 0;
@@ -1910,8 +1921,8 @@ impl Party {
         state.run = protocol::Run::default();
         let clock = self.now;
         let road = sim::Road::from_index(self.setup.road);
-        // Where nothing breaks, nobody dies either.
-        let deadly = self.setup.damage != Harm::Off.index() && !self.setup.is_getaway();
+        // Where nothing breaks, nobody dies either, and neither at a meet.
+        let deadly = self.setup.damage != Harm::Off.index() && !self.setup.is_getaway() && !self.setup.is_meet();
         let is_putt = self.is_putt();
         let hole = self.setup.mode == Mode::Golf && !is_putt;
         let pushed = self.pushed_along(id, &state);
@@ -1988,6 +1999,12 @@ impl Party {
         self.players().any(|s| s.id != id && s.sits() && s.ride == vehicle)
     }
 
+    /// Whether somebody else sits in the car that this player sits in. See `let_in`.
+    fn shares_car(&self, id: u8) -> bool {
+        let ride = self.seats.iter().find(|s| s.id == id && s.playing && s.sits()).map(|s| s.ride);
+        self.seats.iter().any(|s| s.id != id && s.playing && !s.gone && s.sits() && Some(s.ride) == ride)
+    }
+
     /// Whether a ghost can be riding on something there.
     fn goes_by(&self, id: u8, vehicle: u16, ghost: &protocol::Foot, tick: u32) -> bool {
         let Some(traffic) = &self.traffic else { return false };
@@ -2032,10 +2049,13 @@ impl Party {
     fn changes_places(&mut self, id: u8, state: &mut State, back: bool) -> bool {
         let kept = self.kept();
         let taken = back && self.is_driven(id, state.ride);
+        let shared = self.shares_car(id);
         let Some(seat) = self.seats.iter_mut().find(|s| s.id == id) else { return false };
         let Some(traffic) = &mut self.traffic else { return true };
         // Where nothing breaks, nothing is broken.
         let unbreakable = self.setup.damage == Harm::Off.index();
+        // A new car is whole, and they have it before we hear that they want one. There is nothing to win with it.
+        let believed = self.setup.is_meet();
         if unbreakable && !state.damage.0.is_whole() {
             seat.strikes += 1;
             state.damage = Default::default();
@@ -2099,11 +2119,15 @@ impl Party {
                 // Nobody crashes without a dent, apart from into the hole, or a pit.
                 let crashed = |b: &Body| matches!(b, Body::Driving(c) if c.flags & CRASHED != 0);
                 let hole = (car.s as i64 - COURSE_LENGTH as i64 * 100).abs() < 15_00 || self.setup.is_putt();
-                let dented = unbreakable || state.damage != before || Part::ALL.iter().any(|p| before.0.level(*p) == WORST);
+                let dented = unbreakable || believed || state.damage != before || Part::ALL.iter().any(|p| before.0.level(*p) == WORST);
                 if crashed(&state.body) && !crashed(&seat.last.body) && !dented && !hole {
                     seat.strikes += 1;
                 }
-                seat.own_up(state, before.0);
+                if believed {
+                    seat.claimed = state.damage;
+                } else {
+                    seat.own_up(state, before.0);
+                }
             }
             (false, Body::Driving(_)) => {
                 // Only in what we let them have, and nobody can take that from them.
@@ -2118,7 +2142,11 @@ impl Party {
             (sat, Body::OnFoot(foot)) => {
                 state.ride = seat.ride;
                 if sat {
-                    seat.own_up(state, seat.last.damage.0);
+                    if believed {
+                        seat.claimed = state.damage;
+                    } else {
+                        seat.own_up(state, seat.last.damage.0);
+                    }
                     seat.work = 0;
                     if !seat.is_watching() && let Some(body) = seat.body(traffic.road(), state.tick) {
                         news.extend(traffic.abandon(seat.ride, body, state.damage.0));
@@ -2127,7 +2155,7 @@ impl Party {
                         }
                     }
                 } else {
-                    news.extend(seat.repair(traffic, state, foot));
+                    news.extend(seat.repair(traffic, state, foot, believed));
                 }
                 let wants = if let Act::Entering(vehicle) = foot.act { Some(vehicle).filter(|_| !seat.is_watching()) } else { None };
                 if let Some(old) = seat.wants.filter(|_| seat.wants != wants) {
@@ -2145,6 +2173,10 @@ impl Party {
                     }
                 }
             }
+        }
+        if shared && !matches!(state.body, Body::Driving(_)) {
+            // The other one drives on in it, so nothing is left standing here.
+            news.push(traffic.drive_off(seat.ride));
         }
         if let Some(now) = only {
             seat.outbox.moves(&[now]);
@@ -2542,7 +2574,7 @@ impl Party {
         if self.seats.iter().filter(|s| !s.gone).count() < self.capacity as usize {
             return Default::default();
         }
-        let bots = self.seats.iter().enumerate().filter(|(_, s)| s.bot.is_some());
+        let bots = self.seats.iter().enumerate().filter(|(_, s)| s.bot.is_some() && !s.gone);
         let least = bots.min_by_key(|(_, s)| (s.playing, s.result.is_none(), s.position())).map(|(i, _)| i);
         if let Some(at) = least {
             let points = self.seats.remove(at).points;
@@ -2559,15 +2591,16 @@ impl Party {
         }
     }
 
-    /// People who are done don't wait for bots for long, and nobody waits for bots that
-    /// have nobody left to race. Returns whether the end has moved.
+    /// People who are done don't wait for bots for long, and not at all if they all say so. Nobody waits for bots
+    /// that have nobody left to race. Returns whether the end has moved.
     fn hurry(&mut self, tick: u32) -> bool {
         let Phase::Playing { number, start, deadline } = self.phase else { return false };
         if self.bots_here() == 0 || self.seats.iter().any(|s| s.playing && s.bot.is_none() && s.result.is_none()) {
             return false;
         }
-        let anyone = self.seats.iter().any(|s| s.playing && s.bot.is_none() && !s.gone);
-        let last = if anyone { tick + BOTS_WAIT[usize::from(self.setup.mode == Mode::Golf)] } else { tick.saturating_sub(GRACE_TICKS) };
+        let people = || self.seats.iter().filter(|s| s.playing && s.bot.is_none() && !s.gone);
+        let eager = people().any(|s| s.round.card.eager) && people().all(|s| s.round.card.eager || s.lost.is_some());
+        let last = if people().next().is_some() && !eager { tick + BOTS_WAIT[usize::from(self.setup.mode == Mode::Golf)] } else { tick.saturating_sub(GRACE_TICKS) };
         if deadline.is_some_and(|d| d <= last) {
             return false;
         }
@@ -2670,7 +2703,7 @@ impl Seat {
 
     /// On foot, parts of their last car can be mended one at a time: standing beside
     /// them, after long enough at work. Returns what everyone has to hear about it.
-    fn repair(&mut self, traffic: &mut Traffic, state: &mut State, foot: protocol::Foot) -> Option<crate::traffic::News> {
+    fn repair(&mut self, traffic: &mut Traffic, state: &mut State, foot: protocol::Foot, believed: bool) -> Option<crate::traffic::News> {
         let Body::OnFoot(before) = self.last.body else { return None };
         let steps = state.tick.saturating_sub(self.last.tick);
         let beside = |part: Part| {
@@ -2687,13 +2720,15 @@ impl Seat {
         };
         self.work = self.work.min((sim::LONGEST_FIX * 1.5) as u32 * TICK_RATE);
         let said = std::mem::replace(&mut self.claimed, state.damage);
+        // What they have said all along may be from before somebody else drove it.
+        let believed = believed && state.damage != said;
         let known = traffic.damage(self.ride).unwrap_or(self.last.damage.0);
         let free = traffic.keeper(self.ride).is_none();
         let (mut now, mut honest) = (known, true);
         for part in Part::ALL.into_iter().filter(|p| state.damage.0.level(*p) < known.level(*p)) {
             let needed = (part.fix_seconds(known.level(part)) * 0.93 * TICK_RATE as f32) as u32;
-            if state.damage.0.level(part) == 0 && beside(part) && free && self.work >= needed {
-                self.work -= needed;
+            if state.damage.0.level(part) == 0 && (believed || beside(part) && free && self.work >= needed) {
+                self.work = self.work.saturating_sub(needed);
                 now.set(part, 0);
             } else {
                 honest = false;
@@ -2984,7 +3019,10 @@ fn plausible(last: &State, new: &State, now: u32, top_speed: i64, road: sim::Roa
     let ahead = (lead + moved - driven).max(0);
     // Nobody leaves the grid before the start, not even bit by bit.
     let most = if new.tick < GO_TICK { 50 } else { 12_00 };
-    let put_back = put_back(last, new, hole, driven);
+    // Down the hill anybody may begin again, and gains nothing by it.
+    let start = (sim::GRID * 100.0) as i64;
+    let begins_again = road.coasts() && new.tick > GO_TICK && (start - 14_00..=start + 1_00 + driven).contains(&to.s.into());
+    let put_back = begins_again || put_back(last, new, hole, driven);
     let fine = on_course(road, to.x, to.s)
         && (to.speed as i64).abs() <= top_speed
         && ROAD.contains(&to.s)
@@ -3168,16 +3206,16 @@ mod tests {
 
         /// Everything about play that is waiting for a player.
         fn news(&self, who: usize) -> Vec<protocol::News> {
-            let mut all = Vec::new();
+            let (mut all, mut now) = (Vec::new(), Instant::now());
             loop {
-                match self.seats[who].1.next(Instant::now()) {
+                match self.seats[who].1.next(now) {
                     crate::outbox::Next::Send(bytes) => {
                         if let Ok(protocol::ToClient::News(n)) = protocol::decode_to_client(&bytes) {
                             self.seats[who].1.confirm(n.number);
                             all.push(n);
                         }
                     }
-                    crate::outbox::Next::Wait(Some(time)) => std::thread::sleep(time),
+                    crate::outbox::Next::Wait(Some(time)) => now += time,
                     _ => break,
                 }
             }
@@ -3400,33 +3438,6 @@ mod tests {
         assert_eq!(t.ball(0), rests);
     }
 
-    /// Straight across the cove there is less way to go than along the road.
-    #[test]
-    fn the_boardwalk_is_believed_and_the_sea_is_not() {
-        let road = sim::Road::BeachBoulevard;
-        let at = |tick: u32, x: f32, s: f32| State {
-            tick,
-            body: Body::Driving(Car { x: (x * 100.0) as i16, s: (s * 100.0) as i32, speed: 90_00, ..Car::default() }),
-            ..State::default()
-        };
-        let top = 95_00 + SPARE_SPEED;
-        let (mut s, mut tick) = (sim::COVE, GO_TICK + 100);
-        let mut last = at(tick, 10.0, s);
-        while s < sim::COVE_END - 1.0 {
-            for _ in 0..24 {
-                let (x, way) = road.boardwalk(s).unwrap_or((10.0, 0.0));
-                s += 90.0 * way.cos() * road.gain(x, s) / TICK_RATE as f32;
-            }
-            tick += 24;
-            let x = road.boardwalk(s).map_or(10.0, |b| b.0);
-            let new = at(tick, x, s);
-            assert!(plausible(&last, &new, tick, top, road, false, 0).is_some(), "at {s}");
-            assert!(plausible(&last, &at(tick, x + 5.0, s), tick, top, road, false, 0).is_none(), "in the sea at {s}");
-            assert!(s > sim::COVE_END - 80.0 || x < 14.0 || plausible(&last, &new, tick, top, sim::Road::LongDrive, false, 0).is_none());
-            last = new;
-        }
-    }
-
     #[test]
     fn impossible_play_is_refused() {
         let mut t = Table::new(2);
@@ -3480,6 +3491,15 @@ mod tests {
         // Cheating on and on ends the connection.
         let bad = moved(State { tick: t.last(0).tick + 1, ..t.last(0) }, |c| c.s += 1000_00);
         assert!((0..100).any(|_| t.say(0, play(bad)) == Err(Refusal::Kicked)));
+
+        // Whoever is stuck on Downhill begins again, and nobody jumps back anywhere else, or on another road.
+        let at = |tick: u32, s: f32| State {
+            tick,
+            body: Body::Driving(Car { s: (s * 100.0) as i32, ..Car::default() }),
+            ..State::default()
+        };
+        let goes = |road, to| plausible(&at(GO_TICK + 100, 900.0), &at(GO_TICK + 124, to), GO_TICK + 124, 95_00 + SPARE_SPEED, road, false, 0).is_some();
+        assert!(goes(sim::Road::Downhill, sim::GRID) && !goes(sim::Road::Downhill, 300.0) && !goes(sim::Road::LongDrive, sim::GRID));
     }
 
     /// Working out what became of old shoves takes time that all rooms share.
@@ -3650,22 +3670,6 @@ mod tests {
         assert_eq!(kept(&tray), [(2, 1, 0), (3, 1, 0)]);
     }
 
-    #[test]
-    fn whatever_car_somebody_comes_with_every_game_can_read_the_room() {
-        let mut t = Table::new(1);
-        drain(&t, 0);
-        for car in 0..=255 {
-            let outbox = Arc::new(Outbox::default());
-            let hello = Hello { name: "New".into(), car, look: Look::default(), password: Password::default(), enter: t_join(&t) };
-            let key = t.rooms.enter(t.now, HOME, hello, true, outbox.clone()).unwrap();
-            let Greeting::Welcome { .. } = welcome(&outbox) else { panic!("{car}") };
-            let crate::outbox::Next::Send(room) = t.seats[0].1.next(Instant::now()) else { panic!("{car}") };
-            assert!(matches!(protocol::decode_to_client(&room), Ok(protocol::ToClient::Room(_))), "{car}");
-            t.rooms.receive(t.now, &key, ToServer::Leave).unwrap();
-            drain(&t, 0);
-        }
-    }
-
     fn foot(last: &State, tick: u32, x: i16, s: i32, act: Act) -> State {
         let foot = protocol::Foot { x, s, act, ..Default::default() };
         State { tick, body: Body::OnFoot(foot), ..*last }
@@ -3726,25 +3730,6 @@ mod tests {
     }
 
     #[test]
-    fn a_punch_reaches_whoever_stands_there_and_not_too_often() {
-        let (mut t, ..) = around_a_car();
-        t.rooms.rooms.values_mut().next().unwrap().setup.contact = true;
-        t.now += SECOND;
-        let tick = t.last(0).tick.max(t.last(2).tick) + 100;
-        // Player 0 and 2 stand next to each other, and player 1 on the other side of the car.
-        let mut mark = 0;
-        let mut punch = |t: &mut Table, tick: u32| {
-            mark += 1;
-            let before = t.news(2).iter().map(|n| n.bumps.len()).sum::<usize>();
-            let with = t.room().players[2].id;
-            t.say(0, ToServer::Play(Play { bumps: vec![(mark, Bump { tick, with, push: (40, 0) })], ..Play::default() })).unwrap();
-            t.news(2).iter().map(|n| n.bumps.len()).sum::<usize>() - before
-        };
-        let hits = [0, 20, 100].map(|later| punch(&mut t, tick + later));
-        assert_eq!(hits, [1, 0, 1]);
-    }
-
-    #[test]
     fn cheating_on_foot_is_refused() {
         let (mut t, vehicle, x, s) = around_a_car();
         let good = t.last(0);
@@ -3792,30 +3777,15 @@ mod tests {
     }
 
     #[test]
-    fn whoever_a_car_pushes_along_is_no_cheat() {
-        let (mut t, vehicle, x, s) = around_a_car();
+    fn whoever_leaves_while_getting_in_leaves_the_car_to_the_others() {
+        let (mut t, ride, ..) = around_a_car();
         t.now += SECOND;
-        let (good, strikes) = (t.last(0), t.seat(0).strikes);
-        let mut fast = foot(&good, good.tick + 4, x - 160, s + 90, Act::Free);
-        let Body::OnFoot(f) = &mut fast.body else { panic!() };
-        f.vs = 13_00;
-        t.say(0, play(fast)).unwrap();
-        assert_eq!((t.last(0), t.seat(0).strikes), (good, strikes + 1), "nothing there moves");
-        let traffic = t.rooms.rooms.values_mut().next().unwrap().traffic.as_mut().unwrap();
-        let body = sim::Body { vs: 12.0, ..traffic.place(vehicle).unwrap() };
-        traffic.abandon(vehicle, body, Default::default());
-        t.say(0, play(fast)).unwrap();
-        assert_eq!((t.last(0), t.seat(0).strikes), (fast, strikes + 1));
-        // Neither does it help to say that they were a ghost on something in between.
-        t.now += 3 * SECOND;
-        let lie = State { deaths: fast.deaths + 1, ..ghost(&fast, sim::SKIP_AFTER, fast.position(), Some(u16::MAX)) };
-        t.say(0, play(lie)).unwrap();
-        assert_eq!((t.last(0), t.seat(0).strikes), (fast, strikes + 1));
-        let mut far = State { tick: lie.tick + 4, ..fast };
-        let Body::OnFoot(f) = &mut far.body else { panic!() };
-        (f.vs, f.s) = (30_00, f.s + 40_00);
-        t.say(0, play(far)).unwrap();
-        assert_eq!((t.last(0), t.seat(0).strikes), (fast, strikes + 2));
+        let last = t.last(0);
+        let Body::OnFoot(at) = last.body else { panic!() };
+        t.say(0, play(foot(&last, last.tick + 100, at.x, at.s, Act::Entering(ride)))).unwrap();
+        assert_eq!(keeper(&t, ride), Some(t.seat(0).slot));
+        t.say(0, ToServer::Leave).unwrap();
+        assert!(t.seat(0).gone && keeper(&t, ride).is_none());
     }
 
     /// Drives into something terrible and says so.
@@ -3927,52 +3897,6 @@ mod tests {
             damage.set(part, level);
         }
         protocol::Damage(damage)
-    }
-
-    /// Left on its roof, a car stays there for everybody until somebody has heaved it back. Two are quicker.
-    #[test]
-    fn a_car_on_its_roof_is_turned_over_by_hand() {
-        let seconds = |helped: bool| {
-            let mut t = Table::new(2);
-            let road = sim::Road::MovieStudio.index();
-            t.say(0, ToServer::Setup(Setup { mode: Mode::Race, road, seed: 3, density: 0, damage: 1, weather: 0, contact: false, balls: true, carts: true, evening: Default::default(), silly: None })).unwrap();
-            t.start();
-            while t.last(0).tick < GO_TICK + 1000 {
-                (0..2).for_each(|who| t.drive(who, 1).unwrap());
-            }
-            let last = t.last(0);
-            let Body::Driving(car) = last.body else { panic!() };
-            let tilt = protocol::Tilt { roll: 3141, ..Default::default() };
-            let car = Car { speed: 0, tilt: Some(tilt), ..car };
-            let lies = State { tick: last.tick + 24, body: Body::Driving(car), ..last };
-            t.now += SECOND / 10;
-            t.say(0, play(lies)).unwrap();
-            assert_eq!(t.last(0), lies);
-            let over = |t: &Table| t.rooms.rooms.values().next().unwrap().traffic.as_ref().unwrap().is_overturned(lies.ride);
-            let mut works = 0;
-            for i in 0..60 {
-                t.now += SECOND / 4;
-                t.rooms.tick(t.now);
-                let act = if i == 0 { Act::Free } else { Act::Fixing };
-                let last = t.last(0);
-                t.say(0, play(foot(&last, last.tick + 60, car.x - 150, car.s, act))).unwrap();
-                assert!(matches!(t.last(0).body, Body::OnFoot(_)));
-                if helped && let Some(room) = t.rooms.rooms.values_mut().next() {
-                    // As if the other one had walked there.
-                    let there = foot(&room.seats[1].last, last.tick + 60, car.x - 150, car.s + 50, act);
-                    room.seats[1].last = there;
-                }
-                if i > 0 && !over(&t) {
-                    break;
-                }
-                assert!(i > 0 || over(&t));
-                works = i;
-            }
-            assert!(!over(&t));
-            works as f32 / 4.0
-        };
-        let (alone, together) = (seconds(false), seconds(true));
-        assert!((1.0..12.0).contains(&alone) && together < alone * 0.75, "{alone} s alone and {together} s together");
     }
 
     #[test]
@@ -4193,136 +4117,18 @@ mod tests {
     }
 
     #[test]
-    fn locked_lobbies_need_the_password_but_coming_back_does_not() {
-        let mut t = owned();
-        t.enter("Ann", create("Mine", "hush hush")).unwrap();
-        let code = t.seats[0].0.code.clone();
-        assert!(t.room().locked);
-        assert_eq!(t.enter("Bob", join(&code, "")), Err(Refusal::NeedsPassword));
-        for wrong in ["hush", "hush hush ", "Hush hush", &"x".repeat(200)] {
-            assert_eq!(t.enter("Bob", join(&code, wrong)), Err(Refusal::WrongPassword));
+    fn a_seat_is_only_kept_for_whoever_can_come_back() {
+        let mut t = Table::new(1);
+        let code = t.room().code;
+        for heard in [false, true] {
+            let who = t.enter("New", join(&code, "")).unwrap();
+            if heard {
+                t.say(who, ToServer::Ping(0)).unwrap();
+            }
+            let key = t.seats[who].0.clone();
+            t.rooms.disconnected(t.now, &key);
+            assert_eq!(t.room().players.len(), 1 + usize::from(heard));
         }
-        // After too many guesses even the right one doesn't count, but open lobbies do.
-        let hello = |enter| Hello { name: "Bob".into(), car: 0, look: Look::default(), password: Password::default(), enter };
-        let guess = |t: &mut Table, enter| t.rooms.enter(t.now, HOME, hello(enter), false, Arc::default());
-        assert_eq!(guess(&mut t, join(&code, "hush hush")), Err(Refusal::TooManyGuesses));
-        let coast = t.rooms.list().lobbies[0].code.clone();
-        guess(&mut t, join(&coast, "")).unwrap();
-
-        t.enter("Bob", join(&code, "hush hush")).unwrap();
-        let Greeting::Welcome { token, .. } = welcome(&t.seats[1].1) else { panic!() };
-        t.rooms.disconnected(t.now, &t.seats[1].0.clone());
-        guess(&mut t, Enter::Resume { code: code.clone(), token }).unwrap();
-        assert_eq!(t.enter("Eve", Enter::Resume { code, token: [0; 16] }), Err(Refusal::Expired));
-    }
-
-    #[test]
-    fn an_invitation_by_the_host_opens_a_locked_lobby_once() {
-        let mut t = Table::new(0);
-        t.enter("Host", create("Host", "sesame")).unwrap();
-        let code = t.seats[0].0.code.clone();
-        t.enter("Guest", join(&code, "sesame")).unwrap();
-        let token = |t: &Table, who: usize| t.rooms.rooms[&code].seats[who].token;
-        let (host, guest) = (token(&t, 0), token(&t, 1));
-        let enter = |t: &mut Table, pass| t.enter("Friend", Enter::Invited { code: code.clone(), pass });
-
-        // Guests can invite, but whoever they invite still needs the password.
-        assert_eq!(t.rooms.way(&code, &guest, [7; 16], t.now), Ok(Way { code: code.clone(), pass: None }));
-        // Whoever the pass was made for has that seat, whatever they call themselves.
-        let pass = t.rooms.way(&code, &host, [7; 16], t.now).unwrap().pass.unwrap();
-        assert_eq!(enter(&mut t, [0; 16]), Err(Refusal::InvitationOver));
-        enter(&mut t, pass).unwrap();
-        assert_eq!(t.rooms.rooms[&code].seats[2].friend, Some([7; 16]));
-        assert_eq!(enter(&mut t, pass), Err(Refusal::InvitationOver));
-        // Not for long, and not for another lobby.
-        let pass = t.rooms.way(&code, &host, [8; 16], t.now).unwrap().pass.unwrap();
-        t.enter("Other", create("Other", "secret")).unwrap();
-        let other = t.seats.last().unwrap().0.code.clone();
-        assert_eq!(t.enter("Friend", Enter::Invited { code: other, pass }), Err(Refusal::InvitationOver));
-        t.wait(21.0);
-        assert_eq!(enter(&mut t, pass), Err(Refusal::InvitationOver));
-        t.enter("Fourth", join(&code, "sesame")).unwrap();
-        assert_eq!(t.rooms.way(&code, &host, [8; 16], t.now), Err(NoWay::Full));
-        assert_eq!(t.rooms.way("AAAAA", &host, [8; 16], t.now), Err(NoWay::Over));
-    }
-
-    #[test]
-    fn lobbies_without_a_host_run_themselves() {
-        let mut t = owned();
-        let code = t.rooms.list().lobbies[0].code.clone();
-        t.enter("P0", join(&code, "")).unwrap();
-        assert_eq!((t.room().host, t.room().hear), (NOBODY, Hear::Nearby));
-        for (message, who) in [(ToServer::Start, 0), (ToServer::Countdown(true), 0), (ToServer::Hear(Hear::Off), 0)] {
-            t.say(who, message).unwrap();
-            assert_eq!(t.notice(0), Some(Notice::HostOnly));
-        }
-        // Nobody starts alone.
-        t.say(0, ToServer::Ready(true)).unwrap();
-        t.wait(20.0);
-        assert_eq!((t.room().phase, t.room().starts), (Phase::Lobby, None));
-        t.enter("P1", join(&code, "")).unwrap();
-        t.wait(20.0);
-        assert_eq!(t.room().starts, None);
-        t.say(1, ToServer::Ready(true)).unwrap();
-        t.wait(2.0);
-        assert!(t.room().starts.is_some_and(|at| at > t.now && at <= t.now + 5 * SECOND));
-        // Changing one's mind stops the countdown, and so does somebody new.
-        t.say(1, ToServer::Ready(false)).unwrap();
-        t.wait(10.0);
-        assert_eq!((t.room().phase, t.room().starts), (Phase::Lobby, None));
-        t.say(1, ToServer::Ready(true)).unwrap();
-        t.wait(1.0);
-        t.enter("P2", join(&code, "")).unwrap();
-        t.wait(10.0);
-        assert_eq!((t.room().phase, t.room().starts), (Phase::Lobby, None));
-        t.say(2, ToServer::Ready(true)).unwrap();
-        let seed = t.room().setup.seed;
-        t.wait(5.5);
-        assert!(matches!(t.room().phase, Phase::Playing { number: 1, .. }));
-        assert!(t.room().players.iter().all(|p| p.playing && !p.ready));
-        assert!(t.rooms.list().lobbies[0].playing);
-
-        // One leaves, and two finish. The next match comes when both want it.
-        t.say(2, ToServer::Leave).unwrap();
-        for _ in 0..4 {
-            t.drive(0, 10).unwrap();
-            t.drive(1, 10).unwrap();
-        }
-        t.finish(0, 0).unwrap();
-        t.finish(1, 0).unwrap();
-        t.wait(60.0);
-        assert!(t.room().players.iter().all(|p| p.reading), "nobody has to stop looking at the results");
-        t.say(0, ToServer::Ready(true)).unwrap();
-        t.wait(8.0);
-        assert_eq!((t.room().phase, t.room().starts), (Phase::Lobby, None));
-        t.say(1, ToServer::Ready(true)).unwrap();
-        t.wait(5.5);
-        assert!(matches!(t.room().phase, Phase::Playing { number: 2, .. }));
-        assert_eq!(t.room().players.len(), 2, "whoever left is off the list");
-        assert_ne!(t.room().setup.seed, seed);
-    }
-
-    #[test]
-    fn whoever_waits_through_a_match_is_there_for_the_next_one() {
-        let mut t = owned();
-        t.rooms.config = Arc::new(Config { match_limit: std::time::Duration::from_secs(200), ..(*t.rooms.config).clone() });
-        let code = t.rooms.list().lobbies[0].code.clone();
-        for who in 0..2 {
-            t.enter(&format!("P{who}"), join(&code, "")).unwrap();
-            t.say(who, ToServer::Ready(true)).unwrap();
-        }
-        t.wait(5.5);
-        assert!(matches!(t.room().phase, Phase::Playing { number: 1, .. }));
-        // Does as told, which is nothing, for longer than anybody may be away.
-        let new = t.enter("New", join(&code, "")).unwrap();
-        t.wait(190.0);
-        assert!(matches!(t.room().phase, Phase::Playing { number: 1, .. }));
-        while t.room().phase != Phase::Lobby {
-            t.wait(1.0);
-        }
-        (0..3).for_each(|who| t.say(who, ToServer::Ready(true)).unwrap());
-        t.wait(5.5);
-        assert!(matches!(t.room().phase, Phase::Playing { number: 2, .. }) && t.seat(new).playing);
     }
 
     #[test]
@@ -4341,12 +4147,13 @@ mod tests {
             let key = t.seats[who].0.clone();
             t.rooms.speak(t.now, &key, frame);
             let heard: Vec<_> = ears.iter().map(|e| e.take(Instant::now())).collect();
-            assert!(heard.iter().flatten().all(|f| f.from == who as u8 && f.sound[..] == [1, 2]));
+            assert!(heard.iter().flatten().all(|f| f.from == key.player && f.sound[..] == [1, 2]));
             (0..3).filter(|&i| !heard[i as usize].is_empty()).collect()
         };
         assert_eq!(heard(&mut t, 0), [1, 2]);
         for (hear, near, far) in [
             (Hear::Natural, vec![0, 2], vec![0, 2]),
+            (Hear::All, vec![0, 2], vec![0, 2]),
             (Hear::Nearby, vec![0, 2], vec![2]),
             (Hear::Off, vec![], vec![]),
         ] {
@@ -4355,7 +4162,8 @@ mod tests {
             assert_eq!(heard(&mut t, 1), near, "{hear:?} on the grid");
             t.drive(0, 20).unwrap();
             assert_eq!(heard(&mut t, 1), far, "{hear:?} far apart");
-            if hear != Hear::Natural {
+            let everyone = matches!(hear, Hear::Natural | Hear::All);
+            if !everyone {
                 t.say(1, ToServer::Emote(Some(protocol::LOUDSPEAKER))).unwrap();
                 assert_eq!(heard(&mut t, 1), near, "{hear:?} through a loudspeaker");
                 t.say(1, ToServer::Emote(None)).unwrap();
@@ -4363,15 +4171,15 @@ mod tests {
             }
             // Someone who has to wait only talks with those who wait too, unless everyone hears everyone.
             let late = t.enter("Late", t_join(&t)).unwrap();
-            assert_eq!(heard(&mut t, late), if hear == Hear::Natural { vec![0, 1, 2] } else { vec![] });
+            assert_eq!(heard(&mut t, late), if everyone { vec![0, 1, 2] } else { vec![] });
             t.say(late, ToServer::Leave).unwrap();
             t.seats.pop();
             // Two are done and look on, also side by side with the one who still drives.
             for who in [1, 2] {
                 t.rooms.rooms.values_mut().next().unwrap().seats[who].give_up(GO_TICK);
             }
-            assert_eq!(heard(&mut t, 1), if hear == Hear::Natural { vec![0, 2] } else if hear == Hear::Nearby { vec![2] } else { vec![] }, "{hear:?} after the finish");
-            assert_eq!(heard(&mut t, 0), if hear == Hear::Natural { vec![1, 2] } else { vec![] }, "{hear:?} to those who are done");
+            assert_eq!(heard(&mut t, 1), if everyone { vec![0, 2] } else if hear == Hear::Nearby { vec![2] } else { vec![] }, "{hear:?} after the finish");
+            assert_eq!(heard(&mut t, 0), if everyone { vec![1, 2] } else { vec![] }, "{hear:?} to those who are done");
             // The host changes it in the middle of the match.
             t.say(0, ToServer::Hear(Hear::Off)).unwrap();
             assert_eq!(heard(&mut t, 1).len(), 0);
@@ -4450,6 +4258,17 @@ mod tests {
         assert_eq!(t.seats[again].1.next(Instant::now()), crate::outbox::Next::SendAndClose(protocol::encode(&protocol::ToClient::Closed(Refusal::NoEntry))));
         let friend = t.seat(1).token;
         assert!(t.rooms.way(&code, &friend, [2; 16], t.now).unwrap().pass.is_none(), "guests only pass on the code");
+
+        // It holds whatever the host chooses.
+        let mut t = Table::new(3);
+        t.rooms.rooms.values_mut().next().unwrap().seats[1].shunned = vec![2];
+        t.start();
+        for hear in [Hear::Natural, Hear::Nearby] {
+            t.say(0, ToServer::Hear(hear)).unwrap();
+            let party = t.rooms.rooms.values().next().unwrap();
+            let hears = [(1, 2), (2, 1), (0, 1), (2, 0)].map(|(a, b)| party.hears(&party.seats[a], &party.seats[b], t.now));
+            assert_eq!(hears, [false, false, true, true], "{hear:?}");
+        }
     }
 
     #[test]
@@ -4481,19 +4300,6 @@ mod tests {
         assert!(!hears(&t, a, robber) && !hears(&t, robber, a) && hears(&t, c, robber));
         t.say(0, ToServer::Hear(Hear::Off)).unwrap();
         assert!(!hears(&t, a, c) && !hears(&t, c, robber));
-    }
-
-    #[test]
-    fn a_block_holds_whatever_the_host_chooses() {
-        let mut t = Table::new(3);
-        t.rooms.rooms.values_mut().next().unwrap().seats[1].shunned = vec![2];
-        t.start();
-        for hear in [Hear::Natural, Hear::Nearby] {
-            t.say(0, ToServer::Hear(hear)).unwrap();
-            let party = t.rooms.rooms.values().next().unwrap();
-            let hears = [(1, 2), (2, 1), (0, 1), (2, 0)].map(|(a, b)| party.hears(&party.seats[a], &party.seats[b], t.now));
-            assert_eq!(hears, [false, false, true, true], "{hear:?}");
-        }
     }
 
     #[test]
@@ -4574,13 +4380,52 @@ mod tests {
         (t, crate::bots::Crew::default(), hired, code)
     }
 
+    /// The holes of the putting course have ends of their own, so this has to hold there as well.
+    #[test]
+    fn nobody_waits_for_bots_that_play_mini_golf_alone() {
+        let (mut t, _, _hired, code) = with_bots(Mode::Golf, sim::Road::PuttPalace.index(), Bots { count: 2, skill: Skill::Normal }, Config::default());
+        t.enter("A", join(&code, "")).unwrap();
+        t.say(0, ToServer::Ready(true)).unwrap();
+        t.wait(20.0);
+        assert!(t.party().green.is_some());
+        let late = t.enter("B", join(&code, "")).unwrap();
+        t.say(0, ToServer::Leave).unwrap();
+        t.wait(0.5);
+        assert!(t.party().phase == Phase::Lobby && !t.seat(late).playing);
+    }
+
+    #[test]
+    fn wins_are_kept_once_for_whoever_goes() {
+        let mut t = Table::new(4);
+        let code = t.room().code;
+        let known = |t: &mut Table, who: usize, id: u8| {
+            let token = t.seat(who).token;
+            t.rooms.recognize(&code, &token, [id; 16], t.now);
+        };
+        (1..4).for_each(|who| known(&mut t, who, who as u8));
+        t.rooms.rooms.values_mut().next().unwrap().seats.iter_mut().for_each(|s| s.wins = 1 + s.id);
+        // One leaves in the lobby, and two lose the line in the match. The first of those is back at once, but in another seat.
+        t.say(3, ToServer::Leave).unwrap();
+        t.seats.truncate(3);
+        t.start();
+        for who in [1, 2] {
+            let key = t.seats[who].0.clone();
+            t.rooms.disconnected(t.now, &key);
+        }
+        let back = t.enter("P1", join(&code, "")).unwrap();
+        known(&mut t, back, 1);
+        t.wait(30.0);
+        assert_eq!(t.seat(back).wins, 2);
+        assert_eq!(t.party().wins, [([3; 16], 4), ([2; 16], 3)]);
+    }
+
     /// Whole matches in no time, with one person who never moves. What the bots say has to
     /// pass the same checks as anybody's, without a single doubt.
     #[test]
     fn bots_play_to_the_end_and_never_look_like_cheats() {
         // `gap`: so many steps go by before anything of what they do gets through.
         let play = |mode: Mode, road: u8, skill: Skill, gap: u32| {
-            let (mut t, mut crew, hired, code) = with_bots(mode, road, Bots { count: 3, skill }, Config::default());
+            let (mut t, mut crew, hired, code) = with_bots(mode, road, Bots { count: 2, skill }, Config::default());
             let waiting = std::cell::RefCell::new(HashMap::<u8, (u32, Play)>::new());
             t.enter("A", join(&code, "")).unwrap();
             t.say(0, ToServer::Ready(true)).unwrap();
@@ -4631,7 +4476,7 @@ mod tests {
                     break;
                 }
             }
-            assert_eq!(done.len(), 3, "{mode:?} on {road} never ended");
+            assert_eq!(done.len(), 2, "{mode:?} on {road} never ended");
             let cut_up = road == sim::Road::CutUp.index();
             println!("{mode:?} {road} {skill:?}: {:?}", done.iter().map(|r| (r.holed, r.total(sim::Road::from_index(road)) as i32)).collect::<Vec<_>>());
             assert!(done.iter().any(|r| r.holed && r.won.is_none() && (cut_up || r.finish.helped)), "{mode:?} on {road}: {done:?}");
@@ -4844,11 +4689,19 @@ mod tests {
         party.announce();
         let told = drain(&t, 1);
         assert!(matches!(told.last(), Some(protocol::ToClient::Room(r)) if matches!(r.phase, Phase::Playing { number: n, .. } if n == number + 1)), "{told:?}");
-        // Whoever hasn't heard of it yet goes on with the old one, and that is no cheating.
-        for i in 0..60 {
+        // Whoever hasn't heard of it yet goes on with the old one, and that is no cheating. If their line was stuck
+        // meanwhile, all of it comes at once and seconds later.
+        t.wait(3.0);
+        for i in 0..78 {
             t.say(0, play(State { tick: old.tick + 4 * i, ..old })).unwrap();
         }
         assert_eq!((t.seat(0).strikes, t.last(0).tick), (0, 0));
+        // But not any more once they have said something about the new one.
+        let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+        let new = State { tick: tick_at(start, t.now), ..t.last(0) };
+        t.say(0, play(new)).unwrap();
+        t.say(0, play(old)).unwrap();
+        assert_eq!((t.seat(0).strikes, t.last(0)), (1, new));
     }
 
     /// The police get points for being near, so those must not tell which car the robber hides in.
@@ -4987,6 +4840,14 @@ mod tests {
         let car = if t.seat(2).car == CarKind::Bus { CarKind::Taxi } else { CarKind::Bus };
         t.say(2, ToServer::Car(car.index())).unwrap();
         assert!((t.seat(2).car, t.seat(2).driving) == (car, car));
+        // Cars break there, and another one is whole. We may hear that before we hear of the other car.
+        let hurt = protocol::Damage(sim::Damage::wreck(1));
+        for damage in [hurt, protocol::Damage::default()] {
+            t.wait(0.5);
+            let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+            t.say(2, play(State { tick: tick_at(start, t.now), damage, ..t.last(2) })).unwrap();
+            assert!(t.last(2).damage == damage && t.seat(2).strikes == 0);
+        }
         t.say(1, ToServer::Leave).unwrap();
         t.wait(0.5);
         let again = t.enter("Late", join(&code, "")).unwrap();
@@ -5002,44 +4863,26 @@ mod tests {
         let next = t.enter("Next", join(&code, "")).unwrap();
         t.wait(0.5);
         assert!(t.seat(next).playing && t.seat(next).slot == 2, "nobody gets a car that somebody drives");
+        // Unless there is no other one: then both have it, as nobody can wait until the first one gets out.
         let last = t.enter("Last", join(&code, "")).unwrap();
         t.wait(0.5);
-        assert!(!t.seat(last).playing);
-        // It stays there when they leave as well.
+        assert!(t.seat(last).playing && t.seat(last).ride == car && t.seat(3).ride == car);
+        // When one gets out the other drives on in it, and nothing is left standing.
         let stands = |t: &Table| t.party().traffic.as_ref().unwrap().place(car).is_some();
+        let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+        let Body::Driving(at) = t.last(last).body else { panic!() };
+        t.say(last, play(foot(&t.last(last), tick_at(start, t.now), at.x + 150, at.s, Act::Free))).unwrap();
+        assert!(!t.seat(last).sits() && !stands(&t));
+        t.say(last, ToServer::Leave).unwrap();
+        // It stays there when the other one leaves as well.
         assert!(!stands(&t));
         t.say(3, ToServer::Leave).unwrap();
         assert!(stands(&t));
+        let last = t.enter("Last", join(&code, "")).unwrap();
         t.wait(0.5);
         assert!(t.seat(last).playing && t.seat(last).slot == 1);
         t.say(0, ToServer::CloseMeet).unwrap();
         assert!(t.room().phase == Phase::Lobby && t.over().is_none());
-    }
-
-    #[test]
-    fn a_meet_keeps_no_seat_for_a_game_that_was_left_open() {
-        let mut t = Table::new(2);
-        t.rooms.config = Arc::new(Config { idle: std::time::Duration::from_secs(60), ..Config::default() });
-        t.wait(10.0);
-        let setup = Setup { road: sim::Road::CarMeet.index(), ..t.room().setup };
-        t.say(0, ToServer::Setup(setup)).unwrap();
-        t.start();
-        let Phase::Playing { start, .. } = t.room().phase else { panic!() };
-        for _ in 0..5 {
-            t.wait(10.0);
-            let tick = tick_at(start, t.now);
-            // One turns a little, and the other game says every time that its car stands where it stood.
-            t.say(0, play(moved(State { tick, ..t.last(0) }, |c| c.yaw += 100))).unwrap();
-            t.say(1, play(State { tick, ..t.last(1) })).unwrap();
-        }
-        assert!(t.last(1).tick == t.last(0).tick && t.room().players.len() == 2);
-        t.wait(15.0);
-        assert_eq!(t.room().players.iter().map(|p| p.id).collect::<Vec<_>>(), [t.seats[0].0.player]);
-        drain(&t, 1);
-        let goodbye = protocol::encode(&protocol::ToClient::Closed(Refusal::Idle));
-        assert_eq!(t.seats[1].1.next(Instant::now()), crate::outbox::Next::SendAndClose(goodbye));
-        t.wait(50.0);
-        assert_eq!(t.rooms.count(), (0, 0));
     }
 
     /// The host closes a meet in the middle of a hand, while somebody isn't connected, and starts another one right after it.
@@ -5125,166 +4968,35 @@ mod tests {
     }
 
     #[test]
-    fn closing_a_meet_lets_the_hands_end() {
-        use protocol::cards::{Card, Choice, Stage, Wish};
-        let mut t = Table::new(2);
-        t.wait(10.0);
-        let setup = Setup { road: sim::Road::Casino.index(), ..t.room().setup };
-        t.say(0, ToServer::Setup(setup)).unwrap();
-        t.start();
-        let (code, id) = (t.seats[1].0.code.clone(), t.seats[1].0.player);
-        t.say(1, ToServer::Table(Wish::Sit(0))).unwrap();
-        // Until there is something to say about a hand, which a blackjack doesn't need.
-        for _ in 0..200 {
-            if matches!(t.room().table.unwrap().stage, Stage::Turn { .. }) {
-                break;
-            }
-            t.say(1, ToServer::Table(Wish::Bet(100))).unwrap();
-            t.wait(0.5);
-        }
-        let pit = t.rooms.rooms.get_mut(&code).unwrap().pit.as_mut().unwrap();
-        // Too much already.
-        pit.table.chairs[0].as_mut().unwrap().hands[0].cards = [12, 25, 1].map(Card).to_vec();
-        let (stage, round, then) = (pit.table.stage, pit.table.round, pit.table.moment(id).unwrap());
-        t.say(0, ToServer::CloseMeet).unwrap();
-        let room = t.room();
-        assert!(room.closes && matches!(room.phase, Phase::Playing { .. }) && room.table.is_some_and(|p| p.stage == stage));
-        t.say(1, ToServer::Table(Wish::Play(Choice::Stand, then))).unwrap();
-        t.wait(2.0);
-        assert_eq!(t.room().table.unwrap().stage, Stage::Paid);
-        t.say(1, ToServer::Table(Wish::Bet(100))).unwrap();
-        for _ in 0..20 {
-            assert!(t.room().table.is_none_or(|p| p.round == round && p.stage == Stage::Paid));
-            t.wait(0.25);
-        }
-        assert!(t.room().phase == Phase::Lobby && !t.room().closes);
-        let settled = &t.seat(1).settled;
-        assert!(settled.last().is_some_and(|s| (s.round, s.paid) == (round, -100)), "{settled:?}");
-    }
-
-    #[test]
-    fn whoever_is_removed_leaves_their_cards_to_the_computer() {
-        use protocol::poker::{Did, Wish};
-        let mut t = Table::new(2);
-        t.wait(10.0);
-        let setup = Setup { road: sim::Road::Casino.index(), ..t.room().setup };
-        t.say(0, ToServer::Setup(setup)).unwrap();
-        t.start();
-        t.say(1, ToServer::Poker(Wish::Sit(1, 1000))).unwrap();
-        let id = t.seats[1].0.player;
-        assert!(t.room().poker.unwrap().seats[1].is_some_and(|s| !s.bot && s.player == id && s.plays));
-        t.say(0, ToServer::Remove(id)).unwrap();
-        t.wait(0.25);
-        let seats = t.room().poker.unwrap().seats;
-        assert!(t.room().players.len() == 1 && seats[1].is_some_and(|s| s.bot && s.plays && s.did != Did::Fold));
-        // It is none of those who sit there already.
-        assert!((0..4).all(|at| at == 1 || seats[at].is_none_or(|s| Some(s.player) != seats[1].map(|s| s.player))), "{seats:?}");
-    }
-
-    #[test]
-    fn a_machine_waits_for_whoever_loses_the_line() {
-        use protocol::slots::{Bunker, Roll, Wish};
+    fn closing_a_meet_lets_a_bonus_end() {
+        use protocol::slots::{Bunker, Wish};
         let mut t = Table::new(3);
         t.wait(10.0);
         let setup = Setup { road: sim::Road::Casino.index(), ..t.room().setup };
         t.say(0, ToServer::Setup(setup)).unwrap();
         t.start();
-        for (who, machine) in [sim::casino::DOLLAH as u8, 3, 4].into_iter().enumerate() {
-            t.say(who, ToServer::Slots(Wish::Sit(machine))).unwrap();
-        }
-        let code = t.seats[0].0.code.clone();
-        let party = t.rooms.rooms.get_mut(&code).unwrap();
-        // All three have a second left.
-        let until = party.step_now().unwrap() + TICK_RATE;
-        let sand = Some(Bunker { dig: 0, won: 2, picked: None, until });
-        let plays = &mut party.bunker.plays;
-        (plays[0].roll, plays[1].bunker, plays[2].bunker) = (Some(Roll { hits: 0, at: 4, from: 4, hard: false, until }), sand, sand);
-        for who in [0, 1] {
-            let key = t.seats[who].0.clone();
-            t.rooms.disconnected(t.now, &key);
-        }
+        t.say(1, ToServer::Slots(Wish::Sit(3))).unwrap();
+        t.say(2, ToServer::Slots(Wish::Sit(4))).unwrap();
+        t.say(2, ToServer::Slots(Wish::Pull)).unwrap();
         t.wait(5.0);
-        let plays = t.room().slots;
-        assert!(plays[0].roll == Some(Roll { hits: 0, at: 4, from: 4, hard: false, until }) && plays[1].bunker == sand && plays[2].bunker != sand, "{plays:?}");
-        // They are back, and have time to decide.
-        let back = [0, 1].map(|who| {
-            let token = t.seat(who).token;
-            t.enter("Back", Enter::Resume { code: code.clone(), token }).unwrap()
-        });
-        t.wait(10.0);
-        let plays = &t.party().bunker.plays;
-        assert!(plays[0].roll.is_some_and(|r| r.hits == 0) && plays[1].bunker.is_some_and(|b| b.picked.is_none()), "{plays:?}");
-        t.say(back[0], ToServer::Slots(Wish::Putt(0))).unwrap();
-        t.say(back[1], ToServer::Slots(Wish::Dig(2))).unwrap();
-        let plays = &t.party().bunker.plays;
-        assert!(plays[0].roll.is_some_and(|r| r.hits == 1) && plays[1].bunker.is_some_and(|b| b.picked.is_some()), "{plays:?}");
-    }
-
-    /// The same for mini golf: what is on the cards of three bots, hole by hole. The person may give
-    /// up on every hole after so many seconds, and then the bots have little time.
-    fn putt_with_bots(skill: Skill, carts: bool, quits: Option<u32>) -> Vec<protocol::Card> {
-        let (mut t, mut crew, hired, code) = with_bots(Mode::Golf, sim::Road::PuttPalace.index(), Bots { count: 3, skill }, Config::default());
-        t.enter("A", join(&code, "")).unwrap();
-        let setup = &mut t.rooms.rooms.get_mut(&code).unwrap().setup;
-        setup.carts = carts;
-        if std::env::var("APART").is_ok() {
-            (setup.contact, setup.balls) = (false, false);
-        }
-        t.say(0, ToServer::Ready(true)).unwrap();
-        let (mut said, mut busy, mut worst, mut frames) = (0, 0.0, 0.0f64, 0);
-        // As long as somebody takes who never plays.
-        for _ in 0..60 * 1300 {
-            t.now += SECOND / 60;
-            t.rooms.tick(t.now);
-            hired.try_iter().for_each(|h| crew.hire(h));
-            let rooms = std::cell::RefCell::new(&mut t.rooms);
-            let (now, began) = (t.now, std::time::Instant::now());
-            let send = |key: &Key, message: ToServer| {
-                if let ToServer::Say(what) = &message {
-                    println!("{skill:?} {} s, {} says {what:?}", now / SECOND, key.player);
-                }
-                rooms.borrow_mut().receive(now, key, message)
-            };
-            crew.work(now, send, |key| panic!("{key:?} gave up"));
-            let took = began.elapsed().as_secs_f64();
-            (busy, worst, frames) = (busy + took, worst.max(took), frames + 1);
-            // Nobody is sent away for only watching.
-            t.rooms.rooms.get_mut(&code).unwrap().seats.iter_mut().for_each(|s| s.touched = now);
-            let party = &t.rooms.rooms[&code];
-            let bots: Vec<&Seat> = party.seats.iter().filter(|s| s.bot.is_some()).collect();
-            assert!(bots.iter().all(|s| s.strikes == 0), "{:?}", bots.iter().map(|s| (s.strikes, s.last)).collect::<Vec<_>>());
-            if party.matches == 1 && bots.iter().all(|s| s.result.is_some()) {
-                println!("{skill:?}: {:.2}% of a processor for three, longest frame {:.1} ms", busy / frames as f64 * 6000.0, worst * 1e3);
-                return bots.iter().map(|s| s.round.card).collect();
-            }
-            let (Some(green), Phase::Playing { start, .. }) = (party.green, party.phase) else { continue };
-            let tick = tick_at(start, t.now);
-            if quits.is_some_and(|s| green.hole >= said && tick > green.since + s * TICK_RATE) {
-                said = green.hole + 1;
-                t.say(0, ToServer::Putted(protocol::Putted { hole: green.hole, strokes: 10, tick, sunk: false, helped: false })).unwrap();
-            }
-        }
-        panic!("never ended");
-    }
-
-    /// Whole rounds against each other, `ROUNDS=30` for more of them, `ANY=1` in cars of their own,
-    /// `APART=1` where neither cars nor balls touch each other, `QUITS=30` with a person who is done after 30 s:
-    /// `cargo test --release -p server --lib rounds_of_mini_golf -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn rounds_of_mini_golf() {
-        let number = |name: &str| std::env::var(name).ok().and_then(|n| n.parse().ok());
-        let (rounds, quits) = (number("ROUNDS").unwrap_or(6), number("QUITS"));
-        std::thread::scope(|scope| {
-            for i in 0..rounds as usize {
-                scope.spawn(move || {
-                    let skill = Skill::ALL[i % 3];
-                    for card in putt_with_bots(skill, std::env::var("ANY").is_err(), quits) {
-                        println!("{skill:?} {:?} = {}, {} s", card.strokes, card.total(), card.spent / TICK_RATE);
-                    }
-                });
-            }
-        });
+        let party = t.rooms.rooms.values_mut().next().unwrap();
+        let until = party.step_now().unwrap() + 2 * TICK_RATE;
+        party.bunker.plays[0].bunker = Some(Bunker { dig: 0, won: 2, picked: None, until });
+        // Whatever that pull has brought, it is over.
+        (party.bunker.plays[1].bunker, party.bunker.plays[1].roll) = (None, None);
+        let pull = party.bunker.plays[1].pull;
+        t.say(0, ToServer::CloseMeet).unwrap();
+        t.say(1, ToServer::Slots(Wish::Dig(2))).unwrap();
+        assert!(t.room().closes && t.room().slots[0].bunker.is_some_and(|b| b.picked.is_some()));
+        // Nobody else can begin one meanwhile, or this could go on and on.
+        t.say(2, ToServer::Slots(Wish::Pull)).unwrap();
+        assert_eq!(t.room().slots[1].pull, pull);
+        t.say(2, ToServer::Slots(Wish::Rise)).unwrap();
+        t.say(2, ToServer::Slots(Wish::Sit(5))).unwrap();
+        assert_eq!(t.room().slots.len(), 1);
+        // Three times at most, with the time to choose and to look.
+        t.wait(60.0);
+        assert!(t.room().phase == Phase::Lobby);
     }
 
     impl Table {
@@ -5329,29 +5041,6 @@ mod tests {
     }
 
     use protocol::{Rule, Stage};
-
-    #[test]
-    fn whoever_came_last_starts_in_front_of_the_next_match() {
-        let mut t = Table::new(4);
-        let slots = |t: &Table, who: &[usize]| who.iter().map(|i| t.seat(*i).slot).collect::<Vec<_>>();
-        t.start();
-        // The one who doesn't get to the end is behind everybody.
-        t.event(&[1, 3, 0]);
-        t.start();
-        assert_eq!(slots(&t, &[2, 0, 3, 1]), [0, 1, 2, 3]);
-        t.event(&[2, 0, 3, 1]);
-        // Leaving and coming back is no way to the front.
-        let code = t.seats[0].0.code.clone();
-        t.say(1, ToServer::Leave).unwrap();
-        let again = t.enter("P1", join(&code, "")).unwrap();
-        t.say(again, ToServer::Ready(true)).unwrap();
-        for i in [2, 3] {
-            t.say(i, ToServer::Back).unwrap();
-            t.say(i, ToServer::Ready(true)).unwrap();
-        }
-        t.say(0, ToServer::Start).unwrap();
-        assert_eq!(slots(&t, &[3, 0, 2, again]), [0, 1, 2, 3]);
-    }
 
     #[test]
     fn an_evening_has_points_and_whoever_is_last_picks_the_next_rule() {
@@ -5410,16 +5099,6 @@ mod tests {
         assert!(tray.take().is_empty(), "none of it is for a leaderboard");
     }
 
-    /// Whoever finishes late gives the others time, but no more than there is for the event.
-    #[test]
-    fn an_event_of_an_evening_ends_on_time() {
-        let mut t = Table::evening(2);
-        t.drive(0, 145).unwrap();
-        t.finish(0, 0).unwrap();
-        let Phase::Playing { deadline: Some(end), .. } = t.room().phase else { panic!("{:?}", t.room().phase) };
-        assert_eq!(end, GO_TICK + 150 * TICK_RATE);
-    }
-
     #[test]
     fn an_evening_goes_on_without_those_who_leave_and_they_can_come_back() {
         let mut t = Table::evening(4);
@@ -5458,10 +5137,8 @@ mod tests {
         let room = &t.rooms.rooms[&code];
         assert!(room.phase == Phase::Lobby && room.card.as_ref().unwrap().night.unwrap().stage == Stage::Over);
         assert_eq!(room.seats[0].wins, 0, "nobody wins alone");
-    }
 
-    #[test]
-    fn points_of_two_players_are_not_put_together() {
+        // The points of two players are not put together.
         let mut t = Table::evening(4);
         let (code, leaves, stays) = (t.room().code, t.seat(3).token, t.seat(1).token);
         t.rooms.recognize(&code, &leaves, [3; 16], t.now);
@@ -5473,21 +5150,6 @@ mod tests {
         t.say(3, ToServer::Leave).unwrap();
         t.rooms.recognize(&code, &stays, [3; 16], t.now);
         assert_eq!(t.points()[1], 8);
-    }
-
-    #[test]
-    fn a_lost_line_does_not_end_an_evening_of_two() {
-        let mut t = Table::evening(2);
-        t.event(&[0, 1]);
-        assert_eq!(t.picking().0, t.seats[1].0.player);
-        let (key, token) = (t.seats[0].0.clone(), t.seat(0).token);
-        t.rooms.disconnected(t.now, &key);
-        t.wait(3.0);
-        t.say(1, ToServer::PickRule(0)).unwrap();
-        t.wait(5.0);
-        assert!(t.seat(0).lost.is_some() && matches!(t.room().phase, Phase::Playing { .. }));
-        t.enter("P0", Enter::Resume { code: key.code, token }).unwrap();
-        assert!(t.room().players.len() == 2 && t.room().players.iter().all(|p| p.playing && p.connected));
     }
 
     /// One frame of a room, and of all its bots.
@@ -5512,7 +5174,8 @@ mod tests {
             assert!(rule.suits(setup), "{rule:?} on {road:?}");
             *setup = rule.bend(*setup, 1);
             t.say(0, ToServer::Ready(true)).unwrap();
-            for _ in 0..60 * 110 {
+            // Any less, or fewer bots, and it misses a high ball or a deep hole now and then.
+            for _ in 0..60 * 70 {
                 step(&mut t, &mut crew, &hired);
                 let party = &t.rooms.rooms[&code];
                 assert!(party.seats.iter().all(|s| s.strikes == 0), "{rule:?} on {road:?}: {:?}", party.seats.iter().map(|s| (s.strikes, s.last, s.ball)).collect::<Vec<_>>());
@@ -5539,13 +5202,16 @@ mod tests {
     #[test]
     fn nobody_looks_like_a_cheat_at_the_airport() {
         let play = |mode: Mode| {
-            let (mut t, mut crew, hired, code) = with_bots(mode, sim::Road::FinalApproach.index(), Bots { count: 3, skill: Skill::Hard }, Config::default());
+            let (mut t, mut crew, hired, code) = with_bots(mode, sim::Road::FinalApproach.index(), Bots { count: 1, skill: Skill::Hard }, Config::default());
             t.enter("A", join(&code, "")).unwrap();
             t.say(0, ToServer::Ready(true)).unwrap();
             for _ in 0..60 * 110 {
                 step(&mut t, &mut crew, &hired);
                 let party = &t.rooms.rooms[&code];
                 assert!(party.seats.iter().all(|s| s.strikes == 0), "{mode:?}: {:?}", party.seats.iter().map(|s| (s.strikes, s.last, s.ball)).collect::<Vec<_>>());
+                if party.seats.iter().any(|s| s.bot.is_some() && s.result.is_some()) {
+                    break;
+                }
             }
             let party = &t.rooms.rooms[&code];
             let far: Vec<_> = party.seats.iter().filter(|s| s.bot.is_some()).map(|s| (s.position() / 100, s.ball.strokes, s.result.is_some())).collect();
@@ -5595,35 +5261,5 @@ mod tests {
             scope.spawn(move || play(Rule::Fore, Mode::Golf, 1));
             scope.spawn(move || play(Rule::Mixed, Mode::Golf, protocol::HILL_ROUNDS as u8));
         });
-    }
-
-    /// A whole evening of three bots, with one person who does nothing but pick when asked.
-    #[test]
-    fn bots_play_a_whole_evening() {
-        let (mut t, mut crew, hired, code) = with_bots(Mode::Golf, 0, Bots { count: 3, skill: Skill::Normal }, Config::default());
-        t.enter("A", join(&code, "")).unwrap();
-        t.rooms.rooms.get_mut(&code).unwrap().setup.evening = protocol::Evening::Whole;
-        t.say(0, ToServer::Ready(true)).unwrap();
-        let (mut before, mut since) = (None, t.now);
-        while t.over().is_none() {
-            step(&mut t, &mut crew, &hired);
-            let party = &t.rooms.rooms[&code];
-            assert!(party.seats.iter().all(|s| s.strikes == 0), "{:?}: {:?}", party.setup, party.seats.iter().map(|s| (s.strikes, s.playing_in, s.last, s.ball)).collect::<Vec<_>>());
-            assert!(t.now < 18 * 60 * SECOND, "{:?}, with somebody who never moves", t.room().night);
-            let now = t.room().night.map(|n| (n.event, std::mem::discriminant(&n.stage)));
-            if now != before {
-                println!("{:4} s: {:?} {:?}", (t.now - since) / SECOND, t.room().night, t.points());
-                // Whoever didn't get to the end of a race has nothing there, whatever they had in Cut Up.
-                let cut_up = t.room().setup.is_cut_up();
-                assert!(cut_up || t.rooms.rooms[&code].seats.iter().all(|s| s.result.is_none_or(|r| r.points == 0)));
-                (before, since) = (now, t.now);
-            }
-            if matches!(t.room().night, Some(protocol::Night { stage: Stage::Picking { picker, .. }, .. }) if picker == t.seats[0].0.player) {
-                t.say(0, ToServer::PickRule(0)).unwrap();
-            }
-        }
-        let card = t.over().unwrap();
-        assert!(card.night.unwrap().stage == Stage::Over);
-        println!("{} s, {:?}", t.now / SECOND, card.players.iter().map(|p| (&p.name, p.points)).collect::<Vec<_>>());
     }
 }

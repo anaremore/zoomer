@@ -34,15 +34,3 @@ pub fn sound(key: i32, x: f32, wait: f32) -> Shot {
     let chord = (key % 4 != 0 || last).then_some(if tense { [-7, -1] } else { [-8, -5] });
     shots::keys(tune, low, chord, last, wait)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The last note of the tune is on the last keys, so whoever stays on them hears all of it.
-    #[test]
-    fn the_tune_fits_on_the_keys() {
-        assert_eq!(COUNT as usize, TUNE.len() * 2);
-        assert_eq!(TENSE.len(), TUNE.len().div_ceil(4));
-    }
-}

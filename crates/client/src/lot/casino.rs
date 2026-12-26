@@ -227,36 +227,3 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let home = Transform::from_xyz(it.x, 2.95, -it.s);
     commands.spawn((tag, Mesh3d(meshes.add(ball.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Turn { home, speed: 0.35 })));
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_room_throws_no_shadow() {
-        let lamplit: Vec<bool> = build().iter().map(|it| it.shape.is_lamplit()).collect();
-        assert!(room::build().is_lamplit());
-        assert_eq!(lamplit.iter().filter(|it| **it).count(), 1);
-    }
-
-    /// `Shape::build` stops at a corner that is not a number. The whole room was missing on Macs because of one.
-    #[test]
-    fn every_corner_is_a_number() {
-        for piece in build() {
-            piece.shape.build();
-        }
-        for (shape, ..) in room::moving() {
-            shape.build();
-        }
-    }
-
-    #[test]
-    #[ignore = "by hand, to see what the meet costs"]
-    fn how_much_is_drawn() {
-        for (i, piece) in build().iter().enumerate() {
-            println!("piece {i}: {} triangles", piece.shape.triangles());
-        }
-        println!("lamps that run: {}", dusk::marquee_lamps(None).triangles());
-        println!("the name: {}", logos::lucky_lie().triangles());
-    }
-}

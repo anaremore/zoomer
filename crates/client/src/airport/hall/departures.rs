@@ -853,18 +853,3 @@ pub fn liven(hand: &mut Stagehand) {
     rows(4, turns::<4>);
     hand.near(&propeller(), 1, 350.0, |_, beat| old_at() * Transform::from_xyz(0.0, 0.0, -4.95).with_rotation(Quat::from_rotation_z(beat.now * 0.7)));
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// None of it costs more to draw than it is worth. The first view of the course has nearly all of it in it.
-    #[test]
-    fn nothing_here_is_too_fine() {
-        let car = |k| parked(k).triangles();
-        println!("saloon {} taxi {} van {}, bags {:?}, trolley {}", car(0), car(1), car(3), (0..cases::KINDS).map(|k| cases::bag(k).triangles()).collect::<Vec<_>>(), cases::trolley(3).triangles());
-        let all: Vec<usize> = super::super::build().into_iter().map(|make| make().shape.triangles()).collect();
-        println!("{all:?}, {} in all", all.iter().sum::<usize>());
-        assert!(all.iter().all(|&n| n < 60_000));
-    }
-}

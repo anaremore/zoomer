@@ -85,8 +85,8 @@ fn burn(
             None => (w.car.kind, w.car.boosting),
             Some(i) => session.remotes.get(i).map_or((CarKind::Coupe, false), |r| (r.kind, r.boosting)),
         };
-        // What comes out of a bottle of soda is no fire, and bikes have one exhaust.
-        let boosting = boosting && !w.road.coasts() || shows.of(on.parent(), Trick::Flames).is_some_and(cars::spits);
+        // Bikes have one exhaust.
+        let boosting = boosting || shows.of(on.parent(), Trick::Flames).is_some_and(cars::spits);
         if !boosting && flame.lit == 0.0 || kind.is_bike() && flame.side < 0.0 {
             t.set_if_neq(Transform::from_scale(Vec3::ZERO));
             continue;

@@ -18,7 +18,8 @@ use crate::{
     art::{Rgb, Shape, Surface},
     bodywork::{RUBBER, SEAL, curve, v},
     garage::Fit,
-    lettering::letters,
+    lettering::Face,
+    livery::{self, ink},
     net::Session,
     scene::CHROME,
     settings::Settings,
@@ -119,6 +120,18 @@ impl Tube {
         v(w * full(cos.max(0.0)), (low + high) / 2.0 + (high - low) / 2.0 * full(sin), z)
     }
 
+    /// How far out it is at this height, and the same upside down: see `at`.
+    fn out(&self, y: f32, z: f32) -> f32 {
+        let (w, low, high) = (curve(self.wide, z), curve(self.low, z), curve(self.high, z));
+        let sin = ((y - (low + high) / 2.0) / (high - low) * 2.0).abs().min(1.0).powf(1.0 / 0.78);
+        w * (1.0 - sin * sin).sqrt().powf(0.78)
+    }
+
+    /// Lays something flat onto both sides. See `livery`.
+    fn wear(&self, m: &mut Shape, flat: &Shape, at: (f32, f32), out: f32) {
+        livery::sides(m, flat, at, out, |y, z| self.out(y, z));
+    }
+
     /// The right half. `color` gets the place and how far `up` it is, and leaves out what
     /// it returns nothing for.
     pub fn skin(&self, m: &mut Shape, color: impl Fn(Vec3, f32) -> Option<Rgb>) {
@@ -148,16 +161,7 @@ fn screen(m: &mut Shape, half: f32, at: (f32, f32), tall: f32, glass: Rgb) {
     for i in 0..PARTS {
         let (a, b, c, d) = (point(i, 0.0), point(i + 1, 0.0), point(i + 1, 1.0), point(i, 1.0));
         m.surface(Surface::Glass).quad(b, a, d, c, glass);
-        m.surface(Surface::Lit).rod(a, b, 0.012, 5, SEAL);
-    }
-}
-
-/// Words on both sides, readable from outside.
-fn on_both_sides(m: &mut Shape, text: &str, size: f32, (x, y, z): (f32, f32, f32), color: Rgb) {
-    let mut words = Shape::new();
-    letters(&mut words, text, size, color);
-    for side in [-1.0, 1.0] {
-        m.add(&words, Transform::from_xyz(side * x, y, z).with_rotation(Quat::from_rotation_y(side * PI / 2.0)));
+        m.surface(Surface::Lit).bar(a, b, 0.012, 5, SEAL);
     }
 }
 

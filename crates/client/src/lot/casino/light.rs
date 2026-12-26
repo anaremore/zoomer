@@ -7,8 +7,6 @@
 //!
 //! Whatever is added to the room only has to go through `lamplight`. For people, who are lit like everywhere else, the
 //! light of the whole meet changes a little while whoever looks walks in: see `seen_from`.
-//!
-//! The snack bar of the drive-in is lit in the same way by lamps of its own: see `Lit`.
 
 use std::sync::{LazyLock, atomic::{AtomicUsize, Ordering}};
 
@@ -110,25 +108,22 @@ static STANDS: LazyLock<Vec<Solid>> = LazyLock::new(|| {
     [TABLE, POKER, BAR, CAGE, PRIZE, SCREEN, CUPS].into_iter().chain(BENCHES).chain(SLOTS).chain(ENDS).chain(PIERS).chain(COLUMNS).chain(TUBS).chain(rails()).collect()
 });
 
-/// How much lamplight falls on something at a place that faces some way, 0..1, and what glows near it.
-pub type Lit = fn(Vec3, Vec3) -> (f32, Vec3);
-
 /// How much of a lamp there gets to something at `p` that faces `way`.
-pub fn falls(at: Vec3, reach: f32, p: Vec3, way: Vec3) -> f32 {
+fn falls(at: Vec3, reach: f32, p: Vec3, way: Vec3) -> f32 {
     let to = at - p;
     let far = to.length();
     if far >= reach { 0.0 } else { (0.30 + 0.70 * (to / far.max(0.01)).dot(way).max(0.0)) * (1.0 - (far / reach).powi(2)).powi(2) }
 }
 
 /// How far it is along the floor to the nearest of these.
-pub fn near(all: &[Solid], p: Vec3) -> f32 {
+fn near(all: &[Solid], p: Vec3) -> f32 {
     all.iter().map(|it| {
         let (x, z) = (((p.x - it.x).abs() - it.half_width).max(0.0), ((p.z + it.s).abs() - it.half_length).max(0.0));
         x.hypot(z)
     }).fold(f32::MAX, f32::min)
 }
 
-/// What the lamps of the casino do.
+/// How much lamplight falls on something at `p` that faces `way`, 0..1, and what glows near it.
 fn lit(p: Vec3, way: Vec3) -> (f32, Vec3) {
     let mut much = 0.18;
     let on = |at: Vec3, reach: f32| falls(at, reach, p, way);
@@ -163,18 +158,14 @@ pub const NECK: f32 = 4.7;
 /// The same shape with its edges cut where the light changes along them, as only corners know how much they get. What is
 /// lit evenly stays as it is, so that a pool on the floor doesn't cost triangles everywhere else.
 pub fn fine(m: &Shape) -> Shape {
-    fine_in(m, lit)
-}
-
-pub fn fine_in(m: &Shape, lit: Lit) -> Shape {
-    shared(m, |faces| cut_up(faces, lit))
+    shared(m, cut_up)
 }
 
 /// So many faces are one piece of work. Fewer aren't worth handing to anybody else.
 const SHARE: usize = 2000;
 
 /// The same work for every face, shared out as `build_all` does it, so that it leaves the game alone while that goes on.
-fn shared(m: &Shape, work: impl Fn(&[Facet]) -> Shape + Copy + Send) -> Shape {
+fn shared(m: &Shape, work: fn(&[Facet]) -> Shape) -> Shape {
     let faces: Vec<_> = m.faces().collect();
     if faces.len() <= SHARE {
         return work(&faces);
@@ -189,7 +180,7 @@ fn shared(m: &Shape, work: impl Fn(&[Facet]) -> Shape + Copy + Send) -> Shape {
 /// How far light on an edge may be from what its ends say. Finer costs triangles, and no one sees it.
 const CUT_FROM: f32 = 0.2;
 
-fn cut_up(faces: &[Facet], lit: Lit) -> Shape {
+fn cut_up(faces: &[Facet]) -> Shape {
     let mut out = Shape::new();
     for &face in faces {
         let way = face.way();
@@ -230,14 +221,10 @@ fn cut_up(faces: &[Facet], lit: Lit) -> Shape {
 
 /// What the lamps in here make of it. What glows stays as it is.
 pub fn lamplight(m: &Shape) -> Shape {
-    lamplight_in(m, lit)
+    shared(m, light_up)
 }
 
-pub fn lamplight_in(m: &Shape, lit: Lit) -> Shape {
-    shared(m, |faces| light_up(faces, lit))
-}
-
-fn light_up(faces: &[Facet], lit: Lit) -> Shape {
+fn light_up(faces: &[Facet]) -> Shape {
     let mut out = Shape::new();
     for &(mut face) in faces {
         if face.colors[0][3] != 0.0 {

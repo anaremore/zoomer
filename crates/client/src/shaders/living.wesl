@@ -196,9 +196,12 @@ fn dots(pixel: vec2<f32>, amount: f32) -> f32 {
     return 1.0 - smoothstep(r - 0.12, r + 0.12, d);
 }
 
+// The same as `REACH` in `shade`.
+const GLOW_REACH: f32 = 2000.0;
+
 // The light from under a car: brightest along the sills, then two steps down, and dots where it ends. The
 // radius of the lamp also says which way the car looks and how large it is, see `shade::glow`.
-fn from_below(code: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 {
+fn from_below(code: f32, steep: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 {
     let all = floor((code - 3.0) * 1048576.0 + 0.5);
     let yaw = floor(all / 256.0) / 4096.0 * 3.14159265;
     let size = all % 256.0;
@@ -214,7 +217,10 @@ fn from_below(code: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> 
         return 0.55 * step(to.y, 0.34) * step(out, 0.7);
     }
     let edge = 0.32 * dots(pixel, (1.45 - out) * 1.5) * step(0.95, out);
-    return step(abs(to.y), 0.4) * (0.42 * step(out, 0.95) + 0.55 * step(out, 0.55) + 0.85 * step(out, 0.22) + edge);
+    // From the slope it lies on, or it would end at a straight line up and down the hill.
+    // A wing on the car itself may be just as steep, but is high above the plane of its wheels.
+    let near = step(abs(dot(to, normal)), 0.4) * step(abs(to.y - steep * dot(to.xz, ahead)), 0.5);
+    return near * (0.42 * step(out, 0.95) + 0.55 * step(out, 0.55) + 0.85 * step(out, 0.22) + edge);
 }
 
 // What the balls that shine add to something of this color. Their lights are ordinary ones of
@@ -236,7 +242,7 @@ fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<
         let to = world - place.xyz;
         if place.w > 2.9 {
             // By day there is not much to see of it.
-            sum += tint.rgb * from_below(place.w, to, normal, pixel) * mix(0.75, 1.0, clamp(look.light.a * 2.5, 0.0, 1.0)) * pale;
+            sum += tint.rgb * from_below(place.w, inverseSqrt(tint.w) - GLOW_REACH, to, normal, pixel) * mix(0.75, 1.0, clamp(look.light.a * 2.5, 0.0, 1.0)) * pale;
             continue;
         }
         // See `balls::light`.
@@ -292,7 +298,8 @@ fn headlights(world: vec3<f32>) -> f32 {
         }
         let across = to.x * ahead.y - to.z * ahead.x;
         // How far off the middle of the nearer beam, where 1 is its edge.
-        let off = abs(abs(across) - (lamp.position_radius.w - 10.0)) / (0.30 + far * 0.15);
+        let opens = select(0.15, 0.42, lamp.color_inverse_square_range.y > 0.0);
+        let off = abs(abs(across) - (lamp.position_radius.w - 10.0)) / (0.30 + far * opens);
         let beam = 0.55 * (1.0 - smoothstep(0.88, 1.0, off)) + 0.45 * (1.0 - smoothstep(0.50, 0.62, off));
         return beam * smoothstep(0.0, 2.5, far) * (1.0 - smoothstep(22.0, 70.0, far));
     }

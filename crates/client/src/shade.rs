@@ -211,7 +211,11 @@ fn glow(
         light.intensity = 4.0 * PI * share * warm * if beats { 1.0 + 0.9 * bass.flare } else { 1.0 }
             // Bright when it changes, and then a little less.
             * show.map_or(1.0, |t| 2.4 - 1.2 * (t * FLASHES).fract());
-        light.range = REACH;
+        // How far it reaches also says how steep the car stands, and the shader leaves out what is high above that.
+        // The code can't tell the front from the back, so this goes by the way that the code means.
+        let (x, z) = (yaw * PI).sin_cos();
+        let along = ahead.x * x + ahead.z * z;
+        light.range = REACH + (ahead.y / along.abs().max(0.2) * along.signum()).clamp(-1.0, 1.0);
         light.radius = 3.0 + code / 1_048_576.0;
     }
 }

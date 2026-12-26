@@ -760,6 +760,8 @@ fn script() -> Vec<Step> {
         Shot("setup-empty"),
         LEFT,
         UP,
+        // Past mini golf.
+        RIGHT,
         RIGHT,
         Check("mode is race", |w| settings(w).solo.mode == Mode::Race),
         UP,
@@ -777,7 +779,8 @@ fn script() -> Vec<Step> {
         Wait(17.0),
         Shot("setup-finish"),
         RIGHT,
-        Wait(3.5),
+        // The one that takes longest to make, on the few cores that the menu leaves for it.
+        Wait(10.0),
         Check("the third road goes through town by night", |w| {
             game(w).world.road == sim::Road::RoughSide
         }),
@@ -1159,7 +1162,7 @@ fn script() -> Vec<Step> {
         ENTER,
         ENTER,
         Check("nothing is free", |w| {
-            focus(w) == Some(goods("midnight")) && settings(w).bought.is_empty() && settings(w).wear == default()
+            focus(w) == Some(goods("midnight")) && settings(w).bought.is_empty() && settings(w).outfit().wear == default()
         }),
         Check("but it can be tried on", |w| tries(w, "midnight")),
         Wait(1.0),
@@ -1185,6 +1188,22 @@ fn script() -> Vec<Step> {
         Check("Enter takes it off", |w| !has_on(w, "mint") && settings(w).bought == ["mint"]),
         ENTER,
         Check("and on again, for nothing", |w| has_on(w, "mint") && settings(w).style_points == 5_000),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Car)),
+        RIGHT,
+        Check("the next car has nothing on yet", |w| !has_on(w, "mint")),
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            let mut outfit = s.outfit();
+            ["lilac", "flames", "golden"].into_iter().filter_map(shop::find).for_each(|i| outfit.put_on(i));
+            s.set_outfit(outfit);
+        }),
+        Wait(1.0),
+        Shot("shop-other-car"),
+        LEFT,
+        Check("and the first still has its own on", |w| has_on(w, "mint") && !has_on(w, "flames")),
+        Wait(1.0),
+        Shot("shop-first-car"),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(goods("mint"))),
         UP,
         UP,
         Check("up leads to the open tab", |w| focus(w) == Some(Id::Aisle(Aisle::Car))),
@@ -1528,7 +1547,7 @@ fn script() -> Vec<Step> {
         Do(|w| {
             let usual = Settings::default();
             let mut s = w.resource_mut::<Settings>();
-            (s.style_points, s.wear, s.driver) = (0, usual.wear, usual.driver);
+            (s.style_points, s.looks, s.driver) = (0, usual.looks, usual.driver);
             s.bought.clear();
             (s.counts, s.fresh) = default();
         }),
@@ -1794,6 +1813,15 @@ fn script() -> Vec<Step> {
         Key(Backspace),
         Type(".example.com"),
         Shot("host"),
+        // The invite of a friend has the lobby too.
+        Do(|w| w.resource_mut::<Menu>().pocket = " ws://golf.example.com#ACDE3\n".into()),
+        Click(Id::PasteInvite, 0.5),
+        Release,
+        Check("an invite has the server and the lobby", |w| w.resource::<Menu>().host == "ws://golf.example.com#ACDE3" && focus(w) == Some(Id::Visit)),
+        Shot("host-invite"),
+        Do(|w| w.resource_mut::<Menu>().host = "golf.example.com".into()),
+        Click(Id::Host, 0.1),
+        Release,
         ENTER,
         Check("the address is kept", |w| settings(w).server == "golf.example.com"),
         Wait(0.3),
@@ -2062,6 +2090,16 @@ fn script() -> Vec<Step> {
         Wait(1.2),
         Check("a full room says so", |w| w.resource::<Session>().error.is_some()),
         Shot("door-error"),
+        Do(|w| w.resource_mut::<Menu>().pocket = "golf.example.com#ACDE3".into()),
+        Click(Id::PasteInvite, 0.5),
+        Release,
+        Check("an invite can be pasted", |w| {
+            w.resource::<Menu>().code == "ACDE3" && settings(w).server == "golf.example.com" && focus(w) == Some(Id::Join)
+        }),
+        Shot("door-invite"),
+        Do(|w| w.resource_mut::<Menu>().code = "full".into()),
+        Click(Id::Code, 0.1),
+        Release,
         Key(Backspace),
         Key(Backspace),
         Key(Backspace),
@@ -2076,6 +2114,13 @@ fn script() -> Vec<Step> {
         Check("what was said is there to read", |w| w.resource::<Session>().chat.len() == 2),
         Do(|w| talks(w, 0)),
         Shot("room-guest"),
+        Click(Id::CopyLobby, 0.5),
+        Release,
+        Check("an invite can be copied", |w| {
+            let code = w.resource::<Session>().room.as_ref().map(|r| r.code.to_uppercase());
+            code.is_some_and(|c| w.resource::<Menu>().pocket == format!("golf.example.com#{c}"))
+        }),
+        Shot("room-invite"),
         Click(Id::Person(1), 0.5),
         Release,
         Check("every player has a menu", |w| page(w) == Some(Page::Person) && focus(w) == Some(Id::Mute)),
@@ -2215,6 +2260,12 @@ fn script() -> Vec<Step> {
         Release,
         Click(Id::Hear, 0.9),
         Release,
+        Check("everyone can hear everyone clearly", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.hear == protocol::Hear::All)
+        }),
+        Shot("room-all-talk"),
+        Click(Id::Hear, 0.9),
+        Release,
         Check("the host picks who hears whom", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.hear == protocol::Hear::Nearby)
         }),
@@ -2335,7 +2386,7 @@ fn script() -> Vec<Step> {
         }),
         Click(Id::Events, 0.5),
         Release,
-        Click(Id::Event(protocol::Event { mode: protocol::Mode::Race, road: sim::Road::Rooftop.index() }), 0.5),
+        Click(Id::Event(protocol::Event { mode: protocol::Mode::Race, road: sim::Road::CarMeet.index() }), 0.5),
         Release,
         Wait(3.0),
         Check("a meet begins without anybody being ready", |w| {
@@ -2700,14 +2751,7 @@ fn ends() -> Vec<Step> {
         Click(Id::NextCourse, 0.5),
         Release,
         Wait(0.5),
-        Check("after the last one come the nine holes", |w| page(w).is_none() && game(w).world.putt.is_some()),
-        Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
-        // A show around the hole makes the film longer.
-        Wait(11.0),
-        Click(Id::NextCourse, 0.5),
-        Release,
-        Wait(0.5),
-        Check("and then the quarry, as it was before", |w| {
+        Check("after it comes the quarry, as the nine holes are a mode of their own", |w| {
             game(w).road == sim::Road::QuarryDrop && game(w).mode == Mode::Race && game(w).density == 1
         }),
         Do(|w| ends_with(w, End { road: sim::Road::QuarryDrop, ..default() })),
@@ -2964,6 +3008,7 @@ fn cut_up() -> Vec<Step> {
         Click(Id::Solo, 0.5),
         Release,
         Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
+        Key(KeyCode::ArrowRight),
         Key(KeyCode::ArrowRight),
         Key(KeyCode::ArrowRight),
         Wait(4.0),
@@ -3224,18 +3269,6 @@ fn downhill() -> Vec<Step> {
         Wait(3.0),
         Shot("casino-setup"),
         Check("and the car behind the menu stays parked", |w| game(w).world.car.speed.abs() < 0.5),
-        Key(KeyCode::ArrowRight),
-        Check("and a drive-in", |w| settings(w).solo.road == sim::Road::DriveIn),
-        Wait(3.0),
-        Shot("drive-in-setup"),
-        Check("and the car behind the menu stays parked", |w| game(w).world.car.speed.abs() < 0.5),
-        Key(KeyCode::ArrowRight),
-        Check("and a roof", |w| settings(w).solo.road == sim::Road::Rooftop),
-        Wait(3.0),
-        Shot("rooftop-setup"),
-        Check("and the car behind the menu stays parked", |w| game(w).world.car.speed.abs() < 0.5),
-        Key(KeyCode::ArrowLeft),
-        Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
         Check("and the mall", |w| settings(w).solo.road == sim::Road::CarMeet),
         Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
@@ -3330,7 +3363,7 @@ fn mini_golf() -> Vec<Step> {
     const UP: Step = Key(ArrowUp);
     const LEFT: Step = Key(ArrowLeft);
     const RIGHT: Step = Key(ArrowRight);
-    const ROAD: Step = Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Road));
+    const MODE: Step = Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode));
     const ENTER: Step = Key(Enter);
     const ESC: Step = Key(Escape);
     vec![
@@ -3341,15 +3374,11 @@ fn mini_golf() -> Vec<Step> {
         // Alone.
         Click(Id::Solo, 0.5),
         Release,
-        ROAD,
-        // Past the airport, the film studio and the quarry.
-        LEFT,
-        LEFT,
-        LEFT,
-        LEFT,
+        MODE,
+        RIGHT,
         // It is laid out once somebody stays with it.
         Wait(3.5),
-        Check("left of the last three courses are the nine holes, for golf without traffic", |w| {
+        Check("the mode after golf is mini golf, on its own course and without traffic", |w| {
             let (s, g) = (settings(w).solo, &game(w).world);
             s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
         }),
@@ -3365,14 +3394,14 @@ fn mini_golf() -> Vec<Step> {
         Shot("putt-setup-any-car"),
         Click(Id::Carts, 0.95),
         Release,
-        ROAD,
-        RIGHT,
+        MODE,
+        LEFT,
         Wait(3.5),
-        Check("and the next course has its own rules again", |w| {
+        Check("and golf has its own rules again", |w| {
             game(w).world.putt.is_none() && game(w).world.car.kind == settings(w).car
         }),
-        ROAD,
-        LEFT,
+        MODE,
+        RIGHT,
         Click(Id::Start, 0.5),
         Release,
         Check("nine holes begin", |w| page(w).is_none() && game(w).world.putt.is_some() && !game(w).bot),
@@ -3414,7 +3443,6 @@ fn mini_golf() -> Vec<Step> {
         }),
         Shot("putt-end"),
         Check("with buttons under it", |w| page(w) == Some(Page::Finish) && focus(w) == Some(Id::Restart)),
-        RIGHT,
         RIGHT,
         RIGHT,
         Check("side by side", |w| focus(w) == Some(Id::QuitToMenu)),
@@ -3532,6 +3560,8 @@ fn party_night() -> Vec<Step> {
         Click(Id::Mode, 0.95),
         Release,
         Check("the next mode after it is the meet", |w| w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.is_meet())),
+        Click(Id::Mode, 0.5),
+        Release,
         Click(Id::Mode, 0.5),
         Release,
         Click(Id::Mode, 0.5),

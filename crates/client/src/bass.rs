@@ -4,7 +4,7 @@
 //! Everybody hears their own music from it. So it is in time for each of them, and nothing goes over the network.
 
 use bevy::{camera::visibility::RenderLayers, prelude::*};
-use sim::CarKind;
+use sim::{CarKind, Road, meet};
 
 use crate::{
     Game,
@@ -12,12 +12,13 @@ use crate::{
     clips::Cast,
     art::Shape,
     legends::{caller, drivers::Star},
-    net::view::Ghost,
-    scene::{Draw, Eye, Look},
+    net::view::{Ghost, Remotes},
+    scene::{Draw, Eye, Look, PlayerCar},
     settings::Settings,
     shade::{Glow, OnStage},
     shop::Wear,
     speakers::{self, Sound},
+    track::at,
 };
 
 /// The speakers of a car: which car it is, and what was bought for it. The Shot Caller comes with better ones.
@@ -57,6 +58,9 @@ const FADE: f32 = 6.5;
 const REST: f32 = 0.7;
 /// Up to here it is as loud as it gets, and from there nobody notices it, in meters.
 const REACH: (f32, f32) = (6.0, 65.0);
+/// The same around the stage of the DJ at the mall, whose loudspeakers are larger than any in a car. And how much louder.
+const CROWD: (f32, f32) = (9.0, 60.0);
+const STAGE: f32 = 1.35;
 /// How far the speakers come out, in meters.
 const PUSH: f32 = 0.045;
 
@@ -69,6 +73,8 @@ pub struct Bass {
     rest: f32,
     /// How loud it is from here, and from where, as the mixer wants it.
     pub loud: (f32, f32),
+    /// How close the stage of the DJ is, 0..1.
+    stage: f32,
     /// For pictures, which have no sound.
     held: bool,
 }
@@ -81,7 +87,21 @@ impl Bass {
 
     /// What it does to the car that it is in.
     pub fn shake(&self, now: f32) -> Transform {
-        let much = self.hit * self.hit;
+        self.shakes(now, 1.0)
+    }
+
+    /// And to one without speakers, in front of the stage.
+    pub fn shakes_near(&self, now: f32) -> Transform {
+        self.shakes(now, self.stage)
+    }
+
+    /// How far the stage throws the view about, in meters: it is felt more than it is seen.
+    pub fn thump(&self, now: f32) -> Vec3 {
+        Vec3::new(0.3 * (now * 47.0).sin(), (now * 61.0).cos(), 0.0) * 0.016 * self.hit * self.hit * self.stage
+    }
+
+    fn shakes(&self, now: f32, share: f32) -> Transform {
+        let much = self.hit * self.hit * share;
         Transform::from_xyz(0.0, 0.007 * much * (now * 82.0).sin(), 0.0).with_rotation(Quat::from_rotation_z(0.0025 * much * (now * 67.0).sin()))
     }
 }
@@ -95,7 +115,7 @@ struct Cabinet(Rig);
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(Bass { held: std::env::args().any(|a| a == "--bass"), ..default() })
-        .add_systems(Update, (listen.before(Draw), (reach, fit, push).chain().after(Draw)).in_set(Cast));
+        .add_systems(Update, (listen.before(Draw), (reach, fit, push, tremble).chain().after(Draw).after(Remotes)).in_set(Cast));
 }
 
 fn listen(time: Res<Time<Real>>, ears: Res<Ears>, settings: Res<Settings>, game: Res<Game>, mut bass: ResMut<Bass>) {
@@ -118,14 +138,26 @@ fn listen(time: Res<Time<Real>>, ears: Res<Ears>, settings: Res<Settings>, game:
 
 type Vehicle = (&'static Transform, &'static Visibility);
 
-fn reach(settings: Res<Settings>, mut bass: ResMut<Bass>, eye: Single<&Transform, With<Eye>>, glows: Query<(&Glow, &ChildOf), Without<OnStage>>, vehicles: Query<Vehicle>) {
+fn reach(settings: Res<Settings>, game: Res<Game>, mut bass: ResMut<Bass>, eye: Single<&Transform, With<Eye>>, glows: Query<(&Glow, &ChildOf), Without<OnStage>>, vehicles: Query<Vehicle>) {
     let ways = glows.iter().filter(|(glow, _)| glow.bass().is_some_and(Rig::plays)).filter_map(|(_, on)| vehicles.get(on.parent()).ok());
     let nearest = ways.filter(|(_, shown)| **shown != Visibility::Hidden).map(|(at, _)| at.translation - eye.translation).min_by(|a, b| a.length().total_cmp(&b.length()));
     bass.loud = nearest.filter(|_| settings.big_bass).map_or((0.0, 0.0), |way| {
         let far = ((way.length() - REACH.0) / (REACH.1 - REACH.0)).clamp(0.0, 1.0);
         // Deep notes seem to come from everywhere, so never from one side only.
-        ((1.0 - far).powi(2), 0.6 * way.normalize_or_zero().dot(*eye.right()) * (way.length() / 12.0).min(1.0))
+        ((1.0 - far).powi(2), side(&eye, way))
     });
+    bass.stage = 0.0;
+    if settings.big_bass && game.world.road == Road::CarMeet {
+        let way = at(Road::CarMeet, meet::BOOTH.x, 1.0, meet::BOOTH.s) - eye.translation;
+        bass.stage = (1.0 - ((way.length() - CROWD.0) / (CROWD.1 - CROWD.0)).clamp(0.0, 1.0)).powi(2);
+        if bass.stage * STAGE > bass.loud.0 {
+            bass.loud = (bass.stage * STAGE, side(&eye, way));
+        }
+    }
+}
+
+fn side(eye: &Transform, way: Vec3) -> f32 {
+    0.6 * way.normalize_or_zero().dot(*eye.right()) * (way.length() / 12.0).min(1.0)
 }
 
 /// Puts the boxes into the cars of those who have bought them.
@@ -161,6 +193,21 @@ fn fit(
             Some(skin) => it.insert(skin.clone()),
             None => it.insert(MeshMaterial3d(look.ink.clone())),
         };
+    }
+}
+
+/// Every other car with speakers in it trembles as well: those of the others, and those that stand around. The player's own
+/// does so in `legends::tricks`, where its wheels stay on the road.
+fn tremble(time: Res<Time<Real>>, bass: Res<Bass>, glows: Query<(&Glow, &ChildOf), Without<OnStage>>, mut vehicles: Query<(&mut Transform, &Visibility), Without<PlayerCar>>) {
+    if bass.hit <= 0.02 {
+        return;
+    }
+    let now = bass.shake(time.elapsed_secs());
+    for (_, on) in glows.iter().filter(|(glow, _)| glow.bass().is_some_and(Rig::plays)) {
+        // Whatever is hidden isn't put back in its place either, and would wander off.
+        if let Ok((mut place, shown)) = vehicles.get_mut(on.parent()) && *shown != Visibility::Hidden {
+            *place = *place * now;
+        }
     }
 }
 

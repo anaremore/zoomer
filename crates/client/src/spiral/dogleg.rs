@@ -10,8 +10,9 @@ use crate::{
     art::{Rgb, Shape, Surface},
     bodywork::{Hull, RUBBER, SEAL, Top, lamp, mirror, v},
     legends::{Underglow, tubes},
-    lettering::letters,
-    scene::{CHROME, DARK, LAMP, TAIL},
+    lettering::Face,
+    livery,
+    scene::{CHROME, DARK, LAMP, PAINT, TAIL},
 };
 
 pub const PEARL: Rgb = 0xF3F1FF;
@@ -53,7 +54,7 @@ pub fn body(paint: Rgb) -> Shape {
     hull.band(&mut m, (0.13, 0.27), 0.10, |z| z < -1.95, RUBBER);
     hull.band(&mut m, (0.17, 0.30), 0.05, |z| z > 1.95, RUBBER);
     hull.band(&mut m, (0.13, 0.20), 0.05, |z| z.abs() < 0.9, RUBBER);
-    mirror(&mut m, v(0.90, 0.93, -0.38), DARK);
+    mirror(&mut m, v(0.90, 0.90, -0.38), DARK);
     // Slim lamps that look sideways, like everything here.
     m.cube(v(0.62, 0.575, -2.235), v(0.52, 0.12, 0.05), RUBBER);
     lamp(&mut m, v(0.74, 0.575, -2.245), 0.05, true, LAMP);
@@ -89,21 +90,17 @@ pub fn body(paint: Rgb) -> Shape {
         lamp(&mut m, v(x, 0.71, 2.25), 0.062, false, TAIL);
     }
     m.surface(Surface::Lit);
-    m.cube(v(0.0, 0.53, 2.265), v(0.54, 0.17, 0.05), SEAL);
+    crate::plate::pocket(&mut m, crate::plate::place(sim::CarKind::Dogleg), RUBBER);
     // The wing.
     m.cube(v(0.0, 1.235, 2.10), v(1.72, 0.035, 0.34), DARK);
     m.cube(v(0.0, 1.262, 2.26), v(1.725, 0.05, 0.03), GLOW);
     for side in [-1.0, 1.0] {
         m.cube(v(side * 0.87, 1.22, 2.10), v(0.025, 0.17, 0.40), paint);
     }
-    for (text, size, y, z) in [("DOGLEG", 0.17, 0.545, 0.02), ("18", 0.17, 0.70, 1.93)] {
-        let mut words = Shape::new();
-        letters(&mut words, text, size, DARK);
-        for side in [-1.0, 1.0] {
-            let out = hull.on_side(z, 0.62).x + 0.014;
-            m.add(&words, Transform::from_xyz(side * out, y, z).with_rotation(Quat::from_rotation_y(side * PI / 2.0)));
-        }
-    }
+    // The name fills the light half of the door, and its number is on the ends of the wing.
+    hull.wear(&mut m, &livery::line(Face::Kanit, "DOGLEG", 0.145, 0.98, DARK), (0.315, 0.035), livery::WORDS);
+    let number = livery::line(Face::Kanit, "18", 0.105, 0.3, livery::ink(paint, DARK, PAINT));
+    livery::sides(&mut m, &number, (1.22, 2.10), 0.004, |_, _| 0.8825);
     for x in [-0.42, 0.12] {
         m.rod(v(x, 0.87, -0.68), v(x + 0.36, 0.92, -0.55), 0.009, 4, RUBBER);
     }

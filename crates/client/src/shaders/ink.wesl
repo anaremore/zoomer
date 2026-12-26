@@ -73,12 +73,8 @@ struct Lamps {
 
 // Light on wet ground: a pool under each lamp with a hard edge. No lamp is mirrored.
 @if(!GHOST)
-fn wet_ground(mine: u32, base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+fn wet_ground(mine: u32, base: vec3<f32>, world: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     var color = base;
-    let up = max(eye.y - world.y, 0.0);
-    // The sky in it, more so at a glance.
-    let glance = 1.0 - up / max(length(world - eye), 0.01);
-    color = mix(color, look.wet.rgb, look.wet.a * smoothstep(0.80, 1.0, glance));
     for (var i = 0u; i < u32(all_lamps[mine].count.x); i++) {
         let place = all_lamps[mine].list[i * 2u];
         let tint = all_lamps[mine].list[i * 2u + 1u];
@@ -344,7 +340,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         if is_felt {
             color += lamplight(tag >> 8u, paint.rgb, world.xyz, in.position.xy);
         } else if paint.a > 4.5 {
-            color = wet_ground(tag >> 8u, color, world.xyz, view_bindings::view.world_position.xyz, in.position.xy);
+            color = wet_ground(tag >> 8u, color, world.xyz, in.position.xy);
         }
 }
         color = mix(color, alive.glow, alive.share);

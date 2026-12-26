@@ -46,18 +46,29 @@ Or leave the ball at home and do something else:
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/cut-up.jpg" width="100%" alt="A blue muscle car squeezes between two trucks"><br><b>Race and Cut Up</b><br>First one home wins. Or never arrive at all: Cut Up has no end, only traffic, and it pays for every gap you squeeze through.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/getaway.jpg" width="100%" alt="A pink police car closes in on the robber, whose loot flies off"><br><b>Getaway</b><br>One of you runs with the loot, the others are the police. Then somebody else is the robber.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/cut-up.jpg" width="100%" alt="A blue muscle car boosts down a busy highway"><br><b>Race and Cut Up</b><br>First one home wins. Or never arrive at all: Cut Up has no end, only traffic, and it pays for every gap you squeeze through.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/getaway.jpg" width="100%" alt="A yellow police car has a pink muscle car stopped sideways on a beach road"><br><b>Getaway</b><br>One of you runs with the loot, the others are the police. Then somebody else is the robber.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/putt-palace.jpg" width="100%" alt="A pink ball on the green, in front of a windmill"><br><b>Putt Palace</b><br>Mini golf, by golf cart. There is a windmill, of course, and a volcano.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/putt-palace.jpg" width="100%" alt="A pink ball on the green, in front of a windmill"><br><b>Mini Golf</b><br>Nine holes at Putt Palace, by golf cart. There is a windmill, of course, and a volcano.</td>
     <td width="50%" valign="top"><img src="docs/pictures/downhill.jpg" width="100%" alt="A golf cart without an engine rolls down a green mountain"><br><b>Downhill</b><br>Four rounds down a mountain without engines, in whatever is drawn for you.</td>
   </tr>
 </table>
 
-**Party Night** mixes them into five short events, and whoever is last picks a silly rule for the next one.
+**Party Night** mixes golf, races, mini golf and Cut Up into five short events, and whoever is last picks a silly rule for the next one.
 
-## Seven courses
+## Car Meet
+
+No clock and no finish line. Park, show what you drive, and walk around with your friends.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/pictures/casino.jpg" width="100%" alt="The slot machines of a casino, with an armadillo asleep on the largest one"><br><b>The Lucky Lie</b><br>Blackjack, poker and 42 slot machines, for style points. They can't be bought, only driven for.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/mall.jpg" width="100%" alt="Cars parked in front of a mall at dusk"><br><b>Fairway Mall</b><br>A parking lot at dusk, as it should be.</td>
+  </tr>
+</table>
+
+## Eight courses
 
 <table>
   <tr>
@@ -74,7 +85,10 @@ Or leave the ball at home and do something else:
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/pictures/movie-studio.jpg" width="100%" alt="The foot of a giant mole comes down on the road in front of the car"><br><b>Movie Studio</b><br>One film set after the other, and all of them are filming.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/rain.jpg" width="100%" alt="Rain, grey sky and spray behind the car"><br><b>Any of them in the rain</b><br>Less grip. More to look at.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/final-approach.jpg" width="100%" alt="A jet touches down on the runway right behind a car"><br><b>Final Approach</b><br>Through an airport and onto the runway. It is in use.</td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/pictures/rain.jpg" width="50%" alt="Rain, gray sky and spray behind the car"><br><b>Any of them in the rain</b><br>Less grip. More to look at.</td>
   </tr>
 </table>
 
@@ -87,20 +101,20 @@ Or leave the ball at home and do something else:
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/pictures/crash.jpg" width="100%" alt="A crash on the highway"><br><b>Big crashes.</b> Cars roll over, and you fly out and get to see it again in slow motion. Then you haunt the traffic for a while.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/on-foot.jpg" width="100%" alt="The driver on foot on the beach road, with traffic coming"><br><b>You can get out.</b> At any speed. Repair your car, put it back on its wheels, borrow somebody else's, or stop the traffic by standing in it. This doesn't always work.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/on-foot.jpg" width="100%" alt="The driver walks along the beach, with the car parked behind them"><br><b>You can get out.</b> At any speed. Repair your car, put it back on its wheels, borrow somebody else's, or stop the traffic by standing in it. This doesn't always work.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/pictures/match.jpg" width="100%" alt="A pink car and a motorcycle at the start of a race on the beach road, with green lights above them"><br><b>Matches for up to four,</b> with voice chat, friends, emotes, and bots for empty seats. Everybody may hit everybody's ball.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/hole.jpg" width="100%" alt="A huge orange tentacle comes out of the hole and reaches for the pink ball"><br><b>Something lives in the hole,</b> and you get to own it once you have finished every course. Fireworks are for sale.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/hole.jpg" width="100%" alt="A huge orange tentacle comes out of the hole and reaches for the pink ball"><br><b>Something lives in the hole,</b> and you get to own it once you have finished the first five courses, in golf and as a race. Fireworks are for sale.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/shop.jpg" width="100%" alt="The shop: a hot dog in sunglasses dances on the roof of a police car"><br><b>Seven cars and a shop.</b> Style points buy paint, horns, a hot dog that dances on your roof, and a helicopter that drops you off at the start. The best things have to be earned. Nothing in the shop makes you faster, except that three of the bikes cost points too, and one of those does.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/cockpit.jpg" width="100%" alt="The view from the driver's seat, with the hands on the wheel"><br><b>Made for a steering wheel,</b> with force feedback, three pedals and paddles. A gamepad or a keyboard does it too.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/shop.jpg" width="100%" alt="The shop: a hot dog in sunglasses dances on the roof of a sports car"><br><b>Seven cars and a shop.</b> Style points buy paint, horns, a hot dog that dances on your roof, and a helicopter that drops you off at the start. The best things have to be earned. Nothing in the shop makes you faster, except that three of the bikes cost points too, and one of those does.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/cockpit.jpg" width="100%" alt="The view from the driver's seat, with the hands on the wheel"><br><b>Made for a steering wheel,</b> with force feedback, three pedals, and paddles that shift. A gamepad or a keyboard does it too.</td>
   </tr>
 </table>
 
 There is music for every mode, and a commentator who is not impressed. The **leaderboards** are for this week's traffic
-and for good, and every round on them can be watched. A few legendary cars turn up in the traffic on some nights. Whoever
+and for good, and the best rounds played alone can be watched. A few legendary cars turn up in the traffic on some nights. Whoever
 steals one and finishes in it gets to keep it.
 
 ## Controls
@@ -109,12 +123,14 @@ steals one and finishes in it gets to keep it.
 | --- | --- | --- | --- |
 | Gas, brake, steer | W S, A D | triggers, left stick | pedals, wheel |
 | Handbrake | Space | A | clutch or square |
-| Boost | Shift | RB | right paddle |
-| Lob the ball | Ctrl | LB | left paddle |
+| Shift, if you want to | Q and E | X and B | paddles |
+| Boost | Shift | RB | cross |
+| Lob the ball | Ctrl | LB | L2 |
 | Lean on a bike | K and I, or pull the mouse with its left button held | left stick, back or ahead | triangle, then gas or brake |
 | Camera | Tab | Y | circle |
 | Get out, in, or steal | C | D-pad down | arrow pad up |
-| Horn | F | left stick click | cross |
+| Horn | F | left stick click | R2 |
+| Wave, dance | hold ` | hold the right stick | hold plus |
 | All of them | H | Settings, Buttons | Settings, Buttons |
 
 Everything can be changed in Settings, Buttons. **F12** saves a picture, and **F10** the last ten seconds as a video for your friends.
@@ -127,6 +143,12 @@ Everything can be changed in Settings, Buttons. **F12** saves a picture, and **F
 - [Building it](docs/BUILDING.md): what is where, tests, pictures, releases
 - [PROMPT.md](PROMPT.md): the full design
 - [Report a problem](https://github.com/anaremore/zoomer/issues)
+
+## For parents
+
+The casino plays for style points, which no money can buy, and Settings, Player turns its cards and slots off.
+On a server, players can write to each other and, once they turn it on, talk. Nobody reads along, but everybody can be muted or blocked.
+Crashes and punches are cartoonish, without blood, and some signs joke about bars.
 
 ## Licence
 

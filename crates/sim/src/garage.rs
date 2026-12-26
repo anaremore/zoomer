@@ -2,7 +2,7 @@
 //! is simply the best. Measure that with the bot after changing one:
 //! `cargo run --release -p sim --example balance`.
 
-use crate::{Kind, bike::Cycle, tricks::Stunt};
+use crate::{bike::Cycle, tricks::Stunt};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CarKind {
@@ -73,7 +73,7 @@ pub struct CarSpec {
     pub springs: f32,
     /// Multiplies the ball's speed off the bumper.
     pub power: f32,
-    /// Tonnes. Enough of it sends traffic flying: see `can_ram`.
+    /// Tonnes. Enough of it sends traffic flying.
     pub mass: f32,
     /// Losing more speed than this in one hit is a crash.
     pub crash_speed: f32,
@@ -82,13 +82,6 @@ pub struct CarSpec {
     /// What a bike has on top of that. What cars have for sliding on four wheels means
     /// nothing to it: see `bike.rs`.
     pub cycle: Option<Cycle>,
-}
-
-impl CarSpec {
-    /// Whether this car wins a collision outright instead of bumping or crashing.
-    pub fn can_ram(&self, other: Kind) -> bool {
-        self.mass >= 1.7 * other.mass()
-    }
 }
 
 impl CarKind {

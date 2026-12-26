@@ -88,7 +88,8 @@ fn read(
     let chat = &mut *chat;
     chat.busy = chat.open;
     if session.status != Status::Playing || menu.open || !session.house.chat {
-        chat.open = false;
+        // The gas too, or the car would drive on by itself in the next round.
+        (chat.open, chat.gas, chat.gas_held) = (false, false, None);
         typed.clear();
         return;
     }
@@ -294,6 +295,48 @@ fn click(session: Res<Session>, mut sounds: MessageWriter<UiSound>, mut heard: L
         let you = session.room.as_ref().map(|r| r.you);
         if fresh && last.is_some_and(|l| Some(l.from) != you) {
             sounds.write(UiSound::Move);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever types with the gas down drives on meanwhile, but not into the next round.
+    #[test]
+    fn the_gas_is_off_once_the_match_or_a_menu_ends_the_typing() {
+        let mut app = App::new();
+        app.insert_resource(Game::new(default(), default(), false))
+            .insert_resource(Menu::for_tests())
+            .insert_resource(Controls::new(false))
+            .init_resource::<Settings>()
+            .init_resource::<Session>()
+            .init_resource::<crate::lot::casino::table::Playing>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Chat>()
+            .add_message::<KeyboardInput>()
+            .add_message::<Request>()
+            .add_systems(Update, read);
+        app.world_mut().resource_mut::<Session>().house.chat = true;
+        app.world_mut().resource_mut::<Game>().hands_off = false;
+        for menu in [false, true] {
+            app.world_mut().resource_mut::<Session>().status = Status::Playing;
+            app.world_mut().resource_mut::<Menu>().open = false;
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyW);
+            keys.press(KeyCode::Enter);
+            app.update();
+            let chat = app.world().resource::<Chat>();
+            assert!(chat.open && chat.gas);
+            if menu {
+                app.world_mut().resource_mut::<Menu>().open = true;
+            } else {
+                app.world_mut().resource_mut::<Session>().status = Status::Results;
+            }
+            app.update();
+            let chat = app.world().resource::<Chat>();
+            assert!(!chat.open && !chat.gas && chat.gas_held.is_none(), "{menu}");
         }
     }
 }

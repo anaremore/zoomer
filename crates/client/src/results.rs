@@ -256,9 +256,10 @@ fn tip(car: CarKind) -> String {
     format!("Some nights {} drives here. Steal it, and finish in it to keep it", car.spec().name)
 }
 
-/// The course after this one, as in the menu.
+/// The course after this one, as in the menu, where the putting course is a mode of its own.
 pub fn next_course(road: Road) -> Road {
-    Road::EVERY[(road.place() + 1) % Road::EVERY.len()]
+    let next = Road::EVERY[(road.place() + 1) % Road::EVERY.len()];
+    if next == Road::PuttPalace { next_course(next) } else { next }
 }
 
 /// The one key that did this before there were buttons.
@@ -277,7 +278,8 @@ fn buttons(game: &Game, settings: &Settings, names: Names) -> Vec<Button> {
     }
     let mut all = vec![button(Id::Restart, "Go again", key())];
     // From the drive of the day it would write into what the player has set up.
-    if game.daily.is_none() {
+    // And there is only one for mini golf.
+    if game.daily.is_none() && game.world.putt.is_none() {
         all.push(button(Id::NextCourse, "Next course", next_course(game.world.road).name().into()));
     }
     if game.week.is_some() && !game.helped && !settings.server.is_empty() && Road::ALL.contains(&game.world.road) {

@@ -342,11 +342,7 @@ mod tests {
         let mut nonsense = me.sign(Purpose::Recording, b"hello").unwrap();
         nonsense.extend(b"hello");
         assert_eq!(open_recording(&nonsense), Err(Refused::Recording(sim::Refused::Garbage)));
-    }
 
-    #[test]
-    fn signatures_only_count_for_their_purpose() {
-        let me = Identity::new().unwrap();
         let proof = me.sign(Purpose::Recording, b"body").unwrap();
         assert_eq!(check(Purpose::Recording, &proof, b"body"), Ok(me.id()));
         // What a careless server might get us to sign without a purpose.

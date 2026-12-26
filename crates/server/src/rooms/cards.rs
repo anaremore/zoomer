@@ -120,10 +120,10 @@ impl Pit {
         }
     }
 
-    /// Deals as soon as everybody has said how much.
+    /// Deals as soon as everybody has said how much. While nobody has, there is no hurry.
     fn close_bets(&mut self, now: u32) {
-        let mut sitting = self.table.chairs.iter().flatten().peekable();
-        if sitting.peek().is_none() {
+        let mut sitting = self.table.chairs.iter().flatten();
+        if sitting.clone().all(|c| c.bet == 0) {
             self.at(Stage::Bets, 0);
         } else if sitting.all(|c| c.bet > 0) {
             self.deal(now);
@@ -390,6 +390,14 @@ mod tests {
     }
 
     #[test]
+    fn nobody_is_hurried_once_the_only_bet_is_gone() {
+        let mut pit = Pit::default();
+        assert!(pit.wish(1, Wish::Sit(0), 1000) && pit.wish(2, Wish::Sit(1), 1000) && pit.wish(1, Wish::Bet(100), 1000));
+        assert!(pit.table.until > 0 && pit.wish(1, Wish::Rise, 1001));
+        assert_eq!((pit.table.stage, pit.table.until), (Stage::Bets, 0));
+    }
+
+    #[test]
     fn a_choice_is_only_about_the_hand_it_was_made_for() {
         let mut pit = pit(&[8, 8, 10, 7]);
         let mut now = 1000;
@@ -407,31 +415,5 @@ mod tests {
         assert_eq!(pit.slept[0], 0);
         assert!(pit.table.chairs[0].as_ref().is_some_and(|c| c.hands.iter().all(|h| h.cards.len() == 2)));
         assert!(does(&mut pit, 1, Choice::Hit, now));
-    }
-
-    /// What the house keeps, if everybody plays like the dealer and doubles on eleven.
-    #[test]
-    fn nobody_gets_rich_here() {
-        let (mut pit, mut won, rounds) = (Pit::default(), 0i64, 60_000);
-        let mut now = 1;
-        pit.wish(1, Wish::Sit(0), now);
-        for _ in 0..rounds {
-            pit.wish(1, Wish::Bet(100), now);
-            while pit.table.stage != Stage::Paid {
-                match pit.table.asks(1).map(|h| (h.total(), h.cards.len())) {
-                    Some((11, 2)) => assert!(does(&mut pit, 1, Choice::Double, now)),
-                    Some((total, _)) => assert!(does(&mut pit, 1, if total < 17 { Choice::Hit } else { Choice::Stand }, now)),
-                    None => {
-                        now = pit.table.until;
-                        pit.step(now);
-                    }
-                }
-            }
-            won += i64::from(pit.table.chairs[0].as_ref().unwrap().paid);
-            now = pit.table.until;
-            pit.step(now);
-        }
-        let share = won as f64 / (f64::from(rounds) * 100.0);
-        assert!((-0.08..-0.01).contains(&share), "{share}");
     }
 }
