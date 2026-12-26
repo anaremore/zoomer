@@ -20,7 +20,7 @@ use crate::{
 /// Of the left lens and the right one: the color, and its middle.
 const COLORS: [(Rgb, Rgb); 2] = [(0xFF3B46, 0xFFC4B4), (0x4C8DFF, 0xCFE4FF)];
 /// The rings around a lens: how far out each goes, and how strong it is.
-const RINGS: [(f32, f32); 3] = [(0.30, 0.34), (0.50, 0.15), (0.74, 0.05)];
+const RINGS: [(f32, f32); 3] = [(0.28, 0.34), (0.42, 0.13), (0.58, 0.025)];
 /// From here on the rings keep their size in the picture, up to so many times as large.
 const FAR: (f32, f32) = (24.0, 3.5);
 /// How strong the pool is, and how far it reaches.
