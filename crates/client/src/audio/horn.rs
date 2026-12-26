@@ -222,8 +222,31 @@ const CUCARACHA: &[(f32, f32)] = &[
 const FANFARE: &[(f32, f32)] = &[
     (1.0, 0.13), (1.0, 0.09), (1.0, 0.09), (1.26, 0.22), (1.0, 0.13), (1.26, 0.13), (1.498, 0.55), (0.0, 0.25),
 ];
+/// Three short ones and a long one, as every DJ has it.
+const HYPE: &[(f32, f32)] = &[(1.0, 0.11), (0.0, 0.03), (1.0, 0.11), (0.0, 0.03), (1.0, 0.11), (0.0, 0.03), (1.0, 0.85), (0.0, 0.35)];
+/// Four notes down, each one opened by hand, and the last of them trembles.
+const TROMBONE: &[Say] = &[
+    say(0.0, 1.0, 0.0, [380.0, 800.0, 1900.0]), say(0.05, 1.0, 0.9, [420.0, 900.0, 2000.0]), say(0.16, 1.0, 1.0, [720.0, 1500.0, 2500.0]), say(0.30, 0.995, 0.6, [420.0, 900.0, 2000.0]),
+    say(0.36, 0.944, 0.1, [380.0, 800.0, 1900.0]), say(0.41, 0.944, 0.9, [420.0, 900.0, 2000.0]), say(0.52, 0.944, 1.0, [720.0, 1500.0, 2500.0]), say(0.66, 0.94, 0.6, [420.0, 900.0, 2000.0]),
+    say(0.72, 0.891, 0.1, [380.0, 800.0, 1900.0]), say(0.77, 0.891, 0.9, [420.0, 900.0, 2000.0]), say(0.88, 0.891, 1.0, [720.0, 1500.0, 2500.0]), say(1.02, 0.888, 0.6, [420.0, 900.0, 2000.0]),
+    say(1.08, 0.841, 0.1, [380.0, 800.0, 1900.0]), say(1.13, 0.841, 1.0, [420.0, 900.0, 2000.0]), say(1.28, 0.841, 1.0, [740.0, 1500.0, 2500.0]),
+    say(1.40, 0.820, 0.9, [500.0, 1050.0, 2100.0]), say(1.52, 0.850, 1.0, [740.0, 1500.0, 2500.0]), say(1.64, 0.815, 0.85, [500.0, 1050.0, 2100.0]), say(1.76, 0.840, 0.9, [700.0, 1450.0, 2400.0]),
+    say(1.88, 0.800, 0.7, [480.0, 1000.0, 2100.0]), say(2.05, 0.770, 0.0, [380.0, 800.0, 1900.0]), say(2.40, 1.0, 0.0, [380.0, 800.0, 1900.0]),
+];
+/// A motor winds it up, and it winds down again.
+const AHOOGA: &[Say] = &[
+    say(0.0, 0.50, 0.0, [700.0, 1500.0, 2700.0]), say(0.05, 0.72, 0.8, [700.0, 1500.0, 2700.0]), say(0.20, 0.80, 0.9, [750.0, 1600.0, 2800.0]), say(0.27, 0.95, 0.5, [600.0, 1300.0, 2600.0]),
+    say(0.42, 1.55, 1.0, [850.0, 1700.0, 2900.0]), say(0.85, 1.62, 1.0, [850.0, 1700.0, 2900.0]), say(1.05, 1.0, 0.8, [700.0, 1500.0, 2700.0]), say(1.22, 0.62, 0.4, [600.0, 1300.0, 2500.0]),
+    say(1.32, 0.45, 0.0, [600.0, 1300.0, 2500.0]), say(1.75, 0.50, 0.0, [700.0, 1500.0, 2700.0]),
+];
+const MOO: &[Say] = &[
+    say(0.0, 0.80, 0.0, [220.0, 700.0, 2100.0]), say(0.18, 0.85, 0.35, [230.0, 720.0, 2100.0]), say(0.42, 1.0, 0.9, [430.0, 880.0, 2250.0]), say(0.85, 1.10, 1.0, [520.0, 980.0, 2350.0]),
+    say(1.30, 1.02, 0.9, [430.0, 850.0, 2250.0]), say(1.65, 0.82, 0.4, [320.0, 760.0, 2150.0]), say(1.85, 0.72, 0.0, [280.0, 700.0, 2100.0]), say(2.40, 0.80, 0.0, [220.0, 700.0, 2100.0]),
+];
+const BUZZ: &[(f32, f32)] = &[(1.0, 0.75), (0.0, 0.30)];
+const DING: &[(f32, f32)] = &[(1.0, 0.012), (0.0, 0.13), (1.0, 0.012), (0.0, 0.90)];
 /// What the shop sells. Only add new ones at the end.
-const BOUGHT: [Horn; 5] = [
+const BOUGHT: [Horn; 11] = [
     Horn {
         manner: Manner::Mouth(QUACK), notes: [270.0, 0.0, 0.0], bite: 150.0, bright: 300.0, body: [(900.0, 7.0, 1.6), (1700.0, 9.0, 1.7), (2900.0, 9.0, 0.9)],
         attack: 0.004, release: 0.006, sag: 0.0, rough: 0.012, growl: 0.35, level: 3.20, ..PLAIN
@@ -237,6 +260,26 @@ const BOUGHT: [Horn; 5] = [
     Horn {
         manner: Manner::Mouth(BLEAT), notes: [340.0, 0.0, 0.0], bite: 100.0, bright: 420.0, body: [(720.0, 7.0, 1.6), (1750.0, 10.0, 1.5), (2650.0, 10.0, 0.9)],
         attack: 0.006, release: 0.010, sag: 0.0, rough: 0.012, growl: 0.12, shake: (9.0, 0.6), level: 3.20, ..PLAIN
+    },
+    Horn {
+        manner: Manner::Tune(HYPE), notes: [466.2, 470.5, 554.4], bite: 170.0, bright: 1300.0, body: TRUMPET, attack: 0.008, release: 0.022, sag: 0.10, apart: 0.0, rough: 0.004, level: 1.25, ..PLAIN
+    },
+    Horn {
+        manner: Manner::Mouth(TROMBONE), notes: [293.7, 0.0, 0.0], bite: 150.0, bright: 700.0, body: [(700.0, 3.0, 1.2), (1450.0, 4.0, 1.2), (2450.0, 4.0, 0.9)],
+        attack: 0.012, release: 0.03, sag: 0.02, rough: 0.002, level: 2.2, ..PLAIN
+    },
+    Horn {
+        manner: Manner::Mouth(AHOOGA), notes: [250.0, 0.0, 0.0], bite: 170.0, bright: 420.0, body: [(800.0, 4.0, 1.4), (1600.0, 5.0, 1.4), (2800.0, 5.0, 0.8)],
+        attack: 0.010, release: 0.02, sag: 0.0, rough: 0.010, growl: 0.25, level: 3.0, ..PLAIN
+    },
+    Horn { manner: Manner::Tune(BUZZ), notes: [116.5, 118.0, 0.0], bite: 420.0, bright: 700.0, body: COIL, attack: 0.003, release: 0.012, sag: 0.0, apart: 0.0, rough: 0.001, level: 1.7, ..PLAIN },
+    Horn {
+        manner: Manner::Tune(DING), notes: [2349.0, 3730.0, 5610.0], bite: 0.3, bright: 6000.0, body: [(2349.0, 8.0, 1.0), (3730.0, 8.0, 0.6), (5610.0, 8.0, 0.35)],
+        attack: 0.003, release: 0.16, sag: 0.0, apart: 0.0, rough: 0.0, level: 1.0, ..PLAIN
+    },
+    Horn {
+        manner: Manner::Mouth(MOO), notes: [138.0, 0.0, 0.0], bite: 120.0, bright: 260.0, body: [(480.0, 6.0, 1.6), (920.0, 7.0, 1.5), (2300.0, 7.0, 1.0)],
+        attack: 0.02, release: 0.04, sag: 0.0, rough: 0.010, growl: 0.12, level: 3.6, ..PLAIN
     },
 ];
 
@@ -254,7 +297,12 @@ fn speak(all: &[Say], t: f32) -> Say {
     let next = all.iter().position(|k| k.at > t).unwrap_or(all.len() - 1).max(1);
     let (a, b) = (all[next - 1], all[next]);
     let u = smoothstep(a.at, b.at, t);
-    say(t, lerp(a.pitch, b.pitch, u), lerp(a.loud, b.loud, u), std::array::from_fn(|i| lerp(a.mouth[i], b.mouth[i], u)))
+    Say {
+        at: t,
+        pitch: lerp(a.pitch, b.pitch, u),
+        loud: lerp(a.loud, b.loud, u),
+        mouth: std::array::from_fn(|i| lerp(a.mouth[i], b.mouth[i], u)),
+    }
 }
 
 /// One trumpet, or one disk.

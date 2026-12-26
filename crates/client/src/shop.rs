@@ -334,10 +334,16 @@ pub static ITEMS: [Item; 111] = [
     earned("trail_ducks", "Ducklings", Make::Trail(trim::trail_ducks), "They think it is their mother"),
 
     item("horn_duck", "Duck", 1_250, Make::Horn(0), "Quack quack quack"),
+    item("horn_bell", "Bicycle bell", 1_500, Make::Horn(9), "Excuse me, says the truck"),
+    item("horn_cow", "Cow", 1_500, Make::Horn(10), "Outstanding in her field"),
+    item("horn_ahooga", "Ahooga", 2_000, Make::Horn(7), "Older than the road"),
+    item("horn_buzzer", "Wrong answer", 2_000, Make::Horn(8), "We are sorry, that is not correct"),
     item("horn_train", "Freight train", 2_250, Make::Horn(1), "Two miles long and not stopping"),
+    item("horn_trombone", "Sad trombone", 2_750, Make::Horn(6), "Best heard right after somebody else's mistake"),
     item("horn_cucaracha", "La Cucaracha", 3_000, Make::Horn(2), "Always plays to the end"),
     item("horn_fanfare", "Royal fanfare", 3_000, Make::Horn(3), "Make way, make way"),
     item("horn_goat", "Goat", 3_750, Make::Horn(4), "The greatest of all time"),
+    item("horn_hype", "DJ air horn", 4_500, Make::Horn(5), "Everything is a big moment now"),
 
     item("blast_fireworks", "Fireworks", 25_000, Make::Blast(&blasts::FIREWORKS), "The ball rides the last rocket, and floats home"),
     item("blast_coins", "Jackpot", 35_000, Make::Blast(&blasts::GEYSER), "The hole pays out, and pays out"),
