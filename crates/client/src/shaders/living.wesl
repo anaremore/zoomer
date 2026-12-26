@@ -214,7 +214,10 @@ fn from_below(code: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> 
         return 0.55 * step(to.y, 0.34) * step(out, 0.7);
     }
     let edge = 0.32 * dots(pixel, (1.45 - out) * 1.5) * step(0.95, out);
-    return step(abs(to.y), 0.4) * (0.42 * step(out, 0.95) + 0.55 * step(out, 0.55) + 0.85 * step(out, 0.22) + edge);
+    // From the slope it lies on, or it would end at a straight line up and down the hill.
+    // No road is that steep, but a wing on a car may be.
+    let near = step(abs(dot(to, normal)), 0.4) * step(abs(to.y), 0.25 + 0.36 * length(to.xz));
+    return near * (0.42 * step(out, 0.95) + 0.55 * step(out, 0.55) + 0.85 * step(out, 0.22) + edge);
 }
 
 // What the balls that shine add to something of this color. Their lights are ordinary ones of

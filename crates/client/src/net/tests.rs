@@ -485,7 +485,7 @@ fn whoever_is_alone_at_a_meet_can_go_right_away() {
 /// hangs, somebody who comes too late, thieves of balls, time running out and a new host.
 #[test]
 fn four_players_play_a_match() {
-    let config = server::Config { match_limit: ms(9_000), ..Default::default() };
+    let config = server::Config { match_limit: ms(14_000), ..Default::default() };
     let server = Server::start(config);
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 21)).collect();
     let setup = MatchSetup { mode: Mode::Golf, road: sim::Road::LongDrive, seed: 3, density: 0, ..MatchSetup::default() };

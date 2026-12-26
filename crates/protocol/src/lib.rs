@@ -1248,7 +1248,7 @@ impl Setup {
             return Self { mode, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Off.index(), weather: 0, contact: true, balls: true, carts: true, ..self };
         }
         if self.is_meet() {
-            return Self { mode: Mode::Race, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Off.index(), balls: true, carts: true, ..self };
+            return Self { mode: Mode::Race, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Normal.index(), balls: true, carts: true, ..self };
         }
         if self.is_getaway() {
             // Without anybody in the way, or with cars that go through each other, there is nothing to it.

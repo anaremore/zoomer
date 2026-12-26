@@ -407,9 +407,10 @@ impl World {
         self.car.damage.is_stuck()
     }
 
-    /// After a crash the car goes nowhere until somebody repairs it, wherever they can get out for that.
+    /// After a crash the car goes nowhere until somebody repairs it, wherever they can get out for that. At a meet it
+    /// limps on, unless the engine itself was hit that hard.
     pub(crate) fn break_down(&mut self, events: &mut Vec<Event>) {
-        let waits = self.harm != Harm::Off && self.putt.is_none() && self.chase.is_none() && !self.is_set_right();
+        let waits = self.harm != Harm::Off && self.putt.is_none() && self.chase.is_none() && !self.is_meet() && !self.is_set_right();
         if waits && !self.disabled() {
             self.car.damage.set(Part::Engine, WORST);
             events.push(Event::Disabled);

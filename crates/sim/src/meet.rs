@@ -1,8 +1,8 @@
 //! Car Meet: the parking lot of a mall by night, for looking at cars and for talking. `casino` is another place for it.
 //!
 //! There is nothing to win and no end, so no round here is on any leaderboard. The lot lies around the start grid, from
-//! the street behind it to the front of the mall, as wide as `HALF`. Cars drive as anywhere, in any direction, and nothing
-//! breaks. What stands about is in `SOLIDS` and `PARKED`, all of it as solid as a wall.
+//! the street behind it to the front of the mall, as wide as `HALF`. Cars drive and break as anywhere, in any
+//! direction, but nobody is thrown out or runs out of lives. What stands about is in `SOLIDS` and `PARKED`, all of it as solid as a wall.
 
 use crate::*;
 
@@ -157,12 +157,17 @@ impl World {
         self.is_meet() && self.phase == Phase::Playing && self.crashed <= 0.0 && if self.foot.is_some() { parked() } else { stands() }
     }
 
-    /// Another car takes the place of the player's own, right where it stands. See `can_swap`.
+    /// Another car takes the place of the player's own, right where it stands and as good as new. See `can_swap`.
     pub fn swap_car(&mut self, kind: CarKind) {
         if self.foot.is_none() {
             self.car = Car { x: self.car.x, s: self.car.s, yaw: self.car.yaw, ..Car::new(kind) };
         }
-        let paint = self.traffic.vehicles[self.own(self.me.into()) as usize].color;
+        let own = self.own(self.me.into());
+        self.mend(own, Damage::default());
+        if self.ride == own {
+            self.car.damage = Damage::default();
+        }
+        let paint = self.traffic.vehicles[own as usize].color;
         self.set_player(self.me.into(), kind, paint);
         self.refresh_ahead();
     }
@@ -231,10 +236,33 @@ mod tests {
                     assert!(w.car.x.abs() < HALF && (from..to).contains(&w.car.s), "{road:?} {way}: {} {}", w.car.x, w.car.s);
                     assert!(inside(road, w.car.x, w.car.s) < 0.0, "{road:?} {way}: {} {}", w.car.x, w.car.s);
                 }
-                assert_eq!(w.phase, Phase::Playing);
-                assert!(w.car.damage.is_whole());
+                assert_eq!((w.phase, w.life, w.deaths), (Phase::Playing, Life::Alive, 0));
             }
         }
+    }
+
+    #[test]
+    fn cars_break_at_a_meet_but_nobody_dies_of_it() {
+        let mut w = lot(Road::CarMeet);
+        (w.car.x, w.car.s, w.car.speed) = (0.0, TO - 12.0, 55.0);
+        let mut events = Vec::new();
+        for _ in 0..3 * TICK_RATE {
+            w.step(Input::default(), &mut events);
+        }
+        assert!(events.contains(&Event::Crash) && !w.car.damage.is_whole());
+        // On its wheels again, right there.
+        assert!(w.life == Life::Alive && w.foot.is_none() && w.crashed <= 0.0 && w.car.s > TO - 12.0, "{:?} at {}", w.life, w.car.s);
+        w.car.speed = 0.0;
+        assert!(w.can_swap());
+        w.swap_car(CarKind::Muscle);
+        assert!(w.car.damage.is_whole());
+        // On its roof with a dead engine it still gets back on its wheels.
+        w.car.damage.set(Part::Engine, damage::WORST);
+        w.car = w.car.tilted(0.0, Tilt { roll: 3.1, ..Tilt::default() });
+        for _ in 0..4 * TICK_RATE {
+            w.step(Input::default(), &mut events);
+        }
+        assert!(!w.car.is_overturned() && w.crashed <= 0.0 && w.disabled() && w.can_swap());
     }
 
     #[test]

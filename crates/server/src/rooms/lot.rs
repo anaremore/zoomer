@@ -56,6 +56,11 @@ impl Party {
         seat.playing_in = seat.car;
         if seat.ride == own {
             seat.driving = seat.car;
+            (seat.claimed, seat.last.damage) = Default::default();
+        }
+        // It is as good as new, also where nobody sits in it.
+        if let Some(news) = traffic.mend(own, sim::Damage::default()) {
+            self.tell(&[news]);
         }
     }
 

@@ -1207,7 +1207,8 @@ impl World {
 
     pub fn with_harm(mut self, harm: Harm) -> Self {
         // Nothing breaks on the endless road, whatever was asked for: there is no time to mend it. Nor without an engine.
-        self.harm = if self.is_cut_up() || self.is_downhill() || self.is_meet() { Harm::Off } else { harm };
+        // A meet has no setting for it.
+        self.harm = if self.is_cut_up() || self.is_downhill() { Harm::Off } else if self.is_meet() { Harm::Normal } else { harm };
         self
     }
 
@@ -1589,9 +1590,9 @@ impl World {
             self.fall_in(events);
             if self.crashed <= 0.0 {
                 self.crashed = 0.0;
-                // Whoever may get out turns the car over by hand.
-                let lies = self.car.is_overturned() && !self.is_set_right();
-                if (self.disabled() || lies) && !self.car.fall.caught() {
+                // Whoever may get out turns the car over by hand. Anybody else is set right, broken down or not.
+                let stays = if self.car.is_overturned() { !self.is_set_right() } else { self.disabled() };
+                if stays && !self.car.fall.caught() {
                     self.invulnerable = 2.0;
                 } else {
                     self.respawn();
@@ -1813,7 +1814,7 @@ impl World {
         }
         if self.is_meet() {
             // Right where it is, on its wheels again.
-            self.car = Car { x: self.car.x, s: self.car.s, yaw: self.car.yaw, ..Car::new(self.car.kind) };
+            self.car = Car { x: self.car.x, s: self.car.s, yaw: self.car.yaw, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
             self.invulnerable = 1.0;
             return;
         }

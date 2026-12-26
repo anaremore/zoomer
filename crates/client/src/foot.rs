@@ -920,6 +920,9 @@ pub fn prompt(game: &Game, names: Names, has_sprinted: bool, has_walked: bool) -
             let still = w.car.speed.abs() < 3.0 && w.clock > 6.0 && w.crashed <= 0.0;
             return still.then(|| format!("Stuck?  {door} Back to the start"));
         }
+        if w.is_meet() && w.disabled() && w.crashed <= 0.0 {
+            return Some(format!("Broken down.  {door} Get out and repair it    {} Take another car", names.hint(Action::Car)));
+        }
         // The tables, the snacks and the golf balls are all for people on foot.
         if w.is_meet() && !has_walked && w.clock >= WELCOME && w.car.speed.abs() < 0.5 {
             return Some(format!("{door} Get out"));

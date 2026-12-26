@@ -512,8 +512,7 @@ impl World {
     /// Whether a hit that cost the car this much speed is one bad crash.
     pub(crate) fn wrecks(&self, lost: f32) -> bool {
         let limit = self.car.kind.spec().crash_speed;
-        // Nobody has to wait for anything at a meet.
-        !self.is_meet() && lost > if self.cut.is_some() { limit * FRAIL } else { limit }
+        lost > if self.cut.is_some() { limit * FRAIL } else { limit }
     }
 
     /// What near misses and the like are multiplied by.

@@ -1874,8 +1874,8 @@ impl Party {
         state.run = protocol::Run::default();
         let clock = self.now;
         let road = sim::Road::from_index(self.setup.road);
-        // Where nothing breaks, nobody dies either.
-        let deadly = self.setup.damage != Harm::Off.index() && !self.setup.is_getaway();
+        // Where nothing breaks, nobody dies either, and neither at a meet.
+        let deadly = self.setup.damage != Harm::Off.index() && !self.setup.is_getaway() && !self.setup.is_meet();
         let is_putt = self.is_putt();
         let hole = self.setup.mode == Mode::Golf && !is_putt;
         let pushed = self.pushed_along(id, &state);
@@ -2000,6 +2000,8 @@ impl Party {
         let Some(traffic) = &mut self.traffic else { return true };
         // Where nothing breaks, nothing is broken.
         let unbreakable = self.setup.damage == Harm::Off.index();
+        // A new car is whole, and they have it before we hear that they want one. There is nothing to win with it.
+        let believed = self.setup.is_meet();
         if unbreakable && !state.damage.0.is_whole() {
             seat.strikes += 1;
             state.damage = Default::default();
@@ -2063,11 +2065,15 @@ impl Party {
                 // Nobody crashes without a dent, apart from into the hole, or a pit.
                 let crashed = |b: &Body| matches!(b, Body::Driving(c) if c.flags & CRASHED != 0);
                 let hole = (car.s as i64 - COURSE_LENGTH as i64 * 100).abs() < 15_00 || self.setup.is_putt();
-                let dented = unbreakable || state.damage != before || Part::ALL.iter().any(|p| before.0.level(*p) == WORST);
+                let dented = unbreakable || believed || state.damage != before || Part::ALL.iter().any(|p| before.0.level(*p) == WORST);
                 if crashed(&state.body) && !crashed(&seat.last.body) && !dented && !hole {
                     seat.strikes += 1;
                 }
-                seat.own_up(state, before.0);
+                if believed {
+                    seat.claimed = state.damage;
+                } else {
+                    seat.own_up(state, before.0);
+                }
             }
             (false, Body::Driving(_)) => {
                 // Only in what we let them have, and nobody can take that from them.
@@ -2082,7 +2088,11 @@ impl Party {
             (sat, Body::OnFoot(foot)) => {
                 state.ride = seat.ride;
                 if sat {
-                    seat.own_up(state, seat.last.damage.0);
+                    if believed {
+                        seat.claimed = state.damage;
+                    } else {
+                        seat.own_up(state, seat.last.damage.0);
+                    }
                     seat.work = 0;
                     if !seat.is_watching() && let Some(body) = seat.body(traffic.road(), state.tick) {
                         news.extend(traffic.abandon(seat.ride, body, state.damage.0));
@@ -2091,7 +2101,7 @@ impl Party {
                         }
                     }
                 } else {
-                    news.extend(seat.repair(traffic, state, foot));
+                    news.extend(seat.repair(traffic, state, foot, believed));
                 }
                 let wants = if let Act::Entering(vehicle) = foot.act { Some(vehicle).filter(|_| !seat.is_watching()) } else { None };
                 if let Some(old) = seat.wants.filter(|_| seat.wants != wants) {
@@ -2635,7 +2645,7 @@ impl Seat {
 
     /// On foot, parts of their last car can be mended one at a time: standing beside
     /// them, after long enough at work. Returns what everyone has to hear about it.
-    fn repair(&mut self, traffic: &mut Traffic, state: &mut State, foot: protocol::Foot) -> Option<crate::traffic::News> {
+    fn repair(&mut self, traffic: &mut Traffic, state: &mut State, foot: protocol::Foot, believed: bool) -> Option<crate::traffic::News> {
         let Body::OnFoot(before) = self.last.body else { return None };
         let steps = state.tick.saturating_sub(self.last.tick);
         let beside = |part: Part| {
@@ -2652,13 +2662,15 @@ impl Seat {
         };
         self.work = self.work.min((sim::LONGEST_FIX * 1.5) as u32 * TICK_RATE);
         let said = std::mem::replace(&mut self.claimed, state.damage);
+        // What they have said all along may be from before somebody else drove it.
+        let believed = believed && state.damage != said;
         let known = traffic.damage(self.ride).unwrap_or(self.last.damage.0);
         let free = traffic.keeper(self.ride).is_none();
         let (mut now, mut honest) = (known, true);
         for part in Part::ALL.into_iter().filter(|p| state.damage.0.level(*p) < known.level(*p)) {
             let needed = (part.fix_seconds(known.level(part)) * 0.93 * TICK_RATE as f32) as u32;
-            if state.damage.0.level(part) == 0 && beside(part) && free && self.work >= needed {
-                self.work -= needed;
+            if state.damage.0.level(part) == 0 && (believed || beside(part) && free && self.work >= needed) {
+                self.work = self.work.saturating_sub(needed);
                 now.set(part, 0);
             } else {
                 honest = false;
@@ -4937,6 +4949,14 @@ mod tests {
         let car = if t.seat(2).car == CarKind::Bus { CarKind::Taxi } else { CarKind::Bus };
         t.say(2, ToServer::Car(car.index())).unwrap();
         assert!((t.seat(2).car, t.seat(2).driving) == (car, car));
+        // Cars break there, and another one is whole. We may hear that before we hear of the other car.
+        let hurt = protocol::Damage(sim::Damage::wreck(1));
+        for damage in [hurt, protocol::Damage::default()] {
+            t.wait(0.5);
+            let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+            t.say(2, play(State { tick: tick_at(start, t.now), damage, ..t.last(2) })).unwrap();
+            assert!(t.last(2).damage == damage && t.seat(2).strikes == 0);
+        }
         t.say(1, ToServer::Leave).unwrap();
         t.wait(0.5);
         let again = t.enter("Late", join(&code, "")).unwrap();

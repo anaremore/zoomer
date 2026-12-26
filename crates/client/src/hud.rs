@@ -352,7 +352,11 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 Backed,
                 Node { padding: UiRect::axes(px(14), px(2)), ..fits.clone() },
                 BackgroundColor(Color::NONE),
-                children![(write(Label::Next, false, 24.0, CREAM), TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) })],
+                children![(
+                    Label::Next,
+                    Node { max_width: percent(100), ..default() },
+                    Marked { waits: true, ..Marked::new("", Style { size: 24.0, heavy: false, color: CREAM, shadow: 2.0, center: true, wrap: true }) },
+                )],
             ),
         ],
     ));
@@ -868,6 +872,12 @@ fn rest(game: Res<Game>, time: Res<Time>, mut quiet: Local<f32>, mut away: Local
     dials.set_if_neq(place);
 }
 
+/// Nobody is in a hurry in the casino, at a table or with a club in their hands.
+pub fn minds_the_car(w: &sim::World, playing: &table::Playing, golfer: &tee::Golfer) -> bool {
+    let inside = w.road == sim::Road::Casino && w.foot.is_some_and(|f| f.s > sim::casino::FRONT);
+    !inside && !playing.sits() && !golfer.plays()
+}
+
 fn visibility(
     menu: Res<Menu>,
     game: Res<Game>,
@@ -890,9 +900,7 @@ fn visibility(
     }
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     hud.set_if_neq(show(!menu.open && !game.onlooker));
-    // Nobody is in a hurry in the casino.
-    let inside = game.world.road == sim::Road::Casino && game.world.foot.is_some_and(|f| f.s > sim::casino::FRONT);
-    speed.set_if_neq(show(!inside && !playing.sits() && !golfer.plays()));
+    speed.set_if_neq(show(minds_the_car(&game.world, &playing, &golfer)));
     let ending = game.ending();
     dials.set_if_neq(show(game.wreck.is_none() && game.intro().is_none() && ending.is_none() && !game.film.is_rolling()));
     // Slides away in the last moments, as the camera settles behind the car.

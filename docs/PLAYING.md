@@ -170,7 +170,9 @@ talk. Choose it as the mode in a lobby, or alone to look around, and then the pl
 a casino in the desert, The Driving Range, a cinema for cars, or The Loft, the roof of a parking garage downtown.
 
 - **Come and go:** the host can start with nobody else there, and friends who join the lobby later drive right in.
-- Cars can push each other but nothing breaks, unless contact is turned off. You can get out and walk, but there are no fists.
+- Cars break and crash as on any road, but nobody is thrown out, and nobody runs out of lives. After a crash the car is back
+  on its wheels where it was. Repair it, or take another one, which is as good as new.
+- Cars of others only touch yours if contact is on. You can get out and walk, but there are no fists.
 - **Back to the lobby** in the menu ends it for everybody, and only the host has it. Anybody can leave.
 - Whoever does nothing at a meet with others for half an hour is let go.
 - Driving around there earns no style points, and nothing of it is on a leaderboard.
