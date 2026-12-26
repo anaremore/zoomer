@@ -1,7 +1,7 @@
 //! Car Meet: the parking lot of a mall at the end of the day, when the shops are closing and the cars come out.
 //!
-//! `sim::meet` says where everything solid is, and everything here stands exactly there. `shops` is the mall and
-//! what is sold on the lot. It all stands around the start grid, whose cars look at the front of the mall. The road is
+//! `sim::meet` says where everything solid is, and everything here stands exactly there. `shops` is the mall, and `yard`
+//! what stands on the lot before it. It is all around the start grid, whose cars look at the front of the mall. The road is
 //! straight there, so a place on the lot is `(x, y, -s)` in the world. All names and signs are made up.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -25,7 +25,14 @@ use crate::{
 pub mod casino;
 pub mod drive_in;
 pub mod rooftop;
-mod shops;
+mod craft;
+mod fronts;
+mod gas;
+pub mod shops;
+mod stage;
+mod truck;
+mod wing;
+pub mod yard;
 
 const CYAN: Rgb = 0x4FE3EA;
 const AMBER: Rgb = 0xFFBE45;
@@ -93,13 +100,13 @@ pub fn floor(x: f32, s: f32) -> f32 {
 pub fn build() -> Vec<Piece> {
     let mut lamps: Vec<Lamp> = meet::LAMPS.iter().map(|l| lamp((l.x, l.high, l.s), LAMPLIGHT_DIM, 0.45, 19.0)).collect();
     let pumps = (meet::PUMPS[0].x + meet::PUMPS[1].x) / 2.0;
-    lamps.extend([-154.0, -146.0].map(|s| lamp((pumps, shops::CANOPY, s), 0xC9AE8C, 1.5, 12.0)));
+    lamps.extend([-154.0, -146.0].map(|s| lamp((pumps, gas::CANOPY, s), 0xC9AE8C, 1.5, 12.0)));
     let mut ground = ground();
     let mut mall = Shape::new();
     shops::mall(&mut mall, &mut lamps);
     let mut stands = Shape::new();
-    shops::stands(&mut stands, &mut lamps);
-    lamps_and_trees(&mut stands);
+    yard::stands(&mut stands, &mut lamps);
+    yard::lamps_and_trees(&mut stands);
     let around = around();
     parked(Road::CarMeet, &mut ground);
     vec![Piece { shape: ground, lamps, afar: &[] }, mall.into(), stands.into(), around.into()]
@@ -194,40 +201,6 @@ fn ground() -> Shape {
     m
 }
 
-/// The tall lamps with their two arms, and the trees in tubs.
-fn lamps_and_trees(m: &mut Shape) {
-    for it in meet::LAMPS {
-        let foot = v(it.x, 0.0, -it.s);
-        m.lathe(foot, &[(0.5, 0.0), (0.5, 0.85), (0.42, 0.95), (0.0, 0.95)], 12, |i| if i == 0 { AMBER } else { CONCRETE });
-        m.rod(foot + Vec3::Y * 0.9, foot + Vec3::Y * it.high, 0.11, 7, STEEL);
-        for side in [-1.0, 1.0] {
-            let head = foot + v(side * 1.5, it.high, 0.0);
-            m.rod(foot + Vec3::Y * (it.high - 0.5), head, 0.06, 5, STEEL);
-            m.cube(head + v(side * 0.2, 0.05, 0.0), v(1.2, 0.18, 0.5), STEEL);
-            m.glowing().cube(head + v(side * 0.2, -0.07, 0.0), v(1.0, 0.08, 0.4), 0xFFF1CE).lit();
-        }
-    }
-    for (i, it) in meet::TUBS.into_iter().enumerate() {
-        let foot = v(it.x, 0.0, -it.s);
-        m.cube(foot + Vec3::Y * 0.5, v(it.half_width * 1.8, 1.0, it.half_length * 1.8), CONCRETE);
-        m.cube(foot + Vec3::Y * 1.02, v(it.half_width * 1.95, 0.14, it.half_length * 1.95), CREAM);
-        m.cube(foot + Vec3::Y * 1.1, v(it.half_width * 1.6, 0.06, it.half_length * 1.6), 0x5A4148);
-        m.rod(foot + Vec3::Y, foot + v(0.1, 3.1, 0.0), 0.13, 7, 0x6E4F52);
-        m.surface(Surface::Leaves);
-        for (k, (x, y, z, r)) in [(0.0, 4.2, 0.0, 1.35), (0.85, 3.6, 0.35, 0.95), (-0.8, 3.7, -0.3, 1.0)].into_iter().enumerate() {
-            m.blob(foot + v(x, y, z), v(r, r * 0.85, r), 0.22, (i * 5 + k) as i32, [0x3F7A60, 0x4E8A66, 0x356A58][k]);
-        }
-        m.glowing();
-        for k in 0..16 {
-            let a = k as f32 * 2.4;
-            let up = k as f32 / 15.0;
-            let out = 1.55 * (up * PI).sin().max(0.35);
-            m.sphere(foot + v(a.cos() * out, 3.1 + up * 2.1, a.sin() * out), Vec3::splat(0.06), (3, 5), |_, _| WARM);
-        }
-        m.lit();
-    }
-}
-
 /// How the cars of others are painted. Cars that are what they are by their paint keep it.
 fn paint(kind: CarKind, i: usize) -> Rgb {
     const PAINTS: [Rgb; 11] =
@@ -288,32 +261,7 @@ fn around() -> Shape {
         let x = -416.0 + i as f32 * 12.0;
         m.floor((x, x + 5.0), (street - 0.1, street + 0.1), 0.0, AMBER);
     }
-    // Hedges towards the street and along the right, on a low wall.
-    let mut hedge = |a: Vec3, b: Vec3, seed: i32| {
-        let (long, way) = ((b - a).length(), (b - a).normalize());
-        let turn = Quat::from_rotation_arc(Vec3::X, way);
-        let mut it = Shape::new();
-        it.cube(v(long / 2.0, 0.28, 0.0), v(long, 0.56, 1.1), CONCRETE);
-        it.surface(Surface::Leaves);
-        let count = (long / 1.5) as i32;
-        for i in 0..count {
-            let r = |k: i32| rand(seed + i, k);
-            let x = (i as f32 + 0.5) * long / count as f32;
-            it.blob(v(x, 0.98, 0.0), v(1.0, 0.52 + r(1) * 0.12, 0.58), 0.16, seed + i, HEDGE[(r(2) * 2.0) as usize % 2]);
-        }
-        it.lit();
-        m.add(&it, Transform::from_translation(a).with_rotation(turn));
-    };
-    hedge(v(-half, 0.0, -from), v(-6.7, 0.0, -from), 0);
-    hedge(v(6.7, 0.0, -from), v(half, 0.0, -from), 100);
-    hedge(v(half + WIDE + 0.6, 0.0, -from), v(half + WIDE + 0.6, 0.0, 163.0), 200);
-    hedge(v(half + WIDE + 0.6, 0.0, 137.0), v(half + WIDE + 0.6, 0.0, -to), 300);
-    // The bar across the way out. The machine beside it takes every card but yours.
-    m.cube(v(-7.1, 0.6, -from), v(0.5, 1.2, 0.5), AMBER);
-    for i in 0..13 {
-        m.cube(v(-6.4 + i as f32, 1.0, -from), v(1.0, 0.16, 0.1), if i % 2 == 0 { CREAM } else { AMBER });
-    }
-    m.glowing().cube(v(-7.1, 0.95, -from - 0.27), v(0.3, 0.2, 0.04), CYAN).lit();
+    yard::edges(&mut m);
     // Palms along the street and on the right, and low houses with their lights on behind them.
     for i in 0..26 {
         let r = |k: i32| rand(i + 40, k);

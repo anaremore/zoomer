@@ -75,6 +75,7 @@ A new course takes an hour and a family that are not in this table, and adds its
 - **Only a landmark, a finish or the name of a place may shout**, with bulbs and rays too. Its neighbors are calm boards.
 - **Letters are flat on their board.** Thick ones with real depth are for THE BUNKER, the
   machines of the casino, and the names of Fairway Mall and The Lucky Lie.
+  Shops may have letters cut out of a sheet instead: a hand before the wall, at most 0.10 thick, flat in front, no slanted edges.
 - **No real brands, people or cars** on anything.
 - **A drawing is not the thing.** Outlines, highlights and shadows of a drawn logo become steps, depth and the game's
   own light. A star sign that looks like a sticker is not done. A machine one stands before has a body of its own.
