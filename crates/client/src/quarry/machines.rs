@@ -7,7 +7,7 @@ use super::{CREAM, DARK, ORANGE, v};
 use crate::{
     art::{Rgb, Shape, Surface},
     bodywork,
-    lettering::letters,
+    lettering::{Face, letters, letters_in},
     scene::{CHROME, TAIL},
     steel::{hazard, pin, slab},
 };
@@ -56,7 +56,7 @@ fn fittings(m: &mut Shape, sides: f32) {
         // The number, on the slope of the bed.
         let lean = (0.65_f32 / (sides - 1.75)).atan();
         let mut number = Shape::new();
-        letters(&mut number, "19", 1.15, DARK);
+        letters_in(&mut number, Face::Stencil, "19", 1.25, DARK);
         let turn = Quat::from_rotation_z(-side * lean) * Quat::from_rotation_y(side * std::f32::consts::FRAC_PI_2);
         m.add(&number, Transform::from_xyz(side * (1.55 + 0.65 * 0.52 + 0.03), 1.75 + (sides - 1.75) * 0.52, 0.55).with_rotation(turn));
     }

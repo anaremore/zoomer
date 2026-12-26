@@ -7,7 +7,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use super::{CREAM, DARK, ORANGE, v};
 use crate::{
     art::{Rgb, Shape, Surface},
-    lettering::letters,
+    lettering::{Face, letters_in},
     people::{
         Character, Slot, parts,
         rig::{self, Joint, Pose},
@@ -299,7 +299,7 @@ pub fn house() -> Shape {
     m.cube(v(0.0, 2.2, 2.2), v(3.46, 1.52, 0.06), BLACK);
     hazard(&mut m, v(0.0, 1.86, 2.93), 0.0, (2.5, 0.34));
     let mut name = Shape::new();
-    letters(&mut name, "DIVOT REPAIR", 0.42, DARK);
+    letters_in(&mut name, Face::Stencil, "DIVOT REPAIR", 0.50, DARK);
     m.add(&name, Transform::from_xyz(0.0, 2.38, 2.915));
     for side in [-1.0, 1.0] {
         let turn = Quat::from_rotation_y(side * FRAC_PI_2);
@@ -311,7 +311,7 @@ pub fn house() -> Shape {
         // Red would read as a brake light.
         m.glowing().cube(v(side * 1.32, 2.62, 2.80), v(0.30, 0.13, 0.12), ORANGE).lit();
         let mut number = Shape::new();
-        letters(&mut number, "18", 0.62, DARK);
+        letters_in(&mut number, Face::Stencil, "18", 0.72, DARK);
         if side > 0.0 {
             m.add(&number, Transform::from_xyz(1.715, 2.06, -0.45).with_rotation(turn));
         }

@@ -84,6 +84,7 @@ mod input;
 mod legends;
 mod speakers;
 mod lettering;
+mod livery;
 mod logo;
 mod lot;
 #[cfg(feature = "player")]
