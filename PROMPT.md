@@ -957,6 +957,8 @@ In this order, after the first release:
   balls, ball trails, and hit effects. Cosmetics never change how the game plays.
 - The shop has four tabs, Car, Extras, Driver and Ball, with groups under headings, and shows all
   of it, only what is theirs, or what they can afford.
+- Decided: a thing is bought once and fits every car, but every car and bike remembers what was put on it. Ball,
+  driver and the letters on the plate are the player's, and the same in all of them.
 - Some things are earned and not sold, such as the gold paint for the best ten on a leaderboard of the week.
   The shop says what to do for them and how far it is. They are for good, and only for looks,
   so only the game itself counts. Bots are nobody to beat, and what the computer drives counts for nothing.

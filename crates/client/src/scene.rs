@@ -1402,8 +1402,9 @@ fn spawn_player(
     old: Query<Entity, With<PlayerCar>>,
     mut shown: Local<Option<(CarKind, Character, Plate, Option<Rgb>, u32, Wear)>>,
 ) {
-    let (kind, who) = (game.world.car.kind, settings.worn().driver);
     let w = &game.world;
+    let (kind, mine) = (w.car.kind, settings.worn(w.own_kind()));
+    let who = mine.driver;
     // Taken from somebody else: it keeps its own paint and plate.
     let v = w.traffic.vehicles[w.ride as usize];
     let taken = w.ride != w.own(w.me as usize) && v.kind.car() == kind;
@@ -1416,7 +1417,7 @@ fn spawn_player(
         let slot = w.ride.checked_sub(w.own(0)).unwrap_or(u32::MAX) as usize;
         look.wears.get(slot).copied().unwrap_or_default()
     } else {
-        settings.worn().wear
+        mine.wear
     };
     let wear = wear.of_car();
     if *shown == Some((kind, who, plate, look.paint, which, wear)) {
@@ -1891,7 +1892,7 @@ fn trail(
     }
     let speed = (w.ball.vel.s.hypot(w.ball.vel.x) / 60.0).clamp(0.0, 1.0);
     let size = BALL_RADIUS * 0.62;
-    let wear = settings.worn().wear;
+    let wear = settings.worn(w.own_kind()).wear;
     let bought = wear.on(Shelf::Trail).is_some();
     // A comet has a tail of its own.
     let bare = !bought && wear.has("ball_comet");

@@ -795,7 +795,7 @@ impl Menu {
 
     /// What the player has on, together with what they are looking at in the shop.
     pub fn dressed(&self, settings: &Settings) -> Outfit {
-        let mut outfit = settings.outfit();
+        let mut outfit = settings.outfit_in(self.car(settings).0);
         if let Some(item) = self.tried() {
             outfit.put_on(item);
         }
@@ -1398,8 +1398,8 @@ impl Ctx<'_> {
                     knob.put(&mut self.settings, value);
                 }
             }
-            // At a meet, among those that are theirs. See `change_cars`.
-            Id::Car if self.menu.over_play() => {
+            // In the shop and at a meet, among those that are theirs. See `change_cars`.
+            Id::Car if self.menu.over_play() || self.page() == Some(Page::Shop) => {
                 if let Some(car) = self.settings.next_car(by) {
                     self.settings.car = car;
                 }

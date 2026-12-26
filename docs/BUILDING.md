@@ -111,7 +111,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
   To add something, add one entry after the last of its kind, with its shape in `trim.rs`,
   `people/parts.rs`, `people/glasses.rs`, `people/moves.rs`, `audio/horn.rs` or `epic`.
-  `Shelf::aisle` says which tab of the page its kind is on. The page, saving, and showing it to the other players
+  `Shelf::aisle` says which tab of the page its kind is on, and with it whether it stays on the car (Car and Extras) or goes
+  along from car to car. `Settings::outfit_in` says what shows in a car. The page, saving, and showing it to the other players
   follow from there. `cargo run -- --showroom FILE --car 0 --wear "gold flames donut"` takes a picture.
 - What is earned and not sold: `FEATS` in `crates/client/src/feats.rs` has a line for each, with the name of its
   counter in the settings file, the item, what to do, how often, and what counts. The item itself is an

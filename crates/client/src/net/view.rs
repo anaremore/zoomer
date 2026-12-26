@@ -320,10 +320,10 @@ fn color_of(session: &Session, id: u8) -> usize {
     color.min(COLORS.len() - 1)
 }
 
-fn wear_of(session: &Session, settings: &Settings, id: u8) -> Wear {
+fn wear_of(session: &Session, settings: &Settings, own: CarKind, id: u8) -> Wear {
     let Some(room) = &session.room else { return default() };
     if room.you == id {
-        return settings.worn().wear;
+        return settings.worn(own).wear;
     }
     room.players.iter().find(|p| p.id == id).map_or(default(), |p| p.wear)
 }
@@ -346,7 +346,7 @@ fn paint_own(
 ) {
     let mine = session.room.as_ref().filter(|_| in_match(&session));
     let paint = mine.map_or(COLORS.len(), |room| color_of(&session, room.you));
-    let wear = settings.worn().wear;
+    let wear = settings.worn(game.world.own_kind()).wear;
     // Whose own car stands where follows from its color.
     let w = &game.world;
     let on: [(Wear, Plate); sim::PLAYERS] = std::array::from_fn(|slot| {
@@ -422,7 +422,7 @@ fn dress(
                 it.wheels = wheels.map(|(home, wheel)| (home, meshes.add(wheel.build()))).collect();
             }
         }
-        let (color, wear) = (color_of(&session, r.id), wear_of(&session, &settings, r.id));
+        let (color, wear) = (color_of(&session, r.id), wear_of(&session, &settings, w.own_kind(), r.id));
         let ball = Some((color, wear.of_ball())).filter(|(_, wear)| *wear != Wear::default());
         if it.ball != ball {
             it.ball = ball;

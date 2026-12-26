@@ -85,8 +85,9 @@ apron a jet engine blows across the road from the left every 12 seconds. It move
 
 ## Style points
 
-They buy things in the shop, and nothing in there makes you faster, except that a bike rides like a bike. You earn them
-in every mode, for driving close and for doing well at what the mode is about:
+They buy things in the shop, and nothing in there makes you faster, except that a bike rides like a bike. What you buy fits
+every car and bike, and each keeps its own on. Your ball, your driver and the letters on your plate are the same in all of
+them. You earn points in every mode, for driving close and for doing well at what the mode is about:
 
 - **Everywhere:** near misses, cutting through traffic, drifts, jumps and tricks on a bike, 300 for a win, and something for every round
   that you finish.

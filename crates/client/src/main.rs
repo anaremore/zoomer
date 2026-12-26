@@ -767,7 +767,9 @@ fn main() -> AppExit {
         settings.driver = people::cast::look(who);
     }
     if let Some(wear) = value("--wear") {
-        settings.wear = shop::Wear::from_text(&wear);
+        // On all of them, as a round may be one in a cart.
+        let wear = shop::Wear::from_text(&wear);
+        CarKind::GARAGE.into_iter().for_each(|car| settings.looks.put(car, wear));
     }
     if let Some(view) = value("--view").and_then(|v| v.parse().ok()) {
         settings.view = settings::View::Chase.step(view);
@@ -803,7 +805,7 @@ fn main() -> AppExit {
     let album = menu_shots.as_ref().map(|dir| std::path::Path::new(dir).join("pictures"));
     let only = value("--car").and(Some(settings.car));
 
-    let wear = settings.wear;
+    let wear = settings.outfit().wear;
     let mut app = App::new();
     app
         .add_plugins(
@@ -1161,7 +1163,7 @@ fn advance(
                 game.tally,
                 &game.purse,
                 counts.then_some(before),
-                settings.worn().wear.blast().is_some() && !game.world.is_out() && game.world.putt.is_none(),
+                settings.worn(game.world.own_kind()).wear.blast().is_some() && !game.world.is_out() && game.world.putt.is_none(),
             ));
             game.leftover = 0.0;
         }
