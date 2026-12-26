@@ -728,6 +728,8 @@ fn take(
         let mut outfit = settings.outfit();
         card.wear.split_whitespace().filter_map(shop::find).for_each(|i| outfit.put_on(i));
         settings.set_outfit(outfit);
+        // On all of them, as a round may be one in a cart.
+        CarKind::GARAGE.into_iter().for_each(|car| settings.looks.put(car, outfit.wear));
         let setup = MatchSetup {
             mode: if card.race { Mode::Race } else { Mode::Golf },
             road: Road::from_index(card.road),

@@ -505,8 +505,12 @@ fn others_see_every_car_with_its_own_things_on() {
     bots[0].ask(Request::SetReady(true));
     bots[0].ask(Request::Start);
     run(&mut bots, 5, |b| b[0].session.status == Status::Playing);
+    run(&mut bots, 5, |b| wears(b, "cow"));
+    let before = bots[0].room().wears();
     bots[0].ask(Request::SetCar(CarKind::Muscle));
     run(&mut bots, 5, |b| wears(b, "gold") && b[0].me().car == CarKind::Muscle);
+    // A clip of what went on before shows the car they had then, with what was on that one.
+    assert_eq!(bots[0].room().clone().as_worn(&before).wears(), before);
 }
 
 /// Everything that can happen in a match, in one: a lost connection, a computer that
