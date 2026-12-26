@@ -577,7 +577,7 @@ fn about(m: &mut Shape) {
 // ------------------------------------------------------------------- People
 
 pub fn crowd() -> Vec<Vec<Seat>> {
-    let who = |i: i32| Character::random(i as u32 * 47 + 10_007);
+    let who = |i: i32| Character::bystander(i as u32 * 47 + 10_007);
     let mut out = Vec::new();
     // At the wall with the best view, and behind those who hit.
     for (i, (x, s, turn)) in [

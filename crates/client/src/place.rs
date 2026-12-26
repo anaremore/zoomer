@@ -1156,7 +1156,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
                 let place = beside(ROAD, -14.5 - (i % 2) as f32 * 0.95 - rand(n, 8) * 0.3, 0.12, s, 0.5 * rand(n, 9));
                 let way = [Way::Wave, Way::Any, Way::Film, Way::Wave, Way::Any][(i + k) as usize % 5];
                 let holds = [Holds::Nothing, Holds::Nothing, Holds::Cup][(n % 3) as usize];
-                Seat::new(Character::random(n as u32 * 37 + 5), place, way).with(holds)
+                Seat::new(Character::bystander(n as u32 * 37 + 5), place, way).with(holds)
             })
             .collect()
     };

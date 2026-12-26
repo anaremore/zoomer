@@ -94,7 +94,7 @@ pub fn build() -> Vec<Piece> {
 
 pub fn crowd() -> Vec<Vec<Seat>> {
     const WAYS: [Way; 7] = [Way::Any, Way::Film, Way::Nod, Way::Any, Way::Call, Way::Wave, Way::Fan];
-    let who = |i: i32| Character::random(i as u32 * 41 + 7013);
+    let who = |i: i32| Character::bystander(i as u32 * 41 + 7013);
     let edge = meet::HALF + 1.0;
     let mut outside = Vec::new();
     for i in (0..26).filter(|i| i % 4 != 2) {

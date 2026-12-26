@@ -544,7 +544,7 @@ fn outside(m: &mut Shape) {
 }
 
 pub fn crowd() -> Vec<Seat> {
-    let who = |i: i32| Character::random(i as u32 * 59 + 9301);
+    let who = |i: i32| Character::bystander(i as u32 * 59 + 9301);
     let on = |i: usize, along: f32, k: f32, turn: f32| stand(BOOTHS[i].x + along, 0.56, BOOTHS[i].s - k * 0.9, turn);
     let gordy = Character::from_text("body=tall; skin=plain:peach; hair=short:blond; hat=visor:mint/cream; top=argyle:mint/navy; bottoms=chinos:stone/stone; shoes=golf:cream/ink");
     vec![

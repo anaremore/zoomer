@@ -266,7 +266,7 @@ pub fn brews(t: f32) -> Pose {
 }
 
 pub fn crowd() -> Vec<Seat> {
-    let who = |i: i32| Character::random(i as u32 * 53 + 12_011);
+    let who = |i: i32| Character::bystander(i as u32 * 53 + 12_011);
     let mut out = Vec::new();
     // Toby and Fran, who bought the same jacket on different days.
     for (i, (x, turn, way)) in [(-0.8f32, -FRAC_PI_2, Way::Nod), (0.8, FRAC_PI_2, Way::Nod)].into_iter().enumerate() {

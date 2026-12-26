@@ -189,7 +189,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
             .map(|i| {
                 let side = if i % 2 == 0 { -1.0 } else { 1.0 };
                 let place = beside(ROAD, side * (15.0 + (i % 3) as f32 * 0.9), 0.0, 1246.0 + i as f32 * 2.3, 0.5);
-                Seat::new(Character::random(4100 + i as u32 * 37), place, [Way::Wave, Way::Dance, Way::Film][i % 3])
+                Seat::new(Character::bystander(4100 + i as u32 * 37), place, [Way::Wave, Way::Dance, Way::Film][i % 3])
             })
             .collect(),
     );

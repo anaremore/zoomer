@@ -322,23 +322,7 @@ fn member(i: usize, way: Way, at: Transform) -> Seat {
     let frame = parts::build(&who).0;
     let mut chain = Shape::new();
     chain.ring(v(0.0, frame.torso - 0.20, -frame.chest.1 - 0.035), 0.05, 0.02, GOLD);
-    let mut eyes = Shape::new();
-    match way {
-        Way::Spy => binoculars(&mut eyes, v(0.0, 0.22, -0.23)),
-        Way::Call => {
-            eyes.cube(v(0.17, 0.20, -0.04), v(0.02, 0.17, 0.08), DARK);
-            eyes.glowing().cube(v(0.158, 0.20, -0.04), v(0.004, 0.14, 0.065), CYAN).lit();
-        }
-        _ => {}
-    }
-    Seat::new(who, at, way).wearing(Joint::Torso, chain).wearing(Joint::Head, eyes)
-}
-
-fn binoculars(m: &mut Shape, at: Vec3) {
-    for side in [-1.0, 1.0] {
-        m.rod(at + v(side * 0.05, 0.0, 0.05), at + v(side * 0.06, 0.0, -0.16), 0.045, 8, DARK);
-        m.rod(at + v(side * 0.06, 0.0, -0.16), at + v(side * 0.06, 0.0, -0.165), 0.036, 8, CYAN);
-    }
+    Seat::new(who, at, way).wearing(Joint::Torso, chain)
 }
 
 /// Everybody who watches the street, and those at the start and at the hole who came to be seen.
@@ -383,7 +367,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     // In line for tacos.
     all.push((0..4).map(|i| {
         let way = [Way::Any, Way::Nod, Way::Any, Way::Film][i as usize];
-        Seat::new(Character::random(i * 71 + 9), stand(16.6 - (i % 2) as f32 * 0.2, 0.14, 1057.0 + i as f32 * 1.1, right + 0.4 * i as f32 - 0.6), way)
+        Seat::new(Character::bystander(i * 71 + 9), stand(16.6 - (i % 2) as f32 * 0.2, 0.14, 1057.0 + i as f32 * 1.1, right + 0.4 * i as f32 - 0.6), way)
     }).collect());
     all
 }

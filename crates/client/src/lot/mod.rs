@@ -359,7 +359,7 @@ fn around() -> Shape {
 /// They keep to the sidewalks, where no car can get at them.
 pub fn crowd() -> Vec<Vec<Seat>> {
     const WAYS: [Way; 9] = [Way::Any, Way::Nod, Way::Film, Way::Fan, Way::Any, Way::Call, Way::Wave, Way::Dance, Way::Nod];
-    let who = |i: i32| Character::random(i as u32 * 37 + 4021);
+    let who = |i: i32| Character::bystander(i as u32 * 37 + 4021);
     let edge = meet::HALF + 1.0;
     let mut left = Vec::new();
     let mut right = Vec::new();

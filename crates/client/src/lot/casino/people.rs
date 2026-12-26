@@ -30,17 +30,8 @@ fn drinks() -> Shape {
     m
 }
 
-/// A putter, down to the floor.
-fn putter() -> Shape {
-    let mut m = Shape::new();
-    m.rod(v(0.0, 0.02, 0.0), v(0.0, -0.20, 0.0), 0.018, 6, 0x3F3935);
-    m.rod(v(0.0, -0.20, 0.0), v(0.0, -0.78, 0.0), 0.010, 5, CHROME);
-    m.cube(v(0.02, -0.79, 0.0), v(0.05, 0.05, 0.16), 0xC9D2D6);
-    m
-}
-
 pub fn guests() -> Vec<Seat> {
-    let who = |i: i32| Character::random(i as u32 * 53 + 9011);
+    let who = |i: i32| Character::bystander(i as u32 * 53 + 9011);
     let mut all = Vec::new();
     for (k, i) in TAKEN.into_iter().enumerate() {
         all.push(Seat::new(who(k as i32), reels::place(i) * Transform::from_xyz(0.0, 0.62, SEAT), Way::Play));
@@ -101,7 +92,7 @@ pub fn guests() -> Vec<Seat> {
     on(72, (BAR.x + BAR.half_width + 0.62, BAR.s - 0.35), (BAR.x + 5.0, BAR.s - 1.1), Way::Any, Holds::Cup);
     // THERE IS NO GOLF IN HERE, says the sign.
     let golfer = Character::from_text("body=round; skin=rosy:peach; hair=horseshoe:brown; face=moustache:brown; top=argyle:plum/amber; bottoms=checks:amber/plum; shoes=golf:cream/brown; gloves=golf:cream");
-    all.push(Seat::new(golfer, stand(PUTTS.0, 0.02, PUTTS.1 - 0.52, 0.0), Way::Putt).wearing(Joint::HandR, putter()));
+    all.push(Seat::new(golfer, stand(PUTTS.0, 0.02, PUTTS.1 - 0.52, 0.0), Way::Putt));
     staff_about(&mut all);
     // One stands right beside them: only what their shape doesn't need goes.
     all.into_iter().map(|it| it.simpler(0.002).indoors()).collect()
@@ -135,10 +126,19 @@ const PUTTS: (f32, f32) = (11.6, -98.3);
 
 /// Small things for whoever walks around with open eyes. All of it is flat on the floor or on something that is there.
 pub fn left_behind(m: &mut Shape) {
-    // A green of one's own, with a hole that is a little too far away.
+    // A green of one's own, with a hole that is a little too far away and a rim behind it that brings the ball back. Where it
+    // rolls is in `crowd.wesl`.
     let (x, z) = (PUTTS.0, -PUTTS.1);
-    m.floor((x - 2.1, x + 0.6), (z - 0.36, z + 0.36), 0.030, CREAM);
-    m.floor((x - 2.06, x + 0.56), (z - 0.32, z + 0.32), 0.033, 0x3F8F5C);
+    m.floor((x - 2.23, x + 0.6), (z - 0.36, z + 0.36), 0.030, CREAM);
+    m.floor((x - 2.19, x + 0.56), (z - 0.32, z + 0.32), 0.033, 0x3F8F5C);
+    let rim = |i: i32| (i as f32 / 10.0 * PI).sin_cos();
+    for i in 0..10 {
+        let at = |(sin, cos): (f32, f32)| v(x - 1.75 - sin * 0.37, 0.055, z - cos * 0.22);
+        // A little too long, so that no gap is left between two of them.
+        let (a, b) = (at(rim(i)), at(rim(i + 1)));
+        let more = (b - a) * 0.09;
+        m.rod(a - more, b + more, 0.025, 6, CREAM);
+    }
     let hole = |m: &mut Shape, c: Vec3| {
         let p = |i: i32, r: f32, up: f32| c + v((i as f32 / 14.0 * TAU).cos() * r, up, (i as f32 / 14.0 * TAU).sin() * r);
         for i in 0..14 {
@@ -148,7 +148,7 @@ pub fn left_behind(m: &mut Shape) {
     };
     hole(m, v(x - 1.75, 0.034, z));
     let ball = |m: &mut Shape, at: Vec3| _ = m.sphere(at, Vec3::splat(0.042), (6, 9), |_, _| 0xFBF4E4);
-    for (dx, dz) in [(-1.55, 0.13), (-1.93, -0.10), (-1.60, -0.20), (-0.10, 0.0)] {
+    for (dx, dz) in [(-1.38, 0.26), (-2.13, -0.25), (-1.46, -0.27)] {
         ball(m, v(x + dx, 0.075, z + dz));
     }
     // The same in the lounge: three feet short, as always.

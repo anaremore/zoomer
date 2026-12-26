@@ -259,7 +259,7 @@ pub fn bathers() -> Vec<Seat> {
     let spots = [(-14.0, 14.3, 0.0, Way::Any), (-9.6, 4.7, 0.0, Way::Wave), (-1.4, 0.0, 3.4, Way::Wave), (2.6, 0.0, 4.4, Way::Film), (9.9, 0.0, 4.4, Way::Any)];
     let seat = |(i, (x, y, z, way)): (usize, (f32, f32, f32, Way))| {
         let place = lido_place() * Transform::from_xyz(x, FLOOR + y, z).with_rotation(Quat::from_rotation_y(PI));
-        Seat::new(Character::random(1300 + i as u32 * 23), place, way).with(if i == 4 { Holds::Cup } else { Holds::Nothing })
+        Seat::new(Character::bystander(1300 + i as u32 * 23), place, way).with(if i == 4 { Holds::Cup } else { Holds::Nothing })
     };
     spots.into_iter().enumerate().map(seat).collect()
 }

@@ -23,13 +23,17 @@ use crate::{
     audio::{GameEvent, gladness},
     clips::Cast,
     palace,
-    people::{Character, rig::{self, Joint}},
+    people::{Character, Slot, rig::{self, Joint}},
     scene::{Ground, Look},
     track::{at, facing},
 };
 
 /// The same as in `crowd.wesl`.
 const MOST: usize = 240;
+/// So many people with phones take turns with the light, see `photo` in `crowd.wesl`.
+const SHOTS: usize = 23;
+/// What hangs from a person besides the limbs, as in `crowd.wesl`: the light of a phone, the phone, and somebody's ball and club.
+const EXTRAS: usize = 4;
 
 pub type Lively = ExtendedMaterial<Ink, Crowd>;
 
@@ -124,7 +128,8 @@ pub enum Way {
     Lean,
     /// Arms folded, hard to impress, and in time with the music.
     Nod,
-    /// Films whoever comes by, with a flash now and then.
+    /// Takes pictures, one at a time and with a look at each, and films whoever comes by. They always have a phone, those
+    /// with a call to finish too, and lookouts have binoculars: see `kit`.
     Film,
     /// Looks down the road through binoculars.
     Spy,
@@ -140,7 +145,7 @@ pub enum Way {
     Polish,
     /// A tray on the right hand, beside the shoulder.
     Serve,
-    /// Over a ball, with both hands on a club, and never quite ready.
+    /// Putts a ball that never goes in, and looks at it all the way. The club fits somebody round.
     Putt,
 }
 
@@ -237,7 +242,7 @@ impl Rows {
                 let row = (i % 3 == 1) as u8 as f32;
                 let x = side * (self.x + row * self.deep + r(1) * 0.2);
                 let s = s + (i as f32 * 0.8 + r(2) * 0.3) * self.apart;
-                let who = Character::random(seed * 1009 + i * 31);
+                let who = Character::bystander(seed * 1009 + i * 31);
                 let holds = if r(3) < 0.15 { Holds::Cup } else { Holds::Nothing };
                 Seat::new(who, beside(self.road, x, self.y, s, 0.25 + 0.4 * (r(4) - 0.5)), self.ways[(i as usize + seed as usize) % self.ways.len()]).with(holds)
             })
@@ -279,25 +284,90 @@ fn gear(kind: Holds, k: usize) -> Shape {
             m.rod(Vec3::new(0.0, -0.06, 0.0), Vec3::new(0.0, -0.18, 0.0), 0.012, 5, 0xC99A62);
             m.rod(Vec3::new(0.0, -0.27, -0.006), Vec3::new(0.0, -0.27, 0.006), 0.12, 12, color);
         }
-        Holds::Phone => {
-            m.cube(Vec3::new(-0.02, -0.11, 0.0), Vec3::new(0.16, 0.014, 0.085), 0x2B2440);
-            m.cube(Vec3::new(-0.06, -0.12, -0.02), Vec3::new(0.02, 0.01, 0.02), 0xBFE9FF);
-            m.glowing().cube(Vec3::new(-0.02, -0.102, 0.0), Vec3::new(0.145, 0.004, 0.072), 0xBFE9FF).lit();
-        }
         _ => {}
     }
     m
 }
 
-/// The light of a phone, seen by whoever is filmed. It is only there for a moment now and then.
+/// A phone with its back to -z, so big around its middle.
+fn phone(middle: Vec3, (wide, high): (f32, f32), k: usize) -> Shape {
+    let mut m = Shape::new();
+    let case = [0x2B2440, 0xFBEBCF, 0x17A398][k % 3];
+    m.cube(middle, Vec3::new(wide, high, 0.016), case);
+    let lens = middle + Vec3::new(wide * 0.5 - 0.034, high * 0.5 - 0.034, -0.010);
+    m.cube(lens, Vec3::new(0.036, 0.036, 0.010), if case == 0x2B2440 { 0xBFE9FF } else { 0x2B2440 });
+    m.glowing().cube(middle + Vec3::Z * 0.009, Vec3::new(wide - 0.016, high - 0.016, 0.004), 0xBFE9FF).lit();
+    m
+}
+
+/// The light of a phone, seen by whoever is in the picture. It is only there for a moment.
 fn flash() -> Shape {
     let mut m = Shape::new();
     m.glowing();
     for i in 0..4 {
-        let turn = Quat::from_rotation_y(i as f32 * PI / 4.0);
-        let long = if i % 2 == 0 { 0.5 } else { 0.26 };
-        let p = |x: f32, z: f32| Vec3::new(-0.04, -0.14, 0.0) + turn * Vec3::new(x, 0.0, z);
-        m.quad(p(-long, 0.0), p(0.0, -0.04), p(long, 0.0), p(0.0, 0.04), 0xFFFFFF);
+        let turn = Quat::from_rotation_z(i as f32 * PI / 4.0);
+        let long = if i % 2 == 0 { 0.40 } else { 0.21 };
+        let p = |x: f32, y: f32| Vec3::new(-0.04, 0.09, -0.03) + turn * Vec3::new(x, y, 0.0);
+        m.quad(p(-long, 0.0), p(0.0, 0.035), p(long, 0.0), p(0.0, -0.035), 0xFFFFFF);
+    }
+    m
+}
+
+/// A putter as it hangs from the shoulders of somebody round who bends over it, down to the floor.
+fn putter() -> Shape {
+    let mut m = Shape::new();
+    let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+    m.rod(p(-0.003, 0.205, -0.262), p(0.021, 0.002, -0.422), 0.018, 6, 0x3F3935);
+    m.rod(p(0.021, 0.002, -0.422), p(0.072, -0.433, -0.763), 0.010, 5, 0xC9D2D6);
+    // Flat on the ground once they lean forward that far.
+    let mut head = Shape::new();
+    head.cube(Vec3::ZERO, p(0.05, 0.05, 0.16), 0xC9D2D6);
+    m.add(&head, Transform::from_xyz(0.072, -0.433, -0.763).with_rotation(Quat::from_rotation_x(0.42)));
+    m
+}
+
+/// What somebody has with them, for each joint it hangs from: what they do comes first. Nobody films with a cup.
+fn kit(way: Way, holds: Holds, k: usize, upright: bool) -> (Holds, Vec<(usize, Shape)>) {
+    let hand = Joint::HandR as usize;
+    // An umbrella is in the other hand.
+    let holds = match way {
+        Way::Film | Way::Call | Way::Spy | Way::Putt if holds == Holds::Umbrella => holds,
+        Way::Film => Holds::Phone,
+        Way::Call | Way::Spy | Way::Putt => Holds::Nothing,
+        _ => holds,
+    };
+    let mut all = vec![(hand, gear(holds, k))];
+    if holds == Holds::Umbrella {
+        all.push((Joint::Torso as usize, umbrella(k)));
+    }
+    match way {
+        Way::Call => all.push((Joint::Head as usize, {
+            let mut m = Shape::new();
+            m.add(&phone(Vec3::ZERO, (0.08, 0.17), k), Transform::from_xyz(0.165, 0.19, -0.04).with_rotation(Quat::from_rotation_y(-PI / 2.0)));
+            m
+        })),
+        Way::Spy => all.push((Joint::Head as usize, binoculars())),
+        Way::Putt => {
+            let mut ball = Shape::new();
+            ball.sphere(Vec3::ZERO, Vec3::splat(0.042), (6, 9), |_, _| 0xFBF4E4);
+            all.extend([(rig::JOINTS + 2, ball), (rig::JOINTS + 3, putter())]);
+        }
+        _ if way == Way::Film || holds == Holds::Phone => {
+            // From the palm of the right hand, which has one end of it.
+            let phone = if upright { phone(Vec3::new(-0.06, 0.06, 0.0), (0.10, 0.19), k) } else { phone(Vec3::new(-0.10, 0.05, 0.0), (0.19, 0.10), k) };
+            all.extend([(rig::JOINTS, flash()), (rig::JOINTS + 1, phone)]);
+        }
+        _ => {}
+    }
+    (holds, all)
+}
+
+fn binoculars() -> Shape {
+    let mut m = Shape::new();
+    let p = |x: f32, z: f32| Vec3::new(x, 0.22, z);
+    for side in [-1.0, 1.0] {
+        m.rod(p(side * 0.05, -0.18), p(side * 0.06, -0.39), 0.045, 8, 0x241D3A);
+        m.rod(p(side * 0.06, -0.39), p(side * 0.06, -0.395), 0.036, 8, 0xBFE9FF);
     }
     m
 }
@@ -405,9 +475,23 @@ pub fn eased(limb: &Shape, apart: f32) -> Shape {
     less
 }
 
-/// One of them, limb by limb, each still hanging from the origin. `k` is their number among all of them.
-fn one(k: usize, it: &Seat) -> (Mesh, Guest) {
-    let (frame, mut limbs) = rig::limbs(&it.who);
+/// Whether they take pictures.
+fn snaps(it: &Seat) -> bool {
+    it.way == Way::Film || it.holds == Holds::Phone
+}
+
+/// One of them, limb by limb, each still hanging from the origin. `k` is their number among all of them, and `nth` the one
+/// among those who take pictures.
+fn one(k: usize, nth: usize, it: &Seat) -> (Mesh, Guest) {
+    // Whoever is next to somebody has the light long before or after them.
+    let slot = nth * 9 % SHOTS;
+    let (holds, kit) = kit(it.way, it.holds, k, slot % 3 == 0);
+    let mut who = it.who;
+    if (holds != Holds::Nothing || kit.len() > 1) && ["rubber", "boxing"].contains(&who.part(Slot::Gloves).key) {
+        // Nothing can be held in those.
+        who.picks[Slot::Gloves as usize].part = 0;
+    }
+    let (frame, mut limbs) = rig::limbs(&who);
     if it.rough > 0.0 {
         limbs = limbs.map(|limb| eased(&limb, it.rough));
     }
@@ -418,19 +502,13 @@ fn one(k: usize, it: &Seat) -> (Mesh, Guest) {
         place: (it.at.translation - Vec3::Y * low).extend((-ahead.x).atan2(-ahead.z)),
         build: Vec4::new(frame.thigh + frame.shin + rig::ANKLE, frame.torso, frame.shoulders, frame.waist.0 * 0.5),
         limbs: Vec4::new(frame.arm, frame.forearm, frame.thigh, frame.shin),
-        who: Vec4::new(rand(k as i32, 71), f32::from(it.holds as u8), frame.head, f32::from(it.way as u8)),
+        who: Vec4::new(if snaps(it) { (slot as f32 + 0.5) / SHOTS as f32 } else { rand(k as i32, 71) }, f32::from(holds as u8), frame.head, f32::from(it.way as u8)),
     };
-    // Whoever films has a phone, umbrella or not.
-    let hand = if it.way == Way::Film { Holds::Phone } else { it.holds };
-    limbs[Joint::HandR as usize].add(&gear(hand, k), Transform::IDENTITY);
-    if it.holds == Holds::Umbrella {
-        limbs[Joint::Torso as usize].add(&umbrella(k), Transform::IDENTITY);
+    let mut extras: [Shape; EXTRAS] = std::array::from_fn(|_| Shape::new());
+    for (joint, shape) in it.wears.iter().map(|(joint, shape)| (*joint as usize, shape)).chain(kit.iter().map(|(joint, shape)| (*joint, shape))) {
+        limbs.iter_mut().chain(&mut extras).nth(joint).expect("no such joint").add(shape, Transform::IDENTITY);
     }
-    for (joint, shape) in &it.wears {
-        limbs[*joint as usize].add(shape, Transform::IDENTITY);
-    }
-    let light = if it.way == Way::Film { flash() } else { Shape::new() };
-    let parts = limbs.iter().chain([&light]).enumerate().filter(|(_, limb)| !limb.is_empty()).map(|(joint, limb)| {
+    let parts = limbs.iter().chain(&extras).enumerate().filter(|(_, limb)| !limb.is_empty()).map(|(joint, limb)| {
         let mut part = limb.build();
         part.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[k as f32, joint as f32]; part.count_vertices()]);
         part
@@ -458,7 +536,12 @@ pub fn make(seats: &[Vec<Seat>]) -> Vec<Made> {
     let count: usize = seats.iter().map(Vec::len).sum();
     assert!(count <= MOST, "{count} people, and room for {MOST}");
     // One at a time, as nearly all of them can be in the same place.
-    let mut people = build_all(seats.iter().flatten().enumerate().map(|(k, it)| move || one(k, it))).into_iter();
+    let mut phones = 0;
+    let mut people = build_all(seats.iter().flatten().enumerate().map(|(k, it)| {
+        let nth = phones;
+        phones += usize::from(snaps(it));
+        move || one(k, nth, it)
+    })).into_iter();
     let mut first = 0;
     let places = seats.iter().map(|stand| {
         let feet = || stand.iter().map(|it| it.at.translation);
@@ -515,6 +598,8 @@ struct Memory {
     /// The ball rolls, and for how long it hasn't.
     looks: bool,
     rest: f32,
+    /// The car moves.
+    rolls: bool,
     /// How many lamps are on over the start, and 4 once it has begun.
     lamps: u32,
     /// Where the car was, and how long ago it frightened somebody.
@@ -599,7 +684,7 @@ fn feel(
         let looks = it.rest < 1.6 && !w.ball.teed && w.mode == sim::Mode::Golf;
         if looks != it.looks {
             it.looks = looks;
-            now.eyes = Vec4::new(f32::from(u8::from(looks)), it.clock, 0.0, 0.0);
+            (now.eyes.x, now.eyes.y) = (f32::from(u8::from(looks)), it.clock);
             told = true;
         }
         if looks {
@@ -647,8 +732,14 @@ fn watch_car(w: &World, now: &mut Moods, it: &mut Memory, dt: f32) -> bool {
     let car = &w.car;
     let here = at(w.road, car.x, 0.0, car.s);
     let speed = (here - std::mem::replace(&mut it.car, here)) / dt.max(0.001);
+    // Nobody stares at somebody on foot, or at a car that only stands there.
+    let rolls = w.foot.is_none() && w.car.speed.abs() > if it.rolls { 2.0 } else { 4.5 };
+    let turned = rolls != std::mem::replace(&mut it.rolls, rolls);
+    if turned {
+        (now.eyes.z, now.eyes.w) = (f32::from(u8::from(rolls)), it.clock);
+    }
     if here.distance(expected(now.car, now.pace, it.clock, 1.0)) < 0.35 && now.car.w > 0.0 {
-        return false;
+        return turned;
     }
     // Not when it was put somewhere else.
     let speed = if speed.length() < 150.0 { speed } else { Vec3::ZERO };
@@ -752,6 +843,21 @@ fn on_the_green(w: &World, events: impl Iterator<Item = Event>, it: &mut Memory)
 mod tests {
     use super::*;
     use bevy::mesh::VertexAttributeValues;
+
+    /// What somebody does decides what they have, whoever put them there: nobody films or looks out with a cup, or calls
+    /// without a phone.
+    #[test]
+    fn the_right_thing_is_in_the_hand() {
+        let all = [Holds::Nothing, Holds::Cup, Holds::Fan, Holds::Phone, Holds::Umbrella];
+        for (way, joint) in [(Way::Film, rig::JOINTS + 1), (Way::Call, Joint::Head as usize), (Way::Spy, Joint::Head as usize)] {
+            for holds in all {
+                let (told, kit) = kit(way, Seat::new(Character::plain(), Transform::IDENTITY, way).with(holds).holds, 0, false);
+                let has = |at: usize| kit.iter().any(|(joint, shape)| *joint == at && !shape.is_empty());
+                assert!(has(joint), "{way:?} has nothing for it, with {holds:?}");
+                assert!(!has(Joint::HandR as usize) && ![Holds::Cup, Holds::Fan].contains(&told), "{way:?} has {holds:?} in the same hand");
+            }
+        }
+    }
 
     /// The shader finds everybody by a number that goes on from one place to the next.
     #[test]

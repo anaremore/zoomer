@@ -435,7 +435,7 @@ fn audience(hole: &Hole) -> Vec<Vec<Seat>> {
             let foot = v(((k % n) as f32 + 0.5) / n as f32 * of.half * 2.0 - of.half, 0.55 * (row + 1.0) + 0.07, -1.3 * row);
             // They look towards -z by themselves.
             let turn = Quat::from_rotation_y(PI + (rand(of.seed as i32, i as i32) - 0.5) * 0.7);
-            let who = Character::random(of.seed * 31 + i as u32 * 17 + 5);
+            let who = Character::bystander(of.seed * 31 + i as u32 * 17 + 5);
             let holds = match (rand(of.seed as i32 * 7 + i as i32, 72) * 20.0) as u8 {
                 0..3 => Holds::Cup,
                 3..5 => Holds::Fan,

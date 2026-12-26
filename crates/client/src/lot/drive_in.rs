@@ -546,7 +546,7 @@ fn around() -> Shape {
 // ------------------------------------------------------------------- People
 
 pub fn crowd() -> Vec<Vec<Seat>> {
-    let who = |i: i32| Character::random(i as u32 * 43 + 8117);
+    let who = |i: i32| Character::bystander(i as u32 * 43 + 8117);
     let mut out = Vec::new();
     for (i, (x, s)) in CHAIRS.into_iter().enumerate().filter(|(i, _)| i * 5 % 12 < 8) {
         out.push(Seat::new(who(i as i32), stand(x, 0.34, s - 0.02, 0.0), Way::Sit).with(if i % 3 == 0 { Holds::Cup } else { Holds::Nothing }));
