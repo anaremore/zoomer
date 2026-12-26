@@ -174,7 +174,11 @@ impl Hull {
 
         // Lips round the arches, and darkness inside them.
         m.surface(Surface::Lit);
-        for (at, r) in self.arches {
+        for (i, (at, r)) in self.arches.into_iter().enumerate() {
+            // Half a body has one arch, and says so twice.
+            if i > 0 && self.arches[0] == self.arches[1] {
+                continue;
+            }
             let ring = |grow: f32, out: f32| -> Vec<Vec3> {
                 (0..=14)
                     .map(|k| {
@@ -188,19 +192,33 @@ impl Hull {
             m.skin(&[ring(0.0, -0.02), ring(0.0, 0.022), ring(0.045, 0.018), ring(0.055, -0.03)], |_, _| Some(SEAL));
             let w = self.half.0;
             // The well: from the lip straight in, down to the sill at both ends, and a wall behind the wheel. Without it
-            // one looks past the darkness into the empty body.
+            // one looks past the darkness into the empty body. In front it is so far in that a wheel can turn all the way.
             let lip = ring(0.0, -0.02);
             let ends = |k: usize| v(lip[k].x, self.sill, lip[k].z);
             let edge: Vec<Vec3> = [ends(0)].into_iter().chain(lip.iter().copied()).chain([ends(14)]).collect();
-            let deep: Vec<Vec3> = edge.iter().map(|p| p.with_x(w * 0.905)).collect();
+            let deep: Vec<Vec3> = edge.iter().map(|p| p.with_x(w * if i == 0 { 0.50 } else { 0.905 })).collect();
             let foot: Vec<Vec3> = deep.iter().map(|p| p.with_y(self.sill)).collect();
             m.skin(&[foot, deep, edge], |_, _| Some(RUBBER));
-            m.block_at(w * 0.66, (self.sill, self.axle + r * 0.98), (w * 0.24, at - r * 0.98, at + r * 0.98), (w * 0.24, at - r * 0.8, at + r * 0.8), RUBBER);
+            // What is seen of it from the cabin: the same from its other side, open to the wheel.
+            let (inner, outer, low, high) = (w * 0.42, w * 0.90, self.sill, self.axle + r * 0.98);
+            let end = |x: f32, side: f32| [v(x, low, at + side * r * 0.98), v(x, high, at + side * r * 0.8)];
+            let ([a, b], [c, d]) = (end(inner, -1.0), end(inner, 1.0));
+            let ([e, f], [g, h]) = (end(outer, -1.0), end(outer, 1.0));
+            m.quad(a, c, d, b, RUBBER).quad(e, a, b, f, RUBBER).quad(c, g, h, d, RUBBER).quad(d, h, f, b, RUBBER);
         }
-        // The underside.
-        let (w, l) = self.half;
-        m.quad(v(0.0, self.sill + 0.02, -l * 0.97), v(w * 0.94, self.sill + 0.02, -l * 0.9), v(w * 0.94, self.sill + 0.02, l * 0.9), v(0.0, self.sill + 0.02, l * 0.97), RUBBER);
-        m.quad(v(0.0, self.sill, l * 0.97), v(w * 0.94, self.sill, l * 0.9), v(w * 0.94, self.sill, -l * 0.9), v(0.0, self.sill, -l * 0.97), RUBBER);
+        // The underside, open where the front wheels turn.
+        let ((w, l), (at, r)) = (self.half, self.arches[0]);
+        let (side, out) = (w * 0.50, w * 0.94);
+        let bent = l * (0.97 - 0.07 * side / out);
+        for [(x, from, to), (far, front, back)] in [
+            [(0.0, -l * 0.97, l * 0.97), (side, -bent, bent)],
+            [(side, -bent, at - r), (out, -l * 0.9, at - r)],
+            [(side, at + r, bent), (out, at + r, l * 0.9)],
+        ] {
+            let (high, low) = (self.sill + 0.02, self.sill);
+            m.quad(v(x, high, from), v(far, high, front), v(far, high, back), v(x, high, to), RUBBER);
+            m.quad(v(x, low, to), v(far, low, back), v(far, low, front), v(x, low, from), RUBBER);
+        }
         m
     }
 
@@ -499,11 +517,16 @@ pub fn grounded(m: &mut Shape, w: f32, l: f32) {
 }
 
 pub fn mirror(m: &mut Shape, at: Vec3, paint: Rgb) {
+    mirror_from(m, at - v(0.10, 0.09, 0.0), at, paint);
+}
+
+/// The same for a driver who sits high: its arm comes up from `foot`, as far as it takes to see it over the door.
+pub fn mirror_from(m: &mut Shape, foot: Vec3, at: Vec3, paint: Rgb) {
     m.surface(Surface::Paint);
     housing(m, at + v(0.10, 0.03, 0.0), DOOR_MIRROR, 0.10, paint);
     m.surface(Surface::Lit);
     // From the inside it is seen over the edge of the door, so it has to get there.
-    m.rod(at - v(0.10, 0.09, 0.0), at + v(0.06, 0.02, 0.0), 0.018, 5, SEAL);
+    m.rod(foot, at + v(0.06, 0.02, 0.0), 0.018, 5, SEAL);
 }
 
 /// Half the size of a mirror from edge to edge, and how round its corners are.
@@ -826,7 +849,7 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     for z in [-1.18, 0.02] {
         m.cube(hull.on_side(z, 0.80) + Vec3::X * 0.012, v(0.035, 0.035, 0.17), CHROME);
     }
-    mirror(&mut m, v(0.93, 1.36, -2.08), SEAL);
+    mirror_from(&mut m, v(0.83, 1.27, -2.08), v(0.93, 1.41, -2.08), SEAL);
     lamp(&mut m, v(0.62, 0.84, -2.65), 0.13, true, LAMP);
     // Lamps at the back, three in a frame.
     m.cube(v(0.80, 0.90, 2.64), v(0.21, 0.42, 0.06), SEAL);
@@ -912,9 +935,9 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     CAB.band(&mut cab, (0.50, 0.84), 0.10, |z| z < -0.6, CHROME);
     CAB.band(&mut cab, (1.26, 1.34), 0.014, |z| z.abs() < 0.85, stripe);
     lamp(&mut cab, v(0.86, 0.98, -1.19), 0.12, true, LAMP);
-    housing(&mut cab, v(1.38, 2.2, -0.86), CAB_MIRROR, 0.12, SEAL);
-    for y in [1.96, 2.44] {
-        cab.rod(v(1.1, y + 0.03, -0.82), v(1.34, y, -0.88), 0.018, 4, SEAL);
+    housing(&mut cab, v(1.38, 2.39, -0.86), CAB_MIRROR, 0.12, SEAL);
+    for (from, y) in [(1.99, 2.15), (2.62, 2.63)] {
+        cab.rod(v(1.08, from, -0.82), v(1.34, y, -0.88), 0.018, 4, SEAL);
     }
     cab.mirrored();
     cab.cube(v(0.0, 1.22, -1.2), v(1.3, 0.62, 0.05), RUBBER);
