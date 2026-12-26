@@ -192,6 +192,32 @@ pub struct Underglow {
     pub colors: [Rgb; 2],
 }
 
+/// What goes with every paint, on a car that has a second color of its own: that color, and a light to match.
+/// On a dark paint it is a pale one, and on a pale paint a deep one of the same family.
+static ACCENTS: [(Rgb, [Rgb; 2]); 14] = [
+    // From the shop.
+    (0x2A2F63, [0x7C9BFF, 0x5C84FF]),
+    (0x9FE0C4, [0x17806A, 0x4FF0C0]),
+    (0xB99AE0, [0x5B2FA0, 0xA978FF]),
+    (0xB6E03A, [0x3F6B1E, 0xB9F53C]),
+    (0xE3A92B, [0x7A4310, 0xFFC23C]),
+    (0x3B2F87, [0xB59CFF, 0x9A6CFF]),
+    (0x55303B, [0xFF8A3C, 0xFF7A2E]),
+    (0xB4BFD3, [0x3E5C94, 0x9CC4FF]),
+    (0xE9AE2F, [0x7A4310, 0xFFC23C]),
+    // Of the players. On white it keeps its own.
+    (0xFF1E8C, [0x5E1048, 0xFF5CB0]),
+    (0xFFC928, [0x8A4B0E, 0xFFC23C]),
+    (0x22D3C5, [0x0E5A66, 0x4FF0E0]),
+    (0x8A5CFF, [0xE0CCFF, 0xB08AFF]),
+    (0x5FD35A, [0x1F5E2E, 0x7CF070]),
+];
+
+/// The second color of a car in this paint and its light, or else its `own`.
+pub fn accent(paint: Rgb, own: &'static [Rgb; 2]) -> &'static [Rgb; 2] {
+    ACCENTS.iter().find(|a| a.0 == paint).map_or(own, |a| &a.1)
+}
+
 pub fn tubes(m: &mut Shape, light: &Underglow) {
     let mut it = Shape::new();
     it.glowing().cube(v(light.half.0 - 0.01, 0.125, 0.0), v(0.04, 0.03, light.half.1 * 0.8), light.colors[1]);

@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use crate::{
     art::{Rgb, Shape, Surface},
     bodywork::{Hull, RUBBER, SEAL, Top, lamp, mirror, v},
-    legends::{Underglow, tubes},
+    legends::{Underglow, accent, tubes},
     lettering::Face,
     livery,
     scene::{CHROME, DARK, LAMP, PAINT, TAIL},
@@ -18,7 +18,9 @@ use crate::{
 pub const PEARL: Rgb = 0xF3F1FF;
 pub const LIGHT: Underglow = Underglow { half: (0.94, 2.24), colors: [GLOW, 0xE4FFA0] };
 /// Nothing else on the road is this color.
-pub const GLOW: Rgb = 0xB9F53C;
+const GLOW: Rgb = 0xB9F53C;
+/// Its second color and its light, in its own paint.
+pub const OWN: [Rgb; 2] = [GLOW, GLOW];
 
 pub const HULL: Hull = Hull {
     half: (0.94, 2.24),
@@ -40,8 +42,9 @@ pub fn top(open: bool) -> Top {
 pub fn body(paint: Rgb) -> Shape {
     let hull = &HULL;
     let mut m = hull.build(paint);
+    let &[second, light] = accent(paint, &OWN);
     // The lower half dips into the color of the light.
-    hull.panel(&mut m, (-0.55, 0.62), (0.05, 0.38), GLOW);
+    hull.panel(&mut m, (-0.55, 0.62), (0.05, 0.38), second);
     m.surface(Surface::Lit);
     for z in [-0.55, 0.62] {
         hull.seam(&mut m, z, (0.05, 1.0));
@@ -60,7 +63,7 @@ pub fn body(paint: Rgb) -> Shape {
     lamp(&mut m, v(0.74, 0.575, -2.245), 0.05, true, LAMP);
     lamp(&mut m, v(0.58, 0.575, -2.255), 0.05, true, LAMP);
     m.glowing();
-    m.cube(v(0.44, 0.575, -2.265), v(0.10, 0.05, 0.02), GLOW);
+    m.cube(v(0.44, 0.575, -2.265), v(0.10, 0.05, 0.02), light);
     m.surface(Surface::Lit);
     top(true).roof(&mut m, paint);
     m.surface(Surface::Lit);
@@ -93,17 +96,17 @@ pub fn body(paint: Rgb) -> Shape {
     crate::plate::pocket(&mut m, crate::plate::place(sim::CarKind::Dogleg), RUBBER);
     // The wing.
     m.cube(v(0.0, 1.235, 2.10), v(1.72, 0.035, 0.34), DARK);
-    m.cube(v(0.0, 1.262, 2.26), v(1.725, 0.05, 0.03), GLOW);
+    m.cube(v(0.0, 1.262, 2.26), v(1.725, 0.05, 0.03), second);
     for side in [-1.0, 1.0] {
         m.cube(v(side * 0.87, 1.22, 2.10), v(0.025, 0.17, 0.40), paint);
     }
-    // The name fills the light half of the door, and its number is on the ends of the wing.
-    hull.wear(&mut m, &livery::line(Face::Kanit, "DOGLEG", 0.145, 0.98, DARK), (0.315, 0.035), livery::WORDS);
+    // The name fills the lower half of the door, and its number is on the ends of the wing.
+    hull.wear(&mut m, &livery::line(Face::Kanit, "DOGLEG", 0.145, 0.98, livery::ink(second, DARK, PAINT)), (0.315, 0.035), livery::WORDS);
     let number = livery::line(Face::Kanit, "18", 0.105, 0.3, livery::ink(paint, DARK, PAINT));
     livery::sides(&mut m, &number, (1.22, 2.10), 0.004, |_, _| 0.8825);
     for x in [-0.42, 0.12] {
         m.rod(v(x, 0.87, -0.68), v(x + 0.36, 0.92, -0.55), 0.009, 4, RUBBER);
     }
-    tubes(&mut m, &LIGHT);
+    tubes(&mut m, &if light == GLOW { LIGHT } else { Underglow { colors: [light, crate::trim::mix(light, 0xFFFFFF, 0.5)], ..LIGHT } });
     m
 }

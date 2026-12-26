@@ -97,7 +97,7 @@ impl Trick {
     fn fits(self, kind: CarKind, wear: Wear) -> bool {
         match self {
             Trick::Hop => tricks::hops(kind),
-            Trick::Glow => crate::shade::Glow::of(kind, wear).is_lit(),
+            Trick::Glow => crate::shade::Glow::of(kind, crate::garage::paint(kind), wear).is_lit(),
             Trick::Trunk => doors::has_boot(kind),
             Trick::Flames => kind == CarKind::Dogleg,
             Trick::Chute => kind == CarKind::Albatross,

@@ -3,7 +3,7 @@
 
 use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, prelude::*};
 use sim::{CarKind, Kind, Road, World, studio::PROP};
-use std::{collections::HashMap, f32::consts::PI};
+use std::{collections::HashMap, f32::consts::PI, slice::from_ref};
 
 use crate::{
     Game,
@@ -14,7 +14,7 @@ use crate::{
     clips::Cast,
     emotes::cars::{Shows, Trick},
     epic::entrance,
-    foot, legends,
+    foot, garage, legends,
     net::{Session, view},
     palace, quarry, rides,
     scene::{Draw, Eye, Look, PlayerCar, TrafficBody},
@@ -134,16 +134,16 @@ impl Glow {
         self.0.is_some()
     }
 
-    /// What was bought goes before what a car comes with.
-    pub fn of(car: CarKind, wear: Wear) -> Self {
+    /// What was bought goes before what a car comes with, which goes with its paint. `usual` is the one without a bought one.
+    pub fn of(car: CarKind, usual: Rgb, wear: Wear) -> Self {
         let own = match car {
-            CarKind::Dogleg => Some(&dogleg::LIGHT),
-            CarKind::ShotCaller => Some(&legends::caller::LIGHT),
+            CarKind::Dogleg => Some((from_ref(&legends::accent(trim::paint(wear, usual), &dogleg::OWN)[1]), dogleg::LIGHT.half)),
+            CarKind::ShotCaller => Some((&legends::caller::LIGHT.colors[..1], legends::caller::LIGHT.half)),
             _ => None,
         };
         let spec = car.spec();
         let bought = trim::underglow(wear).map(|colors| (colors, (spec.half_width, spec.half_length)));
-        Self(bought.or(own.map(|l| (&l.colors[..1], l.half))), bass::rig(car, wear))
+        Self(bought.or(own), bass::rig(car, wear))
     }
 }
 
@@ -254,17 +254,19 @@ fn lay(
             if *shown == Visibility::Hidden || vehicle.scale.x < 0.02 || vehicle.translation.distance_squared(eye.translation) > FAR * FAR {
                 return None;
             }
+            // What somebody's own car is painted if they have bought none.
+            let painted = |i: usize| w.traffic.vehicles.get(i).and_then(|v| if let Kind::Own(car) = v.kind { Some(rides::own_paint(car, v.color)) } else { None });
             // What it is, and about how far along the road.
-            let (what, wear, s) = if let Some(&TrafficBody(i)) = traffic {
+            let (what, wear, usual, s) = if let Some(&TrafficBody(i)) = traffic {
                 let v = w.traffic.vehicles.get(i)?;
-                ((v.kind, v.color), wear(i), w.shown(i)?.s)
+                ((v.kind, v.color), wear(i), painted(i), w.shown(i)?.s)
             } else if let Some(car) = remote {
                 let r = session.remotes.get(car.0)?;
                 let taken = w.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
-                (taken.map_or((Kind::Own(r.kind), 0), |v| (v.kind, v.color)), wear(r.ride as usize), r.car.s)
+                (taken.map_or((Kind::Own(r.kind), 0), |v| (v.kind, v.color)), wear(r.ride as usize), painted(r.ride as usize), r.car.s)
             } else {
                 let of = of?;
-                ((of.0, of.1), of.2, w.car.s)
+                ((of.0, of.1), of.2, painted(w.ride as usize), w.car.s)
             };
             let mut what = Model::of(what.0, what.1)?;
             if what.car.is_bike() {
@@ -274,7 +276,7 @@ fn lay(
                 shade.0 = Some(what);
                 mesh.0 = made.0.entry(what).or_insert_with(|| meshes.add(make(what).build())).clone();
             }
-            glow.set_if_neq(Glow::of(what.car, wear));
+            glow.set_if_neq(Glow::of(what.car, usual.unwrap_or(garage::paint(what.car)), wear));
             Some(stay(vehicle, spot(w, what, vehicle, s)?))
         };
         let spot = spot();
