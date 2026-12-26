@@ -582,6 +582,9 @@ fn joined(faces: &[Facet], low: Vec3, step: f32) -> Vec<Facet> {
 /// Paint without a shine: drawn as `Lit`, but still known as paint.
 pub const MATTE: f32 = 1.25;
 
+/// The other way round: shines like `Paint`, but it is chrome or the like, which no paint shop and no dent changes.
+pub const POLISHED: f32 = 2.25;
+
 /// Ground that stays where it is: drawn as `Lit`, with the marks of `ground.wesl` on it.
 const GROUND: f32 = 1.04;
 

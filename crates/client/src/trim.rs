@@ -6,7 +6,7 @@ use sim::{BALL_RADIUS, CarKind};
 use std::f32::consts::{PI, TAU};
 
 use crate::{
-    art::{Facet, MATTE, Rgb, Shape, Surface, is_living, linear, scatter},
+    art::{Facet, MATTE, POLISHED, Rgb, Shape, Surface, is_living, linear, scatter},
     bodywork::RUBBER,
     bikes, cargo, fleet, garage, rides,
     scene::{self, ACCENT, CHROME, DARK, PAINT},
@@ -118,12 +118,10 @@ pub fn turning(kind: CarKind, wear: Wear) -> Vec<(Vec3, Shape)> {
         return wheels;
     }
     if let Some(Make::Wheels(draw)) = wear.on(Shelf::Wheels).map(|i| i.make) {
-        for (place, wheel) in &mut wheels {
-            let (low, high) = wheel.bounds();
-            let half = (high.x - low.x) / 2.0 / 1.1;
+        for ((place, wheel), (_, _, radius, width)) in wheels.iter_mut().zip(garage::axles(kind).into_iter().flat_map(|a| [a; 2])) {
             let turn = Quat::from_rotation_z(-place.x.signum() * PI / 2.0);
             *wheel = Shape::new();
-            wheel.add(&draw(place.y, half), Transform::from_rotation(turn));
+            wheel.add(&draw(radius, width / 2.0), Transform::from_rotation(turn));
         }
     }
     wheels
@@ -529,38 +527,87 @@ pub fn shark(p: &mut Painter) {
 
 // ------------------------------------------------------------------ Wheels
 
+const GOLD: Rgb = 0xE8B23A;
+
+/// The rubber from the inside over the tread to the shoulder, where the side begins.
+fn rubber(r: f32, w: f32) -> [(f32, f32); 6] {
+    [(r * 0.6, -w), (r * 0.94, -w), (r, -w * 0.72), (r, w * 0.72), (r * 0.95, w * 0.98), (r * 0.90, w * 1.02)]
+}
+
 /// The rubber, and a color for the ring on its side.
 fn tire(m: &mut Shape, r: f32, w: f32, wall: Rgb) {
-    let profile = [(r * 0.6, -w), (r * 0.94, -w), (r, -w * 0.72), (r, w * 0.72), (r * 0.95, w * 0.98), (r * 0.90, w * 1.02), (r * 0.74, w * 1.02), (r * 0.68, w * 0.96)];
+    let profile = [&rubber(r, w)[..], &[(r * 0.74, w * 1.02), (r * 0.68, w * 0.96)]].concat();
     m.lathe(Vec3::ZERO, &profile, 24, |i| if i == 5 { wall } else { RUBBER });
 }
 
+/// As `Shape::lathe`, but not the same all around: `at` gets the row and which of the `sides` it is, and says how far out
+/// and how high that corner is.
+fn pressed(m: &mut Shape, rows: usize, sides: usize, at: impl Fn(usize, usize) -> (f32, f32), color: impl Fn(usize, usize) -> Option<Rgb>) {
+    let corner = |row: usize, i: usize| {
+        let ((r, y), a) = (at(row, i % sides), (i % sides) as f32 / sides as f32 * TAU);
+        v(a.cos() * r, y, -a.sin() * r)
+    };
+    let rows: Vec<Vec<Vec3>> = (0..rows).map(|row| (0..=sides).map(|i| corner(row, i)).collect()).collect();
+    m.skin(&rows, color);
+}
+
+/// Of the fifties: a rounded white band, a painted rim, and a chrome cap with a high dome and eight flutes around it.
 pub fn whitewall(r: f32, w: f32) -> Shape {
+    const BLUE: Rgb = 0x3E6E86;
+    // Darker than elsewhere, or it would be lost beside so much white.
+    const STEEL: Rgb = 0xBDB1B4;
     let mut m = Shape::new();
-    tire(&mut m, r, w, PAINT);
-    m.lathe(Vec3::ZERO, &[(r * 0.70, w * 0.95), (r * 0.66, w * 1.02), (r * 0.60, w * 0.8), (r * 0.46, w * 0.75)], 24, |_| 0x3E6E86);
-    m.lathe(Vec3::ZERO, &[(r * 0.48, w * 0.7), (r * 0.45, w * 1.0), (r * 0.24, w * 1.14), (0.0, w * 1.16)], 20, |_| CHROME);
+    m.lathe(Vec3::ZERO, &rubber(r, w), 24, |_| RUBBER);
+    m.lathe(Vec3::ZERO, &[(r * 0.91, w * 1.0), (r * 0.87, w * 1.07), (r * 0.77, w * 1.07), (r * 0.735, w * 0.97), (r * 0.70, w * 0.90)], 24, |i| if i == 3 { RUBBER } else { PAINT });
+    m.numbered(POLISHED);
+    m.lathe(Vec3::ZERO, &[(r * 0.705, w * 0.88), (r * 0.695, w * 1.06), (r * 0.665, w * 1.06), (r * 0.65, w * 0.84)], 24, |_| STEEL);
+    m.lit();
+    m.lathe(Vec3::ZERO, &[(r * 0.655, w * 0.86), (r * 0.62, w * 0.66), (r * 0.40, w * 0.62)], 24, |i| if i == 0 { 0x2C5068 } else { BLUE });
+    // The flutes are pressed into the slope between the edge of the cap and its dome.
+    m.numbered(POLISHED);
+    let cap = [(0.46, 0.62, 0.0), (0.455, 0.88, 0.0), (0.42, 0.96, 0.0), (0.38, 0.92, 0.06), (0.27, 0.91, 0.07), (0.17, 1.10, 0.0), (0.0, 1.15, 0.0)];
+    pressed(&mut m, cap.len(), 24, |row, i| {
+        let (out, y, deep) = cap[row];
+        (r * out, w * (y - if i % 3 == 0 { deep * 2.0 } else { 0.0 }))
+    }, |row, i| Some(if row == 0 || (row == 3 && i % 3 != 1) { 0x857A90 } else { STEEL }));
+    m.lit();
     m
 }
 
+/// Eight open spokes with a ridge along each, over a deep dish with the brake in it.
 pub fn golden(r: f32, w: f32) -> Shape {
-    const GOLD: Rgb = 0xE8B23A;
+    const DEEP: Rgb = 0xA06A22;
     let mut m = Shape::new();
     tire(&mut m, r, w, 0x2E2743);
-    m.lathe(Vec3::ZERO, &[(r * 0.78, w * 0.95), (r * 0.76, w * 1.06), (r * 0.66, w * 1.03), (r * 0.63, w * 0.3)], 24, |_| GOLD);
-    m.lathe(Vec3::ZERO, &[(r * 0.64, w * 0.3), (0.0, w * 0.3)], 16, |_| RUBBER);
-    m.lathe(Vec3::ZERO, &[(r * 0.17, w * 0.3), (r * 0.17, w * 1.0), (r * 0.1, w * 1.1), (0.0, w * 1.1)], 10, |i| if i == 0 { GOLD } else { DARK });
+    m.numbered(POLISHED);
+    m.lathe(Vec3::ZERO, &[(r * 0.79, w * 0.95), (r * 0.775, w * 1.10), (r * 0.72, w * 1.12), (r * 0.69, w * 1.00)], 24, |_| GOLD);
+    m.lit();
+    m.lathe(Vec3::ZERO, &[(r * 0.69, w * 1.00), (r * 0.67, w * 0.62), (r * 0.65, -w * 0.10)], 24, |i| if i == 0 { DEEP } else { DARK });
+    m.lathe(Vec3::ZERO, &[(r * 0.66, -w * 0.08), (0.0, -w * 0.08)], 16, |_| RUBBER);
+    m.lathe(Vec3::ZERO, &[(r * 0.50, -w * 0.08), (r * 0.49, w * 0.12), (r * 0.16, w * 0.12)], 16, |i| if i == 1 { 0x6A6385 } else { DARK });
+    // Wide where they leave the hub and where they meet the rim. Each side of the ridge catches the light at its own time.
+    let along = [(0.13, 0.072, 1.02), (0.42, 0.048, 1.03), (0.695, 0.085, 0.93)];
     for i in 0..8 {
-        let mut spoke = Shape::new();
-        spoke.block((w * 0.45, w * 0.96), (r * 0.055, -r * 0.66, -r * 0.1), (r * 0.038, -r * 0.66, -r * 0.1), GOLD);
-        m.add(&spoke, Transform::from_rotation(Quat::from_rotation_y(i as f32 / 8.0 * TAU)));
+        let turn = Quat::from_rotation_y(i as f32 / 8.0 * TAU);
+        for two in along.windows(2) {
+            let [a, b] = [two[0], two[1]].map(|(out, wide, y)| {
+                [(-1.0, y - 0.42), (-1.0, y - 0.10), (0.0, y), (1.0, y - 0.10), (1.0, y - 0.42)].map(|(x, y)| turn * v(x * wide * r, y * w, -out * r))
+            });
+            for k in 0..4 {
+                m.quad(a[k], a[k + 1], b[k + 1], b[k], [DEEP, GOLD, 0xF6CC60, DEEP][k]);
+            }
+        }
     }
+    m.numbered(POLISHED);
+    m.lathe(Vec3::ZERO, &[(r * 0.19, w * 0.02), (r * 0.19, w * 1.02), (r * 0.16, w * 1.08), (r * 0.125, w * 1.08)], 14, |_| GOLD);
+    m.lit();
+    m.lathe(Vec3::ZERO, &[(r * 0.13, w * 1.08), (r * 0.115, w * 1.00), (r * 0.07, w * 1.00)], 12, |_| DARK);
+    m.lathe(Vec3::ZERO, &[(r * 0.075, w * 0.98), (r * 0.065, w * 1.12), (0.0, w * 1.15)], 6, |_| GOLD);
     m
 }
 
 /// Wires that stick far out of the side, as on the slow parades of Houston.
 pub fn poke(r: f32, w: f32) -> Shape {
-    const GOLD: Rgb = 0xE8B23A;
     const WIRES: usize = 20;
     let mut m = Shape::new();
     tire(&mut m, r, w, 0xF7F1E3);
@@ -584,49 +631,105 @@ pub fn poke(r: f32, w: f32) -> Shape {
     m
 }
 
+/// A cover that is a little domed, with twelve vents. The edge before each is raised to push the air out.
 pub fn turbofan(r: f32, w: f32) -> Shape {
+    const SIDES: usize = 36;
     let mut m = Shape::new();
     tire(&mut m, r, w, 0x2E2743);
-    m.lathe(Vec3::ZERO, &[(r * 0.80, w * 0.95), (r * 0.78, w * 1.06), (r * 0.30, w * 1.13), (0.0, w * 1.13)], 24, |_| PAINT);
-    for i in 0..14 {
-        let turn = Quat::from_rotation_y(i as f32 / 14.0 * TAU);
-        // As steep as the cover, a little above it.
-        let p = |x: f32, out: f32| turn * v(x * r, w * (1.09 + (0.78 - out) / 0.48 * 0.07), -out * r);
-        m.quad(p(-0.03, 0.52), p(0.03, 0.52), p(0.03, 0.73), p(-0.03, 0.73), DARK);
+    let cover = [(0.80, 0.95), (0.785, 1.07), (0.745, 1.08), (0.71, 1.02), (0.45, 1.04), (0.39, 1.09), (0.17, 1.12)];
+    let at = |row: usize, i: usize| (r * cover[row].0, w * (cover[row].1 + if i % 3 == 2 && (3..5).contains(&row) { 0.10 } else { 0.0 }));
+    pressed(&mut m, cover.len(), SIDES, at, |row, i| match (row, i % 3) {
+        (3, 2) => None,
+        (0 | 2, _) => Some(0xB9A9A8),
+        (3, 1) => Some(0xDCC8B4),
+        _ => Some(PAINT),
+    });
+    // Down through the cover on all four sides of a vent.
+    for i in (2..SIDES).step_by(3) {
+        let corner = |row: usize, i: usize, deep: f32| {
+            let ((out, y), a) = (at(row, i % SIDES), i as f32 / SIDES as f32 * TAU);
+            v(a.cos() * out, y - deep * w, -a.sin() * out)
+        };
+        let edge = [(3, i), (3, i + 1), (4, i + 1), (4, i)];
+        for k in 0..4 {
+            let ((a, b), (c, d)) = (edge[k], edge[(k + 1) % 4]);
+            let side = if k == 1 { 0x8F83A0 } else { DARK };
+            m.quad(corner(a, b, 0.0), corner(c, d, 0.0), corner(c, d, 0.45), corner(a, b, 0.45), side);
+        }
+        let [a, b, c, d] = edge.map(|(row, i)| corner(row, i, 0.45));
+        m.quad(a, b, c, d, RUBBER);
     }
-    m.lathe(Vec3::ZERO, &[(r * 0.14, w * 1.1), (r * 0.12, w * 1.2), (0.0, w * 1.2)], 6, |_| ACCENT);
+    m.lathe(Vec3::ZERO, &[(r * 0.175, w * 1.10), (r * 0.15, w * 1.04), (0.0, w * 1.04)], 12, |_| DARK);
+    m.lathe(Vec3::ZERO, &[(r * 0.12, w * 1.04), (r * 0.115, w * 1.15), (r * 0.09, w * 1.17), (0.0, w * 1.17)], 6, |i| if i == 0 { 0xB97F1E } else { ACCENT });
     m
 }
 
+/// Half an orange: the rind around it, and eight pieces so full of juice that they bulge.
 pub fn citrus(r: f32, w: f32) -> Shape {
     let mut m = Shape::new();
-    tire(&mut m, r, w, 0xEE8A2A);
-    let flat = |a: f32, b: f32, y: f32| [(r * a, w * (y - 0.06)), (r * a, w * y), (r * b, w * y)];
-    m.lathe(Vec3::ZERO, &flat(0.78, 0.0, 1.03), 24, |_| 0xFFF1D6);
-    // Eight pieces with rounded backs.
+    m.lathe(Vec3::ZERO, &rubber(r, w), 24, |_| RUBBER);
+    let rind = [(r * 0.915, w * 0.98), (r * 0.90, w * 1.08), (r * 0.85, w * 1.13), (r * 0.80, w * 1.12), (r * 0.785, w * 1.02)];
+    m.lathe(Vec3::ZERO, &rind, 24, |i| if i == 0 { 0xC9651C } else { 0xEE8A2A });
+    m.lathe(Vec3::ZERO, &[(r * 0.79, w * 1.05), (r * 0.72, w * 0.99), (0.0, w * 0.97)], 24, |_| 0xFFF1D6);
+    m.numbered(POLISHED);
     for i in 0..8 {
         let turn = Quat::from_rotation_y((i as f32 + 0.5) / 8.0 * TAU);
-        let p = |x: f32, z: f32| turn * v(x * r, w * 1.06, -z * r);
-        let edge = [p(0.0, 0.10), p(0.20, 0.56), p(0.12, 0.655), p(0.0, 0.68), p(-0.12, 0.655), p(-0.20, 0.56)];
-        for k in 1..5 {
-            m.tri(edge[0], edge[k], edge[k + 1], if k % 2 == 0 { 0xFFB03A } else { 0xFFA42E });
+        let edge = [(0.0, 0.09), (0.125, 0.36), (0.205, 0.57), (0.13, 0.675), (0.0, 0.70), (-0.13, 0.675), (-0.205, 0.57), (-0.125, 0.36)];
+        let ring = |size: f32, y: f32| edge.map(|(x, out)| turn * v(x * size * r, w * y, -(0.46 + (out - 0.46) * size) * r));
+        let (low, high, top) = (ring(1.0, 0.96), ring(0.80, 1.09), turn * v(0.0, w * 1.14, -r * 0.47));
+        let from = m.count();
+        for k in 0..8 {
+            let next = (k + 1) % 8;
+            m.quad(low[k], low[next], high[next], high[k], 0xE98A1C).tri(high[k], high[next], top, if k % 2 == 0 { 0xFFB03A } else { 0xFFA42E });
         }
+        // Round like a cushion.
+        let middle = turn * v(0.0, w * 0.96 - r * 0.10, -r * 0.45);
+        m.bend(from, |p| p - middle);
     }
+    m.lit();
     m
 }
 
+/// A thick ring of dough. The icing has run down over its edge, further in some places than in others.
 pub fn donut(r: f32, w: f32) -> Shape {
+    const SIDES: usize = 28;
     let mut m = Shape::new();
-    tire(&mut m, r, w, 0xC98B4A);
-    let ring = [(r * 0.86, w * 0.9), (r * 0.80, w * 1.12), (r * 0.66, w * 1.3), (r * 0.50, w * 1.34), (r * 0.34, w * 1.22), (r * 0.26, w * 0.9)];
-    m.lathe(Vec3::ZERO, &ring, 24, |i| if i == 0 { 0xD9A05A } else { 0xCDB2EE });
-    m.lathe(Vec3::ZERO, &[(r * 0.27, w * 0.92), (0.0, w * 0.92)], 12, |_| RUBBER);
-    for i in 0..15 {
-        let (turn, out) = (i as f32 / 15.0 * TAU, [0.42, 0.58, 0.72][i % 3]);
+    m.lathe(Vec3::ZERO, &rubber(r, w), 24, |_| RUBBER);
+    // Across the ring, from its outer edge at 0 over the top to the hole at PI.
+    let on = |a: f32, more: f32| (r * (0.575 + a.cos() * (0.325 + more * 0.3)), w * (0.94 + a.sin() * (0.24 + more)));
+    let from = m.count();
+    m.lathe(Vec3::ZERO, &[on(0.0, 0.0), on(0.28, 0.0), on(0.70, 0.0), on(1.25, -0.03)], SIDES, |i| if i == 0 { 0xA86C34 } else { 0xD39A55 });
+    m.lathe(Vec3::ZERO, &[on(2.3, 0.0), on(2.85, 0.0), (r * 0.25, w * 0.90), (r * 0.27, w * 0.40)], 14, |i| if i == 2 { 0xA86C34 } else { 0xD39A55 });
+    let drops = [1.05, 0.45, 0.30, 0.95, 1.10, 0.90, 0.25, 0.50, 1.00, 1.08, 0.35, 0.60, 1.05, 0.75];
+    let icing = |row: usize, i: usize| {
+        let first = if i % 2 == 0 { drops[i / 2] } else { (drops[i / 2] + drops[(i / 2 + 1) % 14]) / 2.0 };
+        let last = 2.62 + (i as f32 / SIDES as f32 * TAU * 3.0).sin() * 0.20;
+        match row {
+            0 => on(first, 0.005),
+            1 => on(first + 0.07, 0.05),
+            2 => on((first + 1.55) / 2.0, 0.06),
+            3 => on(1.95, 0.06),
+            4 => on(last - 0.07, 0.05),
+            _ => on(last, 0.005),
+        }
+    };
+    pressed(&mut m, 6, SIDES, icing, |row, _| Some(if row == 0 || row == 4 { 0xA98AD0 } else { 0xCDB2EE }));
+    // As round to the light as it would be if a tire were not so flat.
+    m.bend(from, |p| {
+        let out = v(p.x, 0.0, p.z);
+        out.normalize_or_zero() * ((out.length() / r - 0.575) / 0.35) + Vec3::Y * ((p.y / w - 0.80) / 0.45).max(0.0)
+    });
+    m.lathe(Vec3::ZERO, &[(r * 0.28, w * 0.42), (0.0, w * 0.42)], 12, |_| RUBBER);
+    // They have sunk in a little.
+    for i in 0..12 {
+        let (turn, a) = ((i as f32 + scatter(i as i32, 31) * 0.5) / 12.0 * TAU, [1.38, 2.05, 1.66][i % 3]);
         let mut one = Shape::new();
-        one.cube(Vec3::ZERO, v(r * 0.045, w * 0.07, r * 0.14), [PAINT, ACCENT, 0x17A398, 0xEE8A2A][i % 4]);
-        let at = v(turn.sin() * out * r, w * if i % 3 == 2 { 1.25 } else { 1.34 }, turn.cos() * out * r);
-        m.add(&one, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(scatter(i as i32, 77) * PI)));
+        let (wide, long) = ((r * 0.030, r * 0.075), (r * 0.020, r * 0.065));
+        one.block_at(0.0, (0.0, w * 0.075), (wide.0, -wide.1, wide.1), (long.0, -long.1, long.1), [PAINT, ACCENT, 0x17A398, 0xEE8A2A][i % 4]);
+        let (out, y) = on(a, 0.015);
+        let lean = Quat::from_rotation_arc(Vec3::Y, v(a.cos() * w * 0.35, r * 0.40, 0.0).normalize());
+        let at = Transform::from_translation(v(out, y, 0.0)).with_rotation(lean * Quat::from_rotation_y(scatter(i as i32, 77) * PI));
+        m.add(&one, Transform::from_rotation(Quat::from_rotation_y(turn)) * at);
     }
     m
 }
@@ -1065,4 +1168,27 @@ pub fn trail_ducks(_: usize, _: Rgb) -> Shape {
         m.sphere(v(side * 0.56, -0.18, 0.12), v(0.14, 0.26, 0.44), (4, 6), |_, _| 0xF0B429);
     }
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shop::ITEMS;
+
+    /// There are four on each of up to six cars, and they turn right beside the bodywork.
+    #[test]
+    fn wheels_from_the_shop_are_light_and_stay_in_their_arches() {
+        let most = poke(0.36, 0.125).triangles();
+        for (item, draw) in ITEMS.iter().filter_map(|i| if let Make::Wheels(draw) = i.make { Some((i, draw)) } else { None }) {
+            // From the golf cart to the bus.
+            for (r, w) in [(0.26, 0.09), (0.36, 0.125), (0.50, 0.21)] {
+                let wheel = draw(r, w);
+                let out = wheel.bounds().1.y / w;
+                println!("{}: {} triangles, {out:.2} of half its width", item.key, wheel.triangles());
+                assert!(wheel.triangles() <= most, "{} is heavier than the wires", item.key);
+                assert!(wheel.points().all(|p| p.x.hypot(p.z) < r * 1.001), "{} is larger than its tire", item.key);
+                assert!(out < match item.key { "poke" => 9.0, "donut" => 1.3, _ => 1.18 }, "{} stands out too far", item.key);
+            }
+        }
+    }
 }
