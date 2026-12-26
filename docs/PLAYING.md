@@ -96,7 +96,9 @@ them. You earn points in every mode, for driving close and for doing well at wha
   there at the arrest, for closing in from two sides and for loot that falls out.
 - **Final Approach:** passing a suitcase on the belt closely, and being between the wheels of the jet when it lifts off.
 - **Cut Up:** near misses and cuts, times your combo. A touch ends the combo. The third touch of a car or wall sets your
-  points back to zero, but the best stretch of the run still counts. A crash ends the run.
+  points back to zero, but the best stretch of the run still counts. A crash ends the run. With friends: whoever goes
+  through the same gap within four seconds of each other gets extra points, both of them.
+- **On a motorcycle:** near misses and cuts on one wheel count one and a half times.
 - **Downhill:** seconds in a slipstream, giant balls that only just missed you, and a run without touching anything.
 
 ## Leaderboards

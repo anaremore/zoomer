@@ -57,6 +57,8 @@ const OWN: u16 = 0xff00;
 const THREAD: (f32, f32) = (2.3, 0.4);
 /// Passing somebody in the next lane this much faster pays a little too.
 const FAST: f32 = 30.0;
+/// What going through the same gap as a friend is worth, before the combo: see `together`.
+pub const TOGETHER: f32 = 100.0;
 /// So many touches, of cars or walls, and the points of a run start over at nothing.
 pub const TOUCHES: u8 = 3;
 /// Slower than this, a combo runs out three times as fast, and driving pays nothing.
@@ -327,6 +329,7 @@ impl World {
         (self.near_misses, self.cuts, self.crashes) = (0, 0, 0);
         // Nobody has seen anything of this run yet.
         self.tricks = None;
+        self.rivals.together = Default::default();
         self.end_combo();
         self.drop_drift();
         self.in_way.fill((f32::MAX, f32::MIN));
@@ -519,7 +522,7 @@ impl World {
             run.threads += 1;
             self.combo += 1;
             self.combo_left = COMBO_SECONDS;
-            let points = (120.0 * fast * self.streak()).round();
+            let points = (120.0 * fast * self.streak() * self.showing()).round();
             self.boost = (self.boost + 0.06 * fast).min(1.0);
             events.push(Event::Threaded(points));
             self.earn(points, events);
@@ -528,7 +531,7 @@ impl World {
             if self.combo > 0 {
                 self.combo_left = self.combo_left.max(COMBO_SECONDS * 0.6);
             }
-            let points = (25.0 * fast.squared() * self.streak()).round();
+            let points = (25.0 * fast.squared() * self.streak() * self.showing()).round();
             self.boost = (self.boost + 0.02 * fast).min(1.0);
             events.push(Event::Overtook(points));
             self.earn(points, events);
