@@ -582,6 +582,7 @@ impl World {
                 entered = self.enter(vehicle, t, &mut w, events);
             }
         }
+        let holds = if let Act::Entering(vehicle, _) = w.act { Some(vehicle) } else { None };
         if self.putt.is_some() {
             self.walk_on_felt(&mut w, events);
         } else {
@@ -591,6 +592,10 @@ impl World {
         // Whoever is done with a hole is in nobody's way.
         if !self.putt.is_some_and(|round| round.watching) {
             self.dodge(&mut w, events);
+        }
+        if let Some(vehicle) = holds.filter(|_| !matches!(w.act, Act::Entering(..))) {
+            // Whoever falls into the hole lets go of the door.
+            self.let_be(vehicle, self.me);
         }
         self.foot = Some(w);
         self.follow(&w);
@@ -717,6 +722,21 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whoever_falls_into_the_hole_lets_go_of_the_door() {
+        let mut w = World::new(3, 100_000.0);
+        w.phase = Phase::Playing;
+        w.car.s = COURSE_LENGTH - 3.0;
+        w.get_out(&mut Vec::new());
+        let (car, mut me) = (w.ride, Walker::at(w.car.x, w.car.s, 0.0));
+        assert!(w.grab(car, w.me, &me));
+        (me.x, me.y, me.s, me.act) = (0.0, -1.0, COURSE_LENGTH, Act::Entering(car, 0.0));
+        w.foot = Some(me);
+        w.step(Input::default(), &mut Vec::new());
+        assert!(matches!(w.foot, Some(Walker { act: Act::Tumbling(_), .. })));
+        assert_eq!(w.keeper(car), None);
+    }
 
     /// Out of a fast car beside a truck: they land against it, and never go through.
     #[test]

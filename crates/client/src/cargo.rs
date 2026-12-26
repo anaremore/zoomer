@@ -3,9 +3,10 @@
 //! They are for show: they never slow a car or move the ball.
 
 use bevy::prelude::*;
-use sim::{CarKind, Road, wrap};
+use sim::{CarKind, Life, Road, wrap};
 
 use crate::{
+    film::Aside,
     Burst, Game,
     art::{Rgb, Shape, scatter},
     clips::Cast,
@@ -419,6 +420,8 @@ struct Piece(usize);
 struct Hold {
     kind: Option<CarKind>,
     hole: Option<usize>,
+    /// Whether we were dead.
+    dead: bool,
     /// Whether it lies in the cup or in a pit.
     down: bool,
     things: Vec<(Thing, State)>,
@@ -440,8 +443,11 @@ fn carry(
     mut meshes: ResMut<Assets<Mesh>>,
     car: Query<&Visibility, (With<PlayerCar>, Without<Piece>)>,
     mut pieces: Query<(Entity, &Piece, &mut Transform, &mut Visibility)>,
-    mut hold: Local<Hold>,
+    (mut hold, mut aside): (Local<Hold>, Local<Aside<Hold>>),
+    // The pieces that there are, in whichever world.
+    mut made: Local<Option<CarKind>>,
 ) {
+    aside.turn(game.film.take(), &mut hold);
     let game = &mut *game;
     let (w, hold) = (&game.world, &mut *hold);
     let kind = w.car.kind;
@@ -449,13 +455,14 @@ fn carry(
     let hole = w.putt.as_ref().map(|round| round.hole);
     let tough = if hole.is_some() { ON_FELT } else { 1.0 };
     let down = crate::palace::is_down(w);
-    if hold.kind != Some(kind) || w.time < hold.time || hold.hole != hole || hold.down && !down {
-        let changed = hold.kind != Some(kind);
+    // Nor does a car come back from the dead without its load.
+    let was_dead = std::mem::replace(&mut hold.dead, matches!(w.life, Life::Dying(_)));
+    if hold.kind != Some(kind) || w.time < hold.time || hold.hole != hole || hold.down && !down || was_dead && !hold.dead {
         (hold.kind, hold.hole, hold.down) = (Some(kind), hole, false);
         hold.before = None;
         hold.things =
             things(kind).into_iter().map(|t| (t, State::Tied(Vec3::ZERO, Vec3::ZERO, 0.0))).collect();
-        if changed {
+        if made.replace(kind) != Some(kind) {
             pieces.iter().for_each(|(e, ..)| commands.entity(e).despawn());
             for (i, (thing, _)) in hold.things.iter().enumerate() {
                 let mut m = Shape::new();

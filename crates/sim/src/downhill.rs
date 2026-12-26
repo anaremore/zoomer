@@ -277,6 +277,19 @@ mod tests {
         }
     }
 
+    /// The time in the air counts for the car that was in it, not for the one that comes after the wreck.
+    #[test]
+    fn nobody_is_paid_for_a_flight_that_ended_in_a_wreck() {
+        let mut w = World::with_mode(1, crate::SPACINGS[crate::NO_TRAFFIC as usize], Mode::Race).with_road(Road::Downhill);
+        w.phase = Phase::Playing;
+        (w.car.s, w.car.speed, w.car.fall.y) = (600.0, 20.0, Road::Downhill.floor(w.car.x, 600.0) + 40.0);
+        (0..TICK_RATE / 4).for_each(|_| w.step(Input::default(), &mut Vec::new()));
+        let mut events = Vec::new();
+        w.crash(&mut events);
+        (0..3 * TICK_RATE).for_each(|_| w.step(Input::default(), &mut events));
+        assert!(w.crashed <= 0.0 && w.car.speed > 8.0 && !events.iter().any(|e| matches!(e, Event::Flew(..))), "{events:?}");
+    }
+
     /// Whoever is stuck begins again, on their wheels and without a crash. Nobody does it on the way.
     #[test]
     fn stuck_cars_begin_again() {

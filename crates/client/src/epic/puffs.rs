@@ -13,6 +13,7 @@ use bevy::{
 };
 
 use crate::{
+    film::Aside,
     Game,
     art::{Palette, Rgb, linear},
     clips::Cast,
@@ -229,9 +230,12 @@ fn draw(
     eye: Single<&Transform, With<Eye>>,
     shop_eye: Option<Single<&Transform, (With<ShopEye>, Without<Eye>)>>,
     mut sheets: Query<(&Sheet, &Mesh3d, &MeshMaterial3d<Paper>, &mut Visibility)>,
-    mut last: Local<f32>,
+    (mut last, mut aside): (Local<f32>, Local<(Aside<Vec<(Puff, f32)>>, Aside<f32>)>),
     mut shown: Local<Option<courses::Hour>>,
 ) {
+    let clip = game.film.clip();
+    aside.0.turn(clip, &mut puffs.list);
+    aside.1.turn(clip, &mut last);
     if game.world.time < *last {
         puffs.clear();
     }

@@ -346,6 +346,10 @@ pub fn by_hole(w: &World, x: f32, y: f32, on: f32) -> Vec3 {
 /// Says so when the legendary car of the course comes into sight.
 pub fn rumor(mut game: ResMut<Game>, mut told: Local<bool>) {
     let w = &game.world;
+    // It would be said on the board of the real round.
+    if game.film.is_rolling() {
+        return;
+    }
     if w.phase != Phase::Playing {
         *told = false;
         return;

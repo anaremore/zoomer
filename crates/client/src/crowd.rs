@@ -18,6 +18,7 @@ use bevy::{
 use sim::{COUNTDOWN, COURSE_LENGTH, Event, HALF_ROAD, Life, Phase, Road, World, putt::CUP_RADIUS};
 
 use crate::{
+    film::Aside,
     Game,
     art::{Facet, Ink, Shape, build_all, scatter},
     audio::{GameEvent, gladness},
@@ -92,6 +93,12 @@ pub struct Mood {
     pub age: f32,
     /// How glad they are, 0..1.
     pub much: f32,
+}
+
+impl Default for Mood {
+    fn default() -> Self {
+        Self { kind: Kind::Calm, age: 0.0, much: 0.0 }
+    }
 }
 
 impl Mood {
@@ -203,7 +210,7 @@ impl Seat {
 
 pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Lively>::default())
-        .insert_resource(Mood { kind: Kind::Calm, age: 0.0, much: 0.0 })
+        .init_resource::<Mood>()
         .add_systems(Startup, gather)
         .add_systems(Update, (dress, feel).chain().after(crate::scene::Draw).in_set(Cast));
 }
@@ -520,6 +527,8 @@ struct Memory {
     /// Where the car was, and how long ago it frightened somebody.
     car: Vec3,
     calm: f32,
+    /// What the material was told last.
+    told: Option<Moods>,
 }
 
 /// Something that people have seen: what they feel, how much of it, and how far from where. 0 is everywhere.
@@ -550,11 +559,18 @@ fn feel(
     mut all: ResMut<Assets<Lively>>,
     mut mood: ResMut<Mood>,
     mut it: Local<Memory>,
+    mut aside: Local<(Aside<Memory>, Aside<Mood>)>,
 ) {
+    let clip = game.film.clip();
+    aside.1.turn(clip, &mut mood);
+    let turned = aside.0.turn(clip, &mut it);
     let w = &game.world;
     let Some(old) = all.get(&audience.0) else { return };
     let mut now = old.extension.all;
     let mut told = false;
+    if turned && let Some(was) = it.told {
+        (now, told) = (Moods { guests: now.guests, ..was }, true);
+    }
     let clock = time.elapsed_secs_wrapped();
     if game.paused {
         it.behind = clock - it.clock;
@@ -576,7 +592,7 @@ fn feel(
         mood.age += dt;
         let here = (w.road, w.putt.as_ref().map_or(0, |round| round.hole));
         if it.here != Some(here) {
-            *it = Memory { clock: it.clock, behind: it.behind, here: Some(here), ..default() };
+            *it = Memory { clock: it.clock, behind: it.behind, here: Some(here), told: it.told, ..default() };
             // On the putting course those of the last hole and of the next one have better things to do.
             now.here = w.putt.as_ref().map(|round| round.map()).map_or(EVERYWHERE, |hole| Vec4::new(-hole.to - 12.0, -hole.from + 2.0, 0.0, 0.0));
             (now.eyes, now.car, now.pace) = (Vec4::ZERO, Vec4::ZERO, Vec4::ZERO);
@@ -622,6 +638,9 @@ fn feel(
         if let Some(light) = light {
             it.base.look = light;
         }
+    }
+    if told {
+        it.told = Some(now);
     }
 }
 

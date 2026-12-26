@@ -12,7 +12,7 @@ use crate::{
     art::{Rgb, Shape},
     audio::{Play, shots},
     epic::puffs::{self, Puff, Puffs},
-    film::Named,
+    film::{Aside, Named},
     net::{Session, Status},
     scene::{Ground, Look},
     settings::Settings,
@@ -132,7 +132,9 @@ pub fn run(
     mut play: MessageWriter<Play>,
     // Seconds since the end, and how much paper is due.
     mut since: Local<(Option<f32>, f32)>,
+    mut aside: Local<Aside<(Option<f32>, f32)>>,
 ) {
+    aside.turn(game.film.clip(), &mut since);
     if game.world.road != Road::MovieStudio {
         since.0 = None;
         return;

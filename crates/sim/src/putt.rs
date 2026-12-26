@@ -957,7 +957,7 @@ pub struct Round {
     /// Where the ball was hit from, and goes back to when it is lost.
     from: Vec3,
     /// When that will be, while it lies in a pit.
-    lost: Option<u32>,
+    pub(crate) lost: Option<u32>,
     /// The car sits in the cup, and whether it went in backwards.
     pub(crate) sits: Option<bool>,
     /// It doesn't fall in again before this step.
@@ -1214,6 +1214,23 @@ mod tests {
             }
         }
         events
+    }
+
+    /// Somebody hits it just before it goes down, and we hear of that when it is in the pit already.
+    #[test]
+    fn a_ball_that_was_saved_from_a_pit_can_be_hit() {
+        let mut w = palace();
+        w.guide(&[7]);
+        w.go_to_hole(holes().iter().position(|h| !h.pits.is_empty()).unwrap(), w.tick);
+        w.step(Input::default(), &mut Vec::new());
+        let (safe, pit) = (w.ball, &w.putt.unwrap().map().pits[0]);
+        w.ball.pos = Vec3 { x: (pit.x.0 + pit.x.1) / 2.0, y: BALL_RADIUS - PIT_DEPTH, s: (pit.s.0 + pit.s.1) / 2.0 };
+        w.ball.teed = false;
+        w.step(Input::default(), &mut Vec::new());
+        assert!(w.putt.unwrap().is_lost());
+        w.settle_ball(safe, 0);
+        w.step(Input::default(), &mut Vec::new());
+        assert!(!w.putt.unwrap().is_lost());
     }
 
     #[test]

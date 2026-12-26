@@ -540,7 +540,7 @@ pub fn plugin(app: &mut App) {
 
 fn receive(
     time: Res<Time<Real>>,
-    settings: Res<Settings>,
+    mut settings: ResMut<Settings>,
     signals: Res<Signals>,
     auto: Res<Auto>,
     mut requests: MessageReader<Request>,
@@ -586,6 +586,10 @@ fn receive(
         session.runners.clear();
     }
     if let Some(setup) = begins {
+        // Nothing else sees that end, and the new round forgets what was earned.
+        if let Some(best) = online.0.missed.take() {
+            game.settle_up(&mut settings, best);
+        }
         game.robber = online.0.robber().unwrap_or(protocol::NOBODY);
         game.begin(setup, online.0.car(), auto.on);
         // Everyone sees the introduction, in step with the server's clock.

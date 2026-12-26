@@ -9,6 +9,7 @@ use super::{
     puffs::{Kind, Puff, Puffs},
 };
 use crate::{
+    film::Aside,
     Game,
     audio::{Play, shows as sounds},
     scene::{Look, TrafficBody},
@@ -33,8 +34,14 @@ pub fn touch(
     mut play: MessageWriter<Play>,
     mut bodies: Query<(Entity, &TrafficBody, &Transform, &Visibility, Option<&mut MeshTag>)>,
     mut gold: Local<HashMap<u32, Touched>>,
-    mut last: Local<f32>,
+    (mut last, mut aside): (Local<f32>, Local<(Aside<HashMap<u32, Touched>>, Aside<f32>)>),
 ) {
+    let clip = game.film.clip();
+    aside.1.turn(clip, &mut last);
+    if aside.0.turn(clip, &mut gold) {
+        // Nobody has touched them in the other world. Those who were have it again below.
+        bodies.iter_mut().filter_map(|b| b.4).for_each(|mut tag| *tag = MeshTag::new(0));
+    }
     let w = &game.world;
     if w.time < *last {
         gold.values_mut().for_each(|g| g.since = LASTS * 9.0);

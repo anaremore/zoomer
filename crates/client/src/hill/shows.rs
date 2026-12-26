@@ -10,6 +10,7 @@ use sim::{
 
 use super::{AMBER, BLUE, CREAM, ORANGE, ROAD, STRAW, TWINE, props, straw::{self, Straw}, there, v};
 use crate::{
+    film::Aside,
     Game,
     art::{Ink, Rgb},
     audio::{GameEvent, Play, shots},
@@ -132,7 +133,12 @@ pub fn warn(
     mut loose: Local<(f32, bool)>,
     // Which stacks somebody has gone through.
     mut heaps: Local<[bool; BALES.len()]>,
+    mut aside: Local<(Aside<Straw>, Aside<(u32, [f32; sim::PLAYERS + 1], bool, f32)>, Aside<[bool; BALES.len()]>)>,
 ) {
+    let take = game.film.take();
+    aside.0.turn(take, &mut straw);
+    aside.1.turn(take, &mut last);
+    aside.2.turn(take, &mut heaps);
     let w = &game.world;
     if w.road != Road::Downhill {
         events.clear();

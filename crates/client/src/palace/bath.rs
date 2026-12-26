@@ -15,6 +15,7 @@ use super::{
     *,
 };
 use crate::{
+    film::Aside,
     Game,
     art::Ink,
     epic::puffs::{self, Puff, Puffs},
@@ -100,9 +101,10 @@ pub fn run(
     session: Res<Session>,
     fades: Option<Res<Rings>>,
     mut air: ResMut<Puffs>,
-    mut state: Local<State>,
+    (mut state, mut aside): (Local<State>, Local<Aside<State>>),
     mut parts: Query<(&mut Part, &mut Transform, &mut Visibility, &mut Mesh3d)>,
 ) {
+    aside.turn(game.film.clip(), &mut state);
     let w = &game.world;
     let Some(round) = w.putt.as_ref().filter(|_| w.road == Road::PuttPalace && w.mode == Mode::Golf) else { return };
     let Some(i) = putt::holes().iter().position(|h| h.water.is_some()) else { return };
