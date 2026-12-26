@@ -73,6 +73,11 @@ fn jet() -> Shape {
     jet
 }
 
+/// Whether there is only one exhaust, on the right.
+fn has_one(kind: CarKind) -> bool {
+    kind.is_bike() || matches!(kind, CarKind::Dogleg | CarKind::Pickup | CarKind::Bus)
+}
+
 fn burn(
     (game, session, settings, time, shows): (Res<Game>, Res<Session>, Res<Settings>, Res<Time>, Res<Shows>),
     mut flames: Query<(&mut Flame, &mut Transform, &ChildOf)>,
@@ -85,9 +90,8 @@ fn burn(
             None => (w.car.kind, w.car.boosting),
             Some(i) => session.remotes.get(i).map_or((CarKind::Coupe, false), |r| (r.kind, r.boosting)),
         };
-        // Bikes have one exhaust.
         let boosting = boosting || shows.of(on.parent(), Trick::Flames).is_some_and(cars::spits);
-        if !boosting && flame.lit == 0.0 || kind.is_bike() && flame.side < 0.0 {
+        if !boosting && flame.lit == 0.0 || has_one(kind) && flame.side < 0.0 {
             t.set_if_neq(Transform::from_scale(Vec3::ZERO));
             continue;
         }
