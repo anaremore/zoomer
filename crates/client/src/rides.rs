@@ -212,7 +212,7 @@ fn taxi() -> Shape {
             }
         }
     }
-    m.block((1.43, 1.47), (0.36, 0.1, 0.42), (0.34, 0.12, 0.40), DARK);
+    m.block((1.442, 1.47), (0.36, 0.1, 0.42), (0.34, 0.12, 0.40), DARK);
     m.glowing().block((1.47, 1.65), (0.33, 0.14, 0.38), (0.29, 0.19, 0.33), PAINT).lit();
     for (z, turn) in [(0.365, 0.0), (0.155, std::f32::consts::PI)] {
         let words = livery::spaced(Face::Block, "TAXI", 0.105, 0.50, DARK);
@@ -387,7 +387,7 @@ fn woodie() -> Shape {
     // The rack.
     for z in [-0.05, 1.0, 2.0] {
         m.bar(Vec3::new(0.0, 1.80, z), Vec3::new(0.78, 1.80, z), 0.025, 5, CHROME);
-        m.bar(Vec3::new(0.72, 1.66, z), Vec3::new(0.72, 1.80, z), 0.022, 4, CHROME);
+        m.bar(Vec3::new(0.70, 1.692, z), Vec3::new(0.70, 1.80, z), 0.022, 4, CHROME);
     }
     m.mirrored();
     // The tailgate is made like the sides, at the same heights.
