@@ -1130,7 +1130,7 @@ impl Party {
         // got would tell them, or a changed game, that the robber is near.
         let radio = || self.robbery.as_ref().is_some_and(|r| r.heist.robber != listener.id);
         match self.hear {
-            Hear::Natural => true,
+            Hear::Natural | Hear::All => true,
             // Those who wait for the next match are still in the lobby together.
             Hear::Off => !listener.playing && !speaker.playing,
             Hear::Nearby => match (looks_on(listener), looks_on(speaker)) {
@@ -4339,6 +4339,7 @@ mod tests {
         assert_eq!(heard(&mut t, 0), [1, 2]);
         for (hear, near, far) in [
             (Hear::Natural, vec![0, 2], vec![0, 2]),
+            (Hear::All, vec![0, 2], vec![0, 2]),
             (Hear::Nearby, vec![0, 2], vec![2]),
             (Hear::Off, vec![], vec![]),
         ] {
@@ -4347,7 +4348,8 @@ mod tests {
             assert_eq!(heard(&mut t, 1), near, "{hear:?} on the grid");
             t.drive(0, 20).unwrap();
             assert_eq!(heard(&mut t, 1), far, "{hear:?} far apart");
-            if hear != Hear::Natural {
+            let everyone = matches!(hear, Hear::Natural | Hear::All);
+            if !everyone {
                 t.say(1, ToServer::Emote(Some(protocol::LOUDSPEAKER))).unwrap();
                 assert_eq!(heard(&mut t, 1), near, "{hear:?} through a loudspeaker");
                 t.say(1, ToServer::Emote(None)).unwrap();
@@ -4355,15 +4357,15 @@ mod tests {
             }
             // Someone who has to wait only talks with those who wait too, unless everyone hears everyone.
             let late = t.enter("Late", t_join(&t)).unwrap();
-            assert_eq!(heard(&mut t, late), if hear == Hear::Natural { vec![0, 1, 2] } else { vec![] });
+            assert_eq!(heard(&mut t, late), if everyone { vec![0, 1, 2] } else { vec![] });
             t.say(late, ToServer::Leave).unwrap();
             t.seats.pop();
             // Two are done and look on, also side by side with the one who still drives.
             for who in [1, 2] {
                 t.rooms.rooms.values_mut().next().unwrap().seats[who].give_up(GO_TICK);
             }
-            assert_eq!(heard(&mut t, 1), if hear == Hear::Natural { vec![0, 2] } else if hear == Hear::Nearby { vec![2] } else { vec![] }, "{hear:?} after the finish");
-            assert_eq!(heard(&mut t, 0), if hear == Hear::Natural { vec![1, 2] } else { vec![] }, "{hear:?} to those who are done");
+            assert_eq!(heard(&mut t, 1), if everyone { vec![0, 2] } else if hear == Hear::Nearby { vec![2] } else { vec![] }, "{hear:?} after the finish");
+            assert_eq!(heard(&mut t, 0), if everyone { vec![1, 2] } else { vec![] }, "{hear:?} to those who are done");
             // The host changes it in the middle of the match.
             t.say(0, ToServer::Hear(Hear::Off)).unwrap();
             assert_eq!(heard(&mut t, 1).len(), 0);

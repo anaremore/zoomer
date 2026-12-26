@@ -334,6 +334,7 @@ everyone. For the match the host picks one of these, and everybody gets a line i
 
 - **Natural**: everyone hears everyone. Whoever is close is heard from where they are in the picture,
   and whoever is far away over the radio.
+- **All talk**: everyone hears everyone clearly and equally loud, wherever they are.
 - **Nearby only**: voices fade with distance. Those who are done or only watch talk among themselves.
 - **Off**: nobody is heard until the match is over.
 

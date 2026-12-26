@@ -1587,9 +1587,9 @@ impl Ctx<'_> {
             }
             Id::Hear => {
                 let Some(room) = self.session.room.as_ref().filter(|r| r.you == r.host) else { return true };
-                let all = [Hear::Natural, Hear::Nearby, Hear::Off];
+                let all = [Hear::Natural, Hear::All, Hear::Nearby, Hear::Off];
                 let at = all.iter().position(|h| *h == room.hear).unwrap_or(0) as i32;
-                self.requests.write(Request::SetHear(all[(at + by).rem_euclid(3) as usize]));
+                self.requests.write(Request::SetHear(all[(at + by).rem_euclid(4) as usize]));
             }
             // None, and then every number of every skill.
             Id::Bots if self.page() == Some(Page::Setup) => {
