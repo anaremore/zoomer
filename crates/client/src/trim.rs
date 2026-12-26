@@ -623,8 +623,8 @@ pub fn poke(r: f32, w: f32) -> Shape {
         let a = i as f32 / WIRES as f32 * TAU;
         let bend = a + 0.10 * if i % 2 == 0 { 1.0 } else { -1.0 };
         let elbow = way(bend, r * 0.47, out * 0.86);
-        m.rod(way(a, r * 0.69, w * 0.9), elbow, r * 0.020, 4, CHROME);
-        m.rod(elbow, way(bend, r * 0.16, out), r * 0.020, 4, CHROME);
+        m.bar(way(a, r * 0.69, w * 0.9), elbow, r * 0.020, 4, CHROME);
+        m.bar(elbow, way(bend, r * 0.16, out), r * 0.020, 4, CHROME);
     }
     m.lathe(Vec3::ZERO, &[(r * 0.13, w * 0.4), (r * 0.13, out * 0.94), (r * 0.19, out * 0.96), (r * 0.19, out * 1.03), (r * 0.10, out * 1.08), (0.0, out * 1.09)], 12, |i| if i > 2 { GOLD } else { CHROME });
     // The nut has two ears.

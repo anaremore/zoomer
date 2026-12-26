@@ -90,35 +90,35 @@ fn body(paint: Rgb) -> Shape {
     let mut half = Shape::new();
     pipe(&mut half, &[v(0.030, 0.82, -0.60), v(0.095, 0.30, -0.42), v(0.105, 0.225, -0.30), v(0.105, 0.225, 0.36), v(0.10, 0.52, 0.50)], 0.021, DARK);
     // It holds the back wheel.
-    half.rod(v(0.125, 0.32, 0.82), v(0.125, 0.33, 0.30), 0.026, 8, DARK);
+    half.bar(v(0.125, 0.32, 0.82), v(0.125, 0.33, 0.30), 0.026, 8, DARK);
     half.sphere(v(0.140, 0.32, 0.80), v(0.030, 0.042, 0.042), (6, 10), |_, _| CHROME);
-    half.rod(v(0.150, 0.34, 0.78), v(0.150, 0.60, 0.62), 0.022, 8, CHROME);
+    half.bar(v(0.150, 0.34, 0.78), v(0.150, 0.60, 0.62), 0.022, 8, CHROME);
     // Boards for the feet, far ahead.
     half.block_at(0.235, (0.262, 0.290), (0.060, -0.34, -0.03), (0.066, -0.35, -0.02), DARK);
-    half.rod(v(0.10, 0.262, -0.19), v(0.20, 0.262, -0.19), 0.014, 6, CHROME);
+    half.bar(v(0.10, 0.262, -0.19), v(0.20, 0.262, -0.19), 0.014, 6, CHROME);
     half.mirrored();
     m.add(&half, Transform::IDENTITY);
-    m.rod(v(0.0, 0.84, -0.60), v(0.0, 0.62, 0.42), 0.030, 8, DARK);
+    m.bar(v(0.0, 0.84, -0.60), v(0.0, 0.62, 0.42), 0.030, 8, DARK);
     let along = Quat::from_rotation_x(HEAD.1) * Vec3::Y;
     let tube = |y: f32| HEAD.0 + along * ((y - HEAD.0.y) / along.y);
-    m.rod(tube(0.76), tube(0.925), 0.046, 12, DARK);
+    m.bar(tube(0.76), tube(0.925), 0.046, 12, DARK);
     // Two big cylinders and all the noise they make.
-    m.rod(v(-0.115, 0.36, -0.13), v(0.115, 0.36, -0.13), 0.125, 20, 0x8E879C);
-    m.rod(v(0.110, 0.36, -0.13), v(0.135, 0.36, -0.13), 0.095, 18, CHROME);
-    m.rod(v(-0.135, 0.36, -0.13), v(-0.110, 0.36, -0.13), 0.095, 18, CHROME);
-    m.rod(v(-0.10, 0.35, 0.16), v(0.10, 0.35, 0.16), 0.105, 18, 0x8E879C);
+    m.bar(v(-0.115, 0.36, -0.13), v(0.115, 0.36, -0.13), 0.125, 20, 0x8E879C);
+    m.bar(v(0.110, 0.36, -0.13), v(0.135, 0.36, -0.13), 0.095, 18, CHROME);
+    m.bar(v(-0.135, 0.36, -0.13), v(-0.110, 0.36, -0.13), 0.095, 18, CHROME);
+    m.bar(v(-0.10, 0.35, 0.16), v(0.10, 0.35, 0.16), 0.105, 18, 0x8E879C);
     cylinder(&mut m, -0.40);
     cylinder(&mut m, 0.40);
     // What it breathes through.
-    m.rod(v(0.085, 0.565, -0.13), v(0.150, 0.565, -0.13), 0.066, 18, CHROME);
-    m.rod(v(0.148, 0.565, -0.13), v(0.156, 0.565, -0.13), 0.040, 14, ACCENT);
+    m.bar(v(0.085, 0.565, -0.13), v(0.150, 0.565, -0.13), 0.066, 18, CHROME);
+    m.bar(v(0.148, 0.565, -0.13), v(0.156, 0.565, -0.13), 0.040, 14, ACCENT);
     pipe(&mut m, &[v(0.08, 0.55, -0.31), v(0.165, 0.47, -0.33), v(0.185, 0.32, -0.22), v(0.190, 0.265, -0.05), v(0.190, 0.262, 0.40)], 0.026, CHROME);
     pipe(&mut m, &[v(0.08, 0.55, 0.05), v(0.175, 0.50, 0.08), v(0.195, 0.395, 0.18), v(0.198, 0.372, 0.40)], 0.026, CHROME);
     for (y, end) in [(0.262, 1.20), (0.372, 1.10)] {
         let (from, to) = (v(0.192, y, 0.38), v(0.205, y + 0.02, end));
-        m.rod(from, to, 0.043, 12, CHROME);
-        m.rod(to - Vec3::Z * 0.004, to + v(0.0, 0.004, 0.075), 0.052, 12, CHROME);
-        m.rod(to + v(0.0, 0.004, 0.068), to + v(0.0, 0.005, 0.082), 0.040, 12, DARK);
+        m.bar(from, to, 0.043, 12, CHROME);
+        m.bar(to - Vec3::Z * 0.004, to + v(0.0, 0.004, 0.075), 0.052, 12, CHROME);
+        m.bar(to + v(0.0, 0.004, 0.068), to + v(0.0, 0.005, 0.082), 0.040, 12, DARK);
     }
     // An armchair, and a stool for a friend.
     soft(&mut m, v(0.0, 0.625, 0.33), v(0.175, 0.055, 0.20), 0.13, TAN);
@@ -134,11 +134,11 @@ fn body(paint: Rgb) -> Shape {
     // And one for clubs on the left, for the next try.
     let (low, high) = (v(-0.245, 0.395, 0.42), v(-0.245, 0.640, 1.06));
     let along = (high - low).normalize();
-    m.rod(low, high, 0.082, 14, PAINT);
-    m.rod(low - along * 0.012, low + along * 0.07, 0.089, 14, 0x9A5F38);
-    m.rod(low - along * 0.016, low - along * 0.011, 0.089, 14, 0x9A5F38);
-    m.rod(high - along * 0.07, high + along * 0.012, 0.091, 14, 0x9A5F38);
-    m.rod(high + along * 0.010, high + along * 0.016, 0.076, 14, DARK);
+    m.bar(low, high, 0.082, 14, PAINT);
+    m.bar(low - along * 0.012, low + along * 0.07, 0.089, 14, 0x9A5F38);
+    m.bar(low - along * 0.016, low - along * 0.011, 0.089, 14, 0x9A5F38);
+    m.bar(high - along * 0.07, high + along * 0.012, 0.091, 14, 0x9A5F38);
+    m.bar(high + along * 0.010, high + along * 0.016, 0.076, 14, DARK);
     for (x, y, long, color) in [(-0.035, 0.030, 0.20, CHROME), (0.030, 0.034, 0.25, CHROME), (0.0, -0.030, 0.17, 0xC6533B)] {
         let from = high + v(x, y * along.z, -y * along.y);
         let to = from + along * long;
@@ -148,7 +148,7 @@ fn body(paint: Rgb) -> Shape {
     m.cube(v(-0.150, 0.52, 0.74), v(0.05, 0.035, 0.10), DARK);
     lamp(&mut m, v(0.0, 0.605, 1.155), 0.052, false, TAIL);
     m.surface(Surface::Lit);
-    m.rod(v(0.0, 0.52, 1.14), v(0.0, 0.50, 1.25), 0.020, 6, SEAL);
+    m.bar(v(0.0, 0.52, 1.14), v(0.0, 0.50, 1.25), 0.020, 6, SEAL);
     m.cube(PLATE - Vec3::Z * 0.016, v(0.285, 0.10, 0.014), SEAL);
     m
 }
@@ -163,13 +163,13 @@ fn bars(paint: Rgb) -> Shape {
     // Long forks, thicker at the bottom.
     let along = Quat::from_rotation_x(HEAD.1) * Vec3::Y;
     let foot = v(0.112, FRONT.1, FRONT.0);
-    half.rod(foot, foot + along * 0.36, 0.034, 10, 0x8E879C);
-    half.rod(foot + along * 0.35, foot + along * 0.74, 0.024, 10, CHROME);
+    half.bar(foot, foot + along * 0.36, 0.034, 10, 0x8E879C);
+    half.bar(foot + along * 0.35, foot + along * 0.74, 0.024, 10, CHROME);
     half.sphere(foot, v(0.038, 0.044, 0.044), (6, 10), |_, _| CHROME);
     // Handlebars that come all the way back to an armchair.
     pipe(&mut half, &[v(0.050, 0.955, -0.575), v(0.075, 1.09, -0.545), v(0.235, 1.165, -0.47), GRIP + v(-0.03, 0.014, -0.10), GRIP + v(0.0, 0.0, -0.01), GRIP + v(0.012, -0.004, 0.05)], 0.016, CHROME);
-    half.rod(GRIP + v(-0.008, 0.004, -0.060), GRIP + v(0.012, -0.004, 0.065), 0.024, 10, SEAL);
-    half.rod(GRIP + v(0.012, -0.004, 0.062), GRIP + v(0.014, -0.005, 0.082), 0.027, 10, CHROME);
+    half.bar(GRIP + v(-0.008, 0.004, -0.060), GRIP + v(0.012, -0.004, 0.065), 0.024, 10, SEAL);
+    half.bar(GRIP + v(0.012, -0.004, 0.062), GRIP + v(0.014, -0.005, 0.082), 0.027, 10, CHROME);
     pipe(&mut half, &[GRIP + v(-0.035, 0.0, -0.12), GRIP + v(-0.005, -0.012, -0.145), GRIP + v(0.058, -0.022, -0.02)], 0.008, CHROME);
     half.rod(v(0.300, 1.158, -0.36), MIRROR + v(-0.02, -0.055, -0.006), 0.008, 6, CHROME);
     half.block_at(MIRROR.x, (MIRROR.y - 0.052, MIRROR.y + 0.052), (0.076, MIRROR.z - 0.018, MIRROR.z + 0.012), (0.076, MIRROR.z - 0.018, MIRROR.z + 0.012), CHROME);
@@ -190,7 +190,7 @@ fn bars(paint: Rgb) -> Shape {
     lamp(&mut m, v(0.0, 0.862, -0.862), 0.088, true, LAMP);
     m.surface(Surface::Lit);
     // The dial sits on the tank, but turns with the rest as nobody looks that closely.
-    m.rod(v(0.0, 0.955, -0.56), DIAL.0 - v(0.0, 0.035, 0.02), 0.012, 6, CHROME);
+    m.bar(v(0.0, 0.955, -0.56), DIAL.0 - v(0.0, 0.035, 0.02), 0.012, 6, CHROME);
     super::dial(&mut m, DIAL, 0.066);
     m
 }

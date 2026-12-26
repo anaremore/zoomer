@@ -68,41 +68,41 @@ fn body(paint: Rgb) -> Shape {
     let rim = [(0.0, hollow.1), (0.20, hollow.1), (0.28, hollow.1 + 0.10), (0.28, hollow.2 - 0.10), (0.18, hollow.2), (0.0, hollow.2)];
     for pair in rim.windows(2) {
         let on = |(x, z): (f32, f32)| v(x, curve(HULL.high, z) - x * x * 0.9, z);
-        m.rod(on(pair[0]), on(pair[1]), 0.022, 6, 0x8A5A34);
+        m.bar(on(pair[0]), on(pair[1]), 0.022, 6, 0x8A5A34);
     }
     screen(&mut m, 0.26, (0.655, -0.40), 0.17, GLASS);
     mirror(&mut m, v(0.42, 0.80, -0.32), paint);
     m.rod(v(0.27, 0.66, -0.32), v(0.40, 0.79, -0.32), 0.010, 4, CHROME);
     // Lamps for the road home, on little stalks.
-    m.rod(v(0.20, 0.42, -1.34), v(0.31, 0.50, -1.42), 0.014, 5, CHROME);
+    m.bar(v(0.20, 0.42, -1.34), v(0.31, 0.50, -1.42), 0.014, 5, CHROME);
     lamp(&mut m, v(0.31, 0.51, -1.47), 0.075, true, LAMP);
     lamp(&mut m, v(0.20, 0.60, 1.50), 0.045, false, TAIL);
     // Arms and springs out to the wheels.
     for (z, x, y) in [(-1.02, 0.50, 0.27), (0.98, 0.46, 0.30)] {
         let hub = v(x, y, z);
         for (dy, dz) in [(0.09, -0.22), (0.09, 0.20), (-0.07, -0.20), (-0.07, 0.18)] {
-            m.rod(v(0.24, 0.38 + dy, z + dz), hub + Vec3::Y * dy, 0.014, 5, CHROME);
+            m.bar(v(0.24, 0.38 + dy, z + dz), hub + Vec3::Y * dy, 0.014, 5, CHROME);
         }
-        m.rod(v(0.22, 0.52, z + 0.06), hub - Vec3::Y * 0.04, 0.032, 7, LANTERN);
+        m.bar(v(0.22, 0.52, z + 0.06), hub - Vec3::Y * 0.04, 0.032, 7, LANTERN);
     }
     // The engine is too big for it, and sticks out at the sides.
     for i in 0..4 {
         let z = 0.78 + i as f32 * 0.13;
-        m.rod(v(0.20, 0.62, z), v(0.33, 0.73, z), 0.036, 8, CHROME);
-        m.rod(v(0.33, 0.73, z), v(0.335, 0.735, z), 0.028, 8, RUBBER);
+        m.bar(v(0.20, 0.62, z), v(0.33, 0.73, z), 0.036, 8, CHROME);
+        m.bar(v(0.33, 0.73, z), v(0.335, 0.735, z), 0.028, 8, RUBBER);
     }
     // Two trumpets for an exhaust.
     let mut pipe = Shape::new();
     pipe.lathe(Vec3::ZERO, &[(0.030, 0.0), (0.034, 0.5), (0.068, 0.86), (0.055, 0.86), (0.03, 0.5)], 12, |i| if i < 3 { CHROME } else { RUBBER });
     m.add(&pipe, Transform::from_xyz(0.17, 0.33, 0.94).with_rotation(Quat::from_rotation_x(PI / 2.0 - 0.04)));
     // The hoop behind the driver.
-    m.rod(v(0.20, 0.66, 0.68), v(0.17, 1.03, 0.70), 0.020, 7, CHROME);
-    m.rod(v(0.17, 1.03, 0.70), v(0.0, 1.10, 0.70), 0.020, 7, CHROME);
+    m.bar(v(0.20, 0.66, 0.68), v(0.17, 1.03, 0.70), 0.020, 7, CHROME);
+    m.bar(v(0.17, 1.03, 0.70), v(0.0, 1.10, 0.70), 0.020, 7, CHROME);
     // The rack for the basket.
-    m.rod(v(0.0, 0.735, 0.90), v(0.29, 0.735, 0.90), 0.012, 4, CHROME);
-    m.rod(v(0.0, 0.735, 1.30), v(0.29, 0.735, 1.30), 0.012, 4, CHROME);
-    m.rod(v(0.27, 0.735, 0.88), v(0.27, 0.735, 1.32), 0.012, 4, CHROME);
-    m.rod(v(0.27, 0.735, 1.30), v(0.18, 0.60, 1.30), 0.012, 4, CHROME);
+    m.bar(v(0.0, 0.735, 0.90), v(0.29, 0.735, 0.90), 0.012, 4, CHROME);
+    m.bar(v(0.0, 0.735, 1.30), v(0.29, 0.735, 1.30), 0.012, 4, CHROME);
+    m.bar(v(0.27, 0.735, 0.88), v(0.27, 0.735, 1.32), 0.012, 4, CHROME);
+    m.bar(v(0.27, 0.735, 1.30), v(0.18, 0.60, 1.30), 0.012, 4, CHROME);
     m.mirrored();
 
     // The mouth.
@@ -117,8 +117,8 @@ fn body(paint: Rgb) -> Shape {
     m.lathe(v(-0.17, 0.60, -0.62), &[(0.05, 0.0), (0.05, 0.03), (0.0, 0.035)], 10, |_| CHROME);
     m.cube(v(0.0, 0.50, 1.60), v(0.54, 0.17, 0.10), SEAL);
     // The lantern swings from a hook over the basket.
-    m.rod(v(0.0, 0.70, 1.42), v(0.0, 1.30, 1.44), 0.012, 5, CHROME);
-    m.rod(v(0.0, 1.30, 1.44), v(0.0, 1.34, 1.30), 0.012, 5, CHROME);
+    m.bar(v(0.0, 0.70, 1.42), v(0.0, 1.30, 1.44), 0.012, 5, CHROME);
+    m.bar(v(0.0, 1.30, 1.44), v(0.0, 1.34, 1.30), 0.012, 5, CHROME);
     m.lathe(v(0.0, 1.13, 1.30), &[(0.0, 0.0), (0.06, 0.0), (0.06, 0.03)], 8, |_| DARK);
     m.glowing().lathe(v(0.0, 1.16, 1.30), &[(0.05, 0.0), (0.062, 0.05), (0.045, 0.11)], 8, |i| if i == 0 { LANTERN } else { 0xFFE3A0 });
     m.surface(Surface::Lit);

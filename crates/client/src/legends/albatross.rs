@@ -95,7 +95,7 @@ fn spat(m: &mut Shape, z: f32, radius: f32, paint: Rgb, front: bool) {
     }
     // An arm to hold each of them.
     for dz in [-open - 0.07, open + 0.07] {
-        m.rod(v(0.45, 0.42, z + dz), v(0.76, 0.42, z + dz), 0.05, 6, paint);
+        m.bar(v(0.45, 0.42, z + dz), v(0.76, 0.42, z + dz), 0.05, 6, paint);
     }
 }
 
@@ -115,19 +115,19 @@ fn body(paint: Rgb) -> Shape {
     let rim = [(0.0, hollow.1), (0.30, hollow.1), (0.40, hollow.1 + 0.12), (0.40, hollow.2 - 0.12), (0.24, hollow.2)];
     for pair in rim.windows(2) {
         let on = |(x, z): (f32, f32)| v(x, curve(HULL.high, z) - 0.02 - x * x * 0.35, z);
-        m.rod(on(pair[0]), on(pair[1]), 0.026, 6, DARK);
+        m.bar(on(pair[0]), on(pair[1]), 0.026, 6, DARK);
     }
     shield(&mut m);
     mirror(&mut m, v(0.60, 1.03, -0.44), paint);
-    m.rod(v(0.40, 0.84, -0.42), v(0.58, 1.03, -0.44), 0.012, 4, CHROME);
+    m.bar(v(0.40, 0.84, -0.42), v(0.58, 1.03, -0.44), 0.012, 4, CHROME);
     spat(&mut m, AXLES.0, 0.38, paint, true);
     spat(&mut m, AXLES.1, 0.42, paint, false);
     // Twelve short pipes: it burns more fuel than some countries.
     for i in 0..6 {
         let z = -2.3 + i as f32 * 0.24;
         let from = HULL.at(z, 0.70);
-        m.rod(from - Vec3::X * 0.05, from + v(0.07, 0.05, 0.05), 0.042, 8, CHROME);
-        m.rod(from + v(0.07, 0.05, 0.05), from + v(0.085, 0.055, 0.12), 0.040, 8, RUBBER);
+        m.bar(from - Vec3::X * 0.05, from + v(0.07, 0.05, 0.05), 0.042, 8, CHROME);
+        m.bar(from + v(0.07, 0.05, 0.05), from + v(0.085, 0.055, 0.12), 0.040, 8, RUBBER);
     }
     // The belt of rivets behind the driver.
     for i in 0..7 {
