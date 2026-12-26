@@ -146,6 +146,8 @@ struct Seat {
     friend: Option<Who>,
     outbox: Arc<Outbox>,
     connection: u64,
+    /// They have said something since the welcome, so they have the token to come back with.
+    welcomed: bool,
     /// When the connection was lost.
     lost: Option<u64>,
     /// Left for good, but still shown until the match is over.
@@ -681,7 +683,7 @@ impl Rooms {
                     .ok_or(Refusal::Expired)?;
                 seat.outbox = outbox;
                 seat.connection = connection;
-                seat.lost = None;
+                (seat.lost, seat.welcomed) = (None, true);
                 (code, seat.id)
             }
         };
@@ -724,6 +726,7 @@ impl Rooms {
             .iter_mut()
             .find(|s| s.id == key.player && s.connection == key.connection && !s.gone)
             .ok_or(Refusal::Expired)?;
+        seat.welcomed = true;
         let bot = seat.bot.is_some();
         if !matches!(message, ToServer::Ping(_)) {
             seat.touched = now;
@@ -1011,14 +1014,20 @@ impl Rooms {
         }
     }
 
-    /// The connection ended. The seat is kept for a while.
+    /// The connection ended. The seat is kept for a while, unless they hung up before they heard that they have one: nobody
+    /// could come back to that.
     pub fn disconnected(&mut self, now: u64, key: &Key) {
         let Some(party) = self.rooms.get_mut(&key.code) else { return };
         let seat = party.seats.iter_mut().find(|s| s.id == key.player);
         if let Some(seat) = seat.filter(|s| s.connection == key.connection && !s.gone) {
-            seat.lost = Some(now);
+            if seat.welcomed {
+                seat.lost = Some(now);
+            } else {
+                party.leave(key.player, now);
+            }
             party.announce();
         }
+        self.drop_empty();
     }
 
     /// Runs everything that depends on time. Call many times per second. Returns whether
@@ -1046,7 +1055,7 @@ impl Rooms {
             let expired: Vec<u8> = party
                 .seats
                 .iter()
-                .filter(|s| s.lost.is_some_and(|t| now.saturating_sub(t) >= micros(config.reconnect)))
+                .filter(|s| !s.gone && s.lost.is_some_and(|t| now.saturating_sub(t) >= micros(config.reconnect)))
                 .map(|s| s.id)
                 .collect();
             for &id in &expired {
@@ -1202,6 +1211,7 @@ impl Party {
             friend: None,
             outbox,
             connection,
+            welcomed: false,
             lost: None,
             gone: false,
             last: State::default(),
@@ -1617,9 +1627,18 @@ impl Party {
 
     fn leave(&mut self, id: u8, now: u64) {
         let playing = matches!(self.phase, Phase::Playing { .. });
-        let Some(at) = self.seats.iter().position(|s| s.id == id) else { return };
-        if let Seat { friend: Some(who), wins: 1.., .. } = self.seats[at] {
-            self.keep_wins(who, self.seats[at].wins);
+        // Only once, even if the seat stays on the scorecard.
+        let Some(at) = self.seats.iter().position(|s| s.id == id && !s.gone) else { return };
+        if let Seat { friend: Some(who), wins: wins @ 1.., .. } = self.seats[at] {
+            // They may be back already, in another seat.
+            match self.seats.iter_mut().find(|s| s.id != id && !s.gone && s.friend == Some(who)) {
+                Some(back) => back.wins = back.wins.saturating_add(wins),
+                None => self.keep_wins(who, wins),
+            }
+        }
+        // Whoever was only getting into something leaves it to the others.
+        if let (Some(vehicle), Some(traffic)) = (self.seats[at].wants.take(), &mut self.traffic) {
+            traffic.let_be(vehicle, self.seats[at].slot);
         }
         let shared = self.shares_car(id);
         if playing && self.seats[at].playing && !self.setup.is_meet() {
@@ -1641,9 +1660,6 @@ impl Party {
                     if let Some((y, rise, tilt)) = seat.tumbles(traffic.road(), seat.last.tick) {
                         news.extend(traffic.leave_tumbling(seat.ride, y, rise, tilt));
                     }
-                }
-                if let Some(vehicle) = seat.wants {
-                    traffic.let_be(vehicle, seat.slot);
                 }
             }
             self.tell(&news);
@@ -2528,7 +2544,7 @@ impl Party {
         if self.seats.iter().filter(|s| !s.gone).count() < self.capacity as usize {
             return Default::default();
         }
-        let bots = self.seats.iter().enumerate().filter(|(_, s)| s.bot.is_some());
+        let bots = self.seats.iter().enumerate().filter(|(_, s)| s.bot.is_some() && !s.gone);
         let least = bots.min_by_key(|(_, s)| (s.playing, s.result.is_none(), s.position())).map(|(i, _)| i);
         if let Some(at) = least {
             let points = self.seats.remove(at).points;
@@ -3796,6 +3812,18 @@ mod tests {
     }
 
     #[test]
+    fn whoever_leaves_while_getting_in_leaves_the_car_to_the_others() {
+        let (mut t, ride, ..) = around_a_car();
+        t.now += SECOND;
+        let last = t.last(0);
+        let Body::OnFoot(at) = last.body else { panic!() };
+        t.say(0, play(foot(&last, last.tick + 100, at.x, at.s, Act::Entering(ride)))).unwrap();
+        assert_eq!(keeper(&t, ride), Some(t.seat(0).slot));
+        t.say(0, ToServer::Leave).unwrap();
+        assert!(t.seat(0).gone && keeper(&t, ride).is_none());
+    }
+
+    #[test]
     fn whoever_a_car_pushes_along_is_no_cheat() {
         let (mut t, vehicle, x, s) = around_a_car();
         t.now += SECOND;
@@ -4159,9 +4187,25 @@ mod tests {
 
         t.enter("Bob", join(&code, "hush hush")).unwrap();
         let Greeting::Welcome { token, .. } = welcome(&t.seats[1].1) else { panic!() };
+        t.say(1, ToServer::Ping(0)).unwrap();
         t.rooms.disconnected(t.now, &t.seats[1].0.clone());
         guess(&mut t, Enter::Resume { code: code.clone(), token }).unwrap();
         assert_eq!(t.enter("Eve", Enter::Resume { code, token: [0; 16] }), Err(Refusal::Expired));
+    }
+
+    #[test]
+    fn a_seat_is_only_kept_for_whoever_can_come_back() {
+        let mut t = Table::new(1);
+        let code = t.room().code;
+        for heard in [false, true] {
+            let who = t.enter("New", join(&code, "")).unwrap();
+            if heard {
+                t.say(who, ToServer::Ping(0)).unwrap();
+            }
+            let key = t.seats[who].0.clone();
+            t.rooms.disconnected(t.now, &key);
+            assert_eq!(t.room().players.len(), 1 + usize::from(heard));
+        }
     }
 
     #[test]
@@ -4546,6 +4590,45 @@ mod tests {
         t.wait(0.1);
         let card = t.over().expect("over at once");
         assert_eq!(card.players.iter().map(|p| p.result.unwrap().holed).collect::<Vec<_>>(), card.players.iter().map(|p| !p.bot).collect::<Vec<_>>());
+    }
+
+    /// The holes of the putting course have ends of their own, so this has to hold there as well.
+    #[test]
+    fn nobody_waits_for_bots_that_play_mini_golf_alone() {
+        let (mut t, _, _hired, code) = with_bots(Mode::Golf, sim::Road::PuttPalace.index(), Bots { count: 2, skill: Skill::Normal }, Config::default());
+        t.enter("A", join(&code, "")).unwrap();
+        t.say(0, ToServer::Ready(true)).unwrap();
+        t.wait(20.0);
+        assert!(t.party().green.is_some());
+        let late = t.enter("B", join(&code, "")).unwrap();
+        t.say(0, ToServer::Leave).unwrap();
+        t.wait(0.5);
+        assert!(t.party().phase == Phase::Lobby && !t.seat(late).playing);
+    }
+
+    #[test]
+    fn wins_are_kept_once_for_whoever_goes() {
+        let mut t = Table::new(4);
+        let code = t.room().code;
+        let known = |t: &mut Table, who: usize, id: u8| {
+            let token = t.seat(who).token;
+            t.rooms.recognize(&code, &token, [id; 16], t.now);
+        };
+        (1..4).for_each(|who| known(&mut t, who, who as u8));
+        t.rooms.rooms.values_mut().next().unwrap().seats.iter_mut().for_each(|s| s.wins = 1 + s.id);
+        // One leaves in the lobby, and two lose the line in the match. The first of those is back at once, but in another seat.
+        t.say(3, ToServer::Leave).unwrap();
+        t.seats.truncate(3);
+        t.start();
+        for who in [1, 2] {
+            let key = t.seats[who].0.clone();
+            t.rooms.disconnected(t.now, &key);
+        }
+        let back = t.enter("P1", join(&code, "")).unwrap();
+        known(&mut t, back, 1);
+        t.wait(30.0);
+        assert_eq!(t.seat(back).wins, 2);
+        assert_eq!(t.party().wins, [([3; 16], 4), ([2; 16], 3)]);
     }
 
     /// Whole matches in no time, with one person who never moves. What the bots say has to

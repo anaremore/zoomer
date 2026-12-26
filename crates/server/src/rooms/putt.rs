@@ -131,6 +131,12 @@ impl Party {
     /// Runs the round. Returns whether anything changed.
     pub(super) fn keep_round(&mut self, tick: u32) -> bool {
         let Some(green) = self.green else { return false };
+        // As in `hurry`: nobody waits for bots that have nobody left to play with.
+        if self.seats.iter().all(|s| !s.playing || s.gone || s.bot.is_some()) {
+            self.seats.iter_mut().filter(|s| s.playing).for_each(|s| s.give_up(tick));
+            self.end_if_done();
+            return true;
+        }
         if tick < green.since {
             return false;
         }
