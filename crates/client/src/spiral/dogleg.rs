@@ -90,7 +90,7 @@ pub fn body(paint: Rgb) -> Shape {
         lamp(&mut m, v(x, 0.71, 2.25), 0.062, false, TAIL);
     }
     m.surface(Surface::Lit);
-    m.cube(v(0.0, 0.53, 2.265), v(0.54, 0.17, 0.05), SEAL);
+    crate::plate::pocket(&mut m, crate::plate::place(sim::CarKind::Dogleg), RUBBER);
     // The wing.
     m.cube(v(0.0, 1.235, 2.10), v(1.72, 0.035, 0.34), DARK);
     m.cube(v(0.0, 1.262, 2.26), v(1.725, 0.05, 0.03), GLOW);

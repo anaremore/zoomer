@@ -29,7 +29,7 @@ use sim::{CarKind, Help, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
 
 use crate::{
-    Effects, Game, NO_TRAFFIC, SPACINGS,
+    Effects, Game, SPACINGS,
     audio::{UiSound, VoiceEffects},
     binds::{Action, Labels, Names, OPTIONS_BUTTON, Press},
     boards::Boards,

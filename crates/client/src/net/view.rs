@@ -527,7 +527,7 @@ fn cars(
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
         // Out of the garage in their own color, or taken from the road as it was.
-        let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
+        let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|v| rides::from_the_road(r.kind) && v.kind.car() == r.kind);
         let taken = taken.and_then(|v| {
             if let Some(theirs) = club.taken(r.ride as usize, v.color) {
                 return Some(&theirs[1]);
@@ -656,7 +656,7 @@ fn wheels(
         let Some(r) = session.remotes.get(wheel.0) else { continue };
         let dressed = dressed.car(wheel.0, &game.world, r);
         // Taken from the road, or else one of their own.
-        let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
+        let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|v| rides::from_the_road(r.kind) && v.kind.car() == r.kind);
         let taken = taken.filter(|_| dressed.is_none()).map(|v| {
             let theirs = club.has(r.ride as usize);
             let what = (r.kind, rides::is_cart(v.kind, v.color), theirs);

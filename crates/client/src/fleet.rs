@@ -10,6 +10,7 @@ use crate::{
     garage::{SIREN, TAN},
     lettering::{Face, pressed},
     livery::{self, ink},
+    plate,
     spiral::dogleg,
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL},
     trim::mix,
@@ -72,11 +73,6 @@ fn shell(m: &mut Shape, rows: &[(f32, f32, f32, f32)], radius: f32, color: impl 
 fn on_the_end(m: &mut Shape, flat: &Shape, at: Vec3, turned: bool) {
     let turn = Quat::from_rotation_y(if turned { PI } else { 0.0 });
     m.add(flat, Transform::from_translation(at).with_rotation(turn));
-}
-
-/// What the license plate is screwed onto.
-fn bracket(m: &mut Shape, y: f32, z: f32) {
-    m.cube(v(0.0, y, z - 0.08), v(0.56, 0.18, 0.16), SEAL);
 }
 
 fn handle(m: &mut Shape, at: Vec3) {
@@ -208,7 +204,7 @@ pub fn muscle(paint: Rgb) -> Shape {
         }
     }
     m.surface(Surface::Lit);
-    bracket(&mut m, 0.62, 2.42);
+    plate::pocket(&mut m, plate::place(CarKind::Muscle), RUBBER);
     // The scoop breathes through an open mouth.
     m.surface(Surface::Paint);
     m.block((0.82, 1.02), (0.30, -1.62, -0.55), (0.23, -1.48, -0.62), paint);
@@ -287,7 +283,7 @@ pub fn police(paint: Rgb) -> Shape {
         m.cube(v(0.0, y, -2.34), v(0.96, 0.012, 0.02), CHROME);
     }
     m.cube(v(0.0, 0.70, 2.30), v(0.86, 0.15, 0.06), SEAL);
-    bracket(&mut m, 0.62, 2.42);
+    plate::pocket(&mut m, plate::place(CarKind::Police), CHROME);
     // Half of it on each door, so that nothing is torn when one opens. Which half is which depends on the side.
     hull.wear(&mut m, &livery::parted(Face::Block, ("POL", "ICE"), 0.225, 0.066, DARK), (0.56, 0.18), livery::WORDS);
     let on_paint = ink(paint, DARK, PAINT);
@@ -403,7 +399,7 @@ pub fn pickup(paint: Rgb) -> Shape {
     pressed(&mut name, Face::Block, "MASHIE", (0.165, 1.34), (1.60, 0.30), 0.022, (paint, mix(paint, DARK, 0.38)));
     on_the_end(&mut m, &name, v(0.0, 0.945, 2.652), false);
     m.surface(Surface::Lit);
-    bracket(&mut m, 0.72, 2.72);
+    plate::pocket(&mut m, plate::place(CarKind::Pickup), CHROME);
     pipe(&mut m, v(0.70, 0.40, 2.50), 0.055, 0.2);
     for x in [-0.46, 0.12] {
         m.rod(v(x, 1.16, -0.99), v(x + 0.38, 1.22, -0.88), 0.01, 4, RUBBER);
@@ -510,7 +506,7 @@ pub fn golf_cart(paint: Rgb) -> Shape {
         let p = [v(x + a, 2.14, z), v(x + b, 1.94, z), v(x + 0.26, 2.04, z + 0.03)];
         if a < b { m.tri(p[0], p[1], p[2], CHERRY) } else { m.tri(p[1], p[0], p[2], CHERRY) };
     }
-    bracket(&mut m, 0.34, 1.33);
+    plate::pocket(&mut m, plate::place(CarKind::GolfCart), SEAL);
     m
 }
 
@@ -625,7 +621,7 @@ pub fn ice_cream(paint: Rgb) -> Shape {
     // Yellow, because this one is meant.
     m.cube(v(0.0, 2.352, 2.495), v(1.36, 0.15, 0.03), ACCENT);
     on_the_end(&mut m, &livery::spaced(Face::Road, "WATCH FOR KIDS", 0.095, 1.18, DARK), v(0.0, 2.352, 2.516), false);
-    bracket(&mut m, 0.72, 2.62);
+    plate::pocket(&mut m, plate::place(CarKind::IceCream), CHROME);
     // The cone. It stays below the camera, or it would hide the road ahead.
     let base = v(0.0, 2.58, 0.4);
     m.lathe(base, &[(0.10, 0.0), (0.15, 0.03), (0.30, 0.40), (0.33, 0.42), (0.33, 0.47), (0.20, 0.48)], 16, |i| if i >= 2 { 0xC98238 } else { WAFFLE });
@@ -734,7 +730,7 @@ pub fn bus(paint: Rgb) -> Shape {
     m.cube(v(0.0, 0.98, 4.935), v(0.20, 0.035, 0.04), CHROME);
     on_the_end(&mut m, &livery::line(Face::Road, "EMERGENCY PUTT", 0.095, 0.76, on_paint), v(0.0, 1.25, 4.928), false);
     on_the_end(&mut m, &livery::line(Face::Road, "STAY BACK 200 YD", 0.125, 1.16, on_paint), v(0.0, 2.70, 4.915), false);
-    bracket(&mut m, 0.76, 5.02);
+    plate::pocket(&mut m, plate::place(CarKind::Bus), SEAL);
     // The stop sign, folded against the driver's side.
     let mut sign = Shape::new();
     sign.lathe(Vec3::ZERO, &[(0.24, 0.0), (0.24, 0.02), (0.0, 0.02)], 8, |i| if i == 0 { CHROME } else { PAINT });

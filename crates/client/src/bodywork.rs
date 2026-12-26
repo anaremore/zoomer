@@ -4,12 +4,13 @@
 //! of the nose, and a lid from shoulder to shoulder. Only the right half is described.
 
 use bevy::prelude::*;
+use sim::CarKind;
 use std::f32::consts::{PI, TAU};
 
 use crate::{
     art::{Rgb, Shape, Surface},
-    lettering::{Face, letters},
-    livery,
+    lettering::Face,
+    livery, plate,
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL},
 };
 
@@ -582,13 +583,6 @@ pub fn housing(m: &mut Shape, center: Vec3, frame: Frame, long: f32, paint: Rgb)
     m.skin(&[ring(INNER, back - DEEP), ring(0.01, back - DEEP)], |_, _| Some(0x8FA7C4));
 }
 
-pub fn plate(m: &mut Shape, at: Vec3, text: &str) {
-    m.cube(at, v(0.5, 0.13, 0.02), PAINT);
-    let mut ink = Shape::new();
-    letters(&mut ink, text, 0.085, DARK);
-    m.add(&ink, Transform::from_translation(at + Vec3::Z * 0.012));
-}
-
 // ------------------------------------------------------------------ The coupe
 
 pub const COUPE: Hull = Hull {
@@ -670,7 +664,7 @@ pub fn coupe(paint: Rgb) -> Shape {
     for i in 0..5 {
         m.cube(v((i as f32 - 2.0) * 0.125, 0.275, 2.215), v(0.026, 0.10, 0.12), 0x55506E);
     }
-    plate(&mut m, v(0.0, 0.50, 2.235), "");
+    plate::pocket(&mut m, plate::place(CarKind::Coupe), RUBBER);
     m.cube(v(0.0, 0.60, -2.15), v(0.62, 0.11, 0.05), RUBBER);
     for y in [0.57, 0.60, 0.63] {
         m.cube(v(0.0, y, -2.178), v(0.60, 0.008, 0.02), CHROME);
@@ -803,7 +797,8 @@ pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
     for i in 0..9 {
         m.cube(v(-0.36 + i as f32 * 0.09, 0.65, -2.185), v(0.012, 0.12, 0.015), CHROME);
     }
-    plate(&mut m, v(0.0, 0.66, 2.185), ["GOLF 18", "TEE 4 2", "PUTT 88", "BOGEY 1"][style as usize % 4]);
+    let text = ["GOLF 18", "TEE 4 2", "PUTT 88", "BOGEY 1"][style as usize % 4];
+    plate::plain(&mut m, plate::place(CarKind::Sedan), text, plate::DEEP, SEAL);
     if body == 2 {
         // Roof rack, sometimes with something on it.
         for x in [-0.5, 0.5] {
@@ -909,7 +904,7 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     let mut badge = Shape::new();
     badge.lathe(Vec3::ZERO, &[(0.21, 0.0), (0.2, 0.03), (0.0, 0.03)], 18, |i| if i == 0 { CHROME } else { PAINT });
     m.add(&badge, Transform::from_xyz(0.0, 0.86, -2.65).with_rotation(Quat::from_rotation_x(-PI / 2.0)));
-    plate(&mut m, v(0.0, 0.70, 2.665), ["VAN GOLF", "WIDE 4", "SLOW 1"][style as usize % 3]);
+    plate::plain(&mut m, plate::place(CarKind::Van), ["VAN GOLF", "WIDE 4", "SLOW 1"][style as usize % 3], plate::DEEP, CHROME);
     for x in [-0.55, 0.55] {
         m.bar(v(x, 2.34, -1.4), v(x, 2.34, 2.2), 0.025, 5, CHROME);
     }
@@ -1014,6 +1009,8 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     for i in 0..8 {
         m.cube(v(-1.05 + i as f32 * 0.3, 0.66, l + 0.045), v(0.15, 0.13, 0.01), if i % 2 == 0 { ACCENT } else { DARK });
     }
+    m.cube(v(0.0, 0.94, l - 0.05), v(0.68, 0.26, 0.14), SEAL);
+    plate::pocket(&mut m, plate::place(CarKind::Truck), SEAL);
     m.glowing();
     for side in [-1.0, 1.0] {
         m.cube(v(side * 0.95, 0.92, l + 0.03), v(0.44, 0.16, 0.05), TAIL);

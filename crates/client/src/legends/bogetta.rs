@@ -19,6 +19,8 @@ const HULL: Tube = Tube {
     high: &[(-1.60, 0.47), (-1.2, 0.56), (-0.4, 0.68), (0.4, 0.72), (1.0, 0.72), (1.60, 0.52)],
 };
 
+const PLATE: Vec3 = Vec3::new(0.0, 0.50, 1.70);
+
 pub fn make() -> Make {
     Make {
         paint: PISTACHIO,
@@ -32,7 +34,7 @@ pub fn make() -> Make {
         rear: (0.57, 0.98, 0.30, 0.26),
         hollow: (0.28, -0.36, 0.60),
         room: (0.22, 0.66, 1.30, 0.72),
-        plate: v(0.0, 0.50, 1.665),
+        plate: PLATE,
         mirror: v(0.52, 0.83, -0.258),
         open: true,
         body,
@@ -115,7 +117,9 @@ fn body(paint: Rgb) -> Shape {
     HULL.wear(&mut m, &livery::line(Face::Script, "Bogetta", 0.105, 0.70, ink(paint, PINE, CREAM)), (0.46, 0.16), livery::WORDS);
     // A cap for fuel, or for olive oil.
     m.lathe(v(-0.17, 0.60, -0.62), &[(0.05, 0.0), (0.05, 0.03), (0.0, 0.035)], 10, |_| CHROME);
-    m.cube(v(0.0, 0.50, 1.60), v(0.54, 0.17, 0.10), SEAL);
+    for x in [-0.09, 0.09] {
+        crate::plate::holder(&mut m, v(x, 0.50, 1.50), PLATE, 1.0);
+    }
     // The lantern swings from a hook over the basket.
     m.bar(v(0.0, 0.70, 1.42), v(0.0, 1.30, 1.44), 0.012, 5, CHROME);
     m.bar(v(0.0, 1.30, 1.44), v(0.0, 1.34, 1.30), 0.012, 5, CHROME);

@@ -9,7 +9,7 @@ use crate::{
     bodywork::{self, Hull, Top},
     garage::{self, Fit},
     lettering::{Face, blocks},
-    livery,
+    livery, plate,
     scene::{ACCENT, CHROME, DARK, LAMP, PAINT, TAIL, TEAL},
     settings::PLAYER_COLORS,
 };
@@ -526,6 +526,7 @@ fn woodie() -> Shape {
     for x in [-0.65, 0.65] {
         m.cube(Vec3::new(x, (LOW.1 + HIGH) / 2.0, 2.461), Vec3::new(THICK, HIGH - LOW.1 - THICK, 0.048), ASH);
     }
+    plate::pocket(&mut m, plate::place(CarKind::Woodie), CHROME);
     for i in 0..7 {
         m.cube(Vec3::new(-0.42 + i as f32 * 0.14, 0.68, -2.445), Vec3::new(0.05, 0.22, 0.03), CHROME);
     }
@@ -585,17 +586,6 @@ pub fn room(kind: CarKind) -> (f32, f32, f32, f32) {
         CarKind::Van => (0.5, 1.17, 2.2, 0.92),
         CarKind::Woodie => (0.36, 1.03, 1.66, 0.86),
         _ => (0.3, 0.88, 1.38, 0.8),
-    }
-}
-
-/// Where the license plate goes.
-pub fn plate(kind: CarKind) -> Vec3 {
-    let l = kind.spec().half_length;
-    match kind {
-        CarKind::Truck => Vec3::new(0.0, 1.28, l + 0.05),
-        CarKind::Van => Vec3::new(0.0, 0.70, l - 0.015),
-        CarKind::Woodie => Vec3::new(0.0, 0.78, l + 0.0),
-        _ => Vec3::new(0.0, 0.66, l + 0.005),
     }
 }
 

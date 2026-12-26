@@ -451,8 +451,7 @@ fn scooter_body(paint: Rgb) -> Shape {
     // Lamp and plate.
     lamp(&mut m, v(0.0, 0.615, 0.885), 0.048, false, TAIL);
     m.surface(Surface::Lit);
-    m.bar(v(0.0, 0.54, 0.83), v(0.0, 0.47, 0.905), 0.02, 6, SEAL);
-    m.cube(PLATE - Vec3::Z * 0.016, v(0.285, 0.10, 0.014), SEAL);
+    crate::plate::holder(&mut m, v(0.0, 0.545, 0.86), PLATE, 0.52);
     // The putter it is named after, in a holster.
     let (hand, head) = (v(0.232, 0.40, -0.04), v(0.232, 0.62, 0.86));
     m.rod(hand, head, 0.009, 6, CHROME);
