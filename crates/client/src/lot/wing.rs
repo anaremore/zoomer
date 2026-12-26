@@ -13,6 +13,8 @@ pub const UNIT: f32 = 20.0;
 const NIGHT: Rgb = 0x2A2148;
 const TANGERINE: Rgb = 0xD9902E;
 const LEATHER: Rgb = 0x8C5848;
+/// The only warm front between dark blue ones.
+const OXBLOOD: Rgb = 0x74424A;
 
 /// From the front of the mall to the street, and what light falls out of each onto the walk.
 pub const SHOPS: [(fn(&mut Shape), Rgb); 7] =
@@ -100,8 +102,8 @@ pub fn slush_fund(m: &mut Shape) {
             painted(m, Face::Fat, text, c + Vec3::Z * 0.07, ([1.4, 1.7, 2.0][i], 0.30), [0x7FB0E4, 0x4A78CC, 0x2E4694][i]);
         }
         m.lit();
-        someone(m, v(-1.5, STEP, -2.0), false, CREAM);
-        someone(m, v(5.4, STEP, -2.1), false, 0xD9902E);
+        staff::blue(m, v(-1.5, STEP, -1.95));
+        staff::frozen(m, v(5.4, STEP, -2.1));
     });
     shade(m, (window.x.0 - 0.15, window.x.1 + 0.15), 3.74, 13, (0x5C74B0, CREAM));
     // Nine drops hang off its lower edge.
@@ -214,7 +216,7 @@ fn player(m: &mut Shape, at: Vec3, up: bool, color: Rgb) {
 
 pub fn backspin(m: &mut Shape) {
     let windows = [pane(-9.0, -0.6, 0.85, 3.0), pane(4.6, 9.0, 0.85, 3.0)];
-    let it = Shop { which: 2, windows: &windows, door: way_in(0.9, 3.2), color: 0x4F4672, deep: 3.2, room: (0x9A6A58, 0x6B4A3A), light: 0xFFDCA0, lamps: true };
+    let it = Shop { which: 2, windows: &windows, door: way_in(0.9, 3.2), color: OXBLOOD, deep: 3.2, room: (0x9A6A58, 0x6B4A3A), light: 0xFFDCA0, lamps: true };
     const SLEEVES: [Rgb; 7] = [0x4F8A86, CREAM, 0xD9902E, 0x5C6FB0, 0x8C5F86, 0xE0C070, 0x3E4C70];
     it.build(m, &[], |m| {
         // A wall of sleeves, and bins to dig through.
@@ -245,7 +247,7 @@ pub fn backspin(m: &mut Shape) {
         someone(m, v(-4.4, STEP, -2.3), false, 0xD9902E);
     });
     // All of the wall over the windows is one dark field with the name painted on it.
-    m.cube(v(0.45, 4.95, 0.02), v(18.6, 2.7, 0.10), 0x4F4672);
+    m.cube(v(0.45, 4.95, 0.02), v(18.6, 2.7, 0.10), OXBLOOD);
     m.cube(v(0.45, 3.56, 0.04), v(18.7, 0.12, 0.18), TRIM);
     m.glowing();
     painted(m, Face::Script, "Backspin Records", v(-2.0, 4.95, 0.11), (10.6, 1.95), 0xEBD9C4);
@@ -315,10 +317,7 @@ pub fn rim_reaper(m: &mut Shape) {
         m.cube(v(x, 1.75, 0.03), v(0.24, 3.24, 0.20), 0x57536E);
         m.cube(v(x, 0.55, 0.14), v(0.26, 0.9, 0.10), AMBER);
     }
-    m.glowing();
-    painted(m, Face::Deco, "LAST RITES", v(window.middle() + 1.2, 1.12, 0.02), (1.7, 0.20), CREAM);
     // The name, and under it, as its line, what he works with.
-    m.lit();
     let mut sign = Shape::new();
     plate(&mut sign, &[Corner::Cut(0.22).outline((14.6, 2.5))], (0.0, 0.14), (0x343048, 0x242036), false);
     signs::bolts(&mut sign, v(0.0, 0.0, 0.15), (14.0, 2.0), 0.07, STEEL);
@@ -384,8 +383,8 @@ pub fn sole_mates(m: &mut Shape) {
             m.cube(v(x + 2.0, STEP + 0.36, -1.35), v(0.62, 0.72, 0.10), 0x6B4A3A);
             m.glowing().cube(v(x + 2.0, STEP + 0.37, -1.31), v(0.48, 0.56, 0.06), 0xDCE8E4).lit();
         }
-        someone(m, v(-6.1, STEP - 0.32, -1.45), false, 0xC98B3A);
-        someone(m, v(3.3, STEP, -1.7), false, 0x5B4F75);
+        staff::sitter(m, v(-6.1, STEP, -1.22), 0.51);
+        staff::shoes(m, v(3.3, STEP, -1.7));
     });
     for it in windows {
         shade(m, (it.x.0 - 0.15, it.x.1 + 0.15), 3.52, 7, (LEATHER, CREAM));
@@ -418,12 +417,12 @@ pub fn hole_19(m: &mut Shape) {
     let it = Shop { which: 5, windows: &[window], door: way_in(5.4, 8.0), color: 0x4F7E7C, deep: 3.4, room: (0x8FB8AC, 0xB9A9A4), light: 0xFFE2B0, lamps: false };
     it.build(m, &[], |m| {
         // The counter with its stools, and what is left of the pie.
-        m.cube(v(-3.6, STEP + 0.52, -1.95), v(9.6, 1.04, 0.6), 0x4F7E7C);
-        m.cube(v(-3.6, STEP + 1.08, -1.92), v(9.8, 0.10, 0.80), CREAM);
+        m.cube(v(-4.1, STEP + 0.52, -1.95), v(8.6, 1.04, 0.6), 0x4F7E7C);
+        m.cube(v(-4.1, STEP + 1.08, -1.92), v(8.8, 0.10, 0.80), CREAM);
         for y in [0.35, 0.60, 0.85] {
-            m.cube(v(-3.6, STEP + y, -1.64), v(9.6, 0.05, 0.03), CHROME);
+            m.cube(v(-4.1, STEP + y, -1.64), v(8.6, 0.05, 0.03), CHROME);
         }
-        for i in 0..7 {
+        for i in 0..6 {
             let at = v(-7.8 + i as f32 * 1.4, STEP, -1.15);
             m.lathe(at, &[(0.22, 0.0), (0.05, 0.05), (0.05, 0.72), (0.25, 0.74), (0.26, 0.86), (0.0, 0.88)], 12, |k| if k < 3 { CHROME } else { 0xC9573C });
         }
@@ -431,11 +430,11 @@ pub fn hole_19(m: &mut Shape) {
             someone(m, v(x, STEP + 0.12, -1.15), false, if x < -5.0 { 0x5C8FB8 } else { 0xD9902E });
         }
         someone(m, v(-4.3, STEP, -2.7), false, CREAM);
-        m.cube(v(-3.6, 1.60, -3.2), v(9.6, 0.08, 0.36), CHROME);
+        m.cube(v(-4.1, 1.60, -3.2), v(8.6, 0.08, 0.36), CHROME);
         for i in 0..9 {
             m.lathe(v(-8.0 + i as f32 * 0.34, 1.64, -3.2), &[(0.08, 0.0), (0.11, 0.16), (0.0, 0.16)], 8, |_| CREAM);
         }
-        let case = v(-0.35, STEP + 1.13, -1.95);
+        let case = v(-0.85, STEP + 1.13, -1.95);
         for k in 0..3 {
             m.cube(case + Vec3::Y * (0.03 + k as f32 * 0.42), v(1.5, 0.06, 0.6), CHROME);
         }
@@ -447,15 +446,13 @@ pub fn hole_19(m: &mut Shape) {
         m.glowing().cube(case + v(0.0, 0.45, -0.27), v(1.40, 0.80, 0.03), 0xFFF1CE).lit();
         m.lathe(case + v(0.0, 0.06, 0.0), &[(0.24, 0.0), (0.27, 0.03), (0.0, 0.03)], 14, |_| CREAM);
         prism(m, &[Vec2::new(-0.18, 0.12), Vec2::new(0.18, 0.12), Vec2::new(0.0, -0.22)].map(|p| p + Vec2::new(case.x, case.z)), (case.y + 0.10, case.y + 0.25), (0xD9902E, 0xF0C080, 0xC98B3A));
-        // Two booths at the door.
-        for x in [2.6, 8.7] {
-            m.cube(v(x, STEP + 0.24, -2.4), v(0.60, 0.48, 1.5), 0xC9573C);
-            m.cube(v(x + 0.28, STEP + 0.80, -2.4), v(0.16, 1.1, 1.42), 0xC9573C);
-        }
-        // A lamp over every other stool.
-        for i in 0..4 {
-            let at = v(-7.8 + i as f32 * 2.8, 2.45, -1.7);
-            m.rod(at, at + Vec3::Y * 0.7, 0.02, 4, DARK);
+        // Raised by a step, or the wall under the window would hide it.
+        m.cube(v(2.25, STEP + 0.12, -1.55), v(2.75, 0.24, 1.6), 0x7E6A70);
+        nook(m, v(2.25, STEP + 0.24, -1.55));
+        // A lamp over every other stool, and one over the table.
+        for (x, y) in [(-7.8, 2.45), (-5.0, 2.45), (-2.2, 2.45), (2.25, 2.25)] {
+            let at = v(x, y, if x > 0.0 { -1.55 } else { -1.7 });
+            m.rod(at, at.with_y(3.13), 0.02, 4, DARK);
             m.lathe(at, &[(0.30, 0.0), (0.12, 0.20), (0.0, 0.22)], 12, |_| 0xC9573C);
             m.glowing().lathe(at, &[(0.0, 0.02), (0.27, 0.02)], 12, |_| 0xFFF1CE);
             m.lit();
@@ -484,6 +481,24 @@ pub fn hole_19(m: &mut Shape) {
     m.add(&sign, Transform::from_xyz(-0.4, 4.75, 0.06));
 }
 
+/// Two benches that look at each other over a table, seen from their side. The middle of its floor is at `at`.
+fn nook(m: &mut Shape, at: Vec3) {
+    const RED: Rgb = 0xC9573C;
+    for side in [-1.0f32, 1.0] {
+        m.cube(at + v(side * 0.90, 0.17, 0.0), v(0.52, 0.34, 1.24), 0x8C4A48);
+        slab(m, at + v(side * 0.89, 0.34, 0.0), (0.68, 1.32), 0.15, Corner::Round(0.06), 0.03, (RED, RED));
+        m.cube(at + v(side * 1.20, 0.62, 0.0), v(0.15, 1.10, 1.36), RED);
+        m.rod(at + v(side * 1.20, 1.18, -0.70), at + v(side * 1.20, 1.18, 0.70), 0.10, 8, CREAM);
+    }
+    m.lathe(at, &[(0.28, 0.0), (0.26, 0.04), (0.06, 0.07), (0.06, 0.70), (0.0, 0.70)], 12, |_| CHROME);
+    under(m, at + Vec3::Y * 0.70, (0.98, 1.20), Corner::Round(0.12), 0x8A8099);
+    slab(m, at + Vec3::Y * 0.70, (0.98, 1.20), 0.07, Corner::Round(0.12), 0.0, (CHROME, CREAM));
+    // Two cups that somebody has left.
+    for (x, z) in [(-0.22, 0.30), (0.24, 0.12)] {
+        m.lathe(at + v(x, 0.77, z), &[(0.05, 0.0), (0.075, 0.12), (0.06, 0.12), (0.0, 0.09)], 9, |i| if i < 2 { 0x4F7E7C } else { 0x6B4A3A });
+    }
+}
+
 /// How wide a line of text is by itself.
 fn letters_wide(face: Face, text: &str) -> f32 {
     crate::lettering::outline(face, text).1
@@ -501,7 +516,7 @@ pub fn phone_home(m: &mut Shape) {
             goods(&mut all, &it, Icon::Phone, 72 + i as i32);
         }
         m.add(&all, Transform::from_xyz(0.0, STEP - rooms::FLOOR, 0.0));
-        someone(m, v(7.0, STEP, -1.7), false, 0x5C8FB8);
+        staff::phones(m, v(7.0, STEP, -1.7));
         someone(m, v(2.6, STEP, -1.75), false, 0x4F8A86);
     });
     const SIZE: (f32, f32) = (9.4, 2.5);
@@ -534,13 +549,23 @@ pub fn phone_home(m: &mut Shape) {
 
 // ------------------------------------------------------------------- Snack Swing
 
-/// Behind the pumps, with its front to them: hot dogs under a hot dog.
+/// Behind the pumps, with its front to them: hot dogs under a hot dog. There is no walk around it, so a car stops only at
+/// the edge of `meet::SHOP`. Its walls stand `IN` behind that, and nothing on them comes out further.
 pub fn snack_swing(m: &mut Shape) {
+    const IN: f32 = 0.30;
     let shop = meet::SHOP;
+    let (wide, deep) = (shop.half_length * 2.0 - IN * 2.0, shop.half_width * 2.0 - IN);
     let mut store = Shape::new();
     let windows = [pane(-10.0, -2.2, 0.72, 2.85), pane(4.3, 10.0, 0.72, 2.85)];
     let door = pane(-1.2, 1.4, STEP - 0.02, 2.95);
-    house(&mut store, (shop.half_length * 2.0, shop.half_width * 2.0, shop.high), &[windows[0], door, windows[1]], 0xC9A9A0, (CREAM, TANGERINE));
+    house(&mut store, (wide, deep, shop.high), &[windows[0], door, windows[1]], BLUSH, (CREAM, TANGERINE));
+    // The curb it stands on reaches just as far.
+    store.cube(v(0.0, 0.02, IN / 2.0 - 0.005), v(wide, 0.18, IN - 0.01), CONCRETE);
+    for (side, back) in [(1.0f32, true), (-1.0, false)] {
+        let mut one = Shape::new();
+        flank(&mut one, deep, side, back);
+        store.add(&one, Transform::from_xyz(side * wide / 2.0, 0.0, -deep / 2.0).with_rotation(Quat::from_rotation_y(side * FRAC_PI_2)));
+    }
     let mut room = Shape::new();
     inside(&mut room, pane(-10.4, 10.4, STEP, 3.05), (STEP, 3.2), (0xD9AE82, 0xB08A78), 0xFFE7B8, true, snacks);
     store.add(&room, Transform::from_xyz(0.0, 0.0, -0.2));
@@ -548,17 +573,16 @@ pub fn snack_swing(m: &mut Shape) {
         casing(&mut store, it, 3, TANGERINE);
     }
     entry(&mut store, door, 0x5A4A5E);
-    // Ice, by the door as everywhere. It does not stand out any further than the walls of the shop are solid.
-    let ice = 2.85;
-    store.cube(v(ice, 1.02, 0.115), v(1.7, 1.76, 0.25), 0xDCE4EC);
-    store.cube(v(ice, 0.10, 0.10), v(1.6, 0.16, 0.24), DARK);
-    for x in [-0.41, 0.41] {
-        store.cube(v(ice + x, 0.90, 0.25), v(0.74, 1.32, 0.04), 0xAEC4DC);
+    ice(&mut store, 2.85);
+    // A thin roof over the front, higher than any car. All of the wall under it lies in its shade, so that the edge of the
+    // shade of the big roof over the pumps doesn't run across windows and door.
+    store.cube(v(0.0, 2.99, 0.38), v(wide, 0.10, 0.76), CREAM);
+    store.cube(v(0.0, 2.95, 0.80), v(wide, 0.26, 0.08), TANGERINE);
+    for x in [-10.45, -1.75, 1.95, 10.45] {
+        let mut it = Shape::new();
+        plate(&mut it, &[dots(&[(0.0, 2.52), (0.62, 2.90), (0.62, 2.94), (0.0, 2.94)])], (-0.05, 0.05), (TANGERINE, TANGERINE), true);
+        store.add(&it, Transform::from_xyz(x, 0.0, 0.0).with_rotation(Quat::from_rotation_y(-FRAC_PI_2)));
     }
-    for x in [-0.09, 0.09] {
-        store.cube(v(ice + x, 0.98, 0.275), v(0.05, 0.42, 0.03), DARK);
-    }
-    painted(&mut store, Face::Block, "ICE", v(ice, 1.72, 0.27), (0.62, 0.17), 0x3E5C90);
     let mut sign = Shape::new();
     let round = |w: f32, h: f32| Corner::Round(h * 0.49).outline((w, h));
     // Two halves of a bun, round on their backs, and a sausage that is longer.
@@ -576,8 +600,64 @@ pub fn snack_swing(m: &mut Shape) {
     sign.glowing();
     painted(&mut sign, Face::Fat, "Snack Swing", v(0.0, 0.0, 0.25), (6.6, 0.60), 0xFFF1D6);
     sign.lit();
-    store.add(&sign, Transform::from_xyz(0.1, 3.82, 0.02));
-    m.add(&store, stand(shop.x - shop.half_width, 0.0, shop.s, -FRAC_PI_2));
+    store.add(&sign, Transform::from_xyz(0.1, 3.83, 0.02));
+    m.add(&store, stand(shop.x - shop.half_width + IN, 0.0, shop.s, -FRAC_PI_2));
+}
+
+const BLUSH: Rgb = 0xB5938F;
+
+/// A side of it: the plinth goes around the corner, and there are two quiet panels, or one and the door for the boxes.
+/// Its front corner is on the side of `-corner`.
+fn flank(m: &mut Shape, wide: f32, corner: f32, back: bool) {
+    for (y, high, deep, less, color) in [(0.22, 0.6, 0.12, 0.04, TANGERINE), (0.56, 0.07, 0.10, 0.05, CREAM)] {
+        m.cube(v(corner * (less / 2.0 + 0.01), y, -0.02), v(wide - less + 0.02, high, deep), color);
+    }
+    const COLORS: (Rgb, Rgb) = (0xA38288, 0xC9A9A0);
+    panel(m, -corner * 2.35, 4.0, (1.05, 3.95), COLORS);
+    if !back {
+        panel(m, corner * 2.35, 4.0, (1.05, 3.95), COLORS);
+        return;
+    }
+    let x = corner * 1.55;
+    m.cube(v(x, 1.27, 0.0), v(1.34, 2.54, 0.14), CREAM);
+    m.cube(v(x, 1.22, 0.05), v(1.10, 2.36, 0.10), STEEL);
+    m.cube(v(x, 0.28, 0.10), v(0.98, 0.36, 0.03), CHROME);
+    m.cube(v(x - 0.42, 1.18, 0.13), v(0.05, 0.30, 0.07), CHROME);
+    // The lamp over it.
+    m.cube(v(x, 2.92, 0.10), v(0.42, 0.10, 0.24), PLUM);
+    m.glowing().cube(v(x, 2.84, 0.11), v(0.32, 0.08, 0.16), WARM).lit();
+    let x = corner * 3.9;
+    m.rod(v(x, 0.1, 0.12), v(x, 4.4, 0.12), 0.075, 8, COLORS.1);
+    m.cube(v(x, 4.42, 0.12), v(0.32, 0.30, 0.24), COLORS.1);
+    for y in [0.95, 2.6] {
+        m.cube(v(x, y, 0.08), v(0.23, 0.08, 0.17), STEEL);
+    }
+}
+
+/// Ice, by the door as everywhere: a chest that stands a little in the wall.
+fn ice(m: &mut Shape, x: f32) {
+    const WHITE: Rgb = 0xDCE4EC;
+    const BLUE: Rgb = 0x4A6FA8;
+    for side in [-0.6, 0.6] {
+        m.cube(v(x + side, 0.18, 0.05), v(0.14, 0.18, 0.2), DARK);
+    }
+    m.cube(v(x, 0.87, -0.09), v(1.60, 1.22, 0.54), WHITE);
+    // Its lid leans back, and says it.
+    let ring = |x: f32| [v(x, 1.48, 0.23), v(x, 1.94, 0.10), v(x, 1.94, -0.35), v(x, 1.48, -0.35)];
+    let (l, r) = (ring(x - 0.84), ring(x + 0.84));
+    m.quad(l[0], r[0], r[1], l[1], BLUE).quad(l[1], r[1], r[2], l[2], WHITE).quad(l[3], r[3], r[0], l[0], BLUE);
+    m.quad(l[3], l[0], l[1], l[2], BLUE).quad(r[0], r[3], r[2], r[1], BLUE);
+    let mut word = Shape::new();
+    painted(&mut word, Face::Block, "ICE", Vec3::Z * 0.015, (0.92, 0.27), CREAM);
+    m.add(&word, Transform::from_xyz(x, 1.71, 0.165).with_rotation(Quat::from_rotation_x(-(0.13f32 / 0.46).atan())));
+    for side in [-1.0f32, 1.0] {
+        let c = x + side * 0.39;
+        m.cube(v(c, 0.87, 0.19), v(0.72, 1.08, 0.05), 0xB4C8DE);
+        m.cube(v(c - side * 0.27, 0.94, 0.25), v(0.06, 0.46, 0.05), DARK);
+        for y in [0.48, 1.26] {
+            m.cube(v(c + side * 0.33, y, 0.225), v(0.10, 0.09, 0.03), CHROME);
+        }
+    }
 }
 
 /// Hot dogs that have been going round since this morning on the left, and cold drinks on the right.
@@ -607,7 +687,7 @@ fn snacks(m: &mut Shape) {
         m.lathe(v(-4.9 + i as f32 * 0.24, STEP + 1.08, -1.4), &[(0.075, 0.0), (0.075, 0.24), (0.02, 0.34), (0.0, 0.38)], 8, |_| color);
     }
     m.cube(v(-3.4, STEP + 1.24, -1.5), v(0.52, 0.32, 0.42), 0x5A4A5E);
-    someone(m, v(-4.2, STEP, -2.2), false, TANGERINE);
+    staff::cashier(m, v(-4.2, STEP, -2.15));
     m.glowing();
     for i in 0..2 {
         let c = v(-7.9 + i as f32 * 3.4, 2.60, -3.10);
@@ -634,5 +714,5 @@ fn snacks(m: &mut Shape) {
     for i in 0..6 {
         m.cube(v(7.7 + i as f32 * 0.36, STEP + 1.06, -1.2), v(0.26, 0.34, 0.3), [0xD9902E, 0x4F8A86, CREAM][i % 3]);
     }
-    someone(m, v(5.4, STEP, -1.8), false, 0x5C8FB8);
+    staff::thirsty(m, v(5.4, STEP, -1.75));
 }

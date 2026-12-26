@@ -29,6 +29,7 @@ mod craft;
 mod fronts;
 mod gas;
 pub mod shops;
+mod staff;
 mod stage;
 mod truck;
 mod wing;
