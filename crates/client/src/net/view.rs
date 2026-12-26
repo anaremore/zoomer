@@ -21,13 +21,14 @@ use crate::{
     clips::{self, Cast, Told},
     bikes::Stance,
     people::{Character, seat},
-    art::{Palette, Rgb},
+    art::{Palette, Rgb, Shape},
     emotes::{self, Emotes},
     flame,
     garage,
     hud::ACCENT,
     lot::casino::table::Playing,
     menu::INK,
+    spun,
     plate::Plate,
     rides,
     scene::{self, BallMarker, BallMesh, Draw, Eye, Look, TrailDot},
@@ -131,11 +132,18 @@ struct BubbleText(usize);
 /// Seconds a phrase stays over the car.
 const BUBBLE: f32 = 4.0;
 
+/// A wheel as it is, and turning fast.
+type Looks = [Handle<Mesh>; 2];
+
+fn looks(meshes: &mut Assets<Mesh>, home: Vec3, wheel: &Shape) -> Looks {
+    [wheel.build(), spun::of(wheel, home.x).build()].map(|mesh| meshes.add(mesh))
+}
+
 #[derive(Resource)]
 struct Models {
     /// By color and then kind of car, and the loose wheels of each kind.
     cars: Vec<Vec<Handle<Mesh>>>,
-    wheels: Vec<Vec<(Vec3, Handle<Mesh>)>>,
+    wheels: Vec<Vec<(Vec3, Looks)>>,
     balls: Vec<Handle<Mesh>>,
 }
 
@@ -152,7 +160,7 @@ struct Dress {
     /// The car they are in: what it is, its paint without a bought one, and what it has on.
     car: Option<(CarKind, Rgb, Wear)>,
     body: Handle<Mesh>,
-    wheels: Vec<(Vec3, Handle<Mesh>)>,
+    wheels: Vec<(Vec3, Looks)>,
     /// Their color, and what their ball has on.
     ball: Option<(usize, Wear)>,
     marked: Handle<Mesh>,
@@ -189,7 +197,7 @@ fn setup(
         .iter()
         .map(|&kind| {
             let wheels = garage::turning(kind).into_iter();
-            wheels.map(|(home, wheel)| (home, meshes.add(wheel.build()))).collect::<Vec<_>>()
+            wheels.map(|(home, wheel)| (home, looks(&mut meshes, home, &wheel))).collect::<Vec<_>>()
         })
         .collect();
     let balls = COLORS.map(|c| meshes.add(scene::ball_mesh(c, false))).to_vec();
@@ -225,7 +233,7 @@ fn setup(
             for which in 0..4 {
                 car.spawn((
                     Wheel(i, which),
-                    Mesh3d(wheels[0][0].1.clone()),
+                    Mesh3d(wheels[0][0].1[0].clone()),
                     MeshMaterial3d(skin.clone()),
                     Transform::from_scale(Vec3::ZERO),
                 ));
@@ -419,7 +427,7 @@ fn dress(
             if let Some((kind, paint, wear)) = car {
                 it.body = meshes.add(trim::loaded(kind, paint, wear).build());
                 let wheels = trim::turning(kind, wear).into_iter();
-                it.wheels = wheels.map(|(home, wheel)| (home, meshes.add(wheel.build()))).collect();
+                it.wheels = wheels.map(|(home, wheel)| (home, looks(&mut meshes, home, &wheel))).collect();
             }
         }
         let (color, wear) = (color_of(&session, r.id), wear_of(&session, &settings, w.own_kind(), r.id));
@@ -632,10 +640,10 @@ fn wheels(
     models: Res<Models>,
     time: Res<Time>,
     mut wheels: Query<(&Wheel, &mut Mesh3d, &mut Transform)>,
-    mut rolled: Local<[f32; OTHERS]>,
+    mut rolled: Local<[spun::Roll; OTHERS]>,
 ) {
     for (rolled, r) in rolled.iter_mut().zip(&session.remotes) {
-        *rolled = (*rolled + r.car_speed * time.delta_secs()) % 1000.0;
+        rolled.on(r.car_speed / 0.35, time.delta_secs());
     }
     for (wheel, mut mesh, mut t) in &mut wheels {
         let Some(r) = session.remotes.get(wheel.0) else { continue };
@@ -647,12 +655,14 @@ fn wheels(
             t.scale = Vec3::ZERO;
             continue;
         };
+        let roll = rolled[wheel.0];
+        let want = &want[usize::from(roll.fast)];
         let bike = r.kind.is_bike();
         let (down, size) = wear::flat(&r.damage, if bike { wheel.1 * 2 } else { wheel.1 }).unwrap_or((0.0, Vec3::ONE));
         t.scale = size;
         t.translation = *home - Vec3::Y * home.y * down;
         let steered = if wheel.1 < 2 && !bike { r.steered } else { 0.0 };
-        t.rotation = Quat::from_rotation_y(-steered) * Quat::from_rotation_x(-rolled[wheel.0] / home.y);
+        t.rotation = Quat::from_rotation_y(-steered) * Quat::from_rotation_x(-roll.angle);
         if mesh.0 != *want {
             mesh.0 = want.clone();
         }
