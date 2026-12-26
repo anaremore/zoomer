@@ -140,6 +140,10 @@ impl Bunker {
 impl Party {
     pub(super) fn at_the_slots(&mut self, player: u8, wish: Wish) -> Option<Notice> {
         let (Some(now), true) = (self.step_now(), self.setup.has_table()) else { return Some(Notice::NotNow) };
+        // As at the tables: everybody waits for the bonus that is on, so no pull may bring another one.
+        if self.closing && matches!(wish, Wish::Sit(_) | Wish::Pull) {
+            return Some(Notice::NotNow);
+        }
         let plays = self.seats.iter().any(|s| s.id == player && s.playing);
         (!plays || self.has_cards(player) || !self.bunker.wish(player, wish, now)).then_some(Notice::NotNow)
     }

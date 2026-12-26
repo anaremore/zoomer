@@ -5265,18 +5265,30 @@ mod tests {
     #[test]
     fn closing_a_meet_lets_a_bonus_end() {
         use protocol::slots::{Bunker, Wish};
-        let mut t = Table::new(2);
+        let mut t = Table::new(3);
         t.wait(10.0);
         let setup = Setup { road: sim::Road::Casino.index(), ..t.room().setup };
         t.say(0, ToServer::Setup(setup)).unwrap();
         t.start();
         t.say(1, ToServer::Slots(Wish::Sit(3))).unwrap();
+        t.say(2, ToServer::Slots(Wish::Sit(4))).unwrap();
+        t.say(2, ToServer::Slots(Wish::Pull)).unwrap();
+        t.wait(5.0);
         let party = t.rooms.rooms.values_mut().next().unwrap();
         let until = party.step_now().unwrap() + 2 * TICK_RATE;
         party.bunker.plays[0].bunker = Some(Bunker { dig: 0, won: 2, picked: None, until });
+        // Whatever that pull has brought, it is over.
+        (party.bunker.plays[1].bunker, party.bunker.plays[1].roll) = (None, None);
+        let pull = party.bunker.plays[1].pull;
         t.say(0, ToServer::CloseMeet).unwrap();
         t.say(1, ToServer::Slots(Wish::Dig(2))).unwrap();
         assert!(t.room().closes && t.room().slots[0].bunker.is_some_and(|b| b.picked.is_some()));
+        // Nobody else can begin one meanwhile, or this could go on and on.
+        t.say(2, ToServer::Slots(Wish::Pull)).unwrap();
+        assert_eq!(t.room().slots[1].pull, pull);
+        t.say(2, ToServer::Slots(Wish::Rise)).unwrap();
+        t.say(2, ToServer::Slots(Wish::Sit(5))).unwrap();
+        assert_eq!(t.room().slots.len(), 1);
         // Three times at most, with the time to choose and to look.
         t.wait(60.0);
         assert!(t.room().phase == Phase::Lobby);
