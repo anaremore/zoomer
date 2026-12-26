@@ -70,11 +70,16 @@ fn cabinets(car: CarKind) -> Vec<Cabinet> {
         CarKind::Albatross => pair([0.30, 1.05, 2.20], [0.26, 0.26, 0.40]),
         CarKind::Bogetta => pair([0.42, 0.98, 1.34], [0.22, 0.22, 0.26]),
         CarKind::ShotCaller => Vec::new(),
+        // A top case behind whoever sits behind: a putter in its holster, or a bag of clubs, is where the others have theirs.
+        CarKind::Scooter => vec![cabinet([0.0, 0.94, 1.08], [0.52, 0.23, 0.26])],
+        CarKind::Cruiser => vec![cabinet([0.0, 0.94, 1.26], [0.52, 0.23, 0.26])],
         // Two cases beside the back wheel, below whoever sits behind.
-        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => {
+        CarKind::Rocket | CarKind::DirtBike => {
             let Some(make) = bikes::make(car) else { return Vec::new() };
             let p = make.pillion;
-            pair([0.25, p.y - 0.17, p.z + 0.20], [0.20, 0.24, 0.30])
+            // The exhaust of the dirt bike comes up on the right.
+            let x = if car == CarKind::DirtBike { 0.335 } else { 0.25 };
+            pair([x, p.y - 0.17, p.z + 0.20], [0.20, 0.24, 0.30])
         }
     }
 }
@@ -102,6 +107,13 @@ pub fn boxes(car: CarKind, sound: Sound) -> Shape {
     let Sound::Bass(sound) = sound else { return horns(car) };
     for c in cabinets(car) {
         let (at, size) = (c.at, c.size);
+        if matches!(car, CarKind::Scooter | CarKind::Cruiser) {
+            // A small rack carries it.
+            for x in [-0.09, 0.09] {
+                m.rod(at + Vec3::new(x, -size.y / 2.0, -0.05), at + Vec3::new(x, -size.y / 2.0 - 0.16, -0.26), 0.011, 6, CHROME);
+                m.rod(at + Vec3::new(x, -size.y / 2.0 - 0.008, -0.03), at + Vec3::new(x, -size.y / 2.0 - 0.008, 0.02 - size.z), 0.011, 6, CHROME);
+            }
+        }
         let front = |x: f32, y: f32, z: f32| at + Vec3::new(x, y, z);
         m.cube(front(0.0, 0.0, -size.z / 2.0 - 0.012), size - Vec3::Z * 0.024, sound.wood);
         m.cube(front(0.0, 0.0, -0.008), Vec3::new(size.x - 0.03, size.y - 0.03, 0.016), DARK);
