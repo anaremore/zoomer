@@ -199,6 +199,14 @@ Whatever goes wrong, you can try again as often as you like.
 - Everybody has the same one, and each of you does your own. It works alone too.
 - Nothing is counted up from day to day, so a day off costs you nothing.
 
+### Songs from DJ Mulligan
+
+Walk up to the stage beside the doors and ask for one of ten songs. Everybody at the mall hears the same one at the same time.
+
+- He never cuts a song off. Yours comes after those that others have asked for before you.
+- Everybody has one wish at a time. Ask for another one before it is on, and it takes the same place in line.
+- When nobody asks, he picks. It works alone too.
+
 ### Cards and slots at The Lucky Lie
 
 Leave the car outside, walk in and sit down. There is a table for blackjack, one for poker, and a corner full of machines.

@@ -27,6 +27,7 @@ use crate::{
 pub mod casino;
 mod craft;
 mod fronts;
+pub mod dj;
 mod gas;
 pub mod jobs;
 pub mod shops;

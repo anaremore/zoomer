@@ -7,7 +7,7 @@ use sim::{
 };
 
 use crate::{
-    lot::{casino::table, jobs},
+    lot::{casino::table, dj::{self, Dj}, jobs},
     Game, SPACINGS,
     bests::{self, Kind},
     binds::{Action, Group, Labels, Names},
@@ -406,7 +406,7 @@ fn text(
     mut labels: Query<(&Label, AnyOf<(&mut Text, &mut Marked)>, &InheritedVisibility)>,
     // Nobody has to be told twice how to sprint, or that they can get out at a meet.
     (mut has_sprinted, mut told, mut last, seated): (Local<bool>, Local<u32>, Local<u32>, Res<table::Playing>),
-    (mut has_walked, mut offered, warning): (Local<bool>, Local<u32>, Res<Warning>),
+    (mut has_walked, mut offered, warning, mulligan): (Local<bool>, Local<u32>, Res<Warning>, Res<Dj>),
 ) {
     let units = settings.units;
     let w = &game.world;
@@ -433,7 +433,7 @@ fn text(
         *offered += steps;
         *has_walked |= *offered > 15 * sim::TICK_RATE;
     }
-    let advice = table::prompt(&game, &session, &settings, names).or_else(|| jobs::prompt(&game, names)).or(advice);
+    let advice = table::prompt(&game, &session, &settings, names).or_else(|| jobs::prompt(&game, names)).or_else(|| dj::prompt(&game, &mulligan, names)).or(advice).filter(|_| !mulligan.open);
     let whose = game.shows().map(|who| format!("{who}'s round"));
     let whose = whose.or_else(|| Some(format!("Trying {}", crate::shop::tried(settings.trial?)?)));
     // Lying in the road, and since when.

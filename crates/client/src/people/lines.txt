@@ -16,6 +16,7 @@
 # away and outlasted (time was up).
 # For phil, who has the odd jobs at the mall: slide, errand, parking and rounds (the four of them), late (time ran
 # out), spilt (the pizza), scratched (a car), paid, and tomorrow (they have done today's).
+# For dj, on the stage beside him: song (somebody has asked for one).
 #
 # Joke about the driving, never about who somebody is. No real people or brands.
 
@@ -479,3 +480,11 @@ paid: Done! Don't tell the mall that I pay people.
 tomorrow: That was all for today. Tomorrow I'll have more.
 tomorrow: Nothing left to do but stand here. I'm good at it.
 tomorrow: You've done today's. Go and enjoy the asphalt.
+
+[dj]
+song: Good ears. It's in the crate, coming up.
+song: After this one. I never stop a record halfway.
+song: I was hoping somebody would ask for that.
+song: Yours is in line. Go and find a dance floor.
+song: Noted. In pencil, but with feeling.
+song*: Everybody gets one do-over here. It's in the name.

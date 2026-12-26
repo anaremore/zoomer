@@ -8,6 +8,7 @@
 
 mod boards;
 pub mod cards;
+pub mod dj;
 pub mod poker;
 pub mod slots;
 mod chase;
@@ -52,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 48;
+pub const VERSION: u16 = 49;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -243,6 +244,8 @@ pub enum ToServer {
     Poker(poker::Wish),
     /// At a machine.
     Slots(slots::Wish),
+    /// To hear this one of `dj::SONGS` at the mall.
+    Song(u8),
     /// `Pong::server`, sent back at once. So the server measures by its own clock how good a connection is. Made-up
     /// ones don't count, and whoever sends none has a poor one.
     Echo(u64),
@@ -555,6 +558,8 @@ pub struct Room {
     pub settled: Vec<cards::Settled>,
     /// Whoever sits at a machine there.
     pub slots: Vec<slots::Play>,
+    /// What plays at the mall.
+    pub dj: Option<dj::Show>,
     /// The host closes the meet, and it ends with the hands in the casino that are on.
     pub closes: bool,
 }
@@ -1165,6 +1170,7 @@ impl Room {
             && self.poker.as_ref().is_none_or(poker::Table::is_sane)
             && self.settled.len() <= cards::SETTLED && self.settled.iter().all(cards::Settled::is_sane)
             && self.slots.len() <= MAX_PLAYERS && self.slots.iter().all(slots::Play::is_sane)
+            && self.dj.as_ref().is_none_or(dj::Show::is_sane)
             && self.players.iter().all(|p| p.card.is_sane() && p.suggests.is_none_or(|e| e.is_valid()))
             && self.players.iter().all(|p| p.color < COLORS && (p.slot as usize) < MAX_PLAYERS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
@@ -1386,6 +1392,7 @@ mod tests {
             hole: Some([cards::Card(51); 2]),
             settled: vec![cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }; cards::SETTLED],
             slots: vec![slots::Play { player: u8::MAX, machine: sim::casino::DOLLAH as u8, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }), last: Some((u32::MAX, 36)), roll: Some(slots::Roll { hits: 2, at: 9, from: 8, hard: true, until: u32::MAX }) }; MAX_PLAYERS],
+            dj: Some(dj::Show { now: dj::Wish { song: 9, player: u8::MAX }, since: u32::MAX, next: vec![dj::Wish { song: 9, player: u8::MAX }; MAX_PLAYERS] }),
             closes: true,
             poker: Some(poker::Table {
                 last: vec![(u8::MAX, cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }); 3 * MAX_PLAYERS],

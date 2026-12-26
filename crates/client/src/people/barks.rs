@@ -30,6 +30,8 @@ const MINT: Color = Color::srgb(0.62, 0.85, 0.745);
 const BLUE: Color = Color::srgb(0.18, 0.26, 0.55);
 /// Of the vest that Phil wears.
 const VEST: Color = Color::srgb(0.95, 0.60, 0.30);
+/// Of the name of the DJ on his table.
+const LIME: Color = Color::srgb(0.74, 0.95, 0.35);
 /// How many times more likely a normal line is than a rare one.
 const COMMON: usize = 6;
 
@@ -84,10 +86,12 @@ pub enum Moment {
     Scratched,
     Paid,
     Tomorrow,
+    /// Somebody has asked for one. For the DJ.
+    Song,
 }
 
 impl Moment {
-    const ALL: [Moment; 41] = [
+    const ALL: [Moment; 42] = [
         Moment::Start,
         Moment::Whiff,
         Moment::Hit,
@@ -129,6 +133,7 @@ impl Moment {
         Moment::Scratched,
         Moment::Paid,
         Moment::Tomorrow,
+        Moment::Song,
     ];
 
     /// As written in `lines.txt`.
@@ -175,6 +180,7 @@ impl Moment {
             Moment::Scratched => "scratched",
             Moment::Paid => "paid",
             Moment::Tomorrow => "tomorrow",
+            Moment::Song => "song",
         }
     }
 
@@ -213,6 +219,8 @@ pub enum Who {
     Dispatch,
     /// Phil Lott, who minds the lot of the mall.
     Phil,
+    /// DJ Mulligan, beside the doors of it.
+    Dj,
     /// The driver of a legendary car.
     Legend(CarKind),
 }
@@ -239,6 +247,7 @@ fn read(text: &'static str) -> Vec<Line> {
                 "stranger" => Some(Who::Stranger),
                 "dispatch" => Some(Who::Dispatch),
                 "phil" => Some(Who::Phil),
+                "dj" => Some(Who::Dj),
                 _ => driver.map(|i| Who::Driver(i as u8)).or_else(|| legends::drivers::named(name).map(Who::Legend)),
             };
             continue;
@@ -532,6 +541,7 @@ fn caption(
         Who::Stranger => ("The owner of that car", CREAM, INK, INK, CREAM),
         Who::Dispatch => ("Police radio", BLUE, CREAM, CREAM, INK),
         Who::Phil => ("Phil Lott, parking", VEST, INK, INK, CREAM),
+        Who::Dj => ("DJ Mulligan", LIME, INK, INK, LIME),
         Who::Legend(car) => (legends::drivers::name(car), CREAM, INK, ACCENT, INK),
     };
     if words.0.0 != line.text {

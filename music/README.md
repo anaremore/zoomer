@@ -16,7 +16,7 @@ same way: tracks in one of these folders play instead of the songs here.
 | `studio/` | on Movie Studio (empty: what `coast/` has) |
 | `airport/` | on Final Approach (empty: what `beach/` has) |
 | `downhill/` | in Downhill (empty: what `beach/` has) |
-| `mall/` | at the Fairway Mall (empty: what `street/` has) |
+| `mall/` | at the Fairway Mall, where players ask DJ Mulligan for them by name. Your own tracks there play instead, only for you |
 | `casino/` | at The Lucky Lie (empty: what `studio/` has) |
 | `bunker/` | at The Lucky Lie, while the player digs in the bonus round of a slot machine: it should loop (empty: the casino's own) |
 | `jackpot/` | there, once, when somebody in the room wins big: 7 to 8 seconds long |

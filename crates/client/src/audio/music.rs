@@ -11,7 +11,7 @@ use std::{
         atomic::{AtomicU32, Ordering},
         mpsc::{Receiver, RecvTimeoutError},
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use bevy::log::{info, warn};
@@ -19,8 +19,9 @@ use rtrb::Producer;
 use symphonia::core::{
     codecs::audio::{AudioDecoder, AudioDecoderOptions},
     errors::Error,
-    formats::{FormatReader, TrackType, probe::Hint},
+    formats::{FormatReader, SeekMode, SeekTo, TrackType, probe::Hint},
     io::{MediaSource, MediaSourceStream},
+    units::Time,
 };
 
 use super::{beat, dsp::Noise};
@@ -37,6 +38,17 @@ enum Source {
     Inside(&'static str, &'static [u8]),
 }
 
+impl Source {
+    /// Whether it is this one of `protocol::dj::SONGS`.
+    fn is_song(&self, song: u8) -> bool {
+        let path = match self {
+            Source::File(path) => path.as_path(),
+            Source::Inside(name, _) => name.as_ref(),
+        };
+        path.file_stem().is_some_and(|stem| *stem == *format!("mall{}", song + 1))
+    }
+}
+
 impl std::fmt::Display for Source {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
@@ -45,6 +57,16 @@ impl std::fmt::Display for Source {
         }
     }
 }
+
+/// One song that everybody at the mall hears at once: which of `protocol::dj::SONGS`, and when it began.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cue {
+    pub song: u8,
+    pub began: Instant,
+}
+
+/// What to play, what the course would have, and maybe exactly which song.
+pub type Order = (Folder, Folder, Option<Cue>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Folder {
@@ -133,6 +155,8 @@ impl Folder {
 
 const EXTENSIONS: [&str; 4] = ["ogg", "mp3", "wav", "flac"];
 const CROSSFADE_SECONDS: f32 = 2.0;
+/// How long it may be silent between two songs that are played for everybody.
+const PATIENCE: Duration = Duration::from_secs(4);
 
 /// Next to the program first, then where it was started from.
 fn default_roots() -> Vec<PathBuf> {
@@ -153,8 +177,8 @@ fn default_roots() -> Vec<PathBuf> {
     roots
 }
 
-/// The music thread. Gets what to play, and what the course would have. Keeps the queue to the mixer full until the game ends.
-pub fn run(folders: Receiver<(Folder, Folder)>, mut out: Producer<[f32; 2]>, rate: Arc<AtomicU32>, beat: beat::Shared) {
+/// The music thread. Keeps the queue to the mixer full until the game ends.
+pub fn run(folders: Receiver<Order>, mut out: Producer<[f32; 2]>, rate: Arc<AtomicU32>, beat: beat::Shared) {
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
     let mut jukebox = Jukebox::new(default_roots(), SONGS, seed);
     let mut chunk = [[0.0; 2]; 512];
@@ -163,14 +187,14 @@ pub fn run(folders: Receiver<(Folder, Folder)>, mut out: Producer<[f32; 2]>, rat
     let room = out.slots();
     loop {
         match folders.recv_timeout(Duration::from_millis(15)) {
-            Ok((folder, course)) => {
-                jukebox.switch_to(folder, course);
+            Ok((folder, course, cue)) => {
+                jukebox.switch_to(folder, course, cue);
                 // A sting begins at once, with a beat of its own.
                 if folder == Folder::Finish && jukebox.folder == Some(folder) {
                     listener.forget();
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => jukebox.carry_on(),
             Err(RecvTimeoutError::Disconnected) => return,
         }
         while out.slots() >= chunk.len() {
@@ -195,6 +219,9 @@ pub struct Jukebox {
     roots: Vec<PathBuf>,
     inside: &'static [Song],
     folder: Option<Folder>,
+    /// The song that was asked for, and since when it has been over. The next one is on its way then.
+    cue: Option<Cue>,
+    over: Option<Instant>,
     /// Still to play before the folder is shuffled again.
     bag: Vec<Source>,
     last: Option<Source>,
@@ -215,6 +242,8 @@ impl Jukebox {
             roots,
             inside,
             folder: None,
+            cue: None,
+            over: None,
             bag: Vec::new(),
             last: None,
             decks: Vec::new(),
@@ -249,13 +278,17 @@ impl Jukebox {
         self.inside.iter().filter(here).map(|(name, bytes)| Source::Inside(name, bytes)).collect()
     }
 
-    pub fn switch_to(&mut self, mut folder: Folder, course: Folder) {
+    pub fn switch_to(&mut self, mut folder: Folder, course: Folder, cue: Option<Cue>) {
         let mut files = self.scan(folder);
+        // Whoever has music of their own there hears that.
+        let asked = cue.and_then(|cue| Some((cue, files.iter().find(|s| s.is_song(cue.song))?.clone())));
+        let new = asked.as_ref().is_some_and(|(cue, _)| self.cue.is_none_or(|old| old.song != cue.song));
+        (self.cue, self.over) = (asked.as_ref().map(|a| a.0), None);
         while let (true, Some(other)) = (files.is_empty(), folder.instead(course)) {
             folder = other;
             files = self.scan(folder);
         }
-        if self.folder == Some(folder) {
+        if self.folder == Some(folder) && !new {
             return;
         }
         if matches!(folder, Folder::Results | Folder::Finish) && files.is_empty() {
@@ -265,7 +298,7 @@ impl Jukebox {
         self.folder = Some(folder);
         self.bag.clear();
         // A track that belongs here too just goes on.
-        if self.decks.iter().any(|d| !d.leaving) && self.last.as_ref().is_some_and(|last| files.contains(last)) {
+        if !new && self.decks.iter().any(|d| !d.leaving) && self.last.as_ref().is_some_and(|last| files.contains(last)) {
             return;
         }
         for deck in &mut self.decks {
@@ -277,7 +310,38 @@ impl Jukebox {
         }
         // A sting has to land on its first beat.
         let quiet = self.decks.is_empty() || matches!(folder, Folder::Finish | Folder::PartyWinner | Folder::Bunker | Folder::Jackpot);
-        self.next(if quiet { 1.0 } else { 0.0 });
+        let fade = if quiet { 1.0 } else { 0.0 };
+        match asked {
+            Some((cue, source)) => {
+                self.bag.clear();
+                self.open(source, fade, cue.began.elapsed().as_secs_f32());
+            }
+            None => self.next(fade),
+        }
+    }
+
+    /// The line to the server may be gone, and the songs go on all the same.
+    fn carry_on(&mut self) {
+        if self.over.is_some_and(|since| since.elapsed() > PATIENCE) {
+            (self.cue, self.over) = (None, None);
+            self.next(1.0);
+        }
+    }
+
+    /// Whether it plays now, from so many seconds in.
+    fn open(&mut self, source: Source, fade: f32, from: f32) -> bool {
+        match Track::open(&source, from) {
+            Ok(track) => {
+                info!("music: {source}");
+                self.last = Some(source);
+                self.decks.push(Deck { track, fade, leaving: false });
+                true
+            }
+            Err(error) => {
+                warn!("skipping {source}: {error}");
+                false
+            }
+        }
     }
 
     /// Starts another track from the current folder, skipping broken files.
@@ -295,14 +359,8 @@ impl Jukebox {
             }
         }
         while let Some(source) = self.bag.pop() {
-            match Track::open(&source) {
-                Ok(track) => {
-                    info!("music: {source}");
-                    self.last = Some(source);
-                    self.decks.push(Deck { track, fade, leaving: false });
-                    return;
-                }
-                Err(error) => warn!("skipping {source}: {error}"),
+            if self.open(source, fade, 0.0) {
+                return;
             }
         }
     }
@@ -331,7 +389,9 @@ impl Jukebox {
         if ended {
             // The party goes on after the fanfare.
             if self.folder == Some(Folder::PartyWinner) && self.bag.is_empty() {
-                self.switch_to(Folder::Party, Folder::Menu);
+                self.switch_to(Folder::Party, Folder::Menu, None);
+            } else if self.cue.is_some() {
+                self.over = Some(Instant::now());
             } else {
                 self.next(1.0);
             }
@@ -365,7 +425,7 @@ struct Track {
 }
 
 impl Track {
-    fn open(source: &Source) -> Result<Self, String> {
+    fn open(source: &Source, from: f32) -> Result<Self, String> {
         let (bytes, name): (Box<dyn MediaSource>, PathBuf) = match source {
             Source::File(path) => (Box::new(File::open(path).map_err(|e| e.to_string())?), path.clone()),
             Source::Inside(name, bytes) => (Box::new(Cursor::new(*bytes)), name.into()),
@@ -375,7 +435,7 @@ impl Track {
         if let Some(extension) = name.extension().and_then(|e| e.to_str()) {
             hint.with_extension(extension);
         }
-        let reader = symphonia::default::get_probe()
+        let mut reader = symphonia::default::get_probe()
             .probe(&hint, stream, Default::default(), Default::default())
             .map_err(|e| e.to_string())?;
         let track = reader.default_track(TrackType::Audio).ok_or("no audio in it")?;
@@ -384,6 +444,10 @@ impl Track {
         let decoder = symphonia::default::get_codecs()
             .make_audio_decoder(params, &AudioDecoderOptions::default())
             .map_err(|e| e.to_string())?;
+        if from > 0.5 && let Some(time) = Time::try_from_secs_f64(from.into()) {
+            // If it can't, it begins at the beginning.
+            let _ = reader.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(id) });
+        }
         let mut track = Self {
             reader,
             decoder,
@@ -497,4 +561,34 @@ fn make_filter(cutoff: f32) -> Vec<[f32; REACH * 2]> {
             weights
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever comes in late has to hear the same as the others, and no song may be shorter or longer than the server thinks.
+    #[test]
+    fn the_songs_of_the_dj_are_as_long_as_they_say_and_can_be_joined_anywhere() {
+        let check = |(i, song): (usize, &protocol::dj::Song)| {
+            let source = Source::File(format!("{}/../../music/mall/mall{}.ogg", env!("CARGO_MANIFEST_DIR"), i + 1).into());
+            assert!(source.is_song(i as u8));
+            let all = |from: f32| {
+                let mut track = Track::open(&source, from).unwrap();
+                while !track.drained {
+                    track.decode();
+                }
+                (track.source.split_off(REACH), track.source_rate)
+            };
+            let ((whole, rate), (late, _)) = (all(0.0), all(40.0));
+            let long = whole.len() as f32 / rate;
+            assert!((long - song.seconds).abs() < 0.2, "{}: {long} s", song.name);
+            // A second in, as the first packets may still fade in.
+            let (skip, reach) = (rate as usize, (rate * 0.1) as usize);
+            let off = |shift: usize| (0..1500).map(|k| (late[skip + k][0] - whole[41 * skip + shift - reach + k][0]).abs()).sum::<f32>();
+            let best = (0..2 * reach).map(off).fold(f32::MAX, f32::min);
+            assert!(best < 1.5, "{} is somewhere else: {best}", song.name);
+        };
+        std::thread::scope(|s| protocol::dj::SONGS.iter().enumerate().for_each(|song| _ = s.spawn(move || check(song))));
+    }
 }

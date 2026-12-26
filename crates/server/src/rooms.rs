@@ -8,6 +8,7 @@ mod lot;
 mod night;
 mod poker;
 mod slots;
+mod dj;
 mod putt;
 
 use std::{
@@ -274,6 +275,7 @@ struct Party {
     pit: Option<cards::Pit>,
     parlor: Option<poker::Parlor>,
     bunker: slots::Bunker,
+    dj: Option<protocol::dj::Show>,
     /// When all nine holes were done, if they are.
     signed: Option<u32>,
     next_id: u8,
@@ -505,6 +507,7 @@ impl Rooms {
             pit: None,
             parlor: None,
             bunker: slots::Bunker::default(),
+            dj: None,
             signed: None,
             next_id: 0,
             touched: now,
@@ -890,6 +893,7 @@ impl Rooms {
             ToServer::Table(wish) => party.at_the_table(key.player, wish),
             ToServer::Poker(wish) => party.at_poker(key.player, wish),
             ToServer::Slots(wish) => party.at_the_slots(key.player, wish),
+            ToServer::Song(song) => party.ask_dj(key.player, song),
             ToServer::Countdown(on) => {
                 if !is_host {
                     Some(Notice::HostOnly)
@@ -1084,7 +1088,7 @@ impl Rooms {
             let missed = party.look_around(now, &config) | party.keep_evening(now);
             let moved = if party.preset.is_some() { party.run_itself(now, &config, &mut agency) } else { party.go_at_zero(now) };
             let staffed = party.staff(&mut agency);
-            let dealt = party.shut() | party.keep_table() | party.keep_poker() | party.keep_slots();
+            let dealt = party.shut() | party.keep_table() | party.keep_poker() | party.keep_slots() | party.keep_dj();
             if dealt || !expired.is_empty() || ended || missed || moved || staffed {
                 party.announce();
             }
@@ -1328,6 +1332,7 @@ impl Party {
             hole: None,
             settled: Vec::new(),
             slots: self.bunker.plays.clone(),
+            dj: self.dj.clone(),
             closes: self.closing,
         }
     }
@@ -1653,6 +1658,7 @@ impl Party {
         (self.green, self.robbery) = (None, None);
         // The next meet has a clock of its own.
         (self.pit, self.parlor, self.bunker) = (None, None, slots::Bunker::default());
+        self.dj = None;
         self.seats.retain(|s| !s.gone);
         for seat in &mut self.seats {
             seat.ready = false;
@@ -4897,6 +4903,13 @@ mod tests {
             t.say(i, play(State { tick: tick_at(start, t.now), ..last })).unwrap();
             assert!(t.last(i).tick > last.tick && t.seat(i).strikes == 0);
         }
+        // They hear the same songs, and nobody hears one that somebody asked for who has left.
+        let on = t.room().dj.unwrap().now.song;
+        let song = |n: u8| (on + n) % protocol::dj::SONGS.len() as u8;
+        t.say(1, ToServer::Song(song(1))).unwrap();
+        t.say(2, ToServer::Song(song(2))).unwrap();
+        t.say(3, ToServer::Song(song(2))).unwrap();
+        assert_eq!(t.room().dj.unwrap().next.iter().map(|w| w.song).collect::<Vec<_>>(), [song(1), song(2)]);
         // Everybody can have another car there, in the middle of it.
         let car = if t.seat(2).car == CarKind::Bus { CarKind::Taxi } else { CarKind::Bus };
         t.say(2, ToServer::Car(car.index())).unwrap();
@@ -4911,6 +4924,7 @@ mod tests {
         }
         t.say(1, ToServer::Leave).unwrap();
         t.wait(0.5);
+        assert!(t.room().dj.is_some_and(|dj| dj.now.song == song(2) || dj.next.iter().all(|w| w.song == song(2))));
         let again = t.enter("Late", join(&code, "")).unwrap();
         t.wait(0.5);
         assert!(t.seat(again).slot == 1 && t.room().players.len() == 4);
@@ -4943,7 +4957,7 @@ mod tests {
         t.wait(0.5);
         assert!(t.seat(last).playing && t.seat(last).slot == 1);
         t.say(0, ToServer::CloseMeet).unwrap();
-        assert!(t.room().phase == Phase::Lobby && t.over().is_none());
+        assert!(t.room().phase == Phase::Lobby && t.over().is_none() && t.room().dj.is_none());
     }
 
     /// The host closes a meet in the middle of a hand, while somebody isn't connected, and starts another one right after it.

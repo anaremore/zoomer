@@ -40,6 +40,7 @@ use crate::{
 };
 pub use dsp::Noise;
 use mixer::{Command, Drive, State, Volumes};
+pub use music::Cue;
 use music::Folder;
 use output::{Link, Mode};
 pub use output::{FILM_RATE, Take};
@@ -120,6 +121,8 @@ struct Sound {
     link: Option<SyncCell<Link>>,
     rng: Noise,
     folder: Option<Folder>,
+    /// Which song everybody hears.
+    song: Option<u8>,
     count: Option<u32>,
     /// Seconds until each kind of contact may be heard again.
     rest: [f32; 5],
@@ -170,6 +173,7 @@ pub fn plugin(app: &mut App) {
             link: link.map(SyncCell::new),
             rng: Noise::new(std::process::id()),
             folder: None,
+            song: None,
             count: None,
             rest: [0.0; 5],
             flap: 0.0,
@@ -247,7 +251,7 @@ fn describe(
     signals: Res<Signals>,
     menu: Res<crate::menu::Menu>,
     temper: Res<crate::rough::crew::Temper>,
-    (venue, interlude): (Res<Venue>, Res<Interlude>),
+    (venue, interlude, dj): (Res<Venue>, Res<Interlude>, Res<crate::lot::dj::Dj>),
     (voice, bass, emotes): (Res<Voice>, Res<crate::bass::Bass>, Res<crate::emotes::Emotes>),
     eye: Query<&Transform, With<crate::scene::Eye>>,
     time: Res<Time<Real>>,
@@ -299,10 +303,13 @@ fn describe(
             Interlude::Jackpot => Folder::Jackpot,
         },
     };
-    if sound.folder != Some(folder) {
-        sound.folder = Some(folder);
+    let cue = crate::lot::dj::cue(&game, &session, &dj).filter(|_| folder == Folder::Mall);
+    let song = cue.map(|c| c.song);
+    // At the mall somebody will say in a moment which one it is.
+    if (sound.folder, sound.song) != (Some(folder), song) && (folder != Folder::Mall || cue.is_some()) {
+        (sound.folder, sound.song) = (Some(folder), song);
         if let Some(link) = &mut link {
-            link.play_from(folder, course);
+            link.play_from(folder, course, cue);
         }
     }
 

@@ -23,7 +23,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use super::{
     beat,
     mixer::{Command, Mixer},
-    music::{self, Folder},
+    music::{self, Cue, Folder},
     voices::Packet,
     wav,
 };
@@ -51,7 +51,7 @@ pub const FILM_RATE: u32 = 60;
 /// The game's end of the line.
 pub struct Link {
     commands: Producer<Command>,
-    music: mpsc::Sender<(Folder, Folder)>,
+    music: mpsc::Sender<music::Order>,
     device: Arc<Mutex<String>>,
     chosen: String,
     wake: mpsc::Sender<Stop>,
@@ -71,8 +71,8 @@ impl Link {
     }
 
     /// Plays this, or what the course would have if there is nothing for it.
-    pub fn play_from(&mut self, folder: Folder, course: Folder) {
-        let _ = self.music.send((folder, course));
+    pub fn play_from(&mut self, folder: Folder, course: Folder, cue: Option<Cue>) {
+        let _ = self.music.send((folder, course, cue));
     }
 
     /// Moves the sound to the device with this id. Empty is the system's choice.
