@@ -8,7 +8,8 @@ use std::f32::consts::{PI, TAU};
 
 use crate::{
     art::{Rgb, Shape, Surface},
-    lettering::letters,
+    lettering::{Face, letters},
+    livery,
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL},
 };
 
@@ -111,7 +112,12 @@ impl Hull {
     /// A point on the side: `t` runs from the sill (0) to the shoulder (1).
     fn side(&self, (x, z): (f32, f32), t: f32) -> Vec3 {
         let (low, high) = (self.bottom(x, z), curve(self.belt, z));
-        let y = low + (high - low) * t;
+        self.at((x, z), low + (high - low) * t)
+    }
+
+    /// The same by its height.
+    fn at(&self, (x, z): (f32, f32), y: f32) -> Vec3 {
+        let high = curve(self.belt, z);
         // Widest a little below the windows, and tucked in under the doors.
         let up = (y - self.sill) / (high - self.sill);
         let bulge = if up > 0.62 {
@@ -275,15 +281,25 @@ impl Hull {
         curve(self.belt, z) + self.crown * (1.0 - (x / (self.half.0 * 0.925)).powi(2))
     }
 
-    /// Words on the bonnet or the boot, to be read from behind.
-    pub fn words_on_top(&self, m: &mut Shape, text: &str, size: f32, z: f32, color: Rgb) {
-        let mut words = Shape::new();
-        letters(&mut words, text, size, color);
-        m.add(&words, Transform::from_xyz(0.0, self.top(0.0, z) + 0.018, z).with_rotation(Quat::from_rotation_x(-PI / 2.0)));
+    /// Lays something flat onto the bonnet or the boot, to be read from behind.
+    pub fn wear_on_top(&self, m: &mut Shape, flat: &Shape, z: f32) {
+        m.add(&flat.moved(|p| v(p.x, self.top(p.x, z - p.y) + livery::WORDS + p.z, z - p.y)), Transform::IDENTITY);
     }
 
     pub fn on_side(&self, z: f32, t: f32) -> Vec3 {
         self.side((self.half.0, z), t)
+    }
+
+    /// How far out the metal is at this height. Near the wheels the side is made of larger pieces, and what is
+    /// painted on it has to stay in front of them.
+    pub fn out(&self, y: f32, z: f32) -> f32 {
+        let bent = |(at, r): (f32, f32)| smooth((r + 0.25 - (z - at).abs()) / 0.18) * 0.007;
+        self.at((self.half.0, z), y).x + self.arches.into_iter().map(bent).fold(0.0, f32::max)
+    }
+
+    /// Lays something flat onto both sides. See `livery`.
+    pub fn wear(&self, m: &mut Shape, flat: &Shape, at: (f32, f32), out: f32) {
+        livery::sides(m, flat, at, out, |y, z| self.out(y, z));
     }
 }
 
@@ -611,9 +627,7 @@ pub fn coupe(paint: Rgb) -> Shape {
     // A thin one more, high up under the edge.
     m.cube(v(0.0, 0.895, 2.218), v(0.56, 0.022, 0.03), TAIL);
     m.surface(Surface::Lit);
-    let mut badge = Shape::new();
-    letters(&mut badge, "DRIVER GT", 0.075, CHROME);
-    m.add(&badge, Transform::from_xyz(0.0, 0.70, 2.178));
+    m.add(&livery::spaced(Face::Deco, "DRIVER GT", 0.052, 0.44, CHROME), Transform::from_xyz(0.0, 0.70, 2.178));
     // Fins under the bumper, between the exhausts.
     for i in 0..5 {
         m.cube(v((i as f32 - 2.0) * 0.125, 0.275, 2.215), v(0.026, 0.10, 0.12), 0x55506E);
@@ -667,26 +681,29 @@ pub fn coupe_pillars(m: &mut Shape, paint: Rgb) {
 
 // -------------------------------------------------------------------- Traffic
 
-/// Names on the vans and trucks. None of these companies exist.
-const HAULERS: [(&str, &str); 6] = [
-    ("DIVOT & SONS", "WE MOVE EARTH"),
-    ("19TH HOLE", "COLD DRINKS"),
-    ("SLOW & STEADY", "FREIGHT"),
-    ("BOGEY BROS", "REMOVALS"),
-    ("MULLIGAN", "SECOND HAND GOODS"),
-    ("THE ROUGH", "GARDEN SUPPLIES"),
+/// A name, what it is written in, and what they do.
+type Hauler = (&'static str, Face, &'static str);
+
+/// Names on the trucks. None of these companies exist.
+const HAULERS: [Hauler; 6] = [
+    ("DIVOT & SONS", Face::Slab, "WE MOVE EARTH"),
+    ("19th Hole", Face::Fat, "COLD DRINKS"),
+    ("SLOW & STEADY", Face::Block, "FREIGHT"),
+    ("Bogey Bros", Face::Script, "REMOVALS"),
+    ("MULLIGAN", Face::Deco, "SECOND HAND GOODS"),
+    ("THE ROUGH", Face::West, "GARDEN SUPPLIES"),
 ];
 
 /// Those that drive around in the film studio.
-const FILM_HAULERS: [(&str, &str); 5] = [
-    ("PROPS", "THIS WAY UP, OR NOT"),
-    ("SUNSETS", "HANDLE WITH GLOVES"),
-    ("FAKE ROCKS", "LIFT WITH ONE HAND"),
-    ("SCENERY", "MOUNTAINS, FOLDED"),
-    ("SNOW", "100% PAPER"),
+const FILM_HAULERS: [Hauler; 5] = [
+    ("PROPS", Face::Stencil, "THIS WAY UP, OR NOT"),
+    ("SUNSETS", Face::Deco, "HANDLE WITH GLOVES"),
+    ("FAKE ROCKS", Face::Stencil, "LIFT WITH ONE HAND"),
+    ("SCENERY", Face::Cinema, "MOUNTAINS, FOLDED"),
+    ("SNOW", Face::Slab, "100% PAPER"),
 ];
 
-fn hauler(style: u32) -> (&'static str, &'static str) {
+fn hauler(style: u32) -> Hauler {
     match style.checked_sub(sim::studio::PROP) {
         Some(which) => FILM_HAULERS[which as usize % FILM_HAULERS.len()],
         None => HAULERS[style as usize % HAULERS.len()],
@@ -932,14 +949,12 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
         for y in [1.12, h - 0.04] {
             m.cube(v(side * w, y, (front + back) / 2.0), v(0.06, 0.1, long + 0.02), CHROME);
         }
-        let (name, line) = hauler(style);
+        // The name fills the panel. What they do is only for those who drive beside it.
+        let (name, face, line) = hauler(style);
         let turn = Quat::from_rotation_y(side * PI / 2.0);
-        let mut words = Shape::new();
-        letters(&mut words, name, 0.72, body);
-        m.add(&words, Transform::from_xyz(side * (w + 0.040), 2.52, (front + back) / 2.0).with_rotation(turn));
-        let mut words = Shape::new();
-        letters(&mut words, line, 0.26, PAINT);
-        m.add(&words, Transform::from_xyz(side * (w + 0.040), 1.93, (front + back) / 2.0).with_rotation(turn));
+        for (words, y) in [(livery::plain(face, name, 0.72, 9.0, body), 2.50), (livery::plain(Face::Road, line, 0.17, 8.0, body), 1.89)] {
+            m.add(&words, Transform::from_xyz(side * (w + 0.040), y, (front + back) / 2.0).with_rotation(turn));
+        }
         // A guard rail, mud flaps and tank.
         m.cube(v(side * (w - 0.06), 0.72, 1.2), v(0.05, 0.08, 4.6), CHROME);
         m.cube(v(side * (w - 0.22), 0.36, l - 0.52), v(0.42, 0.5, 0.03), RUBBER);
@@ -951,12 +966,10 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     m.cube(v(0.0, 2.42, l + 0.025), v(0.03, 2.49, 0.02), SEAL);
     m.cube(v(0.0, 2.72, l + 0.07), v(w * 1.8, 0.80, 0.06), stripe);
     m.cube(v(0.0, 1.62, l + 0.07), v(1.9, 0.30, 0.06), PAINT);
-    let mut words = Shape::new();
-    letters(&mut words, hauler(style).0, 0.40, body);
-    m.add(&words, Transform::from_xyz(0.0, 2.72, l + 0.112));
-    let mut words = Shape::new();
-    letters(&mut words, ["PLAYING THROUGH", "HONK IF PAR", "CADDIE ON BOARD"][style as usize % 3], 0.17, DARK);
-    m.add(&words, Transform::from_xyz(0.0, 1.62, l + 0.112));
+    let (name, face, _) = hauler(style);
+    m.add(&livery::plain(face, name, 0.34, 1.98, body), Transform::from_xyz(0.0, 2.72, l + 0.112));
+    let joke = ["PLAYING THROUGH", "HONK IF PAR", "CADDIE ON BOARD"][style as usize % 3];
+    m.add(&livery::plain(Face::Road, joke, 0.15, 1.7, DARK), Transform::from_xyz(0.0, 1.62, l + 0.112));
     for x in [-0.72, -0.3, 0.3, 0.72] {
         m.rod(v(x, 1.2, l + 0.06), v(x, 3.62, l + 0.06), 0.022, 5, CHROME);
     }

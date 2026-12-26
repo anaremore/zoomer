@@ -8,7 +8,8 @@ use crate::{
     art::{Rgb, Shape, Surface, scatter},
     bodywork::{Frame, Hull, RUBBER, SEAL, Top, housing, lamp, mirror, v},
     garage::{SIREN, TAN},
-    lettering::letters,
+    lettering::Face,
+    livery::{self, ink},
     spiral::dogleg,
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL},
 };
@@ -17,6 +18,8 @@ const WAFFLE: Rgb = 0xD9964A;
 const VANILLA: Rgb = 0xFFF1D6;
 const AMBER: Rgb = 0xFFB040;
 const CHERRY: Rgb = 0xC65A3A;
+/// Dark enough to be read on cream and on mint.
+const BERRY: Rgb = 0x9C2F3E;
 
 /// The lower half of a car, except the golf cart, which hardly has one.
 pub fn hull(kind: CarKind) -> Option<&'static Hull> {
@@ -64,22 +67,10 @@ fn shell(m: &mut Shape, rows: &[(f32, f32, f32, f32)], radius: f32, color: impl 
     m.surface(Surface::Lit);
 }
 
-/// Words on both sides of a car, readable from outside.
-fn on_both_sides(m: &mut Shape, text: &str, size: f32, (x, y, z): (f32, f32, f32), color: Rgb) {
-    let mut words = Shape::new();
-    letters(&mut words, text, size, color);
-    for side in [-1.0, 1.0] {
-        let turn = Quat::from_rotation_y(side * PI / 2.0);
-        m.add(&words, Transform::from_xyz(side * x, y, z).with_rotation(turn));
-    }
-}
-
-/// Words on the back, or on the front when `turned`.
-fn on_the_end(m: &mut Shape, text: &str, size: f32, at: Vec3, turned: bool, color: Rgb) {
-    let mut words = Shape::new();
-    letters(&mut words, text, size, color);
+/// Something flat on the back, or on the front when `turned`.
+fn on_the_end(m: &mut Shape, flat: &Shape, at: Vec3, turned: bool) {
     let turn = Quat::from_rotation_y(if turned { PI } else { 0.0 });
-    m.add(&words, Transform::from_translation(at).with_rotation(turn));
+    m.add(flat, Transform::from_translation(at).with_rotation(turn));
 }
 
 /// What the license plate is screwed onto.
@@ -222,7 +213,9 @@ pub fn muscle(paint: Rgb) -> Shape {
     m.block((0.82, 1.02), (0.30, -1.62, -0.55), (0.23, -1.48, -0.62), paint);
     m.surface(Surface::Lit);
     m.block((0.87, 0.99), (0.24, -1.625, -1.4), (0.20, -1.545, -1.4), RUBBER);
-    on_both_sides(&mut m, "454 YD", 0.075, (0.268, 0.92, -1.0), PAINT);
+    // A badge along its slope.
+    let badge = livery::line(Face::Kanit, "454 YD", 0.055, 0.5, ink(paint, DARK, PAINT));
+    livery::sides(&mut m, &badge, (0.925, -1.02), 0.006, |y, _| 0.30 - (y - 0.82) * 0.35);
     // The wing, with its ends turned up.
     soft(&mut m, v(0.0, 1.13, 2.24), v(0.95, 0.032, 0.20), 0.08, RUBBER);
     for side in [-1.0, 1.0] {
@@ -294,10 +287,18 @@ pub fn police(paint: Rgb) -> Shape {
     }
     m.cube(v(0.0, 0.70, 2.30), v(0.86, 0.15, 0.06), SEAL);
     bracket(&mut m, 0.62, 2.42);
-    on_both_sides(&mut m, "POLICE", 0.20, (0.993, 0.585, 0.13), DARK);
-    on_both_sides(&mut m, "TO PUTT AND SERVE", 0.08, (0.985, 0.43, 0.13), DARK);
-    on_both_sides(&mut m, "18", 0.13, (0.985, 0.70, 2.10), ACCENT);
-    hull.words_on_top(&mut m, "POLICE", 0.27, 1.84, PAINT);
+    // Half of it on each door, so that nothing is torn when one opens. Which half is which depends on the side.
+    hull.wear(&mut m, &livery::parted(Face::Block, ("POL", "ICE"), 0.225, 0.066, DARK), (0.56, 0.18), livery::WORDS);
+    let on_paint = ink(paint, DARK, PAINT);
+    hull.wear(&mut m, &livery::star(0.10, ink(paint, DARK, ACCENT)), (0.62, -0.86), livery::WORDS);
+    // Taller than they are wide, because one always looks along the boot.
+    let mut boot = Shape::new();
+    boot.add(&livery::spaced(Face::Block, "POLICE", 0.165, 0.98, on_paint), Transform::from_xyz(0.0, 0.12, 0.0).with_scale(v(1.0, 1.45, 1.0)));
+    boot.add(&livery::line(Face::Road, "TO PUTT AND SERVE", 0.080, 0.98, on_paint), Transform::from_xyz(0.0, -0.12, 0.0).with_scale(v(1.0, 1.35, 1.0)));
+    hull.wear_on_top(&mut m, &boot, 1.89);
+    // Its number is for the helicopter, and for whoever drives behind it.
+    let number = livery::line(Face::Block, "18", 0.24, 0.6, DARK);
+    m.add(&number, Transform::from_xyz(0.0, 1.462, 0.72).with_rotation(Quat::from_rotation_x(-PI / 2.0)));
     // Light bar, dark until the siren is on.
     let (at, apart) = SIREN;
     soft(&mut m, at - Vec3::Y * 0.085, v(0.68, 0.022, 0.17), 0.05, CHROME);
@@ -396,7 +397,9 @@ pub fn pickup(paint: Rgb) -> Shape {
     m.surface(Surface::Paint);
     m.cube(v(0.0, 0.93, 2.60), v(1.62, 0.33, 0.05), paint);
     m.surface(Surface::Lit);
-    on_the_end(&mut m, "MASHIE", 0.24, v(0.0, 0.96, 2.63), false, PAINT);
+    // The band from its sides goes on across it, with the name.
+    m.cube(v(0.0, 0.955, 2.62), v(1.56, 0.25, 0.03), PAINT);
+    on_the_end(&mut m, &livery::spaced(Face::Slab, "MASHIE", 0.165, 1.30, DARK), v(0.0, 0.955, 2.640), false);
     bracket(&mut m, 0.72, 2.72);
     pipe(&mut m, v(0.70, 0.40, 2.50), 0.055, 0.2);
     for x in [-0.46, 0.12] {
@@ -494,8 +497,9 @@ pub fn golf_cart(paint: Rgb) -> Shape {
         m.sphere(v(0.20 + i as f32 * 0.09, 0.965, -0.55), Vec3::splat(0.032), (6, 8), |_, _| PAINT);
     }
     soft(&mut m, v(0.0, 0.66, 0.92 - 0.11), v(0.06, 0.07, 0.06), 0.03, 0x5C8FB8);
-    on_the_end(&mut m, "1", 0.20, v(0.0, 0.62, -1.292), true, PAINT);
-    on_both_sides(&mut m, "PRESIDENT", 0.075, (0.625, 0.61, 0.34), PAINT);
+    on_the_end(&mut m, &livery::roundel("1", 0.10, Face::Slab, (PAINT, DARK)), v(0.0, 0.53, -1.300), true);
+    let name = livery::line(Face::Script, "President", 0.075, 0.45, ink(paint, DARK, PAINT));
+    livery::sides(&mut m, &name, (0.55, 0.30), livery::WORDS, |y, z| CART_BACK.out(y, z - 0.68));
     // A flag that everybody can see coming.
     m.rod(v(-0.56, 0.58, 1.12), v(-0.58, 2.15, 1.18), 0.01, 5, CHROME);
     for (a, b) in [(0.0, 0.006), (0.006, 0.0)] {
@@ -536,7 +540,7 @@ pub fn ice_cream(paint: Rgb) -> Shape {
     // The tall cream box, with a round front edge over the cab.
     shell(
         &mut m,
-        &[(0.985, -1.12, 2.50, 1.08), (0.985, -1.12, 2.50, 2.26), (0.985, -1.14, 2.50, 2.27), (0.985, -1.16, 2.50, 2.44), (0.95, -1.12, 2.47, 2.52), (0.80, -0.95, 2.30, 2.58), (0.40, -0.5, 1.9, 2.60), (0.004, 0.2, 1.0, 2.60)],
+        &[(0.985, -1.12, 2.50, 1.08), (0.985, -1.12, 2.50, 2.22), (0.985, -1.14, 2.50, 2.23), (0.985, -1.16, 2.50, 2.44), (0.95, -1.12, 2.47, 2.52), (0.80, -0.95, 2.30, 2.58), (0.40, -0.5, 1.9, 2.60), (0.004, 0.2, 1.0, 2.60)],
         0.16,
         |i| if i == 2 { paint } else { VANILLA },
     );
@@ -596,21 +600,27 @@ pub fn ice_cream(paint: Rgb) -> Shape {
         m.cube(v(x, y, -2.535), v(0.06, 0.12, 0.05), RUBBER);
     }
     m.surface(Surface::Lit);
-    on_the_end(&mut m, "SOFT SERVE", 0.16, v(0.0, 2.36, -1.175), true, PAINT);
-    on_both_sides(&mut m, "MR BOGEY", 0.27, (1.032, 0.80, 0.0), CHERRY);
-    on_both_sides(&mut m, "ICE CREAM", 0.15, (1.0, 2.355, 0.62), PAINT);
+    // The bands around the roof, and on the side the one name everybody knows, on a field of its own.
+    let red = livery::contrast(paint, BERRY) > 4.2;
+    let on_paint = if red { BERRY } else { ink(paint, DARK, PAINT) };
+    on_the_end(&mut m, &livery::spaced(Face::Deco, "SOFT SERVE", 0.105, 1.12, on_paint), v(0.0, 2.335, -1.180), true);
+    livery::sides(&mut m, &livery::spaced(Face::Deco, "ICE CREAM", 0.125, 1.50, on_paint), (2.335, 0.62), livery::WORDS, |_, _| 0.985);
+    hull.wear(&mut m, &livery::field((2.02, 0.56), 0.10, VANILLA), (0.72, 0.0), livery::FIELD);
+    hull.wear(&mut m, &livery::line(Face::Script, "Mr Bogey", 0.345, 1.82, BERRY), (0.745, 0.0), livery::WORDS);
     // The back door with a lolly on it.
     m.cube(v(0.0, 1.74, 2.51), v(1.16, 1.02, 0.03), PAINT);
-    m.cube(v(0.0, 1.84, 2.525), v(0.66, 0.74, 0.02), TEAL);
+    m.cube(v(0.0, 1.89, 2.525), v(0.66, 0.66, 0.02), TEAL);
     let mut lolly = Shape::new();
     for (y, color) in [((-0.20, 0.0), VANILLA), ((0.0, 0.17), 0xF2A7B5)] {
         lolly.block(y, (0.17, -0.02, 0.03), (0.17, -0.02, 0.03), color);
     }
     lolly.block((0.17, 0.27), (0.17, -0.02, 0.03), (0.09, -0.02, 0.03), CHERRY);
     lolly.cube(v(0.0, -0.26, 0.0), v(0.06, 0.16, 0.03), WAFFLE);
-    m.add(&lolly, Transform::from_xyz(0.02, 1.86, 2.55).with_rotation(Quat::from_rotation_z(-0.25)));
-    on_the_end(&mut m, "CHILL AND PUTT", 0.13, v(0.0, 1.32, 2.53), false, CHERRY);
-    on_the_end(&mut m, "WATCH FOR KIDS", 0.105, v(0.0, 2.355, 2.51), false, PAINT);
+    m.add(&lolly, Transform::from_xyz(0.02, 1.915, 2.55).with_rotation(Quat::from_rotation_z(-0.25)).with_scale(v(0.96, 0.96, 1.0)));
+    on_the_end(&mut m, &livery::line(Face::Script, "Chill and Putt", 0.185, 1.06, BERRY), v(0.0, 1.385, 2.532), false);
+    // Yellow, because this one is meant.
+    m.cube(v(0.0, 2.352, 2.495), v(1.36, 0.15, 0.03), ACCENT);
+    on_the_end(&mut m, &livery::spaced(Face::Road, "WATCH FOR KIDS", 0.095, 1.18, DARK), v(0.0, 2.352, 2.516), false);
     bracket(&mut m, 0.72, 2.62);
     // The cone. It stays below the camera, or it would hide the road ahead.
     let base = v(0.0, 2.58, 0.4);
@@ -706,26 +716,27 @@ pub fn bus(paint: Rgb) -> Shape {
     }
     m.cube(v(0.0, 2.66, -4.83), v(1.16, 0.24, 0.06), RUBBER);
     m.glowing();
-    on_the_end(&mut m, "HOLE 19", 0.17, v(0.0, 2.66, -4.865), true, AMBER);
+    on_the_end(&mut m, &livery::spaced(Face::Road, "HOLE 19", 0.15, 0.86, AMBER), v(0.0, 2.66, -4.865), true);
     m.surface(Surface::Lit);
-    on_both_sides(&mut m, "FAIRWAY CADDIE SCHOOL", 0.30, (1.225, 1.19, -0.20), DARK);
-    on_both_sides(&mut m, "BUS 18", 0.13, (1.235, 2.555, 3.6), DARK);
+    // As on all of them: narrow, plain and as long as there is room.
+    let on_paint = ink(paint, DARK, PAINT);
+    hull.wear(&mut m, &livery::spaced(Face::Road, "FAIRWAY CADDIE SCHOOL", 0.27, 3.90, on_paint), (1.21, -0.17), livery::WORDS);
+    livery::sides(&mut m, &livery::line(Face::Road, "BUS 18", 0.10, 0.6, on_paint), (2.555, 4.0), 0.030, |_, _| 1.21);
     // Back: the emergency door, with a window in it, and a joke.
     for x in [-0.44, 0.44] {
         m.cube(v(x, 1.06, 4.925), v(0.03, 0.76, 0.02), DARK);
         m.rod(v(x, 1.44, 4.86), v(x, 2.48, 4.83), 0.03, 6, SEAL);
     }
     m.cube(v(0.0, 0.98, 4.935), v(0.20, 0.035, 0.04), CHROME);
-    on_the_end(&mut m, "EMERGENCY PUTT", 0.10, v(0.0, 1.28, 4.925), false, DARK);
-    on_the_end(&mut m, "STAY BACK 200 YD", 0.13, v(0.0, 2.70, 4.915), false, DARK);
+    on_the_end(&mut m, &livery::line(Face::Road, "EMERGENCY PUTT", 0.095, 0.76, on_paint), v(0.0, 1.25, 4.928), false);
+    on_the_end(&mut m, &livery::line(Face::Road, "STAY BACK 200 YD", 0.125, 1.16, on_paint), v(0.0, 2.70, 4.915), false);
     bracket(&mut m, 0.76, 5.02);
     // The stop sign, folded against the driver's side.
     let mut sign = Shape::new();
     sign.lathe(Vec3::ZERO, &[(0.24, 0.0), (0.24, 0.02), (0.0, 0.02)], 8, |i| if i == 0 { CHROME } else { PAINT });
     sign.lathe(Vec3::Y * 0.004, &[(0.215, 0.018), (0.0, 0.019)], 8, |_| CHERRY);
     m.add(&sign, Transform::from_xyz(-1.23, 1.72, -3.55).with_rotation(Quat::from_rotation_z(PI / 2.0)));
-    let mut words = Shape::new();
-    letters(&mut words, "FORE", 0.13, PAINT);
+    let words = livery::line(Face::Road, "FORE", 0.13, 0.34, PAINT);
     m.add(&words, Transform::from_xyz(-1.262, 1.72, -3.55).with_rotation(Quat::from_rotation_y(-PI / 2.0)));
     for x in [-0.95, 0.25] {
         m.rod(v(x, 1.47, -4.86), v(x + 0.62, 1.62, -4.83), 0.014, 4, RUBBER);

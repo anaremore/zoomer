@@ -340,7 +340,9 @@ pub fn number(p: &mut Painter) {
     }
     // No room on these doors, so it goes on the bonnet and the boot.
     if matches!(p.kind, CarKind::Police | CarKind::Pickup | CarKind::GolfCart | CarKind::Woodie) {
-        for (z, r) in [(-0.62, 0.52), (0.80, 0.34)] {
+        // The boot of the police has words on it.
+        let places: &[(f32, f32)] = if p.kind == CarKind::Police { &[(-0.62, 0.52)] } else { &[(-0.62, 0.52), (0.80, 0.34)] };
+        for &(z, r) in places {
             let (middle, r) = (Vec2::new(0.0, p.long * z), p.wide * r);
             one(p, Face::Top, middle, r, |x, y| Vec2::new(x, -y));
         }
@@ -351,6 +353,7 @@ pub fn number(p: &mut Painter) {
         CarKind::Albatross => (Vec2::new(1.55, 0.38), 0.18),
         CarKind::Bogetta => (Vec2::new(-0.27, 0.44), 0.15),
         CarKind::ShotCaller => (Vec2::new(0.98, 0.45), 0.19),
+        CarKind::IceCream => (Vec2::new(2.22, 0.80), 0.13),
         CarKind::Scooter => (Vec2::new(0.40, 0.55), 0.115),
         CarKind::Cruiser => (Vec2::new(-0.24, 0.82), 0.075),
         CarKind::Rocket => (Vec2::new(-0.50, 0.79), 0.085),

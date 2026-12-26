@@ -8,7 +8,8 @@ use crate::{
     art::{Rgb, Shape, Surface},
     bodywork::{self, Hull, Top},
     garage::{self, Fit},
-    lettering::letters,
+    lettering::Face,
+    livery,
     scene::{ACCENT, CHROME, DARK, LAMP, PAINT, TAIL, TEAL},
     settings::PLAYER_COLORS,
 };
@@ -98,9 +99,7 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
             }
             for side in [-1.0f32, 1.0] {
                 let turn = Quat::from_rotation_y(side * std::f32::consts::FRAC_PI_2);
-                let mut round = Shape::new();
-                round.disc(Vec3::ZERO, 0.24, PAINT);
-                letters(&mut round, "7", 0.34, DARK);
+                let round = livery::roundel("7", 0.26, Face::Slab, (PAINT, DARK));
                 m.add(&round, Transform::from_xyz(side * 0.90, 0.62, 0.55).with_rotation(turn));
             }
             m
@@ -216,8 +215,7 @@ fn taxi() -> Shape {
     m.block((1.43, 1.47), (0.36, 0.1, 0.42), (0.34, 0.12, 0.40), DARK);
     m.glowing().block((1.47, 1.65), (0.33, 0.14, 0.38), (0.29, 0.19, 0.33), PAINT).lit();
     for (z, turn) in [(0.365, 0.0), (0.155, std::f32::consts::PI)] {
-        let mut words = Shape::new();
-        letters(&mut words, "TAXI", 0.13, DARK);
+        let words = livery::spaced(Face::Block, "TAXI", 0.105, 0.50, DARK);
         let place = Transform::from_xyz(0.0, 1.56, z).with_rotation(Quat::from_rotation_y(turn));
         m.add(&words, place);
     }
@@ -229,10 +227,8 @@ fn taxi() -> Shape {
     }
     m.cube(Vec3::new(0.0, y + 0.21, z), Vec3::new(1.04, 0.36, 0.06), DARK);
     m.glowing().cube(Vec3::new(0.0, y + 0.21, z + 0.02), Vec3::new(0.97, 0.29, 0.05), PAINT).lit();
-    for (text, up, size) in [("FORE HIRE", 0.26, 0.15), ("WE TAKE THE LONG WAY", 0.13, 0.062)] {
-        let mut words = Shape::new();
-        letters(&mut words, text, size, DARK);
-        m.add(&words, Transform::from_xyz(0.0, y + up, z + 0.05));
+    for (face, text, up, high) in [(Face::Slab, "FORE HIRE", 0.245, 0.105), (Face::Road, "WE TAKE THE LONG WAY", 0.125, 0.052)] {
+        m.add(&livery::plain(face, text, high, 0.86, DARK), Transform::from_xyz(0.0, y + up, z + 0.05));
     }
     m
 }
@@ -256,17 +252,15 @@ fn holiday() -> Shape {
     hull.panel(&mut m, (-0.90, 0.90), (0.06, 0.44), CREAM);
     // What everybody behind it gets to read.
     m.cube(Vec3::new(-0.44, 0.42, 2.235), Vec3::new(0.44, 0.10, 0.03), TEAL);
-    let mut words = Shape::new();
-    letters(&mut words, "OUT OF OFFICE", 0.062, PAINT);
-    m.add(&words, Transform::from_xyz(-0.44, 0.42, 2.253));
+    m.add(&livery::line(Face::Road, "OUT OF OFFICE", 0.056, 0.39, PAINT), Transform::from_xyz(-0.44, 0.42, 2.253));
     m
 }
 
 const CREAM: Rgb = 0xF4E6C6;
 pub const SEAFOAM: Rgb = 0x7CD0C4;
-const WOOD: Rgb = 0xB8743E;
-const WOOD_DARK: Rgb = 0x9C5E31;
-const ASH: Rgb = 0xEBC68C;
+const WOOD: Rgb = 0x9C5A30;
+const GRAIN: Rgb = 0x8F5029;
+const ASH: Rgb = 0xF0D096;
 
 pub const WAGON: Hull = Hull {
     half: (0.93, 2.44),
@@ -281,6 +275,85 @@ pub const WAGON: Hull = Hull {
     bed: None,
 };
 
+/// The middle of the lower rails, on the doors and at the tail, where the bumper is under them, and that of the upper one.
+const LOW: (f32, f32) = (0.375, 0.545);
+const HIGH: f32 = 0.955;
+/// How wide the pieces of the frame are.
+const THICK: f32 = 0.066;
+
+/// A frame of pale ash around calm darker panels, one for each door and one over the back wheel. Its posts stand
+/// beside the gaps of the doors and under those of the windows. Right half only.
+fn coachwork(m: &mut Shape) {
+    let hull = &WAGON;
+    let on = |z: f32, y: f32, out: f32| Vec3::new(hull.out(y, z) + out, y, z);
+    // A piece of the frame, along points given as z and height.
+    let batten = |m: &mut Shape, path: &[Vec2]| {
+        let way = |i: usize| (path[(i + 1).min(path.len() - 1)] - path[i.saturating_sub(1)]).normalize();
+        let edge = |i: usize, share: f32, out: f32| {
+            let p = path[i] + way(i).perp() * share * THICK / 2.0;
+            on(p.x, p.y, out)
+        };
+        for i in 0..path.len() - 1 {
+            for (a, b) in [((-1.0, 0.0), (-0.72, 0.034)), ((-0.72, 0.034), (0.72, 0.034)), ((0.72, 0.034), (1.0, 0.0))] {
+                m.quad(edge(i, a.0, a.1), edge(i, b.0, b.1), edge(i + 1, b.0, b.1), edge(i + 1, a.0, a.1), ASH);
+            }
+        }
+    };
+    let straight = |a: (f32, f32), b: (f32, f32)| -> Vec<Vec2> {
+        let (a, b) = (Vec2::from(a), Vec2::from(b));
+        let steps = (a.distance(b) / 0.12).ceil() as usize;
+        (0..=steps).map(|i| a.lerp(b, i as f32 / steps as f32)).collect()
+    };
+    // A panel between two places, down to wherever `low` says.
+    let panel = |m: &mut Shape, (from, to): (f32, f32), low: &dyn Fn(f32) -> f32| {
+        let steps = ((to - from) / 0.07).ceil() as usize;
+        let z = |i: usize| to + (from - to) * i as f32 / steps as f32;
+        for i in 0..steps {
+            for k in 0..6 {
+                let p = |i: usize, k: usize| on(z(i), low(z(i)) + (HIGH - low(z(i))) * k as f32 / 6.0, 0.012);
+                m.quad(p(i, k), p(i + 1, k), p(i + 1, k + 1), p(i, k + 1), WOOD);
+            }
+        }
+    };
+    let half = THICK / 2.0;
+    for (from, to) in [(-0.62, 0.22), (0.22, 1.02)] {
+        let (from, to) = (from + 0.008, to - 0.008);
+        panel(m, (from + half, to - half), &|_| LOW.0);
+        // Two long lines of grain, hardly darker.
+        for (y, a, b) in [(0.56, 0.10, 0.74), (0.76, 0.30, 0.92)] {
+            let z = |t: f32| from + half + (to - from - THICK) * t;
+            let p = |t: f32, dy: f32| on(z(t), y + dy + (t - a) * 0.03, 0.017);
+            let middle = (a + b) / 2.0;
+            m.tri(p(b, 0.0), p(middle, -0.012), p(middle, 0.012), GRAIN);
+            m.tri(p(a, 0.0), p(middle, 0.012), p(middle, -0.012), GRAIN);
+        }
+        for z in [from + half, to - half] {
+            batten(m, &straight((z, LOW.0 - half), (z, HIGH + half)));
+        }
+        for y in [LOW.0, HIGH] {
+            batten(m, &straight((to - half, y), (from + half, y)));
+        }
+    }
+    // Over the back wheel one piece is bent like the arch, from the door to the tail.
+    let (from, to) = (1.02 + 0.008 + half, 2.215);
+    let (at, r) = (hull.arches[1].0, hull.arches[1].1 + 0.055 + half);
+    let arch = |z: f32| hull.axle + (r * r - (z - at) * (z - at)).max(0.0).sqrt();
+    panel(m, (from, to), &|z| if z < at + r { arch(z).max(LOW.1) } else { LOW.1 });
+    let first = ((from - at) / r).acos();
+    let last = ((LOW.1 - hull.axle) / r).asin();
+    batten(m, &(0..=16).map(|i| {
+        let a = last + (first - last) * i as f32 / 16.0;
+        Vec2::new(at + a.cos() * r, hull.axle + a.sin() * r)
+    }).collect::<Vec<_>>());
+    batten(m, &straight((from, arch(from)), (from, HIGH + half)));
+    batten(m, &straight((to, LOW.1 - half), (to, HIGH + half)));
+    batten(m, &straight((to, HIGH), (from, HIGH)));
+    batten(m, &straight((to, LOW.1), (at + last.cos() * r, LOW.1)));
+    for z in [-0.62, 0.22, 1.02] {
+        hull.seam(m, z, (0.05, 1.0));
+    }
+}
+
 /// The legend of the beach: an old surf wagon in cream and turquoise, with real wood
 /// along its sides and little lights around the roof. The boards on top are cargo.
 fn woodie() -> Shape {
@@ -290,33 +363,14 @@ fn woodie() -> Shape {
         y: (1.03, 1.70),
         low: (0.84, -0.78, 2.36),
         high: (0.74, -0.34, 2.26),
-        posts: &[0.02, 0.36, 0.68],
+        posts: &[0.02, 0.44, 0.68],
         open: false,
     };
     top.sides(&mut m, ASH);
     top.roof(&mut m, CREAM);
     m.surface(Surface::Lit);
-    let on = |z: f32, t: f32| hull.on_side(z, t) + Vec3::X * 0.016;
-    // Around the back wheel, not across it.
-    for (from, to, low) in [(-0.62, 0.22, 0.10), (0.22, 1.02, 0.10), (1.02, 1.98, 0.74), (1.98, 2.24, 0.10)] {
-        let steps = 5;
-        for i in 0..steps {
-            let z = |i: i32| to + (from - to) * i as f32 / steps as f32;
-            let q = |i: i32, t: f32| on(z(i), t);
-            let color = if i % 2 == 0 { WOOD } else { WOOD_DARK };
-            for k in 0..8 {
-                let (a, b) = (low + (0.93 - low) * k as f32 / 8.0, low + (0.93 - low) * (k + 1) as f32 / 8.0);
-                m.quad(q(i, a), q(i + 1, a), q(i + 1, b), q(i, b), color);
-            }
-        }
-        for z in [from, to] {
-            m.rod(on(z, low), on(z, 0.94), 0.026, 5, ASH);
-        }
-        for t in [low, 0.94] {
-            m.rod(on(from, t), on(to, t), 0.026, 5, ASH);
-        }
-    }
-    m.cube(hull.on_side(0.08, 0.84) + Vec3::X * 0.03, Vec3::new(0.03, 0.03, 0.15), CHROME);
+    coachwork(&mut m);
+    m.cube(hull.on_side(0.08, 0.80) + Vec3::X * 0.03, Vec3::new(0.03, 0.03, 0.15), CHROME);
     hull.band(&mut m, (0.33, 0.47), 0.08, |z| z.abs() > 2.12, CHROME);
     bodywork::mirror(&mut m, Vec3::new(0.86, 1.10, -0.55), SEAFOAM);
     // Big round eyes, and small round lights at the back.
@@ -336,10 +390,13 @@ fn woodie() -> Shape {
         m.rod(Vec3::new(0.72, 1.66, z), Vec3::new(0.72, 1.80, z), 0.022, 4, CHROME);
     }
     m.mirrored();
-    // The tailgate is wood as well.
-    m.cube(Vec3::new(0.0, 0.78, 2.45), Vec3::new(1.24, 0.40, 0.03), WOOD);
-    for y in [0.58, 0.98] {
-        m.cube(Vec3::new(0.0, y, 2.46), Vec3::new(1.30, 0.05, 0.04), ASH);
+    // The tailgate is made like the sides, at the same heights.
+    m.cube(Vec3::new(0.0, (LOW.1 + HIGH) / 2.0, 2.45), Vec3::new(1.30, HIGH - LOW.1, 0.03), WOOD);
+    for y in [LOW.1, HIGH] {
+        m.cube(Vec3::new(0.0, y, 2.46), Vec3::new(1.30 + THICK, THICK, 0.05), ASH);
+    }
+    for x in [-0.65, 0.65] {
+        m.cube(Vec3::new(x, (LOW.1 + HIGH) / 2.0, 2.46), Vec3::new(THICK, HIGH - LOW.1, 0.05), ASH);
     }
     for i in 0..7 {
         m.cube(Vec3::new(-0.42 + i as f32 * 0.14, 0.68, -2.445), Vec3::new(0.05, 0.22, 0.03), CHROME);

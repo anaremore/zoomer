@@ -111,15 +111,8 @@ fn body(paint: Rgb) -> Shape {
     let place = Transform::from_xyz(0.0, 0.37, -1.60).with_rotation(Quat::from_rotation_x(-PI / 2.0));
     m.add(&mouth, place.with_scale(v(0.17, 0.6, 0.10)));
     // Its number: 6, and never on a scorecard.
-    for (at, turn) in [(v(0.375, 0.47, -0.62), PI / 2.0), (v(-0.375, 0.47, -0.62), -PI / 2.0)] {
-        let mut round = Shape::new();
-        round.disc(Vec3::ZERO, 0.135, PAINT);
-        let mut six = Shape::new();
-        letters(&mut six, "6", 0.19, DARK);
-        round.add(&six, Transform::from_xyz(0.0, 0.0, 0.010));
-        m.add(&round, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn)));
-    }
-    on_both_sides(&mut m, "BOGETTA", 0.085, (0.392, 0.42, 0.22), PINE);
+    HULL.wear(&mut m, &livery::roundel("6", 0.145, Face::Deco, (PAINT, PINE)), (0.46, -0.60), livery::FIELD);
+    HULL.wear(&mut m, &livery::line(Face::Script, "Bogetta", 0.105, 0.70, ink(paint, PINE, CREAM)), (0.46, 0.16), livery::WORDS);
     // A cap for fuel, or for olive oil.
     m.lathe(v(-0.17, 0.60, -0.62), &[(0.05, 0.0), (0.05, 0.03), (0.0, 0.035)], 10, |_| CHROME);
     m.cube(v(0.0, 0.50, 1.60), v(0.54, 0.17, 0.10), SEAL);

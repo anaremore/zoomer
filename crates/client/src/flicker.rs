@@ -544,3 +544,13 @@ fn nothing_flickers_on_people() {
     }
     look_at_all(jobs);
 }
+
+#[test]
+#[ignore = "temporary"]
+fn count_all() {
+    use sim::Kind::*;
+    for k in CarKind::EVERY { println!("{k:?} {}", rides::shape(Own(k), 0).triangles()); }
+    println!("taxi {}", rides::shape(Taxi, 0).triangles());
+    println!("dumper {}", rides::shape(Dumper, 0).triangles());
+    for k in [Car, Van, Truck] { for s in 0..6 { println!("{k:?} {s} {}", rides::shape(k, s).triangles()); } for s in 0..5 { println!("{k:?} film {s} {}", rides::shape(k, sim::studio::PROP + s).triangles()); } }
+}
