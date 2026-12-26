@@ -467,7 +467,8 @@ impl Car {
         self.ailing = if limp == Limp::NONE { 0.0 } else { (self.ailing + dt).wrapped(600.0) };
         (self.misfiring, self.slipping) = (limp.misfire, limp.slip);
         let was_shifting = self.shifting > 0.0;
-        let (gas, brake) = self.gearbox(input, forward, spec.top_speed, &limp, dt);
+        // Without an engine there is no reverse either, so the brake is always a brake.
+        let (gas, brake) = if road.coasts() { (0.0, input.brake.clamp(0.0, 1.0)) } else { self.gearbox(input, forward, spec.top_speed, &limp, dt) };
         let ground = road.under(self.x, self.s, spec.half_width);
 
         // Where the axles are, and how hard the body is to turn.
@@ -547,7 +548,7 @@ impl Car {
                 * f32::from(forward * way > 0.5);
         }
         if road.coasts() {
-            drive = way * downhill::push(if held { 0.0 } else { gas }, forward * way, boosting);
+            drive = downhill::push(boosting);
         }
         // Without a lock, the engine only turns the tire with less weight on it once that
         // one lets go, and the car can't be pushed sideways with the gas.
@@ -669,7 +670,9 @@ impl Car {
         if next * forward < 0.0 && wheel * next <= 0.0 {
             next = 0.0;
         }
-        if held {
+        // Out of gear only the brakes hold it on a hill. At rest they do, or it would creep.
+        let rests = road.coasts() && forward.abs() < 0.5 && stop > (hill * up_hill).abs();
+        if held || rests {
             (next, wheel) = (0.0, 0.0);
         }
         self.spun = (wheel - next).clamp(-60.0, 60.0);

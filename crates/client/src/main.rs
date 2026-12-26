@@ -120,6 +120,7 @@ mod shade;
 mod shop;
 mod signals;
 mod signs;
+mod siren;
 mod skids;
 mod spiral;
 mod steel;
@@ -861,7 +862,7 @@ fn main() -> AppExit {
             flyover::plugin,
             (foot::plugin, doors::swing::plugin, doors::rehearsal::plugin, mend::plugin, legends::plugin, epic::plugin, palace::plugin, crowd::plugin, emotes::plugin),
             settings::plugin,
-            signals::plugin,
+            (signals::plugin, siren::plugin),
             (threads::plugin, update::plugin, highway::plugin, getaway::plugin),
             (
                 timing::plugin,

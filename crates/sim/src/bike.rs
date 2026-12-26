@@ -213,7 +213,7 @@ impl Car {
         let limp = self.damage.limp(self.ailing, harm);
         self.ailing = if limp == damage::Limp::NONE { 0.0 } else { (self.ailing + dt).wrapped(600.0) };
         (self.misfiring, self.slipping) = (limp.misfire, limp.slip);
-        let (gas, brake) = self.twist(input, forward, dt);
+        let (gas, brake) = if road.coasts() { (0.0, input.brake.clamp(0.0, 1.0)) } else { self.twist(input, forward, dt) };
         let ground = road.under(self.x, self.s, spec.half_width);
         // One flat tire of two is worse than one of four.
         let hold = spec.grip * spec.grip_on(ground);
@@ -279,7 +279,7 @@ impl Car {
         self.grip_used = asks_front.min(1.0) * rolls;
 
         if road.coasts() {
-            drive = f32::from(self.gear.signum()) * downhill::push(if held { 0.0 } else { gas }, forward * f32::from(self.gear.signum()), self.boosting);
+            drive = downhill::push(self.boosting);
         }
 
         // Asked for more than there is, they give way a little at a time.
@@ -342,7 +342,9 @@ impl Car {
         let spin = self.spin + (spin - self.spin) * (quickly * dt).min(1.0);
         let mut next = forward + (push + side * self.spin) * dt;
         let slid = side + (across - forward * self.spin) * dt;
-        if next * forward < 0.0 && drive * next <= 0.0 || held {
+        // As with cars, brakes hold it on a hill.
+        let rests = road.coasts() && pace < 0.5 && stop > (hill * up_hill).abs();
+        if next * forward < 0.0 && drive * next <= 0.0 || held || rests {
             next = 0.0;
         }
         // The bike dives on its brakes. The rest of `pull` is for bodies on four springs.

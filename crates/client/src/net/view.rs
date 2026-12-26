@@ -21,7 +21,7 @@ use crate::{
     clips::{self, Cast, Told},
     bikes::Stance,
     people::{Character, seat},
-    art::{Palette, Rgb, Shape},
+    art::{Palette, Rgb},
     emotes::{self, Emotes},
     flame,
     garage,
@@ -194,11 +194,7 @@ fn setup(
         .collect();
     let balls = COLORS.map(|c| meshes.add(scene::ball_mesh(c, false))).to_vec();
 
-    let lamps = [0xFF3B46, 0x4C8DFF].map(|c| {
-        let mut lamp = Shape::new();
-        lamp.glowing().cube(Vec3::ZERO, Vec3::new(0.6, 0.2, 0.3), c);
-        meshes.add(lamp.build())
-    });
+    let lamps = [-1.0, 1.0].map(|side| meshes.add(crate::siren::lens(side).build()));
     let font: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf");
     let bold: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf");
     for i in 0..OTHERS {
@@ -215,6 +211,7 @@ fn setup(
                 let (middle, apart) = garage::SIREN;
                 car.spawn((
                     Lamp(i, side),
+                    crate::siren::Lens(side),
                     Mesh3d(lamp.clone()),
                     MeshMaterial3d(skin.clone()),
                     Transform::from_translation(middle + Vec3::X * side * apart)
