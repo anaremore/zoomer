@@ -279,7 +279,7 @@ impl Car {
         self.grip_used = asks_front.min(1.0) * rolls;
 
         if road.coasts() {
-            drive = downhill::push(self.boosting);
+            drive = 0.0;
         }
 
         // Asked for more than there is, they give way a little at a time.

@@ -280,8 +280,8 @@ fn cuts(from: f32, to: f32) -> Vec<f32> {
     all
 }
 
-fn strip(m: &mut Shape, x: (f32, f32), y: f32, (a, b): (f32, f32), color: Rgb) {
-    let p = |x: f32, s: f32| at(ROAD, x, y, s);
+fn strip(m: &mut Shape, x: (f32, f32), (a, b): (f32, f32), color: Rgb) {
+    let p = |x: f32, s: f32| at(ROAD, x, 0.0, s);
     m.quad(p(x.0, a), p(x.1, a), p(x.1, b), p(x.0, b), color);
 }
 
@@ -294,7 +294,7 @@ fn road(from: f32, to: f32) -> Shape {
         let which = row.rem_euclid(2) as usize;
         let bend = ROAD.curvature(mid);
         for side in [-1.0f32, 1.0] {
-            let mut on = |x0: f32, x1: f32, color: Rgb| strip(&mut m, if side > 0.0 { (x0, x1) } else { (-x1, -x0) }, 0.0, ab, color);
+            let mut on = |x0: f32, x1: f32, color: Rgb| strip(&mut m, if side > 0.0 { (x0, x1) } else { (-x1, -x0) }, ab, color);
             on(3.85, 7.3, TAR[which]);
             on(7.3, 7.5, if which == 0 { CREAM } else { TAR[which] });
             on(7.5, 10.7, TAR[which]);
@@ -305,10 +305,10 @@ fn road(from: f32, to: f32) -> Shape {
         }
         let ramp = RAMPS.iter().any(|r| mid > r.lip - r.long && mid < r.lip + r.back);
         if !ramp {
-            strip(&mut m, (-3.55, 3.55), 0.0, ab, TAR[which]);
+            strip(&mut m, (-3.55, 3.55), ab, TAR[which]);
         }
         for x in [(-3.85, -3.55), (3.55, 3.85)] {
-            strip(&mut m, x, 0.0, ab, if which == 0 && !ramp { CREAM } else { TAR[which] });
+            strip(&mut m, x, ab, if which == 0 && !ramp { CREAM } else { TAR[which] });
         }
     }
     // The meadow beside it, in rows as long as a mower likes them.

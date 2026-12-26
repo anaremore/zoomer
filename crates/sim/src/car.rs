@@ -548,7 +548,7 @@ impl Car {
                 * f32::from(forward * way > 0.5);
         }
         if road.coasts() {
-            drive = downhill::push(boosting);
+            drive = 0.0;
         }
         // Without a lock, the engine only turns the tire with less weight on it once that
         // one lets go, and the car can't be pushed sideways with the gas.

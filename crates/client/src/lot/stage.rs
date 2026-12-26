@@ -1,10 +1,12 @@
 //! The stage of DJ Mulligan, on `meet::BOOTH`: a deck with one giant record at its back, loudspeakers on both sides and
-//! lamps on a beam. Whoever plays is somebody of `liven`, with their feet at `DECK`. What is played is the music of the place.
+//! lamps on a beam. Whoever plays is somebody of `liven`, with their feet at `STAND`. What is played is the music of the place.
 
 use super::{craft::*, *};
 use crate::{scene::{CHROME, DARK}, signs::{self, Corner, neon}};
 
 const DECK: f32 = 0.42;
+/// A box behind the table, so that one sees more than a hat.
+pub const STAND: f32 = 0.80;
 const CLOTH: Rgb = 0x352C58;
 const CURTAIN: Rgb = 0x54448A;
 const CASE: Rgb = 0x443A6B;
@@ -98,6 +100,7 @@ fn back(m: &mut Shape) {
 
 /// A box with wheels under it and metal on every edge, what he plays with on it, and his name in front.
 fn table(m: &mut Shape) {
+    m.cube(v(0.0, (DECK + STAND) / 2.0, -0.80), v(1.9, STAND - DECK, 0.95), CASE);
     let (w, back, front) = (1.8, -0.25, 0.79);
     let (low, high) = (DECK + 0.07, 1.46);
     let (z, d) = ((back + front) / 2.0, front - back);

@@ -165,7 +165,6 @@ impl El {
             && self.kids.iter().zip(&old.kids).zip(there).all(|((new, old), at)| new.rewrite(old, *at, kids, texts))
     }
 
-    /// No letters are smaller than `least`.
     /// All letters in it, by how large and how heavy they are.
     pub fn letters(&self, all: &mut BTreeMap<(u32, bool), BTreeSet<char>>) {
         if let Some(w) = &self.words {
@@ -174,6 +173,7 @@ impl El {
         self.kids.iter().for_each(|kid| kid.letters(all));
     }
 
+    /// No letters are smaller than `least`.
     pub fn spawn(&self, commands: &mut Commands, fonts: &Fonts, parent: Option<Entity>, least: f32) -> Entity {
         let marked = self.words.as_ref().filter(|w| prompts::has_marks(&w.text));
         let mut node = self.node.clone();

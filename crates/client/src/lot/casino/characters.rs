@@ -165,15 +165,12 @@ fn tower(m: &mut Shape, rows: &[(f32, f32, f32)], back: f32, color: impl Fn(usiz
 }
 
 /// A board with this outline, counter-clockwise, that goes back from its front. Nobody sees it from below.
-fn plate(m: &mut Shape, dots: &[(f32, f32)], (back, front): (f32, f32), face: Option<Rgb>, side: Rgb) {
+fn plate(m: &mut Shape, dots: &[(f32, f32)], (back, front): (f32, f32), side: Rgb) {
     let at = |i: usize, z: f32| v(dots[i % dots.len()].0, dots[i % dots.len()].1, z);
     for i in 0..dots.len() {
         let (a, b) = (at(i, front), at(i + 1, front));
         if (b - a).normalize_or_zero().x < 0.9 {
             m.quad(at(i, back), at(i + 1, back), b, a, side);
-        }
-        if let Some(face) = face.filter(|_| i > 0 && i + 1 < dots.len()) {
-            m.tri(at(0, front), a, b, face);
         }
     }
 }
@@ -315,8 +312,8 @@ fn trophy(m: &mut Shape, machine: usize) {
         pane(m, (side * 0.395 + 0.008, side * 0.395 + 0.020), (0.19, 0.83), 0.0, light);
     }
     let [wide, step, inside] = [0.445, 0.405, 0.375].map(arch);
-    plate(m, &wide, (-0.62, -0.235), None, who.body);
-    plate(m, &step, (-0.235, -0.140), None, 0xB87A1E);
+    plate(m, &wide, (-0.62, -0.235), who.body);
+    plate(m, &step, (-0.235, -0.140), 0xB87A1E);
     let ring = |m: &mut Shape, a: &[(f32, f32)], b: &[(f32, f32)], (from, to): (f32, f32), color: &dyn Fn(usize) -> Rgb| {
         for i in 0..a.len() - 1 {
             let (a, b) = ([a[i], a[i + 1]].map(|p| v(p.0, p.1, from)), [b[i], b[i + 1]].map(|p| v(p.0, p.1, to)));

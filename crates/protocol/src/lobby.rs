@@ -357,7 +357,12 @@ mod tests {
     fn only_open_courses_can_be_played() {
         let house = House::default();
         let usual = house.setup(1);
-        for road in 0..=sim::Road::FinalApproach.index() {
+        // Two places for a meet are gone, and whoever still names one hears so.
+        for road in [12, 13] {
+            assert!(!sim::Road::is_known(road) && !house.offers(Event { mode: Mode::Race, road }));
+            assert!(!Setup { road, ..usual }.is_valid() && !house.allows(&Setup { mode: Mode::Race, road, ..usual }));
+        }
+        for road in (0..=sim::Road::FinalApproach.index()).filter(|r| sim::Road::is_known(*r)) {
             let it = sim::Road::from_index(road);
             // These are modes of their own.
             if matches!(it, sim::Road::CutUp | sim::Road::Downhill) || it.is_meet() {

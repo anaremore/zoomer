@@ -63,8 +63,6 @@ pub struct Client {
     /// The computer drove for some of this match.
     pub helped: bool,
     updated: Option<Instant>,
-    /// How old what we show of others is, in steps. Averaged.
-    age: f64,
     /// What the others drive at the moment, and where that is.
     kinds: HashMap<u8, CarKind>,
     bodies: Vec<sim::Body>,
@@ -289,7 +287,6 @@ impl Default for Client {
             signals: 0,
             helped: false,
             updated: None,
-            age: 0.0,
             kinds: HashMap::new(),
             bodies: Vec::new(),
             driven: Vec::new(),
@@ -365,7 +362,6 @@ impl Client {
             Request::Table(wish) => return self.send(ToServer::Table(*wish)),
             Request::Poker(wish) => return self.send(ToServer::Poker(*wish)),
             Request::Slots(wish) => return self.send(ToServer::Slots(*wish)),
-            Request::Tee(drive) => return self.send(ToServer::Tee(*drive)),
             Request::GoOn(hole) => return self.send(ToServer::GoOn(*hole)),
             Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
             Request::Alone(..) => Enter::Create { name: String::new(), password: Password::default() },
@@ -625,7 +621,6 @@ impl Client {
         }
         self.seen_at = tick;
         let road = self.road();
-        let (mut oldest, mut count) = (0.0, 0.0);
         if let Some(room) = &self.room {
             let watches = self.playing.as_ref().is_some_and(|m| m.watches);
             for p in room.players.iter().filter(|p| p.playing && p.id != self.you && !(watches && p.has_left())) {
@@ -646,9 +641,6 @@ impl Client {
                 if let Some(&(_, place, speed, hits)) = ball {
                     (remote.ball, remote.ball_speed, remote.hits) = (place, speed, hits);
                 }
-                if !finished {
-                    (oldest, count) = (oldest + track.age(tick), count + 1.0);
-                }
                 self.busy.extend(remote.foot.filter(|w| w.fixing));
                 if matches!(remote.life, sim::Life::Alive) {
                     self.people.extend(remote.foot.map(|w| (p.id, w)));
@@ -664,10 +656,6 @@ impl Client {
                 session.remotes.push(remote);
             }
         }
-        if count > 0.0 {
-            self.age += (oldest / count - self.age) * 0.05;
-        }
-        session.remote_age_ms = (self.age * 1000.0 / TICK_RATE as f64) as f32;
         begin
     }
 
@@ -761,7 +749,6 @@ impl Client {
             table: room.table.clone(),
             poker: room.poker.clone(),
             slots: room.slots.clone(),
-            tees: room.tees.clone(),
             hole: room.hole,
             settled: room.settled.clone(),
             closes: room.closes,
@@ -1049,7 +1036,7 @@ mod tests {
         };
         let room = |number: u32| protocol::Room {
             code: "KTRW".into(), name: String::new(), locked: false, host: 1, setup: to_wire(&setup), phase: Phase::Playing { number, start: 0, deadline: None },
-            players: vec![me.clone()], hear: default(), seats: 4, bots: default(), starts: None, green: None, heist: None, night: None, table: None, poker: None, hole: None, settled: vec![], closes: default(), slots: default(), tees: default(),
+            players: vec![me.clone()], hear: default(), seats: 4, bots: default(), starts: None, green: None, heist: None, night: None, table: None, poker: None, hole: None, settled: vec![], closes: default(), slots: default(),
         };
         let mut app = App::new();
         app.add_plugins(bevy::state::app::StatesPlugin)

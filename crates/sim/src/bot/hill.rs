@@ -61,7 +61,6 @@ pub(super) fn decide(w: &World) -> Input {
         steer,
         throttle: f32::from(over < 0.0),
         brake: if over > 0.0 { (0.3 + over * 0.25).min(1.0) } else { 0.0 },
-        boost: over < -4.0 && w.twist == Some(Twist::FullTank),
         ..Input::default()
     }
 }

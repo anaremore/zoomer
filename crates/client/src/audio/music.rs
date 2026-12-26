@@ -50,7 +50,6 @@ impl std::fmt::Display for Source {
 pub enum Folder {
     Menu,
     Coast,
-    City,
     Results,
     /// A sting for the slow motion at the finish.
     Finish,
@@ -76,8 +75,6 @@ pub enum Folder {
     /// The places of a Car Meet.
     Mall,
     Casino,
-    DriveIn,
-    Rooftop,
     /// In the casino, while the player digs in the sand, and once for whoever wins big.
     Bunker,
     Jackpot,
@@ -89,7 +86,6 @@ impl Folder {
         match self {
             Folder::Menu => &["menu"],
             Folder::Coast => &["coast"],
-            Folder::City => &["city"],
             Folder::Results => &["results"],
             Folder::Finish => &["finish"],
             Folder::Drift => &["drift"],
@@ -109,8 +105,6 @@ impl Folder {
             Folder::CutUpCanyon => &["cut-up", "beach"],
             Folder::Mall => &["mall"],
             Folder::Casino => &["casino"],
-            Folder::DriveIn => &["drive-in"],
-            Folder::Rooftop => &["rooftop"],
             Folder::Bunker => &["bunker"],
             Folder::Jackpot => &["jackpot"],
         }
@@ -125,7 +119,6 @@ impl Folder {
             Folder::CutUpCity => Some(Folder::Street),
             Folder::Mall => Some(Folder::Street),
             Folder::Casino => Some(Folder::Studio),
-            Folder::DriveIn | Folder::Rooftop => Some(Folder::Beach),
             Folder::Getaway | Folder::Bunker | Folder::Jackpot => Some(course),
             Folder::Party => Some(Folder::Menu),
             Folder::PartyWinner => Some(Folder::Party),

@@ -763,6 +763,8 @@ impl Settings {
         let mut before_handling = true;
         // What was on, and on which car. A file from before each had its own says it once for all of them.
         let (mut wearing, mut each, mut had_each) = (Wear::default(), Vec::new(), false);
+        // It was last played on a course that this version does not have.
+        let mut course_is_gone = false;
         for line in text.trim_start_matches('\u{feff}').lines() {
             let Some((name, value)) = line.split_once('=') else { continue };
             let value = value.trim();
@@ -880,8 +882,9 @@ impl Settings {
                     }
                 }
                 "solo_course" => {
-                    let road = plain.parse().ok().map(sim::Road::from_index);
-                    set(&mut s.solo.road, road);
+                    let road = plain.parse().ok();
+                    course_is_gone = road.is_some_and(|r| !sim::Road::is_known(r));
+                    set(&mut s.solo.road, road.map(sim::Road::from_index));
                 }
                 "solo_traffic" => set(
                     &mut s.solo.density,
@@ -923,6 +926,10 @@ impl Settings {
         // A wheel went less far round then. Whoever chose something else keeps it.
         if before_handling && s.wheel_range == OLD_WHEEL_RANGE {
             s.wheel_range = Self::default().wheel_range;
+        }
+        // Its rules went with it, or an ordinary race would have the empty road of a meet.
+        if course_is_gone {
+            s.solo = MatchSetup { seed: s.solo.seed, ..default() };
         }
         feats::settle(&mut s);
         s.clamp();
@@ -1283,6 +1290,9 @@ mod tests {
              effects = \"wild\"\nvsync = 7\nserver\n\0\u{fffd}=\nengine = 0.2",
         );
         assert_eq!(s, Settings { master: 0.3, engine: 0.2, ..default() });
+        // The traffic and damage of a course that is gone mean nothing without it.
+        let s = Settings::from_text("solo_mode = \"race\"\nsolo_course = 12\nsolo_traffic = 2\nsolo_damage = 0\nsolo_seed = 7");
+        assert_eq!(s.solo, MatchSetup { seed: 7, ..default() });
     }
 
     #[test]

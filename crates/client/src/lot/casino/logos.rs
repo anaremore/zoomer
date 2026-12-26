@@ -74,8 +74,8 @@ fn blob(dots: &[Dot]) -> Ring {
 }
 
 /// A stroke, as wide as `wide` says at its ends and in between.
-fn stroke(dots: &[Dot], wide: &[f32], bent: bool) -> Ring {
-    let along = if bent { smooth(dots, false, 4) } else { dots.iter().map(|d| Vec2::from(*d)).collect() };
+fn stroke(dots: &[Dot], wide: &[f32]) -> Ring {
+    let along = smooth(dots, false, 4);
     let last = along.len() - 1;
     let side = |i: usize, way: f32| {
         let (a, b) = ((along[i] - along[i.saturating_sub(1)]).normalize_or_zero(), (along[(i + 1).min(last)] - along[i]).normalize_or_zero());
@@ -489,17 +489,15 @@ impl Maker {
     }
 
     /// Two eyes that look somewhere, with lids that are down so far and lean so much.
-    fn eyes(&mut self, (x, y): Dot, (r, gap): (f32, f32), z: f32, look: Dot, lid: Option<(f32, f32, Rgb)>) {
+    fn eyes(&mut self, (x, y): Dot, (r, gap): (f32, f32), z: f32, look: Dot, (down, lean, color): (f32, f32, Rgb)) {
         for side in [-1.0f32, 1.0] {
             let c = (x + side * gap, y);
             let eye = oval(c, (r, r * 1.2), if self.plain { 8 } else { 14 });
             self.piece(&wider(&eye, r * 0.20), (z - r * 0.5, z), lit(INK, INK, 0.0));
             self.piece(&eye, (z, z + 0.004), glows(PAPER, PAPER, 0.0));
             self.piece(&within(&oval((c.0 + look.0 * r, c.1 + look.1 * r), (r * 0.58, r * 0.68), 10), &eye), (z + 0.004, z + 0.008), glows(INK, INK, 0.0));
-            if let Some((down, lean, color)) = lid {
-                let over = turned(&rect((c.0 - r * 2.0, c.0 + r * 2.0), (c.1 + r * 1.2 * (1.0 - 2.0 * down), c.1 + r * 3.0)), side * lean, c);
-                self.piece(&within(&wider(&eye, r * 0.24), &over), (z, z + 0.008 + r * 0.35), lit(color, color, r * 0.15));
-            }
+            let over = turned(&rect((c.0 - r * 2.0, c.0 + r * 2.0), (c.1 + r * 1.2 * (1.0 - 2.0 * down), c.1 + r * 3.0)), side * lean, c);
+            self.piece(&within(&wider(&eye, r * 0.24), &over), (z, z + 0.008 + r * 0.35), lit(color, color, r * 0.15));
         }
     }
 }
@@ -594,7 +592,7 @@ fn tow(k: &mut Maker) {
     k.piece(&oval(end.into(), (0.026, 0.026), 10), (-0.046, -0.038), lit(STEEL, STEEL, 0.004));
     let hook = Vec2::new(-0.395, 2.075);
     k.m.rod((hook + Vec2::Y * 0.030).extend(-0.046), end.extend(-0.046), 0.0075, 5, STEEL);
-    k.piece(&stroke(&[(hook.x, hook.y + 0.035), (hook.x + 0.002, hook.y - 0.020), (hook.x + 0.032, hook.y - 0.050), (hook.x + 0.062, hook.y - 0.030), (hook.x + 0.060, hook.y)], &[0.020, 0.026, 0.026, 0.026, 0.010], true), (-0.060, -0.032), lit(0xE8A838, 0xA8641A, 0.004));
+    k.piece(&stroke(&[(hook.x, hook.y + 0.035), (hook.x + 0.002, hook.y - 0.020), (hook.x + 0.032, hook.y - 0.050), (hook.x + 0.062, hook.y - 0.030), (hook.x + 0.060, hook.y)], &[0.020, 0.026, 0.026, 0.026, 0.010]), (-0.060, -0.032), lit(0xE8A838, 0xA8641A, 0.004));
     k.piece(&uphill(&rect((0.130, 0.495), (2.052, 2.092))), (-0.150, -0.046), lit(STEEL, 0x4C5663, 0.006));
     for x in [0.215, 0.405] {
         let c = uphill(&[Vec2::new(x, 2.058)])[0].into();
@@ -677,7 +675,7 @@ fn jaw(k: &mut Maker) {
         let (x, y) = q(-0.138 + i as f32 * 0.045, if matches!(i, 1..=3) { -0.002 } else { 0.006 });
         k.piece(&poly(&[(x - 0.018, y + 0.012), (x + 0.018, y + 0.012), (x + 0.002, y - 0.042)]), (-0.060, -0.034), lit(BRIGHT, 0x9FB0B8, 0.004));
     }
-    k.eyes(q(-0.045, 0.128), (0.036, 0.047), -0.032, (-0.10, -0.30), Some((0.32, -14.0, yellow)));
+    k.eyes(q(-0.045, 0.128), (0.036, 0.047), -0.032, (-0.10, -0.30), (0.32, -14.0, yellow));
 }
 
 /// Behind the word and the mark after it, so that they are one shout.

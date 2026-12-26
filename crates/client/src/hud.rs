@@ -7,7 +7,7 @@ use sim::{
 };
 
 use crate::{
-    lot::{casino::table, rooftop::tee},
+    lot::casino::table,
     Game, SPACINGS,
     bests::{self, Kind},
     binds::{Action, Group, Labels, Names},
@@ -399,7 +399,7 @@ fn text(
     game: Res<Game>,
     settings: Res<Settings>,
     session: Res<Session>,
-    (controls, key_names, golfer): (Res<Controls>, Res<Labels>, Res<tee::Golfer>),
+    (controls, key_names): (Res<Controls>, Res<Labels>),
     mut labels: Query<(&Label, AnyOf<(&mut Text, &mut Marked)>, &InheritedVisibility)>,
     // Nobody has to be told twice how to sprint, or that they can get out at a meet.
     (mut has_sprinted, mut told, mut last, seated): (Local<bool>, Local<u32>, Local<u32>, Res<table::Playing>),
@@ -430,7 +430,7 @@ fn text(
         *offered += steps;
         *has_walked |= *offered > 15 * sim::TICK_RATE;
     }
-    let advice = table::prompt(&game, &session, &settings, names).or_else(|| tee::prompt(&game, &golfer, names)).or(advice);
+    let advice = table::prompt(&game, &session, &settings, names).or(advice);
     let whose = game.shows().map(|who| format!("{who}'s round"));
     let whose = whose.or_else(|| Some(format!("Trying {}", crate::shop::tried(settings.trial?)?)));
     // Lying in the road, and since when.
@@ -472,8 +472,8 @@ fn text(
             Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
             Label::Gear if w.foot.is_some() => "on foot".into(),
             Label::Gear if w.disabled() => "broken down".into(),
-            Label::Gear if w.road.coasts() => if w.in_lee() { "in the slipstream".into() } else if rockets(w) { if w.boost > 0.0 { "soda" } else { "empty bottle" }.into() } else { "no engine".into() },
             // A belt has no gears, and feet do the reversing.
+            Label::Gear if w.road.coasts() => if w.in_lee() { "in the slipstream".into() } else { "no engine".into() },
             Label::Gear if w.car.kind.is_bike() => if w.car.gear < 0 { "on foot, backwards".into() } else { String::new() },
             Label::Gear => {
                 let gear = match w.car.gear {
@@ -630,8 +630,6 @@ fn welcome(road: Road, cards: bool) -> &'static str {
     match road {
         Road::Casino if cards => "Park and walk in. Cards and slots, only ever for style points",
         Road::Casino => "Park, walk in and have a look around",
-        Road::DriveIn => "Park facing the screen. Honk if you like the film, and get some popcorn",
-        Road::Rooftop => "Coffee, cars and golf balls, twelve floors up",
         _ => "Nothing to win here. Show your car, turn circles, say hello",
     }
 }
@@ -731,11 +729,6 @@ fn arrows(game: Res<Game>, mut arrows: Query<(&Arrow, &mut Node, &mut UiTransfor
     }
 }
 
-/// Only down the hill, where whoever has a bottle of soda has nothing else to push them.
-fn rockets(w: &sim::World) -> bool {
-    w.road.coasts() && w.twist == Some(sim::Twist::FullTank)
-}
-
 /// Which event of Party Night this is, and what is different about it.
 fn party_line(game: &Game, session: &Session) -> String {
     let night = session.room.as_ref().and_then(|r| r.night).filter(|_| session.status == Status::Playing);
@@ -811,8 +804,7 @@ fn bars(
     let w = &game.world;
     // Without an engine there is nothing to read off them.
     let idle = |bar: &Bar| match bar {
-        Bar::Revs => w.road.coasts(),
-        Bar::Boost => w.road.coasts() && !rockets(w),
+        Bar::Revs | Bar::Boost => w.road.coasts(),
         // It fills up towards a stroke less, which there is only in golf.
         Bar::Style => w.mode == Mode::Race || w.putt.is_some(),
         Bar::Combo => false,
@@ -874,10 +866,10 @@ fn rest(game: Res<Game>, time: Res<Time>, mut quiet: Local<f32>, mut away: Local
     dials.set_if_neq(place);
 }
 
-/// Nobody is in a hurry in the casino, at a table or with a club in their hands.
-pub fn minds_the_car(w: &sim::World, playing: &table::Playing, golfer: &tee::Golfer) -> bool {
+/// Nobody is in a hurry in the casino or at a table.
+pub fn minds_the_car(w: &sim::World, playing: &table::Playing) -> bool {
     let inside = w.road == sim::Road::Casino && w.foot.is_some_and(|f| f.s > sim::casino::FRONT);
-    !inside && !playing.sits() && !golfer.plays()
+    !inside && !playing.sits()
 }
 
 fn visibility(
@@ -886,7 +878,7 @@ fn visibility(
     mut hud: Single<&mut Visibility, With<Hud>>,
     mut dials: Single<&mut Visibility, (With<Dials>, Without<Hud>)>,
     mut speed: Single<&mut Visibility, (With<Speedometer>, Without<Dials>, Without<Hud>)>,
-    (playing, golfer): (Res<table::Playing>, Res<tee::Golfer>),
+    playing: Res<table::Playing>,
     mut bars: Query<&mut Node, With<Letterbox>>,
     announcement: Single<(&mut Node, &mut BackgroundColor), (With<Announcement>, Without<Letterbox>)>,
     mut strips: Query<&mut Node, (With<Strip>, Without<Announcement>, Without<Letterbox>)>,
@@ -902,7 +894,7 @@ fn visibility(
     }
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     hud.set_if_neq(show(!menu.open && !game.onlooker));
-    speed.set_if_neq(show(minds_the_car(&game.world, &playing, &golfer)));
+    speed.set_if_neq(show(minds_the_car(&game.world, &playing)));
     let ending = game.ending();
     dials.set_if_neq(show(game.wreck.is_none() && game.intro().is_none() && ending.is_none() && !game.film.is_rolling()));
     // Slides away in the last moments, as the camera settles behind the car.
@@ -978,8 +970,8 @@ mod tests {
 
     #[test]
     fn hints_for_walking_go_with_a_seat_and_come_back_after_it() {
-        // On foot, on a stool as a player and in a picture, up again, at the mat on the roof, and as somebody who looks on.
-        let told = [(false, false, false), (false, true, true), (false, false, true), (false, false, false), (false, true, false), (true, false, false)];
-        assert_eq!(told.map(|(watches, sits, table)| walks(watches, sits, table)), [true, false, false, true, false, false]);
+        // On foot, on a stool as a player and in a picture, up again, and as somebody who looks on.
+        let told = [(false, false, false), (false, true, true), (false, false, true), (false, false, false), (true, false, false)];
+        assert_eq!(told.map(|(watches, sits, table)| walks(watches, sits, table)), [true, false, false, true, false]);
     }
 }

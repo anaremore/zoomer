@@ -67,14 +67,14 @@ fn spill(m: &mut Shape, (x, s): (f32, f32), (w, l): (f32, f32), turn: f32, y: f3
 }
 
 /// A crack from here on, for so many steps, that thins out.
-fn crack(m: &mut Shape, (x, s): (f32, f32), way: f32, steps: i32, wide: f32, seed: i32, color: Rgb) {
+fn crack(m: &mut Shape, (x, s): (f32, f32), way: f32, steps: i32, wide: f32, seed: i32) {
     let (mut at, mut a) = (v(x, JOINT, -s), way);
     for i in 0..steps {
         a += (rand(seed, i) - 0.5) * 1.5;
         let ahead = v(a.cos(), 0.0, a.sin());
         let (end, out) = (at + ahead * (0.9 + rand(seed, i + 40) * 1.3), v(-a.sin(), 0.0, a.cos()));
         let half = |i: i32| wide * (1.0 - i as f32 / steps as f32);
-        m.quad(at + out * half(i), end + out * half(i + 1), end - out * half(i + 1), at - out * half(i), color);
+        m.quad(at + out * half(i), end + out * half(i + 1), end - out * half(i + 1), at - out * half(i), CRACK);
         at = end;
     }
 }
@@ -129,8 +129,8 @@ fn ground() -> Shape {
         let r = |k: i32| rand(i + 500, k);
         let at = (mix(-45.0, 45.0, r(1)), mix(FROM + 8.0, -132.0, (i as f32 + r(2)) / 26.0));
         let way = r(3) * TAU;
-        crack(&mut m, at, way, 7, 0.07, i + 520, CRACK);
-        crack(&mut m, at, way + 2.4, 4, 0.06, i + 560, CRACK);
+        crack(&mut m, at, way, 7, 0.07, i + 520);
+        crack(&mut m, at, way + 2.4, 4, 0.06, i + 560);
     }
     // What the cars left where they stand, and what the wind did.
     for i in 0..14 {

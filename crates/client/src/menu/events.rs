@@ -21,12 +21,10 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// All that there are cards for, golf and races in the same order as in the menu. Every other combination is on the
 /// page with the rules. A new kind of match goes in here, and has a card then.
-const EVENTS: [Event; 26] = [
+const EVENTS: [Event; 24] = [
     Event::PARTY,
     event(Race, Road::CarMeet),
     event(Race, Road::Casino),
-    event(Race, Road::DriveIn),
-    event(Race, Road::Rooftop),
     event(Golf, Road::PuttPalace),
     event(Golf, Road::LongDrive),
     event(Golf, Road::CoastBends),

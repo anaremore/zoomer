@@ -16,7 +16,7 @@ use crate::{
     clips::Told,
     diagram::{self, Plan, Sheet, bit},
     hud::{self, CREAM, PANEL},
-    lot::{casino::table, rooftop::tee},
+    lot::casino::table,
     scene::{Draw, PlayerCar},
     wear::Whole,
 };
@@ -153,7 +153,7 @@ fn show(
     mut diagram: Single<&mut Visibility, With<Diagram>>,
     mut words: Single<&mut Text, With<Trouble>>,
     mut layers: Query<(&Layer, &mut ImageNode, &mut UiTransform)>,
-    (playing, golfer): (Res<table::Playing>, Res<tee::Golfer>),
+    playing: Res<table::Playing>,
     mut s: Local<Studio>,
 ) {
     let (w, s) = (&game.world, &mut *s);
@@ -186,7 +186,7 @@ fn show(
     s.before = damage;
 
     let on = w.life == sim::Life::Alive
-        && hud::minds_the_car(w, &playing, &golfer)
+        && hud::minds_the_car(w, &playing)
         && (s.notice > 0.0 || damage.needs_work() && (damage.needs_mechanic() || w.foot.is_some()));
     let mending = w.mending.filter(|_| w.fixing > 0.0).map(|part| (part, (w.fixing * STEPS) as u8));
     let look = Look { damage, mending };

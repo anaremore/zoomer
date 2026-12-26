@@ -494,8 +494,7 @@ pub(crate) fn hit(car: &Car, ball: &Ball, lob: bool) -> Option<(Ball, f32)> {
 pub struct Flight {
     /// Steps since it left the ground, or 0.
     pub ticks: u32,
-    /// Of the longest and all of them, in steps, and how many ended well.
-    pub longest: u32,
+    /// How many flights ended well.
     pub clean: u32,
     /// How hard the wheels hit the ground that have come down already, m/s.
     met: f32,
@@ -588,7 +587,6 @@ impl World {
             let straight = self.car.drift.abs() < STRAIGHT && self.touched <= 0.0 && !gap;
             let clean = met < CLEAN;
             if straight && met <= HARD && seconds > SHOWY && self.car.speed > 8.0 && self.crashed <= 0.0 && self.phase == Phase::Playing {
-                flight.longest = flight.longest.max((seconds * TICK_RATE as f32) as u32);
                 flight.clean += clean as u32;
                 self.combo += 1;
                 self.combo_left = COMBO_SECONDS;

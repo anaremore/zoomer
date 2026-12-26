@@ -401,7 +401,7 @@ fn nothing_flickers_beside_the_road() {
     };
     for which in 0..3 {
         add(format!("stand {which}"), &|m| crate::coast::stall(m, which));
-        add(format!("bell tower {which}"), &|m| crate::coast::bell_tower(m, Vec3::ZERO, which as i32));
+        add(format!("bell tower {which}"), &|m| crate::coast::bell_tower(m, which as i32));
     }
     for which in 0..4 {
         add(format!("overpass {which}"), &|m| *m = crate::highway::build::overpass(which, None));

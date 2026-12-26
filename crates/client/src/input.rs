@@ -409,7 +409,7 @@ pub fn read(
             game.say(format!("WHEEL {:.0}%", settings.wheel_strength * 100.0), 1.0);
         }
         // Whoever is done with a hole of mini golf looks at the others with it: see `card`.
-        // For somebody at a table or on a mat it is about that. `sits` is from the last frame.
+        // For somebody at a table it is about that. `sits` is from the last frame.
         if c.newly(Action::Camera) && !c.sits && !game.onlooker && !game.world.putt.is_some_and(|r| r.watching) && game.wreck.is_none() {
             settings.view = settings.view.step(1);
         }

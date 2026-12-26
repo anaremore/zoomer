@@ -750,7 +750,7 @@ impl Menu {
         }
     }
 
-    /// Solo play stops behind these.
+    /// Whether the menus lie over a round. Solo play stops behind them.
     pub fn pauses(&self) -> bool {
         self.overlay.is_some()
     }
@@ -859,10 +859,6 @@ impl Menu {
         self.ask.is_some() || self.asked
     }
 
-    fn over_play(&self) -> bool {
-        self.overlay.is_some()
-    }
-
     /// The lobby we were in last, if it is still there.
     fn can_rejoin<'a>(&self, settings: &Settings, session: &'a Session) -> Option<&'a crate::net::Left> {
         let list = &session.listing;
@@ -960,7 +956,8 @@ fn setup(
         film: film.0.clone(),
         driver: portrait.0.clone(),
         podium: podium.0.clone(),
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "drive-in", "rooftop", "final-approach"]
+        // By number, and two of those belong to no course any more: see `Road::FinalApproach`.
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "casino", "casino", "final-approach"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
         // All of them from the start, or they would pop in when somebody has seconds to pick.
         rules: protocol::Rule::EVERY.map(|rule| assets.load(format!("embedded://zoomer/rules/{}.png", rule.key()))),
@@ -1399,7 +1396,7 @@ impl Ctx<'_> {
                 }
             }
             // In the shop and at a meet, among those that are theirs. See `change_cars`.
-            Id::Car if self.menu.over_play() || self.page() == Some(Page::Shop) => {
+            Id::Car if self.menu.pauses() || self.page() == Some(Page::Shop) => {
                 if let Some(car) = self.settings.next_car(by) {
                     self.settings.car = car;
                 }
@@ -2169,7 +2166,7 @@ impl Ctx<'_> {
             Page::Settings if self.menu.overlay.is_some() => {
                 self.overlay(Some(Overlay::Pause), Some(Id::OpenSettings));
             }
-            Page::Shop if self.menu.over_play() => {
+            Page::Shop if self.menu.pauses() => {
                 (self.menu.asking, self.menu.ride, self.menu.scroll) = (None, None, 0);
                 self.overlay(Some(Overlay::Pause), Some(Id::Shop));
             }
@@ -2366,7 +2363,7 @@ pub fn drive(
     let over = *ctx.screen.get() == Screen::Playing && results::is_up(&ctx.game, &ctx.session);
     if ctx.menu.finish != over {
         // Whatever had focus before the round means nothing now.
-        (ctx.menu.finish, ctx.menu.focus) = (over, ctx.menu.focus.filter(|_| ctx.menu.over_play()));
+        (ctx.menu.finish, ctx.menu.focus) = (over, ctx.menu.focus.filter(|_| ctx.menu.pauses()));
     }
     let cart = ctx.choosing() && ctx.chosen().is_putt() && ctx.chosen().carts;
     if ctx.menu.cart != cart {

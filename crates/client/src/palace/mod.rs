@@ -45,7 +45,6 @@ pub struct Wonder {
     pub at: (f32, f32),
 }
 
-#[allow(dead_code)] // The slot machine is still being built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Marvel {
     Coin,
@@ -53,7 +52,6 @@ pub enum Marvel {
     Judges,
     Brows,
     Drums,
-    Reels,
     Duck,
     Lances,
     Eruption,
@@ -222,7 +220,6 @@ fn between(a: &Palette, b: &Palette, t: f32) -> Palette {
         hills: std::array::from_fn(|i| all(&a.hills, &b.hills, i)),
         land: l(|p| p.land),
         windows: l(|p| p.windows),
-        wet: Vec4::ZERO,
         rain: Vec4::ZERO,
         ..Palette::sunset()
     }

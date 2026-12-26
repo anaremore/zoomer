@@ -1,7 +1,7 @@
-//! Golf prototype: one straight road, box vehicles, a ball and a hole.
+//! The game: its window, its options, and what happens to a round from one frame to the next.
 //!
 //! `--bot` lets the computer play. `--race` starts in race mode and
-//! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-4>` the road, `--view <0-4>` the camera, and `--practice` starts
+//! `--car <n>` picks the car, `--driver <0-5>` who drives it, `--road <n>` the road, `--view <0-4>` the camera, and `--practice` starts
 //! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
 //! bot plays, then exits. With `--clip <n>` as well it saves n of them 24 times a second of play, for a video. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
@@ -407,7 +407,7 @@ impl Game {
             seed: self.seed,
         };
         let counts = !self.chase && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
-        // The putting course has no leaderboards until it is finished.
+        // Mini golf, Downhill and the meets have no leaderboards.
         let counts = counts && (Road::ALL.contains(&self.road) || self.road == Road::CutUp && !self.endless);
         self.recorder = counts.then(|| sim::Recorder::new(setup));
         if let Some(run) = &mut self.world.cut {
@@ -607,10 +607,10 @@ impl Game {
     }
 }
 
-/// The bot of the menus and of tests knows which way its wheel turns.
 /// Steps between two thoughts of the bot, as in the proof of the simulation.
 const THINKS: u32 = 8;
 
+/// The bot of the menus and of tests knows which way its wheel turns.
 fn mirrored(input: sim::Input, w: &Course) -> sim::Input {
     if w.twist == Some(sim::Twist::Mirror) { sim::Input { steer: -input.steer, ..input } } else { input }
 }
@@ -671,7 +671,6 @@ impl Effects {
 #[derive(Resource)]
 struct Screenshots(Option<String>, Option<u32>);
 
-/// Returns an error to the shell when `--menu-shots` finds a problem.
 /// Gives memory back after a millisecond instead of ten. Making a course uses a lot for a moment, and
 /// with ten it took half as much again.
 fn tidy_memory() {
@@ -684,6 +683,7 @@ fn tidy_memory() {
     unsafe { mi_option_set(PURGE_DELAY, 1) };
 }
 
+/// Returns an error to the shell when `--menu-shots` finds a problem.
 fn main() -> AppExit {
     tidy_memory();
     let args: Vec<String> = std::env::args().collect();
@@ -859,7 +859,7 @@ fn main() -> AppExit {
             art::plugin,
             audio::plugin,
             (scene::plugin, skids::plugin, shade::plugin, brakes::plugin, flame::plugin, rain::plugin),
-            (cargo::plugin, bass::plugin, lot::casino::table::plugin, lot::drive_in::screen::plugin, lot::rooftop::tee::plugin),
+            (cargo::plugin, bass::plugin, lot::casino::table::plugin),
             mirror::plugin,
             ((hud::plugin, hurry::plugin), badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
             (people::plugin, podium::plugin),
@@ -898,7 +898,7 @@ fn main() -> AppExit {
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
-            (pay_out, menu::drive, menu_keys, input::read, (input::look_around, lot::casino::table::play, lot::rooftop::tee::play).chain(), (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
+            (pay_out, menu::drive, menu_keys, input::read, (input::look_around, lot::casino::table::play).chain(), (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),

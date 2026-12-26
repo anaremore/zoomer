@@ -26,6 +26,7 @@ best with `--size 3440x1440` and the like. Text that runs over the edge of its b
 cuts the pictures on the cards of the events (`crates/client/src/courses`) out of those.
 `--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
 `front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`). `--rain` makes it rain.
+`--no-effects` is without motion blur, speed lines and paper, `--bass` holds the speakers at a hard beat, and `--page` has the page that waits for the graphics card in hidden runs too.
 `--diagrams DIR` draws the part diagram of every car, whole and broken, as bare dots (`crates/client/src/diagram.rs`).
 
 `--clips DIR` makes a clip in a hidden run and exits, for example with `--bot`, `--stroll --doom` or `--road 5`.

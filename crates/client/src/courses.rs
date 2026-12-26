@@ -16,7 +16,7 @@
 //! 6. `finish`: what stands at the hole or the finish line. `None` for the ordinary green
 //!    and banner.
 //! 7. `music`: which folder of songs is played there.
-//! 8. `gate`: whether the ordinary start gate stands there. The lamps hang where `scene::start` says.
+//! 8. `gate`: whether the ordinary start gate stands there. The lamps hang where `scene::start_gate` says.
 //!
 //! A course that builds the road at the hole itself gets the hole cut out of its flat ground
 //! in golf; its `finish` still has to call `cup::inside`.
@@ -29,7 +29,7 @@
 //! piece: each one throws a pool of light with a hard edge. No lamp and no sign is ever
 //! mirrored in the road, as that takes the eye off the ball. A piece may list up to
 //! `art::LAMPS` of them; those of the pieces next to it are added by themselves if there is
-//! room. `Palette::wet` sets how much sky the ground shows; leave its last number at 0.
+//! room.
 //!
 //! Hot pink belongs to the ball and pure red to tail lights, so neon uses other colors.
 
@@ -258,26 +258,6 @@ pub fn stage(road: Road) -> Stage {
             finish: Some(|_| Shape::new()),
             gate: false,
         },
-        Road::DriveIn => Stage {
-            look: lot::drive_in::look(),
-            music: Venue::DriveIn,
-            own: f32::MIN..f32::MAX,
-            build: lot::drive_in::build,
-            liven: lot::drive_in::liven,
-            crowd: lot::drive_in::crowd,
-            finish: Some(|_| Shape::new()),
-            gate: false,
-        },
-        Road::Rooftop => Stage {
-            look: lot::rooftop::look(),
-            music: Venue::Rooftop,
-            own: f32::MIN..f32::MAX,
-            build: lot::rooftop::build,
-            liven: lot::rooftop::liven,
-            crowd: lot::rooftop::crowd,
-            finish: Some(|_| Shape::new()),
-            gate: false,
-        },
         Road::FinalApproach => Stage {
             // It has a light for every part of the way: see `hour`.
             look: airport::look(0),
@@ -305,7 +285,6 @@ pub fn hour(w: &World) -> Hour {
         Road::Downhill => hill::hour(w),
         Road::FinalApproach => airport::hour(),
         Road::Casino => lot::casino::light::hour(),
-        Road::DriveIn => lot::drive_in::snacks::hour(),
         _ => 0,
     };
     (w.road, w.weather, hour)
@@ -320,7 +299,6 @@ pub fn look((road, weather, hour): Hour) -> CourseLook {
         Road::Downhill => hill::look(hour),
         Road::FinalApproach => airport::look(hour),
         Road::Casino => lot::casino::light::look(hour),
-        Road::DriveIn => lot::drive_in::snacks::look(hour),
         _ => stage(road).look,
     };
     look.under(weather)
@@ -372,8 +350,6 @@ pub fn floor(road: Road, x: f32, s: f32) -> f32 {
         Road::CutUp => 0.0,
         Road::CarMeet => lot::floor(x, s),
         Road::Casino => lot::casino::floor(x, s),
-        Road::DriveIn => lot::drive_in::floor(x, s),
-        Road::Rooftop => lot::rooftop::floor(x, s),
         Road::RoughSide => rough::floor(x),
         Road::MidnightSpiral => spiral::floor(x, s),
         Road::BeachBoulevard => beach::floor(x, s),

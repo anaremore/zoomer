@@ -24,8 +24,6 @@ use crate::{
 };
 
 pub mod casino;
-pub mod drive_in;
-pub mod rooftop;
 mod craft;
 mod fronts;
 mod gas;
@@ -86,7 +84,6 @@ pub fn look() -> CourseLook {
         cloud_under: tone(0x74427F, 0.0),
         hills: [tone(0x6B4480, 1.0), tone(0x46326F, 1.0), tone(0x2C2355, 1.0)],
         // Dry, as everywhere: nobody likes a street that is a mirror.
-        wet: Vec4::ZERO,
         ..night.palette
     };
     CourseLook { palette, ..night }
@@ -220,8 +217,6 @@ fn hops(kind: CarKind) -> bool {
 fn all(road: Road) -> Vec<(CarKind, Transform)> {
     let (rows, open): (&[_], &[_]) = match road {
         Road::Casino => (&sim::casino::PARKED, &sim::casino::OPEN),
-        Road::DriveIn => (&sim::drive_in::PARKED, &sim::drive_in::OPEN),
-        Road::Rooftop => (&sim::rooftop::PARKED, &sim::rooftop::OPEN),
         _ => (&meet::PARKED, &meet::OPEN),
     };
     let rows = rows.iter().map(|&(kind, side, s)| {
@@ -353,23 +348,15 @@ enum How {
     Turn { home: Transform, speed: f32 },
     /// A little taller and a little less tall.
     Breathe { home: Transform },
-    /// Hangs and swings, this far to each side.
-    Sway { home: Transform, wide: f32, speed: f32 },
-    /// The same, to the left and right.
-    Turning { home: Transform, wide: f32, speed: f32 },
-    /// Along a street far below, from one end to the other.
-    Drive { from: Vec3, to: Vec3, phase: f32 },
     /// There for a second and gone for a second.
     Blink { odd: bool },
     /// Lamps that run: there for less than a second, each in its turn.
     Run { turn: usize, of: usize },
     /// Across the desert behind the street, with the wind.
     Roll,
-    /// Somebody with something to do.
-    Dance { step: fn(f32) -> rig::Pose, phase: f32 },
     /// In time with the music. Which moves depends on the song, and those with the same number have the same ones.
     /// 0 is the one behind the records.
-    Groove { with: u32 },
+    Dance { with: u32 },
 }
 
 /// The car that hops, and those who pass by on the street.
@@ -393,7 +380,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let booth = meet::BOOTH;
     let dancers = [
         // The one behind the records, and the ones who have come for them.
-        (booth.x, 0.42, booth.s + 0.75, 0),
+        (booth.x, stage::STAND, booth.s + 0.75, 0),
         (booth.x - 5.4, HIGH, meet::TO + 1.2, 1), (booth.x + 5.6, HIGH, meet::TO + 1.4, 2), (booth.x + 7.4, HIGH, meet::TO + 2.2, 2),
         (-meet::HALF - 1.6, HIGH, -200.0, 3), (-meet::HALF - 1.4, HIGH, -202.4, 3),
     ];
@@ -401,7 +388,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         let turn = if x < -50.0 { -FRAC_PI_2 } else { PI };
         let spot = commands.spawn((tag.clone(), stand(x, y, s, turn), Visibility::default())).id();
         let person = rig::spawn(commands, meshes, ink, &Character::random(i as u32 * 97 + 613), spot, 0, None, false);
-        commands.entity(person).insert(Moves(How::Groove { with }));
+        commands.entity(person).insert(Moves(How::Dance { with }));
     }
 }
 
@@ -440,8 +427,8 @@ fn records(beat: f32) -> rig::Pose {
     let mut pose = rig::Pose::default();
     pose.crouch(0.08 + 0.16 * down);
     let scratch = 0.10 * (beat * PI).sin();
-    pose.arm(-1.0, 0.72 + scratch, 0.16, 0.85);
-    pose.arm(1.0, 0.72 + (2.0 + 0.25 * (1.0 - down) - 0.72) * up, 0.16 + 0.1 * up, 0.85 - 0.45 * up);
+    pose.arm(-1.0, 0.55 + scratch, 0.16, 0.55);
+    pose.arm(1.0, 0.55 + (2.45 + 0.25 * (1.0 - down)) * up, 0.16 + 0.1 * up, 0.55 - 0.15 * up);
     pose.turn(Joint::Torso, Quat::from_rotation_y(0.10 * (beat * PI * 0.5).sin()) * Quat::from_rotation_x(-0.10 - 0.05 * down + 0.08 * up));
     pose.turn(Joint::Head, Quat::from_rotation_x(-0.12 * down + 0.12 * up));
     pose
@@ -469,7 +456,6 @@ pub fn animate(time: Res<Time>, game: Res<Game>, groove: Res<Groove>, mut things
                 let x = (now * speed / (FAR * 2.0) + phase).rem_euclid(1.0) * FAR * 2.0 - FAR;
                 let from = match game.world.road {
                     Road::Casino => sim::casino::FROM,
-                    Road::DriveIn => sim::drive_in::FROM,
                     _ => meet::FROM,
                 };
                 *place = stand(x, 0.0, from - 14.0 - over, if speed > 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 });
@@ -479,15 +465,6 @@ pub fn animate(time: Res<Time>, game: Res<Game>, groove: Res<Groove>, mut things
                 let (a, b) = ((now * 5.0).sin() * 0.04, (now * 8.2).sin() * 0.02);
                 *place = home.with_scale(Vec3::new(1.0 - a * 0.5, 1.0 + a + b, 1.0 - a * 0.5));
             }
-            How::Sway { ref home, wide, speed } => *place = *home * Transform::from_rotation(Quat::from_rotation_x((now * speed).sin() * wide)),
-            How::Turning { ref home, wide, speed } => {
-                let (a, b) = ((now * speed).sin() * wide, (now * speed * 2.7).sin() * wide * 0.25);
-                *place = *home * Transform::from_rotation(Quat::from_rotation_y(a) * Quat::from_rotation_z(b));
-            }
-            How::Drive { from, to, phase } => {
-                let t = (now * 0.026 + phase).fract();
-                *place = Transform::from_translation(from.lerp(to, t)).looking_to(to - from, Vec3::Y);
-            }
             How::Blink { odd } => place.scale = Vec3::splat(if (now as i32 % 2 == 1) == odd { 1.0 } else { 0.0 }),
             How::Run { turn, of } => place.scale = Vec3::splat(if (now * 1.6) as usize % of == turn { 1.0 } else { 0.0 }),
             How::Roll => {
@@ -496,12 +473,7 @@ pub fn animate(time: Res<Time>, game: Res<Game>, groove: Res<Groove>, mut things
                 let hop = (now * 2.1).sin().abs() * 0.45;
                 *place = stand(x, 0.45 + hop, sim::casino::FROM - 23.0 + (x * 0.11).sin() * 1.5, 0.0) * Transform::from_rotation(Quat::from_rotation_z(-x * 1.7) * Quat::from_rotation_x((x * 0.3).sin() * 0.4));
             }
-            How::Dance { step, phase } => {
-                if let Some(mut person) = person {
-                    person.pose = step(now + phase);
-                }
-            }
-            How::Groove { with } => {
+            How::Dance { with } => {
                 if let Some(mut person) = person {
                     person.pose = moves(groove.song, with, groove.beat);
                 }

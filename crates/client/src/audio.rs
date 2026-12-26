@@ -8,8 +8,6 @@ mod around;
 mod beat;
 mod caddie;
 pub mod casino;
-pub mod films;
-pub mod range;
 mod dsp;
 mod engine;
 pub mod garage;
@@ -64,12 +62,10 @@ pub enum UiSound {
 }
 
 /// Which music a course gets. Set this when loading a course.
-#[allow(dead_code)] // Not every course is there yet.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Venue {
     #[default]
     Coast,
-    City,
     Drift,
     Street,
     Beach,
@@ -84,8 +80,6 @@ pub enum Venue {
     CutUpCanyon,
     Mall,
     Casino,
-    DriveIn,
-    Rooftop,
 }
 
 /// Something in the casino for which the music of the place makes room. Set by whoever knows when.
@@ -269,7 +263,6 @@ fn describe(
 
     let course = match *venue {
         Venue::Coast => Folder::Coast,
-        Venue::City => Folder::City,
         Venue::Drift => Folder::Drift,
         Venue::Street => Folder::Street,
         Venue::Beach => Folder::Beach,
@@ -284,8 +277,6 @@ fn describe(
         Venue::CutUpCanyon => Folder::CutUpCanyon,
         Venue::Mall => Folder::Mall,
         Venue::Casino => Folder::Casino,
-        Venue::DriveIn => Folder::DriveIn,
-        Venue::Rooftop => Folder::Rooftop,
     };
     let podium = session.status == Status::Results && session.card.as_ref().is_some_and(|r| r.is_ceremony());
     let folder = match screen.get() {
