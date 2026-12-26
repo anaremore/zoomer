@@ -387,10 +387,19 @@ impl Stand {
     pub fn shape(&self, open: bool) -> Shape {
         let Self { kind, club, color, wear } = *self;
         match (club, kind) {
-            (Some(style), _) => crew::taken(style),
+            (Some(style), _) => rides::rolling(crew::taken(style), self.wheels()),
             (_, Kind::Own(car)) if wear != Wear::default() => trim::parked(car, rides::own_paint(car, color), wear),
-            _ if open => rides::driven(kind, color),
+            _ if open => rides::rolling(rides::driven(kind, color), self.wheels()),
             _ => rides::shape(kind, color),
+        }
+    }
+
+    /// The wheels in it, each around its own middle.
+    pub fn wheels(&self) -> Vec<(Vec3, Shape)> {
+        match (self.club, self.kind) {
+            (Some(_), _) => crew::wheels(),
+            (_, Kind::Own(car)) => trim::turning(car, self.wear),
+            _ => rides::wheels(self.kind, self.color),
         }
     }
 }
@@ -405,7 +414,7 @@ impl Recipe {
         let standing = Stand { kind, club: self.club, color, wear }.shape(true);
         let driven = match self.club {
             Some(style) => crew::taken(style),
-            None if on_the_road && !kind.is_legend() => rides::driven(kind, color),
+            None if on_the_road && !matches!(kind, Kind::Own(_) | Kind::Legend(_)) => rides::driven(kind, color),
             None if remote => trim::loaded(car, paint, wear),
             None => trim::body(car, paint, wear),
         };
@@ -422,7 +431,7 @@ impl Recipe {
             }
             it
         };
-        let (stands, drives) = (open(standing, true), open(driven, on_the_road));
+        let (stands, drives) = (open(standing, true), open(driven, false));
         let mut frame = drives.frame;
         let floors = seat::floors(car);
         let low = if self.club.is_some() { crew::LOWER } else { 0.0 };

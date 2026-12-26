@@ -267,8 +267,7 @@ pub fn own(
             mesh.0 = meshes.add(done.1);
         }
     }
-    let tires = rides::from_the_road(car.kind);
-    let now = (entity, looks(&car.damage, tires));
+    let now = (entity, looks(&car.damage, false));
     let before = shown.replace(now);
     // It comes out of the garage whole.
     if before == Some(now) || now.1 == 0 && before.is_none_or(|b| b.0 != entity) {
@@ -279,7 +278,7 @@ pub fn own(
     // Not while the picture waits: a dent may come a moment after the bang. Newer damage
     // takes the place of what isn't done yet.
     let (whole, damage) = (whole.0.clone(), car.damage);
-    let build = async move { if now.1 == 0 { whole.build() } else { batter(&whole, size, &damage, tires).build() } };
+    let build = async move { if now.1 == 0 { whole.build() } else { batter(&whole, size, &damage, false).build() } };
     *work = Some((entity, AsyncComputeTaskPool::get().spawn(build)));
 }
 
@@ -328,12 +327,13 @@ pub fn parked(
             Some(damage) => {
                 let club = crew::ride(w, body.0 as u32);
                 let which = if club.is_some() { body.0 as u32 } else { u32::MAX };
+                let club = club.map(|it| rides::rolling(it, crew::wheels()));
                 Some(yard.get(&mut meshes, (v.kind, v.color, which, on), &damage, true, || {
                     club.or_else(|| dressed.map(|make| make())).unwrap_or_else(|| rides::shape(v.kind, v.color))
                 }))
             }
             None if dressed.is_some() => dressed.map(|make| meshes.add(make().build())),
-            None => club.taken(body.0, v.color).cloned().or_else(ordinary),
+            None => club.taken(body.0, v.color).map(|it| it[0].clone()).or_else(ordinary),
         };
         if let Some(want) = want {
             mesh.0 = want;

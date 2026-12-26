@@ -149,8 +149,7 @@ pub fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
         CarKind::GolfCart => (0.55, 0.86, 0.26, 0.20),
         CarKind::IceCream => (0.93, 1.56, 0.36, 0.26),
         CarKind::Bus => (1.04, 2.75, 0.50, 0.42),
-        // Theirs are part of the body.
-        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => (0.0, 0.0, 0.0, 0.0),
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => rides::rear(kind).unwrap_or_default(),
     }
 }
 
@@ -172,18 +171,17 @@ pub fn treads(kind: CarKind) -> Vec<Vec3> {
         return vec![v(0.0, make.slim * 0.42, z), v(0.0, make.rear.2 * 0.42, make.rear.0)];
     }
     let front = front_width(kind);
-    // Those that come from the road have wheels that are part of the body.
-    let back = if rides::from_the_road(kind) { (x, -z, 0.0, front) } else { rear(kind) };
+    let back = rear(kind);
     [(x, z, front), (back.0, back.1, back.3)].into_iter().flat_map(|(x, z, width)| [-x, x].map(|x| v(x, width * 0.46, z))).collect()
 }
 
-/// The wheels that are not part of the body, each around its own middle: the front ones
-/// first, left before right. Bikes have one of each.
+/// The wheels, which are never part of the body, each around its own middle: the front ones
+/// first, left before right. Bikes have one of each, and a truck has more after the first four.
 pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
-    let mut wheels = Vec::new();
-    if rides::from_the_road(kind) {
-        return wheels;
+    if let Some(theirs) = rides::turning(kind) {
+        return theirs;
     }
+    let mut wheels = Vec::new();
     if let Some(make) = bikes::make(kind) {
         let (_, z, radius) = fit(kind).front;
         let wheel = |z: f32, radius: f32, width: f32| (v(0.0, radius, z), (make.wheel)(radius, width));
