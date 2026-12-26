@@ -1606,7 +1606,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
                     let way = [Way::Film, Way::Fan, Way::Film, Way::Fan, Way::Wave][i as usize % 5];
                     // It has only just stopped raining in the city.
                     let holds = if s < RAMP.0 && r(4) < 0.45 { Holds::Umbrella } else { Holds::Nothing };
-                    Seat::new(Character::random(seed as u32 * 53 + 9), beside(ROAD, x, ground_level(s), s, 0.5), way).with(holds)
+                    Seat::new(Character::bystander(seed as u32 * 53 + 9), beside(ROAD, x, ground_level(s), s, 0.5), way).with(holds)
                 })
                 .collect()
         })

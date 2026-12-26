@@ -314,6 +314,6 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     let mut all = vec![rows.fill(-1.0, GRID - 6.0, 16, 71), Rows { x: EDGE + 1.4, ..rows }.fill(1.0, COURSE_LENGTH - 22.0, 14, 72)];
     // Two who came for lunch, with a view of the first jump.
     let two = [(-0.7, Holds::Cup), (0.7, Holds::Nothing)].into_iter().enumerate();
-    all.push(two.map(|(i, (ds, holds))| Seat::new(Character::random(1700 + i as u32 * 7), beside(ROAD, -24.0, -ROAD.elevation(92.0), 92.0 + ds, 0.0), Way::Wave).with(holds)).collect());
+    all.push(two.map(|(i, (ds, holds))| Seat::new(Character::bystander(1700 + i as u32 * 7), beside(ROAD, -24.0, -ROAD.elevation(92.0), 92.0 + ds, 0.0), Way::Wave).with(holds)).collect());
     all
 }

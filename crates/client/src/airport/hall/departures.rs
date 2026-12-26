@@ -835,12 +835,12 @@ pub fn crowd() -> Vec<Vec<Seat>> {
         (0..count).map(|i| {
             let r = |k: i32| rand((seed * 40) as i32 + i as i32, k);
             let at = beside(ROAD, CURB - 1.0 - 2.4 * r(1), STEP, s + (i as f32 + r(2) * 0.6) * 1.9, 0.3 + 0.5 * r(3));
-            Seat::new(Character::random(seed * 733 + i as u32 * 37), at, ways[(i * 3 + seed as usize) % ways.len()]).with(if r(4) < 0.2 { Holds::Cup } else { Holds::Nothing })
+            Seat::new(Character::bystander(seed * 733 + i as u32 * 37), at, ways[(i * 3 + seed as usize) % ways.len()]).with(if r(4) < 0.2 { Holds::Cup } else { Holds::Nothing })
         }).collect()
     };
     let mut all = vec![group(-166.0, 5, 1), group(-112.0, 5, 2), group(-36.0, 5, 3), group(38.0, 6, 4), group(140.0, 5, 5), group(222.0, 5, 6)];
     // The drivers of the taxis, who have opinions.
-    all.push((0..5).map(|i| Seat::new(Character::random(900 + i * 17), beside(ROAD, 19.6 + (i % 2) as f32 * 0.7, 0.14, 266.0 + i as f32 * 13.0, 0.5), [Way::Nod, Way::Call, Way::Any][i as usize % 3])).collect());
+    all.push((0..5).map(|i| Seat::new(Character::bystander(900 + i * 17), beside(ROAD, 19.6 + (i % 2) as f32 * 0.7, 0.14, 266.0 + i as f32 * 13.0, 0.5), [Way::Nod, Way::Call, Way::Any][i as usize % 3])).collect());
     all
 }
 
