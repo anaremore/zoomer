@@ -717,7 +717,7 @@ fn take(
     if frame == 0 {
         settings.car = CarKind::from_index(card.car);
         settings.driver = cast::look(card.driver);
-        settings.wear = default();
+        settings.looks = default();
         settings.view = View::Chase.step(card.view);
         settings.effects = if card.calm { crate::Effects::Reduced } else { crate::Effects::Full };
         (settings.commentator, settings.drivers_talk) = (card.talk, card.talk);

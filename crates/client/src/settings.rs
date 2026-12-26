@@ -28,7 +28,7 @@ use crate::{
     feats::{self, Beaten, Counts},
     people::Character,
     plate::Plate,
-    shop::{self, Item, Outfit, Wear},
+    shop::{self, Item, Looks, Outfit, Wear},
 };
 
 /// Which screen is up. The world keeps rendering behind the menus.
@@ -173,7 +173,8 @@ pub struct Settings {
     pub bought: Vec<String>,
     /// What is where on the wheel of emotes.
     pub emotes: [emotes::Choice; emotes::PLACES],
-    pub wear: Wear,
+    /// What is on every car and on the ball. Ask `outfit_in` what shows in one of them.
+    pub looks: Looks,
     pub driver: Character,
     /// Holes in one so far.
     pub aces: u32,
@@ -289,7 +290,7 @@ impl Default for Settings {
             cards: true,
             bought: Vec::new(),
             emotes: emotes::USUAL,
-            wear: Wear::default(),
+            looks: Looks::default(),
             driver: Character::default(),
             aces: 0,
             cut_up_best: 0,
@@ -556,13 +557,20 @@ impl Settings {
         true
     }
 
-    pub fn outfit(&self) -> Outfit {
-        Outfit { driver: self.driver, wear: self.wear }
+    /// What shows in this car: what was put on it, and what the player takes along into every one.
+    pub fn outfit_in(&self, car: CarKind) -> Outfit {
+        Outfit { driver: self.driver, wear: self.looks.of(car) }
     }
 
-    /// The same with what is being tried on: what the world shows, and nobody else sees.
-    pub fn worn(&self) -> Outfit {
-        let mut outfit = self.outfit();
+    /// The same for the car they have chosen.
+    pub fn outfit(&self) -> Outfit {
+        self.outfit_in(self.car)
+    }
+
+    /// With what is being tried on: what the world shows, and nobody else sees. A round may lend them another car than
+    /// their own, so this goes by `World::own_kind`.
+    pub fn worn(&self, car: CarKind) -> Outfit {
+        let mut outfit = self.outfit_in(car);
         if let Some(item) = self.trial.and_then(shop::find) {
             outfit.put_on(item);
         }
@@ -581,8 +589,10 @@ impl Settings {
         self.trial.and_then(|key| shop::BIKES.into_iter().find(|b| car_key(*b) == key)).unwrap_or(self.car)
     }
 
+    /// Dresses the driver, the ball and the car they have chosen.
     pub fn set_outfit(&mut self, outfit: Outfit) {
-        (self.driver, self.wear) = (outfit.driver, outfit.wear);
+        self.driver = outfit.driver;
+        self.looks.put(self.car, outfit.wear);
     }
 
     /// Forces every value into its allowed range.
@@ -613,20 +623,26 @@ impl Settings {
         if !self.owns(self.car) {
             self.car = d.car;
         }
-        let mut outfit = self.outfit();
-        outfit.only(|item| self.has(item));
-        self.set_outfit(outfit);
+        for car in CarKind::GARAGE {
+            let mut outfit = self.outfit_in(car);
+            outfit.only(|item| self.has(item));
+            self.driver = outfit.driver;
+            self.looks.put(car, outfit.wear);
+        }
         tidy(&mut self.player_name, NAME_LENGTH, d.player_name);
         tidy(&mut self.server, SERVER_LENGTH, d.server);
     }
 
     fn to_text(&self) -> String {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+        // One line for each car that has something on. `wearing` is what shows in the chosen one, which is all that versions
+        // before 0.3.0 know.
+        let looks: String = self.looks.cars().map(|(car, wear)| format!("wearing_{} = \"{}\"\n", car_key(car), wear.to_text())).collect();
         let later: String = self.later.iter().map(|l| format!("{l}\n")).collect();
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
              introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\ncasino = {}\ncasino_evening = \"{}\"\n\
-             bought = \"{}\"\nwearing = \"{}\"\nemotes = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\ndaily = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\ncut_up_best = {}\nrival = \"{}\"\n\
+             bought = \"{}\"\nwearing = \"{}\"\n{looks}emotes = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\ndaily = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\ncut_up_best = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\nvoice_effects = \"{}\"\nbig_bass = {}\n\
@@ -646,7 +662,7 @@ impl Settings {
             self.cards,
             self.evening.to_text(),
             self.bought.join(" "),
-            self.wear.to_text(),
+            self.outfit().wear.to_text(),
             emotes::to_text(&self.emotes),
             self.counts.to_text(),
             self.bests.to_text(),
@@ -722,6 +738,8 @@ impl Settings {
         let mut s = Self::default();
         // The file is from before the cars were made anew.
         let mut before_handling = true;
+        // What was on, and on which car. A file from before each had its own says it once for all of them.
+        let (mut wearing, mut each, mut had_each) = (Wear::default(), Vec::new(), false);
         for line in text.trim_start_matches('\u{feff}').lines() {
             let Some((name, value)) = line.split_once('=') else { continue };
             let value = value.trim();
@@ -751,7 +769,7 @@ impl Settings {
                 "casino" => set(&mut s.cards, plain.parse().ok()),
                 "casino_evening" => set(&mut s.evening, unquote(value).map(|v| Evening::from_text(&v))),
                 "bought" => set(&mut s.bought, unquote(value).map(|v| shop::read_bought(&v))),
-                "wearing" => set(&mut s.wear, unquote(value).map(|v| Wear::from_text(&v))),
+                "wearing" => set(&mut wearing, unquote(value).map(|v| Wear::from_text(&v))),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
                 "earning" => set(&mut s.counts, unquote(value).map(|v| Counts::from_text(&v))),
                 "bests" => set(&mut s.bests, unquote(value).map(|v| Bests::from_text(&v))),
@@ -862,10 +880,23 @@ impl Settings {
                 "keys_keyboard" => s.binds.read(Device::Keyboard, &unquote(value).unwrap_or_default()),
                 "keys_gamepad" => s.binds.read(Device::Gamepad, &unquote(value).unwrap_or_default()),
                 "keys_wheel" => s.binds.read(Device::Wheel, &unquote(value).unwrap_or_default()),
+                name if let Some(car) = name.strip_prefix("wearing_").and_then(|key| CarKind::GARAGE.into_iter().find(|c| car_key(*c) == key)) => {
+                    had_each = true;
+                    each.extend(unquote(value).map(|v| (car, Wear::from_text(&v))));
+                }
                 name if s.later.len() < 100 && shop::is_key(name) && !value.contains(char::is_control) => s.later.push(format!("{name} = {value}")),
                 _ => {}
             }
         }
+        // Cars of a newer version count too. If no car has a line of its own, there is nothing on any of them, or the file is
+        // from before that, and then every car they have keeps what they saw on it.
+        if !had_each && !s.later.iter().any(|l| l.starts_with("wearing_")) {
+            each = CarKind::GARAGE.into_iter().filter(|c| s.owns(*c)).map(|c| (c, wearing)).collect();
+        }
+        for (car, wear) in each {
+            s.looks.put(car, wear);
+        }
+        s.looks.put_on_ball(wearing);
         // A wheel went less far round then. Whoever chose something else keeps it.
         if before_handling && s.wheel_range == OLD_WHEEL_RANGE {
             s.wheel_range = Self::default().wheel_range;
@@ -1109,7 +1140,12 @@ mod tests {
             // One of these is from the future.
             bought: ["shark", "jetpack_9", "horn_goat"].map(String::from).to_vec(),
             emotes: emotes::from_text("fist dance:robot mine"),
-            wear: Wear::from_text("shark horn_goat"),
+            looks: {
+                let mut looks = Looks::default();
+                looks.put(CarKind::Taxi, Wear::from_text("horn_goat"));
+                looks.put(CarKind::IceCream, Wear::from_text("shark horn_goat"));
+                looks
+            },
             driver: Character::random(77),
             aces: 12,
             cut_up_best: 45_210,
@@ -1249,12 +1285,12 @@ mod tests {
     fn what_was_bought_is_remembered_and_the_rest_comes_off() {
         // A file from before the shop opened.
         let old = Settings::from_text("style_points = 5300\ncar = \"bus\"");
-        assert_eq!((old.style_points, old.bought.len(), old.wear), (5300, 0, Wear::default()));
+        assert_eq!((old.style_points, old.bought.len(), old.outfit().wear), (5300, 0, Wear::default()));
         // Nobody gets anything by writing that they wear it.
         let s = Settings::from_text(
             "wearing = \"gold shark nonsense\"\ndriver = \"hat=cone; top=hawaiian\"\nbought = \"shark jetpack_9 shark\"",
         );
-        assert_eq!(s.wear, Wear::from_text("shark"));
+        assert_eq!(s.outfit().wear, Wear::from_text("shark"));
         assert_eq!(s.bought, ["shark", "jetpack_9"]);
         assert_eq!(s.driver.part(crate::people::Slot::Hat).key, "none");
         assert_eq!(s.driver.part(crate::people::Slot::Top).key, "hawaiian");
@@ -1266,11 +1302,58 @@ mod tests {
     }
 
     #[test]
+    fn what_was_on_every_car_stays_there_and_then_each_has_its_own() {
+        let old = "car = \"bus\"\nunlocked = \"taxi\"\nbought = \"flames gold ball_eight\"\nwearing = \"flames ball_eight\"";
+        let mut s = Settings::from_text(old);
+        let on = |s: &Settings, car| s.outfit_in(car).wear.to_text();
+        assert_eq!([CarKind::Bus, CarKind::Taxi, CarKind::Scooter].map(|c| on(&s, c)), ["flames ball_eight"; 3]);
+        // One that is won later comes as it is.
+        s.unlock(CarKind::Dogleg);
+        assert_eq!(on(&s, CarKind::Dogleg), "ball_eight");
+        // Nothing comes back on that was taken off, also if that was everything.
+        for car in CarKind::GARAGE {
+            if !s.owns(car) {
+                continue;
+            }
+            s.car = car;
+            s.set_outfit(Outfit { wear: Wear::from_text("ball_eight"), ..s.outfit() });
+            let again = Settings::from_text(&s.to_text());
+            assert_eq!(on(&again, car), "ball_eight");
+            assert_eq!(again, s);
+        }
+        // An older version finds what is on the chosen car, and a car from a newer one keeps its line.
+        let text = "car = \"bus\"\nbought = \"flames\"\nwearing = \"flames\"\nwearing_hovercraft = \"flames\"\nwearing_taxi = \"gold odd_9";
+        let s = Settings::from_text(text);
+        assert_eq!((on(&s, CarKind::Bus), s.looks.cars().count()), (String::new(), 0));
+        assert!(s.to_text().contains("\nwearing_hovercraft = \"flames\"\n"));
+    }
+
+    #[test]
+    fn every_car_keeps_its_own_and_the_ball_goes_along() {
+        let mut s = Settings::default();
+        s.bought = ["flames", "cow", "ball_eight", "hat_top"].map(String::from).to_vec();
+        let put_on = |s: &mut Settings, keys: &str| {
+            let mut outfit = s.outfit();
+            keys.split(' ').filter_map(shop::find).for_each(|i| outfit.put_on(i));
+            s.set_outfit(outfit);
+        };
+        put_on(&mut s, "flames hat_top");
+        s.car = CarKind::Bus;
+        assert_eq!(s.outfit().wear, Wear::default());
+        put_on(&mut s, "cow gold ball_eight");
+        let s = Settings::from_text(&s.to_text());
+        // Gold isn't theirs, so it comes off that car too.
+        assert_eq!([CarKind::Coupe, CarKind::Bus].map(|c| s.outfit_in(c).wear.to_text()), ["flames ball_eight", "cow ball_eight"]);
+        assert!(s.outfit().has_on(shop::find("hat_top").unwrap()));
+        assert!(s.to_text().contains("\nwearing = \"cow ball_eight\"\nwearing_coupe = \"flames\"\nwearing_bus = \"cow\"\n"));
+    }
+
+    #[test]
     fn what_was_earned_is_never_lost() {
         // Bought when it was still for sale, and earned without the game having noticed.
         let s = Settings::from_text("bought = \"gold\"\nearning = \"cuts=100 cuts=x =4 combo wins=-1 BAD=3 thrown_out=9\"\nwearing = \"shark\"");
         assert_eq!(s.bought, ["gold", "shark"]);
-        assert_eq!((s.wear, feats::cuts(&s)), (Wear::from_text("shark"), 100));
+        assert_eq!((s.outfit().wear, feats::cuts(&s)), (Wear::from_text("shark"), 100));
         assert_eq!(s.counts.to_text(), "cuts=100 thrown_out=9");
         assert_eq!(Settings::from_text(&s.to_text()), s);
         for odd in ["earning = 7", "bests = 7", "bests = \"no end", "daily = \"20812 11 x 20812\"", "earning = \"no end", "beaten = \"me=3 = x\"", "unseen = \"BAD\""] {

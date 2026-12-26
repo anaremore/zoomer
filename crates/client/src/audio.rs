@@ -316,7 +316,7 @@ fn describe(
         if game.onlooker { w.car.speed } else if done { sound.coasting * (-1.2 * time.delta_secs()).exp() } else { w.car.speed };
     let drive = Drive {
         car: w.car.kind,
-        bought: settings.worn().wear.horn(),
+        bought: settings.worn(w.own_kind()).wear.horn(),
         speed: sound.coasting,
         throttle: if done || w.disabled() || w.car.misfiring { 0.0 } else { pedals.throttle },
         brake: pedals.brake,

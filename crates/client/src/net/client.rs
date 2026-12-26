@@ -248,18 +248,19 @@ fn wear_in(look: &Look) -> Wear {
     Wear::from_bytes(&[first, later(look)].concat())
 }
 
-fn look(me: &Settings) -> Look {
+fn look(me: &Settings, car: CarKind) -> Look {
+    let wear = me.outfit_in(car).wear;
     // First the driver and the license plate, always as long, and then what was bought.
-    let mut look = [&me.driver.to_bytes()[..], me.plate.bytes(), me.wear.bytes().0].concat();
+    let mut look = [&me.driver.to_bytes()[..], me.plate.bytes(), wear.bytes().0].concat();
     // How often they cut up traffic, and how the last one looked who was beaten. Nobody gets to know
     // either of them from somebody who doesn't show it on the dashboard.
-    let bobble = me.wear.bobble();
+    let bobble = wear.bobble();
     let shows = |doll| bobble.is_some_and(|b| std::ptr::eq(b, doll));
     look.push(if shows(&bobbles::FLAG) { feats::squeeze(feats::cuts(me)) } else { 0 });
     if let Some(rival) = me.rival.filter(|_| shows(&bobbles::RIVAL)) {
         look.extend(rival.to_bytes());
     }
-    look.extend(me.wear.bytes().1);
+    look.extend(wear.bytes().1);
     Look(look)
 }
 
@@ -373,7 +374,7 @@ impl Client {
         let hello = Hello {
             name: protocol::clean_name(&me.player_name),
             car: me.car.index(),
-            look: look(me),
+            look: look(me, me.car),
             password: self.password(&me.server).unwrap_or_default(),
             enter,
         };
@@ -428,10 +429,20 @@ impl Client {
         }
     }
 
-    /// Tells the others when our driver has changed clothes or plates.
+    /// The car that the others see us with. A round may have lent us another than our own.
+    fn shows_in(&self, room: &protocol::Room, me: &Settings) -> CarKind {
+        // One we have just changed to isn't in what the room says yet.
+        let asked = self.wishes.iter().find_map(|w| if let Request::SetCar(car) = w.0 { Some(car) } else { None });
+        match room.phase {
+            Phase::Lobby => from_wire(&room.setup).car(me.car),
+            _ => asked.unwrap_or(self.car()),
+        }
+    }
+
+    /// Tells the others when our driver has changed clothes, plates or cars. Each car has its own things on.
     pub fn dress(&mut self, me: &Settings) {
-        let look = look(me);
         let Some(room) = &self.room else { return };
+        let look = look(me, self.shows_in(room, me));
         // The number on the dashboard goes up all the time in a match. Others see it after it.
         let playing = matches!(room.phase, Phase::Playing { .. });
         let same = |from: usize, to: usize| part(&look, from, to - from) == part(&self.look, from, to - from);

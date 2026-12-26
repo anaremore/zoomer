@@ -447,7 +447,7 @@ fn mine(
     aside.0.turn(clip, &mut moods);
     aside.1.turn(clip, &mut last);
     let w = &game.world;
-    let outfit = settings.worn();
+    let outfit = settings.worn(w.own_kind());
     let cast = Cast { me: outfit.driver, rival: settings.rival, cuts: feats::cuts(&settings) };
     let ink: &Handle<Ink> = &look.ink;
     change(&mut commands, &mut meshes, &skins.buddy, &mut made.0, outfit.wear.buddy().map(|d| (d, Cast::default())), false);

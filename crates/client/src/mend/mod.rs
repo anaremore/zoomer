@@ -477,7 +477,7 @@ fn follow(
         if part != current.unwrap_or(part) || current.is_none() {
             let Some(stand) = Stand::of(w, &look, ride) else { continue };
             let who = if me {
-                settings.worn().driver
+                settings.worn(w.own_kind()).driver
             } else {
                 let players = session.room.iter().flat_map(|room| &room.players);
                 players.into_iter().find(|p| Key::Player(p.id) == key).map_or(default(), |p| p.driver)
