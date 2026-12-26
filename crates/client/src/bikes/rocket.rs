@@ -26,6 +26,7 @@ pub fn make() -> Make {
         head: HEAD,
         grip: GRIP,
         dial: DIAL,
+        nose: true,
         seat: v(0.0, 0.775, 0.30),
         // High up and behind, or they would be on the road in every bend.
         peg: v(0.165, 0.385 + ANKLE * 0.86, 0.34),
@@ -130,6 +131,9 @@ fn body(paint: Rgb) -> Shape {
     m.surface(Surface::Lit);
     m.rod(v(0.0, 0.78, 0.86), v(0.0, 0.62, 0.965), 0.013, 6, SEAL);
     m.cube(PLATE - Vec3::Z * 0.016, v(0.285, 0.10, 0.014), SEAL);
+    // The handlebars turn under the dial, which looks ahead with the nose.
+    m.rod(v(0.0, 0.900, -0.52), DIAL.0 - v(0.0, 0.035, 0.018), 0.012, 6, DARK);
+    super::dial(&mut m, DIAL, 0.054);
     m
 }
 
@@ -162,7 +166,5 @@ fn bars(paint: Rgb) -> Shape {
     half.mirrored();
     m.add(&half, Transform::IDENTITY);
     m.cube(v(0.0, 0.905, -0.430), v(0.250, 0.028, 0.075), DARK);
-    m.rod(v(0.0, 0.905, -0.44), DIAL.0 - v(0.0, 0.035, 0.018), 0.012, 6, DARK);
-    super::dial(&mut m, DIAL, 0.054);
     m
 }

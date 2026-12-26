@@ -28,6 +28,7 @@ pub fn make() -> Make {
         head: HEAD,
         grip: GRIP,
         dial: DIAL,
+        nose: false,
         seat: v(0.0, 0.945, 0.20),
         peg: v(0.175, 0.415 + ANKLE * 0.86, 0.06),
         pillion: v(0.0, 0.965, 0.55),

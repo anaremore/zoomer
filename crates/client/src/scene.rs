@@ -119,6 +119,8 @@ enum Inside {
     Arm(f32),
     Revs,
     Speed,
+    /// The dial of a bike, from close up.
+    Clock,
     /// See `rides::front_posts`. Only there from outside, like the driver.
     Posts,
     /// Sits where the camera goes, so it is only there from outside.
@@ -1493,7 +1495,7 @@ fn spawn_player(
                         bars.spawn((
                             Mesh3d(meshes.add(needle.build())),
                             MeshMaterial3d(look.ink.clone()),
-                            bikes::needle(kind, 0.0),
+                            bikes::needle(kind, 0.0, 0.0),
                             NotShadowCaster,
                             Needle,
                         ));
@@ -1514,12 +1516,13 @@ fn spawn_player(
             let eye = fit.eye;
             if bike {
                 part(bikes::hands(kind, who.arms().hands), Vec3::ZERO, Inside::Steering);
+                part(bikes::clock(kind), Vec3::ZERO, Inside::Clock);
             } else {
                 part(garage::cabin(kind, trim::paint(wear, garage::paint(kind))), eye, Inside::Cabin);
-                part(garage::steering_wheel(kind, who.arms().hands), eye + garage::steering(kind), Inside::Steering);
+                part(panels::steering_wheel(kind, who.arms().hands), eye + garage::steering(kind), Inside::Steering);
             }
             for side in [-1.0, 1.0] {
-                part(garage::arm(who.arms()), eye, Inside::Arm(side));
+                part(panels::arm(who.arms()), eye, Inside::Arm(side));
             }
             for (gauge, which) in panels::gauges(kind).into_iter().zip([Inside::Revs, Inside::Speed]).filter(|_| !bike) {
                 let mut needle = Shape::new();
@@ -1672,6 +1675,7 @@ fn inside(
         visible.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
         match *part {
             Inside::Steering if bike => *t = bars,
+            Inside::Clock => *t = bikes::ahead(car.kind, car.steered),
             Inside::Steering => t.rotation = turned,
             Inside::Arm(side) => {
                 let hand = if bike {
@@ -1744,7 +1748,7 @@ fn place(
     let handlebars = bikes::steer(kind, w.car.steered);
     bars.iter_mut().for_each(|mut t| *t = handlebars);
     let share = w.car.speed.abs() / kind.spec().boost_top_speed;
-    needles.iter_mut().for_each(|mut t| *t = bikes::needle(kind, share));
+    needles.iter_mut().for_each(|mut t| *t = bikes::needle(kind, w.car.steered, share));
     for (mut t, wheel) in &mut wheels {
         let steered = if wheel.steers { -w.car.steered } else { 0.0 };
         t.translation = level * wheel.home;

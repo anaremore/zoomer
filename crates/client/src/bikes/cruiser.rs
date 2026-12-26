@@ -6,7 +6,7 @@ const FRONT: (f32, f32) = (-0.95, 0.33);
 const REAR: (f32, f32) = (0.80, 0.32);
 const HEAD: (Vec3, f32) = (Vec3::new(0.0, 0.33, -0.95), 0.52);
 const GRIP: Vec3 = Vec3::new(0.36, 1.13, -0.17);
-const DIAL: (Vec3, f32) = (Vec3::new(0.0, 0.955, -0.33), 1.15);
+const DIAL: (Vec3, f32) = (Vec3::new(0.0, 0.993, -0.492), 0.90);
 const MIRROR: Vec3 = Vec3::new(0.36, 1.25, -0.36);
 const PLATE: Vec3 = Vec3::new(0.0, 0.50, 1.275);
 
@@ -26,6 +26,7 @@ pub fn make() -> Make {
         head: HEAD,
         grip: GRIP,
         dial: DIAL,
+        nose: false,
         seat: v(0.0, 0.635, 0.33),
         peg: v(0.235, 0.30 + ANKLE * 0.88, -0.17),
         pillion: v(0.0, 0.735, 0.80),
@@ -188,7 +189,7 @@ fn bars(paint: Rgb) -> Shape {
     m.blob(v(0.0, 0.865, -0.755), v(0.112, 0.108, 0.115), 0.0, 1, CHROME);
     lamp(&mut m, v(0.0, 0.862, -0.862), 0.088, true, LAMP);
     m.surface(Surface::Lit);
-    // The dial sits on the tank, but turns with the rest as nobody looks that closely.
+    // The dial sits right behind the handlebars and above the tank, and turns without touching it.
     m.rod(v(0.0, 0.955, -0.56), DIAL.0 - v(0.0, 0.035, 0.02), 0.012, 6, CHROME);
     super::dial(&mut m, DIAL, 0.066);
     m

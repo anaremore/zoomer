@@ -238,8 +238,12 @@ fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
     let fit = garage::fit(kind);
     let mut m = standing(kind, paint, wear);
     m.add(&garage::cabin(kind, trim::paint(wear, paint)), Transform::from_translation(fit.eye));
-    let turned = Quat::from_rotation_x(-0.38);
-    m.add(&garage::steering_wheel(kind, who.arms().hands), Transform::from_translation(fit.eye + garage::steering(kind)).with_rotation(turned));
+    if kind.is_bike() {
+        m.add(&crate::bikes::clock(kind), Transform::IDENTITY).add(&crate::bikes::hands(kind, who.arms().hands), Transform::IDENTITY);
+    } else {
+        let turned = Quat::from_rotation_x(-0.38);
+        m.add(&crate::panels::steering_wheel(kind, who.arms().hands), Transform::from_translation(fit.eye + garage::steering(kind)).with_rotation(turned));
+    }
     // The glass of the mirrors, in a color of its own.
     for (at, frame, _) in garage::mirrors(kind) {
         let mut pane = Shape::new();

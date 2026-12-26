@@ -4,14 +4,26 @@
 //! Everything is measured from the driver's eyes. Nothing may be higher than `CEILING`, or it hides the road, and
 //! what is lower than -0.29 there is out of the picture. Only the two needles move; `scene` turns them.
 
+pub mod craft;
+mod leisure;
+mod office;
+mod racers;
+mod sports;
+mod wheels;
+mod work;
+
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::prelude::*;
 use sim::CarKind;
 
+pub use wheels::{arm, steering_wheel};
+
+use craft::{LIGHT, Visor, arc, plate, recess, round, sweep, turned};
+
 use crate::{
     art::{Rgb, Shape},
-    bodywork::{Frame, outline},
+    bodywork::outline,
     garage::gauge_angle,
     scene::{CHROME, DARK},
     signs::{Face, write},
@@ -20,8 +32,11 @@ use crate::{
 const CEILING: f32 = -0.095;
 /// Where the faces of all dials and boxes are.
 const FRONT: f32 = -0.70;
-/// The top of the dashboard.
+/// The top of the dashboard, and of the doors, up to which its ends rise.
 const DECK: f32 = -0.25;
+const SILL: f32 = -0.235;
+/// How much lighter than all of it the soft edge around the driver is.
+const EDGE: f32 = 1.24;
 
 const CREAM: Rgb = 0xFBEBCF;
 const AMBER: Rgb = 0xF5B82E;
@@ -104,10 +119,10 @@ pub fn gauges(kind: CarKind) -> [Gauge; 2] {
     let [a, b] = match it.family {
         Family::Twin => [(-0.105, -0.182, 1.0), (0.105, -0.182, 1.0)],
         Family::Office => [(-0.102, -0.184, 0.90), (0.102, -0.184, 0.90)],
-        Family::Cab => [(-0.160, -0.186, 0.86), (0.0, -0.182, 1.04)],
+        Family::Cab => [(-0.160, -0.184, 0.86), (0.0, -0.180, 0.97)],
         Family::Counter => [(-0.094, -0.157, 0.76), (0.094, -0.157, 0.76)],
         Family::Boulevard => [(-0.108, -0.178, 0.84), (0.108, -0.178, 0.84)],
-        Family::Cowl => [(-0.102, -0.176, 0.98), (0.102, -0.176, 0.98)],
+        Family::Cowl => [(-0.102, -0.178, 0.94), (0.102, -0.178, 0.94)],
     };
     [a, b].map(|(x, y, size)| Gauge { at: v(x, y, FRONT), size, needle: it.needle })
 }
@@ -147,218 +162,253 @@ pub fn covers(kind: CarKind, paint: Rgb) -> (Rgb, Rgb, Rgb) {
 pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), up: Option<f32>) {
     let it = look(kind);
     let (shell, cover, seam) = covers(kind, paint);
-    let (low, top) = (shade(shell, 0.72), shade(shell, 1.28));
+    let (low, top) = (shade(shell, 0.72), shade(shell, EDGE));
     // Inside the edge of the body, which would show through.
     let w = crate::garage::hollow(kind).map_or(w, |h| w.min(h.0 + 0.045));
+    // No further ahead than the dashboard goes.
+    let ahead = crate::garage::hollow(kind).filter(|_| up.is_none()).map_or(-1.05, |h| (h.1 - crate::garage::fit(kind).eye.z).clamp(-1.05, -0.72));
     m.indoors();
     for side in [-1.0f32, 1.0] {
         let x = middle + side * w;
-        // Something on the door: how far it sticks out, from where to where up and along, and its color.
         let face = x - side * 0.05;
-        let on = |m: &mut Shape, out: f32, y: (f32, f32), z: (f32, f32), color: Rgb| {
-            m.cube(v(face - side * (out / 2.0 - 0.01), (y.0 + y.1) / 2.0, (z.0 + z.1) / 2.0), v(out + 0.02, y.1 - y.0, z.1 - z.0), color);
+        m.block_at(x, (-0.95, -0.258), (0.05, ahead, 0.80), (0.05, ahead, 0.80), shell);
+        // The edge that arms rest on is as soft as that of the dashboard, and runs into it.
+        let line = [(0.0, -0.284), (0.022, -0.280), (0.022, -0.280), (0.030, -0.266), (0.030, -0.250), (0.022, -0.238), (0.022, -0.238), (0.004, SILL), (-0.020, SILL), (-0.020, SILL), (-0.020, -0.256)];
+        let row = |(out, y): (f32, f32)| {
+            let ends = [v(face - side * out, y, -0.645), v(face - side * out, y, 0.80)];
+            if side < 0.0 { vec![ends[1], ends[0]] } else { ends.to_vec() }
         };
-        m.block_at(x, (-0.95, -0.255), (0.05, -1.05, 0.80), (0.05, -1.05, 0.80), shell);
-        on(m, 0.012, (-0.93, -0.62), (-0.60, 0.78), low);
-        on(m, 0.022, (-0.275, -0.235), (-0.655, 0.80), top);
-        on(m, 0.010, (-0.465, -0.315), (-0.585, 0.75), cover);
+        m.skin(&line.map(row), |i, _| match i {
+            0 => Some(low),
+            1 | 5 | 8 => None,
+            2 | 3 => Some(shade(shell, 1.08)),
+            _ => Some(top),
+        });
+        // Something flat on it, drawn as if one stood before it: how far along the middle of that is, and how high.
+        let on = |m: &mut Shape, z: f32, y: f32, draw: &dyn Fn(&mut Shape)| {
+            let mut it = Shape::new();
+            it.indoors();
+            draw(&mut it);
+            m.add(&it, Transform::from_xyz(face, y, z).with_rotation(Quat::from_rotation_y(-side * FRAC_PI_2)));
+        };
+        on(m, 0.09, -0.775, &|m| plate(m, Vec3::ZERO, (Vec2::new(0.69, 0.155), 0.030), 0.012, 0.004, low));
+        on(m, 0.085, -0.388, &|m| plate(m, Vec3::ZERO, (Vec2::new(0.665, 0.078), 0.022), 0.011, 0.004, cover));
         match it.family {
-            // Stitched, as on a good sofa.
+            // Stitched, as on a good sofa, up to the handle.
             Family::Boulevard | Family::Cowl => {
-                for i in 0..12 {
-                    let z = -0.53 + i as f32 * 0.105;
-                    on(m, 0.016, (-0.455, -0.325), (z - 0.006, z + 0.006), seam);
+                for i in 1..12 {
+                    on(m, -0.50 + i as f32 * 0.105, -0.388, &|m| {
+                        m.cube(v(0.0, 0.0, 0.0075), v(0.010, 0.136, 0.011), seam);
+                    });
                 }
             }
-            Family::Counter => on(m, 0.014, (-0.405, -0.375), (-0.585, 0.75), paint),
-            _ => on(m, 0.015, (-0.472, -0.458), (-0.60, 0.76), if it.family == Family::Twin { it.hot } else { it.rim }),
+            Family::Counter => on(m, 0.085, -0.388, &|m| plate(m, Vec3::Z * 0.009, (Vec2::new(0.655, 0.014), 0.004), 0.006, 0.002, paint)),
+            _ => on(m, 0.085, -0.452, &|m| plate(m, Vec3::Z * 0.009, (Vec2::new(0.650, 0.007), 0.0065), 0.006, 0.002, if it.family == Family::Twin { it.hot } else { it.rim })),
         }
-        // To pull it shut, and to open it again.
-        on(m, 0.066, (-0.545, -0.505), (-0.44, 0.10), top);
-        on(m, 0.012, (-0.392, -0.340), (-0.555, -0.455), INK);
-        on(m, 0.026, (-0.372, -0.358), (-0.545, -0.475), it.rim);
-        let round = |m: &mut Shape, out: f32, y: f32, z: f32, r: f32, color: Rgb| {
-            m.rod(v(face, y, z), v(face - side * out, y, z), r, 12, color);
-        };
+        // To rest an arm on and pull it shut, and to open it again.
+        on(m, -0.16, -0.525, &|m| plate(m, Vec3::ZERO, (Vec2::new(0.285, 0.026), 0.020), 0.062, 0.012, top));
+        on(m, -0.505, -0.366, &|m| {
+            recess(m, Vec3::Z * 0.0110, (Vec2::new(0.052, 0.027), 0.010), (0.004, 0.003), shade(cover, 0.80), INK);
+            plate(m, v(-side * 0.004, 0.003, 0.014), (Vec2::new(0.036, 0.0075), 0.006), 0.014, 0.004, it.rim);
+        });
         if matches!(it.family, Family::Twin | Family::Boulevard) {
-            round(m, 0.018, -0.735, -0.48, 0.088, it.rim);
-            round(m, 0.024, -0.735, -0.48, 0.076, INK);
-            round(m, 0.032, -0.735, -0.48, 0.026, cover);
+            on(m, -0.48, -0.735, &|m| {
+                turned(m, Vec3::Z * 0.010, &[(0.088, 0.0), (0.086, 0.012), (0.076, 0.013), (0.072, 0.006)], 22, |i| if i < 2 { it.rim } else { INK });
+                round(m, Vec3::Z * 0.0165, 0.073, INK);
+                for r in [0.058, 0.040] {
+                    arc(m, Vec3::Z * 0.018, (r - 0.005, r), (0.0, TAU), 20, shade(shell, 1.3));
+                }
+                turned(m, Vec3::Z * 0.0165, &[(0.024, 0.0), (0.020, 0.010), (0.0, 0.014)], 16, |_| cover);
+            });
         } else {
             // No button does this here.
-            round(m, 0.030, -0.625, -0.40, 0.026, it.rim);
-            m.rod(v(face - side * 0.034, -0.625, -0.40), v(face - side * 0.034, -0.575, -0.30), 0.009, 5, it.rim);
-            round(m, 0.062, -0.575, -0.30, 0.014, INK);
+            on(m, -0.40, -0.640, &|m| {
+                turned(m, Vec3::Z * 0.008, &[(0.028, 0.0), (0.026, 0.018), (0.016, 0.026), (0.0, 0.028)], 16, |_| it.rim);
+                let end = v(-side * 0.092, 0.040, 0.038);
+                m.rod(v(0.0, 0.0, 0.030), end, 0.009, 8, it.rim);
+                turned(m, end, &[(0.012, 0.0), (0.015, 0.010), (0.014, 0.028), (0.0, 0.032)], 12, |_| INK);
+            });
         }
-        // Posts that lean back to the roof, with an edge where the lining ends.
-        let post = shade(shell, 1.1);
+        // Posts that lean back to the roof. What looks back is lighter than what looks across.
         let Some(up) = up else { continue };
-        m.block_at(x * 0.99, (-0.25, up), (0.045, -1.05, -0.95), (0.04, -0.48, -0.40), post);
+        let (mut post, mut back) = (Shape::new(), Shape::new());
+        for (it, color) in [(&mut post, shade(shell, 1.04)), (&mut back, top)] {
+            it.indoors().block_at(x * 0.99, (-0.25, up), (0.045, -1.05, -0.95), (0.04, -0.48, -0.40), color);
+        }
+        post.take(|f| f.way().z > 0.45);
+        back.take(|f| f.way().z <= 0.45);
+        m.add(&post, Transform::IDENTITY).add(&back, Transform::IDENTITY);
     }
+}
+
+/// Where a dashboard is: the middle of the car, half as wide as it is, and where it ends in front. And in what.
+struct Place {
+    kind: CarKind,
+    paint: Rgb,
+    it: Look,
+    middle: f32,
+    w: f32,
+    front: f32,
+}
+
+/// The colors of a dashboard from above: the top, the soft edge, the band in it, what is below, and the frame of what is
+/// built into that.
+struct Colors {
+    top: Rgb,
+    edge: Rgb,
+    band: Rgb,
+    low: Rgb,
+}
+
+/// The face of what is below the edge, where radios and glove boxes are: its upper and lower end, as height and depth.
+const SHELF: [(f32, f32); 2] = [(-0.326, -0.662), (-0.474, -0.690)];
+
+/// A place on that, `down` from 0 at its upper end to 1, for something flat. It leans back a little.
+fn below(x: f32, down: f32) -> Transform {
+    let [(y, z), (low, far)] = SHELF;
+    let lean = ((far - z) / (low - y)).atan();
+    Transform::from_xyz(x, y + (low - y) * down, z + (far - z) * down + 0.0005).with_rotation(Quat::from_rotation_x(-lean))
+}
+
+impl Place {
+    /// All of it but what is on it: a soft edge, a gap below that, and a panel down to where the feet are.
+    fn body(&self, m: &mut Shape, it: &Colors) {
+        let deck = if self.it.family == Family::Cowl { DECK - 0.0095 } else { DECK };
+        // The hood of a small one ends just in front of the dials.
+        let front = self.front.min(-0.72);
+        let wrap = |x: f32| {
+            // Comes round to the doors, if there are any.
+            if self.kind == CarKind::GolfCart {
+                return 0.0;
+            }
+            let t = ((x - self.middle).abs() / self.w - 0.80).max(0.0) / 0.20;
+            t * t * 0.028
+        };
+        let [(y, z), (low, far)] = SHELF;
+        let across = (self.middle - self.w, self.middle + self.w);
+        sweep(
+            m,
+            across,
+            15,
+            |x| {
+                let out = wrap(x);
+                let edge = |y: f32, z: f32| (y - out * 0.7, z + out);
+                vec![
+                    (-0.66, -0.90), (low - 0.008, far - 0.030), (low - 0.008, far - 0.030), (low, far),
+                    (low, far), (y - 0.006, z - 0.001), (y - 0.006, z - 0.001), (y, z - 0.006), (y, -0.704),
+                    (y, -0.704), (-0.300, -0.704), (-0.300, -0.704), edge(-0.303, -0.664), edge(-0.303, -0.664), edge(-0.300, -0.655),
+                    edge(-0.300, -0.655), edge(-0.291, -0.650), edge(-0.291, -0.650), edge(-0.272, -0.6475),
+                    edge(-0.272, -0.6475), edge(-0.262, -0.648), edge(deck - 0.003, -0.654), edge(deck, -0.668), edge(deck, -0.668), (deck, front.max(-0.70)), (deck, front),
+                ]
+            },
+            |i| match i {
+                0 => Some(shade(it.low, 0.42)),
+                2 => Some(shade(it.low, 0.62)),
+                4 => Some(it.low),
+                6 | 7 => Some(shade(it.low, LIGHT)),
+                9 => Some(INK),
+                13 => Some(shade(it.edge, 0.62)),
+                15 => Some(shade(it.edge, 0.86)),
+                17 => Some(it.band),
+                19 | 20 => Some(it.edge),
+                21 => Some(shade(it.edge, LIGHT)),
+                23 | 24 => Some(it.top),
+                _ => None,
+            },
+        );
+    }
+
+    /// What the wheel is on, with a lever on both sides. It never turns.
+    fn column(&self, m: &mut Shape, color: Rgb, tip: Rgb) {
+        let hub = crate::garage::steering(self.kind);
+        let axis = Quat::from_rotation_x(-0.38);
+        let along = |far: f32, y: f32| hub + axis * v(0.0, y, -far);
+        let ring = |half: f32, high: f32, far: f32| -> Vec<Vec3> {
+            let mut all: Vec<Vec3> = outline((Vec2::new(half, high), high * 0.7)).into_iter().map(|p| along(far, p.y) + Vec3::X * p.x).collect();
+            all.push(all[0]);
+            all
+        };
+        m.skin(&[ring(0.052, 0.046, 0.26), ring(0.046, 0.040, 0.085), ring(0.040, 0.034, 0.075), ring(0.002, 0.002, 0.075)], |i, j| {
+            Some(if i > 0 { shade(color, 0.6) } else if j < 7 { shade(color, LIGHT) } else { color })
+        });
+        for side in [-1.0f32, 1.0] {
+            let (root, end) = (along(0.115, 0.008) + Vec3::X * side * 0.040, along(0.100, 0.052) + Vec3::X * side * 0.168);
+            m.rod(root, root.lerp(end, 0.80), 0.0052, 7, shade(color, 0.62)).rod(root.lerp(end, 0.80), end, 0.0078, 8, tip);
+            m.sphere(end, Vec3::splat(0.0078), (4, 8), |_, _| tip);
+        }
+    }
+
+    /// A dome over each dial, both out of one piece. No higher than `CEILING`.
+    fn domes(&self, m: &mut Shape, half: f32, power: f32, colors: [Rgb; 3]) {
+        let dials = gauges(self.kind).map(|g| g.at.x);
+        let high = |x: f32| {
+            let up = dials.iter().map(|at| (1.0 - ((x - at).abs() / half).min(1.0).powf(power)).powf(1.0 / power)).fold(0.0, f32::max);
+            -0.262 + (CEILING - 0.001 + 0.262) * up
+        };
+        let visor = Visor { low: -0.262, wall: FRONT, out: 0.030, front: -0.91, thick: 0.009, colors };
+        // Where they meet is a corner of its own.
+        for (from, to) in [(dials[0] - half, 0.0), (0.0, dials[1] + half)] {
+            visor.draw(m, (from, to), 14, high);
+        }
+    }
+
+    /// A smaller one over something flat, this high.
+    fn hump(&self, m: &mut Shape, (x, half): (f32, f32), high: f32, front: f32, colors: [Rgb; 3]) {
+        let visor = Visor { low: -0.262, wall: FRONT, out: 0.022, front, thick: 0.009, colors };
+        visor.draw(m, (x - half, x + half), 14, |at| -0.262 + (high + 0.262) * (1.0 - ((at - x).abs() / half).min(1.0).powi(6)).powf(1.0 / 6.0));
+    }
+
+    fn dials(&self, m: &mut Shape) {
+        for (gauge, says) in gauges(self.kind).into_iter().zip(self.it.says) {
+            dial(m, gauge, &self.it, says);
+        }
+    }
+}
+
+/// One long hood over everything that has a needle, with its corners rounded off.
+fn hood(m: &mut Shape, (from, to): (f32, f32), high: f32, colors: [u32; 3]) {
+    let visor = Visor { low: -0.262, wall: FRONT, out: 0.024, front: -0.90, thick: 0.009, colors };
+    let (x, half) = ((from + to) / 2.0, (to - from) / 2.0);
+    visor.draw(m, (from, to), 26, |at| -0.262 + (high + 0.262) * (1.0 - ((at - x).abs() / half).min(1.0).powi(6)).powf(1.0 / 6.0));
+}
+
+/// Puts something flat, drawn around its own middle, onto the panel below the edge.
+fn mount(m: &mut Shape, (x, down): (f32, f32), draw: impl FnOnce(&mut Shape)) {
+    let mut it = Shape::new();
+    it.indoors();
+    draw(&mut it);
+    m.add(&it, below(x, down));
 }
 
 /// The dashboard from door to door, with everything on it. `middle` is where the middle of the car is, `w` half as
 /// wide as it is, and `front` where it ends.
 pub fn build(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w, front): (f32, f32, f32)) {
     let it = look(kind);
-    let (shell, top) = (it.shell, shade(it.shell, 1.28));
+    // Between the doors of a small one, which are further in than its body is wide.
+    let w = if it.family == Family::Cowl { crate::garage::hollow(kind).map_or(w, |h| w.min(h.0 + 0.045)) } else { w };
+    let place = Place { kind, paint, it, middle, w, front };
     m.indoors();
-    m.block_at(middle, (-0.62, -0.27), (w, -1.02, -0.70), (w, -1.06, -0.66), shade(shell, 0.72));
-    // Lower than the hood where one can see both.
-    let deck = if it.family == Family::Cowl { DECK - 0.008 } else { DECK };
-    // The hood of a small one ends just in front of the dials.
-    let front = front.min(-0.72);
-    m.block_at(middle, (-0.27, deck), (w, front, -0.65), (w, front, -0.67), top);
-    trim(m, kind, paint, (middle, w));
-    let [revs, speed] = gauges(kind);
-    match it.family {
-        Family::Twin => {
-            for x in [-0.105, 0.105] {
-                m.block_at(x, (-0.26, -0.112), (0.100, -0.94, FRONT), (0.092, -0.92, FRONT), shell);
-                m.block_at(x, (-0.112, CEILING), (0.096, -0.92, FRONT + 0.018), (0.070, -0.90, FRONT + 0.010), top);
-            }
-            m.cube(v(0.0, -0.215, -0.806), v(0.05, 0.09, 0.2), shade(shell, 0.72));
-            m.glowing();
-            for i in 0..4 {
-                m.cube(v(0.0, -0.236 + i as f32 * 0.017, FRONT + 0.002), v(0.020, 0.009, 0.004), if i < 2 { paint } else { it.hot });
-            }
-            m.indoors();
-            pod(m, 0.312, 0.166, shell);
-            for x in [0.273, 0.351] {
-                m.cube(v(x, -0.196, FRONT + 0.003), v(0.066, 0.056, 0.006), INK);
-                for i in 0..2 {
-                    m.cube(v(x, -0.206 + i as f32 * 0.020, FRONT + 0.008), v(0.060, 0.008, 0.008), shade(shell, 1.9));
-                }
-            }
-            let sign = match kind {
-                CarKind::Muscle => "V8",
-                CarKind::Dogleg => "HOLE 18",
-                _ => "PAR 4",
-            };
-            readout(m, v(0.312, -0.241, FRONT + 0.002), v(0.10, 0.020, 0.004), sign, it.hot);
-        }
-        Family::Office => {
-            m.block((-0.26, -0.120), (0.222, -0.94, FRONT), (0.214, -0.92, FRONT), shell);
-            m.block((-0.120, -0.105), (0.218, -0.92, FRONT + 0.016), (0.196, -0.90, FRONT + 0.008), top);
-            m.cube(v(0.0, -0.186, FRONT + 0.001), v(0.40, 0.126, 0.004), shade(shell, 0.45));
-            m.glowing();
-            m.cube(v(0.0, -0.160, FRONT + 0.004), v(0.026, 0.022, 0.004), [0x4FA8F0, 0x4FB878][usize::from(kind != CarKind::Police)]);
-            m.cube(v(0.0, -0.188, FRONT + 0.004), v(0.026, 0.022, 0.004), AMBER);
-            m.cube(v(0.0, -0.216, FRONT + 0.004), v(0.026, 0.022, 0.004), shade(shell, 0.8));
-            m.indoors();
-            pod(m, 0.312, 0.166, shell);
-            let (sign, lit) = match kind {
-                CarKind::Police => ("LOCK 199", ICE),
-                CarKind::Taxi => ("$ 18.00", AMBER),
-                _ => ("FM 104", 0xFFD890),
-            };
-            readout(m, v(0.312, -0.187, FRONT + 0.003), v(0.142, 0.042, 0.006), sign, lit);
-            let keys = if kind == CarKind::Police { [0x4FA8F0, AMBER, CREAM] } else { [AMBER, CREAM, 0xC98B5A] };
-            for (i, key) in keys.into_iter().enumerate() {
-                m.cube(v(0.264 + i as f32 * 0.048, -0.234, FRONT + 0.005), v(0.036, 0.026, 0.012), key);
-            }
-        }
-        Family::Cab => {
-            m.block_at(0.025, (-0.26, -0.112), (0.275, -0.96, FRONT), (0.262, -0.94, FRONT), shell);
-            m.block_at(0.025, (-0.112, -0.097), (0.268, -0.94, FRONT + 0.018), (0.244, -0.92, FRONT + 0.008), top);
-            for (i, (x, y)) in [(0.125, -0.150), (0.195, -0.150), (0.160, -0.215)].into_iter().enumerate() {
-                let at = v(x, y, FRONT);
-                small_dial(m, at, 0.031, &it, [0.7, 0.45, 0.25][i]);
-            }
-            for i in 0..4 {
-                m.cube(v(0.258, -0.142 - i as f32 * 0.028, FRONT + 0.005), v(0.036, 0.020, 0.012), [AMBER, CREAM, paint, RUST][i]);
-            }
-        }
-        Family::Counter => {
-            m.block((-0.26, -0.205), (0.12, -0.82, -0.72), (0.12, -0.82, -0.72), shell);
-            slab(m, v(0.0, -0.157, FRONT - 0.13), (Vec2::new(0.200, 0.062), 0.050), 0.13, shade(paint, 0.9));
-            slab(m, v(0.0, -0.157, FRONT - 0.004), (Vec2::new(0.186, 0.050), 0.042), 0.006, CREAM);
-            slab(m, v(0.0, -0.157, FRONT), (Vec2::new(0.021, 0.040), 0.010), 0.006, it.face);
-            m.glowing();
-            let letters = if kind == CarKind::GolfCart { ["F", "N", "R"] } else { ["1", "2", "3"] };
-            for (i, text) in letters.into_iter().enumerate() {
-                write(m, Face::Deco, text, v(0.0, -0.131 - i as f32 * 0.026, FRONT + 0.0085), 0.022, 0.034, if i == 0 { AMBER } else { CREAM });
-            }
-            m.indoors();
-        }
-        Family::Boulevard => {
-            m.block((-0.27, -0.225), (0.19, -0.88, -0.73), (0.19, -0.88, -0.73), shade(shell, 0.72));
-            slab(m, v(0.0, -0.178, FRONT - 0.15), (Vec2::new(0.232, 0.067), 0.034), 0.148, shell);
-            slab(m, v(0.0, -0.178, FRONT - 0.004), (Vec2::new(0.222, 0.058), 0.028), 0.005, it.rim);
-            slab(m, v(0.0, -0.178, FRONT), (Vec2::new(0.212, 0.050), 0.022), 0.004, 0x1C2A2C);
-            // A crest between them.
-            m.glowing();
-            let (a, b) = (v(0.0, -0.178, FRONT + 0.007), 0.022);
-            let edge = [v(-b, 0.030, 0.0), v(-b, -0.012, 0.0), v(0.0, -0.036, 0.0), v(b, -0.012, 0.0), v(b, 0.030, 0.0), v(0.0, 0.036, 0.0)];
-            for i in 0..6 {
-                m.tri(a, a + edge[i], a + edge[(i + 1) % 6], it.rim);
-            }
-            write(m, Face::Cinema, if kind == CarKind::ShotCaller { "SC" } else { "SW" }, a + Vec3::Z * 0.001, 0.026, 0.036, DARK);
-            m.indoors();
-        }
-        Family::Cowl => {
-            // An arch from side to side, in the color of the car.
-            let wide = w.min(0.46);
-            let high = |x: f32| -0.255 + 0.118 * (x / wide * FRAC_PI_2).cos().max(0.0).powf(0.7);
-            let steps = 16;
-            for i in 0..steps {
-                let x = |i: i32| -wide + 2.0 * wide * i as f32 / steps as f32;
-                let (a, b) = (x(i), x(i + 1));
-                m.quad(v(a, -0.27, FRONT), v(b, -0.27, FRONT), v(b, high(b), FRONT), v(a, high(a), FRONT), paint);
-                m.quad(v(a, high(a), FRONT), v(b, high(b), FRONT), v(b, high(b) - 0.012, -0.96), v(a, high(a) - 0.012, -0.96), shade(paint, 1.12));
-            }
-            slab(m, v(0.0, -0.200, FRONT - 0.002), (Vec2::new(0.200, 0.052), 0.030), 0.005, shell);
-            for gauge in [revs, speed] {
-                barrel(m, gauge.at - Vec3::Z * 0.10, 0.074, 0.10, it.rim);
-            }
-            m.glowing().disc(v(0.0, -0.166, FRONT + 0.004), 0.010, it.hot).indoors();
-            slab(m, v(0.0, -0.214, FRONT + 0.003), (Vec2::new(0.024, 0.026), 0.006), 0.004, CREAM);
-            m.glowing();
-            write(m, it.font, if kind == CarKind::Albatross { "-3" } else { "62" }, v(0.0, -0.214, FRONT + 0.0085), 0.032, 0.040, shell);
-            m.indoors();
-        }
-    }
-    for (gauge, says) in [revs, speed].into_iter().zip(it.says) {
-        dial(m, gauge, &it, says);
+    match kind {
+        CarKind::Coupe => sports::coupe(m, &place),
+        CarKind::Muscle => sports::muscle(m, &place),
+        CarKind::Dogleg => sports::dogleg(m, &place),
+        CarKind::Pickup => work::pickup(m, &place),
+        CarKind::Van => work::van(m, &place),
+        CarKind::Truck => work::truck(m, &place),
+        CarKind::Bus => work::bus(m, &place),
+        CarKind::Police => office::police(m, &place),
+        CarKind::Taxi => office::taxi(m, &place),
+        CarKind::Sedan => office::sedan(m, &place),
+        CarKind::GolfCart => leisure::golf_cart(m, &place),
+        CarKind::IceCream => leisure::ice_cream(m, &place),
+        CarKind::ShotCaller => leisure::shot_caller(m, &place),
+        CarKind::Woodie => leisure::woodie(m, &place),
+        CarKind::Albatross => racers::albatross(m, &place),
+        CarKind::Bogetta => racers::bogetta(m, &place),
+        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => return,
     }
     keepsake(m, kind, paint);
     m.indoors();
-}
-
-/// The band under the edge, where the color of the car comes inside.
-fn trim(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32)) {
-    let band = |m: &mut Shape, y: f32, high: f32, color: Rgb| {
-        m.cube(v(middle, y, -0.652), v(w * 1.98, high, 0.014), color);
-    };
-    match kind {
-        CarKind::Taxi => {
-            band(m, -0.280, 0.018, INK);
-            let count = (w / 0.03) as i32;
-            for i in 0..count {
-                m.cube(v(middle - w + (i as f32 + 0.5) * 0.06, -0.280, -0.644), v(0.030, 0.014, 0.004), paint);
-            }
-        }
-        CarKind::ShotCaller => {
-            band(m, -0.266, 0.010, BRASS);
-            band(m, -0.283, 0.012, CREAM);
-        }
-        CarKind::Woodie => {
-            band(m, -0.266, 0.010, 0xEBC68C);
-            band(m, -0.283, 0.012, paint);
-        }
-        _ => band(m, -0.278, 0.018, paint),
-    }
-}
-
-/// A plate with round corners and its back at `at`, that thick.
-fn slab(m: &mut Shape, at: Vec3, frame: Frame, thick: f32, color: Rgb) {
-    let edge = outline(frame);
-    let front = at + Vec3::Z * thick;
-    for i in 0..edge.len() {
-        let (a, b) = (edge[i].extend(0.0), edge[(i + 1) % edge.len()].extend(0.0));
-        m.tri(front, front + a, front + b, color);
-        m.quad(at + a, at + b, front + b, front + a, shade(color, 0.86));
-    }
 }
 
 /// A round tube that points at the driver.
@@ -368,36 +418,64 @@ fn barrel(m: &mut Shape, at: Vec3, r: f32, long: f32, color: Rgb) {
     m.add(&it, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
 }
 
+/// A dial to read at a glance: a deep rim, long marks and short ones, and a band where it gets serious.
 fn dial(m: &mut Shape, gauge: Gauge, it: &Look, says: &str) {
     let (at, size) = (gauge.at, gauge.size);
     let square = it.family == Family::Office;
     if square {
-        let frame = (Vec2::new(0.082, 0.066) * size, 0.024 * size);
-        slab(m, at + Vec3::Z * 0.004, frame, 0.006, it.rim);
+        let half = Vec2::new(0.082, 0.066) * size;
+        recess(m, at + Vec3::Z * 0.0078, (half, 0.024 * size), (0.0055, 0.0107), it.rim, it.face);
         m.glowing();
-        slab(m, at + Vec3::Z * 0.0105, (frame.0 - 0.006, frame.1 - 0.004), 0.001, it.face);
+        plate(m, at + Vec3::Z * 0.0096, (half - 0.0058, 0.020 * size), 0.0008, 0.0001, it.face);
     } else {
-        barrel(m, at, 0.072 * size, 0.012, it.rim);
-        m.glowing().disc(at + Vec3::Z * 0.0115, 0.067 * size, it.face);
+        let r = |x: f32| x * size;
+        turned(m, at, &[(r(0.0755), 0.0), (r(0.0755), 0.014), (r(0.0730), 0.0205), (r(0.0690), 0.0205), (r(0.0665), 0.009)], 30, |i| match i {
+            1 => shade(it.rim, 1.12),
+            3 => shade(it.rim, 0.55),
+            _ => it.rim,
+        });
+        m.glowing();
+        round(m, at + Vec3::Z * 0.0095, r(0.0672), it.face);
     }
-    let face = at + Vec3::Z * 0.0135;
-    for i in 0..9 {
-        let turn = Quat::from_rotation_z(gauge_angle(i as f32 / 8.0));
-        let hot = at.x < 0.0 && i >= 7;
-        // The first and the last would leave a square one below.
-        let far = if square { 0.049 } else { 0.056 } * size;
+    let face = at + Vec3::Z * 0.0110;
+    let revs = at.x < gauges_middle(it.family);
+    // The first and the last would leave a square one below.
+    let far = if square { 0.055 } else { 0.0625 } * size;
+    let from_x = |share: f32| gauge_angle(share) + FRAC_PI_2;
+    if !square {
+        arc(m, face, (far - 0.0018 * size, far), (from_x(if revs { 0.80 } else { 1.0 }), from_x(0.0)), 26, it.marks);
+        if revs {
+            arc(m, face, (far - 0.0065 * size, far), (from_x(1.0), from_x(0.815)), 7, it.hot);
+        }
+    }
+    for i in 0..17 {
+        let (share, long) = (i as f32 / 16.0, i % 4 == 0);
+        if square && !long && i % 2 == 1 {
+            continue;
+        }
+        let hot = revs && share > 0.80;
+        let (wide, high) = if long { (0.0072, 0.0150) } else if i % 2 == 0 { (0.0050, 0.0105) } else { (0.0034, 0.0070) };
         let mut mark = Shape::new();
-        mark.glowing().cube(Vec3::Y * far, v(0.008, if i % 2 == 0 { 0.014 } else { 0.008 }, 0.001) * v(size, size, 1.0), if hot { it.hot } else { it.marks });
-        m.add(&mark, Transform::from_translation(face).with_rotation(turn));
+        let (w, low) = (wide * size / 2.0, far - high * size);
+        mark.glowing().quad(v(-w, low, 0.0005), v(w, low, 0.0005), v(w, far, 0.0005), v(-w, far, 0.0005), if hot { it.hot } else { it.marks });
+        m.add(&mark, Transform::from_translation(face + Vec3::Z * 0.0005).with_rotation(Quat::from_rotation_z(gauge_angle(share))));
     }
-    write(m, it.font, says, face - Vec3::Y * 0.034 * size, 0.020 * size, 0.056 * size, it.marks);
+    write(m, it.font, says, face + v(0.0, -0.0375 * size, 0.0008), 0.0215 * size, 0.050 * size, it.marks);
+    // Over the needle, which `scene` turns.
     m.indoors();
+    turned(m, at + Vec3::Z * 0.0192, &[(0.0125 * size, 0.0), (0.0118 * size, 0.0035), (0.0, 0.0052)], 14, |i| if i == 0 { shade(it.needle, 0.62) } else { it.needle });
+}
+
+/// Revs are to the left of this.
+fn gauges_middle(family: Family) -> f32 {
+    if family == Family::Cab { -0.08 } else { 0.0 }
 }
 
 /// One for what only the mechanic looks at. Its needle never moves, which is good news.
 fn small_dial(m: &mut Shape, at: Vec3, r: f32, it: &Look, share: f32) {
-    barrel(m, at, r, 0.008, it.rim);
-    m.glowing().disc(at + Vec3::Z * 0.0075, r * 0.9, it.face);
+    turned(m, at, &[(r, 0.0), (r, 0.008), (r * 0.95, 0.012), (r * 0.87, 0.012), (r * 0.84, 0.005)], 22, |i| if i == 3 { shade(it.rim, 0.55) } else { it.rim });
+    m.glowing();
+    round(m, at + Vec3::Z * 0.0055, r * 0.85, it.face);
     for i in 0..5 {
         let mut mark = Shape::new();
         mark.glowing().cube(Vec3::Y * r * 0.70, v(0.005, 0.007, 0.001), if i == 0 { it.hot } else { it.marks });
@@ -409,16 +487,10 @@ fn small_dial(m: &mut Shape, at: Vec3, r: f32, it: &Look, share: f32) {
     m.indoors();
 }
 
-/// A box on the dashboard next to the dials.
-fn pod(m: &mut Shape, x: f32, wide: f32, color: Rgb) {
-    m.block_at(x, (-0.26, -0.158), (wide / 2.0, -0.82, FRONT), (wide / 2.0 - 0.004, -0.81, FRONT), color);
-    m.block_at(x, (-0.158, -0.148), (wide / 2.0, -0.81, FRONT + 0.010), (wide / 2.0 - 0.012, -0.80, FRONT + 0.004), shade(color, 1.28));
-}
-
 /// Letters that glow in a dark window.
-fn readout(m: &mut Shape, at: Vec3, size: Vec3, text: &str, color: Rgb) {
+fn readout(m: &mut Shape, at: Vec3, size: Vec3, face: Face, text: &str, color: Rgb) {
     m.glowing().cube(at, size, INK);
-    write(m, Face::Road, text, at + Vec3::Z * (size.z / 2.0 + 0.001), size.y * 0.78, size.x * 0.86, color);
+    write(m, face, text, at + Vec3::Z * (size.z / 2.0 + 0.001), size.y * 0.78, size.x * 0.86, color);
     m.indoors();
 }
 
@@ -596,7 +668,7 @@ fn keepsake(m: &mut Shape, kind: CarKind, paint: Rgb) {
             it.glowing();
             write(&mut it, Face::Stencil, "300+", v(0.0, 0.0, 0.004), 0.034, 0.084, 0x22305C);
             it.indoors();
-            (v(0.300, -0.226, FRONT + 0.004), 0.0)
+            (v(0.268, -0.228, FRONT + 0.004), 0.0)
         }
         CarKind::Bogetta => {
             // It was stopped when the road was empty, sixty years ago.
@@ -605,7 +677,7 @@ fn keepsake(m: &mut Shape, kind: CarKind, paint: Rgb) {
             it.cube(v(0.0, 0.010, 0.013), v(0.004, 0.026, 0.001), DARK);
             it.indoors();
             it.rod(v(0.0, 0.034, 0.006), v(0.0, 0.048, 0.006), 0.006, 7, BRASS);
-            (v(0.300, -0.222, FRONT + 0.002), -PI * 0.06)
+            (v(0.224, -0.224, FRONT + 0.002), -PI * 0.06)
         }
         _ => return,
     };
