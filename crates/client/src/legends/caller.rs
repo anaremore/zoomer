@@ -15,6 +15,7 @@ const GOLD: Rgb = 0xE8B23A;
 const CREAM: Rgb = 0xFFF1D6;
 /// The club's cars glow lime, cyan and violet. Nobody else gets gold.
 const GLOW: Rgb = 0xFFC23C;
+const PLATE: Vec3 = Vec3::new(0.0, 0.62, 2.657);
 pub const LIGHT: Underglow = Underglow { half: (0.96, 2.66), colors: [GLOW, 0xFFE9A8] };
 
 const HULL: Hull = Hull {
@@ -43,7 +44,7 @@ pub fn make() -> Make {
         rear: (0.84, 1.60, 0.32, 0.20),
         hollow: (0.80, -0.55, 1.40),
         room: (0.30, 0.83, 1.45, 0.82),
-        plate: v(0.0, 0.50, 2.80),
+        plate: PLATE,
         mirror: v(1.00, 0.96, -0.378),
         open: true,
         body,
@@ -100,7 +101,7 @@ fn body(paint: Rgb) -> Shape {
     for i in 0..13 {
         m.cube(v(-0.37 + i as f32 * 0.062, 0.61, -2.69), v(0.02, 0.15, 0.015), CHROME);
     }
-    m.cube(v(0.0, 0.50, 2.70), v(0.56, 0.18, 0.16), SEAL);
+    crate::plate::pocket(&mut m, PLATE, CHROME);
     lids(&mut m);
     // A crown on the nose, because of course.
     for i in 0..5 {

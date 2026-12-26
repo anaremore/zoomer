@@ -760,8 +760,12 @@ pub fn donut(r: f32, w: f32) -> Shape {
 pub struct PlateLook {
     pub base: Rgb,
     pub ink: Rgb,
-    /// How much of the left the text stays out of.
+    /// The raised edge, and the screws if they are to be seen.
+    pub rim: Rgb,
+    pub screws: Option<Rgb>,
+    /// How much of the left the text stays out of, and how far up it is.
     pub margin: f32,
+    pub lift: f32,
     /// What else is on it, drawn around the middle of its front.
     pub extra: fn(&mut Shape),
 }
@@ -770,43 +774,40 @@ pub struct PlateLook {
 pub fn plate(wear: Wear) -> PlateLook {
     match wear.on(Shelf::Plate).map(|i| i.make) {
         Some(Make::Plate(look)) => look,
-        _ => PlateLook { base: PAINT, ink: DARK, margin: 0.0, extra: |_| {} },
+        _ => PlateLook { base: PAINT, ink: DARK, rim: 0xE2D3BC, screws: Some(SCREW), margin: 0.0, lift: 0.0, extra: |_| {} },
     }
 }
 
-/// Flat on a plate: middle and size.
+pub const SCREW: Rgb = 0x8E879C;
+
+/// Flat on a plate: middle and size. Its raised edge goes over whatever reaches that far.
 fn sticker(m: &mut Shape, (x, y): (f32, f32), (w, h): (f32, f32), color: Rgb) {
-    m.cube(v(x, y, 0.0), v(w, h, 0.004), color);
-}
-
-pub fn frame(m: &mut Shape) {
-    for side in [-1.0, 1.0] {
-        sticker(m, (0.0, side * 0.068), (0.51, 0.008), ACCENT);
-        sticker(m, (side * 0.252, 0.0), (0.008, 0.144), ACCENT);
-    }
+    let (low, high) = ((x - w / 2.0).max(-0.253), (x + w / 2.0).min(0.253));
+    let (foot, head) = ((y - h / 2.0).max(-0.068), (y + h / 2.0).min(0.068));
+    m.quad(v(low, foot, 0.001), v(high, foot, 0.001), v(high, head, 0.001), v(low, head, 0.001), color);
 }
 
 pub fn flag(m: &mut Shape) {
     sticker(m, (0.0, -0.063), (0.516, 0.020), 0x9CCB5A);
-    sticker(m, (-0.225, -0.005), (0.007, 0.11), PAINT);
-    m.tri(v(-0.221, 0.052, 0.003), v(-0.221, 0.006, 0.003), v(-0.172, 0.029, 0.003), 0xEE8A2A);
+    sticker(m, (-0.225, -0.012), (0.007, 0.10), PAINT);
+    m.tri(v(-0.221, 0.038, 0.001), v(-0.221, -0.006, 0.001), v(-0.172, 0.016, 0.001), 0xEE8A2A);
 }
 
 pub fn continental(m: &mut Shape) {
     sticker(m, (-0.224, 0.0), (0.068, 0.146), 0x2F4FA8);
     for i in 0..8 {
         let a = i as f32 / 8.0 * TAU;
-        m.cube(v(-0.225 + a.cos() * 0.021, 0.022 + a.sin() * 0.021, 0.003), v(0.008, 0.008, 0.002), ACCENT);
+        m.cube(v(-0.225 + a.cos() * 0.021, 0.014 + a.sin() * 0.021, 0.0015), v(0.008, 0.008, 0.002), ACCENT);
     }
-    m.cube(v(-0.225, -0.042, 0.003), v(0.026, 0.02, 0.002), PAINT);
+    m.cube(v(-0.225, -0.042, 0.0015), v(0.026, 0.02, 0.002), PAINT);
 }
 
 pub fn sunset(m: &mut Shape) {
     m.glowing();
-    let p = |a: f32| v(a.cos() * 0.075, -0.045 + a.sin() * 0.075, 0.001);
+    let p = |a: f32| v(a.cos() * 0.075, -0.045 + a.sin() * 0.075, 0.0);
     for i in 0..12 {
         let (a, b) = (i as f32 / 12.0 * PI, (i + 1) as f32 / 12.0 * PI);
-        m.tri(v(0.0, -0.045, 0.001), p(a), p(b), 0xFFF0B8);
+        m.tri(v(0.0, -0.045, 0.0), p(a), p(b), 0xF59A45);
     }
     m.lit();
     sticker(m, (0.0, -0.052), (0.516, 0.018), 0xEE8A2A);
@@ -819,8 +820,6 @@ pub fn bolts(m: &mut Shape) {
             sticker(m, (x, y), (0.02, 0.02), 0x8A5A1C);
         }
     }
-    sticker(m, (0.0, 0.069), (0.5, 0.006), 0xFFE9A0);
-    sticker(m, (0.0, -0.069), (0.5, 0.006), 0xB98326);
 }
 
 // ------------------------------------------------------------------- Balls

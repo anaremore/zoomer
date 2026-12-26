@@ -128,8 +128,7 @@ fn body(paint: Rgb) -> Shape {
     }
     m.glowing().sphere(v(0.0, 0.845, 0.975), v(0.055, 0.018, 0.026), (6, 12), |_, _| TAIL);
     m.surface(Surface::Lit);
-    m.bar(v(0.0, 0.78, 0.86), v(0.0, 0.62, 0.965), 0.013, 6, SEAL);
-    m.cube(PLATE - Vec3::Z * 0.016, v(0.285, 0.10, 0.014), SEAL);
+    crate::plate::holder(&mut m, v(0.0, 0.78, 0.86), PLATE, 0.52);
     m
 }
 

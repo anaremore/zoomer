@@ -175,8 +175,7 @@ fn body(paint: Rgb) -> Shape {
     }
     lamp(&mut m, v(0.0, 0.905, 1.005), 0.034, false, TAIL);
     m.surface(Surface::Lit);
-    m.bar(v(0.0, 0.89, 0.93), v(0.0, 0.74, 1.015), 0.012, 6, SEAL);
-    m.cube(PLATE - Vec3::Z * 0.016, v(0.285, 0.10, 0.014), SEAL);
+    crate::plate::holder(&mut m, v(0.0, 0.885, 0.955), PLATE, 0.52);
     m
 }
 

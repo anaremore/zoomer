@@ -637,6 +637,13 @@ impl Shape {
         }
     }
 
+    /// Colors all corners after the first `from` by where they are, so that one color runs into the next.
+    pub fn shaded(&mut self, from: usize, by: impl Fn(Vec3) -> Rgb) {
+        for (color, at) in self.colors.iter_mut().zip(&self.positions).skip(from) {
+            *color = linear(by(*at), color[3]);
+        }
+    }
+
     /// Has all faces after the first `from` corners that look down look straight down, however they were bent. The low sun
     /// would shine through the crowns above a road otherwise, right where they should be darkest.
     pub fn under(&mut self, from: usize) {

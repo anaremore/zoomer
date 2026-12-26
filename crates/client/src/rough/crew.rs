@@ -10,9 +10,9 @@ use crate::{
     Game,
     art::Ink,
     audio::GameEvent,
-    bodywork::{self, Hull, RUBBER, SEAL, Top, lamp, mirror, plate},
+    bodywork::{self, Hull, RUBBER, SEAL, Top, lamp, mirror},
     crowd::{Rows, Seat, Way},
-    rides,
+    plate, rides,
     people::{
         Character,
         barks::{Barks, Moment, Who},
@@ -127,7 +127,9 @@ fn riding(paint: Rgb, style: u32) -> Shape {
     for i in 0..11 {
         m.cube(v(-0.32 + i as f32 * 0.064, 0.58, -2.145), v(0.02, 0.12, 0.015), CHROME);
     }
-    plate(&mut m, v(0.0, 0.50, 2.205), ["LOW 9", "B9CC", "PAR T", "2 PUTT", "HOP 18", "FORE U"][style as usize % 6]);
+    // Where that of any other car would be, so that whoever takes it has theirs in the same place.
+    let at = plate::place(sim::CarKind::Sedan) - Vec3::Y * LOWER;
+    plate::plain(&mut m, at, ["LOW 9", "B9CC", "PAR T", "2 PUTT", "HOP 18", "FORE U"][style as usize % 6], 0.066, CHROME);
     // Two crossed clubs and a ball across the bonnet.
     for side in [-1.0_f32, 1.0] {
         let y = |z: f32| bodywork::curve(hull.belt, z) + 0.034;

@@ -29,6 +29,8 @@ const HEADREST: Tube = Tube {
 /// Middle of the front and back wheels.
 const AXLES: (f32, f32) = (-2.85, 2.75);
 
+const NUMBER_PLATE: Vec3 = Vec3::new(0.0, 0.305, 4.553);
+
 pub fn make() -> Make {
     Make {
         paint: SALT,
@@ -42,7 +44,7 @@ pub fn make() -> Make {
         rear: (0.79, AXLES.1, 0.42, 0.26),
         hollow: (0.40, -0.48, 0.92),
         room: (0.24, 0.86, 1.50, 0.78),
-        plate: v(0.0, 0.33, 4.60),
+        plate: NUMBER_PLATE,
         mirror: v(0.70, 1.06, -0.378),
         open: true,
         body,
@@ -157,10 +159,11 @@ fn body(paint: Rgb) -> Shape {
     pipe.lathe(Vec3::ZERO, &[(0.26, -0.12), (0.25, 0.10), (0.215, 0.10), (0.18, -0.10)], 20, |i| if i < 2 { CHROME } else { 0x3B3156 });
     pipe.glowing().lathe(Vec3::ZERO, &[(0.19, -0.06), (0.11, -0.05), (0.0, -0.05)], 20, |i| if i == 0 { 0xF58B3C } else { 0xFFDFA0 });
     m.add(&pipe, Transform::from_xyz(0.0, 0.58, 4.50).with_rotation(Quat::from_rotation_x(PI / 2.0)));
-    m.cube(v(0.0, 0.33, 4.44), v(0.56, 0.18, 0.28), SEAL);
-    for x in [-0.23, 0.23] {
-        m.cube(v(x, 0.33, 4.45), v(0.05, 0.19, 0.29), ACCENT);
+    m.cube(v(0.0, 0.30, 4.44), v(0.76, 0.24, 0.28), 0x55506E);
+    for x in [-0.33, 0.33] {
+        m.cube(v(x, 0.30, 4.442), v(0.05, 0.25, 0.29), ACCENT);
     }
+    crate::plate::pocket(&mut m, NUMBER_PLATE, CHROME);
     // Its name along the sill, on white whatever its paint is.
     HULL.wear(&mut m, &livery::field((3.10, 0.235), 0.02, PLATE), (0.372, -0.10), livery::FIELD);
     let mut name = Shape::new();
