@@ -196,9 +196,12 @@ fn dots(pixel: vec2<f32>, amount: f32) -> f32 {
     return 1.0 - smoothstep(r - 0.12, r + 0.12, d);
 }
 
+// The same as `REACH` in `shade`.
+const GLOW_REACH: f32 = 2000.0;
+
 // The light from under a car: brightest along the sills, then two steps down, and dots where it ends. The
 // radius of the lamp also says which way the car looks and how large it is, see `shade::glow`.
-fn from_below(code: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 {
+fn from_below(code: f32, steep: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 {
     let all = floor((code - 3.0) * 1048576.0 + 0.5);
     let yaw = floor(all / 256.0) / 4096.0 * 3.14159265;
     let size = all % 256.0;
@@ -215,8 +218,8 @@ fn from_below(code: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> 
     }
     let edge = 0.32 * dots(pixel, (1.45 - out) * 1.5) * step(0.95, out);
     // From the slope it lies on, or it would end at a straight line up and down the hill.
-    // No road is that steep, but a wing on a car may be.
-    let near = step(abs(dot(to, normal)), 0.4) * step(abs(to.y), 0.25 + 0.36 * length(to.xz));
+    // A wing on the car itself may be just as steep, but is high above the plane of its wheels.
+    let near = step(abs(dot(to, normal)), 0.4) * step(abs(to.y - steep * dot(to.xz, ahead)), 0.5);
     return near * (0.42 * step(out, 0.95) + 0.55 * step(out, 0.55) + 0.85 * step(out, 0.22) + edge);
 }
 
@@ -239,7 +242,7 @@ fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<
         let to = world - place.xyz;
         if place.w > 2.9 {
             // By day there is not much to see of it.
-            sum += tint.rgb * from_below(place.w, to, normal, pixel) * mix(0.75, 1.0, clamp(look.light.a * 2.5, 0.0, 1.0)) * pale;
+            sum += tint.rgb * from_below(place.w, inverseSqrt(tint.w) - GLOW_REACH, to, normal, pixel) * mix(0.75, 1.0, clamp(look.light.a * 2.5, 0.0, 1.0)) * pale;
             continue;
         }
         // See `balls::light`.

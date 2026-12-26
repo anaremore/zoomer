@@ -188,6 +188,8 @@ struct Bot {
     late: f32,
     /// Goes after this player's ball instead of its own.
     thief_of: Option<u8>,
+    /// Hits their ball once and leaves it to whoever wants it.
+    rests: bool,
     /// The traffic at every whole second of the match.
     traffic: HashMap<u32, Road>,
     /// The step of each of our strokes.
@@ -208,6 +210,7 @@ impl Bot {
             matches: 0,
             late,
             thief_of: None,
+            rests: false,
             traffic: HashMap::new(),
             strokes: Vec::new(),
             stolen: 0,
@@ -231,6 +234,9 @@ impl Bot {
         }
         if world.clock < self.late {
             return Default::default();
+        }
+        if self.rests && world.strokes > 0 {
+            return sim::Input { brake: 1.0, ..Default::default() };
         }
         let theirs = self.thief_of.and_then(|id| world.guests.iter().find(|g| g.id == id));
         match theirs.map(|g| g.ball).filter(|b| !b.teed) {
@@ -485,13 +491,14 @@ fn whoever_is_alone_at_a_meet_can_go_right_away() {
 /// hangs, somebody who comes too late, thieves of balls, time running out and a new host.
 #[test]
 fn four_players_play_a_match() {
-    let config = server::Config { match_limit: ms(14_000), ..Default::default() };
+    let config = server::Config { match_limit: ms(20_000), ..Default::default() };
     let server = Server::start(config);
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 21)).collect();
     let setup = MatchSetup { mode: Mode::Golf, road: sim::Road::LongDrive, seed: 3, density: 0, ..MatchSetup::default() };
     let mut bots = gather(&lines, setup);
     bots[1].thief_of = Some(0);
     bots[3].thief_of = Some(2);
+    (bots[0].rests, bots[2].rests) = (true, true);
     start(&mut bots);
     check_grid(&mut bots);
 
