@@ -208,6 +208,7 @@ pub fn road_name(road: sim::Road) -> &'static str {
 /// Cut Up is a mode for whoever plays it, and a road in the rules.
 pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
     match mode {
+        _ if road == sim::Road::PuttPalace => "Mini Golf",
         _ if road == sim::Road::CutUp => "Cut Up",
         _ if road == sim::Road::Downhill => "Downhill",
         _ if road.is_meet() => "Car Meet",
@@ -352,10 +353,10 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1, v.menu.laying_out),
-        if s.is_cut_up() || s.is_downhill() { fact("Course", road_name(s.road).into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
+        if s.is_cut_up() || s.is_downhill() || s.is_putt() { fact("Course", road_name(s.road).into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
-    .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))))
+    .kids([rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))])
     // At a meet the line about the place says it already.
     .kids((!s.is_meet()).then(|| medium(mode_rule(s), 20.0, DIM).inset()));
     // No traffic on the putting course, and no race.

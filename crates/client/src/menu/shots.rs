@@ -2570,14 +2570,7 @@ fn ends() -> Vec<Step> {
         Click(Id::NextCourse, 0.5),
         Release,
         Wait(0.5),
-        Check("after the last one come the nine holes", |w| page(w).is_none() && game(w).world.putt.is_some()),
-        Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
-        // A show around the hole makes the film longer.
-        Wait(11.0),
-        Click(Id::NextCourse, 0.5),
-        Release,
-        Wait(0.5),
-        Check("and then the quarry, as it was before", |w| {
+        Check("after it comes the quarry, as the nine holes are a mode of their own", |w| {
             game(w).road == sim::Road::QuarryDrop && game(w).mode == Mode::Race && game(w).density == 1
         }),
         Do(|w| ends_with(w, End { road: sim::Road::QuarryDrop, ..default() })),
@@ -2834,6 +2827,7 @@ fn cut_up() -> Vec<Step> {
         Click(Id::Solo, 0.5),
         Release,
         Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
+        Key(KeyCode::ArrowRight),
         Key(KeyCode::ArrowRight),
         Key(KeyCode::ArrowRight),
         Wait(4.0),
@@ -3188,7 +3182,7 @@ fn mini_golf() -> Vec<Step> {
     const UP: Step = Key(ArrowUp);
     const LEFT: Step = Key(ArrowLeft);
     const RIGHT: Step = Key(ArrowRight);
-    const ROAD: Step = Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Road));
+    const MODE: Step = Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode));
     const ENTER: Step = Key(Enter);
     const ESC: Step = Key(Escape);
     vec![
@@ -3199,15 +3193,11 @@ fn mini_golf() -> Vec<Step> {
         // Alone.
         Click(Id::Solo, 0.5),
         Release,
-        ROAD,
-        // Past the airport, the film studio and the quarry.
-        LEFT,
-        LEFT,
-        LEFT,
-        LEFT,
+        MODE,
+        RIGHT,
         // It is laid out once somebody stays with it.
         Wait(3.5),
-        Check("left of the last three courses are the nine holes, for golf without traffic", |w| {
+        Check("the mode after golf is mini golf, on its own course and without traffic", |w| {
             let (s, g) = (settings(w).solo, &game(w).world);
             s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
         }),
@@ -3223,14 +3213,14 @@ fn mini_golf() -> Vec<Step> {
         Shot("putt-setup-any-car"),
         Click(Id::Carts, 0.95),
         Release,
-        ROAD,
-        RIGHT,
+        MODE,
+        LEFT,
         Wait(3.5),
-        Check("and the next course has its own rules again", |w| {
+        Check("and golf has its own rules again", |w| {
             game(w).world.putt.is_none() && game(w).world.car.kind == settings(w).car
         }),
-        ROAD,
-        LEFT,
+        MODE,
+        RIGHT,
         Click(Id::Start, 0.5),
         Release,
         Check("nine holes begin", |w| page(w).is_none() && game(w).world.putt.is_some() && !game(w).bot),
@@ -3272,7 +3262,6 @@ fn mini_golf() -> Vec<Step> {
         }),
         Shot("putt-end"),
         Check("with buttons under it", |w| page(w) == Some(Page::Finish) && focus(w) == Some(Id::Restart)),
-        RIGHT,
         RIGHT,
         RIGHT,
         Check("side by side", |w| focus(w) == Some(Id::QuitToMenu)),
@@ -3390,6 +3379,8 @@ fn party_night() -> Vec<Step> {
         Click(Id::Mode, 0.95),
         Release,
         Check("the next mode after it is the meet", |w| w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.is_meet())),
+        Click(Id::Mode, 0.5),
+        Release,
         Click(Id::Mode, 0.5),
         Release,
         Click(Id::Mode, 0.5),
