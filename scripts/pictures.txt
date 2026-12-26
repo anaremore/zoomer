@@ -12,13 +12,13 @@ banner          road=0 at=600 after=1 car=0 driver=1 ball=14 from=-2.6,0.9,-6,0.
 golf            road=0 seed=3 at=540 ball=178 car=1 driver=4 traffic=3 calm after=3.4 on=ball from=-2.2,0.2,6.2,0.55,0.85,-8,40
 drift           race calm road=1 seed=3 traffic=0 at=1150 after=3.4 car=1 driver=2 x=-1.8 slide=0.6 from=3.8,1.0,6,-0.3,0.8,0,50
 crash           race road=1 seed=9 traffic=2 brutal act=doom bare car=4 driver=1 after=11.5
-on-foot         race road=4 at=600 act=stroll after=17
+on-foot         race road=4 at=800 act=stroll after=12
 cut-up          race road=6 seed=2 car=1 driver=3 at=1400 after=6 from=1.9,0.8,-5,-0.2,1.1,10,62
 quarry-drop     race road=7 at=990 car=5 driver=2 x=-4 after=1.6 from=-6,-0.6,8,0,1.4,0,44
 movie-studio    race road=8 at=1165 traffic=0 car=1 driver=4 x=0 after=2.6 from=1.3,0.5,-5.5,0,6,20,80
 downhill        race road=9 at=900 after=4 car=3 driver=2 from=3.0,0.9,6,-0.3,1.0,0,54
 putt-palace     road=5 hole=3 after=2.5 car=16 driver=1 any on=ball from=1.6,0.9,-4.4,0,1.2,8,62
-bikes           race calm road=4 car=18 driver=2 traffic=1 at=900 speed=30 trick=0,30,1,1 after=2.8 clip=1.35 from=3.4,0.6,2.6,0,1.1,0,46
+bikes           race calm road=4 car=18 driver=2 traffic=0 at=1200 speed=30 trick=0,30,1,1 after=2.8 clip=0.65 from=3.4,0.6,2.6,0,1.1,0,46
 # Of a clip the last frame is taken, so that nothing that was just put there is blurred.
 casino          bare race road=11 view=0 car=15 drive=0,-190,0,0 after=4 spot=8,2.2,-104,20,3.4,-97,70
 mall            bare race road=10 view=0 car=15 drive=-2,-131,2.4,0 with=11,5,1,0.4,0,0,3;14,-5,1,0.9,0,0,5 spot=1,1.5,-139,1,4.2,-104,58 after=4 clip=1.5
