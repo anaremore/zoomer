@@ -181,6 +181,14 @@ impl Hull {
             };
             m.skin(&[ring(0.0, -0.02), ring(0.0, 0.022), ring(0.045, 0.018), ring(0.055, -0.03)], |_, _| Some(SEAL));
             let w = self.half.0;
+            // The well: from the lip straight in, down to the sill at both ends, and a wall behind the wheel. Without it
+            // one looks past the darkness into the empty body.
+            let lip = ring(0.0, -0.02);
+            let ends = |k: usize| v(lip[k].x, self.sill, lip[k].z);
+            let edge: Vec<Vec3> = [ends(0)].into_iter().chain(lip.iter().copied()).chain([ends(14)]).collect();
+            let deep: Vec<Vec3> = edge.iter().map(|p| p.with_x(w * 0.905)).collect();
+            let foot: Vec<Vec3> = deep.iter().map(|p| p.with_y(self.sill)).collect();
+            m.skin(&[foot, deep, edge], |_, _| Some(RUBBER));
             m.block_at(w * 0.66, (self.sill, self.axle + r * 0.98), (w * 0.24, at - r * 0.98, at + r * 0.98), (w * 0.24, at - r * 0.8, at + r * 0.8), RUBBER);
         }
         // The underside.
