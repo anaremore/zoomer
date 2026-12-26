@@ -42,7 +42,7 @@ pub struct View<'a> {
     pub updates: &'a Updates,
     /// Somebody else's round is on.
     pub watching: bool,
-    /// In front of the mall, or at one of the other places for that.
+    /// In front of the mall or at the casino.
     pub meets: bool,
     /// On a motorcycle, in the middle of a round.
     pub rides: bool,
