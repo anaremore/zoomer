@@ -7,6 +7,7 @@ use sim::CarKind;
 use super::seat::{self, Room};
 use crate::{
     art::{Rgb, Shape},
+    bodywork::Top,
     fleet, garage,
     panels::{self, shade},
     scene::CHROME,
@@ -51,10 +52,14 @@ pub fn build(kind: CarKind, paint: Rgb) -> Shape {
     if let Some(top) = fleet::windows(kind) {
         // The posts, which are left out in front of the driver, and what is over their head.
         top.lining(&mut m, eye.z + 0.20, shade(shell, 1.1));
-        let (w, _, back) = top.high;
-        let (front, y) = (eye.z - 0.10, top.y.1 - 0.066);
-        let p = |x: f32, z: f32| Vec3::new(x * w, y, z);
-        m.quad(p(-1.0, front), p(1.0, front), p(1.0, back), p(-1.0, back), shade(shell, 1.28));
+        let (w, front, back) = top.high;
+        // Right up to the edge of the roof over the windshield, and as round, or they would see the sky in between.
+        let half = Top::ring((w, front - 0.012, back), top.y.1 - 0.066, 0.16);
+        for two in half.windows(2) {
+            let [a, b] = [two[0], two[1]];
+            let across = |p: Vec3| Vec3::new(-p.x, p.y, p.z);
+            m.quad(across(b), b, a, across(a), shade(shell, 1.28));
+        }
     }
     m
 }
