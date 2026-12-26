@@ -28,6 +28,8 @@ const QUIET: f32 = 9.0;
 const MINT: Color = Color::srgb(0.62, 0.85, 0.745);
 /// Of the police radio.
 const BLUE: Color = Color::srgb(0.18, 0.26, 0.55);
+/// Of the vest that Phil wears.
+const VEST: Color = Color::srgb(0.95, 0.60, 0.30);
 /// How many times more likely a normal line is than a rare one.
 const COMMON: usize = 6;
 
@@ -72,10 +74,20 @@ pub enum Moment {
     Busted,
     Away,
     Outlasted,
+    /// Odd jobs at the mall, for Phil: the four of them, what goes wrong, and the end of one.
+    Slide,
+    Errand,
+    Parking,
+    Rounds,
+    Late,
+    Spilt,
+    Scratched,
+    Paid,
+    Tomorrow,
 }
 
 impl Moment {
-    const ALL: [Moment; 32] = [
+    const ALL: [Moment; 41] = [
         Moment::Start,
         Moment::Whiff,
         Moment::Hit,
@@ -108,6 +120,15 @@ impl Moment {
         Moment::Busted,
         Moment::Away,
         Moment::Outlasted,
+        Moment::Slide,
+        Moment::Errand,
+        Moment::Parking,
+        Moment::Rounds,
+        Moment::Late,
+        Moment::Spilt,
+        Moment::Scratched,
+        Moment::Paid,
+        Moment::Tomorrow,
     ];
 
     /// As written in `lines.txt`.
@@ -145,6 +166,15 @@ impl Moment {
             Moment::Busted => "busted",
             Moment::Away => "away",
             Moment::Outlasted => "outlasted",
+            Moment::Slide => "slide",
+            Moment::Errand => "errand",
+            Moment::Parking => "parking",
+            Moment::Rounds => "rounds",
+            Moment::Late => "late",
+            Moment::Spilt => "spilt",
+            Moment::Scratched => "scratched",
+            Moment::Paid => "paid",
+            Moment::Tomorrow => "tomorrow",
         }
     }
 
@@ -181,6 +211,8 @@ pub enum Who {
     Stranger,
     /// The police radio, in Getaway.
     Dispatch,
+    /// Phil Lott, who minds the lot of the mall.
+    Phil,
     /// The driver of a legendary car.
     Legend(CarKind),
 }
@@ -206,6 +238,7 @@ fn read(text: &'static str) -> Vec<Line> {
                 "crew" => Some(Who::Crew),
                 "stranger" => Some(Who::Stranger),
                 "dispatch" => Some(Who::Dispatch),
+                "phil" => Some(Who::Phil),
                 _ => driver.map(|i| Who::Driver(i as u8)).or_else(|| legends::drivers::named(name).map(Who::Legend)),
             };
             continue;
@@ -498,6 +531,7 @@ fn caption(
         Who::Crew => ("The Back Nine Car Club", MINT, INK, INK, MINT),
         Who::Stranger => ("The owner of that car", CREAM, INK, INK, CREAM),
         Who::Dispatch => ("Police radio", BLUE, CREAM, CREAM, INK),
+        Who::Phil => ("Phil Lott, parking", VEST, INK, INK, CREAM),
         Who::Legend(car) => (legends::drivers::name(car), CREAM, INK, ACCENT, INK),
     };
     if words.0.0 != line.text {

@@ -7,7 +7,7 @@ use sim::{
 };
 
 use crate::{
-    lot::casino::table,
+    lot::{casino::table, jobs},
     Game, SPACINGS,
     bests::{self, Kind},
     binds::{Action, Group, Labels, Names},
@@ -433,7 +433,7 @@ fn text(
         *offered += steps;
         *has_walked |= *offered > 15 * sim::TICK_RATE;
     }
-    let advice = table::prompt(&game, &session, &settings, names).or(advice);
+    let advice = table::prompt(&game, &session, &settings, names).or_else(|| jobs::prompt(&game, names)).or(advice);
     let whose = game.shows().map(|who| format!("{who}'s round"));
     let whose = whose.or_else(|| Some(format!("Trying {}", crate::shop::tried(settings.trial?)?)));
     // Lying in the road, and since when.
@@ -633,7 +633,7 @@ fn welcome(road: Road, cards: bool) -> &'static str {
     match road {
         Road::Casino if cards => "Park and walk in. Cards and slots, only ever for style points",
         Road::Casino => "Park, walk in and have a look around",
-        _ => "Nothing to win here. Show your car, turn circles, say hello",
+        _ => "Show your car, turn circles, say hello. Phil at the doors has a job a day",
     }
 }
 

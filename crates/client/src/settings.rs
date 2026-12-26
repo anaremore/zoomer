@@ -192,6 +192,8 @@ pub struct Settings {
     /// How it goes in the casino, and whether there are cards in it at all.
     pub evening: Evening,
     pub cards: bool,
+    /// The day of the last odd job at the mall that was paid. See `lot::jobs`.
+    pub odd_job: u32,
     /// Keys of what has been bought, also of things this version doesn't know.
     pub bought: Vec<String>,
     /// What is where on the wheel of emotes.
@@ -312,6 +314,7 @@ impl Default for Settings {
             style_points: 0,
             on_table: 0,
             evening: Evening::default(),
+            odd_job: 0,
             cards: true,
             bought: Vec::new(),
             emotes: emotes::USUAL,
@@ -687,7 +690,7 @@ impl Settings {
         let later: String = self.later.iter().map(|l| format!("{l}\n")).collect();
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
-             introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\ncasino = {}\ncasino_evening = \"{}\"\n\
+             introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\ncasino = {}\ncasino_evening = \"{}\"\nodd_job = {}\n\
              bought = \"{}\"\nwearing = \"{}\"\n{looks}emotes = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\ndaily = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\ncut_up_best = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
@@ -707,6 +710,7 @@ impl Settings {
             self.style_points,
             self.cards,
             self.evening.to_text(),
+            self.odd_job,
             self.bought.join(" "),
             self.outfit().wear.to_text(),
             emotes::to_text(&self.emotes),
@@ -817,6 +821,7 @@ impl Settings {
                 }
                 "style_points" => set(&mut s.style_points, plain.parse().ok()),
                 "casino" => set(&mut s.cards, plain.parse().ok()),
+                "odd_job" => set(&mut s.odd_job, plain.parse().ok()),
                 "casino_evening" => set(&mut s.evening, unquote(value).map(|v| Evening::from_text(&v))),
                 "bought" => set(&mut s.bought, unquote(value).map(|v| shop::read_bought(&v))),
                 "wearing" => set(&mut wearing, unquote(value).map(|v| Wear::from_text(&v))),
@@ -1194,6 +1199,7 @@ mod tests {
             style_points: 20_000_001,
             on_table: 0,
             evening: Evening::from_text("1798000000 1797000000 850"),
+            odd_job: 20_813,
             cards: false,
             // One of these is from the future.
             bought: ["shark", "jetpack_9", "horn_goat"].map(String::from).to_vec(),

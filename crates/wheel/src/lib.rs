@@ -18,6 +18,8 @@ use std::{
 
 use limiter::Limiter;
 
+pub use sdl::day_here;
+
 const TICK: Duration = Duration::from_millis(2);
 /// Force is cut when the game has been silent for this long.
 pub const WATCHDOG: Duration = Duration::from_millis(150);

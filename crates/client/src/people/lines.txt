@@ -14,6 +14,8 @@
 # For dispatch, the police radio in Getaway: heist (it begins), bag (one fell out), swap (another car),
 # lost (nobody sees them), spikes, flat (they worked), van (it came), close (nearly busted), busted,
 # away and outlasted (time was up).
+# For phil, who has the odd jobs at the mall: slide, errand, parking and rounds (the four of them), late (time ran
+# out), spilt (the pizza), scratched (a car), paid, and tomorrow (they have done today's).
 #
 # Joke about the driving, never about who somebody is. No real people or brands.
 
@@ -448,3 +450,32 @@ escape: Slow wins. Fast crashes. Good night.
 robbed: Hey! At least hit the switches right!
 robbed: Wave at people! She likes it when you wave!
 robbed: Wax her Sundays! Promise me!
+
+[phil]
+slide: Ten years I've swept this lot. Give me something to sweep.
+slide: The new asphalt has no marks yet. It looks unloved.
+slide: Go sideways for a while. I'll say it was the wind.
+errand: The truck has three orders and no wheels to spare. Go!
+errand: Three pizzas. They were hot when I started talking.
+errand: Take the pizzas round. Eat one and I'll know.
+parking: One space left, and nobody dares. Show them how.
+parking: See that gap? It has made grown people cry.
+parking: Put it in the gap. Both neighbors are asleep.
+rounds: Six lamps to check, and my knees say no.
+rounds: Count the lamps for me. There were six yesterday.
+rounds: Look in on my lamps. Quickly, they get lonely.
+late: Too slow. Even I would've been faster. Almost.
+late: Time's up. Have another go, I'm here all night.
+late: That took a while. I've grown a second moustache.
+spilt: That's a calzone now. Fetch three new ones.
+spilt: I heard cheese. Back to the truck with you.
+spilt: Pizza is round. It wasn't meant to roll.
+scratched: I heard that. So did the owner. Out, and again.
+scratched: That's a kiss, not parking. Once more.
+scratched: By ear is for pianos. Try it again.
+paid: Beautiful. Here, from the lost and found.
+paid: That's the best thing I've seen since the fountain.
+paid: Done! Don't tell the mall that I pay people.
+tomorrow: That was all for today. Tomorrow I'll have more.
+tomorrow: Nothing left to do but stand here. I'm good at it.
+tomorrow: You've done today's. Go and enjoy the asphalt.

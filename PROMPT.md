@@ -964,6 +964,8 @@ In this order, after the first release:
   map. A long-term direction, so don't build for it now beyond the separation above.
 - Lifetime style points, saved on each player's PC, buy cosmetics: paint, wheels,
   balls, ball trails, and hit effects. Cosmetics never change how the game plays.
+- Decided: at the mall somebody has one odd job a day for everybody. It pays once, and there are no streaks:
+  whoever misses a day loses nothing.
 - The shop has four tabs, Car, Extras, Driver and Ball, with groups under headings, and shows all
   of it, only what is theirs, or what they can afford.
 - Decided: a thing is bought once and fits every car, but every car and bike remembers what was put on it. Ball,

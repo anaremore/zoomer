@@ -4,7 +4,7 @@
 //! what stands on the lot before it. It is all around the start grid, whose cars look at the front of the mall. The road is
 //! straight there, so a place on the lot is `(x, y, -s)` in the world. All names and signs are made up.
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::{f32::consts::{FRAC_PI_2, PI, TAU}, ops::Not};
 
 use bevy::prelude::*;
 use sim::{CarKind, Kind, Road, meet};
@@ -28,6 +28,7 @@ pub mod casino;
 mod craft;
 mod fronts;
 mod gas;
+pub mod jobs;
 pub mod shops;
 mod staff;
 mod stage;
@@ -331,9 +332,11 @@ pub fn crowd() -> Vec<Vec<Seat>> {
         let at = stand(x, HIGH, meet::TO + 1.0 + r(2) * 1.6, PI + (r(3) - 0.5) * 0.8 + x * 0.008);
         // Around the stage hardly anybody can stand still.
         let near = (x - meet::BOOTH.x).abs() < 16.0;
-        Seat::new(who(i + 100), at, if near { [Way::Dance, Way::Nod, Way::Dance][i as usize % 3] } else { WAYS[(i as usize * 4 + 1) % WAYS.len()] })
+        let seat = Seat::new(who(i + 100), at, if near { [Way::Dance, Way::Nod, Way::Dance][i as usize % 3] } else { WAYS[(i as usize * 4 + 1) % WAYS.len()] });
+        // Phil and his desk need some room.
+        (jobs::PHIL.0 - 3.4..jobs::PHIL.0 + 2.2).contains(&x).not().then_some(seat)
     });
-    vec![left, right, front.collect()].into_iter().map(|all: Vec<Seat>| all.into_iter().map(|it| it.simpler(0.008)).collect()).collect()
+    vec![left, right, front.flatten().collect()].into_iter().map(|all: Vec<Seat>| all.into_iter().map(|it| it.simpler(0.008)).collect()).collect()
 }
 
 // --------------------------------------------------------------- What moves

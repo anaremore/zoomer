@@ -5,7 +5,7 @@ use crate::{scene::CHROME, signs::{self, Corner}};
 
 /// Each of them by itself, to look for places that flicker and to count what they cost.
 #[cfg(test)]
-pub const MADE: [(&str, fn(&mut Shape)); 5] = [("pizza truck", truck::truck), ("stage", stage::stage), ("gas station", gas::station), ("lamps and trees", lamps_and_trees), ("edges", edges)];
+pub const MADE: [(&str, fn(&mut Shape)); 6] = [("Phil's desk", jobs::desk), ("pizza truck", truck::truck), ("stage", stage::stage), ("gas station", gas::station), ("lamps and trees", lamps_and_trees), ("edges", edges)];
 
 /// What stands out on the lot: the gas station, the pizza truck and the booth.
 pub fn stands(m: &mut Shape, lamps: &mut Vec<Lamp>) {

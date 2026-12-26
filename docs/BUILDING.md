@@ -70,6 +70,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 - Car Meet, the lot in front of a mall: everything solid there is in the tables at the top of `crates/sim/src/meet.rs`, who comes and
   goes is in `crates/server/src/rooms/lot.rs`, and what it looks like in `crates/client/src/lot`. It is in neither `Road::ALL` nor
   `Road::EVERY`: `cargo run -- --road 10 --race`.
+- Phil's odd jobs at the mall are only in the client: `crates/client/src/lot/jobs`. The rules, places and times are in `mod.rs`, what he
+  says under `[phil]` in `people/lines.txt`. Nothing of it is sent. To see one: `job=2,1` in a list of postcards.
 - The Lucky Lie, the casino: `crates/sim/src/casino.rs` says what is solid, `crates/client/src/lot/casino` what it looks like. The rules of
   the games are in `crates/protocol/src/{cards,poker,slots}.rs`, the server deals in the files of the same names in `crates/server/src/rooms`, and
   `crates/client/src/lot/casino/table.rs` is the buttons and the money for all of them, with the limit of an evening: `cargo run -- --net-alone --road 11 --race`.

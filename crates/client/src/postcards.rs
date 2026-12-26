@@ -51,6 +51,8 @@
 //!   so that many seconds into the clip. From 12 to 15 it is Top Dollah: 12 is his jackpot, 15 gives the stake back,
 //!   and 13 and 14 are three keys. He is hit 6 and 10 seconds after the pull, up into his garage or back down, so
 //!   `pulls=-5` shows the open driveway with its first choice, `pulls=-7` how he rolls, and `pulls=-9` the second one
+//! - `job=1,2`: at the mall, the odd job of the first, second, third or fourth day, and how much of it is done.
+//!   0 is before Phil has told us. With `talk` he says what it is
 //! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap. Then come the
 //!   mountain, the canyon, the boulevard and the rough side. With `chase` the Getaway there has that scenery
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
@@ -77,7 +79,8 @@ use crate::{
     hud::Hud,
     net::{Player, Remote, Request, Room, Session, Status},
     offscreen::Canvas,
-    people::{Slot, cast},
+    lot::jobs::Jobs,
+    people::{Slot, barks::{Barks, Who}, cast},
     scene::Still,
     settings::{Settings, View},
     shop,
@@ -135,6 +138,7 @@ struct Card {
     time: u32,
     bots: u8,
     chase: bool,
+    job: Option<[f32; 2]>,
     on: String,
     pans: bool,
     slow: Option<[f32; 3]>,
@@ -234,6 +238,7 @@ impl Card {
                 "afoot" => c.afoot = numbers(value)?,
                 "walks" => c.walks = numbers(value)?,
                 "punch" => c.punch = Some(number(value)?),
+                "job" => c.job = numbers(value)?,
                 "glance" => c.glance = numbers(value)?,
                 "drive" => c.drive = numbers(value)?,
                 "trick" => c.trick = list(value)?,
@@ -675,6 +680,7 @@ fn take(
     mut requests: MessageWriter<Request>,
     (mut exit, warming): (MessageWriter<AppExit>, Res<crate::warm::Warming>),
     mut events: MessageWriter<GameEvent>,
+    (mut jobs, mut barks): (ResMut<Jobs>, ResMut<Barks>),
 ) {
     let rack = &mut *rack;
     if rack.films {
@@ -755,7 +761,7 @@ fn take(
             _ => game.begin(setup, settings.car, true),
         }
         // Crashes behind the menus have no replay.
-        game.backdrop = card.act.is_empty();
+        game.backdrop = card.act.is_empty() && card.job.is_none();
         if card.at > 0.0 {
             game.world.car.speed = 40.0;
         }
@@ -785,6 +791,12 @@ fn take(
         if card.hole > 0 {
             game.world.phase = sim::Phase::Playing;
             game.world.go_to_hole(card.hole - 1, 0);
+        }
+    }
+    if let Some([day, on]) = card.job {
+        jobs.show(day as u32, on as usize);
+        if frame == 2 && card.talk && let Some(moment) = jobs.told() {
+            barks.say(Who::Phil, moment);
         }
     }
     if card.bots > 0 {

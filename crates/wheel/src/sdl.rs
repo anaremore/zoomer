@@ -14,6 +14,16 @@ fn error(what: &str) -> String {
     format!("{what}: {msg}")
 }
 
+/// Days since 1970 as the calendar on the wall here has them, so that a new one begins at midnight.
+/// This one may be called on any thread, and before `init`.
+pub fn day_here() -> u32 {
+    let (mut now, mut date) = (SDL_Time::default(), SDL_DateTime::default());
+    let known = unsafe { SDL_GetCurrentTime(&mut now) && SDL_TimeToDateTime(now, &mut date, true) };
+    let here = if known { i64::from(date.utc_offset) } else { 0 };
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    ((seconds + here) / 86_400).max(0) as u32
+}
+
 /// `PhantomData<*mut ()>` keeps this from being sent to another thread.
 pub struct Sdl(PhantomData<*mut ()>);
 

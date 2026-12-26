@@ -61,7 +61,8 @@ Read this before you add a page, a message, a line of text or a sound. How the w
 - A line right under a row, or about what a thing costs, has no full stop at its end. Notes about a whole page have one.
 - One thing has one name: a lobby is never a room. The button is Go again, and the way out is Main menu.
 - Numbers of a thousand and more have a comma. Speeds and distances follow the player's setting.
-- Every mode pays style points for driving, even for a bad round. Meets are the one exception: only cards and slots move points there.
+- Every mode pays style points for driving, even for a bad round. Meets are the one exception: only cards, slots and
+  Phil's odd job of the day move points there.
 - **Cheeky, never cruel.** Jokes are about the driving, the ball and the course, never about who somebody is. No real people,
   brands or gangs on anything, no ethnic jokes, no drugs, no shootings.
 - Words beside a funny thing stay dry and official: PLEASE DO NOT WAKE HIM.

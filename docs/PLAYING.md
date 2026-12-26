@@ -184,10 +184,20 @@ Lie, a casino in the desert.
 - Cars of others only touch yours if contact is on. You can get out and walk, but there are no fists.
 - **Back to the lobby** in the menu ends it for everybody, and only the host has it. Anybody can leave.
 - Whoever does nothing at a meet with others for half an hour is let go.
-- Driving around there earns no style points, and nothing of it is on a leaderboard.
+- Driving around there earns no style points, and nothing of it is on a leaderboard. Phil pays, though: see below.
 
 At a meet you can have another of your cars at any time: X changes it where it stands, and so does "Car" in the menu. The shop
 is in that menu too, and the meet goes on while you look around.
+
+### Odd jobs at Fairway Mall
+
+Phil Lott minds the lot, and stands at his desk beside the doors of the mall. Walk up to him and he has one job for you each
+day: a long drift, three pizzas while they are hot, a tight space to park in, or a round of all six lamps against the clock.
+Whatever goes wrong, you can try again as often as you like.
+
+- It pays 1,000 style points, once a day. A new one comes at midnight where you live.
+- Everybody has the same one, and each of you does your own. It works alone too.
+- Nothing is counted up from day to day, so a day off costs you nothing.
 
 ### Cards and slots at The Lucky Lie
 
