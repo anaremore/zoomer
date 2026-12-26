@@ -633,8 +633,8 @@ fn script() -> Vec<Step> {
         Wait(17.0),
         Shot("setup-finish"),
         RIGHT,
-        // The one that takes longest to make.
-        Wait(6.0),
+        // The one that takes longest to make, on the few cores that the menu leaves for it.
+        Wait(10.0),
         Check("the third road goes through town by night", |w| {
             game(w).world.road == sim::Road::RoughSide
         }),
