@@ -54,7 +54,7 @@ pub fn body(paint: Rgb) -> Shape {
     hull.band(&mut m, (0.13, 0.27), 0.10, |z| z < -1.95, RUBBER);
     hull.band(&mut m, (0.17, 0.30), 0.05, |z| z > 1.95, RUBBER);
     hull.band(&mut m, (0.13, 0.20), 0.05, |z| z.abs() < 0.9, RUBBER);
-    mirror(&mut m, v(0.90, 0.93, -0.38), DARK);
+    mirror(&mut m, v(0.90, 0.90, -0.38), DARK);
     // Slim lamps that look sideways, like everything here.
     m.cube(v(0.62, 0.575, -2.235), v(0.52, 0.12, 0.05), RUBBER);
     lamp(&mut m, v(0.74, 0.575, -2.245), 0.05, true, LAMP);

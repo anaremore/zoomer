@@ -6,7 +6,7 @@ use std::f32::consts::PI;
 
 use crate::{
     art::{Rgb, Shape, Surface, scatter},
-    bodywork::{Frame, Hull, RUBBER, SEAL, Top, housing, lamp, mirror, v},
+    bodywork::{Frame, Hull, RUBBER, SEAL, Top, housing, lamp, mirror, mirror_from, v},
     garage::{SIREN, TAN},
     lettering::{Face, pressed},
     livery::{self, ink},
@@ -586,7 +586,7 @@ pub fn ice_cream(paint: Rgb) -> Shape {
     m.cube(v(0.78, 2.35, -1.17), v(0.10, 0.07, 0.03), AMBER);
     m.cube(v(0.80, 2.36, 2.50), v(0.12, 0.08, 0.03), AMBER);
     m.surface(Surface::Lit);
-    mirror(&mut m, v(0.94, 1.24, -2.12), paint);
+    mirror_from(&mut m, v(0.90, 1.10, -2.22), v(0.94, 1.34, -2.28), paint);
     m.mirrored();
 
     // The cab's own roof is a short lip under the box.

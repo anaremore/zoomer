@@ -372,7 +372,7 @@ fn woodie() -> Shape {
     coachwork(&mut m);
     m.cube(hull.on_side(0.08, 0.80) + Vec3::X * 0.03, Vec3::new(0.03, 0.03, 0.15), CHROME);
     hull.band(&mut m, (0.33, 0.47), 0.08, |z| z.abs() > 2.12, CHROME);
-    bodywork::mirror(&mut m, Vec3::new(0.86, 1.10, -0.55), SEAFOAM);
+    bodywork::mirror_from(&mut m, Vec3::new(0.76, 1.01, -0.55), Vec3::new(0.86, 1.16, -0.55), SEAFOAM);
     // Big round eyes, and small round lights at the back.
     m.surface(Surface::Lit);
     bodywork::lamp(&mut m, Vec3::new(0.62, 0.70, -2.43), 0.15, true, LAMP);

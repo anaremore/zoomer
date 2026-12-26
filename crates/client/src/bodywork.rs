@@ -499,11 +499,16 @@ pub fn grounded(m: &mut Shape, w: f32, l: f32) {
 }
 
 pub fn mirror(m: &mut Shape, at: Vec3, paint: Rgb) {
+    mirror_from(m, at - v(0.10, 0.09, 0.0), at, paint);
+}
+
+/// The same for a driver who sits high: its arm comes up from `foot`, as far as it takes to see it over the door.
+pub fn mirror_from(m: &mut Shape, foot: Vec3, at: Vec3, paint: Rgb) {
     m.surface(Surface::Paint);
     housing(m, at + v(0.10, 0.03, 0.0), DOOR_MIRROR, 0.10, paint);
     m.surface(Surface::Lit);
     // From the inside it is seen over the edge of the door, so it has to get there.
-    m.rod(at - v(0.10, 0.09, 0.0), at + v(0.06, 0.02, 0.0), 0.018, 5, SEAL);
+    m.rod(foot, at + v(0.06, 0.02, 0.0), 0.018, 5, SEAL);
 }
 
 /// Half the size of a mirror from edge to edge, and how round its corners are.
@@ -826,7 +831,7 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     for z in [-1.18, 0.02] {
         m.cube(hull.on_side(z, 0.80) + Vec3::X * 0.012, v(0.035, 0.035, 0.17), CHROME);
     }
-    mirror(&mut m, v(0.93, 1.36, -2.08), SEAL);
+    mirror_from(&mut m, v(0.83, 1.27, -2.08), v(0.93, 1.41, -2.08), SEAL);
     lamp(&mut m, v(0.62, 0.84, -2.65), 0.13, true, LAMP);
     // Lamps at the back, three in a frame.
     m.cube(v(0.80, 0.90, 2.64), v(0.21, 0.42, 0.06), SEAL);
@@ -912,9 +917,9 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     CAB.band(&mut cab, (0.50, 0.84), 0.10, |z| z < -0.6, CHROME);
     CAB.band(&mut cab, (1.26, 1.34), 0.014, |z| z.abs() < 0.85, stripe);
     lamp(&mut cab, v(0.86, 0.98, -1.19), 0.12, true, LAMP);
-    housing(&mut cab, v(1.38, 2.2, -0.86), CAB_MIRROR, 0.12, SEAL);
-    for y in [1.96, 2.44] {
-        cab.rod(v(1.1, y + 0.03, -0.82), v(1.34, y, -0.88), 0.018, 4, SEAL);
+    housing(&mut cab, v(1.38, 2.39, -0.86), CAB_MIRROR, 0.12, SEAL);
+    for (from, y) in [(1.99, 2.15), (2.62, 2.63)] {
+        cab.rod(v(1.08, from, -0.82), v(1.34, y, -0.88), 0.018, 4, SEAL);
     }
     cab.mirrored();
     cab.cube(v(0.0, 1.22, -1.2), v(1.3, 0.62, 0.05), RUBBER);
