@@ -140,6 +140,9 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   the seams are, and which kind of door it has. How people get in and out is in `entry.rs`, as places over time.
   `cargo run -- --doors DIR --only "0:out 0:in:back van:steal"` takes a picture of every third frame, and
   `rehearsal.rs` says what else it can do. `hood` cuts out the hood in the same way.
+- Words and numbers on cars are in `crates/client/src/livery.rs`. They are drawn flat, and `Hull::wear` or `livery::sides` bends
+  them onto the metal. `ink` picks a color that can be read on the paint, `parted` leaves room for the gap between two doors, and
+  `plain` is for traffic, with fewer triangles.
 - Repairs are in `crates/client/src/mend`. `acts.rs` says who has what in which hand and how far the part is, all from
   how much is done, so the rules alone decide how long it takes. `tools.rs` draws what they work with.
   `cargo run -- --repairs DIR --only "0:front-left=90 1:engine=90:near"` takes pictures, see `rehearsal.rs`.

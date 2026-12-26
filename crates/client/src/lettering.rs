@@ -201,7 +201,15 @@ pub fn letters(m: &mut Shape, text: &str, height: f32, color: Rgb) -> f32 {
 }
 
 pub fn letters_in(m: &mut Shape, face: Face, text: &str, height: f32, color: Rgb) -> f32 {
-    let (all, wide) = outline(face, text);
+    filled(m, outline(face, text), height, color)
+}
+
+/// The same for large letters that people stand right in front of, with rounder curves.
+pub fn letters_near(m: &mut Shape, face: Face, text: &str, height: f32, color: Rgb) -> f32 {
+    filled(m, traced(face, text, ROUND * 1.5, Some(LEVEL * 0.4)), height, color)
+}
+
+fn filled(m: &mut Shape, (all, wide): (Vec<Vec<(Vec2, Vec2)>>, f32), height: f32, color: Rgb) -> f32 {
     let size = height / DETAIL;
     for s in all.iter().flat_map(|edges| slices(edges)) {
         let [a, b, c, d] = corners(&s).map(|p| place(p, wide, size));

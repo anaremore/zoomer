@@ -132,7 +132,9 @@ fn body(paint: Rgb) -> Shape {
     m.block((0.86, 1.72), (0.055, 2.35, 4.40), (0.03, 3.62, 4.48), paint);
     m.block((1.50, 1.725), (0.045, 3.45, 4.47), (0.034, 3.615, 4.485), COBALT);
     m.surface(Surface::Lit);
-    on_both_sides(&mut m, "-3", 0.34, (0.062, 1.22, 3.92), COBALT);
+    // It leans in as it goes up, and so does its number.
+    let fin = |y: f32, _: f32| 0.055 - (y - 0.86) * 0.029;
+    livery::sides(&mut m, &livery::roundel("-3", 0.27, Face::Kanit, (SALT, COBALT)), (1.19, 3.95), 0.006, fin);
     m.glowing().sphere(v(0.0, 1.79, 4.02), v(0.075, 0.06, 0.13), (6, 10), |_, _| BEACON);
     m.cube(v(0.0, 1.28, 4.455), v(0.035, 0.62, 0.02), BEACON);
     m.surface(Surface::Lit);
@@ -145,7 +147,11 @@ fn body(paint: Rgb) -> Shape {
     for x in [-0.23, 0.23] {
         m.cube(v(x, 0.33, 4.45), v(0.05, 0.19, 0.29), ACCENT);
     }
-    on_both_sides(&mut m, "ALBATROSS", 0.20, (0.632, 0.40, -0.05), COBALT);
+    // Its name along the sill, on white whatever its paint is.
+    HULL.wear(&mut m, &livery::field((3.10, 0.235), 0.02, SALT), (0.372, -0.10), livery::FIELD);
+    let mut name = Shape::new();
+    name.add(&livery::spaced(Face::Deco, "ALBATROSS", 0.170, 2.10, COBALT), Transform::from_scale(v(1.30, 1.0, 1.0)));
+    HULL.wear(&mut m, &name, (0.375, -0.10), livery::WORDS);
     // The mouth: hardly one at all.
     m.surface(Surface::Lit).cube(v(0.0, 0.40, -4.56), v(0.10, 0.05, 0.06), RUBBER);
     // Seams of the long bonnet, and a badge.

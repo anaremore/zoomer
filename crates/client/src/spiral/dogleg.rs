@@ -10,8 +10,9 @@ use crate::{
     art::{Rgb, Shape, Surface},
     bodywork::{Hull, RUBBER, SEAL, Top, lamp, mirror, v},
     legends::{Underglow, tubes},
-    lettering::letters,
-    scene::{CHROME, DARK, LAMP, TAIL},
+    lettering::Face,
+    livery,
+    scene::{CHROME, DARK, LAMP, PAINT, TAIL},
 };
 
 pub const PEARL: Rgb = 0xF3F1FF;
@@ -96,14 +97,10 @@ pub fn body(paint: Rgb) -> Shape {
     for side in [-1.0, 1.0] {
         m.cube(v(side * 0.87, 1.22, 2.10), v(0.025, 0.17, 0.40), paint);
     }
-    for (text, size, y, z) in [("DOGLEG", 0.17, 0.545, 0.02), ("18", 0.17, 0.70, 1.93)] {
-        let mut words = Shape::new();
-        letters(&mut words, text, size, DARK);
-        for side in [-1.0, 1.0] {
-            let out = hull.on_side(z, 0.62).x + 0.014;
-            m.add(&words, Transform::from_xyz(side * out, y, z).with_rotation(Quat::from_rotation_y(side * PI / 2.0)));
-        }
-    }
+    // The name fills the light half of the door, and its number is on the ends of the wing.
+    hull.wear(&mut m, &livery::line(Face::Kanit, "DOGLEG", 0.145, 0.98, DARK), (0.315, 0.035), livery::WORDS);
+    let number = livery::line(Face::Kanit, "18", 0.105, 0.3, livery::ink(paint, DARK, PAINT));
+    livery::sides(&mut m, &number, (1.22, 2.10), 0.004, |_, _| 0.8825);
     for x in [-0.42, 0.12] {
         m.rod(v(x, 0.87, -0.68), v(x + 0.36, 0.92, -0.55), 0.009, 4, RUBBER);
     }
