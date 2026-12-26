@@ -950,10 +950,25 @@ fn door(v: &View, rows: Rows) -> Vec<El> {
         own = own.kids([
             space(10.0),
             rows.field(Id::Code, "Lobby code", &v.menu.code, "from a friend", 260.0),
-            if v.menu.code.is_empty() {
-                rows.waiting("Join", 40.0)
-            } else {
-                rows.button(Id::Join, "Join", 40.0)
+            {
+                let mut actions = line(10.0).kids([
+                    {
+                        let mut join = if v.menu.code.is_empty() {
+                            rows.waiting("Join", 40.0)
+                        } else {
+                            rows.button(Id::Join, "Join", 40.0)
+                        };
+                        (join.node.width, join.node.flex_grow) = (Val::Auto, 1.0);
+                        join
+                    },
+                    {
+                        let mut paste = rows.button(Id::PasteInvite, "Paste", 30.0);
+                        paste.node.width = Val::Auto;
+                        paste
+                    },
+                ]);
+                actions.node.width = percent(100);
+                actions
             },
         ]);
     }
@@ -1010,20 +1025,39 @@ const READABLE: &str = "Not encrypted: others on the way there can read password
 /// Which server to play on. The game knows none by itself.
 fn host(v: &View, rows: Rows) -> Vec<El> {
     let typed = &v.menu.host;
-    let fits = crate::net::known_as(typed).is_some();
+    let invite = super::parse_invite(typed);
+    let server = invite.as_ref().map_or(typed.as_str(), |(s, _)| s.as_str());
+    let fits = invite.is_some() || crate::net::known_as(typed).is_some();
     let (word, ink) = match typed.is_empty() {
-        true => ("Ask the friend you want to play with. Anybody can run a server.", DIM),
-        false if crate::net::is_readable(typed) => (READABLE, PINK),
+        true => ("Ask the friend you want to play with, or paste their invite.", DIM),
+        false if crate::net::is_readable(server) => (READABLE, PINK),
+        false if invite.is_some() => ("Joins that lobby on this server.", DIM),
         false if fits => ("Lobbies, friends and leaderboards are all on this server.", DIM),
         false => ("That doesn't look like an address.", PINK),
     };
+    let go = if invite.is_some() { "Join lobby" } else { "Go there" };
     vec![
         heading("WHICH SERVER?"),
         panel(860.0).kids([
             rows.field(Id::Host, "Address", typed, "golf.example.com", 600.0),
             medium(word, 22.0, ink).wrap(790.0).inset(),
             space(10.0),
-            if fits { rows.button(Id::Visit, "Go there", 46.0) } else { rows.waiting("Go there", 46.0) },
+            {
+                let mut actions = line(10.0).kids([
+                    {
+                        let mut button = if fits { rows.button(Id::Visit, go, 46.0) } else { rows.waiting(go, 46.0) };
+                        (button.node.width, button.node.flex_grow) = (Val::Auto, 1.0);
+                        button
+                    },
+                    {
+                        let mut paste = rows.button(Id::PasteInvite, "Paste", 30.0);
+                        paste.node.width = Val::Auto;
+                        paste
+                    },
+                ]);
+                actions.node.width = percent(100);
+                actions
+            },
             rows.button(Id::Back, "Back", 30.0),
         ]),
     ]
@@ -1279,7 +1313,7 @@ pub fn player_color(index: u8) -> Color {
 }
 
 /// The last things said, and a line to type in. `height` is for what was said.
-fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
+pub(super) fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
     let mut said = El::new(Node {
         width: percent(100),
         height: px(height),
@@ -1468,13 +1502,23 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let known = me.is_some_and(|p| p.who.is_some());
     let people = panel(660.0).kids([
         line(20.0).kids([
-            column(-6.0).kids([
+            column(-2.0).kids([
                 medium("Lobby code", 22.0, DIM),
-                medium(
-                    if room.locked { "Friends need the password too" } else { "Tell your friends" },
-                    18.0,
-                    DIM,
-                ),
+                match v.menu.copied_lobby {
+                    Some((true, _)) => medium("Copied. Send it to a friend", 18.0, ACCENT),
+                    Some((false, _)) => medium("The clipboard can't be used right now", 18.0, PINK),
+                    None => medium(
+                        if room.locked { "Friends need the password too" } else { "Tell your friends" },
+                        18.0,
+                        DIM,
+                    ),
+                },
+                {
+                    let mut button = rows.button(Id::CopyLobby, "Copy invite", 22.0);
+                    button.node.width = Val::Auto;
+                    button.node.margin = UiRect::top(px(4));
+                    button
+                },
             ]),
             spring(),
             bold(room.code.to_uppercase(), 100.0, ACCENT),

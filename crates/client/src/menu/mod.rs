@@ -208,10 +208,12 @@ pub enum Id {
     /// Somebody on the pages about friends, by their code.
     Pal([u8; 16]),
     CopyCode,
+    CopyLobby,
     AddFriend,
     OpenBlocked,
     FriendCode,
     Paste,
+    PasteInvite,
     /// Sends the question to whoever has the code that was typed.
     AskCode,
     /// The same to the person on the page.
@@ -579,6 +581,8 @@ pub struct Menu {
     friend_code: String,
     /// Stands in for the clipboard in automated runs, which must not touch the real one.
     pocket: String,
+    /// Whether copying the lobby invite worked, and for how many seconds to say so.
+    copied_lobby: Option<(bool, f32)>,
     /// Nobody has said who they are yet.
     pub stranger: bool,
     focus: Option<Id>,
@@ -676,6 +680,7 @@ impl Menu {
             sure: None,
             friend_code: String::new(),
             pocket: String::new(),
+            copied_lobby: None,
             stranger: false,
             focus: None,
             came_from: Id::Solo,
@@ -1244,7 +1249,10 @@ impl Ctx<'_> {
         let between = self.session.status == Status::Between;
         let night = self.session.room.as_ref().and_then(|r| r.night).filter(|_| between).map(|n| (n.event, std::mem::discriminant(&n.stage)));
         if std::mem::replace(&mut self.menu.night, night) != night && between {
-            (self.menu.focus, self.menu.sure, self.menu.deaf) = (None, None, 0.6);
+            if self.menu.focus != Some(Id::Say) {
+                self.menu.focus = None;
+            }
+            (self.menu.sure, self.menu.deaf) = (None, 0.6);
         }
     }
 
@@ -1717,11 +1725,13 @@ impl Ctx<'_> {
                 self.open_layer(Layer::Person(Someone { code: Some(code), seat: None, name: name.unwrap_or_default() }));
             }
             Id::CopyCode => self.copy_code(),
+            Id::CopyLobby => self.copy_lobby(),
             Id::Paste => {
                 self.menu.focus = Some(Id::FriendCode);
                 self.paste();
                 self.menu.focus = Some(if Code::read(&self.menu.friend_code).is_some() { Id::AskCode } else { Id::FriendCode });
             }
+            Id::PasteInvite => self.paste_invite(),
             Id::FriendCode | Id::AskCode => match Code::read(&self.menu.friend_code) {
                 Some(code) => {
                     if self.friends.ask(code, "") {
@@ -1831,7 +1841,14 @@ impl Ctx<'_> {
                 self.menu.focus = None;
             }
             Id::Host | Id::Visit => {
-                if crate::net::known_as(&self.menu.host).is_some() {
+                if let Some((server, code)) = parse_invite(&self.menu.host) {
+                    self.settings.server = server;
+                    self.menu.code = code.clone();
+                    self.menu.came_in = Id::Code;
+                    self.door(Door::List);
+                    self.menu.focus = None;
+                    self.requests.write(Request::Join(code));
+                } else if crate::net::known_as(&self.menu.host).is_some() {
                     self.settings.server = self.menu.host.trim().into();
                     self.menu.came_in = Id::NewLobby;
                     self.door(Door::List);
@@ -2114,16 +2131,80 @@ impl Ctx<'_> {
         };
     }
 
+    fn copy_lobby(&mut self) {
+        let Some(room) = &self.session.room else { return };
+        let code = room.code.to_uppercase();
+        let server = self.settings.server.trim();
+        let text = if server.is_empty() { code } else { format!("{server}#{code}") };
+        let copied = match &mut self.clipboard {
+            _ if self.menu.automated => {
+                self.menu.pocket = text;
+                true
+            }
+            Some(clipboard) => clipboard.set_text(text).is_ok(),
+            None => false,
+        };
+        self.menu.copied_lobby = Some((copied, 4.0));
+    }
+
+    fn read_clipboard(&mut self) -> Option<String> {
+        match &mut self.clipboard {
+            _ if self.menu.automated => Some(self.menu.pocket.clone()),
+            // On the systems this game runs on, the answer is there at once.
+            Some(clipboard) => Some(clipboard.fetch_text().poll_result().and_then(Result::ok).unwrap_or_default()),
+            None => None,
+        }
+    }
+
+    /// Pastes a `server#CODE` invite, bare lobby code, or server address from the clipboard.
+    fn paste_invite(&mut self) {
+        let Some(text) = self.read_clipboard() else { return };
+        let trimmed = text.trim();
+        if self.page() == Some(Page::Host) {
+            if let Some((server, code)) = parse_invite(trimmed) {
+                self.menu.host = format!("{server}#{code}");
+                self.menu.focus = Some(Id::Visit);
+            } else if crate::net::known_as(trimmed).is_some() {
+                self.menu.host = trimmed.chars().take(SERVER_LENGTH).collect();
+                self.menu.focus = Some(Id::Visit);
+            } else {
+                self.menu.focus = Some(Id::Host);
+            }
+            return;
+        }
+        if let Some((server, code)) = parse_invite(trimmed) {
+            self.settings.server = server;
+            self.menu.code = code;
+            self.menu.focus = Some(Id::Join);
+        } else if let Some(code) = protocol::clean_code(trimmed) {
+            self.menu.code = code;
+            self.menu.focus = Some(Id::Join);
+        } else {
+            self.menu.focus = Some(Id::Code);
+        }
+    }
+
     /// Puts what was copied elsewhere into the field.
     fn paste(&mut self) {
-        let text = match &mut self.clipboard {
-            _ if self.menu.automated => self.menu.pocket.clone(),
-            // On the systems this game runs on, the answer is there at once.
-            Some(clipboard) => clipboard.fetch_text().poll_result().and_then(Result::ok).unwrap_or_default(),
-            None => return,
-        };
-        if self.menu.typing() == Some(Id::FriendCode) {
-            self.menu.friend_code.clear();
+        let Some(text) = self.read_clipboard() else { return };
+        match self.menu.typing() {
+            Some(Id::FriendCode) => self.menu.friend_code.clear(),
+            Some(Id::Host) => self.menu.host.clear(),
+            Some(Id::Code) => {
+                if let Some((server, code)) = parse_invite(&text) {
+                    self.settings.server = server;
+                    self.menu.code = code;
+                    self.menu.focus = Some(Id::Join);
+                    return;
+                }
+                if let Some(code) = protocol::clean_code(text.trim()) {
+                    self.menu.code = code;
+                    self.menu.focus = Some(Id::Join);
+                    return;
+                }
+                self.menu.code.clear();
+            }
+            _ => {}
         }
         text.chars().take(300).for_each(|c| self.enter(c));
     }
@@ -2209,7 +2290,7 @@ impl Ctx<'_> {
             Id::LobbyName => (&mut self.menu.lobby_name, protocol::LOBBY_NAME_LENGTH, printable),
             Id::Password => (&mut self.menu.password, protocol::PASSWORD_LENGTH, printable),
             Id::Plate => (&mut self.menu.plate, plate::LENGTH, plate::fits),
-            Id::Host => (&mut self.menu.host, SERVER_LENGTH, |c| c.is_ascii_graphic().then_some(c)),
+            Id::Host => (&mut self.menu.host, SERVER_LENGTH + 1 + protocol::CODE_LENGTH, |c| c.is_ascii_graphic().then_some(c)),
             Id::Server => (&mut self.settings.server, SERVER_LENGTH, |c| {
                 (c.is_ascii_graphic()).then_some(c)
             }),
@@ -2236,6 +2317,18 @@ fn another(devices: &[(String, String)], now: &str, or_none: bool, by: i32) -> S
     let all: Vec<&str> = std::iter::once("").chain(ids).chain(or_none.then_some(NO_MIC)).collect();
     let at = all.iter().position(|id| *id == now).unwrap_or(0) as i32;
     all[(at + by).rem_euclid(all.len() as i32) as usize].into()
+}
+
+/// Splits `server#CODE`, as copied from a lobby, into its server address and lobby code.
+pub(super) fn parse_invite(text: &str) -> Option<(String, String)> {
+    let (server, code) = text.trim().rsplit_once('#')?;
+    let server = server.trim();
+    if server.chars().count() > SERVER_LENGTH {
+        return None;
+    }
+    let code = protocol::clean_code(code.trim())?;
+    crate::net::known_as(server)?;
+    Some((server.into(), code))
 }
 
 fn is_field(id: Id) -> bool {
@@ -2455,6 +2548,12 @@ pub fn drive(
     ctx.menu.still = if busy { 0.0 } else { ctx.menu.still + time.delta_secs() };
     ctx.menu.deaf -= time.delta_secs();
     let page = ctx.page();
+    if let Some((_, left)) = &mut ctx.menu.copied_lobby {
+        *left -= time.delta_secs();
+        if *left <= 0.0 || page != Some(Page::Room) {
+            ctx.menu.copied_lobby = None;
+        }
+    }
     if page != Some(Page::Settings) {
         // The page about buttons begins with those of whatever was used last.
         ctx.menu.device = ctx.controls.device;

@@ -10,6 +10,7 @@
 ## And also
 
 - Watch the best rounds on the leaderboards. Motorcycles have boards of their own.
+- "Copy invite" in the lobby: a friend pastes it and is in. You can write to each other between events.
 - New voice setting: All talk, where everyone hears everyone clearly.
 - In Cut Up your best stretch counts, even after a third touch.
 - The DJ at the mall and the people around dance to the song that plays.

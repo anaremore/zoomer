@@ -307,6 +307,11 @@ Friends is in the main menu, in the lobby, at the results and in the pause menu.
 - Two people with the same name have a short number behind it. The word "friend" next to a player means
   that it really is them, whatever anybody else calls themselves.
 
+## Inviting somebody
+
+"Copy invite" in the lobby copies the server and the lobby code in one, like `golf.example.com#ACDE3`. Send it to a friend.
+They choose "Paste" under Multiplayer, or where the game asks for a server, and are in your lobby. If the lobby has a password, they need that too.
+
 ## Voices
 
 Voice chat is off until a player turns it on under Settings > Voice, and the microphone

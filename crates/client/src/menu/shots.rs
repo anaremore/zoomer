@@ -1667,6 +1667,15 @@ fn script() -> Vec<Step> {
         Key(Backspace),
         Type(".example.com"),
         Shot("host"),
+        // The invite of a friend has the lobby too.
+        Do(|w| w.resource_mut::<Menu>().pocket = " ws://golf.example.com#ACDE3\n".into()),
+        Click(Id::PasteInvite, 0.5),
+        Release,
+        Check("an invite has the server and the lobby", |w| w.resource::<Menu>().host == "ws://golf.example.com#ACDE3" && focus(w) == Some(Id::Visit)),
+        Shot("host-invite"),
+        Do(|w| w.resource_mut::<Menu>().host = "golf.example.com".into()),
+        Click(Id::Host, 0.1),
+        Release,
         ENTER,
         Check("the address is kept", |w| settings(w).server == "golf.example.com"),
         Wait(0.3),
@@ -1935,6 +1944,16 @@ fn script() -> Vec<Step> {
         Wait(1.2),
         Check("a full room says so", |w| w.resource::<Session>().error.is_some()),
         Shot("door-error"),
+        Do(|w| w.resource_mut::<Menu>().pocket = "golf.example.com#ACDE3".into()),
+        Click(Id::PasteInvite, 0.5),
+        Release,
+        Check("an invite can be pasted", |w| {
+            w.resource::<Menu>().code == "ACDE3" && settings(w).server == "golf.example.com" && focus(w) == Some(Id::Join)
+        }),
+        Shot("door-invite"),
+        Do(|w| w.resource_mut::<Menu>().code = "full".into()),
+        Click(Id::Code, 0.1),
+        Release,
         Key(Backspace),
         Key(Backspace),
         Key(Backspace),
@@ -1949,6 +1968,13 @@ fn script() -> Vec<Step> {
         Check("what was said is there to read", |w| w.resource::<Session>().chat.len() == 2),
         Do(|w| talks(w, 0)),
         Shot("room-guest"),
+        Click(Id::CopyLobby, 0.5),
+        Release,
+        Check("an invite can be copied", |w| {
+            let code = w.resource::<Session>().room.as_ref().map(|r| r.code.to_uppercase());
+            code.is_some_and(|c| w.resource::<Menu>().pocket == format!("golf.example.com#{c}"))
+        }),
+        Shot("room-invite"),
         Click(Id::Person(1), 0.5),
         Release,
         Check("every player has a menu", |w| page(w) == Some(Page::Person) && focus(w) == Some(Id::Mute)),
