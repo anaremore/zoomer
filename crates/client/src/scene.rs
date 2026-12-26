@@ -43,6 +43,7 @@ use crate::{
     shop::{Shelf, Wear},
     trim,
     signals::Signals,
+    siren,
     steel::{footing, hazard, lattice},
     track::{at, facing, heading, lying, on_road},
     wear,
@@ -1460,17 +1461,15 @@ fn spawn_player(
             car.spawn(headlights(kind));
             for side in [-1.0, 1.0] {
                 if kind == CarKind::Police {
-                    let color = if side > 0.0 { 0x4C8DFF } else { 0xFF3B46 };
-                    let mut lamp = Shape::new();
-                    lamp.glowing().cube(Vec3::ZERO, Vec3::new(0.6, 0.2, 0.3), color);
                     let (middle, apart) = garage::SIREN;
                     car.spawn((
-                        Mesh3d(meshes.add(lamp.build())),
+                        Mesh3d(meshes.add(siren::lens(side).build())),
                         MeshMaterial3d(look.ink.clone()),
                         Transform::from_translation(middle + Vec3::X * side * apart)
                             .with_scale(Vec3::ZERO),
                         NotShadowCaster,
                         Strobe(side),
+                        siren::Lens(side),
                     ));
                 }
             }
@@ -1840,11 +1839,13 @@ fn headlights(kind: CarKind) -> impl Bundle {
     (Headlights, light, Transform::from_xyz(0.0, 0.7, -spec.half_length))
 }
 
-/// The engine tells the shader no direction for such a lamp, so its color says where it points.
-fn aim(mut lamps: Query<(&mut PointLight, &GlobalTransform), With<Headlights>>) {
+/// The engine tells the shader no direction for such a lamp, so its color says where it points. From behind the car
+/// one looks along the beams, and from inside they would be a narrow strip of the road. The green says that it is so.
+fn aim(game: Res<Game>, settings: Res<Settings>, mut lamps: Query<(&mut PointLight, &GlobalTransform), With<Headlights>>) {
+    let inside = f32::from(matches!(view(&game, &settings), View::Cockpit | View::Dash | View::Hood));
     for (mut light, place) in &mut lamps {
         let ahead = place.forward();
-        light.color = Color::linear_rgb(ahead.x, 0.0, ahead.z);
+        light.color = Color::linear_rgb(ahead.x, inside, ahead.z);
     }
 }
 

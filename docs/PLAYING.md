@@ -248,8 +248,8 @@ holes of Putt Palace and two minutes of Cut Up in between.
 
 ## Downhill
 
-Four short rounds down a mountain, without engines. Only gravity, steering and brakes. Choose it as the mode, alone with
-computer players or in a lobby.
+Four short rounds down a mountain, without engines. Only gravity, steering and brakes: gas and reverse do nothing.
+Choose it as the mode, alone with computer players or in a lobby.
 
 - **Cars are drawn.** Every round you get something else to roll down in, from the scooter to the bus. Nobody gets the same,
   unless everybody has to.

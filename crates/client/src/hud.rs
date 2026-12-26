@@ -472,8 +472,8 @@ fn text(
             Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
             Label::Gear if w.foot.is_some() => "on foot".into(),
             Label::Gear if w.disabled() => "broken down".into(),
-            // A belt has no gears, and feet do the reversing.
             Label::Gear if w.road.coasts() => if w.in_lee() { "in the slipstream".into() } else if rockets(w) { if w.boost > 0.0 { "soda" } else { "empty bottle" }.into() } else { "no engine".into() },
+            // A belt has no gears, and feet do the reversing.
             Label::Gear if w.car.kind.is_bike() => if w.car.gear < 0 { "on foot, backwards".into() } else { String::new() },
             Label::Gear => {
                 let gear = match w.car.gear {
@@ -760,6 +760,8 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
         _ if game.daily.is_some() && crate::ANOTHER.contains(a) => false,
         _ if (game.world.is_cut_up() || game.world.is_meet()) && *a == Action::Course => false,
         _ if matches!(a, Action::Trick | Action::LeanBack | Action::LeanAhead) => bike && !putts,
+        // Down the hill there is only the wheel and the brakes.
+        _ if game.world.road.coasts() && matches!(a, Action::Gas | Action::Boost | Action::GearDown | Action::GearUp) => false,
         // Bikes have neither, and tricks are on the same buttons.
         _ if matches!(a, Action::GearDown | Action::GearUp | Action::Siren) && bike => false,
         _ if (putts || game.world.road.coasts() || game.world.is_cut_up() || game.world.is_meet() || game.world.chase.is_some()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,

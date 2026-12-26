@@ -61,17 +61,26 @@ fn wheel(radius: f32, width: f32, side: f32) -> Shape {
     upright(&it, side)
 }
 
-/// The covers over the wheels, thin and long like everything on it.
+/// The covers over the wheels, thin and long like everything on it. Each has a round opening, so that any wheel from
+/// the shop stands free in it, and one that is steered too.
 fn spat(m: &mut Shape, z: f32, radius: f32, paint: Rgb, front: bool) {
-    let long = radius * 2.6;
-    let rows: Vec<Vec<Vec3>> = (0..=8)
+    let (long, open) = (radius * 2.6, radius * 1.10);
+    // Back to front: the tail, the arch over the wheel and the nose.
+    let mut along: Vec<f32> = (0..6).map(|i| long + (open - long) * i as f32 / 6.0).collect();
+    along.extend((0..=12).map(|i| (i as f32 / 12.0 * PI).cos() * open));
+    along.extend((1..=6).map(|i| -open + (open - long) * i as f32 / 6.0));
+    // The last row is the first one again, and closes it from below.
+    let rows: Vec<Vec<Vec3>> = (0..=9)
         .map(|i| {
-            let a = i as f32 / 8.0 * PI;
-            (0..=20)
-                .map(|j| {
-                    let t = 1.0 - j as f32 / 10.0;
-                    let thick = (1.0 - t.abs().powf(2.4)).max(0.0).powf(0.6);
-                    v(0.79 + a.cos() * 0.165 * thick, radius * 1.02 + a.sin() * (radius * 0.36 + 0.10) * thick, z + t * long)
+            let a = (i % 9) as f32 / 8.0 * PI;
+            along
+                .iter()
+                .map(|&at| {
+                    let t = (at / long).abs().min(1.0);
+                    let thick = (1.0 - t.powf(2.4)).max(0.0).powf(0.6);
+                    let low = radius * 0.98 + (open * open - at * at).max(0.0).sqrt();
+                    let high = radius + (radius * 1.10 + 0.075) * (1.0 - t.powf(1.7));
+                    v(0.79 + a.cos() * 0.165 * thick, low + a.sin().max(0.0) * (high - low).max(0.0), z + at)
                 })
                 .collect()
         })
@@ -85,7 +94,7 @@ fn spat(m: &mut Shape, z: f32, radius: f32, paint: Rgb, front: bool) {
         lamp(m, v(0.79, y, z + end), 0.080, false, TAIL);
     }
     // An arm to hold each of them.
-    for dz in [-0.45, 0.45] {
+    for dz in [-open - 0.07, open + 0.07] {
         m.rod(v(0.45, 0.42, z + dz), v(0.76, 0.42, z + dz), 0.05, 6, paint);
     }
 }
