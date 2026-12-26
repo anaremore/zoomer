@@ -158,6 +158,10 @@ pub async fn serve<K: Fn(&Password) -> bool>(house: House<'_, K>, mut socket: So
                 };
                 let Ok(wish) = decode_wish(&bytes) else { break };
                 if !grant(&house, who, visit, from, wish) {
+                    // Why it is over may be waiting: without that they would come right back and put out the other one.
+                    while let Ok(word) = words.try_recv() {
+                        send(&mut socket, encode_word(&word)).await?;
+                    }
                     break;
                 }
             }

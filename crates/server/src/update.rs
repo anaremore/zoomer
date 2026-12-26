@@ -371,23 +371,33 @@ impl Look {
         if !memory.accepts(version) || version <= now || memory.is_bad(version) || is_put_off(place) {
             return Ok(());
         }
-        let mut staged = self.staged.lock().unwrap_or_else(|p| p.into_inner());
-        if staged.as_ref().is_some_and(|s| s.0.version >= version) {
+        // Never held for as long as a download takes: once nobody is here the server stops and waits for it.
+        let staged = || self.staged.lock().unwrap_or_else(|p| p.into_inner());
+        let earlier = staged().as_ref().map(|s| s.0.version);
+        if earlier.is_some_and(|v| v >= version) {
             return Ok(());
         }
-        // Another server or an earlier find may have it.
-        let Some(lock) = staged.take().map(|s| s.1).or_else(|| place.lock()) else { return Ok(()) };
+        // Another server may have it.
+        let mut lock = if earlier.is_none() { place.lock() } else { None };
+        if earlier.is_none() && lock.is_none() {
+            return Ok(());
+        }
         if place.state().is_some() {
             // Another server in this folder is just finding out whether it works.
             return Ok(());
         }
         let failed = |e: std::io::Error| Trouble::Failed(format!("{version} can't be used here: {e}"));
         if place.on_disk() == Some(version) {
+            // Then an earlier find has nothing to do any more.
+            drop(staged().take());
             println!("updates: {version} is in place already, and starts once nobody is here");
         } else {
             let Some(file) = new.file(Kind::Server) else { return Ok(()) };
             println!("updates: getting {version}, {} KB", file.size / 1024);
             let bytes = update::fetch::file(version, file, &mut |_| true)?;
+            let mut staged = staged();
+            // If an earlier find is gone by now, the server is just stopping to put it in place.
+            let Some(lock) = lock.take().or_else(|| staged.take().map(|s| s.1)) else { return Ok(()) };
             *staged = Some((place.stage(&lock, version, &file.name, &bytes).map_err(failed)?, lock));
             println!("updates: {version} is ready, and starts once nobody is here");
         }
