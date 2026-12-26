@@ -34,6 +34,11 @@ pub(super) struct Robbery {
 }
 
 impl Party {
+    /// Whether there have been as many rounds as there can be.
+    pub(super) fn had_all_rounds(&self) -> bool {
+        self.robbery.as_ref().is_some_and(|r| r.been.len() >= MOST.into())
+    }
+
     /// Decides who is next, and gives everybody their place and car. False if everybody has been.
     pub(super) fn next_robber(&mut self) -> bool {
         let Some(robbery) = &mut self.robbery else { return true };
@@ -42,7 +47,7 @@ impl Party {
         let next = self.seats.iter().filter(fresh).min_by_key(|s| s.bot.is_some()).map(|s| s.id);
         let left = self.seats.iter().filter(fresh).count() as u8;
         let round = robbery.been.len() as u8;
-        let Some(robber) = next.filter(|_| round < MOST) else { return false };
+        let Some(robber) = next else { return false };
         robbery.been.push(robber);
         robbery.heist = Heist { round, of: (round + left).min(MOST), robber };
         robbery.case = Some(Case::new((self.setup.seed as u32).wrapping_mul(31) ^ u32::from(round)));

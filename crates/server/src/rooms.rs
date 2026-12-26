@@ -83,8 +83,6 @@ const SILENT: u32 = 2 * TICK_RATE;
 /// counts for, and this much can be used at once, in microseconds: 20,000 steps a second, twice what playing takes.
 const REPLAY_STEP: u64 = 50;
 const REPLAY_BURST: u64 = 1_000_000;
-/// For this long after a round has begun, somebody may not have heard of it yet and go on with the one before.
-const UNHEARD: u64 = 2_000_000;
 /// How often somebody may say something on average, and how often in a row.
 const CHAT_EVERY: u64 = 1_500_000;
 const CHAT_BURST: u64 = 5;
@@ -260,8 +258,6 @@ struct Party {
     now: u64,
     seats: Vec<Seat>,
     matches: u32,
-    /// When the last one began, or the last round of it.
-    began: u64,
     /// Of the current match.
     traffic: Option<Traffic>,
     contact: Contact,
@@ -493,7 +489,6 @@ impl Rooms {
             now,
             seats: Vec::new(),
             matches: 0,
-            began: 0,
             traffic: None,
             contact: Contact::default(),
             green: None,
@@ -1477,6 +1472,10 @@ impl Party {
 
     /// A match, one event of an evening, or one round of Getaway. False if there is none left.
     fn set_off(&mut self, now: u64) -> bool {
+        // Before anybody who only waits counts as playing, or they would be on the card of a match that is over.
+        if self.had_all_rounds() {
+            return false;
+        }
         self.starts = None;
         let evening = self.tonight.is_some();
         for seat in &mut self.seats {
@@ -1487,7 +1486,6 @@ impl Party {
             return false;
         }
         self.matches += 1;
-        self.began = now;
         let mut traffic = Traffic::new(&self.setup);
         // A meet has been going on for a while when the first ones come, so there is no introduction and no countdown.
         let start = if self.setup.is_meet() { now.saturating_sub(BEFORE_GO) } else { now + LEAD };
@@ -1535,7 +1533,8 @@ impl Party {
             seat.strikes = 0;
             (seat.seen, seat.drove, seat.counts) = (0, vec![seat.playing_in], false);
             (seat.lives, seat.fell, seat.strayed) = (Lives::default(), 0, false);
-            (seat.idle, seat.pushed, seat.punched) = (begins, begins, 0);
+            // The steps count from the beginning again.
+            (seat.delay, seat.idle, seat.pushed, seat.punched) = (Delay::default(), begins, begins, 0);
             // An evening goes from one event to the next without the lobby, and nobody takes a run of Cut Up along.
             (seat.run, seat.around) = Default::default();
         }
@@ -1797,10 +1796,11 @@ impl Party {
     fn play(&mut self, id: u8, play: Play, now: u64) -> Result<(), Refusal> {
         let Phase::Playing { start, .. } = self.phase else { return Ok(()) };
         let tick = tick_at(start, now);
-        // About the round before this one, as they haven't heard yet that it is over. That is nobody's fault.
-        let unheard = now < self.began + UNHEARD;
-        let is_old = |at: u32| unheard && at > tick.saturating_add(EARLY_TICKS);
         let Some(seat) = self.seat(id).filter(|s| s.playing) else { return Ok(()) };
+        // About the round before this one, as they haven't heard yet that it is over. That is nobody's fault, however long
+        // their line was stuck: all of it comes before their first word about this one.
+        let unheard = seat.trail.is_empty();
+        let is_old = |at: u32| unheard && at > tick.saturating_add(EARLY_TICKS);
         let before = seat.heard;
         let mut heard = before;
         let fresh = |mark: u16| (mark.wrapping_sub(before) as i16) > 0;
@@ -4806,11 +4806,19 @@ mod tests {
         party.announce();
         let told = drain(&t, 1);
         assert!(matches!(told.last(), Some(protocol::ToClient::Room(r)) if matches!(r.phase, Phase::Playing { number: n, .. } if n == number + 1)), "{told:?}");
-        // Whoever hasn't heard of it yet goes on with the old one, and that is no cheating.
-        for i in 0..60 {
+        // Whoever hasn't heard of it yet goes on with the old one, and that is no cheating. If their line was stuck
+        // meanwhile, all of it comes at once and seconds later.
+        t.wait(3.0);
+        for i in 0..78 {
             t.say(0, play(State { tick: old.tick + 4 * i, ..old })).unwrap();
         }
         assert_eq!((t.seat(0).strikes, t.last(0).tick), (0, 0));
+        // But not any more once they have said something about the new one.
+        let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+        let new = State { tick: tick_at(start, t.now), ..t.last(0) };
+        t.say(0, play(new)).unwrap();
+        t.say(0, play(old)).unwrap();
+        assert_eq!((t.seat(0).strikes, t.last(0)), (1, new));
     }
 
     /// The police get points for being near, so those must not tell which car the robber hides in.
