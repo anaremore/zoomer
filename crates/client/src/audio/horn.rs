@@ -25,180 +25,137 @@ enum Manner {
     Tune(&'static [(f32, f32)]),
 }
 
+/// What the sound comes out of rings at three notes of its own: how high, how sharply
+/// and how loudly.
+type Body = [(f32, f32, f32); 3];
+
+/// A steel disk in a tin cup, behind the grille.
+const DISK: Body = [(950.0, 1.3, 0.8), (2350.0, 3.5, 1.2), (3400.0, 5.0, 0.7)];
+/// A long trumpet, and a coiled one.
+const TRUMPET: Body = [(620.0, 1.4, 0.9), (1350.0, 2.0, 1.0), (2700.0, 2.5, 0.8)];
+const COIL: Body = [(520.0, 1.6, 0.9), (1080.0, 2.2, 0.9), (2050.0, 3.0, 0.7)];
+/// A trumpet as long as a leg, full of pressed air.
+const PIPE: Body = [(290.0, 1.2, 0.8), (780.0, 1.8, 1.1), (1750.0, 2.0, 0.8)];
+
 #[derive(Clone, Copy, Debug)]
 struct Horn {
     manner: Manner,
     notes: [f32; NOTES],
-    /// How hard the reed or membrane is driven. More is brasher.
+    /// How hard the disk is struck in every swing. More is brasher: it reaches about
+    /// 1.5 * sqrt(bite) overtones.
     bite: f32,
     bright: f32,
+    body: Body,
     /// Seconds to speak and to die away.
     attack: f32,
     release: f32,
     /// How far below its note it starts and ends, as a fraction.
     sag: f32,
+    /// Seconds from one trumpet to the next. They never start as one.
+    apart: f32,
+    /// How unsteady its notes are, as a fraction.
+    rough: f32,
+    /// Breath in the note, and what is let out of the valve afterwards.
     air: f32,
+    hiss: f32,
     level: f32,
 }
 
+/// Two electric horns a third apart, as most cars have.
+const PLAIN: Horn = Horn {
+    manner: Manner::Held,
+    notes: [415.0, 523.0, 0.0],
+    bite: 60.0,
+    bright: 1500.0,
+    body: DISK,
+    attack: 0.010,
+    release: 0.026,
+    sag: 0.05,
+    apart: 0.007,
+    rough: 0.0025,
+    air: 0.0,
+    hiss: 0.0,
+    level: 1.45,
+};
+/// Pressed air, for whoever is bigger than you.
+const AIR: Horn = Horn {
+    notes: [116.5, 146.8, 185.0],
+    bite: 150.0,
+    bright: 900.0,
+    body: PIPE,
+    attack: 0.045,
+    release: 0.11,
+    sag: 0.08,
+    apart: 0.028,
+    rough: 0.004,
+    air: 0.10,
+    hiss: 0.10,
+    level: 1.30,
+    ..PLAIN
+};
+
 fn horn(kind: CarKind) -> Horn {
-    // Two electric horns a third apart.
-    let coupe = Horn {
-        manner: Manner::Held,
-        notes: [415.0, 523.0, 0.0],
-        bite: 2.2,
-        bright: 3000.0,
-        attack: 0.010,
-        release: 0.030,
-        sag: 0.03,
-        air: 0.0,
-        level: 1.0,
-    };
     match kind {
-        CarKind::Coupe | CarKind::Sedan => coupe,
-        CarKind::Taxi => Horn { notes: [370.0, 466.0, 0.0], bite: 3.0, level: 1.05, ..coupe },
+        CarKind::Coupe => PLAIN,
+        CarKind::Sedan => Horn { notes: [392.0, 494.0, 0.0], bite: 45.0, bright: 1300.0, level: 1.50, ..PLAIN },
+        // Tired of you already.
+        CarKind::Taxi => Horn { notes: [349.2, 440.0, 0.0], bite: 85.0, rough: 0.005, apart: 0.012, level: 1.43, ..PLAIN },
         // Two high notes that do not get on.
-        CarKind::Dogleg => Horn { notes: [554.0, 740.0, 0.0], bite: 3.4, bright: 3800.0, ..coupe },
+        CarKind::Dogleg => Horn { notes: [554.0, 740.0, 0.0], bite: 45.0, bright: 1900.0, level: 1.24, ..PLAIN },
         // Two cheerful notes that have been in the sun for sixty years.
-        CarKind::Woodie => Horn { notes: [349.0, 440.0, 523.0], bite: 1.7, bright: 2300.0, sag: 0.07, ..coupe },
+        CarKind::Woodie => Horn {
+            notes: [349.0, 440.0, 523.0], bite: 34.0, bright: 1000.0, body: COIL, attack: 0.022, release: 0.06, sag: 0.09, apart: 0.022, rough: 0.006, level: 1.12, ..PLAIN
+        },
         // Meant for ships.
         CarKind::Albatross => Horn {
-            notes: [98.0, 147.0, 196.0],
-            bite: 2.8,
-            bright: 1700.0,
-            attack: 0.09,
-            release: 0.35,
-            sag: 0.04,
-            air: 0.12,
-            level: 1.15,
-            ..coupe
+            notes: [73.4, 110.0, 146.8], bite: 190.0, bright: 520.0, body: [(180.0, 1.2, 1.1), (430.0, 1.6, 1.1), (980.0, 1.6, 0.6)],
+            attack: 0.13, release: 0.28, sag: 0.05, apart: 0.07, rough: 0.003, air: 0.07, hiss: 0.05, level: 1.55, ..AIR
         },
         // Even smaller than it looks.
-        CarKind::Scooter => Horn { notes: [622.3, 0.0, 0.0], bite: 4.6, bright: 3000.0, release: 0.02, sag: 0.03, level: 1.1, ..coupe },
+        CarKind::Scooter => Horn {
+            notes: [440.0, 0.0, 0.0], bite: 38.0, bright: 500.0, body: [(1500.0, 3.0, 0.9), (2900.0, 6.0, 1.7), (4100.0, 5.0, 0.6)], rough: 0.012, sag: 0.10, level: 2.26, ..PLAIN
+        },
         // Two from an old locomotive.
-        CarKind::Cruiser => Horn { notes: [233.1, 293.7, 0.0], bite: 3.4, bright: 2100.0, attack: 0.03, release: 0.12, sag: 0.05, air: 0.05, level: 1.1, ..coupe },
+        CarKind::Cruiser => Horn { notes: [233.1, 293.7, 0.0], bite: 90.0, body: TRUMPET, bright: 1100.0, attack: 0.03, apart: 0.035, air: 0.05, hiss: 0.04, level: 1.41, ..AIR },
         // One, in a great hurry.
-        CarKind::Rocket => Horn { notes: [830.6, 987.8, 0.0], bite: 3.8, bright: 4200.0, release: 0.02, sag: 0.02, level: 1.0, ..coupe },
+        CarKind::Rocket => Horn { notes: [622.3, 784.0, 0.0], bite: 40.0, bright: 1700.0, body: [(1900.0, 2.0, 0.6), (3300.0, 5.0, 1.5), (4700.0, 5.0, 0.6)], release: 0.018, level: 1.57, ..PLAIN },
         // For cows.
-        CarKind::DirtBike => Horn { notes: [523.3, 0.0, 0.0], bite: 4.2, bright: 2600.0, release: 0.03, sag: 0.09, level: 1.1, ..coupe },
+        CarKind::DirtBike => Horn {
+            notes: [370.0, 0.0, 0.0], bite: 60.0, bright: 600.0, body: [(900.0, 2.5, 1.0), (1900.0, 4.0, 1.2), (3000.0, 4.0, 0.6)], rough: 0.014, sag: 0.16, level: 2.51, ..PLAIN
+        },
         // It means well.
         CarKind::Bogetta => Horn {
-            manner: Manner::Beeps(0.09, 0.15),
-            notes: [784.0, 988.0, 0.0],
-            bite: 2.0,
-            bright: 4200.0,
-            release: 0.02,
-            sag: 0.05,
-            level: 1.0,
-            ..coupe
+            manner: Manner::Beeps(0.085, 0.15), notes: [784.0, 988.0, 0.0], bite: 18.0, bright: 2200.0, release: 0.02, apart: 0.0, level: 1.05, ..PLAIN
         },
         // A chord from a much nicer evening.
         CarKind::ShotCaller => Horn {
-            notes: [220.0, 277.2, 415.3],
-            bite: 2.4,
-            bright: 2600.0,
-            attack: 0.03,
-            release: 0.22,
-            sag: 0.02,
-            air: 0.03,
-            level: 1.05,
-            ..coupe
+            notes: [220.0, 277.2, 415.3], bite: 60.0, bright: 1300.0, body: TRUMPET, attack: 0.035, release: 0.20, sag: 0.03, apart: 0.045, rough: 0.0015, air: 0.02, level: 1.02, ..PLAIN
         },
-        CarKind::Van => Horn { notes: [330.0, 392.0, 0.0], bright: 2400.0, ..coupe },
+        CarKind::Van => Horn { notes: [330.0, 392.0, 0.0], bite: 60.0, bright: 1100.0, body: COIL, level: 1.46, ..PLAIN },
         // One long air horn, lower than the bus.
-        CarKind::Truck => Horn {
-            notes: [87.3, 110.0, 130.8],
-            bite: 4.2,
-            bright: 2000.0,
-            attack: 0.08,
-            release: 0.25,
-            sag: 0.1,
-            air: 0.2,
-            level: 1.25,
-            ..coupe
-        },
+        CarKind::Truck => Horn { notes: [87.3, 110.0, 146.8], bite: 260.0, attack: 0.06, release: 0.16, sag: 0.10, apart: 0.035, air: 0.13, hiss: 0.20, level: 1.38, ..AIR },
         // Three big trumpets that do not quite agree.
         CarKind::Muscle => Horn {
-            notes: [277.0, 349.0, 418.0],
-            bite: 4.0,
-            bright: 3600.0,
-            attack: 0.016,
-            release: 0.05,
-            sag: 0.05,
-            level: 0.95,
-            ..coupe
+            notes: [277.0, 349.0, 418.0], bite: 120.0, bright: 1500.0, body: TRUMPET, attack: 0.018, release: 0.05, sag: 0.07, apart: 0.018, rough: 0.005, level: 1.01, ..PLAIN
         },
-        CarKind::Pickup => Horn {
-            notes: [185.0, 233.0, 0.0],
-            bite: 3.0,
-            bright: 1900.0,
-            attack: 0.045,
-            release: 0.16,
-            sag: 0.07,
-            air: 0.05,
-            level: 1.15,
-            ..coupe
-        },
+        CarKind::Pickup => Horn { notes: [220.0, 277.2, 0.0], bite: 100.0, bright: 1000.0, body: COIL, attack: 0.03, release: 0.09, sag: 0.08, apart: 0.02, rough: 0.005, level: 1.45, ..PLAIN },
+        // The polite kind that golf carts have.
         CarKind::GolfCart => Horn {
-            manner: Manner::Beeps(0.11, 0.34),
-            notes: [1046.5, 0.0, 0.0],
-            bite: 0.5,
-            bright: 3500.0,
-            attack: 0.005,
-            release: 0.022,
-            sag: 0.0,
-            level: 2.6,
-            ..coupe
+            manner: Manner::Beeps(0.11, 0.34), notes: [1046.5, 0.0, 0.0], bite: 2.0, bright: 2600.0, body: [(1046.0, 3.0, 0.5), (2093.0, 5.0, 0.7), (3140.0, 5.0, 0.4)],
+            attack: 0.004, release: 0.03, sag: 0.0, rough: 0.0, level: 1.29, ..PLAIN
         },
         CarKind::IceCream => Horn {
-            manner: Manner::Bulb,
-            notes: [330.0, 0.0, 0.0],
-            bite: 5.0,
-            bright: 1900.0,
-            attack: 0.014,
-            release: 0.035,
-            sag: 0.0,
-            air: 0.10,
-            level: 1.2,
+            manner: Manner::Bulb, notes: [262.0, 0.0, 0.0], bite: 110.0, bright: 500.0, body: [(640.0, 3.5, 1.5), (1250.0, 4.5, 1.2), (2600.0, 4.0, 0.5)],
+            attack: 0.012, release: 0.035, sag: 0.0, rough: 0.012, air: 0.07, level: 2.82, ..PLAIN
         },
-        // Air horns: a low chord with breath behind it.
-        CarKind::Bus => Horn {
-            notes: [116.5, 146.8, 185.0],
-            bite: 3.6,
-            bright: 2300.0,
-            attack: 0.070,
-            release: 0.20,
-            sag: 0.09,
-            air: 0.16,
-            level: 1.2,
-            ..coupe
-        },
+        CarKind::Bus => AIR,
         // The buzzing blast from a siren box.
         CarKind::Police => Horn {
-            manner: Manner::Blast(0.55),
-            notes: [233.0, 239.0, 466.0],
-            bite: 6.0,
-            bright: 2600.0,
-            attack: 0.006,
-            release: 0.025,
-            sag: 0.0,
-            level: 0.95,
-            ..coupe
+            manner: Manner::Blast(0.55), notes: [155.6, 159.0, 233.1], bite: 330.0, bright: 1100.0, body: [(780.0, 2.0, 1.2), (1500.0, 2.5, 1.4), (2600.0, 3.0, 0.9)],
+            attack: 0.005, release: 0.02, sag: 0.0, apart: 0.0, rough: 0.002, level: 1.10, ..PLAIN
         },
     }
 }
-
-const PLAIN: Horn = Horn {
-    manner: Manner::Held,
-    notes: [349.2, 440.0, 0.0],
-    bite: 3.2,
-    bright: 2800.0,
-    attack: 0.008,
-    release: 0.022,
-    sag: 0.02,
-    air: 0.02,
-    level: 1.0,
-};
 
 /// A quack: it opens high and closes low.
 const QUACK: &[(f32, f32)] =
@@ -218,21 +175,20 @@ const BLEAT: &[(f32, f32)] = &[
 
 /// What the shop sells. Only add new ones at the end.
 const BOUGHT: [Horn; 5] = [
-    Horn { manner: Manner::Tune(QUACK), notes: [392.0, 0.0, 0.0], bite: 7.0, bright: 1500.0, air: 0.06, level: 1.25, ..PLAIN },
     Horn {
-        notes: [155.6, 185.0, 247.0],
-        bite: 4.4,
-        bright: 2500.0,
-        attack: 0.09,
-        release: 0.30,
-        sag: 0.06,
-        air: 0.24,
-        level: 1.2,
-        ..PLAIN
+        manner: Manner::Tune(QUACK), notes: [262.0, 0.0, 0.0], bite: 120.0, bright: 350.0, body: [(980.0, 4.5, 1.6), (1750.0, 6.0, 1.4), (2900.0, 5.0, 0.8)],
+        rough: 0.02, air: 0.05, level: 2.60, ..PLAIN
     },
-    Horn { manner: Manner::Tune(CUCARACHA), notes: [466.2, 587.3, 0.0], ..PLAIN },
-    Horn { manner: Manner::Tune(FANFARE), notes: [293.7, 294.9, 587.3], bite: 2.6, bright: 3600.0, ..PLAIN },
-    Horn { manner: Manner::Tune(BLEAT), notes: [466.0, 471.0, 0.0], bite: 5.0, bright: 2100.0, air: 0.12, level: 1.15, ..PLAIN },
+    // Five notes would be right. Three have to do.
+    Horn {
+        notes: [155.6, 233.1, 311.1], bite: 130.0, bright: 1000.0, body: TRUMPET, attack: 0.08, release: 0.26, sag: 0.05, apart: 0.05, rough: 0.003, air: 0.16, hiss: 0.10, level: 1.33, ..AIR
+    },
+    Horn { manner: Manner::Tune(CUCARACHA), notes: [466.2, 587.3, 0.0], bite: 45.0, body: TRUMPET, attack: 0.008, apart: 0.0, level: 1.20, ..PLAIN },
+    Horn { manner: Manner::Tune(FANFARE), notes: [293.7, 294.9, 587.3], bite: 70.0, body: TRUMPET, attack: 0.018, apart: 0.004, sag: 0.03, level: 0.94, ..PLAIN },
+    Horn {
+        manner: Manner::Tune(BLEAT), notes: [392.0, 0.0, 0.0], bite: 60.0, bright: 500.0, body: [(820.0, 3.5, 1.3), (1500.0, 5.0, 1.4), (2800.0, 4.5, 0.8)],
+        rough: 0.02, air: 0.10, level: 2.51, ..PLAIN
+    },
 ];
 
 /// `bought` is 0 for the car's own horn, or a place in `BOUGHT` plus one.
@@ -243,6 +199,17 @@ fn pick(kind: CarKind, bought: u8) -> Horn {
 
 /// A quick tap still sounds for this long.
 const SHORTEST: f32 = 0.09;
+
+/// One trumpet, or one disk.
+#[derive(Clone, Default)]
+struct Reed {
+    phase: f32,
+    /// Its own strength, 0..1, and its wander from the note.
+    level: f32,
+    strength: Ramp,
+    pitch: Ramp,
+    wander: f32,
+}
 
 pub struct Horns {
     rate: f32,
@@ -256,17 +223,20 @@ pub struct Horns {
     released: f32,
     level: f32,
     level_ramp: Ramp,
-    pitch: Ramp,
-    phases: [f32; NOTES],
+    /// The valve, after the note.
+    valve: f32,
+    valve_ramp: Ramp,
+    reeds: [Reed; NOTES],
     noise: Noise,
     tone: Svf,
+    body: [Svf; 3],
     breath: Svf,
     dc: DcBlock,
 }
 
 impl Horns {
     pub fn new(rate: f32) -> Self {
-        Self {
+        let mut all = Self {
             rate,
             kind: default(),
             horn: horn(CarKind::default()),
@@ -276,12 +246,23 @@ impl Horns {
             released: 100.0,
             level: 0.0,
             level_ramp: Ramp::default(),
-            pitch: Ramp::default(),
-            phases: [0.0, 0.33, 0.71],
+            valve: 0.0,
+            valve_ramp: Ramp::default(),
+            reeds: default(),
             noise: Noise::new(91),
-            tone: Svf::new(3000.0, 0.7, rate),
-            breath: Svf::new(1800.0, 0.6, rate),
+            tone: default(),
+            body: default(),
+            breath: Svf::new(2600.0, 0.6, rate),
             dc: DcBlock::new(60.0, rate),
+        };
+        all.tune();
+        all
+    }
+
+    fn tune(&mut self) {
+        self.tone.set(self.horn.bright, 0.7, self.rate);
+        for (ring, (note, q, _)) in self.body.iter_mut().zip(self.horn.body) {
+            ring.set(note, q, self.rate);
         }
     }
 
@@ -289,11 +270,11 @@ impl Horns {
     /// the doppler shift.
     pub fn control(&mut self, kind: (CarKind, u8), held: bool, bend: f32) {
         let dt = BLOCK as f32 / self.rate;
-        if kind != self.kind && self.level < 0.0005 {
+        if kind != self.kind && self.level + self.valve < 0.0005 {
             // Only a silent horn can turn into another one.
             self.kind = kind;
             self.horn = pick(kind.0, kind.1);
-            self.tone.set(self.horn.bright, 0.8, self.rate);
+            self.tune();
             (self.held, self.since, self.released) = (false, 100.0, 100.0);
         }
         let held = held && kind == self.kind;
@@ -346,38 +327,65 @@ impl Horns {
             }
         };
         self.note = note;
-        let seconds = if on > self.level { h.attack } else { h.release };
-        self.level += (on - self.level) * (1.0 - (-dt / seconds).exp());
-        if self.level < 1e-5 {
-            self.level = 0.0;
+        let mut most = 0.0f32;
+        for (i, (reed, &own)) in self.reeds.iter_mut().zip(&h.notes).enumerate() {
+            if own == 0.0 {
+                continue;
+            }
+            // The next trumpet hears of it a little later.
+            let on = if self.since < i as f32 * h.apart { 0.0 } else { on };
+            let seconds = if on > reed.level { h.attack } else { h.release };
+            reed.level += (on - reed.level) * (1.0 - (-dt / seconds).exp());
+            if reed.level < 1e-5 {
+                reed.level = 0.0;
+            }
+            most = most.max(reed.level);
+            reed.wander += (self.noise.tick() * h.rough * 7.0 - reed.wander) * (dt * 90.0);
+            reed.strength.aim(reed.level);
+            // Pressure builds the note up to pitch, and lets it fall again.
+            let pressed = 1.0 - h.sag * (1.0 - reed.level).powi(2);
+            reed.pitch.aim(own * note * bend * pressed * (1.0 + reed.wander));
         }
-        self.level_ramp.aim(self.level);
-        // Pressure builds the note up to pitch, and lets it fall again.
-        self.pitch.aim(note * bend * (1.0 - h.sag * (1.0 - self.level).powi(2)));
+        // The valve lets out what is left in the pipe.
+        let open = if on > 0.0 { h.hiss * most } else { 0.0 };
+        self.valve = if open > self.valve { open } else { self.valve * (-dt / 0.09).exp() };
+        if self.valve < 1e-5 {
+            self.valve = 0.0;
+        }
+        self.valve_ramp.aim(if on > 0.0 { 0.0 } else { self.valve });
+        self.level = most;
+        self.level_ramp.aim(most);
     }
 
     pub fn tick(&mut self) -> f32 {
         let level = self.level_ramp.tick().max(0.0);
-        let pitch = self.pitch.tick();
-        if level == 0.0 && self.level == 0.0 {
+        let valve = self.valve_ramp.tick().max(0.0);
+        if level + valve < 1e-6 && self.level + self.valve == 0.0 {
             return 0.0;
         }
         let h = &self.horn;
         let mut sum = 0.0;
-        for (&note, phase) in h.notes.iter().zip(&mut self.phases) {
+        for (reed, &note) in self.reeds.iter_mut().zip(&h.notes) {
             if note == 0.0 {
                 continue;
             }
-            *phase += note * pitch / self.rate;
-            *phase -= phase.floor();
-            // Leaning the wave to one side gives both odd and even overtones.
-            sum += (h.bite * ((*phase * TAU).sin() + 0.35)).tanh();
+            let strength = reed.strength.tick().clamp(0.0, 1.0);
+            reed.phase += reed.pitch.tick() / self.rate;
+            reed.phase -= reed.phase.floor();
+            // One smooth knock in every swing, narrower when it is hit harder. It has no
+            // overtones beyond the ones that are wanted, so nothing folds back as a whistle.
+            let bite = 1.0 + h.bite * strength * strength;
+            sum += (bite * ((reed.phase * TAU).cos() - 1.0)).exp() * bite.sqrt().sqrt() * strength;
         }
         let raw = self.dc.tick(sum);
-        let reed = self.tone.tick(raw).low;
-        let air = self.breath.tick(self.noise.tick()).band * h.air;
-        // A quieter horn is also a duller one, because the reed barely moves.
-        (reed * 0.30 * level + air * level.sqrt()) * level.min(1.0) * h.level * 0.42
+        let noise = self.noise.tick();
+        let mut out = self.tone.tick(raw).low;
+        for (ring, (_, _, loud)) in self.body.iter_mut().zip(h.body) {
+            out += ring.tick(raw).band * loud;
+        }
+        let air = self.breath.tick(noise).band * (h.air * level.sqrt() + valve);
+        // It is always a little too loud for the tin around it.
+        ((out * 0.24).tanh() * 0.40 + air * 0.42) * h.level
     }
 }
 
