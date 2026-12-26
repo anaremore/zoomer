@@ -976,7 +976,7 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
         let (name, face, line) = hauler(style);
         let turn = Quat::from_rotation_y(side * PI / 2.0);
         for (words, y) in [(livery::plain(face, name, 0.72, 9.0, body), 2.50), (livery::plain(Face::Road, line, 0.17, 8.0, body), 1.89)] {
-            m.add(&words, Transform::from_xyz(side * (w + 0.040), y, (front + back) / 2.0).with_rotation(turn));
+            m.add(&words, Transform::from_xyz(side * (w + 0.046), y, (front + back) / 2.0).with_rotation(turn));
         }
         // A guard rail, mud flaps and tank.
         m.cube(v(side * (w - 0.06), 0.72, 1.2), v(0.05, 0.08, 4.6), CHROME);
