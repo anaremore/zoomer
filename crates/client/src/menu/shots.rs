@@ -614,6 +614,8 @@ fn script() -> Vec<Step> {
         Shot("setup-empty"),
         LEFT,
         UP,
+        // Past mini golf.
+        RIGHT,
         RIGHT,
         Check("mode is race", |w| settings(w).solo.mode == Mode::Race),
         UP,
@@ -2083,6 +2085,12 @@ fn script() -> Vec<Step> {
         Do(|w| w.resource_mut::<Session>().room.iter_mut().for_each(|r| r.players[1].ready = true)),
         Click(Id::OpenRules, 0.5),
         Release,
+        Click(Id::Hear, 0.9),
+        Release,
+        Check("everyone can hear everyone clearly", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.hear == protocol::Hear::All)
+        }),
+        Shot("room-all-talk"),
         Click(Id::Hear, 0.9),
         Release,
         Check("the host picks who hears whom", |w| {
