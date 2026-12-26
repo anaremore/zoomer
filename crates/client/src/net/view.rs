@@ -222,7 +222,7 @@ fn setup(
             for flame in flame::pair(Some(i), &fire, &skin) {
                 car.spawn(flame);
             }
-            for which in 0..4 {
+            for which in 0..rides::WHEELS {
                 car.spawn((
                     Wheel(i, which),
                     Mesh3d(wheels[0][0].1.clone()),
@@ -522,7 +522,7 @@ fn cars(
         let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
         let taken = taken.and_then(|v| {
             if let Some(theirs) = club.taken(r.ride as usize, v.color) {
-                return Some(theirs);
+                return Some(&theirs[1]);
             }
             let style = rides::style(v.kind, v.color);
             Some(&*opened.entry((v.kind, style)).or_insert_with(|| meshes.add(rides::driven(v.kind, style).build())))
@@ -533,20 +533,21 @@ fn cars(
         let own = r.kind.spot().and_then(|i| models.cars[color].get(i));
         let dressed = dressed.car(car.0, &game.world, r);
         let Some(want) = dressed.map(|d| &d.body).or(taken).or(own) else { continue };
-        let tires = rides::from_the_road(r.kind);
-        let want = if wear::looks(&r.damage, tires) == 0 {
+        let theirs = rides::from_the_road(r.kind);
+        let want = if wear::looks(&r.damage, false) == 0 {
             want.clone()
         } else if let Some((kind, paint, on)) = dressed.and_then(|d| d.car) {
             let what = (sim::Kind::Own(kind), color as u32, u32::MAX - 1, on);
-            yard.get(&mut meshes, what, &r.damage, tires, || trim::loaded(kind, paint, on))
+            yard.get(&mut meshes, what, &r.damage, false, || trim::loaded(kind, paint, on))
         } else {
             // Theirs, or whatever they took, but broken.
             // The number of it comes from the server, and needn't be one that is here.
-            let v = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| tires);
+            let v = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| theirs);
             let (kind, tint) = v.map_or((sim::Kind::Own(r.kind), color as u32), |v| (v.kind, v.color));
-            let which = if tires && club.has(r.ride as usize) { r.ride } else { u32::MAX - 1 };
-            yard.get(&mut meshes, (kind, tint, which, default()), &r.damage, tires, || match kind {
-                sim::Kind::Own(_) if !tires => garage::loaded(r.kind, COLORS[color]),
+            // Not to be mixed up with those that nobody sits in, which have their wheels on.
+            let which = u32::MAX - 1 - u32::from(theirs && club.has(r.ride as usize));
+            yard.get(&mut meshes, (kind, tint, which, default()), &r.damage, false, || match kind {
+                sim::Kind::Own(_) if !theirs => garage::loaded(r.kind, COLORS[color]),
                 _ => crate::rough::crew::ride(&game.world, r.ride).unwrap_or_else(|| rides::driven(kind, tint)),
             })
         };
@@ -624,6 +625,9 @@ fn drivers(
     }
 }
 
+/// What of a car from the road its wheels depend on: whether it is a golf cart, or the club's.
+type Found = (CarKind, bool, bool);
+
 /// Wheels roll, and the front ones turn with each player's steering, also on the grid.
 fn wheels(
     game: Res<Game>,
@@ -631,6 +635,9 @@ fn wheels(
     session: Res<Session>,
     models: Res<Models>,
     time: Res<Time>,
+    club: Res<crate::rough::crew::Club>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut found: Local<std::collections::HashMap<Found, Vec<(Vec3, Handle<Mesh>)>>>,
     mut wheels: Query<(&Wheel, &mut Mesh3d, &mut Transform)>,
     mut rolled: Local<[f32; OTHERS]>,
 ) {
@@ -639,10 +646,19 @@ fn wheels(
     }
     for (wheel, mut mesh, mut t) in &mut wheels {
         let Some(r) = session.remotes.get(wheel.0) else { continue };
-        // Some cars have their rear wheels built in.
         let dressed = dressed.car(wheel.0, &game.world, r);
+        // Taken from the road, or else one of their own.
+        let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
+        let taken = taken.filter(|_| dressed.is_none()).map(|v| {
+            let theirs = club.has(r.ride as usize);
+            let what = (r.kind, rides::is_cart(v.kind, v.color), theirs);
+            &*found.entry(what).or_insert_with(|| {
+                let wheels = if theirs { crate::rough::crew::wheels() } else { rides::wheels(v.kind, v.color) };
+                wheels.into_iter().map(|(home, wheel)| (home, meshes.add(wheel.build()))).collect()
+            })
+        });
         let usual = r.kind.spot().and_then(|i| models.wheels.get(i));
-        let wheels = dressed.map(|d| &d.wheels).or(usual);
+        let wheels = dressed.map(|d| &d.wheels).or(taken).or(usual);
         let Some((home, want)) = wheels.and_then(|w| w.get(wheel.1)) else {
             t.scale = Vec3::ZERO;
             continue;

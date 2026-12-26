@@ -41,8 +41,73 @@ pub fn own_paint(kind: CarKind, color: u32) -> Rgb {
     mine.map_or(garage::paint(kind), |c| c.1)
 }
 
+/// The wheels of the cars in here: how far out they are, how large, and where along the car. The first pair steers, and
+/// the second one is what the rules call the rear tires. A truck has more behind those.
+fn axles(kind: CarKind) -> Option<(f32, f32, &'static [f32])> {
+    Some(match kind {
+        CarKind::Taxi | CarKind::Sedan => (0.80, 0.33, &[-1.364, 1.364]),
+        CarKind::Van => (0.90, 0.36, &[-1.62, 1.62]),
+        CarKind::Woodie => (0.80, 0.36, &[-1.5, 1.5]),
+        CarKind::Truck => (1.11, 0.5, &[-6.3, 5.3, 6.4, 4.2, -4.1]),
+        _ => return None,
+    })
+}
+
+/// The most wheels that anything has.
+pub const WHEELS: usize = 10;
+const WIDE: f32 = 0.24;
+
+/// Half the distance between the back wheels, z, radius and width, as in `garage::rear`.
+pub fn rear(kind: CarKind) -> Option<(f32, f32, f32, f32)> {
+    axles(kind).map(|(x, radius, zs)| (x, zs[1], radius, WIDE))
+}
+
+/// As `garage::turning`, for the cars in here.
+pub fn turning(kind: CarKind) -> Option<Vec<(Vec3, Shape)>> {
+    let (x, radius, zs) = axles(kind)?;
+    let wheel = |side: f32| match kind {
+        CarKind::Woodie => bodywork::steel(Vec3::ZERO, radius, WIDE, side, (CREAM, CHROME)),
+        _ => bodywork::alloy(Vec3::ZERO, radius, WIDE, side),
+    };
+    Some(zs.iter().flat_map(|&z| [-1.0, 1.0].map(|side| (Vec3::new(side * x, radius, z), wheel(side)))).collect())
+}
+
+/// The wheels of a vehicle as it is found on the road, each around its own middle.
+pub fn wheels(kind: Kind, color: u32) -> Vec<(Vec3, Shape)> {
+    if kind == Kind::Dumper {
+        return Vec::new();
+    }
+    let mut wheels = garage::turning(if is_cart(kind, color) { CarKind::GolfCart } else { kind.car() });
+    if is_cart(kind, color) {
+        for (at, wheel) in &mut wheels {
+            let small = std::mem::take(wheel);
+            wheel.add(&small, Transform::from_scale(Vec3::splat(LARGER)));
+            *at *= LARGER;
+        }
+    }
+    wheels
+}
+
+/// One of the larger golf carts of the film studio.
+pub fn is_cart(kind: Kind, color: u32) -> bool {
+    kind == Kind::Car && color >= PROP && style(kind, color) == PROP + 4
+}
+
+/// Puts wheels on something that will never need them to turn.
+pub fn rolling(mut m: Shape, wheels: Vec<(Vec3, Shape)>) -> Shape {
+    for (at, wheel) in wheels {
+        m.add(&wheel, Transform::from_translation(at));
+    }
+    m
+}
+
 /// A whole vehicle with its wheels, as it stands on the road.
 pub fn shape(kind: Kind, color: u32) -> Shape {
+    rolling(bare(kind, color), wheels(kind, color))
+}
+
+/// The same without its wheels.
+fn bare(kind: Kind, color: u32) -> Shape {
     // So that one keeps what is on its roof when somebody takes it.
     let color = style(kind, color);
     let paint = CAR_PAINTS[color as usize % CAR_PAINTS.len()];
@@ -57,10 +122,10 @@ pub fn shape(kind: Kind, color: u32) -> Shape {
         Kind::Taxi => taxi(),
         Kind::Dumper => crate::quarry::machines::dumper(),
         // Made to be looked into, because their drivers want to be seen.
-        Kind::Legend(car) => garage::with_front_wheels(car, garage::paint(car)),
+        Kind::Legend(car) => garage::loaded(car, garage::paint(car)),
         Kind::Own(car) => {
             let paint = own_paint(car, color);
-            let mut m = garage::with_front_wheels(car, paint);
+            let mut m = garage::loaded(car, paint);
             garage::pillars(&mut m, car, paint);
             m
         }
@@ -114,7 +179,7 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
         // A golf cart of the studio, a size up.
         (Kind::Car, _) => {
             let mut m = Shape::new();
-            let cart = garage::with_front_wheels(CarKind::GolfCart, 0xF0B93E);
+            let cart = garage::loaded(CarKind::GolfCart, 0xF0B93E);
             m.add(&cart, Transform::from_scale(Vec3::splat(LARGER)));
             m
         }
@@ -151,10 +216,12 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
 }
 
 /// The same with a player in it: traffic has dark windows, but whoever took one of these
-/// wants to be seen at the wheel.
+/// wants to be seen at the wheel. Without its wheels, which turn on their own: see `wheels`.
 pub fn driven(kind: Kind, color: u32) -> Shape {
-    let it = shape(kind, color);
-    if from_the_road(kind.car()) { it.opened(room(kind.car()).1, LINING) } else { it }
+    let it = bare(kind, color);
+    // Those from a garage are open already.
+    let dark = from_the_road(kind.car()) && !matches!(kind, Kind::Own(_) | Kind::Legend(_));
+    if dark { it.opened(room(kind.car()).1, LINING) } else { it }
 }
 
 /// Takes the posts beside the windshield off a body. They are as wide as looks right from outside, and right in
@@ -194,7 +261,7 @@ pub fn body(kind: CarKind) -> Option<Shape> {
     })
 }
 
-/// Whether a car is one of the closed ones in here, with wheels that are part of it.
+/// Whether a car is one of the closed ones in here.
 pub fn from_the_road(kind: CarKind) -> bool {
     matches!(kind, CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie)
 }
@@ -401,11 +468,6 @@ fn woodie() -> Shape {
     for i in 0..7 {
         m.cube(Vec3::new(-0.42 + i as f32 * 0.14, 0.68, -2.445), Vec3::new(0.05, 0.22, 0.03), CHROME);
     }
-    for z in [-1.5, 1.5] {
-        for side in [-1.0, 1.0] {
-            m.add(&bodywork::steel(Vec3::ZERO, 0.36, 0.24, side, (CREAM, CHROME)), Transform::from_xyz(side * 0.80, 0.36, z));
-        }
-    }
     m
 }
 
@@ -422,30 +484,31 @@ pub fn fit(kind: CarKind) -> Fit {
     let spec = kind.spec();
     let (w, l) = (spec.half_width, spec.half_length);
     let back = l + 4.2;
+    let front = axles(kind).map_or((w, -l, 0.0), |(x, radius, zs)| (x, zs[0], radius));
     match kind {
         CarKind::Truck => Fit {
-            front: (w - 0.14, -l + 1.2, 0.5),
+            front,
             exhaust: Vec3::new(1.02, 3.6, -l + 2.6),
             camera: (6.0, back + 4.5),
             eye: Vec3::new(-0.55, 2.42, -l + 1.25),
             hood: Vec3::new(0.0, 2.1, -l - 0.15),
         },
         CarKind::Van => Fit {
-            front: (0.9, -1.62, 0.36),
+            front,
             exhaust: Vec3::new(0.6, 0.3, l + 0.1),
             camera: (3.5, back + 0.9),
             eye: Vec3::new(-0.42, 1.62, -1.35),
             hood: Vec3::new(0.0, 1.4, -2.75),
         },
         CarKind::Woodie => Fit {
-            front: (0.8, -1.5, 0.36),
+            front,
             exhaust: Vec3::new(0.5, 0.28, l + 0.05),
             camera: (2.8, back + 0.4),
             eye: Vec3::new(-0.38, 1.38, 0.2),
             hood: Vec3::new(0.0, 1.30, -1.05),
         },
         _ => Fit {
-            front: (0.8, -1.364, 0.33),
+            front,
             exhaust: Vec3::new(0.5, 0.27, l + 0.1),
             camera: (2.5, back),
             eye: Vec3::new(-0.36, 1.17, 0.12),
@@ -472,5 +535,31 @@ pub fn plate(kind: CarKind) -> Vec3 {
         CarKind::Van => Vec3::new(0.0, 0.70, l - 0.015),
         CarKind::Woodie => Vec3::new(0.0, 0.78, l + 0.0),
         _ => Vec3::new(0.0, 0.66, l + 0.005),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{rough::crew, shop::Wear, trim};
+
+    /// None may be part of the body as well, or there would be one that stands still inside the one that turns.
+    #[test]
+    fn whatever_players_drive_has_wheels_that_turn() {
+        let plain = Wear::default();
+        let mut all: Vec<_> = CarKind::EVERY.map(|k| (format!("{k:?}"), trim::loaded(k, garage::paint(k), plain), trim::turning(k, plain))).into();
+        for (kind, color) in [(Kind::Car, 0), (Kind::Car, PROP), (Kind::Car, PROP + 4), (Kind::Van, 1), (Kind::Truck, 2), (Kind::Taxi, 0)] {
+            all.push((format!("{kind:?} {color}"), driven(kind, color), wheels(kind, color)));
+        }
+        all.push(("lowrider".into(), crew::taken(0), crew::wheels()));
+        let key = |at: [Vec3; 3]| at.map(|p| (p * 2000.0).round().as_ivec3().to_array());
+        for (name, body, wheels) in all {
+            assert!(wheels.len() >= 2, "{name}");
+            let body: std::collections::HashSet<_> = body.faces().map(|f| key(f.at)).collect();
+            for (at, wheel) in wheels {
+                let twice = wheel.faces().filter(|f| body.contains(&key(f.at.map(|p| p + at)))).count();
+                assert_eq!(twice, 0, "{name} has a wheel in its body at {at}");
+            }
+        }
     }
 }

@@ -1431,12 +1431,14 @@ fn spawn_player(
     let lowrider = if taken { crew::ride(w, w.ride) } else { None };
     let low = if lowrider.is_some() { crew::LOWER } else { 0.0 };
     let is_low = lowrider.is_some();
-    let body = if let Some(lowrider) = lowrider {
-        lowrider
-    } else if rides::from_the_road(kind) && taken && !v.kind.is_legend() {
-        rides::driven(v.kind, v.color)
+    // Neither somebody's own nor a legend.
+    let from_traffic = taken && rides::from_the_road(kind) && !matches!(v.kind, Kind::Own(_) | Kind::Legend(_));
+    let (body, wheels) = if let Some(lowrider) = lowrider {
+        (lowrider, crew::wheels())
+    } else if from_traffic {
+        (rides::driven(v.kind, v.color), rides::wheels(v.kind, v.color))
     } else {
-        trim::body(kind, paint, wear)
+        (trim::body(kind, paint, wear), trim::turning(kind, wear))
     };
     let (posts, body) = match rides::front_posts(kind, &body).filter(|_| !is_low) {
         Some((posts, rest)) => (Some(posts), rest),
@@ -1446,7 +1448,6 @@ fn spawn_player(
     for e in &old {
         commands.entity(e).despawn();
     }
-    let from_traffic = taken && rides::from_the_road(kind);
     let under = shade::Of(if from_traffic { v.kind } else { Kind::Own(kind) }, v.color, wear);
     let fit = garage::fit(kind);
     let car = commands
@@ -1477,7 +1478,7 @@ fn spawn_player(
             for flame in flame::pair(None, &fire, &look.ink) {
                 car.spawn(flame);
             }
-            for (i, (home, wheel)) in trim::turning(kind, wear).into_iter().enumerate() {
+            for (i, (home, wheel)) in wheels.into_iter().enumerate() {
                 car.spawn((
                     Mesh3d(meshes.add(wheel.build())),
                     MeshMaterial3d(look.ink.clone()),

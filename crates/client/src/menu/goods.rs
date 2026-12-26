@@ -469,8 +469,6 @@ fn picture(v: &View, rows: Rows, open: Shelf) -> El {
             None => String::new(),
         },
         (Some(Item { make: Make::Sound(Sound::Bass(_)), .. }), CarKind::ShotCaller) => format!("{} has more speakers than this already", CarKind::ShotCaller.spec().name),
-        (_, CarKind::Taxi) if open == Shelf::Wheels => "The taxi keeps its own wheels".into(),
-        (_, CarKind::Woodie) if open == Shelf::Wheels => "The Sandpiper keeps its own wheels".into(),
         (_, car) if open == Shelf::Wheels && car.is_bike() => "Bikes keep their own wheels".into(),
         // Paint that moves is all there is to see.
         (Some(_), _) if open == Shelf::Finish && matches!(s.outfit().wear.on(Shelf::Paint), Some(Item { make: Make::Living(..), .. })) => {

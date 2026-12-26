@@ -495,14 +495,6 @@ pub fn steel(center: Vec3, radius: f32, width: f32, side: f32, (dish, cap): (Rgb
     m
 }
 
-fn wheels(m: &mut Shape, x: f32, zs: &[f32], radius: f32) {
-    for &z in zs {
-        for side in [-1.0, 1.0] {
-            m.add(&alloy(v(side * x, radius, z), radius, 0.24, side), Transform::IDENTITY);
-        }
-    }
-}
-
 /// How high the dark patch under a car lies: over everything that is painted on a road and what tires leave there.
 pub const SHADE: f32 = 0.027;
 
@@ -747,7 +739,7 @@ pub const SALOON: Hull = Hull {
     bed: None,
 };
 
-/// Saloon, hatchback or estate.
+/// Saloon, hatchback or estate. Like all of them, without its wheels: see `rides::wheels`.
 pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
     let hull = &SALOON;
     let mut m = hull.build(paint);
@@ -805,7 +797,6 @@ pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
             m.block((1.54, 1.60), (0.27, -0.7, 1.9), (0.2, -0.85, 1.85), 0x17A398);
         }
     }
-    wheels(&mut m, 0.80, &[-1.364, 1.364], 0.33);
     m
 }
 
@@ -906,7 +897,6 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
         m.block_at(-0.15, (2.36, 2.66), (0.42, 0.2, 1.4), (0.4, 0.22, 1.38), 0xC65A3A);
         m.block_at(0.2, (2.36, 2.58), (0.36, -0.9, 0.0), (0.34, -0.88, -0.02), 0x5C8FB8);
     }
-    wheels(&mut m, 0.90, &[-1.62, 1.62], 0.36);
     m
 }
 
@@ -1009,6 +999,5 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
         }
     }
     m.surface(Surface::Lit);
-    wheels(&mut m, w - 0.14, &[-l + 1.2, -l + 3.4, l - 3.3, l - 2.2, l - 1.1], 0.5);
     m
 }

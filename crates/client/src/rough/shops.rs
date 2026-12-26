@@ -469,6 +469,7 @@ fn motel(m: &mut Shape) {
     m.lit();
     for (x, z) in [(7.0, -2.0), (12.0, -2.6), (17.0, -2.2)] {
         let car = crate::bodywork::saloon(any(&[0x5C8FB8, 0xC98B5A, 0x8C5F86], rand(x as i32, 2)), x as u32 % 3, x as u32);
+        let car = crate::rides::rolling(car, crate::garage::turning(sim::CarKind::Sedan));
         m.add(&car, Transform::from_xyz(x, 0.0, z - 6.0).with_rotation(Quat::from_rotation_y(PI)));
     }
     for (x, tall) in [(-10.5, 9.0), (1.6, 11.5)] {
