@@ -158,9 +158,14 @@ pub struct Rivals {
     pub(crate) punched: Option<(f32, f32)>,
     /// Our own hits. Whoever passes them on empties this.
     pub knocks: Vec<Knock>,
+    pub(crate) together: together::Together,
 }
 
 impl Rivals {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.others.is_empty()
+    }
+
     pub(crate) fn move_by(&mut self, by: f32) {
         self.others.iter_mut().for_each(|o| o.seen.body.s += by);
     }
@@ -193,6 +198,12 @@ impl World {
     pub(crate) fn seen_rivals(&self) -> impl Iterator<Item = Body> + '_ {
         let seconds = self.rival_seconds();
         self.rivals.others.iter().filter(|o| o.seen.late < 1.0).map(move |o| o.body(seconds))
+    }
+
+    /// The same, and whose each of them is.
+    pub(crate) fn friends(&self) -> Vec<(u8, Body)> {
+        let seconds = self.rival_seconds();
+        self.rivals.others.iter().filter(|o| o.seen.late < 0.5).map(|o| (o.seen.id, o.body(seconds))).collect()
     }
 
     /// The car of one other player, as it is now.

@@ -505,7 +505,7 @@ fn one_shots(
             Event::NearMiss(gap, _) => play(shots::near_miss(w.combo, gap).vary(rng, 0.004)),
             // A near miss at the same moment is the louder of the two.
             Event::CutUp(..) => play(shots::near_miss(w.combo, 1.0).vary(rng, 0.004)),
-            Event::Threaded(_) => play(shots::near_miss(w.combo, 0.3).vary(rng, 0.004)),
+            Event::Threaded(_) | Event::Together(_) => play(shots::near_miss(w.combo, 0.3).vary(rng, 0.004)),
             // The bump itself is loud enough.
             Event::Touched(_) => {}
             Event::Overtook(_) => play(shots::near_miss(w.combo, 2.0).vary(rng, 0.004).placed(0.0, 0.45)),

@@ -66,7 +66,8 @@ impl Run {
     }
 
     /// What they can have made of this stretch at most. `passed`: see `Traffic::passed`.
-    fn earn(&mut self, car: &Car, along: f32, seconds: f32, passed: &[(f32, f32)]) {
+    /// `friends` may have gone through the same gaps, and `bike` if they can do it on one wheel.
+    fn earn(&mut self, car: &Car, along: f32, seconds: f32, passed: &[(f32, f32)], friends: usize, bike: bool) {
         let moved = along.max(0.0);
         // No faster than they really got along, or a little, and nobody slides further round than sideways.
         let most = 1.25 * along.abs() / seconds.max(sim::DT) + 10.0;
@@ -85,8 +86,10 @@ impl Run {
             self.combo += if close { 3 } else { 1 };
             let fast = ((speed - theirs).abs() * 1.15 / 40.0).min(2.6);
             let near = if close { 150.0 * (1.0 + slide) + 120.0 } else { 0.0 };
-            let points = near + 80.0 * 1.4 * 1.5 + 25.0 * fast;
-            self.most += points * fast * cutup::Run::times(self.combo) as f32;
+            let points = (near + 80.0 * 1.4 * 1.5 + 25.0 * fast) * if bike { sim::ONE_WHEEL } else { 1.0 };
+            let together = if close { cutup::TOGETHER * friends as f32 } else { 0.0 };
+            // A friend may come through later, when there is more of a combo.
+            self.most += points * fast * cutup::Run::times(self.combo) as f32 + together * cutup::MOST_TIMES as f32;
         }
         // Ten for every twenty meters, and what slides along walls are worth.
         let sliding = if slide > 0.03 { 320.0 * 4.2 * 3.0 * slide * speed.abs() / 45.0 } else { 0.0 };
@@ -176,6 +179,7 @@ impl Party {
         let road = sim::Road::CutUp;
         let Phase::Playing { deadline: Some(end), .. } = self.phase else { return Ok(()) };
         let Some(at) = self.seats.iter().position(|s| s.id == id && s.playing && s.result.is_none()) else { return Ok(()) };
+        let others = self.seats.iter().filter(|s| s.id != id && s.playing && !s.gone && s.result.is_none()).count();
         let seat = &self.seats[at];
         let Body::Driving(mut car) = state.body else { return self.seats[at].strike() };
         if state.tick <= seat.last.tick || state.tick > end {
@@ -235,7 +239,7 @@ impl Party {
             // Whoever is only just past the start got there by rolling up.
             let from = (seat.position() as f32 / 100.0, seat.last.tick);
             let passed = seat.around.as_ref().map_or(Vec::new(), |a| a.passed(from, (car.s as f32 / 100.0, state.tick), f32::from(car.x) / 100.0));
-            seat.run.earn(&car, moved as f32 / 100.0, steps as f32 * sim::DT, &passed);
+            seat.run.earn(&car, moved as f32 / 100.0, steps as f32 * sim::DT, &passed, others, seat.driving.is_bike());
             seat.run.says(state.run.points, state.tick);
             if car.flags & CRASHED != 0 && seat.run.over.is_none() {
                 seat.run.over = Some(state.tick);

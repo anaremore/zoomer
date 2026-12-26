@@ -36,6 +36,7 @@ mod road;
 mod shared;
 pub mod studio;
 mod squeeze;
+mod together;
 mod tricks;
 mod tumble;
 mod weather;
@@ -59,7 +60,7 @@ pub use pit::{Fall, LIP, over_hole};
 pub use record::{Inputs, MOST_BYTES, MOST_TICKS, NO_TRAFFIC, Outcome, Playback, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
 pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
 pub use shared::{Guest, Role};
-pub use tricks::{Move, Tricks, turns_around};
+pub use tricks::{Move, ONE_WHEEL, Tricks, turns_around};
 pub use tumble::{Tilt, Tumble, middle, rests};
 pub use weather::{Forecast, Weather};
 
@@ -816,6 +817,8 @@ pub enum Event {
     Threaded(f32),
     /// Went by somebody in the next lane a lot faster than them, and the points earned.
     Overtook(f32),
+    /// A friend went through the same gap just before or after, and the points earned.
+    Together(f32),
     /// Finished a drift cleanly: seconds and style points.
     Drift(f32, f32),
     /// Slid along a wall without touching it: how close (m) and style points.
@@ -1335,7 +1338,7 @@ impl World {
         let streak = self.streak();
         // Sliding past sideways is worth a good deal more.
         let sideways = 1.0 + self.car.drift.abs();
-        let points = 100.0 * (0.5 + close) * fast * streak * sideways;
+        let points = 100.0 * (0.5 + close) * fast * streak * sideways * self.showing();
         self.boost = (self.boost + (0.06 + 0.08 * close) * fast).min(1.0);
         events.push(Event::NearMiss(gap, points));
         self.earn(points, events);
@@ -1348,7 +1351,7 @@ impl World {
         self.combo_left = COMBO_SECONDS;
         let fast = (closing / 40.0).min(2.0);
         let streak = self.streak();
-        let points = 80.0 * (0.4 + late) * fast * streak * if tight { 1.5 } else { 1.0 };
+        let points = 80.0 * (0.4 + late) * fast * streak * self.showing() * if tight { 1.5 } else { 1.0 };
         self.boost = (self.boost + (0.03 + 0.05 * late) * fast).min(1.0);
         events.push(Event::CutUp((1.0 - late) * CUT_SECONDS, tight, points));
         self.earn(points, events);
@@ -1665,6 +1668,7 @@ impl World {
             self.take_punch(x, s, events);
         }
         self.mind_foes(events);
+        self.mind_friends(events);
         if self.role == Role::Guided {
             self.against_rivals(events);
         }
@@ -1716,9 +1720,11 @@ impl World {
                     if was_ahead && self.car.speed > 30.0 && left < CUT_SECONDS && self.time - when < CUT_SECONDS * 1.5 {
                         let tight = self.is_between(i, half_width);
                         self.cut_up(1.0 - left / CUT_SECONDS, tight, closing, events);
+                        self.squeezed_by(i);
                     }
                     if gap < if self.car.kind.is_bike() { NEAR_ON_A_BIKE } else { NEAR_MISS_GAP } {
                         self.near_miss(gap, closing, events);
+                        self.squeezed_by(i);
                     }
                     if was_ahead {
                         self.passed(theirs.x > self.car.x, gap, closing, events);

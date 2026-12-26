@@ -44,6 +44,8 @@ fn everything(w: &World) -> String {
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
+    // Nor did chases know of any moves made together, before there were some in Cut Up.
+    let text = text.replace(", together: Together { mine: [], theirs: [], ahead: [] }", "");
     // So are the places on the tees.
     let text = text.replacen(&format!("row: {:?}, ", putt::Row::default()), "", 1);
     // Processors may disagree about the sign of a zero, and the rules never look at it.

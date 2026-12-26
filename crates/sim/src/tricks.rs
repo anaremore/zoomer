@@ -264,6 +264,8 @@ pub struct Tricks {
 
 /// Lower than this, in radians, or slower than this, in m/s, a wheel in the air is no trick.
 const SHOWN: f32 = 0.22;
+/// A near miss, a cut or whatever else is worth this many times as much on one wheel.
+pub const ONE_WHEEL: f32 = 1.5;
 const MOVING: f32 = 8.0;
 /// And it takes this many seconds.
 const LEAST: f32 = 0.8;
@@ -337,6 +339,17 @@ impl World {
             }
         }
         self.tricks = Some(t);
+    }
+
+    /// Riding on one wheel right now.
+    pub fn is_on_one_wheel(&self) -> bool {
+        let b = self.car.balance();
+        self.car.kind.is_bike() && !b.flying && !b.lost && b.pitch.abs() > SHOWN
+    }
+
+    /// What everything else that is done meanwhile counts for.
+    pub(crate) fn showing(&self) -> f32 {
+        if self.is_on_one_wheel() { ONE_WHEEL } else { 1.0 }
     }
 
     fn showed(&mut self, what: Move, much: f32, points: f32, events: &mut Vec<Event>) {

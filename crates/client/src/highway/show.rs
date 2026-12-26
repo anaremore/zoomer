@@ -250,6 +250,7 @@ fn hear(
             Event::CutUp(left, tight, points) => (points, if tight { "SQUEEZED IN" } else if left < 0.4 { "LAST SECOND" } else { "CUT UP" }),
             Event::NearMiss(gap, points) => (points, if gap < 0.45 { "PAINT TO PAINT" } else { "CLOSE" }),
             Event::Overtook(points) => (points, "FLYING BY"),
+            Event::Together(points) => (points, "SAME CUT"),
             Event::Touched(left) => {
                 let what = match left {
                     0 => "BACK TO ZERO",
@@ -262,7 +263,12 @@ fn hear(
             _ => continue,
         };
         // Merely fast is the least there is to say.
-        let what = if what == "FLYING BY" { callouts.fed().unwrap_or(what).into() } else { what.to_string() };
+        let what = match what {
+            "FLYING BY" => callouts.fed().unwrap_or(what).into(),
+            "SAME CUT" => what.into(),
+            _ if w.is_on_one_wheel() => format!("{what} ON ONE WHEEL"),
+            _ => what.to_string(),
+        };
         callouts.feed(Callout::new(Kind::Cut, what, FEED).worth(points));
         feed.pop = feed.pop.max((points / 900.0).clamp(0.25, 1.0));
     }
