@@ -43,7 +43,7 @@ with it. Everything can be left out:
 | `password` | none | For the whole server. Without it nobody sees more than the name, and the number of lobbies and players in `/health`. 1 to 32 characters. |
 | `listed` | `true` | Public or private: whether others may be told about this server. There is no such list yet, so for now it only shows in `/health`. |
 | `max_players` | 1000 | People in lobbies at once, 2 to 10000. The next one is told that the server is full. |
-| `players_per_lobby` | 4 | 2 to 4. A lobby of your own can have its own number. |
+| `players_per_lobby` | 6 | 2 to 6. A lobby of your own can have its own number. Only Race and Downhill have room for more than four. |
 | `max_per_address` | 16 | Connections from one address, 3 to 10000. A player uses one, one more for voice, and one while looking for a lobby. Raise it for a LAN party. Friends don't count here: they have up to 8 from one address of their own. |
 | `players_may_create` | `true` | Whether players can open lobbies. |
 | `max_player_lobbies` | 200 | How many of those there can be, 0 to 5000. |

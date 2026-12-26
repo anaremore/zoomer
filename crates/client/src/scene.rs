@@ -657,7 +657,7 @@ pub fn start_gate() -> Shape {
             m.floor((x, x + size), (z, z + size), 0.018, color);
         }
     }
-    for slot in 0..4 {
+    for slot in 0..sim::PLAYERS {
         let (x, s) = sim::grid(slot);
         let front = START_GATE + sim::GRID - s - 3.0;
         m.floor((x - 1.35, x + 1.35), (front, front + 0.16), 0.018, PAINT);

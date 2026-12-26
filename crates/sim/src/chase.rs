@@ -151,7 +151,7 @@ impl Default for Chase {
 
 /// Where each player starts: the robber by themselves, and the police side by side behind them.
 pub fn grid(slot: usize) -> (f32, f32) {
-    if slot == ROBBER { (lane_x(4), GRID + LEAD) } else { (lane_x(2 + slot), GRID) }
+    if slot == ROBBER { (lane_x(4), GRID + LEAD) } else { (lane_x(3 + (slot - 1) % 3), GRID - ((slot - 1) / 3) as f32 * ROW) }
 }
 
 /// Somebody in the chase, as the referee sees them.

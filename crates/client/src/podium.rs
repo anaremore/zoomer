@@ -23,7 +23,7 @@ pub const SIZE: (f32, f32) = (880.0, 495.0);
 /// Beside the stage where drivers get changed, on which the same camera must not see anybody.
 const HERE: Vec3 = Vec3::new(60.0, PLACE.y, 0.0);
 /// Where each place stands, from the left, and how high.
-const STEPS: [(f32, f32); 4] = [(0.0, 1.05), (-1.75, 0.70), (1.75, 0.42), (3.4, 0.0)];
+const STEPS: [(f32, f32); 6] = [(0.0, 1.05), (-1.75, 0.70), (1.75, 0.42), (3.4, 0.0), (-3.4, 0.0), (4.6, 0.0)];
 /// Seconds that an emote is held up, if it has no end of its own.
 const DANCES: f32 = 9.0;
 /// How many watch, and pieces of confetti in the air.

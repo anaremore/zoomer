@@ -23,7 +23,7 @@ impl Party {
             // it, or whoever came in would wait for as long as the other one likes. It is one car again when one gets out.
             let free = |slot: &u8| self.seats.iter().all(|s| !s.playing || s.slot != *slot);
             let driven = |slot: &u8| self.seats.iter().any(|s| s.playing && s.sits() && s.ride == traffic.own((*slot).into()));
-            let Some(slot) = (0..sim::PLAYERS as u8).filter(free).min_by_key(driven) else { break };
+            let Some(slot) = (0..self.setup.seats()).filter(free).min_by_key(driven) else { break };
             let seat = &mut self.seats[at];
             traffic.set_player(slot.into(), seat.car, seat.color.into());
             let ride = traffic.own(slot.into());

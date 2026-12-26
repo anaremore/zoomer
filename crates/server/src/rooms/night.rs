@@ -33,7 +33,7 @@ const HOLE_CALL: u32 = 40 * TICK_RATE;
 /// How an evening is going.
 pub(super) struct Tonight {
     /// What the lobby goes back to afterwards.
-    base: Setup,
+    pub(super) base: Setup,
     plan: [Setup; EVENTS],
     /// So many of them are played.
     events: usize,

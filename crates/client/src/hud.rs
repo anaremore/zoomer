@@ -489,7 +489,7 @@ fn text(
             Label::Score => format!("{:.1}", w.score()),
             Label::Strokes if race && w.road.coasts() && online => {
                 let ahead = session.remotes.iter().filter(|r| r.car.s > w.car.s).count();
-                let place = ["1st", "2nd", "3rd", "4th"][ahead.min(3)];
+                let place = ["1st", "2nd", "3rd", "4th", "5th", "6th"][ahead.min(5)];
                 format!("{place} of {}", session.remotes.len().max(ahead) + 1)
             }
             Label::Strokes if race => {

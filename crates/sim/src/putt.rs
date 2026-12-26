@@ -616,7 +616,7 @@ pub fn hole_at(s: f32) -> &'static Hole {
 /// Every hole starts with the same tee box: this wide to each side, with the cars in a row on it.
 const TEE_HALF: f32 = 9.0;
 const TEE_S: f32 = 26.0;
-const PLACES: [Spot; PLAYERS] = [(-2.2, 9.0), (2.2, 9.0), (-6.4, 9.0), (6.4, 9.0)];
+const PLACES: [Spot; PLAYERS] = [(-2.2, 9.0), (2.2, 9.0), (-6.4, 9.0), (6.4, 9.0), (-2.2, 3.0), (2.2, 3.0)];
 
 /// Holes are drawn from 0, and moved to their place afterwards.
 fn hole(name: &'static str, hint: &'static str, par: u32, outline: &[Spot], cup: Spot) -> Hole {
@@ -886,7 +886,7 @@ impl Row {
         let n = players.clamp(1, PLAYERS);
         let mut rng = Rng(seed ^ 0x7ee5);
         let mut shuffled = || {
-            let mut all = [0, 1, 2, 3];
+            let mut all: [usize; PLAYERS] = std::array::from_fn(|i| i);
             (1..n).rev().for_each(|i| all.swap(i, (rng.next() * (i + 1) as f32) as usize));
             all
         };

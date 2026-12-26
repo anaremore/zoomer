@@ -42,8 +42,13 @@ use crate::{
 
 /// `Player::color` is an index into this list.
 pub const COLORS: [Rgb; protocol::COLORS as usize] = {
-    let [a, b, c, d] = crate::settings::PLAYER_COLORS;
-    [a.1, b.1, c.1, d.1]
+    let mut all = [0; protocol::COLORS as usize];
+    let mut i = 0;
+    while i < all.len() {
+        all[i] = crate::settings::PLAYER_COLORS[i].1;
+        i += 1;
+    }
+    all
 };
 
 /// `Ink` with holes in it. 1 is solid, 0 is invisible.

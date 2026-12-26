@@ -1595,9 +1595,9 @@ impl Ctx<'_> {
             }
             // None, and then every number of every skill.
             Id::Bots if self.page() == Some(Page::Setup) => {
-                let (most, all) = (i32::from(protocol::MAX_BOTS), protocol::Skill::ALL);
+                let (most, all) = (i32::from(self.settings.solo.seats()) - 1, protocol::Skill::ALL);
                 let Bots { count, skill } = self.settings.rivals;
-                let now = skill as i32 * most + i32::from(count.max(1)) - 1;
+                let now = skill as i32 * most + i32::from(count.max(1)).min(most) - 1;
                 let next = (now + by).rem_euclid(all.len() as i32 * most);
                 self.settings.rivals = Bots { count: (next % most + 1) as u8, skill: all[(next / most) as usize] };
             }

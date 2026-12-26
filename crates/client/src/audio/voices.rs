@@ -796,7 +796,7 @@ mod tests {
         let heard = |place: Option<Place>, effects: VoiceEffects| {
             let mut coder = opus::Encoder::new(VOICE_RATE, Channels::Mono, opus::Application::Voip).unwrap();
             let mut voices = Voices::new(48_000.0);
-            voices.follow(&[Some(Speaker { id: 1, gain: 1.0, place }), None, None], effects);
+            voices.follow(&[Some(Speaker { id: 1, gain: 1.0, place }), None, None, None, None], effects);
             // Long enough for the loudness to have settled.
             (0..40 * VOICE_FRAME).map(|i| {
                 if i % VOICE_FRAME == 0 {
