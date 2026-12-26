@@ -223,6 +223,16 @@ fn turf(x: f32, t: f32) -> Vec3 {
     lawn(t) + v(x, inside * (1.1 * (x * 0.17 + 1.0).sin() + 0.9 * (t * 9.0 + x * 0.06).sin()), 0.0)
 }
 
+/// The lawn as it is drawn, in this many pieces across and along: flat between their corners.
+const PIECES: (i32, i32) = (20, 12);
+
+fn drawn(x: f32, t: f32) -> Vec3 {
+    let (i, k) = ((x / HALF_LAWN + 1.0) / 2.0 * PIECES.0 as f32, t * PIECES.1 as f32);
+    let p = |i: f32, k: f32| turf((i / PIECES.0 as f32 * 2.0 - 1.0) * HALF_LAWN, k / PIECES.1 as f32);
+    let (a, b) = (i.floor(), k.floor());
+    p(a, b).lerp(p(a + 1.0, b), i - a).lerp(p(a, b + 1.0).lerp(p(a + 1.0, b + 1.0), i - a), k - b)
+}
+
 /// Something flat that lies on the lawn: how far it goes from its middle each way, in meters, and how wavy its edge is.
 fn lies(m: &mut Shape, (x, t): (f32, f32), (wide, long): (f32, f32), wavy: f32, lift: f32, color: Rgb) {
     const ROUND: usize = 30;
@@ -230,7 +240,7 @@ fn lies(m: &mut Shape, (x, t): (f32, f32), (wide, long): (f32, f32), wavy: f32, 
     let p = |ring: usize, i: usize| {
         let a = (i % ROUND) as f32 / ROUND as f32 * TAU;
         let far = ring as f32 / RINGS as f32 * (1.0 + wavy * (a * 2.0 + x).sin() + wavy * 0.6 * (a * 3.0 + t * 20.0).sin());
-        turf(x + a.cos() * wide * far, t + a.sin() * long * far / RISE.0) + Vec3::Y * lift
+        drawn(x + a.cos() * wide * far, t + a.sin() * long * far / RISE.0) + Vec3::Y * lift
     };
     for i in 0..ROUND {
         m.tri(p(0, 0), p(1, i), p(1, i + 1), color);
@@ -247,20 +257,19 @@ fn range_place() -> Transform {
 /// A driving range on its own hill, behind the net. Its lawn is the only green light on the mountain.
 fn night_range(m: &mut Shape) {
     m.glowing();
-    const ACROSS: i32 = 20;
-    for i in 0..ACROSS {
-        for k in 0..12 {
-            let p = |i: i32, k: i32| turf((i as f32 / ACROSS as f32 * 2.0 - 1.0) * HALF_LAWN, k as f32 / 12.0);
-            let color = if i == 0 || i == ACROSS - 1 { LAWN[0] } else { LAWN[1 + (i / 2 % 2) as usize] };
+    for i in 0..PIECES.0 {
+        for k in 0..PIECES.1 {
+            let p = |i: i32, k: i32| turf((i as f32 / PIECES.0 as f32 * 2.0 - 1.0) * HALF_LAWN, k as f32 / PIECES.1 as f32);
+            let color = if i == 0 || i == PIECES.0 - 1 { LAWN[0] } else { LAWN[1 + (i / 2 % 2) as usize] };
             m.quad(p(i, k), p(i + 1, k), p(i + 1, k + 1), p(i, k + 1), color);
         }
     }
     // Greens to aim for, each under a lamp of its own, with sand beside it. The nearest one to the house is easy.
     let greens = [(-21.0, 0.36, 6.6, VERMILION, 1.0), (14.0, 0.27, 5.8, AMBER, -1.0), (1.0, 0.66, 5.4, CREAM, 1.0), (26.0, 0.70, 4.6, CYAN, -1.0)];
     for (x, t, size, color, side) in greens {
-        lies(m, (x, t), (size * 1.65, size * 1.35), 0.03, 0.10, LAWN[3]);
-        lies(m, (x + side * size * 1.12, t - 0.03), (size * 0.40, size * 0.62), 0.16, 0.18, 0xE9D6A4);
-        lies(m, (x, t), (size, size * 0.78), 0.08, 0.26, LAWN[4]);
+        lies(m, (x, t), (size * 1.65, size * 1.35), 0.03, 0.14, LAWN[3]);
+        lies(m, (x + side * size * 1.12, t - 0.03), (size * 0.40, size * 0.62), 0.16, 0.22, 0xE9D6A4);
+        lies(m, (x, t), (size, size * 0.78), 0.08, 0.30, LAWN[4]);
         let place = turf(x - side * size * 0.25, t + 0.02) + Vec3::Y * 0.2;
         m.rod(place, place + Vec3::Y * 6.4, 0.13, 5, CREAM);
         let q = [v(0.05, 6.4, 0.0), v(0.05, 4.4, 0.0), v(3.4, 5.4, 0.0)].map(|p| p + place);

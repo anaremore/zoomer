@@ -202,7 +202,7 @@ impl Road {
             Road::MidnightSpiral => "Midnight Spiral",
             Road::BeachBoulevard => "Beach Boulevard",
             Road::PuttPalace => "Putt Palace",
-            Road::CutUp => "Endless Highway",
+            Road::CutUp => "The Highway",
             Road::QuarryDrop => "Quarry Drop",
             Road::MovieStudio => "Movie Studio",
             Road::Downhill => "Downhill Lie",
