@@ -4,9 +4,9 @@
 //! the ground are the tracks that it all runs along. It is the hour in which the power goes on: cobalt with light of mint,
 //! and amber for what matters. Where everything is stands in `sim::harddrive`.
 
-use std::f32::consts::TAU;
+use std::{f32::consts::TAU, sync::OnceLock};
 
-use bevy::prelude::*;
+use bevy::{light::NotShadowCaster, prelude::*};
 use sim::{
     HALF_ROAD, Mode, Road,
     harddrive::{BUG, CRUMBS, HUB, OFF, ON, RADIUS, RAMPS, TURN},
@@ -147,6 +147,61 @@ fn stand(all: &mut Shape, it: &Shape, x: f32, y: f32, s: f32) {
 /// The ground far below.
 const LOW: f32 = FIELD_Y - 8.0;
 
+/// The tracks along the road, from one bend to the next.
+fn lanes() -> &'static [Vec<Vec2>] {
+    static LANES: OnceLock<Vec<Vec<Vec2>>> = OnceLock::new();
+    LANES.get_or_init(|| {
+        let flat = |x: f32, s: f32| {
+            let p = at(ROAD, x, 0.0, s);
+            Vec2::new(p.x, p.z)
+        };
+        let mut all = Vec::new();
+        // The disk has the land on its left for itself.
+        for (side, from, to) in [(-1.0f32, 0, 90), (-1.0, 133, 190), (1.0, 0, 190)] {
+            for k in 0..6 {
+                let near = 30.0 + k as f32 * 5.0;
+                let mut out = near;
+                let mut lane = Vec::new();
+                for i in 0..to {
+                    if i >= from {
+                        lane.push(flat(side * out, -500.0 + i as f32 * 20.0));
+                    }
+                    if i % 9 == 4 {
+                        out = (out + (scatter(i / 9, side as i32) - 0.5).signum() * 20.0).clamp(near, near + 45.0);
+                    }
+                }
+                lane.push(flat(side * out, -500.0 + to as f32 * 20.0));
+                all.push(lane);
+            }
+        }
+        all
+    })
+}
+
+/// What runs along them: its head, and what it draws behind it.
+fn packet() -> Shape {
+    let mut m = Shape::new();
+    m.glowing();
+    m.cube(Vec3::X * 2.0, Vec3::new(6.0, 1.4, 2.6), CREAM);
+    m.cube(Vec3::X * -3.6, Vec3::new(3.0, 1.0, 2.2), MINT);
+    m.cube(Vec3::X * -7.4, Vec3::new(2.0, 0.8, 1.8), MINT);
+    m
+}
+
+/// Where one of them is after so many seconds. It is small where its track begins and ends.
+fn packet_at(lane: usize, phase: f32, t: f32) -> Transform {
+    let points = &lanes()[lane];
+    // Two tracks of three lead away from the start.
+    let (long, speed) = ((points.len() - 1) as f32, 3.4 + (lane % 6) as f32 * 0.35);
+    let along = (phase + t * speed / long).fract() * long;
+    let back = lane % 3 == 2;
+    let place = if back { long - along } else { along };
+    let i = (place as usize).min(points.len() - 2);
+    let (a, b) = (points[i], points[i + 1]);
+    let (p, way) = (a.lerp(b, place - i as f32), if back { a - b } else { b - a });
+    Transform::from_xyz(p.x, LOW + 0.9, p.y).with_rotation(Quat::from_rotation_y(-way.to_angle())).with_scale(Vec3::splat(along.min(long - along).clamp(0.01, 1.0)))
+}
+
 /// Tracks along the road and across the country, that only ever bend by an eighth of a turn, and end in a ring.
 fn tracks() -> Shape {
     let mut m = Shape::new();
@@ -157,24 +212,9 @@ fn tracks() -> Shape {
         m.quad(p(a + side), p(a - side), p(b - side), p(b + side), color);
         m.quad(p(b + side), p(b - side), p(a - side), p(a + side), color);
     };
-    let flat = |x: f32, s: f32| {
-        let p = at(ROAD, x, 0.0, s);
-        Vec2::new(p.x, p.z)
-    };
-    for side in [-1.0f32, 1.0] {
-        for k in 0..6 {
-            let mut out = 30.0 + k as f32 * 5.0;
-            for i in 0..190 {
-                let s = -500.0 + i as f32 * 20.0;
-                // The disk has the land on its left for itself.
-                if side < 0.0 && s > 1300.0 && s < 2150.0 {
-                    continue;
-                }
-                let turns = scatter(i / 9, side as i32) - 0.5;
-                let to = if i % 9 == 4 { (out + turns.signum() * 20.0).clamp(30.0 + k as f32 * 5.0, 75.0 + k as f32 * 5.0) } else { out };
-                run(flat(side * out, s), flat(side * to, s + 20.0), 1.3, TRACK[usize::from(k % 3 == 2)]);
-                out = to;
-            }
+    for (k, lane) in lanes().iter().enumerate() {
+        for w in lane.windows(2) {
+            run(w[0], w[1], 1.3, TRACK[usize::from(k % 3 == 2)]);
         }
     }
     let hub = at(ROAD, -HUB.0, 0.0, HUB.1);
@@ -364,44 +404,115 @@ fn progress() -> Shape {
 
 /// What one jumps under: a bug, in pixels as big as cars.
 fn bug() -> Shape {
-    const ROWS: [&str; 9] = [
-        "..#..........#..",
-        "...#........#...",
-        ".....oooooo.....",
-        "...oodooooodoo..",
-        "..oooooddooooo..",
-        ".wwwwooddoowwww.",
-        ".wkkwooddoowkkw.",
-        "owkkwoooooowkkwo",
-        "..dddddddddddd..",
+    const ROWS: [&str; 12] = [
+        ".....kk..........kk.....",
+        ".......k........k.......",
+        ".......oooooooooo.......",
+        ".....ollooooooooooo.....",
+        "....ollodooooooodooo....",
+        "...oooodddooooodddooo...",
+        "..oooddddddddddddddooo..",
+        "..ooddddddddddddddddoo..",
+        "..oodkkkkddddddkkkkdoo..",
+        "..oodkkkkddddddkkkkdoo..",
+        "..ooddddddddddddddddoo..",
+        "..oooddddddddddddddooo..",
     ];
     let mut m = Shape::new();
-    let high = (BUG.top - BUG.under) / 7.0;
+    let high = (BUG.top - BUG.under) / 10.0;
     for (r, row) in ROWS.iter().enumerate() {
         // It gets shorter towards the top, like a beetle.
-        let deep = [2.0, 2.0, 22.0, 30.0, 37.0, 40.0, 41.0, 41.0, 38.0][r];
+        let deep = [1.4, 1.4, 20.0, 27.0, 32.0, 36.0, 39.0, 40.5, 41.0, 41.0, 40.0, 39.0][r];
+        let y = BUG.under + (11.5 - r as f32) * high;
         for (c, b) in row.bytes().enumerate() {
             let color = match b {
                 b'o' => CORAL,
-                b'd' => 0x7C3A5E,
-                b'w' => CREAM,
-                b'k' | b'#' => DARK,
+                b'l' => 0xFFB79A,
+                b'd' | b'k' => HEAD,
                 _ => continue,
             };
-            let (x, y) = ((c as f32 - 7.5) * 2.15, BUG.under + (8.5 - r as f32) * high);
-            let front = if matches!(b, b'w' | b'k') { 0.5 } else { 0.0 };
-            m.cube(Vec3::new(x, y, front / 2.0), Vec3::new(2.15, high, deep + front), color);
+            // The head stands out in front of the shell.
+            let front = if r > 5 && matches!(b, b'd' | b'k') { 2.4 } else { 0.0 };
+            m.cube(Vec3::new((c as f32 - 11.5) * PIXEL, y, front / 2.0), Vec3::new(PIXEL, high, deep + front), color);
         }
     }
+    let mut on = |c: f32, r: f32, wide: f32, tall: f32, out: f32, color: Rgb| {
+        m.cube(Vec3::new(c * PIXEL, BUG.under + (12.0 - r) * high, 22.9 + out / 2.0), Vec3::new(wide * PIXEL, tall * high, out), color);
+    };
+    for side in [-1.0f32, 1.0] {
+        // It looks down at who comes, and a little cross-eyed.
+        on(side * 5.0, 9.0, 4.0, 3.0, 0.4, CREAM);
+        on(side * 4.3, 9.5, 2.0, 2.0, 0.7, DARK);
+        on(side * 3.8, 9.0, 0.7, 0.7, 0.9, 0xFFFFFF);
+        // Two teeth.
+        on(side * 0.75, 11.3, 1.0, 0.8, 0.5, CREAM);
+    }
+    on(0.0, 10.75, 4.6, 0.4, 0.4, DARK);
     for i in 0..6 {
         let (side, z) = (if i % 2 == 0 { -1.0 } else { 1.0 }, (i / 2) as f32 * 14.0 - 14.0);
-        m.cube(Vec3::new(side * 18.6, BUG.under + 1.0, z), Vec3::new(5.0, 2.2, 2.2), DARK);
-        m.cube(Vec3::new(side * 20.4, BUG.under / 2.0 - 4.0, z), Vec3::new(2.2, BUG.under + 9.0, 2.2), DARK);
+        m.cube(Vec3::new(side * 17.6, BUG.under + 1.0, z), Vec3::new(7.0, 2.2, 2.2), HEAD);
+        m.cube(Vec3::new(side * 20.4, BUG.under / 2.0 - 4.0, z), Vec3::new(2.2, BUG.under + 9.0, 2.2), HEAD);
     }
-    let mid = (BUG.from + BUG.to) / 2.0;
     let mut all = Shape::new();
-    all.add(&m, Transform::from_translation(at(ROAD, 0.0, 0.0, mid)).with_rotation(facing(ROAD, mid, 0.0)));
+    all.add(&m, bug_stands());
     all
+}
+
+/// The width of one pixel of the bug.
+const PIXEL: f32 = 1.45;
+const HEAD: Rgb = 0x5A2F63;
+
+fn bug_stands() -> Transform {
+    let mid = (BUG.from + BUG.to) / 2.0;
+    Transform::from_translation(at(ROAD, 0.0, 0.0, mid)).with_rotation(facing(ROAD, mid, 0.0))
+}
+
+/// Its lids, hung up at their upper edge.
+fn lids() -> Shape {
+    let mut m = Shape::new();
+    for side in [-1.0f32, 1.0] {
+        m.cube(Vec3::new(side * 5.0 * PIXEL, -LID / 2.0, 0.0), Vec3::new(4.1 * PIXEL, LID, 1.2), CORAL);
+    }
+    m
+}
+const LID: f32 = 3.05 * 1.45;
+
+/// The arm that reads the disk, from its joint along x, and the head that hangs down from its end.
+fn arm() -> Shape {
+    let mut m = Shape::new();
+    let bar = |m: &mut Shape, a: Vec2, b: Vec2, wide: f32| {
+        let (mid, way) = ((a + b) / 2.0, b - a);
+        let mut it = Shape::new();
+        it.cube(Vec3::ZERO, Vec3::new(way.length() + wide, 4.0, wide), STEEL);
+        m.add(&it, Transform::from_xyz(mid.x, ARM.2, mid.y).with_rotation(Quat::from_rotation_y(-way.to_angle())));
+    };
+    for side in [-1.0f32, 1.0] {
+        bar(&mut m, Vec2::new(0.0, side * 20.0), Vec2::new(ARM.1 - 6.0, side * 3.0), 6.0);
+    }
+    for (x, half) in [(45.0, 15.5), (95.0, 11.0), (140.0, 7.0)] {
+        bar(&mut m, Vec2::new(x, -half), Vec2::new(x, half), 4.0);
+    }
+    m.column(Vec3::Y * (LOW - 6.0), ARM.2 + 8.0 - LOW, (30.0, 26.0), 24, WALL);
+    m.glowing().column(Vec3::Y * (ARM.2 + 2.0), 0.6, (17.0, 17.0), 24, AMBER).lit();
+    m.cube(Vec3::new(ARM.1, ARM.2 / 2.0 + 3.0, 0.0), Vec3::new(7.0, ARM.2 - 2.0, 7.0), DARK);
+    m.glowing().cube(Vec3::new(ARM.1, 3.0, 0.0), Vec3::new(10.0, 2.0, 12.0), AMBER).lit();
+    m
+}
+/// How far its joint is from the hub, how long it is, and how high over the disk: what rides along passes below.
+const ARM: (f32, f32, f32) = (255.0, 185.0, 36.0);
+
+/// Where it is after so many seconds. It jumps to another place all the time, as if it was looking for something.
+fn arm_at(t: f32) -> Transform {
+    const EACH: f32 = 1.6;
+    let hub = at(ROAD, -HUB.0, OVER, HUB.1);
+    let mid = at(ROAD, 0.0, 0.0, HUB.1);
+    let (ahead, left) = ((at(ROAD, 0.0, 0.0, HUB.1 + 1.0) - mid).normalize(), (at(ROAD, -1.0, 0.0, HUB.1) - mid).normalize());
+    let joint = hub + (left * 0.8 + ahead * 0.6) * ARM.0;
+    let place = |n: f32| 0.14 + 0.46 * scatter(n as i32, 5);
+    let (n, part) = ((t / EACH).floor(), (t / EACH).fract());
+    let swing = place(n).lerp(place(n + 1.0), (part * 4.0).min(1.0).powi(2) * (3.0 - 2.0 * (part * 4.0).min(1.0)));
+    let to = hub - joint;
+    Transform::from_translation(joint).with_rotation(Quat::from_rotation_y((-to.z).atan2(to.x) - swing))
 }
 
 /// The disk around its own middle: stripes that show how it turns, and a hub.
@@ -498,25 +609,60 @@ pub fn look() -> CourseLook {
     CourseLook { palette, light_from: Vec3::new(-6.0, 8.0, 4.0), sea: false, water: 0x36C2B8 }
 }
 
+/// What moves here.
 #[derive(Component)]
-pub struct Disk;
+pub enum Moving {
+    Disk,
+    Arm,
+    Lids,
+    /// On which track, and how far along it at the start.
+    Packet(usize, f32),
+}
 
-/// `steps` since the start.
-fn turned(steps: f32) -> Transform {
-    // It turns to the left, the way the road goes.
-    Transform::from_translation(at(ROAD, -HUB.0, OVER, HUB.1)).with_rotation(Quat::from_rotation_y(steps / TURN as f32 * TAU - heading(ROAD, HUB.1)))
+/// `t` in seconds. The disk counts for the rules, so that one goes by their steps.
+fn placed(it: &Moving, (tick, part): (u32, f32), t: f32) -> Transform {
+    match *it {
+        Moving::Disk => {
+            // It turns to the left, the way the road goes.
+            let steps = (tick % TURN) as f32 + part;
+            Transform::from_translation(at(ROAD, -HUB.0, OVER, HUB.1)).with_rotation(Quat::from_rotation_y(steps / TURN as f32 * TAU - heading(ROAD, HUB.1)))
+        }
+        Moving::Arm => arm_at(t),
+        Moving::Lids => {
+            // Half closed, as if it was not impressed, and now and then it blinks.
+            let blink = 1.0 - ((t % 3.7) - 0.12).abs() / 0.12;
+            let high = (BUG.top - BUG.under) / 10.0;
+            bug_stands() * Transform::from_xyz(0.0, BUG.under + 4.52 * high, 23.4).with_scale(Vec3::new(1.0, 0.24 + 0.76 * blink.clamp(0.0, 1.0), 1.0))
+        }
+        Moving::Packet(lane, phase) => packet_at(lane, phase, t),
+    }
 }
 
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
-    commands.spawn((tag, Disk, Mesh3d(meshes.add(disk().build())), MeshMaterial3d(ink.clone()), turned(0.0)));
+    let mut put = |it: Moving, mesh: Handle<Mesh>| {
+        let place = placed(&it, (0, 0.0), 0.0);
+        commands.spawn((tag.clone(), it, Mesh3d(mesh), MeshMaterial3d(ink.clone()), place)).id()
+    };
+    put(Moving::Disk, meshes.add(disk().build()));
+    put(Moving::Arm, meshes.add(arm().build()));
+    put(Moving::Lids, meshes.add(lids().build()));
+    let one = meshes.add(packet().build());
+    let mut packets = Vec::new();
+    for (lane, points) in lanes().iter().enumerate() {
+        let many = points.len() / 28 + 1;
+        packets.extend((0..many).map(|i| put(Moving::Packet(lane, (i as f32 + scatter(lane as i32, i as i32) * 0.7) / many as f32), one.clone())));
+    }
+    for it in packets {
+        commands.entity(it).insert(NotShadowCaster);
+    }
 }
 
-pub fn animate(game: Res<Game>, mut disk: Query<&mut Transform, With<Disk>>) {
+pub fn animate(game: Res<Game>, mut things: Query<(&Moving, &mut Transform)>) {
     if game.world.road != ROAD || game.paused {
         return;
     }
-    let (tick, part) = clock(&game.world);
-    for mut t in &mut disk {
-        *t = turned((tick % TURN) as f32 + part);
+    let now = clock(&game.world);
+    for (it, mut t) in &mut things {
+        t.set_if_neq(placed(it, now, game.world.time));
     }
 }
