@@ -936,6 +936,8 @@ pub struct MenuPlugin {
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         let mut menu = Menu::new(self.bot, self.shots.is_some());
+        // Straight into a round: with an open menu, the drive behind it would take the place of that.
+        menu.open &= *app.world().resource::<State<Screen>>().get() != Screen::Playing;
         let mut settings = app.world_mut().resource_mut::<Settings>();
         if !self.busy && !settings.introduced {
             menu.greet(&mut settings);
