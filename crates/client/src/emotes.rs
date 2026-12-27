@@ -6,6 +6,7 @@
 //! know nothing of it. The poses are in `people::gestures` and `people::moves`.
 
 pub mod cars;
+mod overclock;
 mod pictures;
 mod rehearsal;
 
@@ -51,6 +52,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (pick.after(input::read).before(input::look_around), run.after(pick).before(Draw).before(crate::clips::begin)))
         .add_systems(Update, (wheel, signs).after(Draw).in_set(Told));
     cars::plugin(app);
+    overclock::plugin(app);
     rehearsal::plugin(app);
 }
 

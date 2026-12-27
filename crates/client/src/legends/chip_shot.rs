@@ -600,3 +600,103 @@ pub fn glow() -> Shape {
     }
     m
 }
+
+// ------------------------------------------------------------------ Overclock
+
+/// Its signature move: the five fins come up out of the chip one after the other, the dark between them fills with
+/// warm light, the heat leaves, and they drop back one after the other. All of it is only for show.
+pub mod overclock {
+    use super::*;
+
+    /// Seconds for all of it.
+    pub const LENGTH: f32 = 4.5;
+    /// How far a fin comes up.
+    const HIGH: f32 = 0.15;
+    /// When the first one starts up, how long after it the next one does, and how long it takes.
+    const UP: (f32, f32, f32) = (0.20, 0.25, 0.32);
+    /// The same on the way down, which is a fall.
+    const DOWN: (f32, f32, f32) = (3.00, 0.24, 0.11);
+    /// When the heat leaves.
+    pub const PUFF: f32 = 1.95;
+
+    /// How far the fin with this number is out at a moment, counted from the left. It comes up with a little too much
+    /// and settles, and it lands hard.
+    pub fn lift(fin: usize, t: f32) -> f32 {
+        let up = ((t - UP.0 - fin as f32 * UP.1) / UP.2).clamp(0.0, 1.0) - 1.0;
+        let down = ((t - DOWN.0 - fin as f32 * DOWN.1) / DOWN.2).clamp(0.0, 1.0);
+        HIGH * (1.0 + 2.2 * up * up * up + 1.2 * up * up) * (1.0 - down * down)
+    }
+
+    /// When each of them starts up, and when it lands.
+    pub fn starts(fin: usize) -> f32 {
+        UP.0 + fin as f32 * UP.1
+    }
+
+    pub fn lands(fin: usize) -> f32 {
+        DOWN.0 + fin as f32 * DOWN.1 + DOWN.2
+    }
+
+    /// How much of the light is there, 0..1: it comes once, slowly, and goes once.
+    pub fn warmth(t: f32) -> f32 {
+        let ease = |x: f32| x * x * (3.0 - 2.0 * x);
+        ease(((t - 0.45) / 1.2).clamp(0.0, 1.0)) * (1.0 - ease(((t - 2.9) / 1.1).clamp(0.0, 1.0)))
+    }
+
+    /// From where to where across each fin is, at its widest. They are the same on both sides.
+    fn across(fin: usize) -> (f32, f32) {
+        let x = match fin.abs_diff(2) {
+            0 => (-FT / 2.0, FT / 2.0),
+            1 => (FP - FT / 2.0, FP + FT / 2.0),
+            _ => (cabin(YR1) - FT, cabin(YF)),
+        };
+        if fin < 2 { (-x.1, -x.0) } else { x }
+    }
+
+    /// Takes the fins out of a finished car that has no dents yet: what is left, and each of the five around the
+    /// place where it stands. Each brings the post that it comes up on, which is inside the chip until then.
+    pub fn apart(whole: &Shape, paint: Rgb) -> (Shape, [Shape; 5]) {
+        const NEAR: f32 = 0.003;
+        let steel = Steel::of(paint);
+        let mut rest = whole.clone();
+        let fins = std::array::from_fn(|fin| {
+            let x = across(fin);
+            let is_in = |q: &Vec3| q.x > x.0 - NEAR && q.x < x.1 + NEAR && q.y > YF - NEAR && q.z > ZC - NEAR && q.z < ZE + NEAR;
+            let mut it = Shape::new();
+            rest.take(|f| f.at.iter().all(is_in)).iter().for_each(|f| it.put(f));
+            let mut post = Fold::new();
+            let (mid, wide) = ((x.0 + x.1) / 2.0, FT - 0.07);
+            post.of(Of::Lit).cube(v(mid, YF - HIGH / 2.0 + 0.01, (Z0 + ZE) / 2.0), v(wide, HIGH + 0.02, ZE - Z0 - 0.50), BLACK);
+            if fin.abs_diff(2) == 2 {
+                // An outer one has no front, as it begins in the cabin. Up there it needs one.
+                let (side, inner, top, foot) = ((fin as f32 - 2.0).signum(), cabin(YR1) - FT, cabin(YR1), cabin(YF));
+                let front = [v(side * inner, YF, ZC), v(side * foot, YF, ZC), v(side * top, YR1, ZC), v(side * inner, YR1, ZC)];
+                post.of(Of::Paint).poly(&front, steel.cheek, Vec3::NEG_Z);
+            }
+            it.add(&post.m, Transform::IDENTITY);
+            it
+        });
+        (rest, fins)
+    }
+
+    /// The warm light on the chip, between the fins and under them. It begins at z = 0, to be drawn out to its length.
+    pub fn heat() -> Shape {
+        const TONES: [Rgb; 4] = [0xFFE3AA, 0xFFCF7A, 0xFFB85C, 0xFFA24A];
+        let mut m = Shape::new();
+        m.glowing();
+        let (half, long) = (cabin(YR1) - 0.02, (ZE - 0.12 - Z0) / TONES.len() as f32);
+        for (i, color) in TONES.into_iter().enumerate() {
+            m.floor((-half, half), (0.03 + i as f32 * long, 0.03 + (i + 1) as f32 * long), 0.0, color);
+        }
+        m
+    }
+
+    /// Where that light lies, this much of it.
+    pub fn warm(much: f32) -> Transform {
+        Transform::from_xyz(0.0, PY[2] + 0.017, Z0).with_scale(Vec3::new(1.0, 1.0, much.max(0.001)))
+    }
+
+    /// Where the heat leaves: over the gaps between the fins.
+    pub fn vents() -> [Vec3; 4] {
+        [-1.5, -0.5, 0.5, 1.5].map(|gap: f32| v(gap * FP, YE + HIGH, (Z0 + ZE) / 2.0))
+    }
+}

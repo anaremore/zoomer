@@ -182,6 +182,13 @@ fn car(it: Trick) -> Vec<Stroke> {
                 all.extend(arc((-0.36, 0.52), r, (145.0, 215.0), 0.045, LIGHT));
             }
         }
+        Trick::Overclock => {
+            // Five fins behind the cabin, each further out than the one before.
+            for i in 0..5 {
+                let x = 0.02 + i as f32 * 0.155;
+                all.push(stroke((x, 0.06), (x, 0.22 + i as f32 * 0.12), 0.05, AMBER));
+            }
+        }
     }
     let mut body = vec![stroke(p(-0.74, -0.10), p(0.76, -0.06), 0.15, TEAL), stroke(p(-0.12, 0.04), p(-0.26, 0.34), 0.05, LIGHT)];
     if it == Trick::Trunk {

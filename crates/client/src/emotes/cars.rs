@@ -1,5 +1,5 @@
 //! What some cars can show off with, for everybody to see: a hop on the hydraulics, all colors under the
-//! car, and the boot thrown open. Whoever drives one finds it on the wheel of emotes.
+//! car, the boot thrown open, and fins that come up out of a chip. Whoever drives one finds it on the wheel of emotes.
 
 use std::collections::HashMap;
 
@@ -20,7 +20,7 @@ use crate::{
     clips::Cast,
     doors::{self, swing::Stand},
     epic::puffs::{Puff, Puffs},
-    legends::{caller, tricks},
+    legends::{caller, chip_shot, tricks},
     net::{Session, view},
     rides,
     scene::{Draw, Look, PAINT, PlayerCar},
@@ -42,12 +42,14 @@ pub enum Trick {
     Surf,
     /// The horns from the shop, to talk through.
     Speaker,
+    /// The fins of the Chip Shot: see `overclock`.
+    Overclock,
 }
 
 impl Trick {
     /// As they are numbered in `Emote::Car`.
-    pub const ALL: [Trick; 8] =
-        [Trick::Hop, Trick::Glow, Trick::Trunk, Trick::Flames, Trick::Chute, Trick::Picnic, Trick::Surf, Trick::Speaker];
+    pub const ALL: [Trick; 9] =
+        [Trick::Hop, Trick::Glow, Trick::Trunk, Trick::Flames, Trick::Chute, Trick::Picnic, Trick::Surf, Trick::Speaker, Trick::Overclock];
 
     pub fn of(emote: Emote) -> Option<Self> {
         if let Emote::Car(i) = emote { Self::ALL.get(usize::from(i)).copied() } else { None }
@@ -63,6 +65,7 @@ impl Trick {
             Trick::Picnic => "Picnic!",
             Trick::Surf => "Surf's up",
             Trick::Speaker => "Loudspeaker",
+            Trick::Overclock => "Overclock",
         }
     }
 
@@ -76,6 +79,7 @@ impl Trick {
             Trick::Picnic => "car:picnic",
             Trick::Surf => "car:surf",
             Trick::Speaker => "car:speaker",
+            Trick::Overclock => "car:overclock",
         }
     }
 
@@ -90,6 +94,7 @@ impl Trick {
             Trick::Picnic => 4.6,
             Trick::Surf => 5.4,
             Trick::Speaker => protocol::LOUD_LASTS as f32,
+            Trick::Overclock => chip_shot::overclock::LENGTH,
         }
     }
 
@@ -104,6 +109,7 @@ impl Trick {
             Trick::Picnic => kind == CarKind::Bogetta,
             Trick::Surf => kind == CarKind::Woodie,
             Trick::Speaker => wear.sound() == Some(Sound::Horns),
+            Trick::Overclock => kind == CarKind::ChipShot,
         }
     }
 }

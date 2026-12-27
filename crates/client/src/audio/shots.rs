@@ -659,6 +659,26 @@ pub fn bounce(heavy: bool) -> Shot {
     ])
 }
 
+/// A fin of the Chip Shot comes up on its post: a short push, each one a little higher than the last.
+pub fn fin_up(which: usize) -> Shot {
+    let p = 1.0 + which as f32 * 0.06;
+    Shot::new([
+        warm(0.07, 150.0 * p, 0.13).slide(235.0 * p, 0.16).attack(0.02),
+        noise(0.05, 1300.0, 2.2, 0.10).attack(0.02),
+        noise(0.10, 1900.0, 1.5, 0.008).at(0.30),
+    ])
+}
+
+/// And lands on the chip again: steel on something hard, with nothing that rings for long.
+pub fn fin_down() -> Shot {
+    Shot::new([
+        noise(0.30, 1500.0, 1.1, 0.016),
+        noise(0.14, 2300.0, 1.6, 0.010),
+        tone(0.26, 170.0, 0.06).slide(96.0, 0.035),
+        tone(0.07, 640.0, 0.05),
+    ])
+}
+
 /// Steam that has waited for somebody to open.
 pub fn hiss() -> Shot {
     Shot::new([noise(0.20, 4200.0, 0.8, 0.45).slide(2600.0, 0.4).attack(0.02), noise(0.10, 900.0, 0.8, 0.2).attack(0.02)])

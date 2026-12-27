@@ -104,14 +104,24 @@ pub fn bent(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) 
     eased(whole, size, damage, tires, None)
 }
 
+/// A piece that was taken out of `whole`, bent as it would have been in there. So what moves on a car has its dents too.
+pub fn bent_like(whole: &Shape, piece: &Shape, size: (f32, f32, f32), damage: &Damage) -> Shape {
+    dented(whole, piece, size, damage, false, None)
+}
+
 /// And with only this share left of the dents in one panel, for whoever hammers them out.
 pub fn eased(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool, ease: Option<(Part, f32)>) -> Shape {
+    dented(whole, whole, size, damage, tires, ease)
+}
+
+/// `it` is what gets bent, and `whole` the car it is measured by.
+fn dented(whole: &Shape, it: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool, ease: Option<(Part, f32)>) -> Shape {
     let (w, h, l) = size;
     let (side, slim) = (waist(whole, size), is_slim(size));
     let half = Vec3::new(side, h, l);
     // Long vehicles have large panels, and nobody needs more detail in those.
     let size = (l * 0.1).clamp(0.22, 0.6);
-    let fine = whole.refined(size);
+    let fine = it.refined(size);
     // Dents are larger than the pieces, or stripes would be pushed through the metal they are on.
     let dents = (0.55 / size).min(2.4);
     let bent: Vec<(Part, u8)> =
