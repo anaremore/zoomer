@@ -431,9 +431,10 @@ fn bug() -> Shape {
                 b'd' | b'k' => HEAD,
                 _ => continue,
             };
-            // The head stands out in front of the shell.
+            // The head stands out in front of the shell. The antennae are as far in front, or the shell would hide them.
             let front = if r > 5 && matches!(b, b'd' | b'k') { 2.4 } else { 0.0 };
-            m.cube(Vec3::new((c as f32 - 11.5) * PIXEL, y, front / 2.0), Vec3::new(PIXEL, high, deep + front), color);
+            let mid = if r < 2 { 9.3 } else { front / 2.0 };
+            m.cube(Vec3::new((c as f32 - 11.5) * PIXEL, y, mid), Vec3::new(PIXEL, high, deep + front), color);
         }
     }
     let mut on = |c: f32, r: f32, wide: f32, tall: f32, out: f32, color: Rgb| {
