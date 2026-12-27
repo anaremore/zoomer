@@ -2,7 +2,7 @@
 //!
 //! `--bot` lets the computer play. `--race` starts in race mode and
 //! `--car <n>` picks the car, `--driver <0-5>` who drives it, `--road <n>` the road, `--view <0-4>` the camera, and `--practice` starts
-//! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
+//! on an empty road. `--drive` starts on the road too, but with traffic. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
 //! bot plays, then exits. With `--clip <n>` as well it saves n of them 24 times a second of play, for a video. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
 //! `--at <meters>` starts there, and `--look x,y,s,x,y,s,degrees` holds the camera at the
@@ -850,7 +850,7 @@ fn main() -> AppExit {
             bevy::winit::WinitSettings::default()
         })
         .insert_resource(game)
-        .insert_state(if bot || flag("--practice") { Screen::Playing } else { Screen::MainMenu })
+        .insert_state(if bot || flag("--practice") || flag("--drive") { Screen::Playing } else { Screen::MainMenu })
         .insert_resource(settings)
         .insert_resource(store)
         .insert_resource(records)
@@ -904,7 +904,7 @@ fn main() -> AppExit {
             photo::plugin(app, automated, album.clone());
             clips::plugin(app, automated, clips.clone().or(album.clone()));
         })
-        .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
+        .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice") || flag("--drive"), shots: menu_shots })
         .add_systems(
             Update,
             (pay_out, menu::drive, menu_keys, input::read, (input::look_around, lot::casino::table::play, lot::jobs::talk, lot::dj::ask).chain(), (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
