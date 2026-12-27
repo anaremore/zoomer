@@ -3,13 +3,15 @@
 //! Everything in here is made of data: towers are stacks of bits, clouds and the bug are made of pixels, and what lies on
 //! the ground are the tracks that it all runs along. It is the hour in which the power goes on: cobalt with light of mint,
 //! and amber for what matters. Where everything is stands in `sim::harddrive`.
+//!
+//! `place` is where a round begins and ends, the boards beside the road and the people, `shows` what is said and heard.
 
 use std::{f32::consts::{PI, TAU}, sync::OnceLock};
 
 use bevy::{light::NotShadowCaster, prelude::*};
 use sim::{
     Body, COURSE_LENGTH, HALF_ROAD, Mode, Phase, Road, TICK_RATE, World, lane_x,
-    harddrive::{BLOCK, BLOCK_HIGH, BUG, Block, CRUMBS, HUB, OFF, ON, PORTS, RADIUS, RAMPS, TURN, blocks},
+    harddrive::{BLOCK, BLOCK_HIGH, BUG, Block, CRUMBS, HUB, OFF, ON, PORTS, RADIUS, RAMPS, SPEED, TURN, blocks},
     studio::{SIDES, floor},
 };
 
@@ -17,15 +19,21 @@ use crate::{
     Game,
     airport::jet::clock,
     art::{Ink, Palette, Rgb, Shape, build_all, scatter, tone},
+    audio::{Play, shots},
     courses::{CourseLook, Piece},
-    crowd::Seat,
     epic::puffs::{self, Puff, Puffs},
     film::Aside,
     lettering::{Face, letters_in},
-    scene::{self, Ground},
+    scene::Ground,
     signs::write,
     track::{at, facing, heading},
 };
+
+mod place;
+mod shows;
+
+pub use place::{crowd, finish};
+pub use shows::warn;
 
 const ROAD: Road = Road::HardDrive;
 /// Everything between these is made here.
@@ -871,12 +879,11 @@ fn lamp_at(lane: usize, on: bool) -> Transform {
     port_stands(PORTS.1) * Transform::from_xyz(lane_x(lane) - (SENT.0 + SENT.1) / 2.0, PORT.0 + 0.7, PORT.1 / 2.0 + 0.24).with_scale(if on { Vec3::ONE } else { Vec3::ZERO })
 }
 
-/// The light is on this long before something comes out (s), and that is seen in the cable from so far (m). Behind the
-/// port it goes into, it is seen for so many meters more.
+/// The light is on this long before something comes out (s), and that is seen in the cable from so far (m).
 const WARNS: f32 = 2.0;
-const SEEN: (f32, f32) = (60.0, 22.0);
+const SEEN: f32 = 60.0;
 
-/// What is in the cable and near one of its ends, as pixels: one and a half cars' worth of them for anything.
+/// What is in the cable and about to come out, as pixels: one and a half cars' worth of them for anything.
 fn pixels() -> Shape {
     const ROWS: [&str; 3] = [".####.", "######", "######"];
     let mut m = Shape::new();
@@ -892,11 +899,16 @@ fn pixels() -> Shape {
     m
 }
 
-/// Everything that is in the cable right now and shows: where, how big, and how much of it is there yet.
+/// Everything that is in the cable right now and shows: where, how big, and how much of it is there yet. It is a
+/// warning to whoever comes towards the port that it comes out of, and to nobody else: behind that port it would
+/// lie on the disk in the way of those who drive there, and one drives through it.
 fn sent(w: &World) -> Vec<(Body, f32, f32)> {
+    if w.foot.map_or(w.car.s, |f| f.s) > PORTS.1 {
+        return Vec::new();
+    }
     let near = |b: &Body| {
-        let (out, gone) = (b.s - b.half_length - PORTS.1, PORTS.0 - b.s - b.half_length);
-        if out < SEEN.0 { Some((1.0 - out / SEEN.0) * 6.0) } else if gone < SEEN.1 { Some(1.0 - gone / SEEN.1) } else { None }
+        let out = b.s - b.half_length - PORTS.1;
+        (out < SEEN).then(|| (1.0 - out / SEEN) * 6.0)
     };
     let all = (0..w.traffic.vehicles.len()).filter_map(|i| Some((w.sent(i)?, w.traffic.vehicles[i].kind.size().1)));
     all.filter_map(|(b, high)| Some((b, high, near(&b)?.clamp(0.0, 1.0)))).collect()
@@ -906,8 +918,8 @@ fn pixels_at(it: Option<&(Body, f32, f32)>) -> Transform {
     let Some((b, high, share)) = it else { return Transform::from_scale(Vec3::ZERO) };
     Transform::from_translation(at(ROAD, b.x, 0.0, b.s)).with_rotation(facing(ROAD, b.s, 0.0)).with_scale(Vec3::new(2.0 * b.half_width, *high, 2.0 * b.half_length) * *share)
 }
-/// More than this are never near the ends of the cable at once.
-const MOST_SENT: usize = 10;
+/// More than this are never near the end of the cable at once.
+const MOST_SENT: usize = 8;
 
 /// Which of the two lights are on.
 fn warned(w: &World) -> [bool; 2] {
@@ -925,6 +937,7 @@ fn warned(w: &World) -> [bool; 2] {
 
 pub fn build() -> Vec<Piece> {
     let mut jobs: Vec<Box<dyn FnOnce() -> Shape + Send>> = vec![Box::new(field), Box::new(ramps), Box::new(tracks), Box::new(memory), Box::new(clouds), Box::new(progress), Box::new(ports)];
+    jobs.extend(place::build());
     jobs.extend((0..QUARTERS).map(|q| Box::new(move || towers(q)) as Box<dyn FnOnce() -> Shape + Send>));
     for i in 0..((LAST - FIRST) / 100.0) as usize {
         jobs.push(Box::new(move || road(FIRST + i as f32 * 100.0)));
@@ -947,6 +960,7 @@ pub fn samples() -> Vec<(&'static str, Shape)> {
     let mut ring = progress();
     ring.add(&loaded(), ring_stands());
     let mut all = vec![("bug", whole), ("block of data", block()), ("port", port(true)), ("ring", ring), ("disk", disk()), ("arm", arm()), ("tower of bits", tower(Vec3::new(20.0, 60.0, 18.0), 3)), ("memory", memory())];
+    all.extend(place::samples());
     // Nobody sees what faces the ground.
     for (_, m) in &mut all {
         m.take(|f| f.way().y < -0.9);
@@ -954,13 +968,13 @@ pub fn samples() -> Vec<(&'static str, Shape)> {
     all
 }
 
-/// Nobody is here yet.
-pub fn crowd() -> Vec<Vec<Seat>> {
-    Vec::new()
-}
-
-pub fn finish(mode: Mode) -> Shape {
-    if mode == Mode::Golf { scene::green(-HALF_ROAD - 1.5) } else { scene::race_finish() }
+/// How much of the hum of the disk there is to hear: all of it for whoever it carries.
+pub fn hum(w: &World) -> f32 {
+    if w.road != ROAD {
+        return 0.0;
+    }
+    let (x, s) = w.foot.map_or((w.car.x, w.car.s), |f| (f.x, f.s));
+    ROAD.carry(x, s).map_or(0.0, |c| c / SPEED)
 }
 
 pub fn look() -> CourseLook {
@@ -1096,7 +1110,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     }
 }
 
-pub fn animate(game: Res<Game>, mut things: Query<(&Moving, &mut Transform)>, mut air: ResMut<Puffs>, mut gone: Local<u64>, mut aside: Local<Aside<u64>>) {
+pub fn animate(game: Res<Game>, mut things: Query<(&Moving, &mut Transform)>, mut air: ResMut<Puffs>, mut play: MessageWriter<Play>, mut gone: Local<u64>, mut aside: Local<Aside<u64>>) {
     aside.turn(game.film.take(), &mut gone);
     let w = &game.world;
     if w.road != ROAD || game.paused {
@@ -1109,6 +1123,11 @@ pub fn animate(game: Res<Game>, mut things: Query<(&Moving, &mut Transform)>, mu
         // By whoever is there, or by something that the disk took along.
         let fast = if (b.s - w.car.s).abs() < 12.0 { w.car.velocity_s() * 0.55 } else { 0.0 };
         burst(&mut air, block_at(b, now.1), fast);
+        // A film has its own sound.
+        if !game.film.is_rolling() {
+            let (side, loud) = shows::heard(b.x - w.car.x, b.s - w.car.s);
+            play.write(Play(shots::bits().placed(side, loud)));
+        }
     }
     *gone = burst_now;
     let (coming, lit) = (sent(w), warned(w));

@@ -334,6 +334,7 @@ fn describe(
         away: w.foot.is_some() || game.onlooker,
         coasts: w.road.coasts() && !game.backdrop,
         rain: if w.weather == sim::Weather::Rain { crate::rain::heard(w) } else { 0.0 },
+        hum: if done { 0.0 } else { crate::harddrive::hum(w) },
     };
     let ear = around::Ear::new(&game, &session, eye.iter().next().map_or(Vec3::X, |t| t.right().as_vec3()));
     let state = State {

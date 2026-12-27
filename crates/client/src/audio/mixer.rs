@@ -38,6 +38,8 @@ pub struct Drive {
     pub coasts: bool,
     /// How much of it there is to hear, 0..1.
     pub rain: f32,
+    /// How much of a disk that turns under the car, 0..1.
+    pub hum: f32,
 }
 
 /// Volumes as set by the player, 0..1.

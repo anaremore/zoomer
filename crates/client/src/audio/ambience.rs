@@ -1,4 +1,4 @@
-//! Sounds that are always there: wind, tires, rain, scraping and the sea.
+//! Sounds that are always there: wind, tires, rain, scraping, the sea and the hum of a disk.
 
 use std::f32::consts::TAU;
 
@@ -10,6 +10,8 @@ use super::{
 /// Joints in the road surface, and the distance between axles, in meters.
 const JOINT_SPACING: f32 = 24.0;
 const WHEELBASE: f32 = 2.6;
+/// How loud the hum of a disk is at most.
+const HUM: f32 = 0.085;
 
 struct Side {
     noise: Noise,
@@ -54,6 +56,9 @@ pub struct Ambience {
     sea: Smooth,
     time: f32,
     sea_level: [Ramp; 2],
+    hum: Smooth,
+    hum_level: Ramp,
+    hum_tones: [Sine; 3],
 }
 
 /// The sea is separate because it stays on behind the menus.
@@ -111,6 +116,9 @@ impl Ambience {
             sea: Smooth::new(1.0, 0.8, ticks),
             time: 0.0,
             sea_level: Default::default(),
+            hum: Smooth::new(0.0, 0.5, ticks),
+            hum_level: Ramp::default(),
+            hum_tones: Default::default(),
         }
     }
 
@@ -146,6 +154,9 @@ impl Ambience {
 
         // Both waves below are back at their start by then. Without an end the steps get too small to add after some hours.
         self.time = (self.time + dt) % (100.0 * TAU);
+        // Something heavy that turns, with a slow wave in it.
+        let hum = self.hum.tick(d.hum.clamp(0.0, 1.0));
+        self.hum_level.aim(hum * (0.82 + 0.18 * (self.time * 1.9).sin()));
         let sea = self.sea.tick(1.0 - 0.9 * smoothstep(4.0, 38.0, speed));
         for (i, level) in self.sea_level.iter_mut().enumerate() {
             // Two slow waves that never line up the same way twice.
@@ -199,9 +210,77 @@ impl Ambience {
             + self.metal[1].tick(n).band * 0.8
             + self.metal[2].tick(n).band * 0.4;
         let scrub = self.scrub_band.tick(n).band * self.scrub_level.tick();
-        let shared = knock * 0.15 + metal * rough * scrape * 0.30 + scrub * 0.16;
+        // Low enough to be felt more than heard, with two tones above it for small speakers.
+        let [low, mid, high] = &mut self.hum_tones;
+        let disk = low.tick(55.0, self.rate) * 0.45 + mid.tick(110.3, self.rate) * 0.35 + high.tick(164.6, self.rate) * 0.18;
+        let shared = knock * 0.15 + metal * rough * scrape * 0.30 + scrub * 0.16 + disk * self.hum_level.tick() * HUM;
         world[0] += shared;
         world[1] += shared;
         Heard { world, sea }
+    }
+}
+
+#[cfg(test)]
+mod takes {
+    //! To listen to and to measure. Nothing here is checked by itself.
+
+    use std::{fs::File, io::Write, path::PathBuf};
+
+    use super::*;
+    use crate::audio::{shots::{self, Shots}, wav};
+
+    const RATE: usize = 48_000;
+
+    /// `cargo test -p zoomer hard_drive_takes -- --ignored --nocapture`: what Hard Drive adds to the sound, each by
+    /// itself. It prints how loud and how long they are, and how much of each is above 3 kHz, so that nobody has to
+    /// listen to know that none is too much. With `ZOOMER_WAVS=<folder>` it writes them there as well. The hum is
+    /// six seconds on the disk and two behind it.
+    #[test]
+    #[ignore]
+    fn hard_drive_takes() {
+        let folder = std::env::var("ZOOMER_WAVS").ok().map(PathBuf::from);
+        let mut around = Ambience::new(RATE as f32);
+        let mut hum = Vec::new();
+        for i in 0..8 * RATE {
+            if i % BLOCK == 0 {
+                around.control(&Drive { hum: if i < 6 * RATE { 1.0 } else { 0.0 }, ..Drive::default() }, 0.0);
+            }
+            hum.push(around.tick(0.0).world);
+        }
+        let mut takes = vec![("hum", hum)];
+        for (name, shot) in [("rush", shots::rush()), ("bits", shots::bits()), ("chirp", shots::chirp())] {
+            let mut voices = Shots::new(RATE as f32);
+            voices.play(&shot);
+            takes.push((name, (0..4 * RATE).map(|_| voices.tick()[0]).collect()));
+        }
+        for (name, take) in takes {
+            let loud = |f: &[f32; 2]| f[0].abs().max(f[1].abs());
+            let peak = take.iter().map(loud).fold(0.0, f32::max);
+            let heard = |f: &[f32; 2]| loud(f) > 0.001;
+            let (first, last) = (take.iter().position(heard).unwrap_or(0), take.iter().rposition(heard).unwrap_or(0));
+            let at = |i: usize| i as f32 / RATE as f32;
+            let most = take.iter().position(|f| loud(f) == peak).unwrap_or(0);
+            // What is left of it after two filters that let through what is above 3 kHz.
+            let mut high = [Svf::new(3000.0, 0.7, RATE as f32), Svf::new(3000.0, 0.7, RATE as f32)];
+            let (mut all, mut shrill) = (0.0, 0.0);
+            for f in &take {
+                let mut x = f[0];
+                for filter in &mut high {
+                    let bands = filter.tick(x);
+                    x -= bands.low + bands.band;
+                }
+                all += f[0] * f[0];
+                shrill += x * x;
+            }
+            println!(
+                "{name}: peak {peak:.3} at {:.2} s, heard from {:.2} to {:.2} s, {:.1} % of it above 3 kHz",
+                at(most), at(first), at(last), 100.0 * shrill / all.max(1e-9)
+            );
+            if let Some(folder) = &folder {
+                let mut file = std::io::BufWriter::new(File::create(folder.join(format!("{name}.wav"))).unwrap());
+                file.write_all(&wav::header(RATE as u32, take.len() as u32)).unwrap();
+                take.iter().for_each(|f| file.write_all(&wav::frame(*f)).unwrap());
+            }
+        }
     }
 }

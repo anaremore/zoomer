@@ -740,6 +740,33 @@ pub fn trundle() -> Shot {
     Shot::new([noise(0.12, 360.0, 1.4, 0.16).attack(0.04), noise(0.05, 1500.0, 1.6, 0.14).attack(0.04)])
 }
 
+/// The end of the disk lets go, and all the speed it lent is one's own: a rush that swells for as long as that takes.
+pub fn rush() -> Shot {
+    Shot::new([
+        noise(0.15, 240.0, 0.6, 0.22).slide(1100.0, 0.9).attack(0.75),
+        noise(0.035, 700.0, 0.8, 0.18).slide(1700.0, 0.9).attack(0.80),
+        warm(0.07, 55.0, 0.20).slide(110.0, 0.8).attack(0.70),
+    ])
+}
+
+/// A block of data goes to bits: a soft knock, and what it was made of rattles away.
+pub fn bits() -> Shot {
+    let bit = |amp, freq, at| noise(amp, freq, 2.2, 0.016).at(at);
+    Shot::new([
+        tone(0.17, 150.0, 0.07).slide(84.0, 0.04),
+        noise(0.12, 700.0, 0.8, 0.035),
+        bit(0.10, 1500.0, 0.03), bit(0.09, 2100.0, 0.07), bit(0.08, 1250.0, 0.12), bit(0.07, 1800.0, 0.18), bit(0.05, 1400.0, 0.26),
+    ])
+}
+
+/// The bug has seen somebody come up its ramp. It is big, and its voice is not.
+pub fn chirp() -> Shot {
+    Shot::new([
+        warm(0.085, 780.0, 0.05).slide(1240.0, 0.05).attack(0.008),
+        warm(0.075, 980.0, 0.07).slide(1560.0, 0.05).at(0.10).attack(0.008),
+    ])
+}
+
 /// A flat hand on a roof.
 pub fn pat() -> Shot {
     Shot::new([noise(0.15, 760.0, 0.9, 0.022), tone(0.16, 170.0, 0.05).slide(120.0, 0.03)])
