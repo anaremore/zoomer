@@ -77,6 +77,8 @@ struct Other {
     hole: bool,
     /// Another player's car, which the ball doesn't touch.
     rival: bool,
+    /// Bursts when hit, so nobody comes off a bike over it.
+    soft: bool,
 }
 
 pub fn drive(w: &World) -> Input {
@@ -427,6 +429,7 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
             mass: b.mass,
             hole: false,
             rival: false,
+            soft: false,
         })
         .filter(|o| o.s > -40.0 && o.s < 380.0)
         .collect();
@@ -447,6 +450,7 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
         mass: b.mass,
         hole: false,
         rival: true,
+        soft: false,
     }));
     if let Some(spikes) = w.chase.and_then(|c| c.spikes).filter(|s| w.is_robber() && !s.used) {
         others.push(Other {
@@ -460,6 +464,7 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
             mass: 100.0,
             hole: false,
             rival: true,
+            soft: false,
         });
     }
     if w.traffic.hole && car.body().fits_hole() {
@@ -474,6 +479,7 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
             mass: 100.0,
             hole: true,
             rival: false,
+            soft: false,
         });
     }
     if w.road == Road::MovieStudio {
@@ -489,6 +495,7 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
             mass: spec.mass * if solid { 4.0 } else { 0.4 },
             hole: false,
             rival: true,
+            soft: false,
         }));
     } else if w.road == Road::FinalApproach {
         // These roll along, and give way as well.
@@ -503,6 +510,23 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
             mass: spec.mass * 0.4,
             hole: false,
             rival: true,
+            soft: false,
+        }));
+    } else if w.road == Road::HardDrive {
+        // These ride on the disk, and so does the car as far as it is on it. They take about as much speed as straw.
+        let rides = harddrive::SPEED - w.road.carry(car.x, car.s).unwrap_or(0.0);
+        others.extend(harddrive::in_way(car.s, way, w.beat(w.tick), w.strewn.unwrap_or(0)).map(|(x, s, half_width, half_length)| Other {
+            kind: Kind::Car,
+            x,
+            s: (s - car.s) * way,
+            vx: 0.0,
+            vs: rides * way,
+            half_width,
+            half_length,
+            mass: spec.mass * 0.27,
+            hole: false,
+            rival: true,
+            soft: true,
         }));
     }
 
@@ -692,8 +716,8 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
             }
             let (dx, ds) = (o.x + o.vx * now - x, o.s + o.vs * now - s);
             let bike = car.kind.is_bike();
-            // A rider leans out over the side.
-            let room = if bike { 0.7 } else { 0.25 };
+            // A rider leans out over the side, which only matters beside what is hard.
+            let room = if bike && !o.soft { 0.7 } else { 0.25 };
             let (long, wide) = (o.half_length + spec.half_length + 0.6, o.half_width + spec.half_width + room);
             if ds.abs() < long && dx.abs() < wide {
                 // Too close already, but getting away from it.
@@ -707,7 +731,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
                 let was_beside = (o.s + o.vs * (now - TICK) - before.1).abs() < o.half_length + spec.half_length;
                 // Braking as well as they can, that is still a blow for somebody on a bike.
                 let shoved = if ds < 0.0 { (o.vs - v - 6.0 * now).max(0.0) * share } else { 0.0 };
-                let pain = if let Some(fall) = fall(w, v, lost.max(shoved)) {
+                let pain = if let Some(fall) = fall(w, v, lost.max(shoved)).filter(|_| !o.soft) {
                     fall
                 } else if was_beside {
                     1.2
@@ -734,7 +758,7 @@ fn behind(w: &World, others: &[Other], (x, s, v): (f32, f32, f32), now: f32) -> 
     if spec.cycle.is_none() {
         return 0.0;
     }
-    let pains = others.iter().filter(|o| !o.hole).filter_map(|o| {
+    let pains = others.iter().filter(|o| !o.hole && !o.soft).filter_map(|o| {
         let (dx, ds) = (o.x + o.vx * now - x, o.s + o.vs * now - s - o.half_length - spec.half_length);
         let left = ds / (v - o.vs).max(0.1);
         if ds < -2.0 || left > 1.6 {

@@ -242,6 +242,8 @@ struct Obstacle {
     /// How much room to leave when it stands still.
     room: f32,
     person: bool,
+    /// On its way through the cable under the disk of Hard Drive, where only those see it who are in there too.
+    sent: bool,
 }
 
 /// A stopped vehicle that isn't simply waiting in line. This much room is enough to
@@ -259,7 +261,7 @@ impl Obstacle {
             size.0 += 0.5 + b.vx.abs().min(8.0) * 0.5;
         }
         let stuck = !line && b.vs.abs() < 1.5;
-        Self { x: b.x, s: b.s, size, speed: b.vs, room: if stuck && !person { ROOM } else { 4.0 }, person }
+        Self { x: b.x, s: b.s, size, speed: b.vs, room: if stuck && !person { ROOM } else { 4.0 }, person, sent: false }
     }
 }
 
@@ -581,12 +583,14 @@ impl World {
 
     /// Any vehicle that is still around, wherever it is.
     pub fn vehicle(&self, index: usize) -> Option<Body> {
-        match self.loose_at(index) {
-            Some(l) if l.is_gone() => None,
-            Some(l) => Some(l.body),
-            None if self.is_absent(index) || self.traffic.is_towed(index, self.time) => None,
-            None => Some(self.traffic.body(index, self.time)),
-        }
+        let body = match self.loose_at(index) {
+            Some(l) if l.is_gone() => return None,
+            Some(l) => l.body,
+            None if self.is_absent(index) || self.traffic.is_towed(index, self.time) => return None,
+            None => self.traffic.body(index, self.time),
+        };
+        // In the cable under the disk it is nowhere on the road.
+        (!self.is_sent(index, &body)).then_some(body)
     }
 
     /// Some player drives it.
@@ -737,7 +741,7 @@ impl World {
             .loose
             .iter()
             .filter(|l| !l.is_gone() && !self.in_hole(&l.body))
-            .map(|l| Obstacle::of(&l.body, l.wrecked.is_none() && gave_up != Some(l.vehicle)))
+            .map(|l| Obstacle { sent: self.is_sent(l.vehicle as usize, &l.body), ..Obstacle::of(&l.body, l.wrecked.is_none() && gave_up != Some(l.vehicle)) })
             .collect();
         // Meeting someone who drives at you on the wrong side is a game of chicken:
         // nobody brakes unless that player has all but stopped.
@@ -762,9 +766,11 @@ impl World {
             let b = l.body;
             let top = self.traffic.vehicles[l.vehicle as usize].speed;
             let speed = (b.vx * b.yaw.sine() + b.vs * b.yaw.cosine()).max(0.0).signed_like(top);
-            // Leave itself out.
+            // Leave itself out, and what it can't see from where it is.
+            let sent = self.is_sent(l.vehicle as usize, &b);
+            let sees = (sent, top < 0.0 && b.s + b.half_length >= harddrive::PORTS.0);
             others.clear();
-            others.extend(seen(speed).near(b.s).filter(|o| (o.x, o.s) != (b.x, b.s)));
+            others.extend(seen(speed).near(b.s).filter(|o| (o.x, o.s) != (b.x, b.s) && harddrive::minds(self.road, sees, (o.s, o.sent))));
             let size = (b.half_width, b.half_length);
             if hunted == Some(l.vehicle) {
                 held.push(l.vehicle);
@@ -774,7 +780,8 @@ impl World {
             }
             let legend = matches!(self.traffic.vehicles[l.vehicle as usize].kind, Kind::Legend(_));
             let home = self.home(l.vehicle as usize, &b);
-            let aim = self.way_round(l.vehicle as usize, &b, speed, l.aim, &others, &mut railed);
+            // In the cable there is no way round anything.
+            let aim = if sent { home } else { self.way_round(l.vehicle as usize, &b, speed, l.aim, &others, &mut railed) };
             self.loose[i].aim = aim;
             let first = others.iter().any(|o| {
                 let gap = (o.s - b.s) * speed_sign(top) - o.size.1 - size.1;
@@ -826,7 +833,9 @@ impl World {
                 let s = self.traffic.position(i, time);
                 let (w, _, l) = v.kind.size();
                 let x = self.traffic.line(i, s).0;
-                if braking(x, x, s, v.speed, (w, l), seen(v.speed).near(s)) > 2.5 {
+                let sees = (self.is_railed_sent(i, s), v.speed < 0.0 && s + l >= harddrive::PORTS.0);
+                let ahead = seen(v.speed).near(s).filter(|o| harddrive::minds(self.road, sees, (o.s, o.sent)));
+                if braking(x, x, s, v.speed, (w, l), ahead) > 2.5 {
                     waking.push(i);
                 }
             }
@@ -884,7 +893,7 @@ impl World {
         let from = railed.partition_point(|r| r.s <= b.s - 40.0);
         let near = railed[from..].iter().take_while(|r| r.s < b.s + SIGHT);
         let mut all = others.to_vec();
-        all.extend(near.map(|r| Obstacle { x: r.x, s: r.s, size: r.size, speed: r.speed, room: 4.0, person: false }));
+        all.extend(near.map(|r| Obstacle { x: r.x, s: r.s, size: r.size, speed: r.speed, room: 4.0, person: false, sent: false }));
         let need = |x: f32| braking(b.x, x, b.s, b.vs.max(0.0), size, &all).max(braking(x, x, b.s, b.vs.max(0.0), size, &all));
         if self.nerve < 0.0 {
             return (l.aim, -(if b.vs > 0.2 { 5.0_f32.max(need(l.aim)) } else { 5.0 }).min(BRAKES));
@@ -918,8 +927,10 @@ impl World {
     fn on_the_rails(&self) -> Vec<Railed> {
         let mut all: Vec<Railed> = (0..self.traffic.vehicles.len())
             .filter(|&i| self.slots[i] == 0 && !self.is_absent(i) && !self.traffic.is_down(i, self.time))
-            .map(|i| {
-                let (v, s) = (self.traffic.vehicles[i], self.traffic.position(i, self.time));
+            .map(|i| (i, self.traffic.position(i, self.time)))
+            .filter(|&(i, s)| !self.is_railed_sent(i, s))
+            .map(|(i, s)| {
+                let v = self.traffic.vehicles[i];
                 let (w, _, l) = v.kind.size();
                 Railed { s, x: self.traffic.line(i, s).0, size: (w, l), speed: v.speed }
             })

@@ -294,7 +294,7 @@ impl World {
                 Some(l) => Body { x: l.body.x - l.body.vx * back, s: l.body.s - l.body.vs * back, ..l.body },
                 None => self.traffic.body(i, (self.tick - ago) as f32 / TICK_RATE as f32),
             };
-            if (v.s - ball.pos.s).abs() < 10.0 && v.y > -LIP {
+            if (v.s - ball.pos.s).abs() < 10.0 && v.y > -LIP && !self.is_sent(i, &v) {
                 // As seen from the ball, if the ground moves under either.
                 let past = match (self.carried(i, &v), self.road.carry(ball.pos.x, ball.pos.s)) {
                     (None, None) => v.vs,

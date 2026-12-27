@@ -166,6 +166,22 @@ impl World {
         })
     }
 
+    /// What the car loses to a stack of straw, or to anything else that is as light and gives way. It stands `off` to the
+    /// side of the car and is `wide` to either side.
+    pub(crate) fn plough(&mut self, off: f32, wide: f32, events: &mut Vec<Event>) {
+        let spec = self.car.kind.spec();
+        let half_width = self.car.extent(&spec).0;
+        // The heavier, the less it notices. Who only clips a stack doesn't have to move all of it.
+        let squarely = ((wide + half_width - off.abs()) / half_width.min(wide)).clamp(0.25, 1.0);
+        let share = (STRAW.0 / (STRAW.0 + spec.mass)).min(STRAW.1) * squarely;
+        if !self.car.kind.is_bike() {
+            self.car.spin += (off / wide).clamp(-1.0, 1.0) * share * CATCHES * (self.car.speed / 40.0);
+        }
+        self.slow_down(share);
+        self.miss_out();
+        events.push(Event::Bump(1.0 + 12.0 * share));
+    }
+
     /// The player's car among what is on the hill, after a step that began at `before`.
     pub(crate) fn run_down(&mut self, before: f32, events: &mut Vec<Event>) {
         if !self.is_downhill() || self.car.fall.y < 0.0 {
@@ -190,17 +206,8 @@ impl World {
         };
         let there = |i: &usize| !self.is_strewn(*i);
         if low && self.car.speed > 3.0 && let Some(i) = (0..BALES.len()).filter(there).find(|&i| met(&&BALES[i])) {
-            // The heavier, the less it notices. Who only clips a stack doesn't have to move all of it.
-            let off = BALES[i].0 - self.car.x;
-            let squarely = ((BALE + half_width - off.abs()) / half_width.min(BALE)).clamp(0.25, 1.0);
-            let share = (STRAW.0 / (STRAW.0 + spec.mass)).min(STRAW.1) * squarely;
-            if !self.car.kind.is_bike() {
-                self.car.spin += (off / BALE).clamp(-1.0, 1.0) * share * CATCHES * (self.car.speed / 40.0);
-            }
-            self.slow_down(share);
-            self.miss_out();
+            self.plough(BALES[i].0 - self.car.x, BALE, events);
             self.strewn = Some(self.strewn.unwrap_or(0) | 1 << i);
-            events.push(Event::Bump(1.0 + 12.0 * share));
         }
         // Whoever comes behind somebody else finds the way clear.
         let through = |b: Body| {

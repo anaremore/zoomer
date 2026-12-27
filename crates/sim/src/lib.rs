@@ -973,7 +973,8 @@ pub struct World {
     pub ball: Ball,
     pub strokes: u32,
     pub boost: f32,
-    /// Stacks of straw that somebody has knocked out of the way, one bit each.
+    /// Stacks of straw that somebody has knocked out of the way, one bit each. On Hard Drive, the blocks on the disk
+    /// that somebody has burst.
     pub(crate) strewn: Option<u32>,
     /// Seconds until a crashed car is back on the road.
     pub crashed: f32,
@@ -1707,6 +1708,7 @@ impl World {
                 self.score_tricks(events);
             }
         }
+        self.mind_blocks(events);
         if let Some((x, s)) = self.rivals.punched.take() {
             self.take_punch(x, s, events);
         }
@@ -1739,6 +1741,7 @@ impl World {
     }
 
     fn car_against_traffic(&mut self, events: &mut Vec<Event>) {
+        self.watch_port();
         let spec = self.car.kind.spec();
         for k in 0..self.near.len() {
             let i = self.near[k] as usize;
