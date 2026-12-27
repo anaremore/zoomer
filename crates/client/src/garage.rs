@@ -101,6 +101,12 @@ pub fn fit(kind: CarKind) -> Fit {
     }
 }
 
+/// Whether it has gears that somebody could choose. The rules change gear in every car, but in an electric one that is
+/// neither heard nor shown, and a gearbox to shift by hand would be a lie.
+pub fn has_gears(kind: CarKind) -> bool {
+    kind != CarKind::ChipShot
+}
+
 /// The color used when nobody has picked one.
 pub fn paint(kind: CarKind) -> Rgb {
     match kind {

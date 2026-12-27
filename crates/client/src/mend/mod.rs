@@ -242,7 +242,9 @@ fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Ve
     let step = if bike.is_some() && part.is_panel() { damage.step(part).min(1) } else { damage.step(part) };
     // Close enough, like the hood.
     let piece = if part.is_panel() { places(wear::hanging(stand.kind.size(), part), stand.kind.size(), part, step) } else { default() };
-    Plan { part, step, site, size, hub, bay, bike, piece, hole, room: behind.unwrap_or(0.05) }
+    // It is plugged in at the nose, and what is hot stands behind the cabin.
+    let vent = (kind == sim::CarKind::ChipShot && stand.club.is_none() && part == Part::Engine).then_some(crate::legends::chip_shot::ENGINE);
+    Plan { part, step, site, size, hub, bay, bike, piece, hole, room: behind.unwrap_or(0.05), vent }
 }
 
 impl Order {
@@ -741,7 +743,8 @@ fn dress(
         let mut say = |shot: shots::Shot| if !secret { play.write(Play(shot.vary(rng, 0.07).placed(side, faint))); };
         if from < job.shown {
             for (_, cue, at) in job.cues.iter().filter(|c| (from..job.shown).contains(&c.0)) {
-                fire(*cue, place(*at), car.rotation * -job.plan.site.to, &mut puffs, &mut say);
+                let at = job.plan.vent.filter(|_| *cue == Cue::Steam).unwrap_or(*at);
+                fire(*cue, place(at), car.rotation * -job.plan.site.to, &mut puffs, &mut say);
             }
         }
         if PATS.iter().any(|at| was_proud < *at && proud >= *at) {
@@ -759,7 +762,7 @@ fn dress(
         // It cools down while they work on it.
         let hot = job.plan.part == Part::Engine && (0.13..0.86).contains(&job.shown);
         if hot && puffs.chance() * 0.5 + 0.5 < dt * 15.0 * (1.0 - job.shown) {
-            steam(&mut puffs, at, 0.6);
+            steam(&mut puffs, job.plan.vent.map_or(at, place), 0.6);
         }
     }
 }

@@ -619,7 +619,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     if (compare || locked) && !v.menu.cart {
         all.push(medium(if locked { wanted } else { spec.blurb.into() }, 20.0, if locked { ACCENT } else { DIM }).inset());
     }
-    all.push(low(gearbox(settings, rows)));
+    all.push(low(if crate::garage::has_gears(car) { gearbox(settings, rows) } else { fact("Gearbox", "None".into()) }));
     if compares {
         all.push(bars);
     }

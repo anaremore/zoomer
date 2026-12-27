@@ -180,7 +180,8 @@ impl Party {
     pub(super) fn draw_cars(&mut self) {
         let mut all = CarKind::GARAGE.to_vec();
         shuffle(&mut all);
-        all.retain(|k| self.seats.iter().all(|s| s.drawn != Some(*k)));
+        // Not one whose course is not open yet.
+        all.retain(|k| k.is_out() && self.seats.iter().all(|s| s.drawn != Some(*k)));
         self.seats.iter_mut().filter(|s| s.drawn.is_none()).for_each(|s| s.drawn = all.pop());
     }
 

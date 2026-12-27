@@ -240,7 +240,8 @@ pub fn dot() -> Shape {
     let mut m = Shape::new();
     m.glowing();
     let out = slanted()[2];
-    for (r, ahead, color) in [(0.0135, 0.0005, DARK), (0.0085, 0.0012, WARM)] {
+    // Far enough apart that the two never fight.
+    for (r, ahead, color) in [(0.0135, 0.002, DARK), (0.0085, 0.005, WARM)] {
         let ring: Vec<Vec3> = (0..8).map(|i| on_slate(Vec2::from_angle(i as f32 * TAU / 8.0) * r, INK + ahead) - SLATE.0).collect();
         for i in 1..7 {
             if (ring[i] - ring[0]).cross(ring[i + 1] - ring[0]).dot(out) >= 0.0 { m.tri(ring[0], ring[i], ring[i + 1], color) } else { m.tri(ring[0], ring[i + 1], ring[i], color) };
@@ -276,6 +277,8 @@ pub fn charge(full: usize) -> Shape {
 const HUD: (f32, f32, f32, f32) = (-0.90, -0.098, 0.5, 0.14);
 /// A digit: how high and wide, how thick its strokes, and how far it is to the next one.
 const DIGIT: (f32, f32, f32, f32) = (0.046, 0.0285, 0.0060, 0.0400);
+/// The dark edge of a stroke: how much wider than it, and how far behind it.
+const EDGE: (f32, f32) = (0.0066, 0.003);
 /// The bar under them: from where to where, and how far below their foot.
 const BAR: (f32, f32, f32) = (-0.068, 0.068, -0.0075);
 /// How many steps of power it shows.
@@ -314,11 +317,14 @@ pub fn digit(digit: usize) -> Shape {
     let (lines, closed) = strokes(digit);
     for line in lines {
         let points: Vec<Vec2> = line.iter().map(|p| Vec2::new(p.0 * wide, p.1 * high)).collect();
-        let sides = stroke(&points, thick, closed);
-        for i in 0..if closed { sides.len() } else { sides.len() - 1 } {
-            let (a, b) = (sides[i], sides[(i + 1) % sides.len()]);
-            let corners = [a[0], b[0], b[1], a[1]].map(|p| on_glass(p.x, p.y));
-            quad(&mut m, corners, Vec3::Z, CREAM);
+        // A dark edge behind every stroke, or the light is lost over pale sand.
+        for (thick, behind, color) in [(thick + EDGE.0, EDGE.1, DARK), (thick, 0.0, CREAM)] {
+            let sides = stroke(&points, thick, closed);
+            for i in 0..if closed { sides.len() } else { sides.len() - 1 } {
+                let (a, b) = (sides[i], sides[(i + 1) % sides.len()]);
+                let corners = [a[0], b[0], b[1], a[1]].map(|p| on_glass(p.x, p.y) - Vec3::Z * behind);
+                quad(&mut m, corners, Vec3::Z, color);
+            }
         }
     }
     m

@@ -169,7 +169,10 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   only if the bobble head that shows it is on. The game sends nothing of it otherwise.
 - Legendary cars: `Road::legend` says which belongs to a course, `crates/client/src/legends`
   holds the bodies of four of them and all six drivers, `people/lines.txt` what they say. `Road::LEGENDARY` are the five
-  courses whose car can be won today, and `Road::WITH_LEGEND` those and Hard Drive, whose Chip Shot waits for it.
+  courses that had one when their rounds were written down, and never grows. `Road::WITH_LEGEND` are all that have one, also
+  Hard Drive. A car whose course is in no menu yet waits (`CarKind::is_out`): no list shows it and nobody is dealt it, but
+  `--car 20` drives it. The day Hard Drive is in `Road::ALL` the Chip Shot is out by itself: then `VERSION` goes up, and
+  the feat in `feats.rs` says "five" and not "all five".
   After changing any car, `cargo run --release -p sim --example balance -- 24` has the bot
   drive every car on every course and prints how far each is from the average.
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.

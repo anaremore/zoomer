@@ -205,7 +205,8 @@ Drop, Movie Studio and Final Approach have none, and a new course doesn't need o
   fly off the roof.
 - A sixth is built and waits for its course: "The Chip Shot" of Hard Drive, which is in no menu yet. A wedge of bare
   steel, and the only electric one: five thick cooling fins on a black chip with golden legs are where an engine would
-  be. Ada Ptor drives it. Until Hard Drive opens, nobody can win it.
+  be. Ada Ptor drives it. Until Hard Drive opens, nobody can win it,
+  no list shows it and Party Night deals it to nobody.
 
 Collisions are real physics for everything on the road: position, angle, speed and
 weight decide who goes where, and wrecks can take others with them. A bus shoves cars

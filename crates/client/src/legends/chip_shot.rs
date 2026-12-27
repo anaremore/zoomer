@@ -67,6 +67,8 @@ const YF: f32 = PY[2] - 0.01;
 const ZE: f32 = Z1 - 0.36;
 const LEAN: f32 = 0.55;
 const YE: f32 = 1.395;
+/// The middle of the chip, between the fins: where smoke comes from when it is broken.
+pub const ENGINE: Vec3 = Vec3::new(FP / 2.0, PY[2] + 0.05, (Z0 + ZE) / 2.0);
 const PLATE: Vec3 = Vec3::new(0.0, 0.79, ZT - 0.020);
 
 pub fn make() -> Make {
@@ -81,7 +83,8 @@ pub fn make() -> Make {
             hood: v(0.0, 1.0, -1.5),
         },
         rear: (0.84, ZR, R, 0.28),
-        hollow: (0.80, -0.62, 0.72),
+        // It ends at the wall that the chip stands behind.
+        hollow: (0.80, -0.62, ZC - 0.01),
         room: (0.36, YD, 1.26, 0.82),
         plate: PLATE,
         mirror: v(1.0, 1.02, -1.02),
@@ -218,6 +221,15 @@ fn sides(c: &mut Fold, steel: &Steel) {
     c.sunk(&[side(h.0, h.2), side(h.1, h.2), side(h.1, h.3), side(h.0, h.3)], Vec3::X, 0.03, (Of::Lit, BLACK), BLACK, None);
     // What is behind the gaps.
     c.of(Of::Lit).poly(&[v(0.90, YB, -0.82), v(0.90, YD - 0.02, -0.82), v(0.90, YD - 0.02, DOOR.1 + 0.035), v(0.90, YB, DOOR.1 + 0.035)], BLACK, Vec3::X);
+    // Each gap is a dark slot with ends and a lid, or from close by and low down one would look along it and out again.
+    for seam in [DOOR.0, DOOR.1] {
+        let (from, to, top) = (seam - 0.035, seam + 0.035, YD - 0.02);
+        // Just inside the steel, which leans.
+        let at = |z: f32, y: f32| side(z, y) - Vec3::X * 0.004;
+        let end = |z: f32| [v(0.90, YB, z), at(z, YB), at(z, fold(z)), at(z, top), v(0.90, top, z)];
+        c.poly(&end(from), BLACK, Vec3::Z).poly(&end(to), BLACK, Vec3::NEG_Z);
+        c.poly(&[v(0.90, top, from), at(from, top), at(to, top), v(0.90, top, to)], BLACK, Vec3::NEG_Y);
+    }
 }
 
 /// The seams before and behind the door, which are 3 cm wide, and its handle: front, back, lower and upper edge.
@@ -265,7 +277,9 @@ fn base(c: &mut Fold) {
     let plan = [(0.0, za), (0.5, za), (xb, za), (xb, zb), (0.5, zb), (0.0, zb)];
     for two in plan.windows(2) {
         let (a, b) = (two[0], two[1]);
-        c.poly(&[v(a.0, 0.17, a.1), v(b.0, 0.17, b.1), v(b.0, 0.30, b.1), v(a.0, 0.30, a.1)], DEEP, v((a.0 + b.0) / 2.0 - 0.3, 0.0, (a.1 + b.1) / 2.0 - (za + zb) / 2.0));
+        // Its ends are in one plane with the insides of the arches, so they are as dark as those.
+        let color = if a.1 == b.1 { BLACK } else { DEEP };
+        c.poly(&[v(a.0, 0.17, a.1), v(b.0, 0.17, b.1), v(b.0, 0.30, b.1), v(a.0, 0.30, a.1)], color, v((a.0 + b.0) / 2.0 - 0.3, 0.0, (a.1 + b.1) / 2.0 - (za + zb) / 2.0));
     }
     c.poly(&plan.map(|q| v(q.0, 0.30, q.1)), DEEP, Vec3::Y).poly(&plan.map(|q| v(q.0, 0.17, q.1)), BLACK, Vec3::NEG_Y);
 }
@@ -541,7 +555,7 @@ fn mirrors(c: &mut Fold) {
 /// with the deck around it, the frame of the windscreen, and the mirrors. `scene` hides it in the views from inside.
 pub fn hides(it: &Facet) -> bool {
     let (low, high) = (MIRROR.0 - MIRROR.1 - 0.002, MIRROR.0 + MIRROR.1 + 0.002);
-    let mirror = |q: Vec3| q.x.abs() > low.x && q.x.abs() < high.x && q.y > YD - 0.002 && q.y < high.y && q.z > low.z && q.z < high.z;
+    let mirror = |q: Vec3| q.x.abs() > low.x && q.x.abs() < high.x && q.y > YD - 0.002 && q.y < high.y && q.z > low.z && q.z < high.z + 0.01;
     let cowl = |q: Vec3| q.y > YD - 0.05 && q.y < YD + 0.002 && q.z > ZW - 0.002 && q.z < ZG + 0.002 && q.x.abs() < COWL.0 + 0.002;
     // The frame of the windscreen and its sill: all that lies in the pane.
     let pane = |q: Vec3| {

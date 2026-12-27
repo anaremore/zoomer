@@ -484,7 +484,7 @@ pub fn read(
     }
     let rolls = game.world.foot.is_none() && game.world.car.speed.abs() > 4.5;
     c.by_hand = if rolls && !game.hands_off { (c.by_hand - time.delta_secs()).max(0.0) } else { 0.0 };
-    c.raw.manual = settings.manual || c.by_hand > 0.0;
+    c.raw.manual = (settings.manual || c.by_hand > 0.0) && crate::garage::has_gears(game.world.car.kind);
     // A steering wheel points the front wheels directly. Thumbs and keys get as much as the
     // tires can use.
     let at_wheel = has_wheel && !left && !right && c.pad_steers.is_none();

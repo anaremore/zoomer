@@ -1388,7 +1388,7 @@ impl Ctx<'_> {
             Id::Weather => c.weather = next(&sim::Weather::ALL, c.weather, by),
             // One vehicle is their own to begin with, or the last one they looked at.
             Id::Class => c.class = next(&[Class::Cars, Class::Bikes, Class::One(c.car.index())], c.class, by),
-            Id::Car => *c = c.only(next(&CarKind::GARAGE, c.car, by)),
+            Id::Car => *c = c.only(next(&CarKind::GARAGE.into_iter().filter(|car| car.is_out()).collect::<Vec<_>>(), c.car, by)),
             _ => return false,
         }
         self.boards.look();
@@ -1418,7 +1418,9 @@ impl Ctx<'_> {
             Id::Car => {
                 let count = CarKind::GARAGE.len() as i32;
                 let now = self.menu.car(&self.settings).0.spot().unwrap_or(0) as i32;
-                let car = CarKind::GARAGE[(now + by).rem_euclid(count) as usize];
+                // Not one that waits for its course, unless it is theirs already.
+                let mut cars = (1..=count).map(|i| CarKind::GARAGE[(now + by * i).rem_euclid(count) as usize]);
+                let Some(car) = cars.find(|car| car.is_out() || self.settings.owns(*car)) else { return true };
                 // Special cars can be admired from the first day.
                 self.menu.locked = (!self.settings.owns(car)).then_some(car);
                 self.menu.asking = None;

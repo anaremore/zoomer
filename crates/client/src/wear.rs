@@ -371,6 +371,12 @@ pub fn spot(kind: CarKind, part: Part) -> Vec3 {
     Vec3::new(x * spec.half_width, y, -z * spec.half_length * if part == Part::Engine { 0.8 } else { 1.0 })
 }
 
+/// Where smoke comes out of a broken engine. Where one stands to repair it is a rule, and the same for every car.
+pub fn smokes(kind: CarKind) -> Vec3 {
+    // What this one has for an engine stands behind its cabin.
+    if kind == CarKind::ChipShot { crate::legends::chip_shot::ENGINE } else { spot(kind, Part::Engine) }
+}
+
 /// What to call a part.
 pub fn name(kind: CarKind, part: Part) -> &'static str {
     match part {

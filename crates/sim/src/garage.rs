@@ -154,6 +154,12 @@ impl CarKind {
         Self::GARAGE.iter().position(|c| *c == self)
     }
 
+    /// Whether it is out yet. The car of a course that is in no menu waits for it: it is built and can be driven, but
+    /// nobody is shown it or dealt it.
+    pub fn is_out(self) -> bool {
+        crate::Road::WITH_LEGEND.into_iter().filter(|r| r.legend() == self).all(|r| crate::Road::ALL.contains(&r))
+    }
+
     /// Position in `EVERY`, for saving and sending.
     pub fn index(self) -> u8 {
         self as u8

@@ -478,6 +478,8 @@ fn text(
             // A belt has no gears, and feet do the reversing.
             Label::Gear if w.road.coasts() => if w.in_lee() { "in the slipstream".into() } else { "no engine".into() },
             Label::Gear if w.car.kind.is_bike() => if w.car.gear < 0 { "on foot, backwards".into() } else { String::new() },
+            // Nobody hears or chooses a gear in it, so none is named.
+            Label::Gear if !crate::garage::has_gears(w.car.kind) => if w.car.gear < 0 { "reverse".into() } else { String::new() },
             Label::Gear => {
                 let gear = match w.car.gear {
                     ..0 => "reverse".into(),

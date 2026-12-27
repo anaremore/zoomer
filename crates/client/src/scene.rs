@@ -2030,7 +2030,7 @@ fn burst(
             // Less and less of it while somebody sees to that.
             let every = (every as f32 / hot.max(0.05)) as i32;
             if every > 0 && beat % every == 0 {
-                clouds.push((place * wear::spot(kind, Part::Engine), 1, puff, size, 0.8, Vec3::Y * 2.6 + on * 0.35, 1.2, 1.2));
+                clouds.push((place * wear::smokes(kind), 1, puff, size, 0.8, Vec3::Y * 2.6 + on * 0.35, 1.2, 1.2));
             }
             if misfires && beat % 3 == 0 {
                 let exhaust = garage::fit(kind).exhaust;

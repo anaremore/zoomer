@@ -90,6 +90,8 @@ pub struct Plan {
     pub hole: bool,
     /// How much room there is behind them to throw things, 0..1.
     pub room: f32,
+    /// Where the heat leaves, if that is not where they work.
+    pub vent: Option<Vec3>,
 }
 
 /// What is heard and seen at one moment of a repair.
