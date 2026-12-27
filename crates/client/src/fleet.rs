@@ -449,7 +449,7 @@ pub fn golf_cart(paint: Rgb) -> Shape {
     // The dashboard, with a shelf for balls.
     m.block_at(0.29, (0.42, 0.94), (0.29, -0.60, -0.46), (0.28, -0.60, -0.50), DARK);
     let mut bumper = Shape::new();
-    CART_NOSE.band(&mut bumper, (0.30, 0.40), 0.05, |z| z < -0.15, SEAL);
+    CART_NOSE.band(&mut bumper, (0.30, 0.40), 0.05, |z| z < -0.26, SEAL);
     m.add(&bumper, Transform::from_xyz(0.0, 0.0, -0.86));
     let mut bumper = Shape::new();
     CART_BACK.band(&mut bumper, (0.28, 0.40), 0.04, |z| z > 0.40, SEAL);

@@ -125,6 +125,7 @@ On foot: W A S D or the left stick, the mouse or the right stick to look, Shift 
 trigger to sprint, Space or A to jump, F, the left mouse button or B to punch, and hold E or X beside a
 broken car to repair it. The pedals walk too. Tires are
 repaired at the wheel, the engine and steering at the hood, the gears at the back.
+How fast the view turns is under **Look around speed** in the settings, for the stick and the mouse.
 
 - **Sprinting** uses boost, and what is left of it goes along into your next car. When you stop, a third of it comes back.
   In Putt Palace it is free.

@@ -48,7 +48,7 @@ use crate::{
     shop::{self, Aisle, Outfit, Shelf},
     settings::{
         FOV_OFFSET, MIC_VOLUME, MOST_MUTED, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
-        WHEEL_RANGE,
+        LOOK_SPEED, WHEEL_RANGE,
     },
 };
 use crate::voice::{NO_MIC, Voice};
@@ -299,6 +299,7 @@ pub enum Knob {
     WheelCentering,
     WheelRange,
     Vibration,
+    LookSpeed,
 }
 
 impl Knob {
@@ -316,6 +317,7 @@ impl Knob {
             Knob::WheelCentering => &mut s.wheel_centering,
             Knob::WheelRange => &mut s.wheel_range,
             Knob::Vibration => &mut s.vibration,
+            Knob::LookSpeed => &mut s.look_speed,
         }
     }
 
@@ -333,6 +335,7 @@ impl Knob {
             Knob::WheelCentering => s.wheel_centering,
             Knob::WheelRange => s.wheel_range,
             Knob::Vibration => s.vibration,
+            Knob::LookSpeed => s.look_speed,
         }
     }
 
@@ -343,6 +346,7 @@ impl Knob {
             Knob::Microphone => (0.0, MIC_VOLUME, 0.1, 0.05),
             Knob::WheelStrength => (0.0, MAX_FORCE, 0.01, 0.01),
             Knob::WheelRange => (WHEEL_RANGE.0, WHEEL_RANGE.1, 5.0, 5.0),
+            Knob::LookSpeed => (LOOK_SPEED.0, LOOK_SPEED.1, 0.05, 0.05),
             _ => (0.0, 1.0, 0.05, 0.01),
         }
     }

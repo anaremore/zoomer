@@ -580,10 +580,11 @@ pub fn look_around(
     let way = if looks(Action::LookBack) { Some(PI - side * 0.8) } else { (side != 0.0).then_some(side * 1.4) };
     let tilt = if game.hands_off || c.picking { Vec2::ZERO } else { Vec2::from(sticks(&c.pad, &settings)[1].map(stick)) };
     c.settled += dt;
-    let moved = if c.picking { Vec2::ZERO } else { moved.delta };
+    let fast = settings.look_speed;
+    let moved = if c.picking { Vec2::ZERO } else { moved.delta * fast };
     if on_foot.is_some() {
         c.glance = Vec2::ZERO;
-        let mut by = tilt * Vec2::new(2.9, -1.9) * dt + Vec2::new(side * 2.4 * dt, 0.0);
+        let mut by = tilt * Vec2::new(2.9, -1.9) * dt * fast + Vec2::new(side * 2.4 * dt, 0.0);
         if drag {
             by += moved * Vec2::new(0.0028, -0.0022);
         }
@@ -596,7 +597,7 @@ pub fn look_around(
         // The view goes where the stick points: all the way over looks straight back.
         let to = Vec2::new(tilt.x * PI * 0.98, -tilt.y * 0.7);
         let glance = c.glance;
-        c.glance += (to - glance) * (dt * 9.0).min(1.0);
+        c.glance += (to - glance) * (dt * 9.0 * fast).min(1.0);
         c.settled = f32::MAX;
     } else if let Some(way) = way {
         let step = wrap(way - c.glance.x) * (dt * 14.0).min(1.0);
