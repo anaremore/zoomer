@@ -452,6 +452,24 @@ robbed: Hey! At least hit the switches right!
 robbed: Wave at people! She likes it when you wave!
 robbed: Wax her Sundays! Promise me!
 
+[chip_shot]
+chased: You're in my mirror. That is a measurement.
+chased: Tailgating a prototype. Bold. Wrong, but bold.
+chased: I built her to be followed. Not caught.
+dodge: I had that gap worked out a second ago.
+dodge: Your line was predictable. I checked it twice.
+dodge: No gears. Nothing to wait for.
+hit: That panel was within a tenth. Was.
+hit: Steel doesn't mind. I do.
+hit: Noted. You'll get the bill by mail.
+caught: Stopping. The data says you're persistent.
+caught: Fine. She needed to cool down anyway.
+escape: As calculated. Good night.
+escape: You ran out of road before I ran out of charge.
+robbed: She's not signed off! Mind the brakes, they charge!
+robbed: Don't touch the fins! They're hot for a reason!
+robbed: Bring her back charged! And clean!
+
 [phil]
 slide: Ten years I've swept this lot. Give me something to sweep.
 slide: The new asphalt has no marks yet. It looks unloved.

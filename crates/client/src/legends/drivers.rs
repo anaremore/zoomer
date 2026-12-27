@@ -32,7 +32,7 @@ struct Owner {
     look: &'static str,
 }
 
-const OWNERS: [Owner; 5] = [
+const OWNERS: [Owner; 6] = [
     Owner {
         car: CarKind::Dogleg,
         key: "dogleg",
@@ -77,6 +77,15 @@ const OWNERS: [Owner; 5] = [
         look: "body=broad; skin=plain:copper; hair=bald:ink; face=moustache:ink; hat=flat_cap:cream/amber; \
                glasses=aviators:ink/amber; top=polo:cream/amber; bottoms=chinos:tan/ink; \
                shoes=golf:cream/brown; celebration=slow_clap",
+    },
+    Owner {
+        car: CarKind::ChipShot,
+        key: "chip_shot",
+        name: "Ada Ptor, in The Chip Shot",
+        plate: "NO GAS",
+        look: "body=tall; skin=plain:umber; hair=short:silver; face=clean; hat=none; glasses=round:black; \
+               top=racer:ink/gray; bottoms=tracksuit:ink/gray; shoes=boots:black/ink; \
+               gloves=driving:black; celebration=too_smooth",
     },
 ];
 

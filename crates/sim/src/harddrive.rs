@@ -98,6 +98,11 @@ impl Car {
     }
 }
 
+/// How wide the part in the middle is that traffic keeps out of, to each side. Nothing on any other road.
+pub(crate) fn middle(road: Road) -> f32 {
+    if road == Road::HardDrive { MIDDLE } else { 0.0 }
+}
+
 impl World {
     /// Takes the traffic out of the middle of the road.
     pub(crate) fn open_harddrive(&mut self) {

@@ -896,6 +896,8 @@ impl World {
             })
         };
         let edge = HALF_ROAD - size.0 - 0.3;
+        // Where traffic has no business, they have none either.
+        let inner = crate::harddrive::middle(self.road) + size.0;
         let home = self.home(l.vehicle as usize, &b);
         let cost = |x: f32| {
             // Never where the hunter is coming from.
@@ -905,7 +907,7 @@ impl World {
         let aim = [0.0, 1.0, -1.0, 2.0, -2.0]
             .into_iter()
             .map(|lanes| home + lanes * LANE_WIDTH)
-            .filter(|x| *x > size.0 + 0.2 && *x < edge && ((x - b.x).abs() < 1.5 || !beside(*x)))
+            .filter(|x| *x > (size.0 + 0.2).max(inner) && *x < edge && ((x - b.x).abs() < 1.5 || !beside(*x)))
             .min_by(|a, b| cost(*a).order(&cost(*b)))
             .unwrap_or(b.x);
         let need = need(aim);
