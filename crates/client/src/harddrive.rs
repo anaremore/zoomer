@@ -8,7 +8,7 @@ use std::{f32::consts::{PI, TAU}, sync::OnceLock};
 
 use bevy::{light::NotShadowCaster, prelude::*};
 use sim::{
-    Body, HALF_ROAD, Mode, Road, TICK_RATE, World, lane_x,
+    Body, COURSE_LENGTH, HALF_ROAD, Mode, Phase, Road, TICK_RATE, World, lane_x,
     harddrive::{BLOCK, BLOCK_HIGH, BUG, Block, CRUMBS, HUB, OFF, ON, PORTS, RADIUS, RAMPS, SPEED, TURN, blocks},
     studio::{SIDES, floor},
 };
@@ -21,7 +21,7 @@ use crate::{
     crowd::Seat,
     epic::puffs::{self, Puff, Puffs},
     film::Aside,
-    lettering::Face,
+    lettering::{Face, letters_in},
     scene::{self, Ground},
     signs::write,
     track::{at, facing, heading},
@@ -376,35 +376,139 @@ fn clouds() -> Shape {
     m
 }
 
-/// How far everything has got: a ring over the end of the road that fills up.
+/// How far the player has got: a ring in the sky over the end of the road, that fills up on the way. This is what
+/// stands still of it. What is lit are shapes of their own, see `Moving`.
 fn progress() -> Shape {
-    const PARTS: usize = 40;
     let mut m = Shape::new();
-    let p = |i: f32, r: f32, z: f32| {
-        // From the top, clockwise.
-        let a = TAU / 4.0 - i / PARTS as f32 * TAU;
-        Vec3::new(a.cos() * r, a.sin() * r, z)
-    };
     for i in 0..PARTS {
-        let on = i < 36;
-        let (a, b) = (i as f32 + 0.12, i as f32 + 0.88);
-        let (inner, outer) = (118.0, 160.0);
-        if on { m.glowing() } else { m.lit() };
-        m.quad(p(b, inner, 6.0), p(b, outer, 6.0), p(a, outer, 6.0), p(a, inner, 6.0), if on { AMBER } else { TOWER[0] });
+        // Dark, but its own light: from so far away the haze would take it.
+        part(m.glowing(), i, 6.0, TOWER[1]);
         m.lit();
-        for (r, out) in [(inner, false), (outer, true)] {
+        let (a, b) = (i as f32 + 0.12, i as f32 + 0.88);
+        for (r, out) in [(BAND.0, false), (BAND.1, true)] {
             let (q, w) = if out { (a, b) } else { (b, a) };
-            m.quad(p(q, r, 6.0), p(w, r, 6.0), p(w, r, -14.0), p(q, r, -14.0), 0xC98A45);
+            m.quad(around(q, r, 6.0), around(w, r, 6.0), around(w, r, -14.0), around(q, r, -14.0), 0xC98A45);
         }
     }
-    m.glowing();
-    write(&mut m, Face::Fat, "99%", Vec3::Z * 6.0, 74.0, 210.0, CREAM);
     let mut all = Shape::new();
-    stand(&mut all, &m, 0.0, 178.0, 3560.0);
+    all.add(&m, ring_stands());
     all
 }
 
-/// What one jumps under: a bug, in pixels as big as cars.
+/// Where its middle is along the road, and how high: over the bug's head as long as that is far away, whole in the
+/// picture up to the finish, and nearer than the sky to whoever leaves the disk.
+const RING: (f32, f32) = (4480.0, 425.0);
+const PARTS: usize = 40;
+/// From where to where its parts reach, and the thin ring around them that turns.
+const BAND: (f32, f32) = (104.0, 140.0);
+const THIN: (f32, f32) = (147.0, 155.0);
+/// How high the number in it is, and how wide at most.
+const NUMBER: (f32, f32) = (91.0, 184.0);
+/// Over so many meters before the finish it is stuck at 99, as these always are.
+const STUCK: f32 = 240.0;
+/// The thin ring turns once in so many seconds.
+const LOADS: f32 = 18.0;
+
+fn ring_stands() -> Transform {
+    Transform::from_translation(Vec3 { y: RING.1, ..at(ROAD, 0.0, 0.0, RING.0) }).with_rotation(facing(ROAD, RING.0, 0.0))
+}
+
+/// A place on the ring: so many parts from the top, clockwise.
+fn around(i: f32, r: f32, z: f32) -> Vec3 {
+    let a = TAU / 4.0 - i / PARTS as f32 * TAU;
+    Vec3::new(a.cos() * r, a.sin() * r, z)
+}
+
+fn part(m: &mut Shape, i: usize, z: f32, color: Rgb) {
+    let (a, b) = (i as f32 + 0.12, i as f32 + 0.88);
+    m.quad(around(b, BAND.0, z), around(b, BAND.1, z), around(a, BAND.1, z), around(a, BAND.0, z), color);
+}
+
+/// A piece of the thin ring, from one part to another.
+fn arc(m: &mut Shape, (from, to): (f32, f32), color: Rgb) {
+    let steps = ((to - from) * 2.0).ceil() as usize;
+    for k in 0..steps {
+        let (a, b) = (from + (to - from) * k as f32 / steps as f32, from + (to - from) * (k + 1) as f32 / steps as f32);
+        m.quad(around(b, THIN.0, 6.0), around(b, THIN.1, 6.0), around(a, THIN.1, 6.0), around(a, THIN.0, 6.0), color);
+    }
+}
+
+/// The part at the top, lit.
+fn lit_part() -> Shape {
+    let mut m = Shape::new();
+    part(m.glowing(), 0, 6.5, AMBER);
+    m
+}
+
+/// What turns around it as long as it loads.
+fn loading() -> Shape {
+    let mut m = Shape::new();
+    m.glowing();
+    for k in 0..3 {
+        let from = k as f32 * PARTS as f32 / 3.0;
+        arc(&mut m, (from, from + 10.0), MINT);
+    }
+    m
+}
+
+/// All of it when it is done.
+fn loaded() -> Shape {
+    let mut m = Shape::new();
+    m.glowing();
+    for i in 0..PARTS {
+        part(&mut m, i, 6.5, MINT);
+    }
+    arc(&mut m, (0.0, PARTS as f32), MINT);
+    write(&mut m, Face::Fat, "100%", Vec3::Z * 6.0, NUMBER.0, NUMBER.1, CREAM);
+    m
+}
+
+/// A digit of the number, or the sign behind it, which is the tenth: made once, and put where it is needed.
+fn glyph(i: usize) -> (Shape, f32) {
+    let mut m = Shape::new();
+    let wide = letters_in(m.glowing(), Face::Fat, ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "%"][i], NUMBER.0, CREAM);
+    (m, wide)
+}
+
+fn widths() -> &'static [f32; 11] {
+    static WIDTHS: OnceLock<[f32; 11]> = OnceLock::new();
+    WIDTHS.get_or_init(|| std::array::from_fn(|i| glyph(i).1))
+}
+
+/// How much of the ring is lit, what the number says, and whether it is all there.
+#[derive(Clone, Copy, Default)]
+struct Load {
+    parts: usize,
+    percent: usize,
+    done: bool,
+}
+
+/// It goes by where the car is and nothing else, so that it is right in a clip and after a restart. The last part and
+/// the last of a hundred only come with the finish, or in golf with the ball in the hole.
+fn load(w: &World) -> Load {
+    let done = w.phase == Phase::Done && (w.mode == Mode::Golf || w.car.s >= COURSE_LENGTH);
+    let share = (w.car.s / (COURSE_LENGTH - STUCK)).clamp(0.0, 1.0);
+    Load { parts: (share * (PARTS - 1) as f32) as usize, percent: (share * 99.0) as usize, done }
+}
+
+/// Where a glyph of the number is: `place` is 0 for the tens, 1 for the ones and 2 for the sign. Nowhere if another
+/// one stands there now.
+fn glyph_at(load: &Load, place: usize, glyph: usize) -> Transform {
+    let (tens, ones) = (load.percent / 10, load.percent % 10);
+    let shown = [(tens > 0).then_some(tens), Some(ones), Some(10)];
+    if load.done || shown[place] != Some(glyph) {
+        return Transform::from_scale(Vec3::ZERO);
+    }
+    let wide = |k: usize| shown[k].map_or(0.0, |g| widths()[g]);
+    let all = wide(0) + wide(1) + wide(2);
+    // Squeezed as `signs::write` does it.
+    let narrow = (NUMBER.1 / all).min(1.0);
+    let x = (0..place).map(wide).sum::<f32>() + wide(place) / 2.0 - all / 2.0;
+    ring_stands() * Transform::from_xyz(x * narrow, 0.0, 6.0).with_scale(Vec3::new(narrow, (narrow / 0.86).min(1.0), 1.0))
+}
+
+/// What one jumps under: a bug, in pixels as big as cars. This is its shell and its head, around the middle of the road
+/// below it. Antennae, legs, lids and pupils move, and are shapes of their own.
 fn bug() -> Shape {
     const ROWS: [&str; 12] = [
         ".....kk..........kk.....",
@@ -421,11 +525,11 @@ fn bug() -> Shape {
         "..oooddddddddddddddooo..",
     ];
     let mut m = Shape::new();
-    let high = (BUG.top - BUG.under) / 10.0;
-    for (r, row) in ROWS.iter().enumerate() {
+    // The first two rows are the antennae.
+    for (r, row) in ROWS.iter().enumerate().skip(2) {
         // It gets shorter towards the top, like a beetle.
         let deep = [1.4, 1.4, 20.0, 27.0, 32.0, 36.0, 39.0, 40.5, 41.0, 41.0, 40.0, 39.0][r];
-        let y = BUG.under + (11.5 - r as f32) * high;
+        let y = BUG.under + (11.5 - r as f32) * TALL;
         for (c, b) in row.bytes().enumerate() {
             let color = match b {
                 b'o' => CORAL,
@@ -433,36 +537,27 @@ fn bug() -> Shape {
                 b'd' | b'k' => HEAD,
                 _ => continue,
             };
-            // The head stands out in front of the shell. The antennae are as far in front, or the shell would hide them.
+            // The head stands out in front of the shell.
             let front = if r > 5 && matches!(b, b'd' | b'k') { 2.4 } else { 0.0 };
-            let mid = if r < 2 { 9.3 } else { front / 2.0 };
-            m.cube(Vec3::new((c as f32 - 11.5) * PIXEL, y, mid), Vec3::new(PIXEL, high, deep + front), color);
+            m.cube(Vec3::new((c as f32 - 11.5) * PIXEL, y, front / 2.0), Vec3::new(PIXEL, TALL, deep + front), color);
         }
     }
     let mut on = |c: f32, r: f32, wide: f32, tall: f32, out: f32, color: Rgb| {
-        m.cube(Vec3::new(c * PIXEL, BUG.under + (12.0 - r) * high, 22.9 + out / 2.0), Vec3::new(wide * PIXEL, tall * high, out), color);
+        m.cube(Vec3::new(c * PIXEL, BUG.under + (12.0 - r) * TALL, FACE + out / 2.0), Vec3::new(wide * PIXEL, tall * TALL, out), color);
     };
     for side in [-1.0f32, 1.0] {
-        // It looks down at who comes, and a little cross-eyed.
         on(side * 5.0, 9.0, 4.0, 3.0, 0.4, CREAM);
-        on(side * 4.3, 9.5, 2.0, 2.0, 0.7, DARK);
-        on(side * 3.8, 9.0, 0.7, 0.7, 0.9, 0xFFFFFF);
         // Two teeth.
         on(side * 0.75, 11.3, 1.0, 0.8, 0.5, CREAM);
     }
     on(0.0, 10.75, 4.6, 0.4, 0.4, DARK);
-    for i in 0..6 {
-        let (side, z) = (if i % 2 == 0 { -1.0 } else { 1.0 }, (i / 2) as f32 * 14.0 - 14.0);
-        m.cube(Vec3::new(side * 17.6, BUG.under + 1.0, z), Vec3::new(7.0, 2.2, 2.2), HEAD);
-        m.cube(Vec3::new(side * 20.4, BUG.under / 2.0 - 4.0, z), Vec3::new(2.2, BUG.under + 9.0, 2.2), HEAD);
-    }
-    let mut all = Shape::new();
-    all.add(&m, bug_stands());
-    all
+    m
 }
 
-/// The width of one pixel of the bug.
+/// How wide and how high one pixel of the bug is, and how far its face is in front of its middle.
 const PIXEL: f32 = 1.45;
+const TALL: f32 = (BUG.top - BUG.under) / 10.0;
+const FACE: f32 = 22.9;
 const HEAD: Rgb = 0x5A2F63;
 
 fn bug_stands() -> Transform {
@@ -479,6 +574,120 @@ fn lids() -> Shape {
     m
 }
 const LID: f32 = 3.05 * 1.45;
+
+/// A pupil with the light in it, around its own middle.
+fn pupil(side: f32) -> Shape {
+    let mut m = Shape::new();
+    m.cube(Vec3::ZERO, Vec3::new(2.0 * PIXEL, 2.0 * TALL, 0.7), DARK);
+    m.cube(Vec3::new(-side * 0.5 * PIXEL, 0.5 * TALL, 0.1), Vec3::new(0.7 * PIXEL, 0.7 * TALL, 0.9), 0xFFFFFF);
+    m
+}
+
+/// An antenna, the left one as whoever comes sees it, around its foot. It stands in front of the shell, which would
+/// hide it otherwise.
+fn antenna() -> Shape {
+    let mut m = Shape::new();
+    m.cube(Vec3::Y * TALL / 2.0, Vec3::new(PIXEL, TALL, 1.4), HEAD);
+    m.cube(Vec3::new(-1.5 * PIXEL, 1.5 * TALL, 0.0), Vec3::new(2.0 * PIXEL, TALL, 1.4), HEAD);
+    m
+}
+
+/// A leg, the right one, around the place where it leaves the shell: out, and down to the ground.
+fn leg() -> Shape {
+    let mut m = Shape::new();
+    let foot = LOW - 0.6 - ROAD.elevation((BUG.from + BUG.to) / 2.0) - HIP.1;
+    m.cube(Vec3::X * 3.5, Vec3::new(7.0, 2.2, 2.2), HEAD);
+    m.cube(Vec3::new(6.3, (foot - 0.5) / 2.0, 0.0), Vec3::new(2.2, -0.5 - foot, 2.2), HEAD);
+    m
+}
+/// Where the legs leave the shell: how far out, and how high.
+const HIP: (f32, f32) = (14.1, BUG.under + 1.0);
+
+/// What the bug feels, each from 0 to 1 and never both at once, and where it looks: so many pixels to the right,
+/// and whether down.
+#[derive(Clone, Copy, Default)]
+struct Mood {
+    startled: f32,
+    ducks: f32,
+    looks: (f32, bool),
+}
+
+fn eased(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// It goes by where the car is and nothing else, so that it is right in a clip and after a restart. Whoever comes
+/// up the ramp startles it, and it ducks away from whoever is below it.
+fn mood(w: &World) -> Mood {
+    let s = w.car.s;
+    let foot = RAMPS[1].lip - RAMPS[1].long;
+    // It shuts its eyes as the car takes off, while that can still be seen.
+    let below = eased(BUG.from - 42.0, BUG.from - 30.0, s);
+    let stands = bug_stands();
+    let car = stands.rotation.inverse() * (at(ROAD, w.car.x, 0.0, s) - stands.translation);
+    let ahead = car.z - FACE;
+    // Its eyes follow in whole pixels, and look down at whoever is close.
+    let looks = if ahead > 1.0 { ((car.x.atan2(ahead) / 0.21).round().clamp(-2.0, 2.0), ahead < 320.0) } else { (0.0, false) };
+    Mood { startled: eased(foot - 52.0, foot - 42.0, s) * (1.0 - below), ducks: below * (1.0 - eased(BUG.to + 6.0, BUG.to + 50.0, s)), looks }
+}
+
+/// Which leg is off the ground after so many seconds, and how far, 0..1: one after the other, and all six stand in
+/// between, like somebody who waits.
+fn lifted(mood: &Mood, t: f32) -> (usize, f32) {
+    const ORDER: [usize; 6] = [0, 3, 4, 1, 2, 5];
+    const EACH: f32 = 2.6;
+    let part = (t / EACH).fract();
+    let up = eased(0.0, 0.22, part) * (1.0 - eased(0.42, 0.7, part));
+    (ORDER[(t / EACH) as usize % 6], up * (1.0 - mood.startled) * (1.0 - mood.ducks))
+}
+
+/// Shell and head as seen from where it stands. They sink a little with every leg that lifts, jump when it is
+/// startled, and go up out of the way of whoever is below: never further than a meter, as what is solid stays.
+fn body_at(mood: &Mood, t: f32) -> Transform {
+    let (leg, up) = lifted(mood, t);
+    let side = if leg % 2 == 0 { -1.0 } else { 1.0 };
+    let middle = Vec3::Y * (BUG.under + 7.0);
+    let rise = 0.35 * mood.startled + mood.ducks - 0.25 * up;
+    Transform::from_translation(middle + Vec3::Y * rise).with_rotation(Quat::from_rotation_z(side * 0.012 * up)) * Transform::from_translation(-middle)
+}
+
+fn leg_at(i: usize, mood: &Mood, t: f32) -> Transform {
+    let (right, z) = (i % 2 == 1, (i / 2) as f32 * 14.0 - 14.0);
+    let (leg, up) = lifted(mood, t);
+    let up = if leg == i { up } else { 0.0 };
+    let hip = Vec3::new(if right { HIP.0 } else { -HIP.0 }, HIP.1 + 0.9 * up, z);
+    Transform::from_translation(hip).with_rotation(Quat::from_rotation_y(if right { 0.0 } else { PI }) * Quat::from_rotation_z(0.04 * up))
+}
+
+/// As seen from the shell. Now and then one of them twitches, each in its own time. Startled they stand up, and
+/// ducking they lie flat.
+fn antenna_at(i: usize, mood: &Mood, t: f32) -> Transform {
+    let every = [4.3, 5.9][i];
+    let twitch = (1.0 - ((t + 3.1 * i as f32) % every / 0.3 - 1.0).abs()).max(0.0) * (1.0 - mood.startled) * (1.0 - mood.ducks);
+    let turned = 0.6 * mood.ducks - 0.5 * mood.startled - 0.22 * twitch;
+    let foot = Vec3::new(if i == 0 { -4.5 } else { 4.5 } * PIXEL, BUG.top, 9.3);
+    Transform::from_translation(foot).with_rotation(Quat::from_rotation_y(if i == 0 { 0.0 } else { PI }) * Quat::from_rotation_z(turned))
+}
+
+/// Half closed, as if it was not impressed, and now and then it blinks. Wide open when startled, and shut when it ducks.
+fn lids_at(mood: &Mood, t: f32) -> Transform {
+    let blink = 1.0 - ((t % 3.7) - 0.12).abs() / 0.12;
+    let calm = 0.24 + 0.76 * blink.clamp(0.0, 1.0);
+    let shut = calm + (0.03 - calm) * mood.startled;
+    Transform::from_xyz(0.0, BUG.under + 4.52 * TALL, FACE + 0.5).with_scale(Vec3::new(1.0, shut + (1.0 - shut) * mood.ducks, 1.0))
+}
+
+/// It is a little cross-eyed: the eye on the side it looks to goes first, and the other one follows. Startled, the
+/// pupils are small and in the middle.
+fn pupil_at(i: usize, mood: &Mood) -> Transform {
+    let side = if i == 0 { -1.0 } else { 1.0 };
+    let across = 5.0 * side + (mood.looks.0 - side).clamp(-1.0, 1.0);
+    let row = if mood.looks.1 { 9.5 } else { 8.5 };
+    let (c, r) = (across + (5.0 * side - across) * mood.startled, row + (9.0 - row) * mood.startled);
+    let size = 1.0 - 0.4 * mood.startled;
+    Transform::from_xyz(c * PIXEL, BUG.under + (12.0 - r) * TALL, FACE + 0.35).with_scale(Vec3::new(size, size, 1.0))
+}
 
 /// The arm that reads the disk, from its joint along x, and the head that hangs down from its end.
 fn arm() -> Shape {
@@ -715,7 +924,7 @@ fn warned(w: &World) -> [bool; 2] {
 }
 
 pub fn build() -> Vec<Piece> {
-    let mut jobs: Vec<Box<dyn FnOnce() -> Shape + Send>> = vec![Box::new(field), Box::new(ramps), Box::new(bug), Box::new(tracks), Box::new(memory), Box::new(clouds), Box::new(progress), Box::new(ports)];
+    let mut jobs: Vec<Box<dyn FnOnce() -> Shape + Send>> = vec![Box::new(field), Box::new(ramps), Box::new(tracks), Box::new(memory), Box::new(clouds), Box::new(progress), Box::new(ports)];
     jobs.extend((0..QUARTERS).map(|q| Box::new(move || towers(q)) as Box<dyn FnOnce() -> Shape + Send>));
     for i in 0..((LAST - FIRST) / 100.0) as usize {
         jobs.push(Box::new(move || road(FIRST + i as f32 * 100.0)));
@@ -760,7 +969,18 @@ pub fn look() -> CourseLook {
 pub enum Moving {
     Disk,
     Arm,
+    /// The bug: its shell and head, and what moves on them, the left one first.
+    Shell,
+    Leg(usize),
+    Antenna(usize),
     Lids,
+    Pupil(usize),
+    /// A part of the ring that is lit, from the top.
+    Part(usize),
+    /// A glyph of the number in it, and whether it is that of the tens, the ones or the sign.
+    Glyph(usize, usize),
+    Loading,
+    Loaded,
     /// On which track, and how far along it at the start.
     Packet(usize, f32),
     /// Which of the blocks on the disk.
@@ -771,21 +991,36 @@ pub enum Moving {
     Sent(usize),
 }
 
-/// `t` in seconds. The disk counts for the rules, so that one goes by their steps.
-fn placed(it: &Moving, (tick, part): (u32, f32), t: f32) -> Transform {
+/// What all of it goes by in one picture: the step of the rules and what has passed since, the seconds, what the bug
+/// feels, and how far the ring is.
+#[derive(Clone, Copy, Default)]
+struct Moment {
+    clock: (u32, f32),
+    t: f32,
+    mood: Mood,
+    load: Load,
+}
+
+/// The disk counts for the rules, so that one goes by their steps.
+fn placed(it: &Moving, now: &Moment) -> Transform {
+    let (t, mood, load) = (now.t, &now.mood, &now.load);
+    let shown = |on: bool| if on { Vec3::ONE } else { Vec3::ZERO };
     match *it {
         Moving::Disk => {
             // It turns to the left, the way the road goes.
-            let steps = (tick % TURN) as f32 + part;
+            let steps = (now.clock.0 % TURN) as f32 + now.clock.1;
             Transform::from_translation(at(ROAD, -HUB.0, OVER, HUB.1)).with_rotation(Quat::from_rotation_y(steps / TURN as f32 * TAU - heading(ROAD, HUB.1)))
         }
         Moving::Arm => arm_at(t),
-        Moving::Lids => {
-            // Half closed, as if it was not impressed, and now and then it blinks.
-            let blink = 1.0 - ((t % 3.7) - 0.12).abs() / 0.12;
-            let high = (BUG.top - BUG.under) / 10.0;
-            bug_stands() * Transform::from_xyz(0.0, BUG.under + 4.52 * high, 23.4).with_scale(Vec3::new(1.0, 0.24 + 0.76 * blink.clamp(0.0, 1.0), 1.0))
-        }
+        Moving::Shell => bug_stands() * body_at(mood, t),
+        Moving::Leg(i) => bug_stands() * leg_at(i, mood, t),
+        Moving::Antenna(i) => bug_stands() * body_at(mood, t) * antenna_at(i, mood, t),
+        Moving::Lids => bug_stands() * body_at(mood, t) * lids_at(mood, t),
+        Moving::Pupil(i) => bug_stands() * body_at(mood, t) * pupil_at(i, mood),
+        Moving::Part(i) => ring_stands() * Transform::from_rotation(Quat::from_rotation_z(-(i as f32) / PARTS as f32 * TAU)).with_scale(shown(i < load.parts && !load.done)),
+        Moving::Glyph(glyph, place) => glyph_at(load, place, glyph),
+        Moving::Loading => ring_stands() * Transform::from_rotation(Quat::from_rotation_z(-t / LOADS * TAU)).with_scale(shown(!load.done)),
+        Moving::Loaded => ring_stands().with_scale(shown(load.done)),
         Moving::Packet(lane, phase) => packet_at(lane, phase, t),
         // These go by what the world says: see `animate`.
         Moving::Block(_) | Moving::Lamp(_) | Moving::Sent(_) => Transform::from_scale(Vec3::ZERO),
@@ -794,14 +1029,34 @@ fn placed(it: &Moving, (tick, part): (u32, f32), t: f32) -> Transform {
 
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     let mut put = |it: Moving, mesh: Handle<Mesh>| {
-        let place = placed(&it, (0, 0.0), 0.0);
+        let place = placed(&it, &Moment::default());
         commands.spawn((tag.clone(), it, Mesh3d(mesh), MeshMaterial3d(ink.clone()), place)).id()
     };
     put(Moving::Disk, meshes.add(disk().build()));
     put(Moving::Arm, meshes.add(arm().build()));
+    put(Moving::Shell, meshes.add(bug().build()));
     put(Moving::Lids, meshes.add(lids().build()));
-    let one = meshes.add(packet().build());
+    let (one, other) = (meshes.add(antenna().build()), meshes.add(leg().build()));
+    for i in 0..2 {
+        put(Moving::Antenna(i), one.clone());
+        put(Moving::Pupil(i), meshes.add(pupil(if i == 0 { -1.0 } else { 1.0 }).build()));
+    }
+    for i in 0..6 {
+        put(Moving::Leg(i), other.clone());
+    }
+    // These throw no shadow.
     let mut packets = Vec::new();
+    let one = meshes.add(lit_part().build());
+    packets.extend((0..PARTS).map(|i| put(Moving::Part(i), one.clone())));
+    for g in 0..=10 {
+        let one = meshes.add(glyph(g).0.build());
+        // No number begins with a zero.
+        let places: &[usize] = if g == 10 { &[2] } else if g == 0 { &[1] } else { &[0, 1] };
+        packets.extend(places.iter().map(|&place| put(Moving::Glyph(g, place), one.clone())));
+    }
+    packets.push(put(Moving::Loading, meshes.add(loading().build())));
+    packets.push(put(Moving::Loaded, meshes.add(loaded().build())));
+    let one = meshes.add(packet().build());
     for (lane, points) in lanes().iter().enumerate() {
         let many = points.len() / 28 + 1;
         packets.extend((0..many).map(|i| put(Moving::Packet(lane, (i as f32 + scatter(lane as i32, i as i32) * 0.7) / many as f32), one.clone())));
@@ -835,13 +1090,14 @@ pub fn animate(game: Res<Game>, mut things: Query<(&Moving, &mut Transform)>, mu
     }
     *gone = burst_now;
     let (coming, lit) = (sent(w), warned(w));
+    let moment = Moment { clock: now, t: w.time, mood: mood(w), load: load(w) };
     for (it, mut t) in &mut things {
         t.set_if_neq(match *it {
             Moving::Block(i) if w.is_burst(&all[i]) => Transform::from_scale(Vec3::ZERO),
             Moving::Block(i) => block_at(&all[i], now.1),
             Moving::Lamp(lane) => lamp_at(lane, lit[lane]),
             Moving::Sent(k) => pixels_at(coming.get(k)),
-            _ => placed(it, now, w.time),
+            _ => placed(it, &moment),
         });
     }
 }
