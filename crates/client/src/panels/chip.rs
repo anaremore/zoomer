@@ -135,7 +135,8 @@ fn room(ahead: f32, driven: bool) -> Shape {
     c.poly(&[v(0.0, FLOOR, fire), v(0.795, FLOOR, fire), v(0.795, FLOOR, BACK), v(0.0, FLOOR, BACK)], BLACK, Vec3::Y);
     c.poly(&[v(0.795, 0.30, fire), v(0.795, 0.30, BACK), v(0.795, FLOOR, BACK), v(0.795, FLOOR, fire)], DEEP, Vec3::NEG_X);
     // The walls before the doors and behind the seats, and the dashboard between them: the band goes round.
-    lined(&mut c, (v(HALF, 0.0, glass), v(HALF, 0.0, JAMB)), Vec3::NEG_X, &wall(DOOR_LOW), &WALL, (false, true));
+    // The one before the door reaches over most of the seam, so that the band is all but whole where the door begins.
+    lined(&mut c, (v(HALF, 0.0, glass), v(HALF, 0.0, JAMB + 0.010)), Vec3::NEG_X, &wall(DOOR_LOW), &WALL, (false, true));
     lined(&mut c, (v(0.0, 0.0, BACK), v(HALF, 0.0, BACK)), Vec3::NEG_Z, &wall(FLOOR), &WALL, (false, true));
     let skin = DASHES.map(|color| (color, color));
     let run = (v(0.0, 0.0, glass), v(HALF, 0.0, glass));
