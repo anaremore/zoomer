@@ -121,7 +121,17 @@ fn paper() -> El {
     el
 }
 
-/// Everybody's best run, and the time that is left.
+/// The time that is left, right beside the points, where everybody looks anyway. All of it counts, not only this run.
+fn clock(left: f32) -> El {
+    let mut el = paper().kids([medium("Time left", 19.0, DIM), bold(hurry::clock(left), 46.0, hurry::ink(left))]);
+    let node = &mut el.node;
+    (node.position_type, node.top, node.left, node.width) = (PositionType::Absolute, px(24), percent(50), px(150));
+    // Clear of the widest points there can be.
+    node.margin = UiRect::left(px(-355));
+    el
+}
+
+/// Everybody's best run.
 fn standings(game: &Game, session: &Session, room: &Room, units: Units) -> El {
     // How far along the road somebody is from whoever is in the picture.
     let here = game.spectates.and_then(|id| session.runners.iter().find(|r| r.id == id)).map_or(game.world.car.s, |r| r.s);
@@ -137,10 +147,7 @@ fn standings(game: &Game, session: &Session, room: &Room, units: Units) -> El {
     };
     let mut all: Vec<_> = room.players.iter().filter(|p| p.playing).map(|p| (p, p.best.max(run(p.id).0), run(p.id).1)).collect();
     all.sort_by_key(|(p, points, _)| (std::cmp::Reverse(*points), p.id));
-    let left = session.time_left.unwrap_or(0.0);
-    let ready = game.world.tick < sim::GO_TICK;
-    let clock = if ready { "Best run wins".into() } else { hurry::clock(left) };
-    let top = line(10.0).kids([medium(if ready { "" } else { "Best run wins" }, 19.0, DIM), spring(), bold(clock, if ready { 25.0 } else { 31.0 }, if ready { CREAM } else { hurry::ink(left) })]);
+    let top = line(10.0).kids([medium("Best run wins", 19.0, DIM)]);
     let rows = all.into_iter().map(|(p, points, going)| {
         let ink = if going { CREAM } else { DIM };
         let name = El::new(Node { max_width: px(150), overflow: Overflow::clip(), ..default() });
@@ -163,8 +170,8 @@ fn board(
     let room = in_match(&game, &session).filter(|_| !menu.open && game.intro().is_none());
     // Any change lays the whole page out again, so not in every frame.
     let now = time.elapsed_secs();
-    // The clock goes with its ticks.
-    let second = time_left(&game, &session).map(|left| left.ceil() as u32);
+    // The clock goes with its ticks. Before the start it already says how long it will be.
+    let second = session.time_left.map(|left| left.ceil() as u32);
     if room.is_some() && shown.is_some() && now < looked.0 + LOOK && (looked.1, looked.2) == (game.spectates, second) {
         return;
     }
@@ -185,7 +192,7 @@ fn board(
             low.kids([paper().kids([line(26.0).kids([bold(format!("Watching {}", p.name), 25.0, ACCENT)]).kids(hint)])])
         });
         let full = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
-        El::new(full).kids([side.kids([standings(&game, &session, room, settings.units)])]).kids(watched)
+        El::new(full).kids([side.kids([standings(&game, &session, room, settings.units)])]).kids(session.time_left.map(clock)).kids(watched)
     });
     if shown.as_ref().map(|s| &s.0) == page.as_ref() {
         return;

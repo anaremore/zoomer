@@ -156,6 +156,10 @@ impl Board {
         self.add(what, true);
     }
 
+    pub fn says(&self, title: &str) -> bool {
+        self.all.iter().any(|up| up.what.title == title)
+    }
+
     /// What the feed says, if it is worth points.
     pub fn fed(&self) -> Option<&str> {
         self.all.iter().find(|up| up.fed && up.what.points > 0.0).map(|up| &*up.what.title)

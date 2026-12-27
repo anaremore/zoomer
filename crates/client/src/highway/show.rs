@@ -224,7 +224,15 @@ fn hear(
     session: Res<Session>,
     mut events: MessageReader<GameEvent>,
     mut feed: ResMut<Feed>,
+    mut before: Local<Option<f32>>,
 ) {
+    // Said twice, so that nobody has to keep an eye on the clock. After that it has a color, and ticks.
+    let left = super::time_left(&game, &session);
+    if let (Some(was), Some(left)) = (std::mem::replace(&mut *before, left), left)
+        && let Some((_, what)) = [(60.0, "1 MINUTE LEFT"), (30.0, "30 SECONDS LEFT")].into_iter().find(|(at, _)| was > *at && left <= *at)
+    {
+        game.callouts.feed(Callout::new(Kind::News, what, FEED + 1.2));
+    }
     if !game.world.is_cut_up() {
         events.clear();
         return;

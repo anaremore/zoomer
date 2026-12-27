@@ -3149,9 +3149,15 @@ fn cut_up() -> Vec<Step> {
             world.tick = sim::GO_TICK;
             world.phase = Phase::Playing;
             let mut session = w.resource_mut::<Session>();
-            session.time_left = Some(28.0);
+            session.time_left = Some(61.0);
             session.runners = [(1, 8_410, true), (2, 5_120, false)].map(|(id, points, going)| Runner { id, s: 300.0, points, going }).into();
         }),
+        Wait(1.0),
+        Do(|w| w.resource_mut::<Session>().time_left = Some(59.0)),
+        Wait(0.6),
+        Check("the last minute is called out", |w| game(w).callouts.says("1 MINUTE LEFT")),
+        Shot("cut-up-match-minute"),
+        Do(|w| w.resource_mut::<Session>().time_left = Some(28.0)),
         Wait(1.0),
         Shot("cut-up-match-soon"),
         Do(|w| w.resource_mut::<Session>().time_left = Some(9.0)),
