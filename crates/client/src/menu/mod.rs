@@ -1899,6 +1899,7 @@ impl Ctx<'_> {
             }
             Id::Say => {
                 let text = std::mem::take(&mut self.chat.text);
+                self.chat.newest();
                 self.requests.write(Request::Say(protocol::Say::Text(text)));
             }
             Id::Ready => {
@@ -2824,6 +2825,13 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     }
 }
 
+impl Menu {
+    /// There is a chat on the page that shows.
+    pub fn shows_chat(&self, screen: Screen, status: Status) -> bool {
+        matches!(self.page(screen, status), Some(Page::Room | Page::Results | Page::Between))
+    }
+}
+
 /// The mouse wheel moves the list.
 fn scroll(ctx: &mut Ctx, by: isize) {
     let (all, fit) = list(ctx.page(), &ctx.menu, &ctx.session, &ctx.boards, &ctx.friends);
@@ -2892,6 +2900,7 @@ pub fn draw(
             sheet: sheet.as_ref(),
             run: run.as_ref(),
             draft: &chat.text,
+            read: chat.end(&session.chat),
             voice: &voice,
             wheel: &controls.wheel,
             pad: controls.pad.name.as_deref(),

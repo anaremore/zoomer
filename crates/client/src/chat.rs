@@ -2,8 +2,10 @@
 //! line to type in, and one button says something ready-made. In the lobby and
 //! at the results the menus show the same lines, see `menu::pages`.
 
+use std::time::Instant;
+
 use bevy::{
-    input::{ButtonState, InputSystems, keyboard::KeyboardInput},
+    input::{ButtonState, InputSystems, keyboard::KeyboardInput, mouse::{MouseScrollUnit, MouseWheel}},
     prelude::*,
     text::FontSize,
 };
@@ -26,6 +28,10 @@ const LINES: usize = 6;
 /// Seconds a line stays, and how long it takes to go.
 const STAYS: f32 = 9.0;
 const FADES: f32 = 1.0;
+/// Older lines on the road stay this long after the last turn of the mouse wheel.
+const READS: f32 = 6.0;
+/// At least as many as fit in the box on the pages.
+const FEWEST: usize = 3;
 
 #[derive(Resource, Default)]
 pub struct Chat {
@@ -39,6 +45,28 @@ pub struct Chat {
     pub gas: bool,
     /// It still is.
     gas_held: Option<KeyCode>,
+    /// Somebody reads older lines: when the last one of those came that they see.
+    read_to: Option<Instant>,
+    /// Seconds until the road shows the newest ones again.
+    reads: f32,
+}
+
+impl Chat {
+    /// How many of the lines there are down to the last one that shows.
+    pub fn end(&self, lines: &[Said]) -> usize {
+        self.read_to.map_or(lines.len(), |at| lines.partition_point(|l| l.at <= at))
+    }
+
+    /// Whoever says something wants to see it.
+    pub fn newest(&mut self) {
+        self.read_to = None;
+    }
+
+    /// Goes back in what was said, or forward again. `fit` lines show at once.
+    fn turn(&mut self, by: isize, lines: &[Said], fit: usize) {
+        let end = self.end(lines).saturating_add_signed(by).clamp(fit.min(lines.len()), lines.len());
+        self.read_to = (end < lines.len()).then(|| lines[end - 1].at);
+    }
 }
 
 /// Adds typed characters, as far as they fit.
@@ -60,12 +88,15 @@ struct Words(usize);
 struct Draft;
 #[derive(Component)]
 struct DraftText;
+/// Says that there is more below.
+#[derive(Component)]
+struct Newest;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Chat>()
         .add_systems(Startup, setup)
         .add_systems(PreUpdate, read.after(InputSystems))
-        .add_systems(Update, (show, click).after(crate::scene::Draw).in_set(crate::clips::Told));
+        .add_systems(Update, (turn, show, click).chain().after(crate::scene::Draw).in_set(crate::clips::Told));
 }
 
 /// The keys that the player chose for something.
@@ -138,6 +169,7 @@ fn read(
                 if protocol::clean_say(&text).is_some() {
                     requests.write(Request::Say(Say::Text(text)));
                 }
+                chat.newest();
                 chat.open = false;
             }
             KeyCode::Backspace if shortcut => chat.text.clear(),
@@ -207,6 +239,11 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 ));
             }
             all.spawn((
+                Newest,
+                Node { display: Display::None, margin: UiRect::left(px(12)), ..default() },
+                Marked::new("", Style { size: 18.0, heavy: false, color: ACCENT, shadow: 2.0, center: false, wrap: false }),
+            ));
+            all.spawn((
                 Draft,
                 Node { width: px(480), border: UiRect::left(px(6)), ..paper() },
                 BackgroundColor(PANEL.with_alpha(1.0)),
@@ -214,6 +251,55 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 children![(DraftText, Marked::new("", Style { size: 22.0, heavy: false, color: CREAM, shadow: 0.0, center: false, wrap: true }))],
             ));
         });
+}
+
+/// The mouse wheel goes back in what was said, on the road and on the pages. So do Page Up and Page Down where nothing else
+/// has the keyboard, and on the pages the right stick of a gamepad.
+fn turn(
+    mut wheeled: MessageReader<MouseWheel>,
+    mut typed: MessageReader<KeyboardInput>,
+    session: Res<Session>,
+    (menu, screen): (Res<Menu>, Res<State<crate::Screen>>),
+    controls: Res<Controls>,
+    time: Res<Time<Real>>,
+    mut chat: ResMut<Chat>,
+    mut rest: Local<f32>,
+    mut before: Local<Status>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    let road = session.status == Status::Playing && !menu.open;
+    let page = !road && menu.shows_chat(*screen.get(), session.status);
+    if std::mem::replace(&mut *before, session.status) != session.status || !session.house.chat || !(road || page) {
+        (chat.read_to, *rest) = (None, 0.0);
+        wheeled.clear();
+        typed.clear();
+        return;
+    }
+    // Upwards is back. A touchpad counts in pixels.
+    for w in wheeled.read() {
+        *rest -= if w.unit == MouseScrollUnit::Line { w.y } else { w.y / 30.0 };
+    }
+    if page {
+        *rest += (controls.pad.right[1].abs() - 0.3).max(0.0) * controls.pad.right[1].signum() * 18.0 * dt;
+    }
+    for key in typed.read().filter(|k| k.state == ButtonState::Pressed && (page || chat.open)) {
+        *rest += match key.key_code {
+            KeyCode::PageUp => -3.0,
+            KeyCode::PageDown => 3.0,
+            _ => 0.0,
+        };
+    }
+    let by = rest.trunc();
+    *rest -= by;
+    if by != 0.0 {
+        chat.turn(by as isize, &session.chat, if road { LINES } else { FEWEST });
+        chat.reads = READS;
+    } else if road && chat.read_to.is_some() && !chat.open {
+        chat.reads -= dt;
+        if chat.reads <= 0.0 {
+            chat.read_to = None;
+        }
+    }
 }
 
 pub fn player_color(index: u8) -> Color {
@@ -226,6 +312,11 @@ fn left(line: &Said, open: bool) -> f32 {
     if open { 1.0 } else { ((STAYS + FADES - line.at.elapsed().as_secs_f32()) / FADES).clamp(0.0, 1.0) }
 }
 
+/// What it says under older lines.
+pub fn newer(count: usize) -> String {
+    if count == 0 { String::new() } else { format!("{count} newer") }
+}
+
 fn show(
     chat: Res<Chat>,
     session: Res<Session>,
@@ -236,15 +327,22 @@ fn show(
     mut names: Query<(&Row, &mut Text, &mut TextColor), Without<DraftText>>,
     mut words: Query<(&Words, &mut TextSpan, &mut TextColor), Without<Text>>,
     mut draft: Single<&mut Node, With<Draft>>,
-    mut draft_text: Single<&mut Marked, With<DraftText>>,
+    mut draft_text: Single<&mut Marked, (With<DraftText>, Without<Newest>)>,
+    mut newest: Single<(&mut Marked, &mut Node), (With<Newest>, Without<Draft>, Without<Row>)>,
 ) {
     let on = session.status == Status::Playing && !menu.open;
     column.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     if !on {
         return;
     }
-    let first = session.chat.len().saturating_sub(LINES);
-    let line = |i: usize| session.chat.get(first + i).map(|l| (l, left(l, chat.open)));
+    let end = chat.end(&session.chat);
+    let first = end.saturating_sub(LINES);
+    let line = |i: usize| session.chat[..end].get(first + i).map(|l| (l, left(l, chat.open || chat.read_to.is_some())));
+    let missed = newer(session.chat.len() - end);
+    if newest.0.text != missed {
+        newest.1.display = if missed.is_empty() { Display::None } else { Display::Flex };
+        newest.0.text = missed;
+    }
     for (row, mut node, mut paper) in &mut rows {
         let share = line(row.0).map_or(0.0, |l| l.1);
         let display = if share > 0.0 { Display::Flex } else { Display::None };
@@ -302,6 +400,24 @@ fn click(session: Res<Session>, mut sounds: MessageWriter<UiSound>, mut heard: L
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_lines_stay_in_view_while_others_talk() {
+        let start = Instant::now();
+        let line = |i: u64| Said { number: 0, from: 1, name: "Ann".into(), color: 0, text: i.to_string(), phrase: false, at: start + std::time::Duration::from_millis(i) };
+        let mut lines: Vec<Said> = (0..10).map(line).collect();
+        let mut chat = Chat::default();
+        chat.turn(-3, &lines, LINES);
+        assert_eq!(chat.end(&lines), 7);
+        lines.push(line(10));
+        lines.remove(0);
+        assert_eq!(lines[chat.end(&lines) - 1].text, "6");
+        chat.turn(-50, &lines, LINES);
+        assert_eq!(chat.end(&lines), LINES);
+        chat.turn(50, &lines, LINES);
+        lines.push(line(11));
+        assert_eq!(chat.end(&lines), lines.len(), "and then the newest ones again");
+    }
 
     /// Whoever types with the gas down drives on meanwhile, but not into the next round.
     #[test]

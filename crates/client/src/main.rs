@@ -376,6 +376,12 @@ impl Game {
         self.finale.as_ref().filter(|f| solo || !f.is_over())
     }
 
+    /// The player has just come to the end of a match and still sees that in slow motion.
+    pub fn is_finishing(&self) -> bool {
+        let ends = self.world.phase == Phase::Done && !self.world.is_cut_up() && !self.world.is_out();
+        ends && !self.backdrop && !self.onlooker && self.finale.is_none_or(|f| !f.is_over())
+    }
+
     /// The camera is showing off the cars before the countdown.
     pub fn intro(&self) -> Option<f32> {
         self.world.intro_left()

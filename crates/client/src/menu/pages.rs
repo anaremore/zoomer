@@ -18,6 +18,7 @@ use crate::{
     daily::{BONUS, next_in},
     emotes::PLACES,
     friends::{Entry, Friends, Contact, Group, book::Bond},
+    chat,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     finale::thousands,
     flyover, preview, shop,
@@ -55,6 +56,8 @@ pub struct View<'a> {
     pub voice: &'a Voice,
     /// What is being typed for the others to read.
     pub draft: &'a str,
+    /// The last line of the chat that shows is the one before this.
+    pub read: usize,
     pub wheel: &'a Telemetry,
     /// The gamepad, if there is one.
     pub pad: Option<&'a str>,
@@ -1329,6 +1332,8 @@ pub(super) fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
     let mut said = El::new(Node {
         width: percent(100),
         height: px(height),
+        // Higher if what stands beside it is.
+        flex_grow: 1.0,
         flex_direction: FlexDirection::Column,
         // The newest is at the bottom, and what doesn't fit goes off the top.
         justify_content: JustifyContent::End,
@@ -1342,7 +1347,7 @@ pub(super) fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
     if lines.is_empty() {
         said = said.kids([medium("Nobody has said anything yet", 20.0, DIM)]);
     }
-    said = said.kids(lines[lines.len().saturating_sub(8)..].iter().map(|l| {
+    said = said.kids(lines[v.read.saturating_sub(8)..v.read].iter().map(|l| {
         let mut words = medium(&l.text, 21.0, CREAM).wrap(width);
         (words.node.flex_shrink, words.node.flex_basis, words.node.flex_grow) = (1.0, px(0), 1.0);
         let mut row = line(10.0).kids([bold(&l.name, 21.0, player_color(l.color)), words]);
@@ -1350,6 +1355,12 @@ pub(super) fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
         row.node.flex_shrink = 0.0;
         row
     }));
+    let below = chat::newer(lines.len() - v.read);
+    if !below.is_empty() {
+        let mut more = tag(&below, ACCENT, INK);
+        (more.node.position_type, more.node.right, more.node.bottom) = (PositionType::Absolute, px(8), px(6));
+        said = said.kids([more]);
+    }
     panel(width).kids([said, rows.field(Id::Say, "Say", v.draft, &format!("Press {} to write", key("T")), width - 130.0)])
 }
 
@@ -1664,12 +1675,15 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     options = options.kids([rows.button(Id::Leave, "Leave the lobby", 30.0)]);
 
     let mut side_by_side = line(22.0);
-    side_by_side.node.align_items = AlignItems::Start;
+    // Both end at the same height.
+    side_by_side.node.align_items = AlignItems::Stretch;
     let mut left = column(14.0).kids([people]);
     if house.chat {
         // Bad news needs some of the room.
         let height = if v.session.error.is_some() { 80.0 } else if known { 100.0 } else { 124.0 };
-        left = left.kids([chat_box(v, rows, 660.0, height)]);
+        let mut chat = chat_box(v, rows, 660.0, height);
+        chat.node.flex_grow = 1.0;
+        left = left.kids([chat]);
     }
     let words: Vec<&str> = [&house.name, &house.welcome].into_iter().map(|t| &**t).filter(|t| !t.is_empty()).collect();
     // Both together are as high as the name alone.
@@ -1886,7 +1900,10 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         prize.push(medium(hint, 24.0, DIM).inset());
     }
     // Wide enough for the longest name in the widest letters.
-    let width = if golf { 1240.0 } else { 860.0 };
+    let talks = v.session.house.chat && !v.session.alone;
+    // Everything below ends where the table does.
+    let width = if golf { 1240.0 } else if talks { 1120.0 } else { 860.0 };
+    let wide = if putts { card::WIDE + 40.0 } else { width };
     let actions = what_next(v, room, rows, 520.0);
     if v.session.alone {
         return vec![
@@ -1922,9 +1939,9 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         .kids(v.boards.match_line().map(|text| medium(text, 24.0, ACCENT).inset())) },
         {
             let mut below = line(22.0);
-            below.node.align_items = AlignItems::Start;
+            below.node.align_items = AlignItems::Stretch;
             below = below.kids([actions.kids([friends_button(v, rows, 28.0), rows.button(Id::Leave, "Leave the lobby", 28.0)])]);
-            if v.session.house.chat { below.kids([chat_box(v, rows, 698.0, 124.0)]) } else { below }
+            if talks { below.kids([chat_box(v, rows, wide - 542.0, 124.0)]) } else { below }
         },
     ]
 }
@@ -2621,8 +2638,8 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
             label("Brake"),
             bar(130.0, vec![filling(Live::Brake)]),
         ]),
-        medium("", 20.0, CREAM).spot(Spot::Live(Live::Buttons)),
-        medium(wheel, 20.0, DIM).wrap(850.0),
+        // In one line: with a steering wheel there is no room for two.
+        line(12.0).kids([medium(wheel, 20.0, DIM).wrap(610.0), spring(), medium("", 20.0, CREAM).spot(Spot::Live(Live::Buttons))]),
     ]);
     live.node.padding = UiRect::axes(px(16), px(8));
     let mut all = if v.wheel.device.is_some() {
@@ -2675,7 +2692,7 @@ mod tests {
         let labels = Default::default();
         let names = Names { labels: &labels, settings, style: default(), rim: default(), device: default() };
         let (boards, friends) = (Boards::default(), Friends::default());
-        let v = View { page, menu, settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, rides: false, keeps: None, sheet: None, run: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
+        let v = View { page, menu, settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, rides: false, keeps: None, sheet: None, run: None, voice: &voice, draft: "", read: 0, wheel: &wheel, pad: None, names };
         build(&v).all_text()
     }
 

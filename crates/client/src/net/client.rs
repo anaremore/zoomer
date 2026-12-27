@@ -80,7 +80,14 @@ pub struct Client {
     shunned: Vec<Shade>,
     /// What we have asked for in the lobby and not seen there yet, and when. It is shown at once.
     wishes: Vec<(Request, Instant)>,
+    /// Our own finish is still on in slow motion. Nobody is taken away from that by the end of the match.
+    pub finishing: bool,
+    /// What the server said about the room since that end, and when the first of it came.
+    held: (Vec<ToClient>, Option<Instant>),
 }
+
+/// No finish takes longer than this.
+const PATIENCE: Duration = Duration::from_secs(14);
 
 impl super::Online {
     /// The address of the server that our room is on, whatever the settings say by now.
@@ -303,6 +310,8 @@ impl Default for Client {
             seen_at: 0.0,
             shunned: Vec::new(),
             wishes: Vec::new(),
+            finishing: false,
+            held: (Vec::new(), None),
         }
     }
 }
@@ -408,6 +417,35 @@ impl Client {
         };
     }
 
+    /// Keeps back the end of the match, and all that the server says about the room after it, until our own finish has been
+    /// seen. Everything else goes on.
+    fn wait_for_the_finish(&mut self, events: &mut Vec<Event>, now: Instant) {
+        let starts = |m: &ToClient| matches!(m, ToClient::Room(r) if matches!(r.phase, Phase::Playing { .. }));
+        let mut waits = self.finishing && self.playing.as_ref().is_some_and(|m| !m.watches);
+        // A lost connection says everything anew, and the next match waits for nobody.
+        waits &= events.iter().all(|e| matches!(e, Event::Message(..)));
+        let (held, since) = &mut self.held;
+        waits &= since.is_none_or(|at| now.saturating_duration_since(at) < PATIENCE);
+        if waits {
+            let mut rest = Vec::new();
+            for event in events.drain(..) {
+                match event {
+                    Event::Message(m @ (ToClient::Results(_) | ToClient::Room(_)), at) if since.is_some() || !starts(&m) => {
+                        waits &= !starts(&m);
+                        since.get_or_insert(at);
+                        held.push(m);
+                    }
+                    other => rest.push(other),
+                }
+            }
+            *events = rest;
+        }
+        if !waits {
+            *since = None;
+            events.splice(0..0, held.drain(..).map(|m| Event::Message(m, now)));
+        }
+    }
+
     /// Done with the match and its results.
     fn back(&mut self, session: &mut Session) {
         // Party Night goes on by itself, so there is no lobby in between.
@@ -481,11 +519,12 @@ impl Client {
             self.show_room(session);
         }
         let mut begin = None;
-        let events = self.link.as_ref().map(Link::events);
-        for event in events.into_iter().flatten() {
-            if let Event::Message(_, at) = &event {
-                self.heard = Some(*at);
-            }
+        let mut events: Vec<Event> = self.link.as_ref().map(Link::events).into_iter().flatten().collect();
+        if let Some(at) = events.iter().rev().find_map(|e| if let Event::Message(_, at) = e { Some(*at) } else { None }) {
+            self.heard = Some(at);
+        }
+        self.wait_for_the_finish(&mut events, now);
+        for event in events {
             match event {
                 Event::Welcome { you, token, room, house } => {
                     session.house = house;

@@ -533,7 +533,14 @@ fn four_players_play_a_match() {
     assert_eq!(bots[4].session.status, Status::Offline);
     bots.pop();
 
-    run(&mut bots, 40, |b| b.iter().all(|b| b.session.status == Status::Results));
+    // One of them still sees their own finish, and then what the others have been looking at.
+    bots[1].online.0.finishing = true;
+    run(&mut bots, 40, |b| [0, 2, 3].iter().all(|i| b[*i].session.status == Status::Results));
+    let hang = Instant::now() + ms(300);
+    run(&mut bots, 5, |_| Instant::now() > hang);
+    assert_eq!(bots[1].session.status, Status::Playing);
+    bots[1].online.0.finishing = false;
+    run(&mut bots, 5, |b| b[1].session.status == Status::Results);
     for bot in &mut bots {
         assert!(bot.online.due(Instant::now(), bot.world.as_mut().unwrap()).is_none(), "results end the match");
         assert!(bot.session.remotes.is_empty());

@@ -238,7 +238,7 @@ pub struct Said {
 }
 
 /// Lines of chat kept for reading back.
-const CHAT_KEPT: usize = 50;
+const CHAT_KEPT: usize = 200;
 
 /// Another player's car and ball, already smoothed for this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -584,6 +584,7 @@ fn receive(
     let error = session.error.clone();
     let now = time.last_update().unwrap_or_else(std::time::Instant::now);
     let was = session.status;
+    online.0.finishing = game.is_finishing();
     let mut begins = online.0.update(now, session);
     // The one that had to wait, unless it has ended meanwhile or we have left.
     if let Some(meet) = online.1.take().filter(|_| online.0.owns(0)) {
