@@ -274,6 +274,8 @@ pub struct Settings {
     pub binds: Binds,
     /// How strongly a gamepad shakes, 0..1.
     pub vibration: f32,
+    /// How fast the view turns with a stick or the mouse, 1 is the usual.
+    pub look_speed: f32,
     pub view: View,
     /// The driver changes gear.
     pub manual: bool,
@@ -360,6 +362,7 @@ impl Default for Settings {
             wheel_centering: 0.4,
             wheel_range: 180.0,
             vibration: 0.8,
+            look_speed: 1.0,
             swap_pedals: false,
             binds: Binds::default(),
             view: View::Chase,
@@ -386,6 +389,7 @@ const SHOWN: [(Shown, &str); 3] = [(Shown::Name, "name"), (Shown::Hidden, "hidde
 /// Some microphones are very quiet.
 pub const MIC_VOLUME: f32 = 4.0;
 pub const FOV_OFFSET: (f32, f32) = (-10.0, 25.0);
+pub const LOOK_SPEED: (f32, f32) = (0.25, 3.0);
 pub const WHEEL_RANGE: (f32, f32) = (45.0, 450.0);
 /// The default when the steering went by the speed of the car.
 const OLD_WHEEL_RANGE: f32 = 110.0;
@@ -662,6 +666,7 @@ impl Settings {
         fix(&mut self.wheel_centering, (0.0, 1.0), d.wheel_centering);
         fix(&mut self.wheel_range, WHEEL_RANGE, d.wheel_range);
         fix(&mut self.vibration, (0.0, 1.0), d.vibration);
+        fix(&mut self.look_speed, LOOK_SPEED, d.look_speed);
         let tidy = |text: &mut String, length: usize, default: String| {
             let clean: String = text.chars().filter(|c| !c.is_control()).collect();
             *text = clean.trim().chars().take(length).collect::<String>().trim_end().into();
@@ -696,7 +701,7 @@ impl Settings {
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\nvoice_effects = \"{}\"\nbig_bass = {}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\nlighter_picture = {}\nquick_response = {}\nshow_fps = {}\n\
-             wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
+             wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\nlook_speed = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
              solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nsolo_begins = {}\nsolo_rivals = {}\nsolo_skill = \"{}\"\nplayed_last = \"{}\"\nmuted = \"{}\"\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
@@ -748,6 +753,7 @@ impl Settings {
             self.wheel_range,
             self.swap_pedals,
             self.vibration,
+            self.look_speed,
             self.view.key(),
             self.manual,
             help_key(self.handling),
@@ -888,6 +894,7 @@ impl Settings {
                 "wheel_centering" => set(&mut s.wheel_centering, number),
                 "wheel_range" => set(&mut s.wheel_range, number),
                 "vibration" => set(&mut s.vibration, number),
+                "look_speed" => set(&mut s.look_speed, number),
                 "swap_pedals" => set(&mut s.swap_pedals, switch),
                 "big_bass" => set(&mut s.big_bass, switch),
                 "view" => set(
@@ -1251,6 +1258,7 @@ mod tests {
             wheel_centering: 0.65,
             wheel_range: 270.0,
             vibration: 0.45,
+            look_speed: 1.75,
             swap_pedals: true,
             binds: {
                 let mut binds = Binds::default();

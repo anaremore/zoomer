@@ -2642,6 +2642,7 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
     };
     all.extend([
         knob(Knob::Vibration, "Controller vibration"),
+        knob(Knob::LookSpeed, "Look around speed"),
         gearbox(v.settings, rows),
         rows.choice(Id::Handling, "Steering and stability", match v.settings.handling {
             Help::Relaxed => "Relaxed",
