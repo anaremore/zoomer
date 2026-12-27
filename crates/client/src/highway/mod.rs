@@ -22,8 +22,10 @@ mod watch;
 use std::collections::{BTreeMap, VecDeque};
 
 use bevy::{
+    asset::RenderAssetUsages,
     camera::visibility::VisibilityRange,
     light::NotShadowCaster,
+    mesh::{Indices, PrimitiveTopology},
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
@@ -275,6 +277,21 @@ fn lamps_now(lamps: &[Lamp], by: Vec3) -> Vec<Lamp> {
     lamps.iter().take(LAMPS).map(|l| Lamp { place: l.place + by, ..*l }).collect()
 }
 
+/// Room on the graphics card for the corners of the road ahead, and for their order in the faces. All shapes lie in the
+/// same large buffer. Is it full, the engine copies all of it into one half as large again, and on a Mac the picture
+/// stood still for up to a tenth of a second, in the middle of the drive. It never gets smaller, so it is made large
+/// enough before the first run by a shape that nobody sees, and that is gone a moment later.
+const ROOM: (usize, usize) = (1_500_000, 5_000_000);
+
+fn room() -> Mesh {
+    // Laid out like what `Shape` builds: only then it goes into the same buffer.
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![Vec3::ZERO; ROOM.0])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![Vec3::Y; ROOM.0])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; ROOM.0])
+        .with_inserted_indices(Indices::U32(vec![0; ROOM.1]))
+}
+
 /// Lays the road ahead, and takes up what is behind.
 fn lay(
     mut commands: Commands,
@@ -287,9 +304,20 @@ fn lay(
     mut thrown: Query<&mut Transform, With<OnRoad>>,
     mut air: ResMut<Puffs>,
     mut last: Local<Option<Take>>,
+    mut spare: Local<(u32, Option<Handle<Mesh>>)>,
 ) {
     let w = &game.world;
     let scenery = &mut *scenery;
+    if spare.0 == 0 && !scenery.prepared.is_empty() {
+        spare.1 = Some(meshes.add(room()));
+    }
+    // It has to stay until the graphics card has seen it.
+    if spare.1.is_some() {
+        spare.0 += 1;
+        if spare.0 > 4 {
+            spare.1 = None;
+        }
+    }
     let clip = game.film.clip();
     let same = std::mem::replace(&mut *last, clip) == clip;
     if w.road != ROAD {
