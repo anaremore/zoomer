@@ -27,6 +27,8 @@ use bevy::{
     render::{
         Render, RenderApp, RenderSystems,
         diagnostic::RenderDiagnosticsPlugin,
+        mesh::{RenderMesh, allocator::MeshAllocator},
+        render_asset::RenderAssets,
         render_resource::TextureFormat,
     },
     time::TimeUpdateStrategy,
@@ -151,7 +153,7 @@ pub fn plugin(app: &mut App) {
                 None => render.add_systems(Render, mark.after(set).before(PostCleanup)),
             };
         }
-        render.add_systems(Render, end_render.after(PostCleanup));
+        render.add_systems(Render, (end_render, growth).after(PostCleanup));
     }
 }
 
@@ -202,6 +204,25 @@ fn begin_render(mut began: ResMut<Began>, mut stage: ResMut<Stage>) {
 
 fn end_render(began: Res<Began>) {
     note("render world", ms(began.0));
+}
+
+/// Says when a buffer with the corners of our shapes got too small. All of it is copied into a larger one then, and
+/// the picture waits for that.
+fn growth(memory: Res<MeshAllocator>, shapes: Res<RenderAssets<RenderMesh>>, mut before: Local<(u64, BTreeMap<String, u64>)>, mut frame: Local<u32>) {
+    *frame += 1;
+    if memory.slabs_size() == before.0 {
+        return;
+    }
+    before.0 = memory.slabs_size();
+    for (id, _) in shapes.iter() {
+        for buffer in [memory.mesh_vertex_slice(&id), memory.mesh_index_slice(&id)].into_iter().flatten().map(|part| part.buffer) {
+            let name = format!("{:?}", buffer.id());
+            let was = before.1.insert(name.clone(), buffer.size());
+            if was != Some(buffer.size()) {
+                println!("frame {}: buffer {name} for shapes has {:.1} MB, all together {:.1}", *frame, buffer.size() as f64 / 1e6, before.0 as f64 / 1e6);
+            }
+        }
+    }
 }
 
 /// What `--along` has seen: how far along the road each frame was, and how long it took.
