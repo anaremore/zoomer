@@ -760,11 +760,16 @@ fn hit(car: &Car, ball: &Ball, road: Road, lob: bool) -> Option<(Ball, f32)> {
 
 /// The hit that will happen if the car keeps going as it is, within `seconds`.
 pub fn upcoming_hit(car: &Car, ball: &Ball, road: Road, lob: bool, seconds: f32) -> Option<Ball> {
+    hit_within(car, ball, road, lob, seconds).map(|(after, _)| after)
+}
+
+/// The same, and how many seconds from now that is.
+pub(crate) fn hit_within(car: &Car, ball: &Ball, road: Road, lob: bool, seconds: f32) -> Option<(Ball, f32)> {
     let (mut car, mut ball) = (*car, *ball);
     let dt = 1.0 / 120.0;
-    for _ in 0..(seconds / dt) as usize {
+    for step in 0..(seconds / dt) as usize {
         if let Some((after, meeting)) = hit(&car, &ball, road, lob) {
-            return (meeting > 1.0).then_some(after);
+            return (meeting > 1.0).then_some((after, step as f32 * dt));
         }
         car.x += car.velocity_x() * dt;
         car.s += car.velocity_s() * dt / (1.0 - road.curvature(car.s) * car.x);
@@ -777,11 +782,17 @@ pub fn upcoming_hit(car: &Car, ball: &Ball, road: Road, lob: bool, seconds: f32)
 }
 
 /// Where a shot would go with no traffic in the way. Ends when it stops.
-pub fn predict(mut ball: Ball, road: Road, seconds: f32) -> (Vec<Vec3>, BallEvent) {
+pub fn predict(ball: Ball, road: Road, seconds: f32) -> (Vec<Vec3>, BallEvent) {
+    follow(ball, road, seconds, |_, _| {})
+}
+
+/// The same with something that the ball `meets` after each of its steps, which is told how many seconds have passed.
+pub(crate) fn follow(mut ball: Ball, road: Road, seconds: f32, mut meets: impl FnMut(&mut Ball, f32)) -> (Vec<Vec3>, BallEvent) {
     let mut path = vec![ball.pos];
     let dt = 1.0 / 60.0;
     for i in 0..(seconds / dt) as usize {
         let event = ball.step(road, dt);
+        meets(&mut ball, (i + 1) as f32 * dt);
         if i % 3 == 0 {
             path.push(ball.pos);
         }
@@ -973,9 +984,12 @@ pub struct World {
     pub ball: Ball,
     pub strokes: u32,
     pub boost: f32,
-    /// Stacks of straw that somebody has knocked out of the way, one bit each. On Hard Drive, the blocks on the disk
-    /// that somebody has burst.
-    pub(crate) strewn: Option<u32>,
+    /// Stacks of straw that somebody has knocked out of the way, one bit each. On Hard Drive, the blocks that
+    /// somebody has burst.
+    pub(crate) strewn: Option<u64>,
+    /// How many rows of blocks before the hill of Hard Drive the car has come through one after the other, as it
+    /// should. Nothing else has any.
+    pub(crate) clean: Option<u8>,
     /// Seconds until a crashed car is back on the road.
     pub crashed: f32,
     pub invulnerable: f32,
@@ -1158,6 +1172,7 @@ impl World {
             strokes: 0,
             boost: 0.5,
             strewn: None,
+            clean: None,
             crashed: 0.0,
             invulnerable: 4.0,
             near_misses: 0,
@@ -1708,7 +1723,7 @@ impl World {
                 self.score_tricks(events);
             }
         }
-        self.mind_blocks(events);
+        self.mind_blocks(from, events);
         if let Some((x, s)) = self.rivals.punched.take() {
             self.take_punch(x, s, events);
         }

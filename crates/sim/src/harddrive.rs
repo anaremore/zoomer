@@ -3,7 +3,7 @@
 //! The disk is a floor that moves. Whatever is on it rides along, and whoever leaves it at its end keeps the speed. It
 //! depends on nothing but the place, see `Road::carry`, and so it is the same for everybody and needs no clock.
 
-use crate::{studio::Ramp, *};
+use crate::{studio::{Ramp, Trick}, *};
 
 /// Half as wide as the middle of the road that is kept clear of traffic.
 const MIDDLE: f32 = 3.7;
@@ -11,8 +11,12 @@ const MIDDLE: f32 = 3.7;
 /// One turns half round on the disk. Behind it the road is straight to the end, or a bend would eat up what the disk gives.
 pub(crate) const BENDS: [(f32, f32, f32); 4] =
     [(150.0, 340.0, 220.0), (640.0, 800.0, -130.0), (1120.0, 1290.0, 150.0), (1390.0, 2060.0, -200.0)];
-/// Up a hill, from which the whole disk can be seen, and down to it.
-pub(crate) const CLIMBS: [(f32, f32, f32); 3] = [(830.0, 1130.0, 34.0), (1180.0, 1395.0, -26.0), (2085.0, 2330.0, -8.0)];
+/// Up a hill, from which the whole disk can be seen, and down to it. Its top is on the straight and as round as it
+/// can be: over a sharper one in the bend behind it, cars that were only fast came down on their sides. And it
+/// begins where the bend before it ends, because a car that has to climb in a bend has less left to turn with.
+pub(crate) const CLIMBS: [(f32, f32, f32); 3] = [(790.0, 1040.0, 34.0), (1040.0, 1394.0, -26.0), (2084.0, 2330.0, -8.0)];
+/// Over how many meters the foot of a hill sets in. All the rest of a climb is the rounding of its top.
+pub(crate) const FOOT: f32 = 50.0;
 
 pub const RAMPS: [Ramp; 2] =
     [Ramp { lip: 440.0, long: 28.0, kick: 0.10, back: 9.0 }, Ramp { lip: 2400.0, long: 28.0, kick: 0.10, back: 9.0 }];
@@ -57,6 +61,15 @@ fn rim(x: f32) -> f32 {
 /// See `Road::carry`.
 pub(crate) fn carry(x: f32, s: f32) -> Option<f32> {
     (s > ON.0 && s < OFF.1 && x < RIM.1).then(|| SPEED * along(s) * rim(x))
+}
+
+/// See `Road::carried`.
+pub(crate) fn carried(x: (f32, f32), s: (f32, f32)) -> f32 {
+    let (from, to) = (s.0.min(s.1), s.0.max(s.1));
+    // It carries best in the middle of its length, so between two places it never did better than at one of them,
+    // unless all of that middle lies between them.
+    let most = if from <= ON.1 && to >= OFF.0 { 1.0 } else { along(from).max(along(to)) };
+    SPEED * most * rim(x.0.min(x.1))
 }
 
 /// The disk lets go of something that rode from one place to another, both along the road. What it no longer carries
@@ -134,6 +147,23 @@ const FROM: f32 = 1096.0;
 const TAKES: f32 = 0.35;
 /// Slower than this, nothing loses any speed to one (m/s).
 const GENTLY: f32 = 3.0;
+/// The same blocks stand still on the way up the hill, in rows across the middle of the road: three places, of which
+/// one is free. The first, the second, the third, and all of that again, so that the way through is one slanting line.
+/// Between the two threes there is room to come back across, and the last row is just over the top.
+pub const PINS: [f32; 6] = [824.0, 860.0, 896.0, 988.0, 1024.0, 1060.0];
+pub const PIN_PLACES: [f32; 3] = [-2.7, 0.0, 2.7];
+/// How many ride on the disk. Those that stand still are numbered from there.
+pub const RIDING: u32 = {
+    let (mut all, mut row) = (0, 0);
+    while row < ROWS.len() {
+        all += ROWS[row].count_ones();
+        row += 1;
+    }
+    all
+};
+/// Whoever comes through all those rows in the free places, faster than this and touching nothing, has it paid
+/// once: m/s, and style points.
+const CLEAN: (f32, f32) = (30.0, 300.0);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Block {
@@ -143,6 +173,8 @@ pub struct Block {
     pub s: f32,
     /// How far it has stood up, 0..1.
     pub up: f32,
+    /// How fast it goes along the road: as the disk does, or not at all (m/s).
+    pub vs: f32,
 }
 
 impl Block {
@@ -157,7 +189,14 @@ impl Block {
     }
 }
 
-/// All of them at this step of `World::beat`, wherever they are on their way round.
+/// Those before the hill, which are always where they are.
+pub fn pins() -> impl Iterator<Item = Block> {
+    let places = (0..PINS.len()).flat_map(|row| (0..PIN_PLACES.len()).filter(move |place| *place != row % PIN_PLACES.len()).map(move |place| (row, place)));
+    places.enumerate().map(|(i, (row, place))| Block { number: RIDING + i as u32, x: PIN_PLACES[place], s: PINS[row], up: 1.0, vs: 0.0 })
+}
+
+/// All of them at this step of `World::beat`: those on the disk, wherever they are on their way round, and then
+/// those that stand still.
 pub fn blocks(tick: u32) -> impl Iterator<Item = Block> {
     let each = TURN / ROWS.len() as u32;
     let mut number = 0;
@@ -168,16 +207,44 @@ pub fn blocks(tick: u32) -> impl Iterator<Item = Block> {
     })
     .map(move |(x, s, up)| {
         number += 1;
-        Block { number: number - 1, x, s, up }
+        Block { number: number - 1, x, s, up, vs: SPEED }
     })
+    .chain(pins())
 }
 
-/// What the bot should keep clear of on its way from `s`: those that stand, and those that will by the time it is
-/// there. `gone` are the ones that somebody has burst.
-pub(crate) fn in_way(s: f32, way: f32, tick: u32, gone: u32) -> impl Iterator<Item = studio::Block> {
+/// What the bot should keep clear of on its way from `s`, and how fast each goes along the road: those that stand,
+/// and those that will by the time it is there. `gone` are the ones that somebody has burst.
+pub(crate) fn in_way(s: f32, way: f32, tick: u32, gone: u64) -> impl Iterator<Item = (studio::Block, f32)> {
     let near = move |b: &Block| (-40.0..260.0).contains(&((b.s - s) * way));
-    let there = move |b: &Block| gone & 1 << b.number == 0 && b.s > STAND.0 - 60.0 && b.s < STAND.1 - RISES;
-    blocks(tick).filter(there).filter(near).map(|b| (b.x, b.s, BLOCK.0, BLOCK.1))
+    let there = move |b: &Block| gone & 1 << b.number == 0 && (b.vs == 0.0 || b.s > STAND.0 - 60.0 && b.s < STAND.1 - RISES);
+    blocks(tick).filter(there).filter(near).map(|b| ((b.x, b.s, BLOCK.0, BLOCK.1), b.vs))
+}
+
+/// Those that are in the way at this step. What the disk has written anew is taken out of `gone`, which are the ones
+/// that somebody has burst.
+fn standing(tick: u32, gone: &mut u64) -> Vec<Block> {
+    let mut all = Vec::new();
+    for b in blocks(tick) {
+        if b.up <= 0.0 {
+            *gone &= !(1 << b.number);
+        } else if b.stands() && *gone & 1 << b.number == 0 {
+            all.push(b);
+        }
+    }
+    all
+}
+
+/// What a ball loses to the first of these that it is in, which is then in `gone` as well.
+fn knock(ball: &mut Ball, standing: &[Block], gone: &mut u64) {
+    if ball.teed || ball.pos.y - BALL_RADIUS >= BLOCK_HIGH {
+        return;
+    }
+    let half = BALL_RADIUS * 0.5;
+    let Some(block) = standing.iter().find(|b| *gone & 1 << b.number == 0 && b.meets((ball.pos.x, ball.pos.s), (half, half))) else { return };
+    *gone |= 1 << block.number;
+    if ball.vel.s.abs() > GENTLY {
+        ball.vel.s *= 1.0 - TAKES;
+    }
 }
 
 // --------------------------------------------------------------------- Road
@@ -261,27 +328,55 @@ impl World {
         }
     }
 
-    /// Whether a block is burst, until it is written again.
+    /// Whether a block is burst. One on the disk is written again before it comes round, and the others stay as they are.
     pub fn is_burst(&self, block: &Block) -> bool {
         self.strewn.is_some_and(|all| all & 1 << block.number != 0)
     }
 
-    /// The blocks on the disk among everything that can run into them. They give way like straw.
-    pub(crate) fn mind_blocks(&mut self, events: &mut Vec<Event>) {
+    /// Where a ball goes from here, as `predict` tells it, with the blocks that it will meet: the line that a player
+    /// aims by ends where the ball does. `later` is how many seconds from now it sets out.
+    pub fn foresee(&self, ball: Ball, later: f32, seconds: f32) -> (Vec<Vec3>, BallEvent) {
+        if self.road != Road::HardDrive {
+            return predict(ball, self.road, seconds);
+        }
+        let from = self.beat(self.tick) + (later * TICK_RATE as f32) as u32;
+        let mut gone = self.strewn.unwrap_or(0);
+        follow(ball, self.road, seconds, |ball, seconds| {
+            let standing = standing(from + (seconds * TICK_RATE as f32) as u32, &mut gone);
+            knock(ball, &standing, &mut gone);
+        })
+    }
+
+    /// Counts the rows before the hill that the car comes through as it should, after a step that began at `from`,
+    /// and pays for all of them.
+    fn count_rows(&mut self, from: f32, events: &mut Vec<Event>) {
+        let car = self.car;
+        let Some(row) = PINS.iter().position(|at| from < *at && car.s >= *at) else { return };
+        let free = PIN_PLACES[row % PIN_PLACES.len()];
+        let drives = self.foot.is_none() && self.crashed <= 0.0 && self.touched <= 0.0;
+        let through = drives && (car.x - free).abs() < (PIN_PLACES[1] - PIN_PLACES[0]) / 2.0 && car.velocity_s() > CLEAN.0;
+        let rows = self.clean.unwrap_or(0);
+        if rows as usize == PINS.len() {
+            // That was paid.
+            return;
+        }
+        let rows = if through && row == rows as usize { rows + 1 } else { u8::from(through && row == 0) };
+        self.clean = (rows > 0).then_some(rows);
+        if rows as usize == PINS.len() {
+            self.perform(Trick::Pin, CLEAN.1, events);
+        }
+    }
+
+    /// The blocks among everything that can run into them, after a step of the car that began at `from`. They give
+    /// way like straw.
+    pub(crate) fn mind_blocks(&mut self, from: f32, events: &mut Vec<Event>) {
         if self.road != Road::HardDrive {
             return;
         }
-        let was = self.strewn.unwrap_or(0);
-        let mut gone = was;
-        let mut standing = Vec::new();
-        for b in blocks(self.beat(self.tick)) {
-            if b.up <= 0.0 {
-                // It is written anew before it comes round.
-                gone &= !(1 << b.number);
-            } else if b.stands() && gone & 1 << b.number == 0 {
-                standing.push(b);
-            }
-        }
+        self.count_rows(from, events);
+        let mut gone = self.strewn.unwrap_or(0);
+        // What the disk has written anew is back before it comes round.
+        let standing = standing(self.beat(self.tick), &mut gone);
         if standing.is_empty() {
             self.strewn = (gone != 0).then_some(gone);
             return;
@@ -298,22 +393,17 @@ impl World {
         let met = standing.iter().find(|b| gone & 1 << b.number == 0 && b.meets((car.x, car.s), size));
         if self.foot.is_none() && low(car.fall.y, car.x, car.s) && let Some(block) = met {
             gone |= 1 << block.number;
-            // As seen from the block, which rides along too.
-            let on = car.velocity_s() + self.road.carry(car.x, car.s).unwrap_or(0.0) - SPEED;
-            if on > GENTLY && self.crashed <= 0.0 {
+            // As seen from the block, which may ride along too. Whoever was just put back on the road loses nothing.
+            let on = car.velocity_s() + self.road.carry(car.x, car.s).unwrap_or(0.0) - block.vs;
+            if on > GENTLY && self.crashed <= 0.0 && self.invulnerable <= 0.0 {
                 self.plough(block.x - car.x, BLOCK.0, events);
             } else {
                 events.push(Event::Bump(1.0));
             }
         }
         let balls = std::iter::once(&mut self.ball).chain(self.guests.iter_mut().map(|g| &mut g.ball));
-        for ball in balls.filter(|ball| !ball.teed && ball.pos.y - BALL_RADIUS < BLOCK_HIGH) {
-            let half = BALL_RADIUS * 0.5;
-            let Some(block) = standing.iter().find(|b| gone & 1 << b.number == 0 && b.meets((ball.pos.x, ball.pos.s), (half, half))) else { continue };
-            gone |= 1 << block.number;
-            if ball.vel.s.abs() > GENTLY {
-                ball.vel.s *= 1.0 - TAKES;
-            }
+        for ball in balls {
+            knock(ball, &standing, &mut gone);
         }
         self.strewn = (gone != 0).then_some(gone);
     }
@@ -427,7 +517,7 @@ mod tests {
         // Too close together for a car to get between two, though a golf cart does. Never over the rim, and a bit for each.
         let wide = 2.0 * CarKind::Coupe.spec().half_width;
         assert!(PLACES.windows(2).all(|p| p[1] - p[0] - 2.0 * BLOCK.0 < wide) && PLACES[3] + BLOCK.0 < RIM.0 + 1e-3);
-        assert!(blocks(0).count() <= 32 && blocks(0).enumerate().all(|(i, b)| b.number == i as u32));
+        assert!(blocks(0).count() <= 64 && blocks(0).enumerate().all(|(i, b)| b.number == i as u32));
         let apart = (TURN / ROWS.len() as u32) as f32 * SPEED / TICK_RATE as f32;
         assert!((65.0..80.0).contains(&apart), "{apart}");
         // Each stands still on the disk: after a turn it is where it was, and in between it goes as fast as the disk.
@@ -469,6 +559,60 @@ mod tests {
         assert!(one.1 >= 3 && one.2 >= 1 && one.3 > 25.0, "{} bumps, {} burst at once, down to {} m/s", one.1, one.2, one.3);
         // By now the car is far down the road, and the disk has written every one of them again.
         assert!(one.0.contains("strewn: None"), "some are still gone");
+    }
+
+    /// The rows before the hill: the slanting line through all six pays once, and down the middle it costs blocks and
+    /// speed and pays nothing. What was burst there stays burst.
+    #[test]
+    fn six_rows_without_a_touch_pay_once() {
+        let drive = |through: bool| {
+            let mut w = Setup { road: Road::HardDrive, mode: Mode::Race, density: NO_TRAFFIC, car: CarKind::Coupe, harm: Harm::Off, weather: Weather::Clear, seed: 3 }.world();
+            while w.phase != Phase::Playing {
+                w.step(Input::default(), &mut Vec::new());
+            }
+            (w.car.x, w.car.s, w.car.speed, w.invulnerable) = (PIN_PLACES[0] - 1.5, PINS[0] - 60.0, 35.0, 0.0);
+            let (mut paid, mut bumps) = (Vec::new(), 0);
+            while w.car.s < PINS[5] + 80.0 && w.clock < 60.0 {
+                let mut events = Vec::new();
+                let car = w.car;
+                // Along the slanting line through three rows and back to where the next one begins, or straight on.
+                let first = if car.s < PINS[2] + 4.0 { PINS[0] } else { PINS[3] };
+                let slant = (PIN_PLACES[1] - PIN_PLACES[0]) / (PINS[1] - PINS[0]);
+                let line = PIN_PLACES[0] + (car.s + 4.0 - first) * slant;
+                let to = if through { line.clamp(PIN_PLACES[0] - 1.5, PIN_PLACES[2] + 1.5) } else { 0.0 };
+                let along = if to == line { slant * car.velocity_s() } else { 0.0 };
+                let across = ((to - car.x) * 1.2 + along - car.velocity_x()) * 3.5;
+                let steer = car.steer_for(across.clamp(-7.0, 7.0) / car.speed.max(3.0) + Road::HardDrive.curvature(car.s) * car.speed, Weather::Clear);
+                // A little faster than it has to be.
+                w.step(Input { throttle: f32::from(car.speed < CLEAN.0 + 5.0), steer, ..Input::default() }, &mut events);
+                paid.extend(events.iter().filter_map(|e| if let Event::Stunt(Trick::Pin, points) = e { Some(*points) } else { None }));
+                bumps += events.iter().filter(|e| matches!(e, Event::Bump(_))).count();
+            }
+            (paid, bumps, w.car.speed, pins().filter(|b| w.is_burst(b)).count())
+        };
+        let (clean, rough) = (drive(true), drive(false));
+        assert!(clean.0 == [CLEAN.1] && clean.1 == 0 && clean.3 == 0, "{clean:?}");
+        // The middle is free in two of the six.
+        assert!(rough.0.is_empty() && rough.1 == 4 && rough.3 == 4 && rough.2 > 15.0 && rough.2 < clean.2, "{rough:?}");
+    }
+
+    /// The line that a player aims by knows the blocks: it ends where the ball does, and not where it would without them.
+    #[test]
+    fn the_aim_line_ends_where_the_ball_does_behind_the_blocks() {
+        let mut w = alone(CarKind::Coupe, -9.0, 300.0);
+        w.phase = Phase::Playing;
+        // Where the first two rows have a block.
+        let mut ball = Ball { teed: false, ..Ball::resting_at(PIN_PLACES[2], PINS[0] - 12.0) };
+        ball.vel.s = 60.0;
+        w.ball = ball;
+        let seconds = 3.0;
+        let (line, plain) = (w.foresee(ball, 0.0, seconds).0, predict(ball, Road::HardDrive, seconds).0);
+        for _ in 0..(seconds * TICK_RATE as f32) as u32 {
+            w.step(Input { handbrake: true, ..Input::default() }, &mut Vec::new());
+        }
+        let (told, without, real) = (line.last().unwrap().s, plain.last().unwrap().s, w.ball.pos.s);
+        assert!(w.strewn.is_some_and(|gone| gone.count_ones() >= 2), "it met {:?}", w.strewn);
+        assert!((told - real).abs() < 1.5 && without - real > 8.0, "told {told}, without them {without}, and it is at {real}");
     }
 
     #[test]

@@ -24,8 +24,8 @@ struct Round {
     on: [f32; 4],
     /// How they came off: walking, over a wheel, sliding, and hit while going there, turning or going back.
     falls: [u32; 6],
-    /// Through doors, under feet, stars, past suitcases, between the wheels of the jet, and bumps.
-    tricks: [u32; 6],
+    /// Through doors, under feet, stars, past suitcases, between the wheels of the jet, through the rows of blocks, and bumps.
+    tricks: [u32; 7],
     style: f32,
     /// Where the car is each time the jet touches down, and the steps at which it comes to and leaves the place where
     /// it can meet the wheels. Only at the airport.
@@ -82,7 +82,7 @@ fn play(kind: CarKind, (road, mode): (Road, Mode), seed: u64, talks: bool) -> Ro
                 Event::Died => r.died += 1,
                 Event::Stunt(trick, _) => r.tricks[*trick as usize] += 1,
                 Event::Bump(_) => {
-                    r.tricks[5] += 1;
+                    r.tricks[6] += 1;
                     continue;
                 }
                 _ => continue,
@@ -190,7 +190,7 @@ fn main() {
         let falls = ["walking", "over a wheel", "sliding", "hit going there", "turning", "going back"];
         let falls: Vec<String> = falls.iter().enumerate().map(|(i, name)| format!("{name} {:.1}", mean(&|r| r.falls[i] as f32))).collect();
         println!("{:<26} fell: {}", "", falls.join(", "));
-        let tricks: Vec<String> = ["doors", "feet", "stars", "carry-ons", "wingmen", "bumps"].iter().enumerate().map(|(i, name)| format!("{name} {:.1}", mean(&|r| r.tricks[i] as f32))).collect();
+        let tricks: Vec<String> = ["doors", "feet", "stars", "carry-ons", "wingmen", "pins", "bumps"].iter().enumerate().map(|(i, name)| format!("{name} {:.1}", mean(&|r| r.tricks[i] as f32))).collect();
         println!("{:<26} {}, style {:.0}", "", tricks.join(", "), mean(&|r| r.style));
     };
     let each = all.len() / kinds.len();

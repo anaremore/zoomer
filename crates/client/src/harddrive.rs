@@ -9,7 +9,7 @@ use std::{f32::consts::{PI, TAU}, sync::OnceLock};
 use bevy::{light::NotShadowCaster, prelude::*};
 use sim::{
     Body, COURSE_LENGTH, HALF_ROAD, Mode, Phase, Road, TICK_RATE, World, lane_x,
-    harddrive::{BLOCK, BLOCK_HIGH, BUG, Block, CRUMBS, HUB, OFF, ON, PORTS, RADIUS, RAMPS, SPEED, TURN, blocks},
+    harddrive::{BLOCK, BLOCK_HIGH, BUG, Block, CRUMBS, HUB, OFF, ON, PORTS, RADIUS, RAMPS, TURN, blocks},
     studio::{SIDES, floor},
 };
 
@@ -795,7 +795,7 @@ fn block() -> Shape {
 
 /// Where one of them is `part` of a step after it was at `b`. Flat in the disk it is not there.
 fn block_at(b: &Block, part: f32) -> Transform {
-    let s = b.s + part * SPEED / TICK_RATE as f32;
+    let s = b.s + part * b.vs / TICK_RATE as f32;
     let up = b.up * b.up * (3.0 - 2.0 * b.up);
     Transform::from_translation(at(ROAD, b.x, OVER, s)).with_rotation(facing(ROAD, s, 0.0)).with_scale(if up > 0.0 { Vec3::new(1.0, up.max(0.03), 1.0) } else { Vec3::ZERO })
 }
@@ -1096,7 +1096,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     }
 }
 
-pub fn animate(game: Res<Game>, mut things: Query<(&Moving, &mut Transform)>, mut air: ResMut<Puffs>, mut gone: Local<u32>, mut aside: Local<Aside<u32>>) {
+pub fn animate(game: Res<Game>, mut things: Query<(&Moving, &mut Transform)>, mut air: ResMut<Puffs>, mut gone: Local<u64>, mut aside: Local<Aside<u64>>) {
     aside.turn(game.film.take(), &mut gone);
     let w = &game.world;
     if w.road != ROAD || game.paused {
@@ -1104,7 +1104,7 @@ pub fn animate(game: Res<Game>, mut things: Query<(&Moving, &mut Transform)>, mu
     }
     let now = clock(w);
     let all: Vec<Block> = blocks(now.0).collect();
-    let burst_now = all.iter().filter(|b| w.is_burst(b)).fold(0, |bits, b| bits | 1 << b.number);
+    let burst_now = all.iter().filter(|b| w.is_burst(b)).fold(0_u64, |bits, b| bits | 1 << b.number);
     for b in all.iter().filter(|b| burst_now & !*gone & 1 << b.number != 0 && (b.s - w.car.s).abs() < 400.0) {
         // By whoever is there, or by something that the disk took along.
         let fast = if (b.s - w.car.s).abs() < 12.0 { w.car.velocity_s() * 0.55 } else { 0.0 };

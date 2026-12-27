@@ -274,7 +274,7 @@ impl Road {
             Road::MovieStudio => 205.0,
             Road::Downhill => 85.0,
             Road::FinalApproach => 180.0,
-            Road::HardDrive => 175.0,
+            Road::HardDrive => 185.0,
         }
     }
 
@@ -336,14 +336,26 @@ impl Road {
         let eased = |t: f32| t * t * t - t * t * t * t / 2.0;
         let mut height = 0.0;
         for &(start, end, rise) in self.climbs() {
-            let run = end - start - EASE;
-            let into = ((s - start) / EASE).clamp(0.0, 1.0);
-            let left = ((end - s) / EASE).clamp(0.0, 1.0);
-            let steady = s.clamp(start + EASE, end - EASE) - start - EASE;
-            let last = if s > end - EASE { 0.5 - eased(left) } else { 0.0 };
-            height += rise / run * (EASE * eased(into) + steady + EASE * last);
+            let (first, second) = self.eases(start, end, rise);
+            let run = end - start - (first + second) / 2.0;
+            let into = ((s - start) / first).clamp(0.0, 1.0);
+            let left = ((end - s) / second).clamp(0.0, 1.0);
+            let steady = s.clamp(start + first, end - second) - start - first;
+            let last = if s > end - second { 0.5 - eased(left) } else { 0.0 };
+            height += rise / run * (first * eased(into) + steady + second * last);
         }
         height
+    }
+
+    /// Over how many meters a climb sets in, and over how many it levels out again. On Hard Drive the foot of a hill
+    /// is short and all the rest belongs to its top, which is as round as it can be that way: cars are fast there, and
+    /// have to stay on it.
+    fn eases(self, start: f32, end: f32, rise: f32) -> (f32, f32) {
+        if self != Road::HardDrive {
+            return (EASE, EASE);
+        }
+        let top = end - start - harddrive::FOOT;
+        if rise > 0.0 { (harddrive::FOOT, top) } else { (top, harddrive::FOOT) }
     }
 
     /// Slope: meters up for each meter along.
@@ -351,8 +363,9 @@ impl Road {
         let s = self.lap(s);
         for &(start, end, rise) in self.climbs() {
             if s > start && s < end {
-                let t = ((s - start).min(end - s) / EASE).min(1.0);
-                return rise / (end - start - EASE) * t * t * (3.0 - 2.0 * t);
+                let (first, second) = self.eases(start, end, rise);
+                let t = ((s - start) / first).min((end - s) / second).min(1.0);
+                return rise / (end - start - (first + second) / 2.0) * t * t * (3.0 - 2.0 * t);
             }
         }
         0.0
@@ -363,10 +376,11 @@ impl Road {
         let s = self.lap(s);
         for &(start, end, rise) in self.climbs() {
             if s > start && s < end {
-                let (from, to) = (s - start, end - s);
-                let t = (from.min(to) / EASE).min(1.0);
-                let way = if from < to { 1.0 } else { -1.0 };
-                return way * rise / (end - start - EASE) * 6.0 * t * (1.0 - t) / EASE;
+                let (first, second) = self.eases(start, end, rise);
+                let (from, to) = ((s - start) / first, (end - s) / second);
+                let t = from.min(to).min(1.0);
+                let (way, ease) = if from < to { (1.0, first) } else { (-1.0, second) };
+                return way * rise / (end - start - (first + second) / 2.0) * 6.0 * t * (1.0 - t) / ease;
             }
         }
         0.0
@@ -583,6 +597,12 @@ impl Road {
     /// stands still, and then nothing may be added, not even a zero: rounds are replayed to the last bit.
     pub fn carry(self, x: f32, s: f32) -> Option<f32> {
         if self == Road::HardDrive { harddrive::carry(x, s) } else { None }
+    }
+
+    /// The most the ground can have carried something that got from one place to another, across and along the road
+    /// (m/s). For whoever has to judge whether it can be there.
+    pub fn carried(self, x: (f32, f32), s: (f32, f32)) -> f32 {
+        if self == Road::HardDrive { harddrive::carried(x, s) } else { 0.0 }
     }
 
     /// How much faster something there gets along the road than it moves: on the inside of

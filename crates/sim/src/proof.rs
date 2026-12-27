@@ -25,7 +25,7 @@ const EVERY: u32 = 60;
 /// Seconds of play before a round is cut short.
 const LONGEST: u32 = 100;
 /// Courses that no release has a leaderboard for yet, so that their rounds may still change.
-const NEW: [Road; 8] = [Road::PuttPalace, Road::CutUp, Road::QuarryDrop, Road::MovieStudio, Road::Downhill, Road::CarMeet, Road::Casino, Road::FinalApproach];
+const NEW: [Road; 9] = [Road::PuttPalace, Road::CutUp, Road::QuarryDrop, Road::MovieStudio, Road::Downhill, Road::CarMeet, Road::Casino, Road::FinalApproach, Road::HardDrive];
 const EXPECTED: &str = include_str!("proof.txt");
 
 /// FNV-1a, 64 bits.
@@ -40,7 +40,7 @@ fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
     // Only the putting course, the quarry, bikes, the endless road, chases and silly rules have any of these, and the others were written down before there was one.
-    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "").replace(", twist: None", "").replace(", tumble: None", "").replace(", heavers: []", "").replace(", met: 0.0", "").replace(", moon: false", "").replace(", strewn: None", "").replace(", tricks: None", "").replace(", riding: None", "");
+    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "").replace(", twist: None", "").replace(", tumble: None", "").replace(", heavers: []", "").replace(", met: 0.0", "").replace(", moon: false", "").replace(", strewn: None", "").replace(", clean: None", "").replace(", tricks: None", "").replace(", riding: None", "");
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
@@ -189,6 +189,13 @@ fn rounds() -> Vec<Round> {
             let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::FinalApproach, mode, (n % 3) as u8, car, seed) };
             all.push(Round { setup, wild, hole: 0 });
         }
+    }
+    // Hard Drive: the hill, the blocks before it and those that ride on the disk, and the disk that takes everything
+    // along. Most of them are races, because no round of golf gets a ball that far in the time there is.
+    for (n, car) in [CarKind::ChipShot].into_iter().chain(CARS.into_iter().step_by(2)).chain(BIKES).enumerate() {
+        let mode = if n % 4 == 3 { Mode::Golf } else { Mode::Race };
+        let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::HardDrive, mode, (n % 3) as u8, car, all.len() as u64 + 1) };
+        all.push(Round { setup, wild: n % 4 == 2, hole: 0 });
     }
     all
 }

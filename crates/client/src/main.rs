@@ -1316,6 +1316,7 @@ fn advance(
                     Trick::Star => "STAR",
                     Trick::CarryOn => "CARRY-ON",
                     Trick::Wingman => "WINGMAN",
+                    Trick::Pin => "PIN ACCEPTED",
                 };
                 game.callouts.push(Callout::new(Kind::Stunt, what, 1.2).worth(points));
             }

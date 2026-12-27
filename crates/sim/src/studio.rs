@@ -286,6 +286,8 @@ pub enum Trick {
     CarryOn,
     /// Between the wheels of the jet as it lifts off.
     Wingman,
+    /// Through all the rows of blocks before the hill of Hard Drive without touching one.
+    Pin,
 }
 
 /// What the bot should keep clear of: across, along, half as wide, half as long.

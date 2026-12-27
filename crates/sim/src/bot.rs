@@ -182,13 +182,20 @@ fn decide(w: &World) -> Input {
     } else {
         f32::MAX
     };
+    if back && let Some(c) = w.road.carry(car.x, car.s) {
+        // Against the turn of a disk that is how fast it gets anywhere.
+        most += c;
+    }
     // A bike can't slide wide of trouble, so it keeps something to lean further with.
     let share = if car.kind.is_bike() { 0.5 } else { 0.8 };
     for i in 0..16 {
         let ahead = i as f32 * 12.0;
         let bend = w.road.curvature(car.s + ahead * way).abs();
         if bend > 0.0 {
-            most = most.min((share * spec.grip / bend + 2.0 * 11.0 * ahead).sqrt());
+            // Hard Drive has bends on its hill, and down a hill the brakes hold less.
+            let down = if w.road == Road::HardDrive { w.road.climb(car.s + ahead * way).min(w.road.climb(car.s)) * way } else { 0.0 };
+            let brakes = if down < 0.0 { 11.0 + car::G * down } else { 11.0 };
+            most = most.min((share * spec.grip / bend + 2.0 * brakes * ahead).sqrt());
         }
     }
     if let Some(cycle) = spec.cycle.as_ref().filter(|_| quarry && !back) {
@@ -513,14 +520,13 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
             soft: false,
         }));
     } else if w.road == Road::HardDrive {
-        // These ride on the disk, and so does the car as far as it is on it. They take about as much speed as straw.
-        let rides = harddrive::SPEED - w.road.carry(car.x, car.s).unwrap_or(0.0);
-        others.extend(harddrive::in_way(car.s, way, w.beat(w.tick), w.strewn.unwrap_or(0)).map(|(x, s, half_width, half_length)| Other {
+        // Some ride on the disk, as the car does while it is on it. They take about as much speed as straw.
+        others.extend(harddrive::in_way(car.s, way, w.beat(w.tick), w.strewn.unwrap_or(0)).map(|((x, s, half_width, half_length), speed)| Other {
             kind: Kind::Car,
             x,
             s: (s - car.s) * way,
             vx: 0.0,
-            vs: rides * way,
+            vs: speed * way,
             half_width,
             half_length,
             mass: spec.mass * 0.27,
@@ -656,6 +662,11 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
         vx += across * TICK;
         x += vx * TICK;
         s += v * TICK * if x > HALF_ROAD { w.road.gain(x, car.s + s) } else { 1.0 };
+        // The ground may take it along, or hold it back on the way back.
+        let rides = w.road.carry(x, car.s + s * way).map(|c| c * way);
+        if let Some(c) = rides {
+            s = (s + c * TICK).max(before.1);
+        }
         if hills && s >= lands && !car.kind.is_bike() {
             tipped = tipped.max(tips(w.road, x, car.s + s * way, spec.half_width));
         }
@@ -727,7 +738,8 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
                 }
                 // Coming up from behind, they brake; beside each other it is only a rub.
                 let share = o.mass / (o.mass + spec.mass * 1.4) * 1.15;
-                let lost = (v - o.vs).max(0.0) * share;
+                let on = rides.map_or(v, |c| v + c);
+                let lost = (on - o.vs).max(0.0) * share;
                 let was_beside = (o.s + o.vs * (now - TICK) - before.1).abs() < o.half_length + spec.half_length;
                 // Braking as well as they can, that is still a blow for somebody on a bike.
                 let shoved = if ds < 0.0 { (o.vs - v - 6.0 * now).max(0.0) * share } else { 0.0 };

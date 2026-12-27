@@ -851,8 +851,8 @@ impl World {
     /// ends at another ball that is in the way.
     pub fn aim(&self, lob: bool, seconds: f32, ahead: f32) -> Option<(Vec<Vec3>, BallEvent)> {
         let Some(round) = self.putt.filter(|round| !round.done) else {
-            let after = upcoming_hit(&self.car, &self.ball, self.road, lob, seconds)?;
-            return self.putt.is_none().then(|| predict(after, self.road, ahead));
+            let (after, later) = hit_within(&self.car, &self.ball, self.road, lob, seconds)?;
+            return self.putt.is_none().then(|| self.foresee(after, later, ahead));
         };
         let (hole, from) = (round.map(), round.ticks(self.tick));
         let (mut car, mut ball) = (self.car, self.ball);
