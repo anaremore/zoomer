@@ -36,7 +36,7 @@ pub fn hull(kind: CarKind) -> Option<&'static Hull> {
         CarKind::Police => Some(&POLICE),
         CarKind::Dogleg => Some(&dogleg::HULL),
         // These know themselves how they are made.
-        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => None,
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller | CarKind::ChipShot => None,
     }
 }
 

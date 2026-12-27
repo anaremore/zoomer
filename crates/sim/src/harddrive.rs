@@ -102,6 +102,7 @@ impl World {
     /// Takes the traffic out of the middle of the road.
     pub(crate) fn open_harddrive(&mut self) {
         self.keep_traffic(|v| v.x.abs() > MIDDLE);
+        self.traffic.invite(Road::HardDrive);
         self.quarry = Some(quarry::Flight::default());
         self.hold_traffic(GRID + 30.0, GRID - ROW - 14.0);
         self.refresh_ahead();

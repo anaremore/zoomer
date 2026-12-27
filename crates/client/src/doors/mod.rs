@@ -71,6 +71,8 @@ pub fn door(kind: CarKind, club: bool) -> Option<Door> {
         CarKind::Van => Door { way: Way::Sliding, ..hinged((-1.0, 0.2), (0.33, 1.22), 0.82, 0.95, (-0.86, 1.0)) },
         CarKind::IceCream => Door { way: Way::Sliding, arch: Some((0.93, 0.83)), ..hinged((-2.1, -1.12), (0.34, 1.14), 0.88, 0.96, (-2.0, 0.92)) },
         CarKind::Bus => Door { way: Way::Folding, ..hinged((-4.45, -3.80), (0.47, 1.50), 1.05, 1.30, (-3.88, 1.1)) },
+        // Its top is the deck beside the cabin, which opens with it.
+        CarKind::ChipShot => hinged(crate::legends::chip_shot::DOOR, (0.30, 0.9202), 0.80, 9.0, (0.01, 0.8175)),
         CarKind::GolfCart | CarKind::Bogetta | CarKind::Albatross => return None,
         CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => return None,
     })

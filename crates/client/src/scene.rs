@@ -240,7 +240,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, crate::cluster::shows, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, (crate::spiral::animate, crate::spiral::animate_night).chain(), crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::harddrive::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, in_front).chain(), aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, crate::cluster::shows, crate::headup::shows, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, (crate::spiral::animate, crate::spiral::animate_night).chain(), crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::harddrive::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, in_front).chain(), aim_line).chain().in_set(Draw),
         )
         // The credits of Movie Studio are written in `Draw`, and name the players.
         .add_systems(Update, crate::film::hide_names.after(Draw).in_set(crate::clips::Cast))
@@ -882,7 +882,7 @@ fn setup(
     let all = [Kind::Car, Kind::Van, Kind::Truck]
         .into_iter()
         .flat_map(|kind| (0..rides::STYLES).map(move |style| (kind, style)))
-        .chain(Road::LEGENDARY.into_iter().map(Road::legend).map(|car| (Kind::Legend(car), 0)))
+        .chain(Road::WITH_LEGEND.into_iter().map(Road::legend).map(|car| (Kind::Legend(car), 0)))
         .chain([Kind::Car, Kind::Van, Kind::Truck].into_iter().flat_map(|kind| (0..rides::PROPS).map(move |n| (kind, sim::studio::PROP + n))))
         .chain([(Kind::Taxi, 0), (Kind::Dumper, 0)]);
     let built = build_all(all.clone().map(|(kind, style)| move || rides::shape(kind, style).build()));
@@ -1556,6 +1556,9 @@ fn spawn_player(
             }
             if panels::digital::has(kind) {
                 crate::cluster::spawn(car, &mut meshes, &look.ink, eye);
+            }
+            if kind == CarKind::ChipShot {
+                crate::headup::spawn(car, &mut meshes, &look.ink, eye);
             }
         })
         .id();

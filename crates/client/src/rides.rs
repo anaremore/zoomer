@@ -227,6 +227,11 @@ pub fn driven(kind: Kind, color: u32) -> Shape {
 /// Takes the posts beside the windshield off a body. They are as wide as looks right from outside, and right in
 /// front of the driver, who has slim ones in the cabin instead.
 pub fn front_posts(kind: CarKind, body: &Shape) -> Option<(Shape, Shape)> {
+    if kind == CarKind::ChipShot {
+        let (mut rest, mut posts) = (body.clone(), Shape::new());
+        rest.take(crate::legends::chip_shot::hides).iter().for_each(|f| posts.put(f));
+        return Some((posts, rest));
+    }
     let (low, high, out) = windshield(kind)?;
     Some(body.split(|p| {
         let t = (p.y - low.0) / (high.0 - low.0);

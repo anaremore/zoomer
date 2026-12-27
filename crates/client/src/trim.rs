@@ -169,6 +169,7 @@ impl Painter {
             None if kind == CarKind::Albatross => (0.16, 0.86),
             None if kind == CarKind::Bogetta => (0.17, 0.70),
             None if kind == CarKind::ShotCaller => (0.17, 0.84),
+            None if kind == CarKind::ChipShot => (0.25, 0.92),
             None => (0.25, 0.88),
         };
         Self { facets, low, high, long: spec.half_length, wide: spec.half_width, paint, kind }

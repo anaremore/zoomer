@@ -180,6 +180,18 @@ pub fn tune(kind: CarKind) -> Tune {
             heft: 0.6,
             ..coupe
         },
+        // A stand-in until it has a voice of its own: the motor of the golf cart, an octave lower and with more weight.
+        CarKind::ChipShot => Tune {
+            electric: true,
+            idle: 150.0,
+            redline: 4500.0,
+            gears: &[95.0],
+            crackle: 0.0,
+            gear_whine: 0.0,
+            level: 0.75,
+            heft: 0.2,
+            ..coupe
+        },
         // A sensible four, revved harder than it ever was before.
         CarKind::Sedan => Tune {
             idle: 850.0,

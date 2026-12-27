@@ -85,6 +85,13 @@ pub fn steering_wheel(kind: CarKind, hands: [Rgb; 2]) -> Shape {
     let it = style(kind);
     let mut m = Shape::new();
     m.indoors();
+    if kind == CarKind::ChipShot {
+        m.add(&super::chip::yoke(), Transform::IDENTITY);
+        for side in [-1.0, 1.0] {
+            hand(&mut m, garage::hand(kind, side), side, 0.0145, hands[usize::from(side > 0.0)]);
+        }
+        return m;
+    }
     // Where the hands go, measured from straight up.
     let from_top = |a: f32| (a - FRAC_PI_2 + PI).rem_euclid(TAU) - PI;
     let held = |a: f32| (0.70..1.75).contains(&from_top(a).abs());

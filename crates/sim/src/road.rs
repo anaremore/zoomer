@@ -145,6 +145,10 @@ impl Road {
     /// Those with ordinary traffic, and a legendary car of their own in it. Their numbers are 0 to 4.
     pub const LEGENDARY: [Road; 5] =
         [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard];
+    /// All that have a legendary car, for counting and drawing those. Hard Drive came later, and the list above is
+    /// part of what was written down: see `proof`.
+    pub const WITH_LEGEND: [Road; 6] =
+        [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::HardDrive];
     /// Where there is Getaway: that takes a road with traffic on all of it, and room to turn round.
     pub const CHASES: [Road; 6] =
         [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::CutUp];
@@ -189,10 +193,11 @@ impl Road {
             Road::LongDrive => CarKind::Albatross,
             Road::CoastBends => CarKind::Bogetta,
             Road::RoughSide => CarKind::ShotCaller,
+            Road::HardDrive => CarKind::ChipShot,
             Road::MidnightSpiral => CarKind::Dogleg,
             Road::BeachBoulevard => CarKind::Woodie,
             // None turns up here, so it is one that everybody has anyway.
-            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::CarMeet | Road::Casino | Road::FinalApproach | Road::HardDrive => CarKind::Coupe,
+            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::CarMeet | Road::Casino | Road::FinalApproach => CarKind::Coupe,
         }
     }
 

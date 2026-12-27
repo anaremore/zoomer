@@ -4,6 +4,7 @@
 //! Everything is measured from the driver's eyes. Nothing may be higher than `CEILING`, or it hides the road, and
 //! what is lower than -0.29 there is out of the picture. Only the two needles move; `scene` turns them.
 
+pub mod chip;
 pub mod craft;
 pub mod digital;
 mod leisure;
@@ -110,13 +111,15 @@ fn look(kind: CarKind) -> Look {
         CarKind::Woodie => light(Boulevard, WOOD, 0xF4E6C6, RUST, CHROME, Face::Deco, ["REV", "TIDE"]),
         CarKind::Albatross => Look { needle: ICE, font: Face::Stencil, ..dark(Cowl, 0x22305C, 0x14192B, ICE, ["REV", "MACH"]) },
         CarKind::Bogetta => light(Cowl, 0x1E5A4A, 0xFFF1D6, RUST, BRASS, Face::Deco, ["GIRI", "VIA"]),
+        // It has no dials: only what its steel and its seats are like is taken from here.
+        CarKind::ChipShot => dark(Twin, chip::SLAB[2], INK, RUST, ["", ""]),
         _ => dark(Twin, 0x2F2848, INK, RUST, ["REV", "SPEED"]),
     }
 }
 
 /// Revs, then speed. Not in the one that has `digital` ones.
 pub fn gauges(kind: CarKind) -> Vec<Gauge> {
-    if digital::has(kind) {
+    if digital::has(kind) || kind == CarKind::ChipShot {
         return Vec::new();
     }
     let it = look(kind);
@@ -158,6 +161,10 @@ pub fn shade(color: Rgb, by: f32) -> Rgb {
 pub fn covers(kind: CarKind, paint: Rgb) -> (Rgb, Rgb, Rgb) {
     let it = look(kind);
     let low = shade(it.shell, 0.72);
+    // Its one warm color, whatever the steel outside is painted.
+    if kind == CarKind::ChipShot {
+        return (it.shell, chip::RUST, shade(chip::RUST, 0.74));
+    }
     let (cover, seam) = match it.family {
         Family::Twin | Family::Cab => (paint, low),
         Family::Office => (shade(it.shell, 1.7), low),
@@ -427,6 +434,8 @@ pub fn build(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w, front): (f32,
         CarKind::Woodie => leisure::woodie(m, &place),
         CarKind::Albatross => racers::albatross(m, &place),
         CarKind::Bogetta => racers::bogetta(m, &place),
+        // That one is made as a whole: see `garage::cabin`.
+        CarKind::ChipShot => return,
         CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => return,
     }
     keepsake(m, kind, paint);

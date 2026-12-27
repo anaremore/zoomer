@@ -62,7 +62,7 @@ pub fn spawn(car: &mut ChildSpawnerCommands, meshes: &mut Assets<Mesh>, ink: &Ha
 
 /// The number that belongs there now. It stays as long as the speed is about that, or it would go back and forth
 /// between two of them.
-fn settled(shown: Option<usize>, speed: f32) -> usize {
+pub fn settled(shown: Option<usize>, speed: f32) -> usize {
     match shown {
         Some(old) if (speed - old as f32).abs() < 0.6 && speed >= 0.5 => old,
         _ => (speed.round() as usize).min(999),

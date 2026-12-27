@@ -81,6 +81,7 @@ fn size(car: CarKind) -> (f32, f32) {
         CarKind::Albatross => (0.90, 4.4),
         CarKind::Bogetta => (0.60, 1.5),
         CarKind::ShotCaller => (0.92, 2.62),
+        CarKind::ChipShot => (0.98, 2.3),
         CarKind::Taxi | CarKind::Sedan => (0.86, 2.15),
         CarKind::Van => (0.96, 2.62),
         CarKind::Truck => (1.2, 7.35),

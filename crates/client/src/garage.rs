@@ -41,7 +41,7 @@ pub fn fit(kind: CarKind) -> Fit {
     }
     match kind {
         CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => rides::fit(kind),
-        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller | CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => unreachable!("made above"),
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller | CarKind::ChipShot | CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => unreachable!("made above"),
         CarKind::Coupe => Fit {
             front: (0.84, -l * 0.62, 0.34),
             exhaust: Vec3::new(0.42, 0.27, l + 0.1),
@@ -104,7 +104,7 @@ pub fn fit(kind: CarKind) -> Fit {
 /// The color used when nobody has picked one.
 pub fn paint(kind: CarKind) -> Rgb {
     match kind {
-        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => legends::make(kind).map_or(PAINT, |m| m.paint),
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller | CarKind::ChipShot => legends::make(kind).map_or(PAINT, |m| m.paint),
         CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => bikes::make(kind).map_or(PAINT, |m| m.paint),
         CarKind::Coupe => TEAL,
         CarKind::Muscle => 0x4456B0,
@@ -139,7 +139,7 @@ pub fn with_front_wheels(kind: CarKind, paint: Rgb) -> Shape {
 /// The back wheels: half the distance between them, z, radius and width.
 pub fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
     match kind {
-        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => legends::make(kind).map_or_else(default, |m| m.rear),
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller | CarKind::ChipShot => legends::make(kind).map_or_else(default, |m| m.rear),
         CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => bikes::make(kind).map_or_else(default, |m| (0.0, m.rear.0, m.rear.1, m.rear.2)),
         CarKind::Coupe => (0.86, 1.364, 0.36, 0.30),
         CarKind::Muscle => (0.88, 1.488, 0.39, 0.34),
@@ -250,7 +250,7 @@ pub fn loaded(kind: CarKind, paint: Rgb) -> Shape {
 /// The car without its front wheels and what is tied onto it.
 pub fn body(kind: CarKind, paint: Rgb) -> Shape {
     let mut m = match kind {
-        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => legends::make(kind).map(|m| (m.body)(paint)).unwrap_or_default(),
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller | CarKind::ChipShot => legends::make(kind).map(|m| (m.body)(paint)).unwrap_or_default(),
         CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => bikes::make(kind).map(|m| (m.body)(paint)).unwrap_or_default(),
         CarKind::Coupe => bodywork::coupe(paint),
         CarKind::Muscle => fleet::muscle(paint),
@@ -336,6 +336,12 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
     let eye = fit(kind).eye;
     let spec = kind.spec();
     let open = roofless(kind);
+    // One of folded steel, which is like no other.
+    if kind == CarKind::ChipShot {
+        let mut m = panels::chip::cabin(paint);
+        m.add(&crate::people::rear::build(kind, paint), Transform::from_translation(-eye));
+        return m;
+    }
     let mut m = Shape::new();
     m.indoors();
     // The dashboard runs from door to door, wherever the driver sits.

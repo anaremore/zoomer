@@ -238,7 +238,7 @@ mod tests {
                 assert!(board.is_valid() && d.card.density < sim::NO_TRAFFIC, "{d:?}");
                 assert!(CarKind::GARAGE.contains(&d.card.car), "{d:?}");
                 // It would meet itself.
-                assert!(!Road::LEGENDARY.contains(&d.road) || d.road.legend() != d.card.car, "{d:?}");
+                assert!(!Road::WITH_LEGEND.contains(&d.road) || d.road.legend() != d.card.car, "{d:?}");
             }
         }
     }

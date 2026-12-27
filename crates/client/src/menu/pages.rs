@@ -570,7 +570,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let settings = v.settings;
     let (car, locked) = v.menu.car(settings);
     let spec = car.spec();
-    let wanted = match sim::Road::LEGENDARY.into_iter().find(|r| r.legend() == car) {
+    let wanted = match sim::Road::WITH_LEGEND.into_iter().find(|r| r.legend() == car) {
         _ if let Some(price) = shop::price(car) => match price.checked_sub(settings.style_points) {
             Some(more) if more > 0 => format!("{} style points. {} more to go", thousands(price), thousands(more)),
             _ => goods::pay(settings, v.menu.asking.is_some(), price),

@@ -247,6 +247,9 @@ fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
     if crate::panels::digital::has(kind) {
         m.add(&crate::cluster::all_on(), Transform::from_translation(fit.eye));
     }
+    if kind == CarKind::ChipShot {
+        m.add(&crate::headup::all_on(), Transform::from_translation(fit.eye));
+    }
     // The glass of the mirrors, in a color of its own.
     for (at, frame, _) in garage::mirrors(kind) {
         let mut pane = Shape::new();

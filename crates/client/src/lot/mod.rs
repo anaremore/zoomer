@@ -208,7 +208,7 @@ fn paint(kind: CarKind, i: usize) -> Rgb {
     const PAINTS: [Rgb; 11] =
         [0xE9DFF2, 0x8E44AD, 0x7FC7B8, 0xE8963A, 0x2F7FBF, 0x9AA85A, 0xD9A92E, 0x3E9E8C, 0xE0D2B0, 0x55B06A, 0x4A4C7A];
     match kind {
-        CarKind::Taxi | CarKind::IceCream | CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => garage::paint(kind),
+        CarKind::Taxi | CarKind::IceCream | CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller | CarKind::ChipShot => garage::paint(kind),
         _ => PAINTS[i * 7 % PAINTS.len()],
     }
 }

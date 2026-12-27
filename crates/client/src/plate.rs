@@ -230,7 +230,7 @@ pub fn place(kind: CarKind) -> Vec3 {
         CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => {
             return crate::bikes::make(kind).map_or_else(default, |m| m.plate);
         }
-        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => {
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller | CarKind::ChipShot => {
             return crate::legends::make(kind).map_or_else(default, |m| m.plate);
         }
         CarKind::Coupe => (0.50, 2.190),

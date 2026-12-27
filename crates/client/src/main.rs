@@ -71,6 +71,7 @@ mod flame;
 #[cfg(test)]
 mod flicker;
 mod flyover;
+mod folded;
 mod font;
 mod foot;
 mod friends;
@@ -80,6 +81,7 @@ mod glide;
 mod hexed;
 mod highway;
 mod harddrive;
+mod headup;
 mod hill;
 mod hud;
 mod hurry;

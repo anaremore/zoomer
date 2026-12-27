@@ -26,8 +26,9 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Fire>().add_systems(Update, burn.after(Draw).in_set(Cast));
 }
 
+/// The fire, and what a car without an exhaust shows instead: see `chip_shot::glow`.
 #[derive(Resource)]
-pub struct Fire(Handle<Mesh>);
+pub struct Fire(Handle<Mesh>, Handle<Mesh>);
 
 /// One exhaust.
 #[derive(Component)]
@@ -43,7 +44,8 @@ pub struct Flame {
 
 impl FromWorld for Fire {
     fn from_world(world: &mut World) -> Self {
-        Self(world.resource_mut::<Assets<Mesh>>().add(jet().build()))
+        let mut meshes = world.resource_mut::<Assets<Mesh>>();
+        Self(meshes.add(jet().build()), meshes.add(crate::legends::chip_shot::glow().build()))
     }
 }
 
@@ -79,13 +81,13 @@ fn has_one(kind: CarKind) -> bool {
 }
 
 fn burn(
-    (game, session, settings, time, shows): (Res<Game>, Res<Session>, Res<Settings>, Res<Time>, Res<Shows>),
-    mut flames: Query<(&mut Flame, &mut Transform, &ChildOf)>,
+    (game, session, settings, time, shows, fire): (Res<Game>, Res<Session>, Res<Settings>, Res<Time>, Res<Shows>, Res<Fire>),
+    mut flames: Query<(&mut Flame, &mut Transform, &mut Mesh3d, &ChildOf)>,
 ) {
     let (w, dt) = (&game.world, time.delta_secs());
     let usual = if w.twist == Some(Twist::FullTank) { ENDLESS } else { USUAL };
     let calm = settings.effects.strength();
-    for (mut flame, mut t, on) in &mut flames {
+    for (mut flame, mut t, mut mesh, on) in &mut flames {
         let (kind, boosting) = match flame.whose {
             None => (w.car.kind, w.car.boosting),
             Some(i) => session.remotes.get(i).map_or((CarKind::Coupe, false), |r| (r.kind, r.boosting)),
@@ -100,6 +102,19 @@ fn burn(
             flame.lit = 1.0;
         } else {
             flame.lit = (flame.lit - dt / DIES).max(0.0);
+        }
+        // No fire where nothing burns: the dark between its fins lights up, from the cabin to the tail, and stays as
+        // bright as it is. A hand over a lamp, not a flame.
+        if kind == CarKind::ChipShot {
+            if mesh.0 != fire.1 {
+                mesh.0 = fire.1.clone();
+            }
+            let long = (flame.burned / BURST.1).min(1.0) * flame.lit;
+            *t = Transform::from_translation(garage::fit(kind).exhaust).with_scale(Vec3::new(flame.side, 1.0, long.max(0.001)));
+            continue;
+        }
+        if mesh.0 != fire.0 {
+            mesh.0 = fire.0.clone();
         }
         // The two of a car don't flicker as one, nor do two cars.
         let phase = w.time * 47.0 + flame.side * 1.3 + flame.whose.map_or(0.0, |i| i as f32 + 1.0) * 2.1;

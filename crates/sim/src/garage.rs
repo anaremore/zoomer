@@ -38,6 +38,8 @@ pub enum CarKind {
     Rocket,
     /// Tall and soft, and at home where the road isn't.
     DirtBike,
+    /// The one from Hard Drive, and the only one without an engine.
+    ChipShot,
 }
 
 /// How a car drives and hits. Speeds are m/s, sizes are meters.
@@ -97,7 +99,7 @@ impl CarKind {
     ];
 
     /// Those that can stand in the garage: the ones above, and then the special ones.
-    pub const GARAGE: [CarKind; 17] = [
+    pub const GARAGE: [CarKind; 18] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -115,10 +117,11 @@ impl CarKind {
         CarKind::Albatross,
         CarKind::Bogetta,
         CarKind::ShotCaller,
+        CarKind::ChipShot,
     ];
 
     /// Everything that can be driven, in the order of `index`. Only grows at the end.
-    pub const EVERY: [CarKind; 20] = [
+    pub const EVERY: [CarKind; 21] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -139,6 +142,7 @@ impl CarKind {
         CarKind::Cruiser,
         CarKind::Rocket,
         CarKind::DirtBike,
+        CarKind::ChipShot,
     ];
 
     pub fn is_bike(self) -> bool {
@@ -497,6 +501,30 @@ impl CarKind {
                 power: 1.08,
                 mass: 1.9,
                 crash_speed: 22.0,
+                special: true,
+                ..coupe
+            },
+            // All of its pull is there at once, and then it runs out: nothing is quicker over the first 200 m,
+            // and nearly everything is faster after a kilometer. The weight of the battery is at the back.
+            CarKind::ChipShot => CarSpec {
+                name: "The Chip Shot",
+                blurb: "Wins every race, if the race is 200 meters long",
+                half_width: 1.02,
+                height: 1.45,
+                half_length: 2.38,
+                top_speed: 64.0,
+                boost_top_speed: 87.0,
+                push: 22.0,
+                grip: 15.0,
+                front: 0.44,
+                balance: 1.17,
+                hold: 0.72,
+                punch: 1.5,
+                diff: 0.90,
+                springs: 9.5,
+                power: 1.0,
+                mass: 1.8,
+                crash_speed: 20.0,
                 special: true,
                 ..coupe
             },

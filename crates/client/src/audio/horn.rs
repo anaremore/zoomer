@@ -154,6 +154,8 @@ fn horn(kind: CarKind) -> Horn {
         CarKind::ShotCaller => Horn {
             notes: [220.0, 277.2, 415.3], bite: 60.0, bright: 1300.0, body: TRUMPET, attack: 0.035, release: 0.20, sag: 0.03, apart: 0.045, rough: 0.0015, air: 0.02, level: 1.02, ..PLAIN
         },
+        // A stand-in until it has one of its own: two cool notes, a fourth apart.
+        CarKind::ChipShot => Horn { notes: [329.6, 440.0, 0.0], bite: 30.0, bright: 1800.0, level: 1.24, ..PLAIN },
         CarKind::Van => Horn { notes: [330.0, 392.0, 0.0], bite: 60.0, bright: 1100.0, body: COIL, level: 1.46, ..PLAIN },
         // One long air horn, lower than the bus.
         CarKind::Truck => Horn { notes: [87.3, 110.0, 146.8], bite: 260.0, attack: 0.06, release: 0.16, sag: 0.10, apart: 0.035, air: 0.03, hiss: 0.045, level: 1.38, ..AIR },

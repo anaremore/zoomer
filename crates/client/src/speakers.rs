@@ -70,6 +70,8 @@ fn cabinets(car: CarKind) -> Vec<Cabinet> {
         CarKind::Albatross => pair([0.30, 1.05, 2.20], [0.26, 0.26, 0.40]),
         CarKind::Bogetta => pair([0.42, 0.98, 1.34], [0.22, 0.22, 0.26]),
         CarKind::ShotCaller => Vec::new(),
+        // On the roof: the fins and the chip are what it is, and stay free.
+        CarKind::ChipShot => vec![cabinet([0.0, 1.39, -0.30], [1.00, 0.22, 0.30])],
         // A top case behind whoever sits behind: a putter in its holster, or a bag of clubs, is where the others have theirs.
         CarKind::Scooter => vec![cabinet([0.0, 0.94, 1.08], [0.52, 0.23, 0.26])],
         CarKind::Cruiser => vec![cabinet([0.0, 0.94, 1.26], [0.52, 0.23, 0.26])],

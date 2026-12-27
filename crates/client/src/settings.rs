@@ -548,6 +548,7 @@ pub fn car_key(car: CarKind) -> &'static str {
         CarKind::Albatross => "albatross",
         CarKind::Bogetta => "bogetta",
         CarKind::ShotCaller => "shot_caller",
+        CarKind::ChipShot => "chip_shot",
         CarKind::Scooter => "scooter",
         CarKind::Cruiser => "cruiser",
         CarKind::Rocket => "rocket",

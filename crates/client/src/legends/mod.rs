@@ -1,4 +1,4 @@
-//! The legendary cars that are built from scratch, and what all five have in common: a
+//! The legendary cars that are built from scratch, and what all six have in common: a
 //! driver with a name and a temper. The Dogleg and the Sandpiper are in `spiral::dogleg`
 //! and `rides`.
 
@@ -6,6 +6,7 @@ mod albatross;
 mod balls;
 mod bogetta;
 pub mod caller;
+pub mod chip_shot;
 pub mod drivers;
 pub mod tricks;
 
@@ -96,6 +97,7 @@ pub fn make(kind: CarKind) -> Option<Make> {
         CarKind::Albatross => Some(albatross::make()),
         CarKind::Bogetta => Some(bogetta::make()),
         CarKind::ShotCaller => Some(caller::make()),
+        CarKind::ChipShot => Some(chip_shot::make()),
         _ => None,
     }
 }
