@@ -4,7 +4,7 @@
 
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex, atomic::{AtomicU32, Ordering}},
+    sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU32, Ordering}},
     time::{Duration, Instant},
 };
 
@@ -28,6 +28,8 @@ pub struct Shared {
     beat: Arc<Mutex<Option<Beat>>>,
     thumps: Arc<Mutex<VecDeque<Thump>>>,
     song: Arc<AtomicU32>,
+    /// Tracks of the player's own play where the DJ has a song on for everybody else.
+    own: Arc<AtomicBool>,
 }
 
 impl Shared {
@@ -38,6 +40,14 @@ impl Shared {
     /// A number that every song has of its own, always the same one. 0 before there is any.
     pub fn song(&self) -> u32 {
         self.song.load(Ordering::Relaxed)
+    }
+
+    pub fn is_own(&self) -> bool {
+        self.own.load(Ordering::Relaxed)
+    }
+
+    pub fn set_own(&self, own: bool) {
+        self.own.store(own, Ordering::Relaxed);
     }
 
     pub fn begins(&self, name: &str) {

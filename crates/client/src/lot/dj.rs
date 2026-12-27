@@ -10,7 +10,7 @@ use sim::{Act, Phase, Road, TICK_RATE, meet};
 use crate::{
     Game,
     art::scatter,
-    audio::{Cue, UiSound},
+    audio::{Cue, Ears, UiSound},
     binds::{Action, Labels, Names},
     clips::Told,
     hud::{ACCENT, CREAM, DIM, PANEL},
@@ -212,7 +212,7 @@ fn name(session: &Session, player: u8) -> Option<String> {
 }
 
 /// All songs, with what is on, what comes next, and who has asked for it.
-fn list(dj: &Dj, show: &Show, session: &Session, names: Names) -> El {
+fn list(dj: &Dj, show: &Show, session: &Session, own: bool, names: Names) -> El {
     let rows = SONGS.iter().enumerate().map(|(i, song)| {
         let picked = dj.pick == i;
         let place = show.next.iter().position(|w| usize::from(w.song) == i);
@@ -235,7 +235,7 @@ fn list(dj: &Dj, show: &Show, session: &Session, names: Names) -> El {
         (if picked { row.fill(ACCENT) } else { row }).spot(Spot::Button(i as u8))
     });
     let mine = show.next.iter().any(|w| w.player == me(session));
-    let mut head = line(12.0).kids([bold("DJ Mulligan", 30.0, CREAM), spring(), medium(if mine { "You can change your mind" } else { "One song each" }, 17.0, DIM)]);
+    let mut head = line(12.0).kids([bold("DJ Mulligan", 30.0, CREAM), spring(), medium(if own { "You hear your own music here" } else if mine { "You can change your mind" } else { "One song each" }, 17.0, DIM)]);
     head.node.margin = UiRect::bottom(px(6));
     let mut foot = line(20.0).kids([medium(format!("{} Ask for it", names.confirm()), 17.0, DIM), medium(format!("{} Leave", names.hint(Action::Door)), 17.0, DIM)]);
     foot.node.margin = UiRect::top(px(8));
@@ -263,15 +263,16 @@ fn note(show: &Show, session: &Session) -> El {
 fn show(
     mut commands: Commands,
     (game, session, dj, menu): (Res<Game>, Res<Session>, Res<Dj>, Res<Menu>),
-    (fonts, controls, settings, labels): (Res<Fonts>, Res<Controls>, Res<Settings>, Res<Labels>),
+    (fonts, controls, settings, labels, ears): (Res<Fonts>, Res<Controls>, Res<Settings>, Res<Labels>, Res<Ears>),
     mut shown: Local<Option<(El, Entity)>>,
 ) {
+    let own = ears.beat.is_own();
     let page = plays(&game, &session, &dj).filter(|_| !menu.open).and_then(|show| {
         if dj.open {
-            return Some(list(&dj, show, &session, Names::new(&controls, &settings, &labels)));
+            return Some(list(&dj, show, &session, own, Names::new(&controls, &settings, &labels)));
         }
-        // Not over the name of the place.
-        (dj.age < NOTE && game.world.clock > crate::foot::WELCOME && settings.music > 0.0).then(|| note(show, &session))
+        // Not over the name of the place, and not about a song that isn't heard here.
+        (!own && dj.age < NOTE && game.world.clock > crate::foot::WELCOME && settings.music > 0.0).then(|| note(show, &session))
     });
     if shown.as_ref().map(|s| &s.0) == page.as_ref() {
         return;

@@ -45,7 +45,13 @@ static FREE: AtomicBool = AtomicBool::new(false);
 
 static WORK: Mutex<BTreeMap<String, Vec<f64>>> = Mutex::new(BTreeMap::new());
 
+/// What was slow in the last frames, to say where a hitch came from.
+static SLOW: Mutex<Vec<(Instant, String, f64)>> = Mutex::new(Vec::new());
+
 fn note(name: &str, ms: f64) {
+    if ms > 15.0 && !name.contains('/') {
+        SLOW.lock().unwrap().push((Instant::now(), name.into(), ms));
+    }
     let mut work = WORK.lock().unwrap();
     match work.get_mut(name) {
         Some(all) => all.push(ms),
@@ -164,7 +170,11 @@ fn begin(
     // The first frames load everything, which is worth knowing on its own.
     if *frames > 2 && frame > 40.0 {
         println!("hitch: frame {} took {frame:.0} ms", *frames - 1);
+        let slow = SLOW.lock().unwrap().iter().map(|(at, name, long)| format!("{name} {long:.0} ms, over {:.0} ms ago", ms(*at))).collect::<Vec<_>>();
+        println!("  slow in it: {}", if slow.is_empty() { "nothing of ours".into() } else { slow.join("; ") });
     }
+    // The render world is up to a frame behind.
+    SLOW.lock().unwrap().retain(|(at, ..)| ms(*at) < 100.0);
     began.0 = Instant::now();
     stage.0 = began.0;
     note("frame", frame);

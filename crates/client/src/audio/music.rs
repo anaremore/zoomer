@@ -189,6 +189,7 @@ pub fn run(folders: Receiver<Order>, mut out: Producer<[f32; 2]>, rate: Arc<Atom
         match folders.recv_timeout(Duration::from_millis(15)) {
             Ok((folder, course, cue)) => {
                 jukebox.switch_to(folder, course, cue);
+                beat.set_own(cue.is_some() && jukebox.cue.is_none());
                 // A sting begins at once, with a beat of its own.
                 if folder == Folder::Finish && jukebox.folder == Some(folder) {
                     listener.forget();
