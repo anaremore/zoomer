@@ -117,6 +117,10 @@ pub fn skin(w: &World, x: f32, s: f32) -> Option<(Skin, bool)> {
     };
     // Boards and stages get wet and icy too.
     let or = |dry: Skin| Some((if hard == Skin::Rubber { dry } else { hard }, true));
+    if road.carry(x, s).is_some() {
+        // They would stay behind while the ground goes on.
+        return None;
+    }
     match (road, ground) {
         (_, Ground::Sand) if road == Road::QuarryDrop => loose(Skin::Gravel),
         (_, Ground::Sand) => loose(Skin::Sand),

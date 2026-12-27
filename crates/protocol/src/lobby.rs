@@ -202,7 +202,7 @@ fn place(mode: Mode) -> u8 {
     }
 }
 
-const _: () = assert!(sim::Road::FinalApproach as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
+const _: () = assert!(sim::Road::HardDrive as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
 const _: () = assert!(sim::Forecast::ALL.len() == 3);
 
 /// Whether somebody who looks at the list may see it.
@@ -375,7 +375,7 @@ mod tests {
             assert!(!sim::Road::is_known(road) && !house.offers(Event { mode: Mode::Race, road }));
             assert!(!Setup { road, ..usual }.is_valid() && !house.allows(&Setup { mode: Mode::Race, road, ..usual }));
         }
-        for road in (0..=sim::Road::FinalApproach.index()).filter(|r| sim::Road::is_known(*r)) {
+        for road in (0..=sim::Road::HardDrive.index()).filter(|r| sim::Road::is_known(*r)) {
             let it = sim::Road::from_index(road);
             // These are modes of their own.
             if matches!(it, sim::Road::CutUp | sim::Road::Downhill) || it.is_meet() {

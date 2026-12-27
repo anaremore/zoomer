@@ -79,6 +79,7 @@ mod getaway;
 mod glide;
 mod hexed;
 mod highway;
+mod harddrive;
 mod hill;
 mod hud;
 mod hurry;
@@ -1480,7 +1481,8 @@ fn advance(
                 // The whole round, as it is, and driven by the player.
                 if !putts && !game.dropped && feats::counts(game, &settings) {
                     game.tip = feats::mention(&mut settings, game.world.road);
-                    if shared.is_none() {
+                    // A course that is only being tried out keeps no best.
+                    if shared.is_none() && game.world.road != Road::HardDrive {
                         let (kind, ticks) = (bests::Kind::of(&game.world, game.density), bests::ticks(&game.world));
                         if let Some(d) = game.daily {
                             // A best of its own: the others know neither car nor weather.

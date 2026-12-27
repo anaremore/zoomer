@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{COURSE_LENGTH, CarKind, GRAVITY, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, downhill, exact::Exact, meet, putt, quarry, studio, airport};
+use crate::{COURSE_LENGTH, CarKind, GRAVITY, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, downhill, exact::Exact, meet, putt, quarry, studio, airport, harddrive};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -41,6 +41,8 @@ pub enum Road {
     /// Across an airport, onto a runway in use: see `airport.rs`. 12 and 13 were places that are gone. Numbers are saved and
     /// sent, so nothing moves up, and nothing else gets those two.
     FinalApproach = 14,
+    /// Through an old computer, over its spinning disk: see `harddrive.rs`. Not in `EVERY` yet, as it is still being tried out.
+    HardDrive,
 }
 
 /// What is under the wheels, from the best to the worst.
@@ -163,7 +165,7 @@ impl Road {
 
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
-        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino].into_iter().find(|r| r.index() == index) {
+        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino, Road::HardDrive].into_iter().find(|r| r.index() == index) {
             return own;
         }
         Self::EVERY.into_iter().find(|r| r.index() == index).unwrap_or_default()
@@ -190,7 +192,7 @@ impl Road {
             Road::MidnightSpiral => CarKind::Dogleg,
             Road::BeachBoulevard => CarKind::Woodie,
             // None turns up here, so it is one that everybody has anyway.
-            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::CarMeet | Road::Casino | Road::FinalApproach => CarKind::Coupe,
+            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::CarMeet | Road::Casino | Road::FinalApproach | Road::HardDrive => CarKind::Coupe,
         }
     }
 
@@ -209,6 +211,7 @@ impl Road {
             Road::CarMeet => "Fairway Mall",
             Road::Casino => "The Lucky Lie",
             Road::FinalApproach => "Final Approach",
+            Road::HardDrive => "Hard Drive",
         }
     }
 
@@ -227,6 +230,7 @@ impl Road {
             Road::CarMeet => "Show off your car, talk and look around. Nobody wins",
             Road::Casino => "Park in front, walk in and play cards for style points",
             Road::FinalApproach => "Runway 18 is also hole 18, and a jet needs it too",
+            Road::HardDrive => "Tiny cars, an old computer, and a road that spins",
         }
     }
 
@@ -249,6 +253,7 @@ impl Road {
             Road::MovieStudio => 21,
             Road::Downhill => 9,
             Road::FinalApproach => 20,
+            Road::HardDrive => 18,
         }
     }
 
@@ -264,6 +269,7 @@ impl Road {
             Road::MovieStudio => 205.0,
             Road::Downhill => 85.0,
             Road::FinalApproach => 180.0,
+            Road::HardDrive => 175.0,
         }
     }
 
@@ -280,6 +286,7 @@ impl Road {
             Road::MovieStudio => &studio::BENDS,
             Road::Downhill => &downhill::BENDS,
             Road::FinalApproach => &airport::BENDS,
+            Road::HardDrive => &harddrive::BENDS,
         };
         let s = self.lap(s);
         for &(start, end, radius) in bends {
@@ -298,6 +305,7 @@ impl Road {
             Road::CutUp => &HIGHWAY_CLIMBS,
             Road::QuarryDrop => &quarry::CLIMBS,
             Road::Downhill => &downhill::CLIMBS,
+            Road::HardDrive => &harddrive::CLIMBS,
         }
     }
 
@@ -404,13 +412,14 @@ impl Road {
             Road::MovieStudio => &studio::RAMPS,
             Road::Downhill => &downhill::RAMPS,
             Road::FinalApproach => &airport::RAMPS,
+            Road::HardDrive => &harddrive::RAMPS,
             _ => &[],
         }
     }
 
     /// Whether the two lanes in the middle belong to the course, and have no traffic.
     pub(crate) fn keeps_middle(self) -> bool {
-        matches!(self, Road::MovieStudio | Road::FinalApproach)
+        matches!(self, Road::MovieStudio | Road::FinalApproach | Road::HardDrive)
     }
 
     /// What a clean drift is worth here, and whether sliding along a wall pays too.
@@ -492,6 +501,9 @@ impl Road {
         if self == Road::FinalApproach {
             return airport::ground(x, s);
         }
+        if self == Road::HardDrive {
+            return harddrive::ground(x, s);
+        }
         // Felt holds a tire as well as a road does.
         if x.abs() <= SHOULDER || self == Road::PuttPalace || self.is_meet() {
             return Ground::Road;
@@ -516,7 +528,7 @@ impl Road {
     pub fn floor(self, x: f32, s: f32) -> f32 {
         match self {
             Road::QuarryDrop => quarry::floor(x, s),
-            Road::MovieStudio | Road::Downhill | Road::FinalApproach => studio::floor(self, x, s),
+            Road::MovieStudio | Road::Downhill | Road::FinalApproach | Road::HardDrive => studio::floor(self, x, s),
             _ => 0.0,
         }
     }
@@ -525,14 +537,14 @@ impl Road {
     pub fn slope(self, x: f32, s: f32) -> (f32, f32) {
         match self {
             Road::QuarryDrop => quarry::slope(x, s),
-            Road::MovieStudio | Road::Downhill | Road::FinalApproach => studio::slope(self, x, s),
+            Road::MovieStudio | Road::Downhill | Road::FinalApproach | Road::HardDrive => studio::slope(self, x, s),
             _ => (0.0, 0.0),
         }
     }
 
     /// Whether cars and balls can leave the ground here, because it is not the same height everywhere.
     pub fn hilly(self) -> bool {
-        matches!(self, Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::FinalApproach)
+        matches!(self, Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::FinalApproach | Road::HardDrive)
     }
 
     /// Whether cars can be turned over here. On felt they are too slow for that, and only lean.
@@ -552,7 +564,7 @@ impl Road {
     pub fn over_lip(self, x: f32, from: f32, to: f32) -> Option<f32> {
         match self {
             Road::QuarryDrop => quarry::over_lip(x, from, to).map(|j| j.lip),
-            Road::MovieStudio | Road::Downhill | Road::FinalApproach => studio::over_lip(self, x, from, to),
+            Road::MovieStudio | Road::Downhill | Road::FinalApproach | Road::HardDrive => studio::over_lip(self, x, from, to),
             _ => None,
         }
     }
@@ -560,6 +572,12 @@ impl Road {
     /// What pulls down whatever is in the air there, m/s^2.
     pub fn gravity(self, s: f32) -> f32 {
         if self == Road::MovieStudio { studio::gravity(s) } else { GRAVITY }
+    }
+
+    /// How fast the ground itself moves along the road there, with everything that is on it (m/s). `None` wherever it
+    /// stands still, and then nothing may be added, not even a zero: rounds are replayed to the last bit.
+    pub fn carry(self, x: f32, s: f32) -> Option<f32> {
+        if self == Road::HardDrive { harddrive::carry(x, s) } else { None }
     }
 
     /// How much faster something there gets along the road than it moves: on the inside of

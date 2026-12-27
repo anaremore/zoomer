@@ -295,7 +295,12 @@ impl World {
                 None => self.traffic.body(i, (self.tick - ago) as f32 / TICK_RATE as f32),
             };
             if (v.s - ball.pos.s).abs() < 10.0 && v.y > -LIP {
-                force = ball.collide(v.x, v.s, v.vs, self.traffic.vehicles[i].kind).max(force);
+                // As seen from the ball, if the ground moves under either.
+                let past = match (self.carried(i, &v), self.road.carry(ball.pos.x, ball.pos.s)) {
+                    (None, None) => v.vs,
+                    (theirs, its) => v.vs + theirs.unwrap_or(0.0) - its.unwrap_or(0.0),
+                };
+                force = ball.collide(v.x, v.s, past, self.traffic.vehicles[i].kind).max(force);
             }
         }
         if matches!(self.road, Road::MovieStudio | Road::FinalApproach) {

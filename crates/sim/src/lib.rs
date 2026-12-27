@@ -22,6 +22,7 @@ mod fists;
 mod foot;
 mod garage;
 mod ghost;
+pub mod harddrive;
 mod hops;
 mod input;
 pub mod meet;
@@ -518,6 +519,9 @@ impl Ball {
                     // The green slopes back down to the hole.
                     self.vel.s -= 10.0 * dt;
                 }
+            } else if self.vel.s.abs() < harddrive::SLOW && road.carry(self.pos.x, self.pos.s).is_some() {
+                // It stays on the disk and rides to its end.
+                self.vel.x += ((-self.pos.x * 3.0).clamp(-pull, pull) - self.vel.x * 0.8) * dt;
             } else if self.vel.s.abs() < slow && !on_belt {
                 // The road slopes, so slow balls roll out of traffic to your side, and
                 // settle where a car can still get a good run at them.
@@ -542,6 +546,14 @@ impl Ball {
         self.pos.x += self.vel.x * dt;
         self.pos.y += self.vel.y * dt;
         self.pos.s += along * dt;
+        if road == Road::HardDrive {
+            if let Some(c) = road.carry(self.pos.x, self.pos.s) {
+                self.pos.s += c * dt;
+            }
+            if let Some(more) = harddrive::sling(self.pos.x, (before.1, self.pos.s), self.vel.s, f32::MAX) {
+                self.vel.s += more;
+            }
+        }
 
         if self.pos.y < BALL_RADIUS {
             self.pos.y = BALL_RADIUS;
@@ -732,6 +744,14 @@ fn hit(car: &Car, ball: &Ball, road: Road, lob: bool) -> Option<(Ball, f32)> {
     if road == Road::PuttPalace {
         return felt::hit(car, ball, lob);
     }
+    if road == Road::HardDrive {
+        // One of them may be on the disk and the other beside it.
+        let past = road.carry(ball.pos.x, ball.pos.s).unwrap_or(0.0) - road.carry(car.x, car.s).unwrap_or(0.0);
+        let seen = Ball { vel: Vec3 { s: ball.vel.s + past, ..ball.vel }, ..*ball };
+        let (mut after, meeting) = quarry::hit(car, &seen, lob)?;
+        after.vel.s -= past;
+        return Some((after, meeting));
+    }
     if road.hilly() {
         return quarry::hit(car, ball, lob);
     }
@@ -748,6 +768,9 @@ pub fn upcoming_hit(car: &Car, ball: &Ball, road: Road, lob: bool, seconds: f32)
         }
         car.x += car.velocity_x() * dt;
         car.s += car.velocity_s() * dt / (1.0 - road.curvature(car.s) * car.x);
+        if let Some(c) = road.carry(car.x, car.s) {
+            car.s += c * dt;
+        }
         ball.step(road, dt);
     }
     None
@@ -771,7 +794,8 @@ pub fn predict(mut ball: Ball, road: Road, seconds: f32) -> (Vec<Vec3>, BallEven
             _ if road.hilly() => ball.pos.y <= road.floor(ball.pos.x, ball.pos.s) + BALL_RADIUS + 0.03 && ball.vel.s.abs() < 0.1,
             _ => ball.on_ground() && ball.vel.s.abs() < 0.1,
         };
-        if still {
+        // On a disk that turns it rides on.
+        if still && road.carry(ball.pos.x, ball.pos.s).is_none() {
             break;
         }
     }
@@ -1212,6 +1236,8 @@ impl World {
             self.open_studio();
         } else if road == Road::FinalApproach {
             self.open_airport();
+        } else if road == Road::HardDrive {
+            self.open_harddrive();
         } else if road.is_meet() {
             self.open_meet();
         } else if road.coasts() {
@@ -1722,6 +1748,12 @@ impl World {
             let (half_width, half_length) = self.car.extent(&spec);
             let gap = (theirs.x - self.car.x).abs() - theirs.half_width - half_width;
             let nearing = self.car.velocity_s() - theirs.vs;
+            // The ground may move under one of them, or under both.
+            let ride = match (self.road.carry(self.car.x, self.car.s), self.carried(i, &theirs)) {
+                (None, None) => None,
+                (mine, theirs) => Some(mine.unwrap_or(0.0) - theirs.unwrap_or(0.0)),
+            };
+            let nearing = ride.map_or(nearing, |r| nearing + r);
             if gap < 0.0 && ds > 0.0 && nearing > 10.0 {
                 self.in_way[i] = ((ds - theirs.half_length - half_length).max(0.0) / nearing, self.time);
             }
@@ -1752,6 +1784,9 @@ impl World {
                 continue;
             }
             let mut mine = self.car.body();
+            if let Some(r) = ride {
+                mine.vs += r;
+            }
             let before = (mine.vx, mine.vs);
             if self.traffic.vehicles[i].kind == Kind::Dumper && (0.0..Kind::Dumper.size().1 - 1.2).contains(&mine.y) {
                 // They are as tall as a house.
@@ -1767,8 +1802,17 @@ impl World {
             }
             let slot = self.wake(i);
             self.loose[slot].body = theirs;
+            let drove = self.loose[slot].wrecked.is_none() && self.loose[slot].empty.is_none();
             self.loose[slot].hurt(push / theirs.mass);
-            self.car.take(&mine);
+            if drove && let Some(c) = self.carried(i, &theirs) {
+                // From here on it slides over the disk, and no longer drives across it.
+                self.loose[slot].body.vs -= c;
+            }
+            if let Some(r) = ride {
+                self.car.take(&Body { vs: mine.vs - r, ..mine });
+            } else {
+                self.car.take(&mine);
+            }
             let high = self.traffic.vehicles[i].kind.size().1;
             self.car.jolt_on_road((mine.vx - before.0, mine.vs - before.1), high);
             if self.role == Role::Guided && !self.shoved.contains(&(i as u32)) {

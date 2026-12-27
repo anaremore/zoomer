@@ -61,6 +61,7 @@ impl Road {
         match self {
             Road::RoughSide => &ROUGH_SIDE_DECKS,
             Road::FinalApproach => &crate::airport::DECKS,
+            Road::HardDrive => &crate::harddrive::DECKS,
             _ => &[],
         }
     }

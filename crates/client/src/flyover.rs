@@ -159,7 +159,7 @@ fn shots(road: Road) -> Vec<[Spot; 4]> {
             [(-8.0, 4.0, 1935.0), (-6.0, 7.0, 1985.0), (44.0, 26.0, 2055.0), (58.0, 34.0, 2055.0)],
             [(10.0, 3.0, 2215.0), (8.0, 9.0, 2290.0), (0.0, 4.0, 2320.0), (-2.0, 2.0, 2400.0)],
         ],
-        Road::PuttPalace | Road::CutUp | Road::CarMeet | Road::Casino => &[],
+        Road::HardDrive | Road::PuttPalace | Road::CutUp | Road::CarMeet | Road::Casino => &[],
     };
     let start = [(-9.0, 2.6, GRID - 12.0), (-6.0, 7.0, GRID + 4.0), (0.0, 3.0, GRID + 40.0), (0.0, 2.0, GRID + 70.0)];
     let finish = [(-26.0, 15.0, hole - 95.0), (-17.0, 8.0, hole - 48.0), (0.0, 1.0, hole), (0.0, 3.0, hole)];

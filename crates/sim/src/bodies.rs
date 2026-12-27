@@ -465,6 +465,14 @@ impl Loose {
         b.yaw = wrap(b.yaw + b.spin * dt);
         b.x += b.vx * dt;
         b.s += b.vs / (1.0 - bend * b.x) * dt;
+        if self.wrecked.is_some() || self.empty.is_some() {
+            if let Some(c) = road.carry(b.x, b.s) {
+                b.s += c * dt;
+            }
+            if road == Road::HardDrive && let Some(more) = harddrive::sling(b.x, (was.1, b.s), b.vs, f32::MAX) {
+                b.vs += more;
+            }
+        }
         if down {
             b.off_pit_walls();
         } else {

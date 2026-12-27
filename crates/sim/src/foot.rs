@@ -116,6 +116,9 @@ impl Walker {
         self.x += self.vx * DT;
         self.y += self.vy * DT;
         self.s += self.vs / (1.0 - road.curvature(self.s) * self.x) * DT;
+        if let Some(c) = road.carry(self.x, self.s) {
+            self.s += c * DT;
+        }
         if road.floor(self.x, self.s) > self.y + quarry::STEP {
             // The face of a ledge.
             (self.x, self.s, self.vx, self.vs) = (was.0, was.1, 0.0, 0.0);

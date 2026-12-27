@@ -447,6 +447,15 @@ impl Car {
 
     /// Returns how it hit a barrier while touching one.
     pub(crate) fn step(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
+        let from = self.s;
+        let blow = self.go(input, boosting, road, harm, weather, dt);
+        if road == Road::HardDrive {
+            self.ride_disk(road, from, dt);
+        }
+        blow
+    }
+
+    fn go(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
         // A bike only has something to do with heights where there are any, or where it is too fast for a crest.
         if road.hilly() || !self.kind.is_bike() || self.fall.y > 0.0 || self.lifts_off(road) {
             return self.leap(input, boosting, road, harm, weather, dt);
@@ -531,7 +540,7 @@ impl Car {
             let punch = spec.punch.min(1.0 + forward.abs() * 0.05) * if boosting { 1.15 } else { 1.0 };
             let most = punch * self.kind.spec().grip * (1.0 - spec.front);
             drive = way * gas * (full * limp.power / reach * torque).min(most) * through;
-            if input.manual && self.gear > 0 && self.gear < limp.top_gear {
+            if input.manual && self.gear > 0 && self.gear < limp.top_gear && !crate::harddrive::throws(road, self.s) {
                 // Too low a gear for the speed holds it back much harder, until the back wheels
                 // lock up, and the engine doesn't take that for long.
                 let over = (revs - OVER_REV).max(0.0);

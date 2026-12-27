@@ -472,7 +472,7 @@ fn text(
             Label::Message if !(game.callouts.is_up() && w.phase == Phase::Playing && w.chase.is_some_and(|c| c.ending.is_none())) && let Some([Some(text), _]) = &chase => text.clone(),
             Label::Detail if let Some([_, Some(text)]) = &chase => text.clone(),
             _ if w.putt.is_some() && let Some(text) = putts(*label, &game, settings.units, waits.as_ref(), advice.as_deref()) => text,
-            Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
+            Label::Speed => units.speed(w.foot.map_or_else(|| over_ground(w), |f| f.pace())),
             Label::Gear if w.foot.is_some() => "on foot".into(),
             Label::Gear if w.disabled() => "broken down".into(),
             // A belt has no gears, and feet do the reversing.
@@ -965,4 +965,12 @@ fn panels(
         place.top = top;
     }
     ordinary.iter_mut().for_each(|mut v| _ = v.set_if_neq(show(!endless)));
+}
+
+/// How fast the player's car goes, also with the ground under it.
+fn over_ground(w: &sim::World) -> f32 {
+    match w.road.carry(w.car.x, w.car.s) {
+        Some(c) => (w.car.velocity_s() + c).hypot(w.car.velocity_x()),
+        None => w.car.speed.abs(),
+    }
 }
