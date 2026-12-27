@@ -110,6 +110,12 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   close by. Without `race` it compares their strokes with par. Traffic keeps to the outer lanes. Its look is in
   `crates/client/src/airport`: `mod.rs` has the light, from before sunrise to the morning behind the cargo plane, `hall.rs`, `apron.rs`,
   `hull.rs` and `runway.rs` the places, `jet.rs` the planes and `shows.rs` what moves and is heard.
+- Hard Drive: the disk, the ports and the blocks of data are the tables at the top of `crates/sim/src/harddrive.rs`. The disk
+  carries by the place alone, and the blocks on it go by the steps since the green light (`World::beat`), so nothing of
+  them is sent. Traffic the other way is in the cable between the ports and nowhere on the road: `World::vehicle` leaves it out.
+  `cargo run --release -p sim --example bots -- 20 coupe drive race` has bots drive it. Its look is all in
+  `crates/client/src/harddrive.rs`, and its shapes are in the list of `flicker.rs` through `samples` there. It is not finished and
+  in neither `Road::ALL` nor `Road::EVERY`: `cargo run -- --road 15 --race`.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Today's drive is not in the main menu yet: see `OPEN` in `crates/client/src/daily.rs`. The cards are `DECK` there, and the date alone decides which one it is. Two versions with
