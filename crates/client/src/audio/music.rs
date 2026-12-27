@@ -84,6 +84,7 @@ pub enum Folder {
     Studio,
     Hill,
     Airport,
+    Harddrive,
     /// Whatever the course is.
     Getaway,
     /// Between the events of a Party Night.
@@ -121,6 +122,7 @@ impl Folder {
             Folder::Studio => &["studio"],
             Folder::Hill => &["downhill"],
             Folder::Airport => &["airport"],
+            Folder::Harddrive => &["harddrive"],
             Folder::Getaway => &["getaway"],
             Folder::Party => &["party"],
             Folder::PartyWinner => &["party-winner"],
@@ -142,6 +144,7 @@ impl Folder {
             Folder::PuttEvening => Some(Folder::Putt),
             Folder::Putt | Folder::Quarry | Folder::Hill | Folder::Airport => Some(Folder::Beach),
             Folder::Studio => Some(Folder::Coast),
+            Folder::Harddrive => Some(Folder::Airport),
             Folder::CutUpCity => Some(Folder::Street),
             Folder::Mall => Some(Folder::Street),
             Folder::Casino => Some(Folder::Studio),

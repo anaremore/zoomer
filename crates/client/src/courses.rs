@@ -271,8 +271,7 @@ pub fn stage(road: Road) -> Stage {
         },
         Road::HardDrive => Stage {
             look: harddrive::look(),
-            // Until it has songs of its own.
-            music: Venue::Studio,
+            music: Venue::Harddrive,
             own: harddrive::OWN,
             build: harddrive::build,
             liven: harddrive::liven,
