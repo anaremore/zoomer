@@ -1,6 +1,6 @@
 //! How long the bot needs for a round of golf on each bike, over many rounds.
 //!
-//!     cargo run --release -p sim --example bots -- [rounds of each kind] [race] [quarry | studio | airport] [cars...]
+//!     cargo run --release -p sim --example bots -- [rounds of each kind] [race] [quarry | studio | airport | drive] [cars...]
 //!     cargo run --release -p sim --example bots -- trace CAR ROAD SEED
 
 use sim::{CarKind, DT, Event, Input, Mode, Phase, Road, TICK_RATE, World, airport};
@@ -138,7 +138,7 @@ fn main() {
     let mut words: Vec<String> = std::env::args().skip(1).collect();
     let mut says = |what: &str| words.iter().position(|w| w == what).map(|i| words.remove(i)).is_some();
     let mode = if says("race") { Mode::Race } else { Mode::Golf };
-    let only = [("quarry", Road::QuarryDrop), ("studio", Road::MovieStudio), ("airport", Road::FinalApproach)].into_iter().find(|(name, _)| says(name)).map(|(_, road)| road);
+    let only = [("quarry", Road::QuarryDrop), ("studio", Road::MovieStudio), ("airport", Road::FinalApproach), ("drive", Road::HardDrive)].into_iter().find(|(name, _)| says(name)).map(|(_, road)| road);
     let everything = says("all");
     let car = |word: &str| CarKind::EVERY.into_iter().find(|k| format!("{k:?}").to_lowercase() == word);
     if words.first().is_some_and(|w| w == "trace") {
@@ -151,7 +151,8 @@ fn main() {
     if kinds.is_empty() {
         kinds = CarKind::EVERY.into_iter().filter(|k| everything || k.is_bike()).collect();
     }
-    let roads = Road::ALL.into_iter().filter(move |r| only.map_or(Road::LEGENDARY.contains(r), |road| *r == road));
+    // One that is named needn't be in any menu yet.
+    let roads = Road::ALL.into_iter().filter(move |r| only.is_none() && Road::LEGENDARY.contains(r)).chain(only);
     let boards: Vec<(CarKind, Road, u64)> =
         kinds.iter().flat_map(|k| roads.clone().flat_map(move |r| (1..=rounds).map(move |s| (*k, r, s)))).collect();
     let next = AtomicUsize::new(0);
