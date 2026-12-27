@@ -10,6 +10,9 @@ pub const LONGEST_PIPE: f32 = 0.012;
 pub struct Tune {
     /// Hums instead of firing.
     pub electric: bool,
+    /// An electric one with a big motor at each axle: low and clean, it pulls hard and one hears it charge
+    /// under the brakes. See `Engine::drive`.
+    pub deep: bool,
     pub idle: f32,
     pub redline: f32,
     /// Speed of each gear at the redline, in m/s.
@@ -49,6 +52,7 @@ pub fn tune(kind: CarKind) -> Tune {
     // A free-revving flat six.
     let coupe = Tune {
         electric: false,
+        deep: false,
         idle: 950.0,
         redline: 7800.0,
         // Flat out without boost is about 67 m/s, which leaves top gear relaxed
@@ -180,16 +184,18 @@ pub fn tune(kind: CarKind) -> Tune {
             heft: 0.6,
             ..coupe
         },
-        // A stand-in until it has a voice of its own: the motor of the golf cart, an octave lower and with more weight.
+        // No engine at all: two motors that hum an octave and more below the golf cart's, from 46 Hz at a stop to
+        // 200 Hz flat out. It has no gears, so the note never stops rising while it pulls.
         CarKind::ChipShot => Tune {
             electric: true,
-            idle: 150.0,
+            deep: true,
+            idle: 60.0,
             redline: 4500.0,
             gears: &[95.0],
             crackle: 0.0,
             gear_whine: 0.0,
-            level: 0.75,
-            heft: 0.2,
+            level: 1.0,
+            heft: 0.45,
             ..coupe
         },
         // A sensible four, revved harder than it ever was before.

@@ -148,6 +148,10 @@ pub struct Engine {
     knock_band: Svf,
     knock_fade: f32,
     motor: [Sine; 4],
+    /// How much a deep motor charges at the moment, and its five partials.
+    charge: Smooth,
+    charge_ramp: Ramp,
+    drive: [Sine; 5],
     /// Silences everything here while the car is changed.
     hush: Ramp,
 }
@@ -205,6 +209,9 @@ impl Engine {
             knock_band: Svf::new(1750.0, 1.3, rate),
             knock_fade: (-1.0 / (0.0035 * rate)).exp(),
             motor: Default::default(),
+            charge: Smooth::new(0.0, 0.07, ticks),
+            charge_ramp: Ramp::default(),
+            drive: Default::default(),
             hush: Ramp::default(),
         };
         engine.fit(CarKind::default());
@@ -264,7 +271,11 @@ impl Engine {
         }
         self.crackle = if self.load_now > 0.55 { 0.0 } else { (self.crackle - dt * 0.9).max(0.0) };
 
-        self.rpm.aim(rpm * self.bend);
+        // A deep motor hums before it turns: 846 of these are its 44 Hz at a stop.
+        self.rpm.aim((rpm + if car.deep { 846.0 } else { 0.0 }) * self.bend);
+        // Braking turns its motors into dynamos, as long as there is speed to take.
+        let charges = car.deep && !d.neutral && d.brake > 0.1 && d.throttle < 0.1;
+        self.charge_ramp.aim(self.charge.tick(if charges { smoothstep(3.0, 14.0, d.speed) * alive } else { 0.0 }));
         self.width.aim(lerp(0.32, 0.105, self.load_now) / car.bite * 6.0 / car.banks.len() as f32);
         self.level.aim(lerp(0.3, 1.0, self.load_now) * lerp(0.55, 1.0, revs) * alive * car.level);
         let cutoff = 420.0 + 900.0 * revs + 3800.0 * self.load_now * lerp(0.25, 1.0, revs);
@@ -369,6 +380,9 @@ impl Engine {
             + vent * 0.55
             + whine * 0.008 * car.gear_whine * (0.3 + load) * level;
 
+        if car.deep {
+            return [self.drive(rpm, load, level, spool, rush) * hush; 2];
+        }
         if car.electric {
             // Motor, its overtones, and a low hum from the frame.
             let f = rpm * 0.13;
@@ -382,5 +396,81 @@ impl Engine {
 
         out.map(|side| (side * 0.75 + shared) * level * (1.0 + 0.25 * spool) * 0.7 + extra * 0.5)
             .map(|x| x * hush)
+    }
+
+    /// The Chip Shot: one low note and its whole multiples, so nothing in it beats or whines. Holding a speed leaves
+    /// little more than the note itself. Power brings in the upper ones and drives them into each other, which is
+    /// the pull. A boost lifts all of it by a tone, with current in the air and no whistle. Under the brakes it sinks
+    /// a third and goes soft: that is the charge.
+    fn drive(&mut self, rpm: f32, load: f32, level: f32, spool: f32, rush: f32) -> f32 {
+        let charge = self.charge_ramp.tick();
+        let f = rpm * 0.052 * (1.0 + 0.05 * load + 0.12 * spool) * (1.0 - 0.2 * charge);
+        let rate = self.rate;
+        let mut part = |i: usize, times: f32| self.drive[i].tick(f * times, rate);
+        let low = 0.20 * part(0, 0.5) + 0.42 * part(1, 1.0);
+        let upper = 0.17 * part(2, 2.0) + 0.10 * part(3, 3.0);
+        // The inverter, which only sings while it works.
+        let high = 0.09 * part(4, 6.0) * load * load;
+        let pull = load.max(spool);
+        let work = pull * pull;
+        let hum = ((low + upper * (0.15 + 0.85 * work) + high) * (1.0 + 1.3 * pull)).tanh();
+        // Standing, it is all but silent.
+        let turns = 0.2 + 0.8 * smoothstep(900.0, 1150.0, rpm);
+        (hum * level * (0.5 + 0.5 * work) + low * charge * 0.12) * turns * DEEP + rush * spool * 0.05
+    }
+}
+
+/// How loud a deep motor is beside the engines that fire.
+const DEEP: f32 = 0.52;
+
+
+#[cfg(test)]
+mod takes {
+    //! To listen to and to measure. Nothing here is checked by itself.
+
+    use std::{fs::File, io::Write, path::PathBuf};
+
+    use super::*;
+    use crate::audio::{horn::Horns, wav};
+
+    const RATE: usize = 48_000;
+
+    /// `ZOOMER_WAVS=<folder> cargo test -p zoomer engines_takes -- --ignored`: every car on the same drive of half a
+    /// minute, as its driver hears it. It stands, pulls away flat out, holds its top speed, brakes hard, cruises at
+    /// 30 m/s, boosts and stops. Then its horn, tapped and held.
+    #[test]
+    #[ignore]
+    fn engines_takes() {
+        let folder = PathBuf::from(std::env::var("ZOOMER_WAVS").expect("a folder"));
+        for kind in CarKind::EVERY {
+            let spec = kind.spec();
+            let (mut engine, mut horn) = (Engine::new(RATE as f32), Horns::new(RATE as f32));
+            let (mut speed, dt) = (0.0_f32, BLOCK as f32 / RATE as f32);
+            let seconds = 34;
+            let mut file = std::io::BufWriter::new(File::create(folder.join(format!("{:02}-{kind:?}.wav", kind as u8))).unwrap());
+            file.write_all(&wav::header(RATE as u32, (seconds * RATE) as u32)).unwrap();
+            for i in 0..seconds * RATE {
+                let t = i as f32 / RATE as f32;
+                if i % BLOCK == 0 {
+                    // About how the rules pull and brake, which is all that the sound needs.
+                    let (throttle, brake, boosting) = match t {
+                        _ if t < 1.0 => (0.0, 0.0, false),
+                        _ if t < 12.0 => (1.0, 0.0, false),
+                        _ if t < 15.0 => (0.0, 1.0, false),
+                        _ if t < 20.0 => (if speed < 30.0 { 0.6 } else { 0.25 }, 0.0, false),
+                        _ if t < 23.0 => (1.0, 0.0, true),
+                        _ => (0.0, 1.0, false),
+                    };
+                    let top = if boosting { spec.boost_top_speed } else { spec.top_speed };
+                    let pulls = if t >= 15.0 && t < 20.0 { (30.0 - speed).clamp(-2.0, 6.0) } else { spec.push * throttle * (1.0 - speed / top) };
+                    speed = (speed + (pulls - brake * 17.0 - 0.4) * dt).max(0.0);
+                    engine.control(&Drive { car: kind, speed, throttle, brake, boosting, ..Drive::default() });
+                    horn.control((kind, 0), (31.0..31.05).contains(&t) || (32.0..33.0).contains(&t), 1.0);
+                }
+                let [l, r] = engine.tick();
+                let honk = horn.tick();
+                file.write_all(&wav::frame([l + honk, r + honk])).unwrap();
+            }
+        }
     }
 }
