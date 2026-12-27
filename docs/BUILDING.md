@@ -110,10 +110,18 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   close by. Without `race` it compares their strokes with par. Traffic keeps to the outer lanes. Its look is in
   `crates/client/src/airport`: `mod.rs` has the light, from before sunrise to the morning behind the cargo plane, `hall.rs`, `apron.rs`,
   `hull.rs` and `runway.rs` the places, `jet.rs` the planes and `shows.rs` what moves and is heard.
-- Hard Drive: the disk, the ports and the blocks of data are the tables at the top of `crates/sim/src/harddrive.rs`. The disk
-  carries by the place alone, and the blocks on it go by the steps since the green light (`World::beat`), so nothing of
-  them is sent. Traffic the other way is in the cable between the ports and nowhere on the road: `World::vehicle` leaves it out.
-  `cargo run --release -p sim --example bots -- 20 coupe drive race` has bots drive it. Its look is all in
+- Hard Drive: the hill, the disk, the ports and the blocks of data are the tables at the top of `crates/sim/src/harddrive.rs`.
+  The disk carries by the place alone (`Road::carry`), and the blocks on it go by the steps since the green light
+  (`World::beat`), so nothing of them is sent. The rows of blocks on the way up the hill (`PINS`) stand still, and one that is
+  burst stays so, like a bale of straw. Whoever comes through all six without a touch is paid once (`Trick::Pin`). The hill
+  begins where a bend ends and has its top on the straight (`CLIMBS`, `FOOT`): cars that climb in a bend spin, and over a
+  sharp top in a bend the light ones came down on their sides. `cargo run --release -p sim --example drive -- 12 hill`
+  drives every car over it, as the bot does and with a boost that never ends; `falls` tells where on the course races go
+  wrong, `pins` who gets through the rows and `balls` where balls come to rest. Whoever judges where something can be
+  counts what the disk gave it: `Road::carried`, in `check.rs` and in `rooms.rs` of the server.
+  Traffic the other way is in the cable between the ports and nowhere on the road: `World::vehicle` leaves it out.
+  `cargo run --release -p sim --example bots -- 20 coupe drive race` has bots drive it, and `--example balance -- 24 "" drive`
+  compares the cars there. Its look is all in
   `crates/client/src/harddrive.rs`, and its shapes are in the list of `flicker.rs` through `samples` there. It is not finished and
   in neither `Road::ALL` nor `Road::EVERY`: `cargo run -- --road 15 --race`.
 - `crates/identity`: the player's key, and signed records of rounds.
