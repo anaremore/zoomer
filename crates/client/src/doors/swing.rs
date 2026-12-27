@@ -418,6 +418,9 @@ impl Recipe {
             None if remote => trim::loaded(car, paint, wear),
             None => trim::body(car, paint, wear),
         };
+        // Whoever drives it themselves has slim posts in the cabin, and the wide ones of the body apart from it.
+        let alone = self.club.is_none() && !remote;
+        let driven = rides::front_posts(car, &driven).filter(|_| alone).map_or(driven, |(_, rest)| rest);
         // A door that hangs or is gone is not there to be opened.
         let part = if self.want.left { Part::Left } else { Part::Right };
         let lost = self.damage.step(part) >= 2;
@@ -435,7 +438,9 @@ impl Recipe {
         let mut frame = drives.frame;
         let floors = seat::floors(car);
         let low = if self.club.is_some() { crew::LOWER } else { 0.0 };
-        footwell(&mut frame, &self.door, side, floors.0 - low, floors.1 - low);
+        if !self.door.own {
+            footwell(&mut frame, &self.door, side, floors.0 - low, floors.1 - low);
+        }
         let inside = (!kind.is_legend()).then(|| {
             let usual = if on_the_road { crate::garage::paint(car) } else { paint };
             let mut inside = Shape::new();
@@ -613,7 +618,9 @@ fn hang(
         let current = swing.rig.as_ref().is_some_and(|r| r.want == want);
         let made = doors.works.iter().find_map(|(w, work)| if let Work::Done(made) = work { (*w == want).then_some(made) } else { None });
         // One for those who drive themselves does until there is one for others.
-        let close = || doors.works.iter().find_map(|(w, work)| if let Work::Done(made) = work { (Want { remote, ..*w } == want).then_some(made) } else { None });
+        // Not for one whose posts are drawn apart from it, which that one would lack.
+        let posts = remote && rides::front_posts(want.kind.car(), &Shape::new()).is_some();
+        let close = || doors.works.iter().filter(|_| !posts).find_map(|(w, work)| if let Work::Done(made) = work { (Want { remote, ..*w } == want).then_some(made) } else { None });
         if !current && let Some(made) = made.or_else(|| close().filter(|_| swing.rig.is_none())) {
             take_down(&mut commands, &mut cars, swing.rig.take());
             swing.rig = set_up(&mut commands, &mut cars, &look, made, want, entity, (stands, club), door.leaves(swing.side, made.hinge, swing.share));

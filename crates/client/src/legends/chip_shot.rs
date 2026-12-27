@@ -8,8 +8,8 @@
 use super::*;
 use crate::{
     art::Facet,
-    folded::{Fold, Of, band, clip, is_some, middle},
-    rides::LINING,
+    folded::{Fold, Of, band, clip, inset, is_some, middle, normal},
+    panels::chip::CLOTH,
 };
 
 /// Raw steel, and beside it what its neighbors are when the car is not painted: the lighter planes that look up, the
@@ -176,14 +176,14 @@ fn body(paint: Rgb) -> Shape {
     nose(&mut c, &steel);
     mirrors(&mut c);
     let mut m = c.m;
-    // Whoever sits in it is seen: no glass, and the steel around the windows has an inside.
-    m.add(&greenhouse(&steel).opened(YD, LINING), Transform::IDENTITY);
+    // Whoever sits in it is seen: no glass, and the steel around the windows is covered inside as the room is.
+    m.add(&greenhouse(&steel).opened(YD, CLOTH[2]), Transform::IDENTITY);
     m.add(&chip(), Transform::IDENTITY);
     m.add(&fins(paint), Transform::IDENTITY);
     m
 }
 
-/// Both flanks with real arches, and three panels with dark gaps between them: the door is the middle one.
+/// Both flanks with real arches, and three panels with tight seams between them: the door is the middle one.
 fn sides(c: &mut Fold, steel: &Steel) {
     c.of(Of::Paint);
     for z in [ZF, ZR] {
@@ -209,32 +209,101 @@ fn sides(c: &mut Fold, steel: &Steel) {
     }
     flank(c, &[p(ZCH, 0.375), p(ZCH, top(ZCH)), p(ZF - 0.48, top(ZF - 0.48)), p(ZF - 0.48, 0.375)], steel);
     flank(c, &[p(ZR + 0.48, 0.385), p(ZR + 0.48, YD), p(ZT, YD), p(ZT, fold(ZT)), p(ZT - 0.074, 0.385)], steel);
-    for (from, to) in [(ZF + 0.48, DOOR.0 - 0.015), (DOOR.1 + 0.015, ZR - 0.48)] {
+    let ((d0, d1), (b0, b1), low) = (LEAF, (LEAF.0 - SEAM, LEAF.1 + SEAM), DOOR_LOW + HAIR);
+    for (from, to) in [(ZF + 0.48, b0), (b1, ZR - 0.48)] {
         flank(c, &[p(from, YB), p(from, YD), p(to, YD), p(to, YB)], steel);
     }
+    // What is under the door stays where it is.
+    flank(c, &[p(b0, YB), p(b0, low - SEAM), p(b1, low - SEAM), p(b1, YB)], steel);
     // Its handle is a slot cut into the steel.
-    let (door, h) = ([p(DOOR.0 + 0.015, YB), p(DOOR.0 + 0.015, YD), p(DOOR.1 - 0.015, YD), p(DOOR.1 - 0.015, YB)], HANDLE);
+    let (door, h) = ([p(d0, low), p(d0, YD), p(d1, YD), p(d1, low)], HANDLE);
     let row = band(&door, h.2, h.3, 1);
     for part in [band(&door, 0.0, h.2, 1), band(&door, h.3, 9.0, 1), band(&row, -9.0, h.0, 0), band(&row, h.1, 9.0, 0)] {
         flank(c, &part, steel);
     }
     c.sunk(&[side(h.0, h.2), side(h.1, h.2), side(h.1, h.3), side(h.0, h.3)], Vec3::X, 0.03, (Of::Lit, BLACK), BLACK, None);
-    // What is behind the gaps.
-    c.of(Of::Lit).poly(&[v(0.90, YB, -0.82), v(0.90, YD - 0.02, -0.82), v(0.90, YD - 0.02, DOOR.1 + 0.035), v(0.90, YB, DOOR.1 + 0.035)], BLACK, Vec3::X);
-    // Each gap is a dark slot with ends and a lid, or from close by and low down one would look along it and out again.
-    for seam in [DOOR.0, DOOR.1] {
-        let (from, to, top) = (seam - 0.035, seam + 0.035, YD - 0.02);
-        // Just inside the steel, which leans.
-        let at = |z: f32, y: f32| side(z, y) - Vec3::X * 0.004;
-        let end = |z: f32| [v(0.90, YB, z), at(z, YB), at(z, fold(z)), at(z, top), v(0.90, top, z)];
-        c.poly(&end(from), BLACK, Vec3::Z).poly(&end(to), BLACK, Vec3::NEG_Z);
-        c.poly(&[v(0.90, top, from), at(from, top), at(to, top), v(0.90, top, to)], BLACK, Vec3::NEG_Y);
-    }
+    edges(c, steel);
+    crate::panels::chip::door(c, LEAF, low);
+    c.of(Of::Paint);
 }
 
-/// The seams before and behind the door, which are 3 cm wide, and its handle: front, back, lower and upper edge.
-pub const DOOR: (f32, f32) = (-0.78, 0.135);
-const HANDLE: (f32, f32, f32, f32) = (-0.06, 0.08, 0.80, 0.835);
+/// The door is one solid thing, and so is the opening it leaves. Where the steel is cut it returns inwards, on the door
+/// with a thin dark seal behind it. The door has an underside, the opening a plate of steel to step over, and each seam
+/// is closed a little way in, so that it is one tight dark line and nobody looks through it.
+fn edges(c: &mut Fold, steel: &Steel) {
+    let ((d0, d1), (b0, b1), low) = (LEAF, (LEAF.0 - SEAM, LEAF.1 + SEAM), DOOR_LOW + HAIR);
+    // The steel that returns, and the seal.
+    const RETURN: f32 = 0.045;
+    const SEAL: f32 = 0.012;
+    // One end of the door or of the opening: across the car at `z`, from the cabin out to the steel and from `foot` up
+    // to the deck.
+    let end = |c: &mut Fold, z: f32, foot: f32, out: f32, sealed: bool| {
+        let x = |y: f32, back: f32| side(z, y).x - back;
+        let bend = fold(z);
+        for (a, b) in [(foot, bend), (bend, YD)] {
+            let strip = |c: &mut Fold, from: [f32; 2], to: [f32; 2], color: Rgb| {
+                c.poly(&[v(from[0], a, z), v(from[1], b, z), v(to[1], b, z), v(to[0], a, z)], color, Vec3::Z * out);
+            };
+            let within = if sealed { RETURN + SEAL } else { RETURN };
+            c.of(Of::Paint);
+            strip(c, [x(a, RETURN), x(b, RETURN)], [x(a, 0.0), x(b, 0.0)], steel.dark);
+            strip(c, [CW, CW], [x(a, within), x(b, within)], steel.cheek);
+            if sealed {
+                c.of(Of::Lit);
+                strip(c, [x(a, within), x(b, within)], [x(a, RETURN), x(b, RETURN)], BLACK);
+            }
+        }
+    };
+    end(c, d0, low, -1.0, true);
+    end(c, d1, low, 1.0, true);
+    end(c, b0, low - SEAM, 1.0, false);
+    end(c, b1, low - SEAM, -1.0, false);
+    c.of(Of::Paint);
+    for (z, out) in [(b0, 1.0), (b1, -1.0)] {
+        // Down to the plate, the opening is as deep as the floor is wide.
+        c.poly(&[v(INNER, low - SEAM, z), v(CW, low - SEAM, z), v(CW, low, z), v(INNER, low, z)], steel.cheek, Vec3::Z * out);
+    }
+    // The plate that one steps over, which is the top of what is under the door.
+    let plate = low - SEAM;
+    c.poly(&[v(INNER, plate, b0), side(b0, plate), side(b1, plate), v(INNER, plate, b1)], steel.light, Vec3::Y);
+    // The underside of the door.
+    c.of(Of::Lit).poly(&[v(INNER + 0.005, low, d0), side(d0, low), side(d1, low), v(INNER + 0.005, low, d1)], BLACK, Vec3::NEG_Y);
+    // The seams, closed just inside the steel: before and behind the door, under it, and in the deck. All of it is
+    // on the side of the opening, where it stays. No deeper, or one sees the steel of their walls from the side and
+    // not the dark.
+    const DEEP_IN: f32 = 0.004;
+    let at = |z: f32, y: f32| side(z, y) - Vec3::X * DEEP_IN;
+    for (from, to) in [(b0, d0 - HAIR * 1.5), (d1 + HAIR * 1.5, b1)] {
+        let bend = fold((from + to) / 2.0);
+        for (a, b) in [(plate, bend), (bend, YD)] {
+            c.poly(&[at(from, a), at(to, a), at(to, b), at(from, b)], BLACK, Vec3::X);
+        }
+        c.poly(&[v(CW - LIP, YD - DEEP_IN, from), v(edge(from), YD - DEEP_IN, from), v(edge(to), YD - DEEP_IN, to), v(CW - LIP, YD - DEEP_IN, to)], BLACK, Vec3::Y);
+        // And from inside, between the walls of the room.
+        c.of(Of::Indoors).poly(&[v(CW + 0.002, plate, from), v(CW + 0.002, plate, to), v(CW + 0.002, YD, to), v(CW + 0.002, YD, from)], BLACK, Vec3::NEG_X);
+        c.of(Of::Lit);
+    }
+    c.poly(&[at(b0, plate), at(b1, plate), at(b1, low - HAIR * 1.5), at(b0, low - HAIR * 1.5)], BLACK, Vec3::X);
+    c.of(Of::Paint);
+}
+
+/// Where the door is cut out of the car: a hair before its front edge and behind its back one, and under its lower
+/// edge. Its back edge follows the back of the cabin.
+pub const DOOR: (f32, f32) = (-0.78, ZC - 0.02);
+pub const DOOR_LOW: f32 = 0.324;
+const HAIR: f32 = 0.001;
+/// The door itself, and how wide the seams around it are.
+const LEAF: (f32, f32) = (DOOR.0 + HAIR, DOOR.1 - HAIR);
+const SEAM: f32 = 0.014;
+/// Where the wall of the room before the door ends, and how far out the floor of the room goes.
+pub const JAMB: f32 = LEAF.0 - SEAM;
+/// How far the front edge of the door goes on under the steel before it, and down over the seam under it.
+pub const TUCK: (f32, f32) = (0.08, SEAM - HAIR);
+const INNER: f32 = 0.795;
+/// Its handle: front, back, lower and upper edge.
+const HANDLE: (f32, f32, f32, f32) = (-0.21, -0.07, 0.80, 0.835);
+/// The middle of that, along the car and by height.
+pub const GRIP: (f32, f32) = ((HANDLE.0 + HANDLE.1) / 2.0, (HANDLE.2 + HANDLE.3) / 2.0);
 
 /// The floor, and one dark base that goes round the whole car: a chin that draws back under the nose, the sills, and
 /// the same at the tail.
@@ -305,11 +374,17 @@ fn hood(c: &mut Fold, steel: &Steel) {
     // In two, so that the middle can go where it would lie over the dashboard: see `hides`.
     flat(c, (0.0, COWL.0), (COWL.1, ZG));
     flat(c, (COWL.0, 9.0), (COWL.1, ZG));
-    flat(c, (CW, 9.0), (ZG, ZC));
+    // Beside the cabin it is the top of the door, which is as wide as that. It goes on a little way under the post and
+    // the sail, which stand a hair over it, so that nobody looks through under them.
+    for z in [(ZG, LEAF.0 - SEAM), LEAF, (LEAF.1 + SEAM, ZC)] {
+        flat(c, (CW - LIP, 9.0), z);
+    }
     flat(c, (0.74, 9.0), (ZC, ZT));
     flat(c, (0.0, 0.74), (Z1 - 0.08, ZT));
 }
 
+/// How far the deck goes in under the side glass.
+const LIP: f32 = 0.005;
 /// Half the width of the trench under the windscreen, and where it ends.
 const COWL: (f32, f32) = (0.86, ZG - 0.03);
 
@@ -324,14 +399,22 @@ fn greenhouse(steel: &Steel) -> Shape {
     c.poly(&[v(-front, YR0, ZR0), v(front, YR0, ZR0), v(back, YR1, ZC), v(-back, YR1, ZC)], steel.light, Vec3::Y);
     c.of(Of::Lit).poly(&[v(-CW, YD, ZC), v(CW, YD, ZC), v(back, YR1, ZC), v(-back, YR1, ZC)], BLACK, Vec3::Z);
     // And the same wall from inside.
-    c.of(Of::Indoors).poly(&[v(-CW, YD, ZC - 0.004), v(CW, YD, ZC - 0.004), v(back, YR1, ZC - 0.004), v(-back, YR1, ZC - 0.004)], LINING, Vec3::NEG_Z);
+    c.of(Of::Indoors).poly(&[v(-CW, YD, ZC - 0.004), v(CW, YD, ZC - 0.004), v(back, YR1, ZC - 0.004), v(-back, YR1, ZC - 0.004)], CLOTH[2], Vec3::NEG_Z);
     c.both = true;
     c.of(Of::Paint);
-    // The side glass ends in a slope.
-    let slope = ZC - 0.42;
-    let glass = [v(CW, YD, ZG), v(CW, YD, slope), v(back, YR1, ZC), v(front, YR0, ZR0)];
-    c.sunk(&glass, v(1.0, 0.3, 0.0), 0.018, (Of::Glass, BLACK), BLACK, Some((&[0.045, 0.05, 0.05, 0.07], &[steel.it], Of::Paint)));
-    c.poly(&[v(CW, YD, slope), v(CW, YD, ZC), v(back, YR1, ZC)], steel.it, v(1.0, 0.3, 0.0));
+    // The side glass ends in a slope. It has no frame along its lower edge, as the door under it has none: post, roof
+    // and sail stay where they are when that opens, and stand a hair over it.
+    let (slope, foot) = (ZC - 0.42, YD + 0.0003);
+    let glass = [v(CW, foot, ZG), v(CW, foot, slope), v(back, YR1, ZC), v(front, YR0, ZR0)];
+    let (out, inner) = (v(1.0, 0.3, 0.0), inset(&glass, &[0.0, 0.05, 0.05, 0.05]));
+    let deep = normal(&glass, out) * 0.018;
+    for i in 1..4 {
+        let j = (i + 1) % 4;
+        c.of(Of::Paint).poly(&[glass[i], glass[j], inner[j], inner[i]], steel.it, out);
+        let wall = [inner[i], inner[j], inner[j] - deep, inner[i] - deep];
+        c.of(Of::Lit).poly(&wall, BLACK, middle(&glass) - middle(&wall));
+    }
+    c.of(Of::Paint).poly(&[v(CW, foot, slope), v(CW, foot, ZC), v(back, YR1, ZC)], steel.it, out);
     c.m
 }
 

@@ -111,8 +111,8 @@ fn look(kind: CarKind) -> Look {
         CarKind::Woodie => light(Boulevard, WOOD, 0xF4E6C6, RUST, CHROME, Face::Deco, ["REV", "TIDE"]),
         CarKind::Albatross => Look { needle: ICE, font: Face::Stencil, ..dark(Cowl, 0x22305C, 0x14192B, ICE, ["REV", "MACH"]) },
         CarKind::Bogetta => light(Cowl, 0x1E5A4A, 0xFFF1D6, RUST, BRASS, Face::Deco, ["GIRI", "VIA"]),
-        // It has no dials: only what its steel and its seats are like is taken from here.
-        CarKind::ChipShot => dark(Twin, chip::SLAB[2], INK, RUST, ["", ""]),
+        // It has no dials: only what its room and its seats are like is taken from here.
+        CarKind::ChipShot => dark(Twin, chip::CLOTH[2], INK, chip::WOOD[1], ["", ""]),
         _ => dark(Twin, 0x2F2848, INK, RUST, ["REV", "SPEED"]),
     }
 }
@@ -142,6 +142,8 @@ pub fn perch(kind: CarKind) -> (Vec3, f32) {
         (CarKind::ShotCaller, _) => (v(0.40, DECK, -1.00), 1.15),
         // Its hood is as high as the dashboard.
         (CarKind::Muscle, _) => (v(0.58, DECK + 0.012, -1.00), 1.15),
+        // Beside its screen, on a dashboard that is lower than the others.
+        (CarKind::ChipShot, _) => (chip::PERCH - crate::garage::fit(kind).eye.with_z(0.0), 1.0),
         // The hood of a narrow one falls away too soon, so it stands where the edge of the door begins.
         (_, Family::Cowl) => {
             let w = crate::garage::hollow(kind).map_or(0.30, |h| h.0);
@@ -161,9 +163,9 @@ pub fn shade(color: Rgb, by: f32) -> Rgb {
 pub fn covers(kind: CarKind, paint: Rgb) -> (Rgb, Rgb, Rgb) {
     let it = look(kind);
     let low = shade(it.shell, 0.72);
-    // Its one warm color, whatever the steel outside is painted.
+    // Off-white, whatever the steel outside is painted.
     if kind == CarKind::ChipShot {
-        return (it.shell, chip::RUST, shade(chip::RUST, 0.74));
+        return (it.shell, chip::CLOTH[0], chip::CLOTH[2]);
     }
     let (cover, seam) = match it.family {
         Family::Twin | Family::Cab => (paint, low),

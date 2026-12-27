@@ -24,6 +24,10 @@ pub fn build(kind: CarKind, paint: Rgb) -> Shape {
     if kind.is_bike() || kind == CarKind::GolfCart {
         return m;
     }
+    if kind == CarKind::ChipShot {
+        // Its room is one piece, and only the seats are left to stand in it.
+        return panels::chip::seats(seat::chair(kind));
+    }
     let (room, eye) = (seat::room(kind), garage::fit(kind).eye);
     let (shell, cover, seam) = panels::covers(kind, paint);
     m.indoors();
