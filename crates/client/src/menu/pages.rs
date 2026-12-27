@@ -2561,9 +2561,10 @@ fn voice(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
 }
 
 fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
-    let limit = wheel::limiter::UNKNOWN_FORCE * 100.0;
+    let strong = v.wheel.rim != wheel::Rim::Other;
     let wheel = match (&v.wheel.device, &v.wheel.error) {
-        (Some(name), None) if v.wheel.force_feedback => format!("{name}, with force feedback"),
+        (Some(name), None) if v.wheel.force_feedback && strong => format!("{name}, with force feedback"),
+        (Some(name), None) if v.wheel.force_feedback => format!("{name}, with at most {:.0}% of the motor's power, to be safe", wheel::limiter::UNKNOWN_FORCE * 100.0),
         (Some(name), None) => format!("{name}, without force feedback"),
         (Some(name), Some(e)) => format!("{name}. {e}"),
         (None, Some(e)) => format!("{e}. The keyboard works."),
@@ -2609,7 +2610,7 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         ],
     );
     let label = |t: &str| medium(t, 20.0, CREAM);
-    let mut live = column(12.0).fill(INK.with_alpha(0.6)).kids([
+    let mut live = column(6.0).fill(INK.with_alpha(0.6)).kids([
         line(12.0).kids([
             label("Steering"),
             steering,
@@ -2623,16 +2624,10 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         medium("", 20.0, CREAM).spot(Spot::Live(Live::Buttons)),
         medium(wheel, 20.0, DIM).wrap(850.0),
     ]);
-    live.node.padding = UiRect::axes(px(16), px(12));
+    live.node.padding = UiRect::axes(px(16), px(8));
     let mut all = if v.wheel.device.is_some() {
         vec![
             knob(Knob::WheelStrength, "Wheel strength"),
-            medium(
-                format!("All of the motor's power on a Logitech G29, G920 or G923. Other wheels get {limit:.0}% at most."),
-                20.0,
-                DIM,
-            )
-            .inset(),
             knob(Knob::WheelCentering, "Return to center"),
             knob(Knob::WheelRange, "Turn for full steering"),
             rows.choice(Id::SwapPedals, "Swap gas and brake", on_off(v.settings.swap_pedals)),
