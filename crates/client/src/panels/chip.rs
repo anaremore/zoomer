@@ -138,10 +138,6 @@ fn room(ahead: f32, driven: bool) -> Shape {
     // The one before the door reaches over most of the seam, so that the band is all but whole where the door begins.
     lined(&mut c, (v(HALF, 0.0, glass), v(HALF, 0.0, JAMB + 0.010)), Vec3::NEG_X, &wall(DOOR_LOW), &WALL, (false, true));
     lined(&mut c, (v(0.0, 0.0, BACK), v(HALF, 0.0, BACK)), Vec3::NEG_Z, &wall(FLOOR), &WALL, (false, true));
-    let skin = DASHES.map(|color| (color, color));
-    let run = (v(0.0, 0.0, glass), v(HALF, 0.0, glass));
-    lined(&mut c, run, Vec3::Z, &DASH[..2], &skin[..1], (false, false));
-    lined(&mut c, run, Vec3::Z, &DASH[2..], &skin[2..], (false, false));
     console(&mut c, glass);
     if driven {
         // Where the sill of the body would be, and the cases of its mirrors: `mirror` draws their glass.
@@ -159,8 +155,18 @@ fn room(ahead: f32, driven: bool) -> Shape {
     let flat = |c: &mut Fold, x: (f32, f32), z: (f32, f32), y: f32, color: Rgb| {
         c.poly(&[v(x.0, y, z.0), v(x.1, y, z.0), v(x.1, y, z.1), v(x.0, y, z.1)], color, Vec3::Y);
     };
-    for (x, z) in [((-HALF, x0), (z0, z1)), ((x0, x1), (z0, tray.0)), ((x0, x1), (tray.1, z1)), ((x1, HALF), (z0, z1))] {
-        flat(&mut c, x, z, TOP, DASHES[1]);
+    // All of the dashboard is cut where the tray is, so that its parts meet corner to corner. Where a corner lies on
+    // the edge of the next part, one looks through between the two in dots.
+    let (across, skin) = ([-HALF, x0, x1, 0.0, HALF], DASHES.map(|color| (color, color)));
+    for (i, x) in across.windows(2).enumerate() {
+        let run = (v(x[0], 0.0, glass), v(x[1], 0.0, glass));
+        lined(&mut c, run, Vec3::Z, &DASH[..2], &skin[..1], (false, false));
+        lined(&mut c, run, Vec3::Z, &DASH[2..], &skin[2..], (false, false));
+        for (j, z) in [z0, tray.0, tray.1, z1].windows(2).enumerate() {
+            if (i, j) != (1, 1) {
+                flat(&mut c, (x[0], x[1]), (z[0], z[1]), TOP, DASHES[1]);
+            }
+        }
     }
     flat(&mut c, (x0, x1), tray, sunk, BLACK);
     for (z, out) in [(tray.0, 1.0), (tray.1, -1.0)] {

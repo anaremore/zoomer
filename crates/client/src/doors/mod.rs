@@ -49,12 +49,15 @@ pub struct Door {
     pub arch: Option<(f32, f32)>,
     /// Its body brings the edges of the cut, the inside of the door and the sill, so none of them are made here.
     pub own: bool,
+    /// How far its front edge goes on under the body before it, and down over the seam under it, for a flank that
+    /// leans in more than its hinges do.
+    pub tuck: (f32, f32),
 }
 
 /// `club` is for the lowriders of the car club, which only drive like ordinary cars. None for those that
 /// people climb into over the side. The numbers are those of the seams in each car's body.
 pub fn door(kind: CarKind, club: bool) -> Option<Door> {
-    let hinged = |z, y, inner, mirror, grip| Door { way: Way::Hinged, z, y, inner, mirror, grip, arch: None, own: false };
+    let hinged = |z, y, inner, mirror, grip| Door { way: Way::Hinged, z, y, inner, mirror, grip, arch: None, own: false, tuck: (0.0, 0.0) };
     Some(match kind {
         _ if club => hinged((-0.62, 0.62), (0.232, 0.81), 0.74, 0.81, (0.42, 0.72)),
         CarKind::Coupe => hinged((-0.52, 0.66), (0.285, 0.83), 0.80, 0.855, (0.5, 0.67)),
@@ -76,8 +79,8 @@ pub fn door(kind: CarKind, club: bool) -> Option<Door> {
         // Its top is the deck beside the cabin, which opens with it, and it is as thick as that is wide: all of it down
         // to its armrest is cut out with it.
         CarKind::ChipShot => {
-            use crate::legends::chip_shot::{DOOR, DOOR_LOW, GRIP};
-            Door { own: true, ..hinged(DOOR, (DOOR_LOW, 0.9202), 0.74, 9.0, GRIP) }
+            use crate::legends::chip_shot::{DOOR, DOOR_LOW, GRIP, TUCK};
+            Door { own: true, tuck: TUCK, ..hinged(DOOR, (DOOR_LOW, 0.9202), 0.74, 9.0, GRIP) }
         }
         CarKind::GolfCart | CarKind::Bogetta | CarKind::Albatross => return None,
         CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => return None,
@@ -207,6 +210,9 @@ pub fn cut(whole: &Shape, it: &Door, side: f32) -> Cut {
             rims(&mut leaf, &facets, it, side, z, false);
             lining(&mut leaf, &facets, it, side, z);
         }
+        if it.tuck.0 > 0.0 && z.0 == it.z.0 {
+            tuck(&mut leaf, &facets, it, side);
+        }
         let mut local = Shape::new();
         // The second half hangs on the first one.
         local.add(&leaf, Transform::from_xyz(-side * hinge, 0.0, -z.0));
@@ -231,6 +237,36 @@ fn rims(m: &mut Shape, skin: &[Facet], it: &Door, side: f32, z: (f32, f32), fram
             }
             if frame { m.quad(a, b, deep(b), deep(a), FLOOR) } else { m.quad(b, a, deep(a), deep(b), SEAL) };
         }
+    }
+}
+
+/// The front edge of a door goes on under the body before it, a little way in from the metal. Where the flank leans in
+/// under its fold, the open door stands away from the body there, and one would look through beside its hinges.
+fn tuck(m: &mut Shape, skin: &[Facet], it: &Door, side: f32) {
+    const IN: f32 = 0.008;
+    let ahead = Vec3::Z * it.tuck.0;
+    // Seen from before the car, and from the seat.
+    let mut both = |a: Vec3, b: Vec3| {
+        m.quad(a, b, b - ahead, a - ahead, SEAL).quad(b, a, a - ahead, b - ahead, SEAL);
+    };
+    let mut lowest: Option<[Vec3; 2]> = None;
+    for f in skin.iter().filter(|f| f.way().x * side > 0.2) {
+        for k in 0..3 {
+            let [a, b] = [f.at[k], f.at[(k + 1) % 3]];
+            if (a.z - it.z.0).abs() > 2e-3 || (b.z - it.z.0).abs() > 2e-3 {
+                continue;
+            }
+            let [a, b] = [a, b].map(|p| p - Vec3::X * side * IN);
+            both(a, b);
+            let [low, high] = if a.y < b.y { [a, b] } else { [b, a] };
+            if high.y - low.y > 1e-3 && lowest.is_none_or(|l| low.y < l[0].y) {
+                lowest = Some([low, high]);
+            }
+        }
+    }
+    // It goes on down as the flank leans, over the seam under the door, or one sees the sill through under it.
+    if let Some([low, high]) = lowest {
+        both(low, low + (low - high) / (high.y - low.y) * it.tuck.1);
     }
 }
 

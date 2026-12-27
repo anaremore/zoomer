@@ -269,15 +269,16 @@ fn edges(c: &mut Fold, steel: &Steel) {
     // The underside of the door.
     c.of(Of::Lit).poly(&[v(INNER + 0.005, low, d0), side(d0, low), side(d1, low), v(INNER + 0.005, low, d1)], BLACK, Vec3::NEG_Y);
     // The seams, closed just inside the steel: before and behind the door, under it, and in the deck. All of it is
-    // on the side of the opening, where it stays.
-    const DEEP_IN: f32 = 0.015;
+    // on the side of the opening, where it stays. No deeper, or one sees the steel of their walls from the side and
+    // not the dark.
+    const DEEP_IN: f32 = 0.004;
     let at = |z: f32, y: f32| side(z, y) - Vec3::X * DEEP_IN;
     for (from, to) in [(b0, d0 - HAIR * 1.5), (d1 + HAIR * 1.5, b1)] {
         let bend = fold((from + to) / 2.0);
         for (a, b) in [(plate, bend), (bend, YD)] {
             c.poly(&[at(from, a), at(to, a), at(to, b), at(from, b)], BLACK, Vec3::X);
         }
-        c.poly(&[v(CW, YD - DEEP_IN, from), v(edge(from), YD - DEEP_IN, from), v(edge(to), YD - DEEP_IN, to), v(CW, YD - DEEP_IN, to)], BLACK, Vec3::Y);
+        c.poly(&[v(CW - LIP, YD - DEEP_IN, from), v(edge(from), YD - DEEP_IN, from), v(edge(to), YD - DEEP_IN, to), v(CW - LIP, YD - DEEP_IN, to)], BLACK, Vec3::Y);
         // And from inside, between the walls of the room.
         c.of(Of::Indoors).poly(&[v(CW + 0.002, plate, from), v(CW + 0.002, plate, to), v(CW + 0.002, YD, to), v(CW + 0.002, YD, from)], BLACK, Vec3::NEG_X);
         c.of(Of::Lit);
@@ -296,6 +297,8 @@ const LEAF: (f32, f32) = (DOOR.0 + HAIR, DOOR.1 - HAIR);
 const SEAM: f32 = 0.014;
 /// Where the wall of the room before the door ends, and how far out the floor of the room goes.
 pub const JAMB: f32 = LEAF.0 - SEAM;
+/// How far the front edge of the door goes on under the steel before it, and down over the seam under it.
+pub const TUCK: (f32, f32) = (0.08, SEAM - HAIR);
 const INNER: f32 = 0.795;
 /// Its handle: front, back, lower and upper edge.
 const HANDLE: (f32, f32, f32, f32) = (-0.21, -0.07, 0.80, 0.835);
@@ -371,14 +374,17 @@ fn hood(c: &mut Fold, steel: &Steel) {
     // In two, so that the middle can go where it would lie over the dashboard: see `hides`.
     flat(c, (0.0, COWL.0), (COWL.1, ZG));
     flat(c, (COWL.0, 9.0), (COWL.1, ZG));
-    // Beside the cabin it is the top of the door, which is as wide as that.
+    // Beside the cabin it is the top of the door, which is as wide as that. It goes on a little way under the post and
+    // the sail, which stand a hair over it, so that nobody looks through under them.
     for z in [(ZG, LEAF.0 - SEAM), LEAF, (LEAF.1 + SEAM, ZC)] {
-        flat(c, (CW, 9.0), z);
+        flat(c, (CW - LIP, 9.0), z);
     }
     flat(c, (0.74, 9.0), (ZC, ZT));
     flat(c, (0.0, 0.74), (Z1 - 0.08, ZT));
 }
 
+/// How far the deck goes in under the side glass.
+const LIP: f32 = 0.005;
 /// Half the width of the trench under the windscreen, and where it ends.
 const COWL: (f32, f32) = (0.86, ZG - 0.03);
 
@@ -398,7 +404,7 @@ fn greenhouse(steel: &Steel) -> Shape {
     c.of(Of::Paint);
     // The side glass ends in a slope. It has no frame along its lower edge, as the door under it has none: post, roof
     // and sail stay where they are when that opens, and stand a hair over it.
-    let (slope, foot) = (ZC - 0.42, YD + 0.0005);
+    let (slope, foot) = (ZC - 0.42, YD + 0.0003);
     let glass = [v(CW, foot, ZG), v(CW, foot, slope), v(back, YR1, ZC), v(front, YR0, ZR0)];
     let (out, inner) = (v(1.0, 0.3, 0.0), inset(&glass, &[0.0, 0.05, 0.05, 0.05]));
     let deep = normal(&glass, out) * 0.018;
