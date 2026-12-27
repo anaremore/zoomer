@@ -68,7 +68,7 @@ No clock and no finish line. Park, show what you drive, and walk around with you
   </tr>
 </table>
 
-## Eight courses
+## Nine courses
 
 <table>
   <tr>
@@ -88,7 +88,8 @@ No clock and no finish line. Park, show what you drive, and walk around with you
     <td width="50%" valign="top"><img src="docs/pictures/final-approach.jpg" width="100%" alt="A jet touches down on the runway right behind a car"><br><b>Final Approach</b><br>Through an airport and onto the runway. It is in use.</td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/pictures/rain.jpg" width="50%" alt="Rain, gray sky and spray behind the car"><br><b>Any of them in the rain</b><br>Less grip. More to look at.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/hard-drive.jpg" width="100%" alt="A wedge of steel drives towards a ramp, under a huge bug made of pixels"><br><b>Hard Drive</b><br>Through an old computer, over a disk that spins. It has a bug.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/rain.jpg" width="100%" alt="Rain, gray sky and spray behind the car"><br><b>Any of them in the rain</b><br>Less grip. More to look at.</td>
   </tr>
 </table>
 

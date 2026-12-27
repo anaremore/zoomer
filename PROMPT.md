@@ -176,8 +176,8 @@ modes, so a silly car is never a wrong choice. No test holds them to it, so meas
 bot after changing a car. Decided: the bus may stay 5-6% slower since damage came. Every car has its own engine and horn sound, and
 the police car also has a siren with flashing lights. Other players hear them too.
 
-Each of the first five courses has one legendary car that belongs to its theme and is found nowhere else. Quarry
-Drop, Movie Studio and Final Approach have none, and a new course doesn't need one. For those cars:
+Each of the first five courses and Hard Drive has one legendary car that belongs to its theme and is found nowhere else.
+Quarry Drop, Movie Studio and Final Approach have none, and a new course doesn't need one. For those cars:
 - Exactly one drives in the traffic of its course, not in every round, at a different
   place each time. It has its own body, paint, engine, horn and a small light or shine
   that gives it away from afar. The commentator hints when it is near.
@@ -203,10 +203,9 @@ Drop, Movie Studio and Final Approach have none, and a new course doesn't need o
   hydraulics. Midnight Spiral: "The Dogleg", a wide white drift car with a lime light
   underneath. Beach Boulevard: the "Sandpiper", a wood-panelled surf wagon whose boards
   fly off the roof.
-- A sixth is built and waits for its course: "The Chip Shot" of Hard Drive, which is in no menu yet. A wedge of bare
-  steel, and the only electric one: five thick cooling fins on a black chip with golden legs are where an engine would
-  be. Ada Ptor drives it. Until Hard Drive opens, nobody can win it,
-  no list shows it and Party Night deals it to nobody.
+- The sixth came with its course: "The Chip Shot" of Hard Drive. A wedge of bare steel, and the only electric one:
+  five thick cooling fins on a black chip with golden legs are where an engine would be. Ada Ptor drives it. The car
+  of a course that is in no menu yet waits for it: nobody can win it, no list shows it and Party Night deals it to nobody.
 
 Collisions are real physics for everything on the road: position, angle, speed and
 weight decide who goes where, and wrecks can take others with them. A bus shoves cars
@@ -257,7 +256,7 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   in a ball's path without time to see it.
 
 ## Courses
-- Eight courses, each with a theme of its own: see the table in docs/LOOK.md. Road shape and
+- Nine courses, each with a theme of its own: see the table in docs/LOOK.md. Road shape and
   width follow the theme.
 - Decided: every course is 3,000 m, a drive of about 1 to 2.5 minutes. Traffic flows both ways, on
   three lanes each. Courses are fully enclosed, with clear edges.
@@ -940,6 +939,10 @@ In this order, after the first release:
    - Final Approach: across an airport and onto a runway in use. Made: `Road::FinalApproach`. The two lanes in the middle belong
      to the airport: a baggage belt with suitcases, two ramps, and a jet that lands among the cars every 24 seconds. The road
      goes through a cargo plane, and the sun comes up while one is inside.
+   - Hard Drive: through an old computer. Made: `Road::HardDrive`. The middle and the left lanes run over a disk that turns
+     and takes everything along, with blocks of data on it, and throws it off at its end. Before it a hill with six rows
+     of blocks to thread, behind it a ramp under a bug. Traffic the other way goes through a cable below the disk. It has
+     a legendary car, the Chip Shot.
    - Avalanche Pass: a steep mountain road in snow, with something big coming down behind.
    - Drawbridge Bay: bridges that open, to jump or to wait for.
    - Aircraft Carrier: a short deck, a catapult, and a ball that must not go into the sea.

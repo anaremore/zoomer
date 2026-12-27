@@ -125,8 +125,7 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   `crates/client/src/harddrive.rs`, and its shapes are in the list of `flicker.rs` through `samples` there. `harddrive/place.rs`
   is the start, the finish, the last hole, the boards beside the road (`BOARDS`: few, and far from each other) and the people
   on their decks, `harddrive/shows.rs` what is said and heard. What comes out of the port shows as pixels only to whoever
-  still drives towards it (`sent`). It is not finished and
-  in neither `Road::ALL` nor `Road::EVERY`: `cargo run -- --road 15 --race`.
+  still drives towards it (`sent`). `cargo run -- --road 15 --race` drives it.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Today's drive is not in the main menu yet: see `OPEN` in `crates/client/src/daily.rs`. The cards are `DECK` there, and the date alone decides which one it is. Two versions with
@@ -187,9 +186,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 - Legendary cars: `Road::legend` says which belongs to a course, `crates/client/src/legends`
   holds the bodies of four of them and all six drivers, `people/lines.txt` what they say. `Road::LEGENDARY` are the five
   courses that had one when their rounds were written down, and never grows. `Road::WITH_LEGEND` are all that have one, also
-  Hard Drive. A car whose course is in no menu yet waits (`CarKind::is_out`): no list shows it and nobody is dealt it, but
-  `--car 20` drives it. The day Hard Drive is in `Road::ALL` the Chip Shot is out by itself: then `VERSION` goes up, and
-  the feat in `feats.rs` says "five" and not "all five".
+  Hard Drive, whose Chip Shot came out with it. A car whose course is in no menu yet waits (`CarKind::is_out`): no list
+  shows it and nobody is dealt it, but `--car` with its number drives it. The feat in `feats.rs` is for any five.
   After changing any car, `cargo run --release -p sim --example balance -- 24` has the bot
   drive every car on every course and prints how far each is from the average.
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.

@@ -83,6 +83,22 @@ The last 800 m of this course are a runway, and a jet lands on it every 24 secon
 Before that, the belt in the baggage hall carries cars and balls along the middle, and the suitcases on it are in the way. On the
 apron a jet engine blows across the road from the left every 12 seconds. It moves a ball in the air a lot more than a car.
 
+## The disk on Hard Drive
+
+Behind the hill the road runs over a disk that turns, for 700 m and half way round. It takes along whatever is on it, cars,
+people and balls, at nearly 60 mph, and its end throws you off with that speed on top of your own.
+
+- **Where it carries:** the middle and the two lanes on the left, which have no traffic there. The two lanes on the right are
+  beside the disk and stand still, with the traffic.
+- **Blocks of data** ride on it in rows, and each row leaves a way through. Driving into one costs speed, never the car, and
+  it is back when the disk has turned once. A ball that hits one loses a third of its speed.
+- **A ball that is slow** stays on the disk and is let go at its end, where a car can reach it.
+
+Before that, the same blocks stand still in six rows on the way up the hill, with one free place in each: the first, the
+second, the third, and all of that again. Whoever comes through all six without a touch, faster than 67 mph, gets 300 style
+points, once in a round. A block that was burst there stays burst. Two ramps are in the middle of the road: the first
+over loose bits that slow you down, the second under a bug.
+
 ## Style points
 
 They buy things in the shop, and nothing in there makes you faster, except that a bike rides like a bike. What you buy fits
@@ -95,6 +111,7 @@ them. You earn points in every mode, for driving close and for doing well at wha
 - **Getaway:** the robber for swapping cars unseen, slipping away and every bag that gets out; the police for being
   there at the arrest, for closing in from two sides and for loot that falls out.
 - **Final Approach:** passing a suitcase on the belt closely, and being between the wheels of the jet when it lifts off.
+- **Hard Drive:** all six rows of blocks before the hill without a touch.
 - **Cut Up:** near misses and cuts, times your combo. A touch ends the combo. The third touch of a car or wall sets your
   points back to zero, but the best stretch of the run still counts. A crash ends the run. With friends: whoever goes
   through the same gap within four seconds of each other gets extra points, both of them. Every lap of 4 km is another
@@ -143,7 +160,7 @@ from the side can tip a car onto its side or roof, on any road. Tall ones like t
 low and wide ones, and the golf cart sooner than anything. Small knocks only make it rock.
 
 In Movie Studio the fronts of houses that have fallen over are as solid as walls.
-On the roads with ramps and ledges (Quarry Drop, Movie Studio, Final Approach and Downhill) a car also keeps turning in the air the way it
+On the roads with ramps and ledges (Quarry Drop, Movie Studio, Final Approach, Hard Drive and Downhill) a car also keeps turning in the air the way it
 left the ground. Drive off a ramp straight and you land on your wheels. Drive off its banked side and the car rolls: a
 little, and it falls back onto its wheels, but too much, and it doesn't.
 
