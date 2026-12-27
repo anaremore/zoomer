@@ -278,8 +278,9 @@ the wheel's arrows, and let go. A short tap does the last one again, or ends a d
 - What is where on the wheel is up to you: Driver, Emotes. Every dance you own can go on it.
 - If the right stick is also your button to talk, it still is. The wheel then only opens when you tilt it.
 
-- The five legendary cars have moves of their own, at the end of the wheel while you drive one: flames, a parachute, a
-  picnic, a wave, and the Shot Caller's hop, lights and trunk. They change nothing about how the car drives.
+- The legendary cars have moves of their own, at the end of the wheel while you drive one: flames, a parachute, a
+  picnic, a wave, the Shot Caller's hop, lights and trunk, and the fins of the Chip Shot. They change nothing about how
+  the car drives.
 
 ## Being heard
 

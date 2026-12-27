@@ -135,6 +135,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   of them are drawn in `emotes/pictures.rs`. New ones and new dances also count in `protocol::GESTURES` and `DANCES`.
   `cargo run -- --emotes DIR --moments "0.6 1.4"` takes pictures of all of them at the wheel, with `--on-foot` standing, and
   with `--open` of the wheel. `--only "wave dance:robot"` picks some.
+  What a car does is a `Trick` in `emotes/cars.rs`, always added at the end. One that moves a part of the body takes it out of
+  the finished car for as long as it lasts: see `emotes/overclock.rs`. `--emotes DIR --car 20 --only car:overclock` takes pictures of one.
 - Whoever is thrown through the air is a rag doll (`crates/client/src/ragdoll`), at most six at once. That is only how
   it looks: players are pulled to where the rules have them, and nothing of it is sent. `flung=`, `meets=` and `evict`
   of `--postcards` stage it. `cargo test --release -p zoomer what_it_costs -- --ignored --nocapture` measures them.
@@ -166,7 +168,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 - Other players get to see how often somebody cut up traffic (exact up to 99, then in hundreds), and the looks of the last player they beat,
   only if the bobble head that shows it is on. The game sends nothing of it otherwise.
 - Legendary cars: `Road::legend` says which belongs to a course, `crates/client/src/legends`
-  holds the bodies of three of them and all five drivers, `people/lines.txt` what they say.
+  holds the bodies of four of them and all six drivers, `people/lines.txt` what they say. `Road::LEGENDARY` are the five
+  courses whose car can be won today, and `Road::WITH_LEGEND` those and Hard Drive, whose Chip Shot waits for it.
   After changing any car, `cargo run --release -p sim --example balance -- 24` has the bot
   drive every car on every course and prints how far each is from the average.
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.
@@ -221,6 +224,14 @@ of about 13 minutes, and the lines beginning with `night:` have to be the same i
 
 writes what they are like when somebody passes, far away, in a tunnel, after a crash and so on, with each of the three settings.
 `voices_cost` prints how long that takes. Where voices come from is in `audio/around.rs`, what is done to them in `audio/voices.rs`.
+
+## Sounds of engines
+
+    ZOOMER_WAVS=<folder> cargo test -p zoomer engines_takes -- --ignored
+
+writes every car on the same drive of half a minute, as its driver hears it: standing, pulling away, flat out, braking,
+cruising and on a boost, and then its horn. A new car should be about as loud as the others in each of those, and have
+next to nothing above 2.5 kHz. The numbers of a car are its `Tune` in `audio/garage.rs`, and its horn is in `audio/horn.rs`.
 
 ## Sounds of Putt Palace
 
