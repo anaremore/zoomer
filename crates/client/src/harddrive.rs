@@ -666,7 +666,7 @@ fn antenna_at(i: usize, mood: &Mood, t: f32) -> Transform {
     let every = [4.3, 5.9][i];
     let twitch = (1.0 - ((t + 3.1 * i as f32) % every / 0.3 - 1.0).abs()).max(0.0) * (1.0 - mood.startled) * (1.0 - mood.ducks);
     let turned = 0.6 * mood.ducks - 0.5 * mood.startled - 0.22 * twitch;
-    let foot = Vec3::new(if i == 0 { -4.5 } else { 4.5 } * PIXEL, BUG.top, 9.3);
+    let foot = Vec3::new(if i == 0 { -4.5 } else { 4.5 } * PIXEL, BUG.top, 9.4);
     Transform::from_translation(foot).with_rotation(Quat::from_rotation_y(if i == 0 { 0.0 } else { PI }) * Quat::from_rotation_z(turned))
 }
 
@@ -704,9 +704,9 @@ fn arm() -> Shape {
     for (x, half) in [(45.0, 15.5), (95.0, 11.0), (140.0, 7.0)] {
         bar(&mut m, Vec2::new(x, -half), Vec2::new(x, half), 4.0);
     }
-    m.column(Vec3::Y * (LOW - 6.0), ARM.2 + 8.0 - LOW, (30.0, 26.0), 24, WALL);
+    m.column(Vec3::Y * (LOW - 6.0), ARM.2 + 7.7 - LOW, (30.0, 26.0), 24, WALL);
     m.glowing().column(Vec3::Y * (ARM.2 + 2.0), 0.6, (17.0, 17.0), 24, AMBER).lit();
-    m.cube(Vec3::new(ARM.1, ARM.2 / 2.0 + 3.0, 0.0), Vec3::new(7.0, ARM.2 - 2.0, 7.0), DARK);
+    m.cube(Vec3::new(ARM.1, ARM.2 / 2.0 + 2.85, 0.0), Vec3::new(7.0, ARM.2 - 2.3, 7.0), DARK);
     m.glowing().cube(Vec3::new(ARM.1, 3.0, 0.0), Vec3::new(10.0, 2.0, 12.0), AMBER).lit();
     m
 }
@@ -763,7 +763,7 @@ fn disk() -> Shape {
         }
         m.quad(p(i, RADIUS, -THICK), p(i + 1, RADIUS, -THICK), p(i + 1, RADIUS, 0.0), p(i, RADIUS, 0.0), DARK);
     }
-    m.column(Vec3::Y * -24.0, 24.0, (60.0, 60.0), 48, DARK);
+    m.column(Vec3::Y * -24.0, 23.9, (60.0, 60.0), 48, DARK);
     m.column(Vec3::ZERO, 12.0, (44.0, 40.0), 48, STEEL);
     m.glowing().column(Vec3::Y * 12.0, 0.6, (35.0, 35.0), 48, AMBER).lit();
     m.column(Vec3::Y * 12.0, 1.4, (33.0, 32.0), 48, WALL);
@@ -930,6 +930,28 @@ pub fn build() -> Vec<Piece> {
         jobs.push(Box::new(move || road(FIRST + i as f32 * 100.0)));
     }
     build_all(jobs).into_iter().map(Piece::from).collect()
+}
+
+/// What is made by hand here, for `flicker`: the bug whole, as it stands and waits, and the ring when it is done.
+#[cfg(test)]
+pub fn samples() -> Vec<(&'static str, Shape)> {
+    let (mood, mut whole) = (Mood::default(), bug());
+    whole.add(&lids(), body_at(&mood, 1.0) * lids_at(&mood, 1.0));
+    for i in 0..2 {
+        whole.add(&antenna(), body_at(&mood, 1.0) * antenna_at(i, &mood, 1.0));
+        whole.add(&pupil(if i == 0 { -1.0 } else { 1.0 }), body_at(&mood, 1.0) * pupil_at(i, &mood));
+    }
+    for i in 0..6 {
+        whole.add(&leg(), leg_at(i, &mood, 1.0));
+    }
+    let mut ring = progress();
+    ring.add(&loaded(), ring_stands());
+    let mut all = vec![("bug", whole), ("block of data", block()), ("port", port(true)), ("ring", ring), ("disk", disk()), ("arm", arm()), ("tower of bits", tower(Vec3::new(20.0, 60.0, 18.0), 3)), ("memory", memory())];
+    // Nobody sees what faces the ground.
+    for (_, m) in &mut all {
+        m.take(|f| f.way().y < -0.9);
+    }
+    all
 }
 
 /// Nobody is here yet.
