@@ -121,8 +121,11 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   counts what the disk gave it: `Road::carried`, in `check.rs` and in `rooms.rs` of the server.
   Traffic the other way is in the cable between the ports and nowhere on the road: `World::vehicle` leaves it out.
   `cargo run --release -p sim --example bots -- 20 coupe drive race` has bots drive it, and `--example balance -- 24 "" drive`
-  compares the cars there. Its look is all in
-  `crates/client/src/harddrive.rs`, and its shapes are in the list of `flicker.rs` through `samples` there. It is not finished and
+  compares the cars there. Its look is in
+  `crates/client/src/harddrive.rs`, and its shapes are in the list of `flicker.rs` through `samples` there. `harddrive/place.rs`
+  is the start, the finish, the last hole, the boards beside the road (`BOARDS`: few, and far from each other) and the people
+  on their decks, `harddrive/shows.rs` what is said and heard. What comes out of the port shows as pixels only to whoever
+  still drives towards it (`sent`). It is not finished and
   in neither `Road::ALL` nor `Road::EVERY`: `cargo run -- --road 15 --race`.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
@@ -256,6 +259,14 @@ next to nothing above 2.5 kHz. The numbers of a car are its `Tune` in `audio/gar
 
 writes each of them to a WAV, and half a minute of five holes with and without something like music.
 `audio/caddie.rs` decides what is heard by watching the balls, so the rules needn't report a knock.
+
+## Sounds of Hard Drive
+
+    cargo test -p zoomer hard_drive_takes -- --ignored --nocapture
+
+prints how loud and how long the hum of the disk, the rush at its end, a block that bursts and the chirp of the bug are, and how
+much of each is above 3 kHz. With `ZOOMER_WAVS=<folder>` it writes them there as well. The hum is part of `audio/ambience.rs`
+and goes by `Drive::hum`, the others are in `audio/shots.rs`.
 
 ## The logo
 
