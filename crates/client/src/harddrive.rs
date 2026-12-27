@@ -4,12 +4,12 @@
 //! the ground are the tracks that it all runs along. It is the hour in which the power goes on: cobalt with light of mint,
 //! and amber for what matters. Where everything is stands in `sim::harddrive`.
 
-use std::{f32::consts::TAU, sync::OnceLock};
+use std::{f32::consts::{PI, TAU}, sync::OnceLock};
 
 use bevy::{light::NotShadowCaster, prelude::*};
 use sim::{
-    HALF_ROAD, Mode, Road,
-    harddrive::{BUG, CRUMBS, HUB, OFF, ON, RADIUS, RAMPS, TURN},
+    Body, HALF_ROAD, Mode, Road, TICK_RATE, World, lane_x,
+    harddrive::{BLOCK, BLOCK_HIGH, BUG, Block, CRUMBS, HUB, OFF, ON, PORTS, RADIUS, RAMPS, SPEED, TURN, blocks},
     studio::{SIDES, floor},
 };
 
@@ -19,6 +19,8 @@ use crate::{
     art::{Ink, Palette, Rgb, Shape, build_all, scatter, tone},
     courses::{CourseLook, Piece},
     crowd::Seat,
+    epic::puffs::{self, Puff, Puffs},
+    film::Aside,
     lettering::Face,
     scene::{self, Ground},
     signs::write,
@@ -569,8 +571,151 @@ fn disk() -> Shape {
     m
 }
 
+/// A block of data that rides on the disk: two drawers of bits under a bright lid, which is what one knows it by.
+fn block() -> Shape {
+    let mut m = Shape::new();
+    let (wide, long, lid) = (2.0 * BLOCK.0, 2.0 * BLOCK.1, 0.32);
+    let each = (BLOCK_HIGH - lid) / 2.0;
+    m.cube(Vec3::Y * (BLOCK_HIGH - lid) / 2.0, Vec3::new(wide - 0.3, BLOCK_HIGH - lid, long - 0.3), HEAD);
+    for k in 0..2 {
+        m.cube(Vec3::Y * (k as f32 + 0.45) * each, Vec3::new(wide, each * 0.8, long), CORAL);
+    }
+    m.glowing().cube(Vec3::Y * (BLOCK_HIGH - lid / 2.0), Vec3::new(wide + 0.2, lid, long + 0.2), CREAM).lit();
+    m
+}
+
+/// Where one of them is `part` of a step after it was at `b`. Flat in the disk it is not there.
+fn block_at(b: &Block, part: f32) -> Transform {
+    let s = b.s + part * SPEED / TICK_RATE as f32;
+    let up = b.up * b.up * (3.0 - 2.0 * b.up);
+    Transform::from_translation(at(ROAD, b.x, OVER, s)).with_rotation(facing(ROAD, s, 0.0)).with_scale(if up > 0.0 { Vec3::new(1.0, up.max(0.03), 1.0) } else { Vec3::ZERO })
+}
+
+/// What is left of one that somebody drove through: its bits, thrown the way it was hit.
+fn burst(air: &mut Puffs, place: Transform, fast: f32) {
+    for k in 0..26 {
+        let (way, turn, more) = (air.any_way(), air.chance() * PI, air.chance());
+        air.throw(Puff {
+            kind: puffs::Kind::Glint,
+            at: place * (way * Vec3::new(0.9, 0.8, 0.9) + Vec3::Y),
+            speed: place.rotation * (way * Vec3::new(5.0, 4.0, 5.0) + Vec3::new(0.0, 3.5, -fast)),
+            rise: -9.0,
+            drag: 0.9,
+            span: 1.0 + 0.3 * more,
+            size: (0.3, 0.2),
+            color: [CORAL, CREAM, CORAL, 0xFFB79A][k % 4],
+            solid: 1.0,
+            turn,
+            ..default()
+        });
+    }
+}
+
+/// The two lanes that come the other way, and how high and how deep a port is over them.
+const SENT: (f32, f32) = (-11.15, -3.7);
+const PORT: (f32, f32) = (6.2, 1.4);
+
+/// A port: a flat arch on one post outside the road, with a sheet of light that is thin enough to see through.
+/// Around the middle of the lanes it stands over, as seen by whoever comes.
+fn port(lamps: bool) -> Shape {
+    let mut m = Shape::new();
+    let half = (SENT.1 - SENT.0) / 2.0;
+    let post = -half - 3.4;
+    m.cube(Vec3::new(post, (PORT.0 + LOW) / 2.0 - 3.0, 0.0), Vec3::new(2.0, PORT.0 - LOW + 6.0, PORT.1 + 0.4), DARK);
+    m.cube(Vec3::new((post + half) / 2.0, PORT.0 + 0.7, 0.0), Vec3::new(half - post + 2.4, 1.4, PORT.1), WALL);
+    // Its other end, which reaches down to nothing that anybody could drive into.
+    m.cube(Vec3::new(half + 0.2, PORT.0 - 0.5, 0.0), Vec3::new(0.8, 1.0, PORT.1), WALL);
+    if lamps {
+        for lane in 0..2 {
+            m.cube(Vec3::new(lane_x(lane) - (SENT.0 + half), PORT.0 + 0.7, PORT.1 / 2.0 + 0.1), Vec3::new(2.0, 0.9, 0.2), DARK);
+        }
+    }
+    m.glowing();
+    // The lowest edge of the arch, so that it is told from the dark behind it.
+    m.cube(Vec3::new(0.2, PORT.0 - 0.06, 0.0), Vec3::new(2.0 * half + 0.4, 0.12, PORT.1 + 0.1), CREAM);
+    for k in 0..8 {
+        m.cube(Vec3::new(0.0, 0.45 + k as f32 * 0.75, 0.0), Vec3::new(2.0 * half, 0.13, 0.09), MINT);
+    }
+    m.lit();
+    m
+}
+
+fn port_stands(s: f32) -> Transform {
+    Transform::from_translation(at(ROAD, (SENT.0 + SENT.1) / 2.0, 0.0, s)).with_rotation(facing(ROAD, s, 0.0))
+}
+
+fn ports() -> Shape {
+    let mut all = Shape::new();
+    all.add(&port(false), port_stands(PORTS.0));
+    all.add(&port(true), port_stands(PORTS.1));
+    all
+}
+
+/// The light over a lane of the port that traffic comes out of, in front of its dark box.
+fn lamp() -> Shape {
+    let mut m = Shape::new();
+    m.glowing().cube(Vec3::ZERO, Vec3::new(1.7, 0.6, 0.12), AMBER);
+    m
+}
+
+fn lamp_at(lane: usize, on: bool) -> Transform {
+    port_stands(PORTS.1) * Transform::from_xyz(lane_x(lane) - (SENT.0 + SENT.1) / 2.0, PORT.0 + 0.7, PORT.1 / 2.0 + 0.24).with_scale(if on { Vec3::ONE } else { Vec3::ZERO })
+}
+
+/// The light is on this long before something comes out (s), and that is seen in the cable from so far (m). Behind the
+/// port it goes into, it is seen for so many meters more.
+const WARNS: f32 = 2.0;
+const SEEN: (f32, f32) = (60.0, 22.0);
+
+/// What is in the cable and near one of its ends, as pixels: one and a half cars' worth of them for anything.
+fn pixels() -> Shape {
+    const ROWS: [&str; 3] = [".####.", "######", "######"];
+    let mut m = Shape::new();
+    m.glowing();
+    for (r, row) in ROWS.iter().enumerate() {
+        for (c, _) in row.bytes().enumerate().filter(|(_, b)| *b == b'#') {
+            for across in -1..=1 {
+                let at = Vec3::new(across as f32 / 3.0, (2.5 - r as f32) / 3.0, (c as f32 - 2.5) / 6.0);
+                m.cube(at, Vec3::new(0.24, 0.24, 0.12), MINT);
+            }
+        }
+    }
+    m
+}
+
+/// Everything that is in the cable right now and shows: where, how big, and how much of it is there yet.
+fn sent(w: &World) -> Vec<(Body, f32, f32)> {
+    let near = |b: &Body| {
+        let (out, gone) = (b.s - b.half_length - PORTS.1, PORTS.0 - b.s - b.half_length);
+        if out < SEEN.0 { Some((1.0 - out / SEEN.0) * 6.0) } else if gone < SEEN.1 { Some(1.0 - gone / SEEN.1) } else { None }
+    };
+    let all = (0..w.traffic.vehicles.len()).filter_map(|i| Some((w.sent(i)?, w.traffic.vehicles[i].kind.size().1)));
+    all.filter_map(|(b, high)| Some((b, high, near(&b)?.clamp(0.0, 1.0)))).collect()
+}
+
+fn pixels_at(it: Option<&(Body, f32, f32)>) -> Transform {
+    let Some((b, high, share)) = it else { return Transform::from_scale(Vec3::ZERO) };
+    Transform::from_translation(at(ROAD, b.x, 0.0, b.s)).with_rotation(facing(ROAD, b.s, 0.0)).with_scale(Vec3::new(2.0 * b.half_width, *high, 2.0 * b.half_length) * *share)
+}
+/// More than this are never near the ends of the cable at once.
+const MOST_SENT: usize = 10;
+
+/// Which of the two lights are on.
+fn warned(w: &World) -> [bool; 2] {
+    let mut on = [false; 2];
+    for i in 0..w.traffic.vehicles.len() {
+        let v = &w.traffic.vehicles[i];
+        let Some(lane) = (0..2).find(|&lane| v.speed < 0.0 && (v.x - lane_x(lane)).abs() < 1.0) else { continue };
+        let comes = w.sent(i).is_some_and(|b| b.s - b.half_length - PORTS.1 < WARNS * v.speed.abs());
+        // And as long as it is under the arch.
+        let under = w.vehicle(i).is_some_and(|b| (b.s - PORTS.1).abs() < b.half_length + 1.0);
+        on[lane] |= comes || under;
+    }
+    on
+}
+
 pub fn build() -> Vec<Piece> {
-    let mut jobs: Vec<Box<dyn FnOnce() -> Shape + Send>> = vec![Box::new(field), Box::new(ramps), Box::new(bug), Box::new(tracks), Box::new(memory), Box::new(clouds), Box::new(progress)];
+    let mut jobs: Vec<Box<dyn FnOnce() -> Shape + Send>> = vec![Box::new(field), Box::new(ramps), Box::new(bug), Box::new(tracks), Box::new(memory), Box::new(clouds), Box::new(progress), Box::new(ports)];
     jobs.extend((0..QUARTERS).map(|q| Box::new(move || towers(q)) as Box<dyn FnOnce() -> Shape + Send>));
     for i in 0..((LAST - FIRST) / 100.0) as usize {
         jobs.push(Box::new(move || road(FIRST + i as f32 * 100.0)));
@@ -618,6 +763,12 @@ pub enum Moving {
     Lids,
     /// On which track, and how far along it at the start.
     Packet(usize, f32),
+    /// Which of the blocks on the disk.
+    Block(usize),
+    /// The light over a lane of the port.
+    Lamp(usize),
+    /// One of the shapes in the cable.
+    Sent(usize),
 }
 
 /// `t` in seconds. The disk counts for the rules, so that one goes by their steps.
@@ -636,6 +787,8 @@ fn placed(it: &Moving, (tick, part): (u32, f32), t: f32) -> Transform {
             bug_stands() * Transform::from_xyz(0.0, BUG.under + 4.52 * high, 23.4).with_scale(Vec3::new(1.0, 0.24 + 0.76 * blink.clamp(0.0, 1.0), 1.0))
         }
         Moving::Packet(lane, phase) => packet_at(lane, phase, t),
+        // These go by what the world says: see `animate`.
+        Moving::Block(_) | Moving::Lamp(_) | Moving::Sent(_) => Transform::from_scale(Vec3::ZERO),
     }
 }
 
@@ -653,17 +806,42 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         let many = points.len() / 28 + 1;
         packets.extend((0..many).map(|i| put(Moving::Packet(lane, (i as f32 + scatter(lane as i32, i as i32) * 0.7) / many as f32), one.clone())));
     }
+    let one = meshes.add(block().build());
+    for i in 0..blocks(0).count() {
+        put(Moving::Block(i), one.clone());
+    }
+    let one = meshes.add(lamp().build());
+    packets.extend((0..2).map(|lane| put(Moving::Lamp(lane), one.clone())));
+    let one = meshes.add(pixels().build());
+    packets.extend((0..MOST_SENT).map(|k| put(Moving::Sent(k), one.clone())));
     for it in packets {
         commands.entity(it).insert(NotShadowCaster);
     }
 }
 
-pub fn animate(game: Res<Game>, mut things: Query<(&Moving, &mut Transform)>) {
-    if game.world.road != ROAD || game.paused {
+pub fn animate(game: Res<Game>, mut things: Query<(&Moving, &mut Transform)>, mut air: ResMut<Puffs>, mut gone: Local<u32>, mut aside: Local<Aside<u32>>) {
+    aside.turn(game.film.take(), &mut gone);
+    let w = &game.world;
+    if w.road != ROAD || game.paused {
         return;
     }
-    let now = clock(&game.world);
+    let now = clock(w);
+    let all: Vec<Block> = blocks(now.0).collect();
+    let burst_now = all.iter().filter(|b| w.is_burst(b)).fold(0, |bits, b| bits | 1 << b.number);
+    for b in all.iter().filter(|b| burst_now & !*gone & 1 << b.number != 0 && (b.s - w.car.s).abs() < 400.0) {
+        // By whoever is there, or by something that the disk took along.
+        let fast = if (b.s - w.car.s).abs() < 12.0 { w.car.velocity_s() * 0.55 } else { 0.0 };
+        burst(&mut air, block_at(b, now.1), fast);
+    }
+    *gone = burst_now;
+    let (coming, lit) = (sent(w), warned(w));
     for (it, mut t) in &mut things {
-        t.set_if_neq(placed(it, now, game.world.time));
+        t.set_if_neq(match *it {
+            Moving::Block(i) if w.is_burst(&all[i]) => Transform::from_scale(Vec3::ZERO),
+            Moving::Block(i) => block_at(&all[i], now.1),
+            Moving::Lamp(lane) => lamp_at(lane, lit[lane]),
+            Moving::Sent(k) => pixels_at(coming.get(k)),
+            _ => placed(it, now, w.time),
+        });
     }
 }
