@@ -91,6 +91,10 @@ fn quickest(setup: &Setup, changes_cars: bool) -> (u32, u32) {
             best.speed = best.speed.max(airport::ROLLS.min(most(|c| c.top_speed)));
         }
         s += best.on(DT, (-GRAVITY * setup.road.climb(s)).max(0.0) + belt) * DT / shortcut(setup.road, s);
+        // And a disk takes along whatever is on it, on top of that.
+        if let Some(c) = setup.road.carry(0.0, s) {
+            s += c * DT;
+        }
     }
     // One of these steps may have been too many.
     let there = steps((best.time - DT).max(0.0));
@@ -107,6 +111,8 @@ fn quickest(setup: &Setup, changes_cars: bool) -> (u32, u32) {
         let height = setup.road.elevation(s);
         highest = highest.max(height);
         let ball = (ball.squared() + 2.0 * GRAVITY * (highest - height)).sqrt();
+        // A disk takes the ball along as well, and what it let go of the ball keeps.
+        let ball = ball + setup.road.carried((0.0, 0.0), (0.0, s));
         time += 4.0 * shortcut(setup.road, s).min(shortcut(setup.road, s + 4.0)) / ball;
         s += 4.0;
     }
@@ -221,5 +227,27 @@ mod tests {
         }
         let on_the_belt = Setup { road: Road::FinalApproach, ..setup(Road::LongDrive, Mode::Race, 1, CarKind::Bus, 1) };
         assert!(quickest(&on_the_belt, false).0 < quickest(&setup(Road::LongDrive, Mode::Race, 1, CarKind::Bus, 1), false).0);
+    }
+
+    /// The disk of Hard Drive takes everybody along, and that is not held against anybody either. There is still a
+    /// round that is too quick to be true.
+    #[test]
+    fn a_ride_on_the_disk_is_no_cheating() {
+        let cars = CarKind::GARAGE.into_iter().enumerate();
+        let runs: Vec<_> = cars.map(|(i, car)| setup(Road::HardDrive, if i % 4 == 0 { Mode::Golf } else { Mode::Race }, crate::NO_TRAFFIC, car, i as u64 + 1)).collect();
+        let rounds: Vec<_> = bot::in_parallel(&runs, |s| play(*s, 240, None).0).into_iter().flatten().collect();
+        assert!(rounds.len() > runs.len() / 2, "{} of {}", rounds.len(), runs.len());
+        for r in rounds {
+            assert_eq!(r.check(), Ok(()), "{:?} {:?}", r.setup, r.claim);
+        }
+        for mode in [Mode::Golf, Mode::Race] {
+            let s = setup(Road::HardDrive, mode, 1, CarKind::ChipShot, 1);
+            let (soonest, strokes) = (quickest(&s, false).0, u16::from(mode == Mode::Golf));
+            assert_eq!(claiming(s, soonest, strokes, 0).check(), Ok(()));
+            assert_eq!(claiming(s, soonest - 1, strokes, 0).check(), Err(Refused::TooFast));
+            // On a road of that length without a disk nobody is there as soon. A ball is far too fast for it to matter.
+            let plain = quickest(&Setup { road: Road::LongDrive, ..s }, false).0;
+            assert!(mode == Mode::Golf || soonest + 2 * TICK_RATE < plain, "{soonest} and {plain}");
+        }
     }
 }

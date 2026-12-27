@@ -2307,7 +2307,7 @@ impl Party {
         let road = sim::Road::from_index(self.setup.road);
         let reach = |s: i32, tick: u32, speed: i64| {
             let steps = finished_at.saturating_sub(tick) as i64;
-            speed * steps / TICK_RATE as i64 + 20_00 >= least_way(road, s)
+            speed * steps / TICK_RATE as i64 + 20_00 >= least_way(road, s, speed)
         };
         // They may have got into something since.
         let fastest = if seat.sits() { seat.top_speed() } else { MAX_CAR_SPEED };
@@ -2962,37 +2962,46 @@ fn driven_for(last: u32, tick: u32) -> i64 {
 }
 
 /// How far along the road a ball can have flown in so many steps, in cm. High over the inside of a bend it gets along
-/// faster than it flies.
+/// faster than it flies, and ground that moves takes it along.
 fn flown(from: &protocol::Ball, to: &protocol::Ball, steps: i64, road: sim::Road) -> i64 {
     let gain = |b: &protocol::Ball| road.gain(f32::from(b.x) / 100.0, b.s as f32 / 100.0);
-    (MAX_BALL_SPEED as f32 * gain(from).max(gain(to)).max(1.0)) as i64 * steps / TICK_RATE as i64
+    let carried = carried(road, (from.x.into(), to.x.into()), (from.s, to.s));
+    ((MAX_BALL_SPEED as f32 * gain(from).max(gain(to)).max(1.0)) as i64 + carried) * steps / TICK_RATE as i64
 }
 
-/// The shortest way there can be from here to the end, on the inside of every bend, in cm.
-fn least_way(road: sim::Road, from: i32) -> i64 {
+/// The most the ground can have carried something from one place to the other, in cm/s. See `sim::Road::carried`.
+fn carried(road: sim::Road, x: (i32, i32), s: (i32, i32)) -> i64 {
+    let m = |(a, b): (i32, i32)| (a as f32 / 100.0, b as f32 / 100.0);
+    (road.carried(m(x), m(s)) * 100.0).ceil() as i64
+}
+
+/// The shortest way there can be from here to the end for something that fast (cm/s), on the inside of every bend,
+/// in cm. Where the ground takes it along, that much less of the way is its own.
+fn least_way(road: sim::Road, from: i32, speed: i64) -> i64 {
     const PIECE: f32 = 10.0;
     let mut s = from as f32 / 100.0;
     let mut way = 0.0;
     while s < COURSE_LENGTH {
         let gain = |side: f32| road.gain(road.keep_in(side * 1000.0, s, 0.0), s);
-        way += PIECE.min(COURSE_LENGTH - s) / gain(-1.0).max(gain(1.0)).max(1.0);
+        let piece = PIECE.min(COURSE_LENGTH - s) / gain(-1.0).max(gain(1.0)).max(1.0);
+        let carried = road.carried((0.0, 0.0), (s, s + PIECE)) * 100.0;
+        way += if carried > 0.0 { piece * speed as f32 / (speed as f32 + carried) } else { piece };
         s += PIECE;
     }
     (way * 100.0) as i64
 }
 
 /// How far along the road this speed gets anyone: further than they move on the inside
-/// of a bend.
+/// of a bend, and further still on ground that moves.
 fn gained(speed: i64, last: &State, new: &State, road: sim::Road) -> i64 {
-    let gain = |state: &State| {
-        let x = match state.body {
-            Body::Driving(car) => car.x,
-            Body::OnFoot(foot) | Body::Dying(foot, _) => foot.x,
-            Body::Ghost(ghost) => ghost.foot.x,
-        };
-        road.gain(x as f32 / 100.0, state.position() as f32 / 100.0)
+    let x = |state: &State| match state.body {
+        Body::Driving(car) => car.x,
+        Body::OnFoot(foot) | Body::Dying(foot, _) => foot.x,
+        Body::Ghost(ghost) => ghost.foot.x,
     };
-    (speed as f32 * gain(last).max(gain(new)).max(1.0)) as i64
+    let gain = |state: &State| road.gain(x(state) as f32 / 100.0, state.position() as f32 / 100.0);
+    let carried = carried(road, (x(last).into(), x(new).into()), (last.position(), new.position()));
+    (speed as f32 * gain(last).max(gain(new)).max(1.0)) as i64 + carried
 }
 
 /// How deep something can be, in cm. The putting course has cups, pits and holes that lead downhill.
@@ -5294,6 +5303,49 @@ mod tests {
             assert!(mode == Mode::Golf || far.iter().any(|f| f.2), "{far:?}");
         };
         std::thread::scope(|scope| [Mode::Golf, Mode::Race].map(|mode| scope.spawn(move || play(mode))).map(|t| t.join().unwrap()));
+    }
+
+    /// Nor on Hard Drive, where a disk takes cars, people and balls along and throws them off its end.
+    #[test]
+    fn nobody_looks_like_a_cheat_on_the_disk() {
+        let play = |mode: Mode| {
+            let (mut t, mut crew, hired, code) = with_bots(mode, sim::Road::HardDrive.index(), Bots { count: 3, skill: Skill::Hard }, Config::default());
+            t.enter("A", join(&code, "")).unwrap();
+            t.say(0, ToServer::Ready(true)).unwrap();
+            let (mut car, mut ball) = (0, 0);
+            for _ in 0..60 * 240 {
+                step(&mut t, &mut crew, &hired);
+                let party = &t.rooms.rooms[&code];
+                assert!(party.seats.iter().all(|s| s.strikes == 0), "{mode:?}: {:?}", party.seats.iter().map(|s| (s.strikes, s.last, s.ball)).collect::<Vec<_>>());
+                let bots = || party.seats.iter().filter(|s| s.bot.is_some());
+                (car, ball) = (car.max(bots().map(|s| s.position()).max().unwrap()), ball.max(bots().map(|s| s.ball.ball.s).max().unwrap()));
+                if bots().all(|s| s.result.is_some()) {
+                    break;
+                }
+            }
+            let party = &t.rooms.rooms[&code];
+            let done = party.seats.iter().filter(|s| s.bot.is_some() && s.result.is_some()).count();
+            println!("{mode:?}: {done} done, the car as far as {} m, the ball {} m", car / 100, ball / 100);
+            // Somebody rode all of the disk, and in golf a ball did.
+            let off = (sim::harddrive::OFF.1 * 100.0) as i64;
+            assert!(car > off && (mode == Mode::Race || i64::from(ball) > off), "{mode:?}: {car} {ball}");
+            assert!(mode == Mode::Golf || done > 0);
+        };
+        std::thread::scope(|scope| [Mode::Golf, Mode::Race].map(|mode| scope.spawn(move || play(mode))).map(|t| t.join().unwrap()));
+        // No bot is as fast as the fastest there is, flat out all the way round on the disk. That is believed as well,
+        // and neither the same beside the disk nor more than both together.
+        let top = (CarKind::Rocket.spec().boost_top_speed * 100.0) as i64 + SPARE_SPEED;
+        let rides = |x: i16, speed: f32| {
+            let at = |quarter: u32| State {
+                tick: GO_TICK + 1000 + quarter * TICK_RATE / 4,
+                body: Body::Driving(Car { x, s: ((1450.0 + speed * quarter as f32 / 4.0) * 100.0) as i32, ..Car::default() }),
+                ..State::default()
+            };
+            let mut lead = 0;
+            (0..16).all(|q| plausible(&at(q), &at(q + 1), at(q + 1).tick, top, sim::Road::HardDrive, false, lead).map(|l| lead = l).is_some())
+        };
+        let both = top as f32 / 100.0 + sim::harddrive::SPEED;
+        assert!(rides(0, both) && !rides(8_00, both) && !rides(0, both + 5.0));
     }
 
     /// The same down the hill, where everything is faster than its engine could ever make it. Whoever gets

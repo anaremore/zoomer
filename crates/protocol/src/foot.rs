@@ -133,7 +133,8 @@ impl Foot {
         let mut w = self.walker();
         // People turn on the spot, so guess less far than for cars.
         let t = seconds.clamp(0.0, 0.35);
-        w.s += w.vs * road.gain(w.x, w.s) * t;
+        // Ground that moves takes them along.
+        w.s += (w.vs * road.gain(w.x, w.s) + road.carry(w.x, w.s).unwrap_or(0.0)) * t;
         w.x = road.keep_in(w.x + w.vx * t, w.s, 0.0);
         w.y = (w.y + w.vy * t - 7.0 * t * t).max(0.0);
         let on = |a: f32| a + t;

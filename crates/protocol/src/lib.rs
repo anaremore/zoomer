@@ -53,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 49;
+pub const VERSION: u16 = 50;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -992,6 +992,10 @@ impl Car {
             p.heading += (spin - bend * along) * dt;
             p.x = road.keep_in(p.x + p.speed * p.yaw.sin() * dt, p.s, 0.0);
             p.s += along * dt;
+            // Ground that moves takes it along.
+            if let Some(c) = road.carry(p.x, p.s) {
+                p.s += c * dt;
+            }
         }
         (p.yaw, p.heading) = (sim::wrap(p.yaw), sim::wrap(p.heading));
         if road.tumbles() && self.stands.is_none() {
