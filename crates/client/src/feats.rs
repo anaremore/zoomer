@@ -104,7 +104,7 @@ pub static FEATS: [Feat; 16] = [
         };
         n.max(finish(d, fits))
     } },
-    Feat { key: LEGENDS, item: "paint_midas", goal: Road::LEGENDARY.len() as u32, text: "Own all five legendary cars", count: |n, _| n },
+    Feat { key: LEGENDS, item: "paint_midas", goal: Road::LEGENDARY.len() as u32, text: "Own five legendary cars", count: |n, _| n },
     Feat { key: "mini_ace", item: "ball_ace", goal: 1, text: "Mini golf on Putt Palace: a hole in one", count: |n, d| n.saturating_add(u32::from(matches!(d, Deed::Ace))) },
 ];
 
@@ -117,8 +117,7 @@ impl Feat {
     /// How far the player is, up to the goal.
     pub fn done(&self, settings: &Settings) -> u32 {
         if self.key == LEGENDS {
-            // Any five: a sixth waits for its course, and nobody who had all of them before loses the paint when it
-            // comes. The words above say "all five" until then.
+            // Any five: a sixth came later, and nobody who had all of them then lost the paint.
             return (Road::WITH_LEGEND.into_iter().filter(|r| settings.unlocked.contains(&r.legend())).count() as u32).min(self.goal);
         }
         let n = settings.counts.get(self.key);

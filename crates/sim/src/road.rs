@@ -41,7 +41,7 @@ pub enum Road {
     /// Across an airport, onto a runway in use: see `airport.rs`. 12 and 13 were places that are gone. Numbers are saved and
     /// sent, so nothing moves up, and nothing else gets those two.
     FinalApproach = 14,
-    /// Through an old computer, over its spinning disk: see `harddrive.rs`. Not in `EVERY` yet, as it is still being tried out.
+    /// Through an old computer, over its spinning disk: see `harddrive.rs`.
     HardDrive,
 }
 
@@ -138,9 +138,9 @@ const EASE: f32 = 45.0;
 
 impl Road {
     /// Those to choose from.
-    pub const ALL: [Road; 8] = [
+    pub const ALL: [Road; 9] = [
         Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::QuarryDrop,
-        Road::MovieStudio, Road::FinalApproach,
+        Road::MovieStudio, Road::FinalApproach, Road::HardDrive,
     ];
     /// Those with ordinary traffic, and a legendary car of their own in it. Their numbers are 0 to 4.
     pub const LEGENDARY: [Road; 5] =
@@ -153,9 +153,9 @@ impl Road {
     pub const CHASES: [Road; 6] =
         [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::CutUp];
     /// Also the putting course, which is only for mini golf and has a card of its own. The order is that of the menus.
-    pub const EVERY: [Road; 9] = [
+    pub const EVERY: [Road; 10] = [
         Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::PuttPalace,
-        Road::QuarryDrop, Road::MovieStudio, Road::FinalApproach,
+        Road::QuarryDrop, Road::MovieStudio, Road::FinalApproach, Road::HardDrive,
     ];
 
     /// Its number, for saving and sending. Not always its place in `EVERY`: see `place`.
@@ -169,7 +169,7 @@ impl Road {
 
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
-        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino, Road::HardDrive].into_iter().find(|r| r.index() == index) {
+        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino].into_iter().find(|r| r.index() == index) {
             return own;
         }
         Self::EVERY.into_iter().find(|r| r.index() == index).unwrap_or_default()

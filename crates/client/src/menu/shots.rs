@@ -742,10 +742,11 @@ fn script() -> Vec<Step> {
         LEFT,
         Check("cars wrap around to a locked one, which can't be picked", |w| {
             let menu = w.resource::<Menu>();
-            menu.car(settings(w)) == (CarKind::ShotCaller, true) && settings(w).car == CarKind::Coupe
+            menu.car(settings(w)) == (CarKind::ChipShot, true) && settings(w).car == CarKind::Coupe
         }),
         Wait(0.5),
         Shot("setup-locked"),
+        LEFT,
         LEFT,
         LEFT,
         LEFT,
@@ -887,6 +888,7 @@ fn script() -> Vec<Step> {
         Wait(0.3),
         Shot("records-one-vehicle"),
         // The buttons of a wheel, on from the last one to the first.
+        Pad(19),
         Pad(19),
         Check("a wheel steps through the vehicles", |w| w.resource::<Boards>().choice.class == Class::One(CarKind::GARAGE[0].index())),
         Do(|w| {
@@ -2259,6 +2261,7 @@ fn script() -> Vec<Step> {
         Key(ArrowRight),
         Key(ArrowRight),
         Key(ArrowRight),
+        Key(ArrowRight),
         Check("picking a car in the room tells everyone", |w| my_car(w) == Some(CarKind::Coupe)),
         Click(Id::Manual, 0.9),
         Release,
@@ -2268,6 +2271,7 @@ fn script() -> Vec<Step> {
         Release,
         Check("and is back with the automatic", |w| !settings(w).manual),
         UP,
+        Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),
@@ -2820,6 +2824,12 @@ fn ends() -> Vec<Step> {
         Click(Id::NextCourse, 0.5),
         Release,
         Wait(0.5),
+        Check("and then the old computer", |w| page(w).is_none() && game(w).road == sim::Road::HardDrive),
+        Do(|w| ends_with(w, End { road: sim::Road::HardDrive, ..default() })),
+        Wait(6.0),
+        Click(Id::NextCourse, 0.5),
+        Release,
+        Wait(0.5),
         Check("and then the first", |w| page(w).is_none() && game(w).road == sim::Road::LongDrive),
         Do(|w| ends_with(w, End::default())),
         Wait(6.0),
@@ -3038,6 +3048,7 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(QuarryDrop, "quarry-drop"));
     steps.extend(course!(MovieStudio, "movie-studio"));
     steps.extend(course!(FinalApproach, "final-approach"));
+    steps.extend(course!(HardDrive, "hard-drive"));
     steps.extend(course!(Downhill, "downhill"));
     steps
 }

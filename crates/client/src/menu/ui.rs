@@ -262,7 +262,7 @@ pub struct Fonts {
     /// See `drawn::won`.
     pub won: Handle<Image>,
     /// By `Road::index`.
-    pub courses: [Handle<Image>; sim::Road::EVERY.len() + 7],
+    pub courses: [Handle<Image>; sim::Road::EVERY.len() + 6],
     pub rules: [Handle<Image>; protocol::Rule::EVERY.len()],
     pub logo: crate::logo::Logo,
 }
