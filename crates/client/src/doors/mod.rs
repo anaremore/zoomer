@@ -47,12 +47,14 @@ pub struct Door {
     pub grip: (f32, f32),
     /// How far out the dark box around a wheel under it goes, and how high.
     pub arch: Option<(f32, f32)>,
+    /// Its body brings the edges of the cut, the inside of the door and the sill, so none of them are made here.
+    pub own: bool,
 }
 
 /// `club` is for the lowriders of the car club, which only drive like ordinary cars. None for those that
 /// people climb into over the side. The numbers are those of the seams in each car's body.
 pub fn door(kind: CarKind, club: bool) -> Option<Door> {
-    let hinged = |z, y, inner, mirror, grip| Door { way: Way::Hinged, z, y, inner, mirror, grip, arch: None };
+    let hinged = |z, y, inner, mirror, grip| Door { way: Way::Hinged, z, y, inner, mirror, grip, arch: None, own: false };
     Some(match kind {
         _ if club => hinged((-0.62, 0.62), (0.232, 0.81), 0.74, 0.81, (0.42, 0.72)),
         CarKind::Coupe => hinged((-0.52, 0.66), (0.285, 0.83), 0.80, 0.855, (0.5, 0.67)),
@@ -71,9 +73,12 @@ pub fn door(kind: CarKind, club: bool) -> Option<Door> {
         CarKind::Van => Door { way: Way::Sliding, ..hinged((-1.0, 0.2), (0.33, 1.22), 0.82, 0.95, (-0.86, 1.0)) },
         CarKind::IceCream => Door { way: Way::Sliding, arch: Some((0.93, 0.83)), ..hinged((-2.1, -1.12), (0.34, 1.14), 0.88, 0.96, (-2.0, 0.92)) },
         CarKind::Bus => Door { way: Way::Folding, ..hinged((-4.45, -3.80), (0.47, 1.50), 1.05, 1.30, (-3.88, 1.1)) },
-        // Its top is the deck beside the cabin, which opens with it. It ends a little above the sill, whose top would
-        // lie in one plane with its frame.
-        CarKind::ChipShot => hinged(crate::legends::chip_shot::DOOR, (0.305, 0.9202), 0.80, 9.0, (0.01, 0.8175)),
+        // Its top is the deck beside the cabin, which opens with it, and it is as thick as that is wide: all of it down
+        // to its armrest is cut out with it.
+        CarKind::ChipShot => {
+            use crate::legends::chip_shot::{DOOR, DOOR_LOW, GRIP};
+            Door { own: true, ..hinged(DOOR, (DOOR_LOW, 0.9202), 0.74, 9.0, GRIP) }
+        }
         CarKind::GolfCart | CarKind::Bogetta | CarKind::Albatross => return None,
         CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => return None,
     })
@@ -178,7 +183,9 @@ pub fn cut(whole: &Shape, it: &Door, side: f32) -> Cut {
     let hinge = taken.iter().flat_map(|f| f.at).filter(|p| p.z < it.z.0 + 0.1 && p.y < it.y.1).fold(it.inner, |x, p| x.max(p.x * side)) - 0.012;
     let mut frame = Shape::new();
     frame.indoors();
-    rims(&mut frame, &taken, it, side, it.z, true);
+    if !it.own {
+        rims(&mut frame, &taken, it, side, it.z, true);
+    }
     let middle = (it.z.0 + it.z.1) / 2.0;
     let halves = if it.way == Way::Folding { vec![(it.z.0, middle), (middle, it.z.1)] } else { vec![it.z] };
     let leaves = halves.into_iter().map(|z| {
@@ -196,8 +203,10 @@ pub fn cut(whole: &Shape, it: &Door, side: f32) -> Cut {
         let mut leaf = Shape::new();
         facets.iter().for_each(|f| leaf.put(f));
         leaf.indoors();
-        rims(&mut leaf, &facets, it, side, z, false);
-        lining(&mut leaf, &facets, it, side, z);
+        if !it.own {
+            rims(&mut leaf, &facets, it, side, z, false);
+            lining(&mut leaf, &facets, it, side, z);
+        }
         let mut local = Shape::new();
         // The second half hangs on the first one.
         local.add(&leaf, Transform::from_xyz(-side * hinge, 0.0, -z.0));

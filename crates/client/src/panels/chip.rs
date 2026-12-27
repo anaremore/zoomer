@@ -1,130 +1,252 @@
-//! The inside of the Chip Shot, which is later in time than all the others: a bare slab of folded steel from door to
-//! door. The speed is light on the windshield, thrown up from a slot in the slab, and beside it one dark slate stands on
-//! golden contacts like a chip and shows the course. Nothing else glows but one small lens.
+//! The inside of the Chip Shot, which is later in time than all the others: one long, low, quiet room in off-white, and
+//! one line that runs all the way round it. That line is a slim band of persimmon, the wood of old drivers, with a hair of
+//! warm light under it. The speed is light on the windshield, and in the middle one large dark screen stands on a short
+//! row of golden contacts like a chip and shows the course. Nothing else is there to look at.
 //!
-//! Here is what all of that looks like. `headup` says what is lit.
+//! Here is what all of that looks like, in the car's own space unless it says otherwise. `headup` says what is lit.
 
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 use sim::Road;
 
-use super::{DECK, v};
+use super::v;
 use crate::{
     art::{Rgb, Shape},
     folded::{Fold, Of, middle, stroke},
-    legends::chip_shot::GOLD,
+    legends::chip_shot::{DOOR_LOW, GOLD, JAMB},
 };
 
-/// Steel, with its light and its darker neighbors, and two near-blacks.
-const STEEL: [Rgb; 4] = [0xB9BCC8, 0xCDD0DA, 0x9EA1B2, 0x9194AA];
+/// Off-white: as it is, in the light, in the shade, and deep in it.
+pub const CLOTH: [Rgb; 4] = [0xE6DFD3, 0xF2ECE2, 0xC9C0C8, 0xA8A0B4];
+/// Persimmon, the one warm color in here: in the light, as it is, and in the shade.
+pub const WOOD: [Rgb; 3] = [0xCB7A48, 0xB4633A, 0x8E4A30];
+/// The hair of light under it.
+const LIGHT: Rgb = 0xFFD28C;
+/// Two near-blacks, and the little steel there is.
 const DEEP: Rgb = 0x3A3550;
 const BLACK: Rgb = 0x2A2440;
-/// The one warm color in here, in a few planes of leather.
-pub const RUST: Rgb = 0x8A4B32;
+const STEEL: Rgb = 0xCDD0DA;
 /// What is written in light: the numbers, and the one warm color beside them.
 const CREAM: Rgb = 0xFFF2CC;
 const WARM: Rgb = 0xFF7A3A;
-/// The slab: its top, the fold that catches the light, its face below that, and its rise to the glass.
-pub const SLAB: [Rgb; 4] = [0x8C8FA6, 0xA6A9BA, 0x6F728B, 0x676A84];
-/// The middle of the car, seen from the driver, and both doors.
-const MX: f32 = 0.36;
-const XL: f32 = -0.55;
-const XR: f32 = 1.27;
-/// Where the slab meets the glass and where its top ends. It is as high as every dashboard, and up to `SILL` it folds
-/// up to the glass.
-const ZB: f32 = -1.085;
-const ZD: f32 = -0.74;
-const SILL: f32 = -0.14;
+/// Where the driver's eyes are. What is lit is measured from there.
+const EYE: Vec3 = Vec3::new(-0.36, 1.06, -0.30);
+/// Half the width of the room under its windows, its floor, the lower edge of the windows, and the wall behind the seats.
+const HALF: f32 = 0.84;
+const FLOOR: f32 = 0.36;
+const BELT: f32 = 0.92;
+const BACK: f32 = 0.016;
+/// The band, from where to where by height, and the lower edge of the light under it.
+const BAND: (f32, f32) = (0.728, 0.766);
+const LIT: f32 = 0.721;
+/// The top of the dashboard, and the free place on it for something that nods: beside the screen, in the car and as far
+/// behind the glass as it looks from the seat.
+const TOP: f32 = 0.838;
+pub const PERCH: Vec3 = Vec3::new(0.44, TOP, GLASS + 0.12);
+/// Where the glass begins, which the dashboard is measured from. Whoever drives has it further away: see `cabin`.
+const GLASS: f32 = -1.14;
 
-/// Everything in here that does not move.
-pub fn cabin(_paint: Rgb) -> Shape {
-    let mut c = Fold::new();
-    c.of(Of::Indoors);
-    slab(&mut c);
-    slate(&mut c);
-    bridge(&mut c);
-    for side in [-1.0, 1.0] {
-        door(&mut c, side);
-        posts(&mut c, side);
-    }
-    c.of(Of::Indoors).rod(v(MX - 0.72, 0.215, -0.32), v(MX + 0.72, 0.215, -0.32), (0.023, 0.023), 4, BLACK);
-    c.m
+/// A wall of the room from its upper edge down, as how far it comes into the room and how high: it rolls in to the band,
+/// which stands out of it, and the light is its lower edge, over the shadow under it. Then what each step of it is made
+/// of, and what one sees of it where the wall is cut off.
+fn wall(low: f32) -> [(f32, f32); 8] {
+    [(0.0, BELT), (0.026, BAND.1), (0.040, BAND.1), (0.040, BAND.0), (0.040, LIT), (0.022, LIT - 0.012), (0.022, 0.50), (0.040, low)]
 }
 
-/// One sheet of steel, folded twice toward the driver, with a dark gap under it.
-fn slab(c: &mut Fold) {
-    let [deck, fold, face, rise] = SLAB;
-    // The first fold, the second one, and where the underside ends.
-    let (zh, yh, zf, yf, zu, yu) = (-0.64, -0.285, -0.62, -0.335, -0.72, -0.345);
-    // It stops short of the doors: a dark gap at each end.
-    let (x0, x1) = (XL + 0.075, XR - 0.075);
-    let (high, zc) = (SILL - 0.040, ZB - 0.02);
-    // The notch that the bridge comes out of.
-    let (n0, n1, nz) = (MX - 0.115, MX + 0.115, -0.80);
+const WALL: [(Rgb, Rgb); 7] = [(CLOTH[0], CLOTH[2]), (WOOD[0], WOOD[2]), (WOOD[1], WOOD[2]), (LIGHT, WOOD[2]), (BLACK, BLACK), (CLOTH[2], CLOTH[3]), (DEEP, BLACK)];
+
+/// The dashboard in the same way, from the glass: a dark sill, a flat top, and the same roll, band and light. Under them
+/// it draws back into the dark.
+const DASH: [(f32, f32); 10] =
+    [(0.0, BELT), (0.035, TOP), (0.205, TOP), (0.260, BAND.1), (0.272, BAND.1), (0.272, BAND.0), (0.272, LIT), (0.254, LIT - 0.012), (0.19, 0.63), (0.19, FLOOR)];
+const DASHES: [Rgb; 9] = [BLACK, CLOTH[1], CLOTH[0], WOOD[0], WOOD[1], LIGHT, BLACK, BLACK, DEEP];
+
+/// Something long with such a section: from where to where its upper edge runs, which way the room is, and at which
+/// ends one can see it cut off.
+fn lined(c: &mut Fold, (from, to): (Vec3, Vec3), inward: Vec3, section: &[(f32, f32)], skin: &[(Rgb, Rgb)], ends: (bool, bool)) {
+    let at = |end: Vec3, (deep, y): (f32, f32)| Vec3::new(end.x, y, end.z) + inward * deep;
+    for (two, &(color, cut)) in section.windows(2).zip(skin) {
+        let (a, b) = (two[0], two[1]);
+        c.of(if color == LIGHT { Of::Glow } else { Of::Indoors });
+        c.poly(&[at(from, a), at(to, a), at(to, b), at(from, b)], color, inward * (a.1 - b.1) + Vec3::Y * (b.0 - a.0));
+        c.of(Of::Indoors);
+        if a.1 == b.1 {
+            continue;
+        }
+        for (end, out, seen) in [(from, from - to, ends.0), (to, to - from, ends.1)] {
+            let mut cap = vec![at(end, a), at(end, b), at(end, (0.0, b.1))];
+            if a.0 > 0.0 {
+                cap.push(at(end, (0.0, a.1)));
+            }
+            if seen {
+                c.poly(&cap, cut, out);
+            }
+        }
+    }
+}
+
+/// The inside of a door, from its front edge to its back one and down to `low`: the same wall as everywhere, an armrest,
+/// and one small button to open it. It belongs to the body, as it opens with that, so whoever stands outside sees just
+/// what the driver does. On the right, as the body is made.
+pub fn door(c: &mut Fold, z: (f32, f32), low: f32) {
+    let long = z.1 - z.0;
+    lined(c, (v(HALF, 0.0, z.0), v(HALF, 0.0, z.1)), Vec3::NEG_X, &wall(low), &WALL, (true, true));
+    // The armrest grows out of the wall in a wedge, and ends square where the elbow is.
+    let (from, to, wedge) = (z.0 + long * 0.30, z.0 + long * 0.93, 0.12);
+    let (x0, x1, high, under) = (HALF - 0.022, 0.752, 0.662, 0.607);
+    for (y, color, out) in [(high, DEEP, Vec3::Y), (under, BLACK, Vec3::NEG_Y)] {
+        c.poly(&[v(x0, y, from), v(x1, y, from + wedge), v(x1, y, to), v(x0, y, to)], color, out);
+    }
+    c.poly(&[v(x1, high, from + wedge), v(x1, high, to), v(x1, under, to), v(x1, under, from + wedge)], CLOTH[0], Vec3::NEG_X);
+    c.poly(&[v(x0, high, from), v(x1, high, from + wedge), v(x1, under, from + wedge), v(x0, under, from)], CLOTH[2], v(-1.0, 0.0, -1.0));
+    c.poly(&[v(x0, high, to), v(x1, high, to), v(x1, under, to), v(x0, under, to)], CLOTH[3], Vec3::Z);
+    // The button lies flush in the roll under the glass, where the hand finds it.
+    let (a, b) = (Vec2::new(HALF, BELT), Vec2::new(HALF - 0.026, BAND.1));
+    let (down, at) = ((b - a).normalize(), a.lerp(b, 0.42));
+    let off = Vec2::new(down.y, -down.x) * 0.003;
+    let on = |along: f32, z: f32| (at + off + down * along).extend(z);
+    let middle = z.0 + long * 0.17;
+    c.poly(&[on(-0.011, middle - 0.024), on(-0.011, middle + 0.024), on(0.011, middle + 0.024), on(0.011, middle - 0.024)], DEEP, v(-1.0, 0.2, 0.0));
+}
+
+/// Everything in here that does not move, as the driver sees it and measured from their eyes. They have the dashboard
+/// further away than it is, as in every car, which is how deep it looks from the seat.
+pub fn cabin(_paint: Rgb) -> Shape {
+    let mut m = Shape::new();
+    m.add(&room(EYE.z, true), Transform::from_translation(-EYE));
+    m
+}
+
+/// The same for whoever looks in from outside, where the dashboard begins at the glass.
+pub fn inside() -> Shape {
+    room(0.0, false)
+}
+
+/// `ahead` is how much further away the dashboard is than the glass, and `driven` is for the one who sits in it, who
+/// does not see the mirrors and the sill of the body.
+fn room(ahead: f32, driven: bool) -> Shape {
+    let mut c = Fold::new();
+    c.of(Of::Indoors);
+    c.both = true;
+    let glass = GLASS + ahead;
+    // The floor, and what closes it off toward the sills: the doors end above it.
+    let fire = glass + DASH[9].0;
+    c.poly(&[v(0.0, FLOOR, fire), v(0.795, FLOOR, fire), v(0.795, FLOOR, BACK), v(0.0, FLOOR, BACK)], BLACK, Vec3::Y);
+    c.poly(&[v(0.795, 0.30, fire), v(0.795, 0.30, BACK), v(0.795, FLOOR, BACK), v(0.795, FLOOR, fire)], DEEP, Vec3::NEG_X);
+    // The walls before the doors and behind the seats, and the dashboard between them: the band goes round.
+    lined(&mut c, (v(HALF, 0.0, glass), v(HALF, 0.0, JAMB)), Vec3::NEG_X, &wall(DOOR_LOW), &WALL, (false, true));
+    lined(&mut c, (v(0.0, 0.0, BACK), v(HALF, 0.0, BACK)), Vec3::NEG_Z, &wall(FLOOR), &WALL, (false, true));
+    let skin = DASHES.map(|color| (color, color));
+    let run = (v(0.0, 0.0, glass), v(HALF, 0.0, glass));
+    lined(&mut c, run, Vec3::Z, &DASH[..2], &skin[..1], (false, false));
+    lined(&mut c, run, Vec3::Z, &DASH[2..], &skin[2..], (false, false));
+    console(&mut c, glass);
+    if driven {
+        // Where the sill of the body would be, and the cases of its mirrors: `mirror` draws their glass.
+        c.poly(&[v(HALF - 0.002, BELT - 0.003, glass - 0.005), v(0.875, BELT - 0.003, glass - 0.005), v(0.875, BELT - 0.003, GLASS + 0.005), v(HALF - 0.002, BELT - 0.003, GLASS + 0.005)], BLACK, Vec3::Y);
+        let at = v(1.0, 1.02, -1.02);
+        for (x, y, w, h) in [(0.0, 0.049, 0.19, 0.010), (0.0, -0.049, 0.19, 0.010), (-0.090, 0.0, 0.010, 0.088), (0.090, 0.0, 0.010, 0.088)] {
+            c.cube(at + v(x, y, -0.02), v(w, h, 0.05), DEEP);
+        }
+        c.rod(v(0.93, BELT, at.z - 0.03), v(at.x - 0.03, at.y - 0.05, at.z - 0.035), (0.014, 0.014), 6, BLACK);
+    }
+    c.both = false;
+    // The top of the dashboard, around the tray that the light on the glass comes from: one lens in it, the one small lamp.
+    let (tray, wide, sunk) = ((glass + TRAY.0.0, glass + TRAY.0.1), TRAY.1, TOP - 0.012);
+    let (x0, x1, z0, z1) = (EYE.x - wide, EYE.x + wide, glass + DASH[1].0, glass + DASH[2].0);
     let flat = |c: &mut Fold, x: (f32, f32), z: (f32, f32), y: f32, color: Rgb| {
         c.poly(&[v(x.0, y, z.0), v(x.1, y, z.0), v(x.1, y, z.1), v(x.0, y, z.1)], color, Vec3::Y);
     };
-    let lens = SLOT.0.0 + 0.038;
-    for (x, z) in [((x0, -SLOT.1), (ZB, ZD)), ((-SLOT.1, SLOT.1), (ZB, SLOT.0.0)), ((-SLOT.1, SLOT.1), (SLOT.0.1, ZD)), ((SLOT.1, n0), (ZB, ZD)), ((n0, n1), (ZB, nz)), ((n1, x1), (ZB, ZD))] {
-        flat(c, x, z, DECK, deck);
+    for (x, z) in [((-HALF, x0), (z0, z1)), ((x0, x1), (z0, tray.0)), ((x0, x1), (tray.1, z1)), ((x1, HALF), (z0, z1))] {
+        flat(&mut c, x, z, TOP, DASHES[1]);
     }
-    c.poly(&[v(x0, DECK, ZB), v(x1, DECK, ZB), v(x1, high, zc), v(x0, high, zc)], rise, v(0.0, 0.2, 1.0));
-    for (a, b) in [(x0, n0), (n1, x1)] {
-        c.poly(&[v(a, DECK, ZD), v(b, DECK, ZD), v(b, yh, zh), v(a, yh, zh)], fold, v(0.0, 1.0, 1.0));
-        c.poly(&[v(a, yh, zh), v(b, yh, zh), v(b, yf, zf), v(a, yf, zf)], face, Vec3::Z);
-        c.poly(&[v(a, yf, zf), v(b, yf, zf), v(b, yu, zu), v(a, yu, zu)], DEEP, Vec3::NEG_Y);
+    flat(&mut c, (x0, x1), tray, sunk, BLACK);
+    for (z, out) in [(tray.0, 1.0), (tray.1, -1.0)] {
+        c.poly(&[v(x0, sunk, z), v(x1, sunk, z), v(x1, TOP, z), v(x0, TOP, z)], DEEP, Vec3::Z * out);
     }
-    let end = |from: f32| [(from, DECK), (ZD, DECK), (zh, yh), (zf, yf), (zu, yu), (from, yu)];
-    for (x, out) in [(x0, -1.0), (x1, 1.0)] {
-        c.poly(&end(ZB).map(|(z, y)| v(x, y, z)), face, Vec3::X * out);
-        c.poly(&[v(x, DECK, ZB), v(x, high, zc), v(x, high, zc - 0.012), v(x, yu, ZB - 0.012), v(x, yu, ZB)], face, Vec3::X * out);
+    for (x, out) in [(x0, 1.0), (x1, -1.0)] {
+        c.poly(&[v(x, sunk, tray.0), v(x, sunk, tray.1), v(x, TOP, tray.1), v(x, TOP, tray.0)], DEEP, Vec3::X * out);
     }
-    // Where the light comes from: a shallow dark tray with one lens in it, the one small lamp.
-    let low = DECK - 0.012;
-    flat(c, (-SLOT.1, SLOT.1), (SLOT.0.1, SLOT.0.0), low, BLACK);
-    for (z, out) in [(SLOT.0.0, 1.0), (SLOT.0.1, -1.0)] {
-        c.poly(&[v(-SLOT.1, low, z), v(SLOT.1, low, z), v(SLOT.1, DECK, z), v(-SLOT.1, DECK, z)], DEEP, Vec3::Z * out);
-    }
-    for (x, out) in [(-SLOT.1, 1.0), (SLOT.1, -1.0)] {
-        c.poly(&[v(x, low, SLOT.0.0), v(x, low, SLOT.0.1), v(x, DECK, SLOT.0.1), v(x, DECK, SLOT.0.0)], DEEP, Vec3::X * out);
-    }
-    c.rod(v(0.0, low, lens), v(0.0, low + 0.006, lens), (0.024, 0.024), 14, DEEP);
-    c.of(Of::Glow).rod(v(0.0, low + 0.006, lens), v(0.0, low + 0.009, lens), (0.015, 0.015), 14, CREAM);
+    let lens = v(EYE.x, sunk, (tray.0 + tray.1) / 2.0);
+    c.rod(lens, lens + Vec3::Y * 0.006, (0.022, 0.022), 14, DEEP);
+    c.of(Of::Glow).rod(lens + Vec3::Y * 0.006, lens + Vec3::Y * 0.009, (0.014, 0.014), 14, CREAM);
     c.of(Of::Indoors);
-    // The notch is dark inside.
-    for (x, out) in [(n0, 1.0), (n1, -1.0)] {
-        c.poly(&end(nz).map(|(z, y)| v(x, y, z)), BLACK, Vec3::X * out);
-    }
-    c.poly(&[v(n0, DECK, nz), v(n1, DECK, nz), v(n1, yu, nz), v(n0, yu, nz)], BLACK, Vec3::Z);
-    flat(c, (n0, n1), (zu, nz), yu, BLACK);
-    // The dark frame under the glass, and a wall behind everything, so that nothing of the world shows below the
-    // windshield.
-    let (l, r, floor) = (XL - 0.02, XR + 0.02, -0.72);
-    c.poly(&[v(l, high, zc - 0.012), v(r, high, zc - 0.012), v(r, SILL, zc - 0.016), v(l, SILL, zc - 0.016)], BLACK, v(0.0, 0.2, 1.0));
-    flat(c, (l, r), (zc - 0.016, zc - 0.036), SILL, BLACK);
-    c.poly(&[v(l, floor, zc - 0.036), v(r, floor, zc - 0.036), v(r, SILL, zc - 0.036), v(l, SILL, zc - 0.036)], BLACK, Vec3::Z);
-    // Under the slab: the gap, one dark lower plane, and the floor.
-    let (ylow, zlow) = (-0.425, -0.70);
-    c.poly(&[v(l, yu, zu), v(r, yu, zu), v(r, ylow, zlow), v(l, ylow, zlow)], BLACK, Vec3::Z);
-    c.poly(&[v(l, ylow, zlow), v(r, ylow, zlow), v(r, floor, -0.90), v(l, floor, -0.90)], DEEP, v(0.0, 0.3, 1.0));
-    flat(c, (l, r), (0.6, -0.95), floor, BLACK);
+    screen(&mut c, ahead);
+    c.m
 }
 
-/// The slot in the slab: from where to where it goes, and half its width.
-const SLOT: ((f32, f32), f32) = ((-0.995, -0.895), 0.082);
+/// The tray in the top of the dashboard: from where to where behind the glass, and half its width.
+const TRAY: ((f32, f32), f32) = ((0.085, 0.165), 0.060);
 
-// ---------------------------------------------------------------------------------------------------- The slate
+/// Low, wide and closed, between the seats: light sides, a dark lid, and two shallow places to put something down.
+fn console(c: &mut Fold, glass: f32) {
+    let (half, rim, high, deep) = (0.13, 0.022, 0.66, 0.012);
+    let (front, back) = (glass + 0.20, -0.10);
+    let lid = half - rim;
+    let flat = |c: &mut Fold, x: (f32, f32), z: (f32, f32), y: f32, color: Rgb| {
+        c.poly(&[v(x.0, y, z.0), v(x.1, y, z.0), v(x.1, y, z.1), v(x.0, y, z.1)], color, Vec3::Y);
+    };
+    c.poly(&[v(half, FLOOR, front), v(half, FLOOR, back), v(half, high, back), v(half, high, front)], CLOTH[2], Vec3::X);
+    c.poly(&[v(0.0, FLOOR, back), v(half, FLOOR, back), v(half, high, back), v(0.0, high, back)], CLOTH[3], Vec3::Z);
+    flat(c, (lid, half), (front, back), high, CLOTH[0]);
+    flat(c, (0.0, lid), (back - rim, back), high, CLOTH[0]);
+    // The places, measured from the glass.
+    let places = [(glass + 0.34, glass + 0.45), (glass + 0.48, glass + 0.59)];
+    let wide = lid - 0.022;
+    flat(c, (wide, lid), (front, back - rim), high, DEEP);
+    let mut from = front;
+    for (a, b) in places {
+        flat(c, (0.0, wide), (from, a), high, DEEP);
+        flat(c, (0.0, wide), (a, b), high - deep, BLACK);
+        for (z, out) in [(a, 1.0), (b, -1.0)] {
+            c.poly(&[v(0.0, high - deep, z), v(wide, high - deep, z), v(wide, high, z), v(0.0, high, z)], DEEP, Vec3::Z * out);
+        }
+        c.poly(&[v(wide, high - deep, a), v(wide, high - deep, b), v(wide, high, b), v(wide, high, a)], DEEP, Vec3::NEG_X);
+        from = b;
+    }
+    flat(c, (0.0, wide), (from, back - rim), high, DEEP);
+}
 
-/// Where its lower edge is, how wide and high its face is, and how thick it is.
-const SLATE: (Vec3, Vec2, f32) = (Vec3::new(0.33, DECK + 0.022, -0.985), Vec2::new(0.27, 0.090), 0.016);
+/// Both seats, in the car's own space: off-white, with a dark part for the shoulders and one fold where the two meet.
+/// How high one sits in them, where the shoulders are, and the size of people.
+pub fn seats((sit, shoulder, s): (f32, f32, f32)) -> Shape {
+    let mut c = Fold::new();
+    c.of(Of::Indoors);
+    c.both = true;
+    let (x, w, top) = (-EYE.x, 0.24 * s, shoulder - 0.012);
+    let (front, back) = (EYE.z + 0.14 - 0.30 * s, BACK - 0.003);
+    // Where the back begins at a height: it leans.
+    let fold = sit + (top - sit) * 0.60;
+    let lean = |y: f32| -0.075 + (y - sit) / (top - sit) * 0.045;
+    // A box with a light top and a front, between two heights, each with its own front edge.
+    let mut part = |x: (f32, f32), y: (f32, f32), z: (f32, f32), tones: [Rgb; 3]| {
+        let ring = |y: f32, z: f32| [v(x.0, y, z), v(x.1, y, z), v(x.1, y, back), v(x.0, y, back)];
+        let (low, high) = (ring(y.0, z.0), ring(y.1, z.1));
+        c.poly(&high, tones[0], Vec3::Y);
+        c.poly(&[low[0], low[1], high[1], high[0]], tones[1], Vec3::NEG_Z);
+        c.poly(&[low[0], high[0], high[3], low[3]], tones[2], Vec3::NEG_X);
+        c.poly(&[low[1], high[1], high[2], low[2]], tones[2], Vec3::X);
+    };
+    part((x - w * 0.86, x + w * 0.86), (FLOOR, sit - 0.12), (front + 0.07, front + 0.07), [BLACK, DEEP, DEEP]);
+    part((x - w, x + w), (sit - 0.12, sit), (front, front + 0.015), [CLOTH[1], CLOTH[0], CLOTH[2]]);
+    part((x - w, x + w), (sit, fold), (lean(sit), lean(fold)), [CLOTH[1], CLOTH[0], CLOTH[2]]);
+    part((x - w + 0.014, x + w - 0.014), (fold, top), (lean(fold) + 0.014, lean(top) + 0.014), [DEEP, DEEP, BLACK]);
+    part((x - 0.11 * s, x + 0.11 * s), (top, top + 0.17), (lean(top) + 0.020, lean(top) + 0.030), [DEEP, DEEP, BLACK]);
+    c.m
+}
+
+// ---------------------------------------------------------------------------------------------------- The screen
+
+/// Where the middle of its lower edge is, from the driver's eyes, how wide and high its face is, and how thick it is.
+const SLATE: (Vec3, Vec2, f32) = (Vec3::new(0.36, -0.273, -0.850), Vec2::new(0.40, 0.22), 0.014);
 const DARK: Rgb = 0x1E1930;
 const PALE: Rgb = 0xC4BFB2;
 const DIM: Rgb = 0x55506F;
 
 /// Along it, up it, and out of it: it is turned a little to the driver, and leans back.
 fn slanted() -> [Vec3; 3] {
-    let ((sa, ca), (sb, cb)) = (0.25f32.sin_cos(), 0.17f32.sin_cos());
+    let ((sa, ca), (sb, cb)) = (0.14f32.sin_cos(), 0.42f32.sin_cos());
     let flat = v(-sa, 0.0, ca);
     [v(ca, 0.0, sa), v(-sb * flat.x, cb, -sb * flat.z), v(cb * flat.x, sb, cb * flat.z)]
 }
@@ -135,32 +257,35 @@ pub fn on_slate(at: Vec2, out: f32) -> Vec3 {
     SLATE.0 + along * at.x + up * at.y + ahead * out
 }
 
-/// One dark slate in a slim steel edge, on its contacts: a pin under it and a foot on the deck, in one piece.
-fn slate(c: &mut Fold) {
+/// One large sheet of dark glass with a slim edge, free in the middle of the car. It stands on a short row of golden
+/// contacts, which are plugged into a block that the band puts out for it.
+fn screen(c: &mut Fold, ahead: f32) {
     let (from, size, thick) = SLATE;
-    let [along, up, ahead] = slanted();
-    let (w, edge) = (size.x / 2.0, 0.005);
-    c.slanted(from, [along, up, ahead], [(-w, w), (0.0, size.y), (-thick, 0.0)], BLACK);
-    for reach in [
-        [(-w - edge, w + edge), (size.y, size.y + edge), (-thick, 0.007)],
-        [(-w - edge, w + edge), (-edge, 0.0), (-thick, 0.007)],
-        [(-w - edge, -w), (0.0, size.y), (-thick, 0.007)],
-        [(w, w + edge), (0.0, size.y), (-thick, 0.007)],
-    ] {
-        c.slanted(from, [along, up, ahead], reach, STEEL[1]);
-    }
-    let flat = v(ahead.x, 0.0, ahead.z).normalize();
-    for i in -2..=2 {
-        let foot = v(from.x, DECK, from.z) + along * (i as f32 * 0.05);
-        c.slanted(foot, [along, Vec3::Y, flat], [(-0.006, 0.006), (-0.01, 0.022), (-0.013, -0.003)], GOLD);
-        c.slanted(foot, [along, Vec3::Y, flat], [(-0.006, 0.006), (-0.01, 0.004), (-0.003, 0.024)], GOLD);
-    }
-    let corner = |x: f32, y: f32| on_slate(Vec2::new(x, y), 0.004);
-    c.of(Of::Glow).poly(&[corner(-w, 0.0), corner(w, 0.0), corner(w, size.y), corner(-w, size.y)], DARK, ahead);
+    // In the car, and as far away as the dashboard is.
+    let from = from + v(EYE.x, EYE.y, ahead);
+    let [along, up, out] = slanted();
+    let (w, edge) = (size.x / 2.0, 0.004);
+    c.slanted(from, [along, up, out], [(-w, w), (0.0, size.y), (-thick, 0.0)], DEEP);
+    let corner = |x: f32, y: f32| from + along * x + up * y + out * 0.003;
+    c.of(Of::Glow).poly(&[corner(-w + edge, edge), corner(w - edge, edge), corner(w - edge, size.y - edge), corner(-w + edge, size.y - edge)], DARK, out);
     c.of(Of::Indoors);
+    // The block, which begins in the band.
+    let (face, wide, high) = (GLASS + ahead + DASH[4].0, 0.145, BAND.1 + 0.006);
+    let front = face + 0.034;
+    c.poly(&[v(-wide, high, face), v(wide, high, face), v(wide, high, front), v(-wide, high, front)], WOOD[0], Vec3::Y);
+    c.poly(&[v(-wide, BAND.0, front), v(wide, BAND.0, front), v(wide, high, front), v(-wide, high, front)], WOOD[1], Vec3::Z);
+    c.poly(&[v(-wide, BAND.0, face), v(wide, BAND.0, face), v(wide, BAND.0, front), v(-wide, BAND.0, front)], WOOD[2], Vec3::NEG_Y);
+    for (x, way) in [(-wide, -1.0), (wide, 1.0)] {
+        c.poly(&[v(x, BAND.0, face), v(x, BAND.0, front), v(x, high, front), v(x, high, face)], WOOD[2], Vec3::X * way);
+    }
+    let flat = v(out.x, 0.0, out.z).normalize();
+    for i in -2..=2 {
+        let foot = v(from.x, high, from.z) + along * (i as f32 * 0.055);
+        c.slanted(foot, [along, Vec3::Y, flat], [(-0.007, 0.007), (-0.002, from.y - high + 0.001), (-0.012, -0.002)], GOLD);
+    }
 }
 
-/// A line on the slate.
+/// A line on the screen.
 fn drawn(m: &mut Shape, points: &[Vec2], width: f32, color: Rgb) {
     let sides = stroke(points, width, false);
     for two in sides.windows(2) {
@@ -174,15 +299,20 @@ fn quad(m: &mut Shape, [a, b, c, d]: [Vec3; 4], out: Vec3, color: Rgb) {
     if (b - a).cross(c - a).dot(out) >= 0.0 { m.quad(a, b, c, d, color) } else { m.quad(d, c, b, a, color) };
 }
 
-/// How far in front of the slate what is drawn on it is, and the dot that moves over that.
-const INK: f32 = 0.0065;
-/// From where to where the line of the course goes, the height of its middle, and how far it may leave that.
-const LINE: (f32, f32, f32, f32) = (-0.105, 0.100, 0.044, 0.013);
-/// Meters of road between two points of it, and how long a bend takes to leave it again.
+/// How far in front of the screen what is drawn on it is, and the dot that moves over that.
+const INK: f32 = 0.0075;
+/// The map takes the upper part: from where to where the line of the course goes, the height of its middle, and how far
+/// it may leave that.
+const LINE: (f32, f32, f32, f32) = (-0.165, 0.150, 0.128, 0.040);
+/// The pole of the flag at its end.
+const POLE: f32 = 0.038;
+/// Below it one quiet line: its foot, how high its numbers are, and where the cells of the charge begin.
+const ROW: (f32, f32, f32) = (0.024, 0.024, 0.062);
+/// Meters of road between two points of the line, and how long a bend takes to leave it again.
 const STEP: f32 = 25.0;
 const FORGETS: f32 = 260.0;
 
-/// How long the road is that the slate shows, if it is one that leads somewhere.
+/// How long the road is that the screen shows, if it is one that leads somewhere.
 pub fn length(road: Road) -> Option<f32> {
     match road {
         Road::PuttPalace | Road::CarMeet | Road::Casino => None,
@@ -191,7 +321,7 @@ pub fn length(road: Road) -> Option<f32> {
     }
 }
 
-/// The course as one line across the slate, point by point: it leaves its middle where the road bends, up for a bend to
+/// The course as one line across the screen, point by point: it leaves its middle where the road bends, up for a bend to
 /// the left, and comes back to it on a straight. Where there is no course, a calm level line.
 pub fn path(road: Road) -> Vec<Vec2> {
     let (from, to, middle, most) = LINE;
@@ -220,30 +350,35 @@ pub fn along(path: &[Vec2], share: f32) -> Vec2 {
     path[i].lerp(path[i + 1], at - i as f32)
 }
 
-/// That line as it is drawn, with a small flag at its end if it has one.
+/// A small flag with its foot here.
+fn flag(m: &mut Shape, foot: Vec2, high: f32) {
+    drawn(m, &[foot, foot + Vec2::Y * high], (high * 0.09).max(0.003), PALE);
+    let cloth = [Vec2::new(0.0015, high), Vec2::new(0.0015, high * 0.5), Vec2::new(high * 0.6, high * 0.75)].map(|p| on_slate(foot + p, INK));
+    let out = slanted()[2];
+    if (cloth[1] - cloth[0]).cross(cloth[2] - cloth[0]).dot(out) >= 0.0 { m.tri(cloth[0], cloth[1], cloth[2], PALE) } else { m.tri(cloth[0], cloth[2], cloth[1], PALE) };
+}
+
+/// That line as it is drawn, with a flag at its end if it has one, and the same flag small before how far it still is.
 pub fn course(road: Road) -> Shape {
     let (path, mut m) = (path(road), Shape::new());
     m.glowing();
-    drawn(&mut m, &path, 0.0065, PALE);
+    drawn(&mut m, &path, 0.008, PALE);
     if length(road).is_some() {
-        let end = path[path.len() - 1] + Vec2::new(0.003, 0.004);
-        drawn(&mut m, &[end, end + Vec2::Y * 0.028], 0.003, PALE);
-        let cloth = [Vec2::new(0.0015, 0.028), Vec2::new(0.0015, 0.014), Vec2::new(0.017, 0.021)].map(|p| on_slate(end + p, INK));
-        let out = slanted()[2];
-        if (cloth[1] - cloth[0]).cross(cloth[2] - cloth[0]).dot(out) >= 0.0 { m.tri(cloth[0], cloth[1], cloth[2], PALE) } else { m.tri(cloth[0], cloth[2], cloth[1], PALE) };
+        flag(&mut m, path[path.len() - 1] + Vec2::new(0.003, 0.004), POLE);
+        flag(&mut m, Vec2::new(LINE.0 + 0.002, ROW.0), ROW.1);
     }
     m
 }
 
-/// Where you are: a warm dot, and around it a gap in the line. Around the lower middle of the slate, to be moved over it.
+/// Where you are: a warm dot, and around it a gap in the line. Around the lower middle of the screen, to be moved over it.
 pub fn dot() -> Shape {
     let mut m = Shape::new();
     m.glowing();
     let out = slanted()[2];
     // Far enough apart that the two never fight.
-    for (r, ahead, color) in [(0.0135, 0.002, DARK), (0.0085, 0.005, WARM)] {
-        let ring: Vec<Vec3> = (0..8).map(|i| on_slate(Vec2::from_angle(i as f32 * TAU / 8.0) * r, INK + ahead) - SLATE.0).collect();
-        for i in 1..7 {
+    for (r, ahead, color) in [(0.017, 0.002, DARK), (0.011, 0.005, WARM)] {
+        let ring: Vec<Vec3> = (0..10).map(|i| on_slate(Vec2::from_angle(i as f32 * TAU / 10.0) * r, INK + ahead) - SLATE.0).collect();
+        for i in 1..9 {
             if (ring[i] - ring[0]).cross(ring[i + 1] - ring[0]).dot(out) >= 0.0 { m.tri(ring[0], ring[i], ring[i + 1], color) } else { m.tri(ring[0], ring[i + 1], ring[i], color) };
         }
     }
@@ -258,16 +393,44 @@ pub fn dot_at(at: Vec2) -> Vec3 {
 /// How many cells the charge has.
 pub const CELLS: usize = 5;
 
-/// The charge: one short row of cells, this many of them full.
+/// The charge: one short row of cells at the end of the line below, this many of them full.
 pub fn charge(full: usize) -> Shape {
     let mut m = Shape::new();
     m.glowing();
+    let (foot, high, from) = ROW;
     for i in 0..CELLS {
-        let x = LINE.0 + i as f32 * 0.019;
-        let corners = [(x, 0.012), (x + 0.014, 0.012), (x + 0.014, 0.018), (x, 0.018)].map(|(x, y)| on_slate(Vec2::new(x, y), INK));
+        let x = from + i as f32 * 0.0215;
+        let (low, top) = (foot + high * 0.25, foot + high * 0.75);
+        let corners = [(x, low), (x + 0.016, low), (x + 0.016, top), (x, top)].map(|(x, y)| on_slate(Vec2::new(x, y), INK));
         quad(&mut m, corners, slanted()[2], if i < full { PALE } else { DIM });
     }
     m
+}
+
+/// How many digits the way to the flag may have.
+pub const FAR: usize = 4;
+
+/// One digit of how far it still is, with its lower left corner where the screen's is, to be moved over it.
+pub fn far(digit: usize) -> Shape {
+    let (high, wide) = (ROW.1, ROW.1 * 0.6);
+    let mut m = Shape::new();
+    m.glowing();
+    let (lines, closed) = strokes(digit);
+    let out = slanted()[2];
+    for line in lines {
+        let points: Vec<Vec2> = line.iter().map(|p| Vec2::new(p.0 * wide, p.1 * high)).collect();
+        let sides = stroke(&points, high * 0.14, closed);
+        for i in 0..if closed { sides.len() } else { sides.len() - 1 } {
+            let (a, b) = (sides[i], sides[(i + 1) % sides.len()]);
+            quad(&mut m, [a[0], b[0], b[1], a[1]].map(|p| on_slate(p, INK) - SLATE.0), out, PALE);
+        }
+    }
+    m
+}
+
+/// Where the digit with this number goes, counted from the first.
+pub fn far_at(i: usize) -> Vec3 {
+    on_slate(Vec2::new(LINE.0 + 0.026 + i as f32 * ROW.1 * 0.88, ROW.0), 0.0)
 }
 
 // -------------------------------------------------------------------------------------------- Light on the glass
@@ -352,104 +515,19 @@ pub fn power(steps: usize) -> Shape {
     m
 }
 
-// ------------------------------------------------------------------------------------------------ Everything else
+// ------------------------------------------------------------------------------------------------ The wheel
 
-/// It comes floating out of the notch at the middle of the car, with one big machined knob on it and leather let
-/// into its top.
-fn bridge(c: &mut Fold) {
-    let (top, half, knob) = (-0.275, 0.085, -0.525);
-    let (z0, z1) = (-0.76, -0.16);
-    let (l, r) = (MX - half, MX + half);
-    let section = [(z0, top), (z1, top), (z1 + 0.03, top - 0.03), (z1 + 0.03, top - 0.07), (z0, top - 0.07)];
-    let mid = section.iter().fold(Vec2::ZERO, |sum, p| sum + Vec2::new(p.0, p.1)) / section.len() as f32;
-    for (i, color) in [None, Some(STEEL[3]), Some(SLAB[2]), Some(DEEP), Some(BLACK)].into_iter().enumerate() {
-        let (a, b) = (section[i], section[(i + 1) % section.len()]);
-        if let Some(color) = color {
-            c.poly(&[v(l, a.1, a.0), v(l, b.1, b.0), v(r, b.1, b.0), v(r, a.1, a.0)], color, v(0.0, (a.1 + b.1) / 2.0 - mid.y, (a.0 + b.0) / 2.0 - mid.x));
-        }
-    }
-    for (x, out) in [(l, -1.0), (r, 1.0)] {
-        c.poly(&section.map(|(z, y)| v(x, y, z)), SLAB[2], Vec3::X * out);
-    }
-    // Its top: steel around the knob, then leather in a frame of it.
-    let (rim, from, to, deep) = (0.014, -0.445, z1 - 0.016, 0.008);
-    let flat = |c: &mut Fold, x: (f32, f32), z: (f32, f32), y: f32, color: Rgb| {
-        c.poly(&[v(x.0, y, z.0), v(x.1, y, z.0), v(x.1, y, z.1), v(x.0, y, z.1)], color, Vec3::Y);
-    };
-    flat(c, (l, r), (z0, from), top, STEEL[2]);
-    flat(c, (l, l + rim), (from, z1), top, STEEL[2]);
-    flat(c, (r - rim, r), (from, z1), top, STEEL[2]);
-    flat(c, (l + rim, r - rim), (to, z1), top, STEEL[2]);
-    flat(c, (l + rim, r - rim), (from, to), top - deep, RUST);
-    for (z, out) in [(from, 1.0), (to, -1.0)] {
-        c.poly(&[v(l + rim, top - deep, z), v(r - rim, top - deep, z), v(r - rim, top, z), v(l + rim, top, z)], BLACK, Vec3::Z * out);
-    }
-    for (x, out) in [(l + rim, 1.0), (r - rim, -1.0)] {
-        c.poly(&[v(x, top - deep, from), v(x, top - deep, to), v(x, top, to), v(x, top, from)], BLACK, Vec3::X * out);
-    }
-    // A collar, the knob with its chamfer, a turned disc in its top, and one index across that.
-    let dark = 0x5C5F78;
-    let at = |up: f32| v(MX, top + up, knob);
-    c.rod(at(0.0), at(0.006), (0.058, 0.058), 24, dark);
-    c.rod(at(0.006), at(0.034), (0.049, 0.049), 24, BLACK);
-    c.rod(at(0.034), at(0.044), (0.049, 0.038), 24, DEEP);
-    c.rod(at(0.044), at(0.046), (0.030, 0.030), 24, dark);
-    c.cube(at(0.0455) - Vec3::Z * 0.024, v(0.008, 0.006, 0.034), STEEL[1]);
-}
-
-/// A plane of steel over one of leather with a dark seam between them, and a handle cut into the upper one. Its sill
-/// is the deck of the body, which is right there.
-fn door(c: &mut Fold, side: f32) {
-    // How far a plane leans into the cabin.
-    let x = |lean: f32| MX + side * (0.91 - lean);
-    let out = Vec3::X * -side;
-    let (z0, z1) = (ZB - 0.02, 0.5);
-    let (hz0, hz1, hy0, hy1) = (-0.88, -0.67, -0.232, -0.196);
-    let (seam0, seam1) = (-0.296, -0.314);
-    // The upper plane leans in from the sill down to the seam.
-    let up = |y: f32, deep: f32| x((SILL - y) * 0.06 / 0.16 - deep);
-    for (za, zb, ya, yb) in [(z0, z1, SILL, hy1), (z0, z1, hy0, seam0), (z0, hz0, hy1, hy0), (hz1, z1, hy1, hy0)] {
-        c.poly(&[v(up(ya, 0.0), ya, za), v(up(ya, 0.0), ya, zb), v(up(yb, 0.0), yb, zb), v(up(yb, 0.0), yb, za)], 0x7D8098, out);
-    }
-    let (a, b) = (hy1 + 0.03, hy0 - 0.03);
-    c.poly(&[v(up(a, 0.028), a, hz0 - 0.05), v(up(a, 0.028), a, hz1 + 0.05), v(up(b, 0.028), b, hz1 + 0.05), v(up(b, 0.028), b, hz0 - 0.05)], BLACK, out);
-    for y in [hy1, hy0] {
-        c.poly(&[v(up(y, 0.0), y, hz0), v(up(y, 0.0), y, hz1), v(up(y, 0.028), y, hz1), v(up(y, 0.028), y, hz0)], DEEP, Vec3::Y * (hy0 + hy1 - 2.0 * y));
-    }
-    for z in [hz0, hz1] {
-        c.poly(&[v(up(hy1, 0.0), hy1, z), v(up(hy0, 0.0), hy0, z), v(up(hy0, 0.028), hy0, z), v(up(hy1, 0.028), hy1, z)], DEEP, Vec3::Z * (hz0 + hz1 - 2.0 * z));
-    }
-    // The slim lip that one pulls.
-    c.cube(v(up(hy0 + 0.008, 0.013), hy0 + 0.008, (hz0 + hz1) / 2.0), v(0.010, 0.006, hz1 - hz0 - 0.03), STEEL[1]);
-    let (a, b) = (seam0 + 0.03, seam1 - 0.04);
-    c.poly(&[v(up(a, 0.025), a, z0), v(up(a, 0.025), a, z1), v(up(b, 0.025), b, z1), v(up(b, 0.025), b, z0)], BLACK, out);
-    c.poly(&[v(up(seam1, 0.0), seam1, z0), v(up(seam1, 0.0), seam1, z1), v(x(0.02), -0.72, z1), v(x(0.02), -0.72, z0)], RUST, out);
-}
-
-/// A slim post of the windshield with the edge of the roof behind it, and the case and stalk of a mirror: `mirror`
-/// draws its glass.
-fn posts(c: &mut Fold, side: f32) {
-    let (foot, head) = (v(MX + side * 0.86, SILL, ZB - 0.01), v(MX + side * 0.72, 0.215, -0.32));
-    c.rod(foot, head, (0.023, 0.023), 4, BLACK);
-    c.rod(head, v(head.x, 0.235, 0.5), (0.023, 0.023), 4, BLACK);
-    let at = v(MX + side, -0.04, -0.72);
-    for (x, y, w, h) in [(0.0, 0.049, 0.19, 0.010), (0.0, -0.049, 0.19, 0.010), (-0.090, 0.0, 0.010, 0.088), (0.090, 0.0, 0.010, 0.088)] {
-        c.cube(at + v(x, y, -0.02), v(w, h, 0.05), DEEP);
-    }
-    c.rod(v(MX + side * 0.93, SILL, at.z - 0.03), v(at.x - side * 0.03, at.y - 0.05, at.z - 0.035), (0.014, 0.014), 6, BLACK);
-}
-
-/// The steering wheel is not round: a squared rim, flat above and below, with two steel spokes below the hands. Around
-/// its own middle.
+/// The steering wheel is not round: a slim squared rim, flat above and below, dark, with off-white let into the two grips.
+/// Its middle is flat and plain, and a small roller for each thumb is all that is on it. Around its own middle.
 pub fn yoke() -> Shape {
     let mut c = Fold::new();
     c.of(Of::Indoors);
-    let (thick, deep, cut) = (0.036, 0.019, 0.008);
+    let (thick, deep, cut) = (0.028, 0.014, 0.006);
     let rim = [(-0.095, 0.142), (0.095, 0.142), (0.15, 0.105), (0.15, -0.055), (0.10, -0.115), (-0.10, -0.115), (-0.15, -0.055), (-0.15, 0.105)].map(Vec2::from);
     // Its section, as how far out and how far toward the driver, and a color for each of its sides.
     let h = thick / 2.0;
     let section = [(h, -deep), (h, deep - cut), (h - cut, deep), (-h + cut, deep), (-h, deep - cut), (-h, -deep)];
-    let colors = [BLACK, 0x4B4666, DEEP, 0x5A5678, BLACK, BLACK];
+    let colors = [BLACK, DEEP, 0x4B4666, DEEP, BLACK, BLACK];
     let count = rim.len();
     // Which way is out at each corner, by as much as keeps the rim equally thick.
     let outs: Vec<Vec2> = (0..count)
@@ -464,27 +542,26 @@ pub fn yoke() -> Shape {
     for i in 0..count {
         let j = (i + 1) % count;
         let mid = ((rim[i] + rim[j]) / 2.0).extend(0.0);
+        // The grips are the two sides.
+        let grip = rim[i].x == rim[j].x;
         for (k, color) in colors.into_iter().enumerate() {
             let (a, b) = (section[k], section[(k + 1) % section.len()]);
             let face = [at(i, a), at(j, a), at(j, b), at(i, b)];
-            c.poly(&face, color, middle(&face) - mid);
+            c.poly(&face, if grip && k == 2 { CLOTH[0] } else { color }, middle(&face) - mid);
         }
     }
-    // A slim steel mark at twelve.
-    c.cube(v(0.0, 0.142, deep + 0.002), v(0.060, 0.007, 0.004), STEEL[2]);
+    // Two slim spokes, and the rollers on them.
     for side in [-1.0, 1.0] {
-        let end = |z: f32| [v(side * 0.03, 0.026, z), v(side * 0.15, 0.016, z), v(side * 0.15, -0.022, z), v(side * 0.03, -0.014, z)];
-        c.solid(&[end(0.011), end(-0.013)].concat(), &[&[0, 1, 2, 3], &[4, 5, 6, 7], &[0, 1, 5, 4], &[3, 2, 6, 7]], STEEL[1]);
+        let end = |z: f32| [v(side * 0.04, 0.012, z), v(side * 0.15, 0.008, z), v(side * 0.15, -0.014, z), v(side * 0.04, -0.016, z)];
+        c.solid(&[end(0.008), end(-0.010)].concat(), &[&[0, 1, 2, 3], &[4, 5, 6, 7], &[0, 1, 5, 4], &[3, 2, 6, 7]], DEEP);
+        c.rod(v(side * 0.071, -0.002, 0.009), v(side * 0.087, -0.002, 0.009), (0.0065, 0.0065), 8, STEEL);
     }
-    let hub = [(-0.040, 0.030), (0.040, 0.030), (0.054, 0.0), (0.038, -0.036), (-0.038, -0.036), (-0.054, 0.0)].map(Vec2::from);
-    let corners: Vec<Vec3> = hub.iter().map(|p| p.extend(0.018)).chain(hub.iter().map(|p| p.extend(-0.03))).collect();
+    let hub = [(-0.046, 0.028), (0.046, 0.028), (0.058, 0.0), (0.046, -0.032), (-0.046, -0.032), (-0.058, 0.0)].map(Vec2::from);
+    let corners: Vec<Vec3> = hub.iter().map(|p| p.extend(0.013)).chain(hub.iter().map(|p| p.extend(-0.03))).collect();
     c.solid(&corners, &[&[6, 7, 8, 9, 10, 11], &[0, 1, 7, 6], &[1, 2, 8, 7], &[2, 3, 9, 8], &[3, 4, 10, 9], &[4, 5, 11, 10], &[5, 0, 6, 11]], BLACK);
-    for i in 0..6 {
-        let j = (i + 1) % 6;
-        c.poly(&[hub[i].extend(0.018), hub[j].extend(0.018), (hub[j] * 0.78).extend(0.026), (hub[i] * 0.78).extend(0.026)], 0x4B4666, (hub[i] + hub[j]).extend(0.05));
-    }
-    c.poly(&hub.map(|p| (p * 0.78).extend(0.026)), DEEP, Vec3::Z);
-    c.rod(v(0.0, 0.0, -0.03), v(0.0, -0.05, -0.30), (0.03, 0.03), 8, BLACK);
+    c.poly(&hub.map(|p| p.extend(0.013)), DEEP, Vec3::Z);
+    // The column goes straight into the dark under the dashboard.
+    c.rod(v(0.0, 0.0, -0.03), v(0.0, 0.0, -0.56), (0.020, 0.020), 8, BLACK);
     c.m
 }
 
@@ -492,7 +569,7 @@ pub fn yoke() -> Shape {
 mod tests {
     use super::*;
 
-    /// The line stays on the slate on every road, and one that bends is not drawn straight.
+    /// The line stays on the screen on every road, and one that bends is not drawn straight.
     #[test]
     fn every_course_fits_the_slate() {
         for road in (0..=Road::HardDrive.index()).map(Road::from_index) {
@@ -504,18 +581,27 @@ mod tests {
             let bends = (0..600).any(|i| road.curvature(i as f32 * 5.0) != 0.0);
             let wide = path.iter().fold(0.0f32, |most, p| most.max((p.y - LINE.2).abs()));
             assert_eq!(length(road).is_some() && bends, wide > 0.0, "{road:?}");
-            // The flag and the charge are on it too.
-            assert!(path[path.len() - 1].y + 0.004 + 0.028 < SLATE.1.y && LINE.2 - LINE.3 > 0.018 + 0.006);
+            // The flag is on it too, and the line below is clear of the map.
+            assert!(path[path.len() - 1].y + 0.004 + POLE < SLATE.1.y - 0.004 && LINE.2 - LINE.3 > ROW.0 + ROW.1 + 0.012);
+            assert!(LINE.1 + 0.003 + POLE * 0.6 < SLATE.1.x / 2.0 - 0.004 && ROW.2 + CELLS as f32 * 0.0215 < SLATE.1.x / 2.0 - 0.004);
+            // And how far it still is ends before the charge begins.
+            assert!(far_at(FAR - 1).distance(on_slate(Vec2::new(ROW.2, ROW.0), 0.0)) > ROW.1);
         }
     }
 
     #[test]
     fn there_is_a_sign_for_every_number() {
         for i in 0..10 {
-            assert!(digit(i).triangles() > 0);
+            assert!(digit(i).triangles() > 0 && far(i).triangles() > 0);
         }
         assert!((digit_at(0, 3) + digit_at(2, 3) + DIGIT.1 + HUD.3 * DIGIT.0).abs() < 1e-5);
         assert_eq!(power(0).triangles(), 2);
         assert_eq!(power(STEPS).triangles(), 2);
+    }
+
+    /// What is measured from the driver's eyes is measured from where they are.
+    #[test]
+    fn the_eyes_are_where_the_car_says() {
+        assert_eq!(crate::garage::fit(sim::CarKind::ChipShot).eye, EYE);
     }
 }

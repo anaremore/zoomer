@@ -1,5 +1,5 @@
-//! What is lit inside the Chip Shot: the speed and the power as light on the windshield, and on the slate the course
-//! with a dot where one is, and the charge. Every sign is made once, when the car is, and from then on only another one
+//! What is lit inside the Chip Shot: the speed and the power as light on the windshield, and on the screen the course
+//! with a dot where one is, and under it how far it still is to the flag, and the charge. Every sign is made once, when the car is, and from then on only another one
 //! of them is put in its place. The course is drawn anew when it is another one.
 
 use bevy::{light::NotShadowCaster, prelude::*};
@@ -10,9 +10,9 @@ use crate::{
     art::{Ink, Shape},
     cluster::settled,
     input::Controls,
-    panels::chip::{self, CELLS, STEPS},
+    panels::chip::{self, CELLS, FAR, STEPS},
     scene,
-    settings::{Settings, View},
+    settings::{Settings, Units, View},
 };
 
 /// Seconds between two looks at the speed, as in `cluster`.
@@ -36,6 +36,8 @@ enum What {
     Course,
     Dot,
     Charge,
+    /// A digit of how far it still is, counted from the last one.
+    Far(usize),
 }
 
 /// What stands there now.
@@ -44,7 +46,9 @@ pub struct Reading {
     speed: Option<usize>,
     power: usize,
     looked: f32,
-    /// The road whose line is on the slate, and that line.
+    /// How far it still is, in tens of what the driver counts in.
+    far: Option<usize>,
+    /// The road whose line is on the screen, and that line.
     road: Option<Road>,
     path: Vec<Vec2>,
 }
@@ -57,6 +61,8 @@ pub fn spawn(car: &mut ChildSpawnerCommands, meshes: &mut Assets<Mesh>, ink: &Ha
     parts.push((What::Course, all(vec![chip::course(Road::PuttPalace)])));
     parts.push((What::Dot, all(vec![chip::dot()])));
     parts.push((What::Charge, all((0..=CELLS).map(chip::charge).collect())));
+    let small = all((0..10).map(chip::far).collect());
+    parts.extend((0..FAR).map(|back| (What::Far(back), small.clone())));
     for (what, all) in parts {
         car.spawn((Mesh3d(all[0].clone()), MeshMaterial3d(ink.clone()), Transform::from_translation(eye), Visibility::Hidden, NotShadowCaster, Light { what, all, eye }));
     }
@@ -77,6 +83,20 @@ fn share(road: Road, s: f32) -> f32 {
     }
 }
 
+/// How far it still is to the flag, or to the end of a lap, in meters. None where the road leads nowhere.
+fn left(road: Road, s: f32) -> Option<f32> {
+    let long = chip::length(road)?;
+    Some(long - share(road, s).clamp(0.0, 1.0) * long)
+}
+
+/// Meters in what the driver counts in: yards, or meters.
+fn counted(units: Units, meters: f32) -> f32 {
+    match units {
+        Units::Standard => meters * 1.093_61,
+        Units::Metric => meters,
+    }
+}
+
 pub fn shows(
     (game, settings, controls, time): (Res<Game>, Res<Settings>, Res<Controls>, Res<Time<Real>>),
     mut meshes: ResMut<Assets<Mesh>>,
@@ -94,6 +114,7 @@ pub fn shows(
     if now.speed.is_none() || (t - now.looked).abs() >= LOOKS {
         now.looked = t;
         now.speed = Some(settled(now.speed, settings.units.per(car.speed.abs())));
+        now.far = left(w.road, car.s).map(|meters| (counted(settings.units, meters) / 10.0).round() as usize * 10);
     }
     let pedal = controls.drive.throttle.clamp(0.0, 1.0) * PEDAL;
     now.power = stepped(now.power, if car.boosting { 1.0 } else { pedal });
@@ -103,6 +124,8 @@ pub fn shows(
     }
     let speed = now.speed.unwrap_or_default();
     let count = 1 + usize::from(speed >= 10) + usize::from(speed >= 100);
+    let far = now.far.map(|far| far.min(10usize.pow(FAR as u32) - 1));
+    let places = far.map_or(0, |far| far.to_string().len());
     for (mut part, mut mesh, mut place, mut seen) in &mut parts {
         if part.what == What::Course && new_road {
             part.all = vec![meshes.add(chip::course(w.road).build())];
@@ -113,6 +136,7 @@ pub fn shows(
             What::Course => (Some(0), Vec3::ZERO),
             What::Dot => (Some(0), chip::dot_at(chip::along(&now.path, share(w.road, car.s)))),
             What::Charge => (Some(((w.boost * CELLS as f32 - 0.02).ceil().max(0.0) as usize).min(CELLS)), Vec3::ZERO),
+            What::Far(back) => (far.filter(|_| back < places).map(|far| far / 10usize.pow(back as u32) % 10), chip::far_at(places.saturating_sub(back + 1))),
         };
         let new = which.and_then(|i| part.all.get(i)).filter(|_| on_board);
         seen.set_if_neq(if new.is_some() { Visibility::Inherited } else { Visibility::Hidden });
@@ -135,6 +159,9 @@ pub fn all_on() -> Shape {
     }
     m.add(&chip::power(STEPS), Transform::IDENTITY).add(&chip::course(Road::CoastBends), Transform::IDENTITY).add(&chip::charge(CELLS), Transform::IDENTITY);
     m.add(&chip::dot(), Transform::from_translation(chip::dot_at(chip::along(&chip::path(Road::CoastBends), 0.4))));
+    for i in 0..FAR {
+        m.add(&chip::far(8), Transform::from_translation(chip::far_at(i)));
+    }
     m
 }
 
@@ -166,5 +193,16 @@ mod tests {
             }
         }
         assert_eq!(chip::along(&chip::path(Road::LongDrive), share(Road::LongDrive, sim::COURSE_LENGTH)), *chip::path(Road::LongDrive).last().unwrap());
+    }
+
+    /// How far it still is counts down to nothing at the flag and stays there, and a lap begins again.
+    #[test]
+    fn the_way_to_the_flag_ends_at_it() {
+        assert_eq!(left(Road::LongDrive, 0.0), Some(sim::COURSE_LENGTH));
+        assert_eq!(left(Road::LongDrive, sim::COURSE_LENGTH + 40.0), Some(0.0));
+        assert_eq!(left(Road::Casino, 100.0), None);
+        let lap = sim::cutup::LAP;
+        assert!((left(Road::CutUp, lap + 30.0).unwrap() - (lap - 30.0)).abs() < 0.01);
+        assert!((counted(Units::Standard, 914.4) - 1000.0).abs() < 0.01);
     }
 }

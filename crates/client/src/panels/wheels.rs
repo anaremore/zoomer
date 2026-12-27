@@ -88,7 +88,7 @@ pub fn steering_wheel(kind: CarKind, hands: [Rgb; 2]) -> Shape {
     if kind == CarKind::ChipShot {
         m.add(&super::chip::yoke(), Transform::IDENTITY);
         for side in [-1.0, 1.0] {
-            hand(&mut m, garage::hand(kind, side), side, 0.0145, hands[usize::from(side > 0.0)]);
+            hand(&mut m, garage::hand(kind, side), side, 0.0105, hands[usize::from(side > 0.0)]);
         }
         return m;
     }

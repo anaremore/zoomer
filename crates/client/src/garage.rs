@@ -346,6 +346,11 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
     if kind == CarKind::ChipShot {
         let mut m = panels::chip::cabin(paint);
         m.add(&crate::people::rear::build(kind, paint), Transform::from_translation(-eye));
+        // The case of the mirror under the roof.
+        let up = spec.height - 0.16 - eye.y;
+        m.indoors();
+        bodywork::housing(&mut m, v(-eye.x, up, -0.52), INSIDE_MIRROR, 0.05, DARK);
+        m.rod(v(-eye.x, up + 0.02, -0.53), v(-eye.x, up + 0.12, -0.56), 0.010, 6, DARK);
         return m;
     }
     let mut m = Shape::new();

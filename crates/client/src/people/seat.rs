@@ -59,6 +59,9 @@ pub(super) fn room(kind: CarKind) -> Room {
 
 /// A free place on top of the dashboard, next to the driver, as seen from outside.
 pub fn dash(kind: CarKind) -> Vec3 {
+    if kind == CarKind::ChipShot {
+        return crate::panels::chip::PERCH;
+    }
     let eye = garage::fit(kind).eye;
     let Some((w, front, _)) = garage::hollow(kind) else { return eye + Vec3::new(0.40, -0.25, -0.80) };
     let edge = (seat(kind, &Character::default()).wheel.z - 0.1).min(front + 0.55);
@@ -515,6 +518,12 @@ fn furnished(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> 
     garage::pillars(&mut m, kind, trim::paint(wear, usual));
     trim::finish(&mut m, kind, usual, wear);
     m.indoors();
+    if kind == CarKind::ChipShot {
+        // One room, made as a whole, with the wheel that belongs in it.
+        m.add(&crate::panels::chip::inside(), Transform::IDENTITY).add(&rear::build(kind, usual), Transform::IDENTITY);
+        m.add(&crate::panels::chip::yoke(), Transform::from_translation(seat.wheel).with_rotation(Quat::from_rotation_x(-0.35)));
+        return m;
+    }
     if let Some((w, front, back)) = garage::hollow(kind) {
         // Walls facing in, because the doors can only be seen from outside.
         let (low, high) = (floor, room.belt);
