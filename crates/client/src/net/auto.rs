@@ -19,6 +19,7 @@
 //! - `--net-emotes "WAIT NAME ..."`: does these one after the other, with so many seconds in
 //!   between, and says so. As they are called in the settings file.
 //! - `--net-voice`: talks too, with a made up voice. Never opens a microphone.
+//! - `--net-watch`: prints where the others are in every picture, as they are drawn, to see whether they move evenly.
 
 use bevy::{
     app::AppExit,
@@ -61,6 +62,7 @@ pub struct Auto {
     tip: f32,
     talk: bool,
     voice: bool,
+    watch: bool,
     emotes: Vec<crate::emotes::Choice>,
     pause: f32,
     /// A clip of it is made at the end, and that says when to go.
@@ -115,6 +117,7 @@ impl Auto {
             tip: value("--net-tip").and_then(|v| v.parse().ok()).unwrap_or(f32::MAX),
             talk: has("--net-talk"),
             voice: has("--net-voice"),
+            watch: has("--net-watch"),
             emotes: value("--net-emotes").iter().flat_map(|v| v.split_whitespace()).filter_map(crate::emotes::Choice::from_text).collect(),
             pause: value("--net-emotes").and_then(|v| v.split_whitespace().next()?.parse().ok()).unwrap_or(5.0),
             clips: has("--clips"),
@@ -135,7 +138,17 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Auto>().add_systems(Startup, enter).add_systems(
         Update,
         (lobby, night, talk, obey, emote, pictures, faces, runs, raids).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
-    );
+    )
+    .add_systems(Update, watch.after(super::Receive).run_if(|auto: Res<Auto>| auto.watch));
+}
+
+/// The seconds, and for each of the others who they are, how far along the road and how far across.
+fn watch(session: Res<Session>, game: Res<Game>, time: Res<Time<Real>>) {
+    if session.status != Status::Playing || game.world.phase != Phase::Playing {
+        return;
+    }
+    let all: Vec<String> = session.remotes.iter().map(|r| format!("{} {:.3} {:.3}", r.id, r.car.s, r.car.x)).collect();
+    println!("watch: {:.4} {}", time.elapsed_secs_f64(), all.join(" "));
 }
 
 fn enter(
