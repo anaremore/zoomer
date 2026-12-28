@@ -1,0 +1,68 @@
+# The public server follows the releases: it is made from the branch `live`, and this moves that
+# branch to a release when it is published. See "The public server" in docs/BUILDING.md.
+#
+# If something went wrong it can run again by hand, under Actions, Live server, Run workflow.
+name: Live server
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The published release, such as v0.5.1
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: live-server
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  HEALTH: https://zoomer.naremore.com/health
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  move:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: write
+    steps:
+      - name: Only a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG is no version."; exit 1; }
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+            --jq 'if .isDraft or .isPrerelease then error("not published") else "published" end'
+          echo "COMMIT=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" >> "$GITHUB_ENV"
+      # Half an hour at most: whoever has the new version already can't play until the server has it.
+      - name: Wait until nobody plays
+        run: |
+          for _ in $(seq 60); do
+            health=$(curl -fsS --max-time 10 "$HEALTH" || true)
+            echo "$health"
+            if grep -Fxq 'players 0' <<< "$health"; then exit 0; fi
+            sleep 30
+          done
+          echo "::notice::Somebody was playing for half an hour, so the server changes now."
+      # Without force: it goes forward only, never back to an older release.
+      - name: Move the branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/live" -f sha="$COMMIT" -F force=false --jq .object.sha
+      - name: The server is the new one
+        run: |
+          for _ in $(seq 60); do
+            health=$(curl -fsS --max-time 10 "$HEALTH" || true)
+            if grep -Fxq "version ${TAG#v}" <<< "$health"; then echo "$health"; exit 0; fi
+            sleep 30
+          done
+          echo "$health"
+          echo "::error::Half an hour later the public server still isn't ${TAG#v}. See docs/BUILDING.md."
+          exit 1

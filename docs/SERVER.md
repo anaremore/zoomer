@@ -10,7 +10,7 @@ Or build it:
   the server can't be reached except through its proxy. The proxy then has to limit how many connections
   one address may open, and it may write down the addresses of players in a log of its own, which the server never does. Players connect to
   `/play`, and `/health` is the health check.
-- The game knows no server by itself. Multiplayer asks for an address the first time, and Settings > Player holds it. The name is enough, such as `golf.example.com`: the game adds `wss://` and `/play`. For a server on your own PC type `localhost`, and in your network `192.168.1.5`, which mean port 8080 without encryption.
+- The game offers `zoomer.naremore.com` (`HOME` in `crates/client/src/net.rs`). For yours, players choose "Another server" the first time, or change it later under Settings > Player. The name is enough, such as `golf.example.com`: the game adds `wss://` and `/play`. For a server on your own PC type `localhost`, and in your network `192.168.1.5`, which mean port 8080 without encryption.
 - `docker build -t zoomer-server .` builds only the server.
 - `/play` is the game, `/lobbies` the live list of lobbies, `/boards` the leaderboards, and
   `/health` the health check.
@@ -36,6 +36,7 @@ with it. Everything can be left out:
 
 | Key | Without it | What it does |
 | --- | --- | --- |
+| `reports_password` | none | To read what players report about each other, see below. 12 to 32 characters. Without it, or without `ZOOMER_BOARDS`, nobody can report anybody. |
 | `address` | none | How players reach this server, such as `zoomer.example`. Needed for friends and for the leaderboards of matches. |
 | `strike` | none | Numbers of records to take off the leaderboards, such as `[17, 42]`, at the next start. |
 | `name` | none | Shown above the list of lobbies and in every lobby. Up to 24 characters. |
@@ -158,6 +159,18 @@ A lobby with bots is never empty: whoever comes alone can start right away. For 
   0.9% and 1.5%.
 
 Computer drivers never get on the leaderboards.
+
+## Reports
+
+With `reports_password` in the settings and `ZOOMER_BOARDS` set, players can report somebody in their lobby: hate, insults,
+threats, cheating or spoiling the game. Whoever it is about isn't told.
+
+- Read them in a browser at `https://zoomer.example/reports`. Any user name will do, and the password is `reports_password`.
+  Only do that over `https://`, or on the computer itself. After a few wrong guesses an address has to wait.
+- Each has the time, the lobby, both names and friend codes, the reason and the last 10 lines of the chat. The chat is what the
+  server saw, not what somebody claims. Voice is never recorded, so nothing of it is there.
+- They are in `reports.json` next to the leaderboards, for 90 days and 300 at most. An address can make 10 in a day.
+- Nothing happens by itself: it is up to you what you do about them.
 
 ## Leaderboards
 

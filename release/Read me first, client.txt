@@ -33,9 +33,9 @@ LINUX
   A steering wheel only works if your user may write to its /dev/input/event file.
 
 PLAY WITH FRIENDS
-  Multiplayer asks for the address of a server the first time. Settings, Player changes it.
-  zoomer.naremore.com is there for everybody. Or one of you runs a server (Zoomer-server, on the same
-  page as the game, with a read-me).
+  Multiplayer offers a server that is there for everybody, zoomer.naremore.com. Or one of you runs
+  one (Zoomer-server, on the same page as the game, with a read-me) and the others choose "Another
+  server" and type its address. Settings, Player changes it later.
   Leaderboards and friends are on that server too.
   Then: Multiplayer, Open a lobby. Your friends see it in the list, or type its code.
   Everyone needs the same version of the game. If the server has a newer one, the game offers it.

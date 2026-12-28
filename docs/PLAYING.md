@@ -119,6 +119,8 @@ drive.
   drive both, you have a place on both.
 - The places at the end of a round are among cars after a round in a car, and among riders after one on a motorcycle.
 - What counts is the vehicle you started with.
+- **Drive this** starts the round you chose in the list: the same course, traffic and weather. You drive your own
+  vehicle, or on the board of one vehicle that one, if you have it.
 - Rounds played alone are played again by the server, so they are certain. Matches are not: there the server only looks at
   where everybody was. A result it hardly saw anything of is on the scorecard but on no board, and in golf the boards of
   matches count strokes without style.
@@ -337,6 +339,8 @@ Friends is in the main menu, in the lobby, at the results and in the pause menu.
   see you, ask you or invite you, and can't come into a lobby that you host. In other lobbies neither of you hears
   or reads the other. They aren't told, and the list of those you blocked is where you undo it. Somebody who is in
   your lobby already stays until you remove them.
+- **Report** is on the page of a player, in the lobby, at the results and in the pause menu, if the server takes reports. You
+  choose a reason, and whoever runs the server gets it with the last lines of the chat. The other isn't told.
 - "Appear offline" and the small notices are in Settings, Player. Notices never show while driving.
 - Two people with the same name have a short number behind it. The word "friend" next to a player means
   that it really is them, whatever anybody else calls themselves.

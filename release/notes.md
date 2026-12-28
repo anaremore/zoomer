@@ -1,19 +1,15 @@
 ## What is new
 
-- One odd job a day at the mall: Phil at the doors has it, and pays for it.
-- Ask DJ Mulligan for a song: ten to pick from, and everybody hears the same.
-- The time left in a match of Cut Up stands large, and the last minute is called out.
-- The aiming line in golf can go: for a round by the host, for yourself in the settings.
-- The last one to finish a race sees it in slow motion too.
-- "Look around speed" in the settings, for the stick and the mouse.
+- Multiplayer offers a server where anybody can play. No address to type any more.
+- "Drive this" on the leaderboards: the same course, traffic and weather as the round you see.
+- Players can be reported, with a reason. Only whoever runs the server sees it.
 
 ## And also
 
-- Gold leaf and stars come out of the hole once your ball is down.
-- The golfer in the sunflowers is a real scarecrow now, and the sunflowers behind it have heads.
-- Bikes stand on the road in a wheelie and an endo, no longer in it.
-- Cut Up doesn't stop for a moment at the start of a run any more.
-- One can scroll back in the chat.
+- Your own server is still one press away: "Another server". An address you typed before stays as it is.
+- If the server can't be reached or is full, the game says so and that you can play alone.
+- The server needs about a quarter less of the processor.
+- The public server moves to a new version when that is published, and waits until nobody plays, half an hour at most.
 
 ## Downloads
 

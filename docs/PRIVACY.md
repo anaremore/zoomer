@@ -2,25 +2,27 @@
 
 There is no account, no e-mail address, no tracking, no advertising, and no report that is sent when something crashes.
 This page is about the game and the server program in this repository. Somebody who runs a server of their own
-could change theirs, so play on servers of people you trust. The game comes without the address of any server;
-the README names one, `zoomer.naremore.com`, where anybody may play. Whoever
+could change theirs, so play on servers of people you trust. The game offers one server,
+`zoomer.naremore.com`, where anybody may play. It belongs to the maker of the game, and the game sends nothing there until
+you choose it under Multiplayer. You can choose any other instead. Whoever
 runs one is responsible for what is on it, so ask them if you want something deleted that the game can't take down itself.
 
 **For parents:** the game never asks for age, address or a real name. On a server, though, players can write and talk to
-each other, and nobody reads along. Voice chat is off until it is turned on, and everybody can be muted or blocked. Without
-a server address there is nobody to meet.
+each other, and nobody reads along. Voice chat is off until it is turned on, and everybody can be muted, blocked or reported.
+Until a server is chosen there is nobody to meet.
 
 ## What the game sends
 
 | To | What | When |
 | --- | --- | --- |
 | GitHub | A question for the newest version. It has nothing in it about you, though GitHub sees your IP address as any website does. | Soon after the start and every 6 hours, never during a round. Settings, Player, "Look for newer versions" turns it off. |
-| The server you typed in | Your name, car, looks and plate, where you drive, results, your bets in the casino, chat, and your voice if you turned it on | While you play with others |
+| The server you chose | Your name, car, looks and plate, where you drive, results, your bets in the casino, chat, and your voice if you turned it on | While you play with others |
 | The same server | Rounds you play alone, signed by your game, with your name | When such a round starts or ends. Settings, Player, "You on the leaderboards" hides your name or keeps you off them. |
 | The same server | A question for this week's traffic and for the best results on a course, with your player ID so that it finds your row | When you open the leaderboards |
+| The same server | Whom you report, and why | When you choose "Report" and a reason |
 | The same server | The friend codes of your friends, and where you are | While the game runs, if you have friends in the list. "Appear offline" hides where you are. |
 
-Without a server address the game only ever talks to GitHub. The name starts as "Player". The game never takes the
+Until you choose a server the game only ever talks to GitHub. The name starts as "Player". The game never takes the
 name of your computer or of your account on it.
 
 ## What others see
@@ -34,6 +36,7 @@ name of your computer or of your account on it.
 - **On the leaderboards:** your name, a short number that is yours, your car and result, and for the best rounds the
   round itself to watch.
 - **Nobody who plays** sees your IP address.
+- Whoever you report isn't told, and neither is anybody else in the lobby.
 - Whether you appear offline, blocked somebody, or are just away looks the same to them.
 
 ## Voice
@@ -53,6 +56,7 @@ game nor the server records anything.
 | That you want to be left off the boards | Up to a year |
 | Friend requests and answers, with your name | Until the other game picks them up, 30 days at most |
 | Chat | The last 20 lines, in memory only, until the lobby ends |
+| Reports, if the server takes any: both names and friend codes, the lobby, the reason and the last 10 lines of its chat | 90 days, and the last 300 at most. Only whoever runs the server can read them. |
 | Bets and hands in the casino | In memory only, until the lobby ends |
 | Wins of the evening | In memory only, until the lobby ends |
 | Whom you blocked | In memory only, while you are in a lobby, and not as a list of names or codes. The server can only tell whether somebody it meets there is one of them |

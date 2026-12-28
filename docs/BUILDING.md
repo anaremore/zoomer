@@ -291,6 +291,16 @@ The silly rules of Party Night have such pictures too. `scripts/rules.txt` says 
   `zoomer.log` next to the settings, and that of the time before in `zoomer-before.log`. Automated runs
   write to whoever started them, as always.
 
+## The public server
+
+`zoomer.naremore.com` is made from the branch `live`, which is always a published release. When you publish one,
+`.github/workflows/live.yml` waits until nobody plays, half an hour at most, moves `live` to it, and looks whether `/health`
+says the new version. The host builds the server whenever that branch moves.
+
+- If it fails, GitHub writes to you. Look at the host first, then Actions, Live server, Run workflow, with the tag.
+- Never push to `live` by hand, and never make it go back: a bad release is replaced by a better one.
+- `main` can go ahead as it likes. It never reaches the public server by itself.
+
 ## Signing a release
 
 Games and servers only update to a release that its owner signed. The key for that is on the owner's own PC and
