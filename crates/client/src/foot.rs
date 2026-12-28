@@ -975,13 +975,14 @@ fn name(kind: Kind, mine: bool) -> String {
         Kind::Taxi => "the taxi".into(),
         Kind::Dumper => "the dump truck".into(),
         Kind::Legend(CarKind::Woodie) => "the surf wagon".into(),
-        // Their names start with it.
-        Kind::Legend(car) => lower(car),
+        Kind::Legend(car) => format!("the {}", lower(car)),
     }
 }
 
+/// Without the article some of their names start with.
 fn lower(car: CarKind) -> String {
-    car.spec().name.to_lowercase()
+    let name = car.spec().name.to_lowercase();
+    name.trim_start_matches("the ").trim_start_matches("la ").into()
 }
 
 /// A plate for a vehicle that belongs to nobody in the game.

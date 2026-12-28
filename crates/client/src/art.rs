@@ -501,6 +501,15 @@ impl Facet {
         (b - a).cross(c - a)
     }
 
+    /// How far it is above a point, if it is over or under it at all.
+    pub fn over(&self, p: Vec3) -> Option<f32> {
+        let [a, b, c] = self.at.map(|q| q.xz() - p.xz());
+        let shares = [b.perp_dot(c), c.perp_dot(a), a.perp_dot(b)];
+        let all: f32 = shares.iter().sum();
+        let within = all.abs() > 1e-9 && shares.iter().all(|s| s * all >= 0.0);
+        within.then(|| (0..3).map(|i| self.at[i].y * shares[i] / all).sum::<f32>() - p.y)
+    }
+
     /// Its size across its longest edge.
     fn width(&self) -> f32 {
         let [a, b, c] = self.at;

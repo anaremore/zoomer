@@ -298,6 +298,8 @@ pub fn bonnet(kind: CarKind) -> Option<((f32, f32), f32, f32)> {
         CarKind::Taxi | CarKind::Sedan => ((-1.95, -1.02), 0.64, 0.68),
         CarKind::Woodie => ((-2.20, -0.98), 0.66, 0.82),
         CarKind::ShotCaller => ((-2.40, -0.76), 0.66, 0.68),
+        // As wide as what is dark on it.
+        CarKind::Dogleg => ((-2.08, -0.74), 0.525, 0.60),
         _ => return None,
     })
 }
@@ -353,6 +355,17 @@ fn lift_off(whole: &Shape, ((front, back), wide, low): ((f32, f32), f32, f32), l
             left = within;
         }
         skin.append(&mut left);
+    }
+    // Arches and whatever else is well under the metal of a hood stay in the car.
+    if load.is_none() {
+        let top: Vec<Facet> = skin.iter().filter(|f| f.way().y > 0.4).cloned().collect();
+        skin.retain(|f| {
+            let under = top.iter().any(|t| t.over(f.at.iter().sum::<Vec3>() / 3.0).is_some_and(|gap| gap > 0.06));
+            if under {
+                rest.put(f);
+            }
+            !under
+        });
     }
     let level = |z: f32| skin.iter().flat_map(|f| f.at).filter(|p| (p.z - z).abs() < 0.02 && p.x.abs() > wide * 0.5).fold(low + 0.02, |y, p| y.max(p.y));
     let ends = [back, front].map(|z| Vec3::new(0.0, level(z), z));

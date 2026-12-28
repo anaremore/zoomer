@@ -1,7 +1,7 @@
 //! The connection itself, on its own thread, so the game never waits for it.
 
 use std::{
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     sync::{
         Arc, Mutex,
         mpsc::{Receiver, Sender, channel},
@@ -538,6 +538,9 @@ async fn reach(host: &str, port: u16) -> Option<TcpStream> {
     }
 }
 
+/// Servers that have answered since the game was started, as they are typed.
+static KNOWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
 /// Opens a connection to one of the server's doors: `play` is in the address in
 /// the settings, and the others are next to it.
 pub async fn dial(server: &str, door: &str, largest: usize) -> Result<Socket, End> {
@@ -565,6 +568,8 @@ pub async fn dial(server: &str, door: &str, largest: usize) -> Result<Socket, En
                 ),
                 // The proxy answers with these while the server restarts.
                 tungstenite::Error::Http(r) if r.status().is_server_error() => unreachable(),
+                // Or it knows of none for a moment, while the new one takes over.
+                tungstenite::Error::Http(_) if KNOWN.lock().is_ok_and(|k| k.contains(server)) => End::Lost(protocol::Refusal::ShuttingDown.text().into()),
                 tungstenite::Error::Http(_) => {
                     End::Final(protocol::Error::Malformed.text().into())
                 }
@@ -573,6 +578,9 @@ pub async fn dial(server: &str, door: &str, largest: usize) -> Result<Socket, En
                 }
                 _ => unreachable(),
             })?;
+        if let Ok(mut known) = KNOWN.lock() {
+            known.insert(server.into());
+        }
         Ok(socket)
     };
     timeout(CONNECT_TIME, attempt).await.unwrap_or_else(|_| Err(unreachable()))
