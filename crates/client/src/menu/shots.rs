@@ -3622,6 +3622,7 @@ fn mini_golf() -> Vec<Step> {
         Check("with buttons under it", |w| page(w) == Some(Page::Finish) && focus(w) == Some(Id::Restart)),
         RIGHT,
         RIGHT,
+        RIGHT,
         Check("side by side", |w| focus(w) == Some(Id::QuitToMenu)),
         ESC,
         UP,
