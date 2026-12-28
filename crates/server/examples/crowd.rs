@@ -1,5 +1,6 @@
 //! So many fake players in lobbies of four, to see what a server costs.
 //!     cargo run --release -p server --example crowd -- 127.0.0.1:8080 100 40
+//! With a number after that everybody has voice chat on, and so many in each lobby talk all the time.
 
 use std::{
     sync::atomic::{AtomicU64, Ordering::Relaxed},
@@ -17,21 +18,58 @@ static NEWS: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static MOVED: AtomicU64 = AtomicU64::new(0);
+static HEARD: AtomicU64 = AtomicU64::new(0);
 static LOST: AtomicU64 = AtomicU64::new(0);
+static VOICES: std::sync::Mutex<Vec<(usize, Listen)>> = std::sync::Mutex::new(vec![]);
 static TRIPS: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(vec![]);
 
-async fn enter(address: &str, home: usize, name: String, enter: Enter) -> Option<(Socket, u8, Room)> {
+/// Behind a proxy, as it were: every lobby comes from a home of its own.
+async fn connect(address: &str, home: usize, door: &str) -> Option<Socket> {
     let stream = TcpStream::connect(address).await.ok()?;
     stream.set_nodelay(true).ok()?;
-    // As behind a proxy: every lobby comes from a home of its own.
-    let mut request = format!("ws://{address}/play").into_client_request().ok()?;
+    let mut request = format!("ws://{address}/{door}").into_client_request().ok()?;
     request.headers_mut().insert("x-forwarded-for", format!("10.1.{}.{}", home / 250, home % 250 + 1).parse().ok()?);
-    let mut socket = client_async(request, stream).await.ok()?.0;
+    Some(client_async(request, stream).await.ok()?.0)
+}
+
+async fn talk(mut socket: Socket, talks: bool, until: Instant) {
+    let mut flow = Flow::new(Instant::now());
+    let mut frame = tokio::time::interval(Duration::from_millis(20));
+    let mut number = 0;
+    while Instant::now() < until {
+        tokio::select! {
+            incoming = socket.next() => {
+                let Some(Ok(Message::Binary(bytes))) = incoming else {
+                    LOST.fetch_add(1, Relaxed);
+                    return;
+                };
+                let voice = decode_voice(&bytes).unwrap();
+                HEARD.fetch_add(voice.frames.len() as u64, Relaxed);
+                flow.heard(&voice);
+            }
+            _ = frame.tick() => {
+                let said = Spoken { from: 0, number, last: false, sound: [1; 60].into() };
+                number = number.wrapping_add(1);
+                let ready = if talks { vec![said] } else { vec![] };
+                if let Some(bytes) = flow.next(ready, Instant::now()) && socket.send(Message::Binary(bytes.into())).await.is_err() {
+                    LOST.fetch_add(1, Relaxed);
+                    return;
+                }
+            }
+        }
+    }
+}
+
+async fn enter(address: &str, home: usize, name: String, enter: Enter) -> Option<(Socket, u8, Room)> {
+    let mut socket = connect(address, home, "play").await?;
     let hello = Hello { name, car: 0, look: Look::default(), password: Password::default(), enter };
     socket.send(Message::Binary(encode_hello(&hello).into())).await.ok()?;
     let Some(Ok(Message::Binary(bytes))) = socket.next().await else { return None };
     match decode_greeting(&bytes) {
-        Ok(Greeting::Welcome { you, room, .. }) => Some((socket, you, room)),
+        Ok(Greeting::Welcome { you, room, token, .. }) => {
+            VOICES.lock().unwrap().push((home, Listen { code: room.code.clone(), token }));
+            Some((socket, you, room))
+        }
         other => {
             eprintln!("{other:?}");
             None
@@ -145,8 +183,15 @@ async fn main() {
             all.spawn(drive(socket, you, room, people, until));
         }
     }
+    if let Some(talkers) = args.get(3).map(|n| n.parse::<usize>().unwrap()) {
+        for (i, (home, listen)) in std::mem::take(&mut *VOICES.lock().unwrap()).into_iter().enumerate() {
+            let mut socket = connect(&address, home, "voice").await.unwrap();
+            socket.send(Message::Binary(encode_listen(&listen).into())).await.unwrap();
+            all.spawn(talk(socket, i % people < talkers, until));
+        }
+    }
     println!("{made} people after {:.1} s", began.elapsed().as_secs_f32());
-    let read = || [&SENT, &NEWS, &BYTES, &MOVED].map(|a| a.load(Relaxed) as f64);
+    let read = || [&SENT, &NEWS, &BYTES, &MOVED, &HEARD].map(|a| a.load(Relaxed) as f64);
     // Everybody is on the road by then.
     tokio::time::sleep_until((until - Duration::from_secs(20)).into()).await;
     TRIPS.lock().unwrap().clear();
@@ -156,7 +201,7 @@ async fn main() {
     let (after, time) = (read(), from.elapsed().as_secs_f64());
     println!("DONE");
     let each = |i: usize| (after[i] - before[i]) / time / made as f64;
-    println!("each a second: sent {:.1}, news {:.1}, positions of others {:.1}, {:.1} kB received", each(0), each(1), each(3), each(2) / 1000.0);
+    println!("each a second: sent {:.1}, news {:.1}, positions of others {:.1}, {:.1} kB received, pieces of voice {:.1}", each(0), each(1), each(3), each(2) / 1000.0, each(4));
     let mut trips = TRIPS.lock().unwrap().clone();
     trips.sort();
     let at = |part: f64| trips[((trips.len() - 1) as f64 * part) as usize] as f64 / 1000.0;
