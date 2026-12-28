@@ -40,7 +40,7 @@
 //! - `bass=1,1.4,2.7`: a heavy note hits at those seconds of the clip, for the speakers and all that jumps with them
 //! - `slow=1,2.5,0.3`: from one second of the clip to another, time goes by that fast
 //! - `does=wave`: what the driver does as it begins, as it is called in the settings file
-//! - `bare`: no words or signs at all, not even the one over the ball. `clear`: no smoke, to see what tires leave
+//! - `bare`: no words or signs at all, not even the one over the ball or the line where it would go. `clear`: no smoke, to see what tires leave
 //! - `rule=black-ice`: with this silly rule of Party Night
 //! - `with=CAR,X,S,TURNED,STEERS,LEANS,DRIVER;...`: up to three others, that far right of the car and ahead of it
 //! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
@@ -1039,11 +1039,12 @@ fn air(rack: Res<Rack>, mut puffs: ResMut<crate::epic::puffs::Puffs>) {
 }
 
 /// Nothing on the glass, where a picture is about the road.
-fn clear(rack: Res<Rack>, mut hud: Query<&mut Visibility, With<Hud>>, mut all: Query<&mut Visibility, (Or<(With<Node>, With<crate::scene::BallMarker>)>, Without<ChildOf>, Without<Hud>)>) {
+fn clear(rack: Res<Rack>, mut lines: ResMut<GizmoConfigStore>, mut hud: Query<&mut Visibility, With<Hud>>, mut all: Query<&mut Visibility, (Or<(With<Node>, With<crate::scene::BallMarker>)>, Without<ChildOf>, Without<Hud>)>) {
     let Some(card) = rack.cards.get(rack.now) else { return };
     if !card.hud {
         hud.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
     }
+    lines.config_mut::<DefaultGizmoConfigGroup>().0.enabled = !card.bare;
     if card.bare {
         all.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
     }

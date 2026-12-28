@@ -18,6 +18,10 @@ use crate::{
     track::{at, facing},
 };
 
+mod scarecrow;
+
+use scarecrow::scarecrow;
+
 const ROAD: Road = Road::LongDrive;
 
 const ORANGE: Rgb = 0xE0733C;
@@ -833,27 +837,6 @@ fn bloom(m: &mut Shape, at: Vec3, turn: Quat, big: f32) {
     for k in 1..6 {
         m.tri(p(0, 7, 0.44, 0.08), p(k, 7, 0.44, 0.08), p(k + 1, 7, 0.44, 0.08), 0x7A4A2C);
     }
-}
-
-/// It has held this finish since spring. 7 m high.
-fn scarecrow(m: &mut Shape) {
-    m.rod(v(0.0, -1.0, 0.0), v(0.0, 3.2, 0.0), 0.16, 5, TRUNK);
-    // Trousers, a sweater and a sack for a head.
-    for (hip, foot) in [(v(-0.4, 3.2, 0.0), v(-0.95, 0.5, 0.2)), (v(0.4, 3.2, 0.0), v(0.7, 0.5, 0.0))] {
-        m.rod(foot, hip, 0.42, 7, CREAM).rod(foot - Vec3::Y * 0.45, foot, 0.2, 5, STRAW);
-    }
-    m.lathe(Vec3::ZERO, &[(0.0, 2.9), (0.92, 3.0), (0.86, 3.7), (1.06, 4.9), (0.5, 5.35), (0.0, 5.4)], 9, |i| if i == 2 { ORANGE } else { NAVY });
-    m.sphere(v(0.0, 5.95, 0.05), v(0.62, 0.68, 0.62), (6, 9), |_, _| STRAW);
-    m.lathe(v(0.0, 6.2, 0.0), &[(0.0, -0.02), (1.35, 0.0), (1.35, 0.14), (0.72, 0.22), (0.72, 0.4), (0.6, 0.95), (0.0, 1.05)], 11, |i| if i == 3 { ORANGE } else { 0xD9A648 });
-    // Both hands are up beside its ear, and the club is still in the air.
-    let hands = v(-1.75, 6.1, 0.35);
-    for from in [v(-0.85, 4.85, 0.0), v(0.7, 4.9, 0.55)] {
-        m.rod(from, hands, 0.3, 6, NAVY);
-    }
-    m.sphere(hands, Vec3::splat(0.36), (4, 6), |_, _| STRAW);
-    let head = v(-3.9, 8.3, -0.2);
-    m.rod(hands, head, 0.11, 5, CREAM);
-    m.sphere(head + v(-0.25, -0.1, 0.0), v(0.6, 0.42, 0.45), (5, 8), |_, _| 0x8E4433);
 }
 
 /// What lies under the pines of the hall.
