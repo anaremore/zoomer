@@ -1,18 +1,19 @@
 ## What is new
 
-- Six can race or go downhill together, and bars show how good each connection is.
-- Cut Up runs through three more places, and you choose where it begins.
-- Getaway on the highway of Cut Up: six lanes, all one way, closed at both ends.
-- Cut Up pays extra for the same gap as a friend, and more for everything on one wheel.
-- Six new horns in the shop, and all the others sound better.
-- A legendary car is yours at the finish even if the server missed a repair.
+- One odd job a day at the mall: Phil at the doors has it, and pays for it.
+- Ask DJ Mulligan for a song: ten to pick from, and everybody hears the same.
+- The time left in a match of Cut Up stands large, and the last minute is called out.
+- The aiming line in golf can go: for a round by the host, for yourself in the settings.
+- The last one to finish a race sees it in slow motion too.
+- "Look around speed" in the settings, for the stick and the mouse.
 
 ## And also
 
-- The people at the roadside, at the mall and in the casino move and pose like people, and photographers film the start.
-- The driving range and the fireworks on Midnight Spiral are new, and so are the clubs in every golf bag.
-- "Show frames per second" in the settings puts them in the corner.
-- No line across an open car door, no floating bobble heads, and boost flames only where there is an exhaust.
+- Gold leaf and stars come out of the hole once your ball is down.
+- The golfer in the sunflowers is a real scarecrow now, and the sunflowers behind it have heads.
+- Bikes stand on the road in a wheelie and an endo, no longer in it.
+- Cut Up doesn't stop for a moment at the start of a run any more.
+- One can scroll back in the chat.
 
 ## Downloads
 

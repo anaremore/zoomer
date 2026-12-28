@@ -857,3 +857,62 @@ pub static GEYSER: Blast = Blast {
         (2.10, shows::coins), (2.6, shows::coins), (3.1, shows::coins), (3.65, shows::coins), (3.95, shows::till),
     ],
 };
+
+// ----------------------------------------------------- What everybody has
+
+/// Foil that is shot out of the hole, hangs in the air for a moment and flutters down around it.
+/// Each piece slows down by itself, so that it is quick at first and then only sinks.
+fn foil(i: usize, k: i32, t: f32) -> Option<Transform> {
+    const DRAG: f32 = 2.1;
+    let t = t - rnd(i, k) * 0.16;
+    if t < 0.0 {
+        return None;
+    }
+    let a = i as f32 * 2.399 + rnd(i, k + 1);
+    let (up, out) = (9.0 + rnd(i, k + 2) * 13.0, 1.0 + rnd(i, k + 3) * 8.0);
+    let sink = 1.7 + rnd(i, k + 4) * 1.0;
+    let slowed = (1.0 - (-DRAG * t).exp()) / DRAG;
+    // It sways more the slower it is.
+    let sway = part(t, 0.5, 1.3) * 0.38;
+    let beat = t * (3.0 + rnd(i, k + 5) * 1.6) + a;
+    let mut p = v(a.cos() * out * slowed + beat.sin() * sway, -1.7 + (up + sink) * slowed - sink * t, a.sin() * out * slowed + (beat * 0.8).cos() * sway);
+    let mut turn = Quat::from_euler(EulerRot::YXZ, a + t * 2.0, beat * 2.1, t * (4.0 - 2.5 * part(t, 0.3, 1.4)));
+    let hole = p.x.abs() < sim::HOLE_HALF_SIZE && p.z.abs() < sim::HOLE_HALF_SIZE;
+    if p.y < 0.1 && t > 0.6 {
+        if hole {
+            return None;
+        }
+        // What has come down lies flat.
+        p.y = 0.1 + rnd(i, k + 6) * 0.03;
+        turn = Quat::from_euler(EulerRot::YXZ, a, PI / 2.0, 0.0);
+    }
+    at(p, (0.8 + rnd(i, k + 7) * 0.45) * (1.0 - part(t, 3.5, 4.0))).map(|p| p.with_rotation(turn))
+}
+
+/// A bit of foil with a fold down its middle, bright on one side and darker on the other. It is as bright at night.
+fn leaf(m: &mut Shape, (wide, high): (f32, f32), bright: [Rgb; 2], dark: [Rgb; 2]) {
+    m.glowing();
+    let p = |x: f32, y: f32| v(x * wide, y * high, 0.18 * wide * (1.0 - 2.0 * x.abs()));
+    for (i, (a, b)) in [(-0.5, 0.0), (0.0, 0.5)].into_iter().enumerate() {
+        let [a, b, c, d] = [p(a, -0.5), p(b, -0.5), p(b, 0.5), p(a, 0.5)];
+        m.quad(a, b, c, d, bright[i]).quad(b, a, d, c, dark[i]);
+    }
+}
+
+pub static FOIL: Blast = Blast {
+    seconds: 4.2,
+    pieces: &[
+        piece(64, |m, _| leaf(m, (0.32, 0.46), [0xFFDC68, 0xFFC73C], [0xEBA62E, 0xDB9226]), |i, t, _| foil(i, 10, t)),
+        piece(26, |m, _| leaf(m, (0.26, 0.38), [CREAM, 0xFCE6BC], [0xF6CE7C, 0xEFC069]), |i, t, _| foil(i, 40, t)),
+        piece(12, |m, _| {
+            for (turn, color) in [(0.0, 0xFFE27A), (PI, 0xF2B233)] {
+                let mut side = Shape::new();
+                side.glowing();
+                star(&mut side, 5, 0.46, 0.02, color);
+                m.add(&side, Transform::from_rotation(Quat::from_rotation_x(turn)).with_scale(Vec3::splat(0.38)));
+            }
+        }, |i, t, _| foil(i, 70, t)),
+    ],
+    // The cup and those who watch are heard already.
+    cues: &[],
+};

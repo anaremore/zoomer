@@ -1950,7 +1950,7 @@ fn burst(
     mut air: ResMut<Puffs>,
     mut shards: Query<(&mut Shard, &mut Transform, &mut Mesh3d, &mut Visibility)>,
     mut count: Local<i32>,
-    (mut due, mut drops): (Local<f32>, Local<Option<f32>>),
+    mut due: Local<f32>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let pace = game.pace();
@@ -1994,21 +1994,7 @@ fn burst(
             &Burst::Pileup(x, s, v) => {
                 (at(w.road, x, 0.8, s), 6 + (v / 3.0) as usize, &look.gold, 0.13, 8.0, Vec3::Y * 5.0, 0.4, 20.0)
             }
-            // The putts have confetti of their own.
-            Burst::Holed if w.road == Road::PuttPalace => continue,
-            Burst::Holed => {
-                *drops = Some(0.0);
-                continue;
-            }
         });
-    }
-    // Gold comes out of the hole when the ball is all the way in, and not in front of it at the edge.
-    if let Some(waited) = &mut *drops {
-        *waited += dt * pace;
-        if w.ball.pos.y < -2.0 * BALL_RADIUS || *waited > 1.5 {
-            *drops = None;
-            jobs.push((courses::by_hole(w, 0.0, 1.0, 0.0), 60, &look.gold, 0.35, 14.0, Vec3::Y * 22.0, 2.2, 16.0));
-        }
     }
     // Smoke, steam and sparks from every broken car: ours, the others' and those left behind.
     if now {

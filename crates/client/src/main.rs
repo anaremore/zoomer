@@ -648,7 +648,6 @@ pub enum Burst {
     LostPanel(Part),
     /// Dust where somebody was knocked over.
     Thrown,
-    Holed,
     /// Two other vehicles hit each other: where, and how hard.
     Pileup(f32, f32, f32),
 }
@@ -1468,7 +1467,6 @@ fn advance(
                     settings.aces = settings.aces.saturating_add(1);
                 }
                 game.jolt(0.3);
-                game.bursts.push(Burst::Holed);
             }
             Event::GaveUp(_) => game.tell(Kind::Golf, "LET'S CALL IT TEN", 2.2),
             Event::NextHole(hole) => {
@@ -1511,7 +1509,6 @@ fn advance(
                 // The last ball went off when it dropped.
                 if !putts {
                     game.jolt(0.5);
-                    game.bursts.push(Burst::Holed);
                 }
             }
             _ => {}
