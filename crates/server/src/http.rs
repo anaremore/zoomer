@@ -43,6 +43,8 @@ use crate::{
 };
 
 const MAX_REQUEST: usize = 8 * 1024;
+/// A button on the page with the reports sends a few words.
+const MOST_FORM: usize = 1024;
 /// How long a server that stops waits for everyone to hang up. Nobody does in tests.
 const GOODBYE: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(3) };
 const HANDSHAKE_TIME: Duration = Duration::from_secs(5);
@@ -133,10 +135,12 @@ pub async fn run(
     let slots = Arc::new(Semaphore::new(config.max_connections.saturating_add(MOST_GUESTS)));
     let (crew, hired) = std::sync::mpsc::channel();
     let reports = match &config.boards {
-        Some(path) if !config.reports.0.is_empty() => Some(Arc::new(Reports::open(path, config.reports.clone())?)),
+        // Those from before still go after their 90 days if no more are taken.
+        Some(path) if !config.reports.0.is_empty() || Reports::any(path) => Some(Arc::new(Reports::open(path, config.reports.clone())?)),
         _ => None,
     };
-    let mut rooms = Rooms::new(config.clone()).with_boards(tray).with_reports(reports.clone());
+    let taken = reports.clone().filter(|_| !config.reports.0.is_empty());
+    let mut rooms = Rooms::new(config.clone()).with_boards(tray).with_reports(taken);
     if config.max_bots > 0 {
         rooms = rooms.with_crew(crew);
     }
@@ -255,14 +259,17 @@ async fn serve(
         true => None,
         false => Some(server.knocking.hold(address.ip(), KNOCKS_EACH, Instant::now()).ok_or(ErrorKind::ConnectionRefused)?),
     };
-    let (request, rest) = timeout(HANDSHAKE_TIME, read_request(&mut stream)).await??;
+    let (request, rest, posts) = timeout(HANDSHAKE_TIME, read_request(&mut stream)).await??;
     drop(knock);
     // Nothing here belongs in a search engine. There is no robots.txt on purpose: it
     // would keep crawlers from ever seeing this header.
     let respond = async |stream: &mut TcpStream, status: &str, body: &str| {
+        // Players wrote some of what is on the page with the reports.
+        let kind = if body.starts_with("<!doctype") { "html" } else { "plain" };
         let text = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\n\
-             Cache-Control: no-store\r\nX-Robots-Tag: noindex, nofollow\r\n\
+            "HTTP/1.1 {status}\r\nContent-Type: text/{kind}; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\n\
+             Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'\r\n\
+             Referrer-Policy: same-origin\r\nCache-Control: no-store\r\nX-Robots-Tag: noindex, nofollow\r\n\
              Connection: close\r\n\r\n{body}",
             body.len()
         );
@@ -270,6 +277,9 @@ async fn serve(
         stream.shutdown().await
     };
     let path = request.uri().path();
+    if posts && path != "/reports" {
+        return respond(&mut stream, "405 Method Not Allowed", "not here\n").await;
+    }
     match path {
         "/health" | "/healthz" => {
             // Whoever asks all the time gets the same answer for a second, and no lock on the rooms.
@@ -289,7 +299,7 @@ async fn serve(
             *server.health.lock().unwrap() = Some((Instant::now(), body.clone()));
             return respond(&mut stream, "200 OK", &body).await;
         }
-        "/reports" if let Some(reports) = &server.reports => {
+        "/reports" if let Some(reports) = server.reports.as_ref().filter(|r| !r.password.0.is_empty()) => {
             let from = client_address(&request, address.ip(), server.config.trust_proxy);
             let now = Instant::now();
             let ask = "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Reports\", charset=\"UTF-8\"";
@@ -301,6 +311,27 @@ async fn serve(
             if !password_in(said).is_some_and(|p| is_password(&reports.password, &p)) {
                 server.addresses.wrong_guess(from, now);
                 return respond(&mut stream, ask, "That is not the password.\n").await;
+            }
+            if posts {
+                let length = request.headers().get("content-length").and_then(|h| h.to_str().ok()?.parse::<usize>().ok());
+                let Some(length) = length.filter(|l| *l <= MOST_FORM) else {
+                    return respond(&mut stream, "413 Content Too Large", "too long\n").await;
+                };
+                let mut form = rest;
+                while form.len() < length {
+                    if timeout(HANDSHAKE_TIME, stream.read_buf(&mut form)).await?? == 0 {
+                        return Err(ErrorKind::UnexpectedEof.into());
+                    }
+                }
+                form.truncate(length);
+                let Some(order) = std::str::from_utf8(&form).ok().and_then(|f| reports.read(f)) else {
+                    return respond(&mut stream, "403 Forbidden", "This page is from before the server started again. Open /reports anew.\n").await;
+                };
+                if let Some(who) = reports.follow(order) {
+                    server.rooms().put_out(who, server.now());
+                }
+                // So that reloading the page doesn't do it again.
+                return respond(&mut stream, "303 See Other\r\nLocation: /reports", "").await;
             }
             let page = reports.page();
             return respond(&mut stream, "200 OK", &page).await;
@@ -492,7 +523,8 @@ async fn voice(server: &Server, mut socket: Socket) -> Result<(), tungstenite::E
 }
 
 /// Reads up to the end of the headers. Also returns anything after them.
-async fn read_request(stream: &mut TcpStream) -> std::io::Result<(Request, Vec<u8>)> {
+/// What they ask for, what came behind it, and whether it is a form. Only `/reports` takes any.
+async fn read_request(stream: &mut TcpStream) -> std::io::Result<(Request, Vec<u8>, bool)> {
     let mut bytes = Vec::with_capacity(1024);
     loop {
         // The blank line may have begun in what was there before.
@@ -502,8 +534,14 @@ async fn read_request(stream: &mut TcpStream) -> std::io::Result<(Request, Vec<u
         }
         // Wait for the blank line first, so slow senders don't cost us parsing time.
         if bytes[new..].windows(4).any(|w| w == b"\r\n\r\n") {
+            // The library only knows how to read a GET, and the rest of the two is the same.
+            let posts = bytes.starts_with(b"POST ");
+            if posts {
+                bytes.remove(0);
+                bytes[..4].copy_from_slice(b"GET ");
+            }
             return match Request::try_parse(&bytes) {
-                Ok(Some((used, request))) => Ok((request, bytes.split_off(used))),
+                Ok(Some((used, request))) => Ok((request, bytes.split_off(used), posts)),
                 _ => Err(ErrorKind::InvalidData.into()),
             };
         }

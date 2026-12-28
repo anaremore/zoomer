@@ -1,5 +1,5 @@
-//! What players report about each other, for whoever runs the server. It is one small file next to
-//! the leaderboards, and only whoever knows the password for it can read it, at `/reports`.
+//! What players report about each other, for whoever runs the server, and whom they banned for it. It is
+//! one small file next to the leaderboards. Only whoever knows the password for it sees the page, `/reports`.
 
 use std::{
     collections::HashMap,
@@ -16,9 +16,10 @@ use std::{
 use identity::friends::Code;
 use protocol::{Password, Who};
 use serde::{Deserialize, Serialize};
+use subtle::ConstantTimeEq;
 
 /// So many are kept, and for so long. It says so in docs/PRIVACY.md.
-const KEPT: usize = 300;
+const KEPT: usize = 1000;
 const KEPT_FOR: u64 = 90 * DAY;
 const DAY: u64 = 24 * 60 * 60;
 /// From one address in a day, or somebody could push out what others say about them.
@@ -26,17 +27,58 @@ const A_DAY: usize = 10;
 /// Lines of chat that go with one.
 pub const LINES: usize = 10;
 
+/// Everything that is in the file.
+#[derive(Default, Serialize, Deserialize)]
+struct Book {
+    reports: Vec<Report>,
+    bans: Vec<Ban>,
+    /// The number of the next report.
+    next: u64,
+}
+
+/// Somebody who can't come into any lobby here.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Ban {
+    /// What they were called then.
+    name: String,
+    code: String,
+    why: String,
+    /// Seconds since 1970. None is for good.
+    until: Option<u64>,
+}
+
+/// What a button on the page does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Order {
+    /// Dealt with: the report goes.
+    Done(u64),
+    /// Whoever this report is about, for so many days. 0 is for good.
+    Ban(u64, u64),
+    /// By the place in the list, and the code, as the list may have changed meanwhile.
+    Unban([u8; 16]),
+}
+
 /// One player told by another.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Report {
+    /// Given by `Reports::add`.
+    pub number: u64,
     /// Seconds since 1970.
     pub at: u64,
     pub lobby: String,
     pub why: String,
     pub about: Person,
     pub by: Person,
-    /// The last things said there, the newest last: who, and what.
-    pub chat: Vec<(String, String)>,
+    /// The last things said there, the newest last.
+    pub chat: Vec<Said>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Said {
+    pub name: String,
+    pub text: String,
+    /// By whoever the report is about. The name doesn't tell, as two can look the same.
+    pub theirs: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -58,36 +100,44 @@ pub fn now() -> u64 {
 
 pub struct Reports {
     pub password: Password,
-    all: Arc<Mutex<Vec<Report>>>,
+    /// Goes along with every button, so that no other page can press one in the owner's browser.
+    key: String,
+    all: Arc<Mutex<Book>>,
     /// When those from an address came, of the last day. In memory only.
     lately: Mutex<HashMap<IpAddr, Vec<u64>>>,
     /// The disk may be slow, and whoever reports holds up all lobbies.
     clerk: Sender<()>,
 }
 
-fn lock(all: &Mutex<Vec<Report>>) -> MutexGuard<'_, Vec<Report>> {
+fn lock(all: &Mutex<Book>) -> MutexGuard<'_, Book> {
     all.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn drop_old(all: &mut Vec<Report>, now: u64) {
-    all.retain(|r| r.at.saturating_add(KEPT_FOR) > now);
-    let over = all.len().saturating_sub(KEPT);
-    all.drain(..over);
+fn drop_old(all: &mut Book, now: u64) {
+    all.reports.retain(|r| r.at.saturating_add(KEPT_FOR) > now);
+    let over = all.reports.len().saturating_sub(KEPT);
+    all.reports.drain(..over);
+    all.bans.retain(|b| b.until.is_none_or(|until| until > now));
 }
 
 impl Reports {
+    /// Whether there may be some from before.
+    pub fn any(boards: &Path) -> bool {
+        boards.with_file_name("reports.json").exists()
+    }
+
     /// In the same folder as the leaderboards.
     pub fn open(boards: &Path, password: Password) -> std::io::Result<Self> {
         let path = boards.with_file_name("reports.json");
-        let mut all: Vec<Report> = match fs::read(&path) {
+        let mut all: Book = match fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
                 // It might be the only copy.
                 let aside = path.with_extension("damaged");
                 eprintln!("reports: {error}. The file is now {}", aside.display());
                 let _ = fs::rename(&path, &aside);
-                Vec::new()
+                Book::default()
             }),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Book::default(),
             Err(error) => return Err(error),
         };
         drop_old(&mut all, now());
@@ -97,11 +147,11 @@ impl Reports {
         std::thread::Builder::new().name("reports".into()).spawn(move || keep(&path, &theirs, &orders))?;
         // What got too old while the server was off goes from the disk too.
         let _ = clerk.send(());
-        Ok(Self { password, all, lately: Mutex::default(), clerk })
+        Ok(Self { password, key: hex(&crate::rooms::random::<16>()), all, lately: Mutex::default(), clerk })
     }
 
     /// False if there were too many from there today.
-    pub fn add(&self, from: IpAddr, report: Report) -> bool {
+    pub fn add(&self, from: IpAddr, mut report: Report) -> bool {
         let mut lately = self.lately.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let day_ago = now().saturating_sub(DAY);
         lately.retain(|_, all| {
@@ -114,37 +164,147 @@ impl Reports {
         }
         theirs.push(now());
         drop(lately);
-        lock(&self.all).push(report);
+        let mut all = lock(&self.all);
+        report.number = all.next;
+        all.next += 1;
+        all.reports.push(report);
+        drop(all);
         let _ = self.clerk.send(());
         true
     }
 
-    /// Everything there is, the newest first.
+    pub fn is_banned(&self, who: &Who) -> bool {
+        let (code, now) = (Code(*who).to_string(), now());
+        lock(&self.all).bans.iter().any(|b| b.code == code && b.until.is_none_or(|until| until > now))
+    }
+
+    /// What somebody pressed on the page, or None if it doesn't come from there.
+    pub fn read(&self, form: &str) -> Option<Order> {
+        let field = |name: &str| form.split('&').find_map(|f| f.split_once('=').filter(|(n, _)| *n == name)).map(|(_, v)| v);
+        if !bool::from(field("key")?.as_bytes().ct_eq(self.key.as_bytes())) {
+            return None;
+        }
+        let number = |name: &str| field(name)?.parse::<u64>().ok();
+        match field("do")? {
+            "done" => Some(Order::Done(number("report")?)),
+            "ban" => Some(Order::Ban(number("report")?, number("days").filter(|d| *d <= 3650)?)),
+            "unban" => Some(Order::Unban(Code::read(field("code")?)?.0)),
+            _ => None,
+        }
+    }
+
+    /// Does it, and says who has to leave.
+    pub fn follow(&self, order: Order) -> Option<Who> {
+        let mut all = lock(&self.all);
+        let mut out = None;
+        match order {
+            Order::Done(number) => all.reports.retain(|r| r.number != number),
+            Order::Unban(who) => {
+                let code = Code(who).to_string();
+                all.bans.retain(|b| b.code != code);
+            }
+            Order::Ban(number, days) => {
+                let report = all.reports.iter().find(|r| r.number == number)?;
+                let code = report.about.code.clone()?;
+                let until = (days > 0).then(|| now() + days * DAY);
+                let ban = Ban { name: report.about.name.clone(), code: code.clone(), why: report.why.clone(), until };
+                all.bans.retain(|b| b.code != code);
+                all.bans.push(ban);
+                out = Code::read(&code).map(|c| c.0);
+            }
+        }
+        drop(all);
+        let _ = self.clerk.send(());
+        out
+    }
+
+    /// Everything there is, the newest first, as a page with buttons. All that players wrote goes through `safe`.
     pub fn page(&self) -> String {
         let mut all = lock(&self.all);
         drop_old(&mut all, now());
-        let mut page = match all.len() {
-            0 => "No reports.\n".into(),
-            1 => "1 report\n".into(),
-            n => format!("{n} reports, the newest first\n"),
+        let key = &self.key;
+        let count = match all.reports.len() {
+            0 => "No reports".into(),
+            1 => "1 report".into(),
+            n => format!("{n} reports"),
         };
-        for r in all.iter().rev() {
+        let mut page = format!("{HEAD}<h1>{count}</h1>");
+        if all.reports.len() >= KEPT {
+            page += "<p class=dim>The list is full, so older ones may be missing.</p>";
+        }
+        for r in all.reports.iter().rev() {
             let person = |p: &Person| match &p.code {
-                Some(code) => format!("{}   {code}", p.name),
-                None => format!("{}   (has not shown who they are)", p.name),
+                Some(code) => format!("<b>{}</b> <code>{}</code>", safe(&p.name), safe(code)),
+                None => format!("<b>{}</b> <span class=dim>has not shown a friend code</span>", safe(&p.name)),
             };
-            page += &format!("\n{}   {}   in \"{}\"\n", date(r.at), r.why, r.lobby);
-            page += &format!("  about  {}\n  by     {}\n", person(&r.about), person(&r.by));
-            for (name, text) in &r.chat {
-                page += &format!("    {name}: {text}\n");
+            let same = all.reports.iter().filter(|o| o.about.code.is_some() && o.about.code == r.about.code).count();
+            let often = if same > 1 { format!(" <span class=hot>{same} reports</span>") } else { String::new() };
+            let banned = r.about.code.is_some() && all.bans.iter().any(|b| Some(&b.code) == r.about.code.as_ref());
+            page += &format!(
+                "<article><h2>{}</h2><p class=dim>{}, lobby \"{}\"</p><p>About {}{often}</p><p>By {}</p>",
+                safe(&r.why), date(r.at), safe(&r.lobby), person(&r.about), person(&r.by)
+            );
+            if r.chat.is_empty() {
+                page += "<p class=dim>Nobody had written anything.</p>";
             }
+            for l in &r.chat {
+                page += &format!("<p class={}><b>{}</b> {}</p>", if l.theirs { "theirs" } else { "line" }, safe(&l.name), safe(&l.text));
+            }
+            let n = r.number;
+            page += &format!("<form method=post><input type=hidden name=key value={key}><input type=hidden name=report value={n}>");
+            page += match (&r.about.code, banned) {
+                (_, true) => "<span class=hot>Banned</span>",
+                (None, _) => "<span class=dim>Without a friend code nobody can be banned.</span>",
+                _ => "<select name=days aria-label=\"For how long\"><option value=1>1 day<option value=7 selected>1 week<option value=30>30 days\
+                      <option value=0>For good</select><button name=do value=ban>Ban</button>",
+            };
+            page += "<button name=do value=done>Done, delete it</button></form></article>";
+        }
+        page += "<h1>Banned</h1>";
+        if all.bans.is_empty() {
+            page += "<p class=dim>Nobody.</p>";
+        }
+        for b in all.bans.iter().rev() {
+            let until = b.until.map_or("for good".into(), |at| format!("until {}", date(at)));
+            page += &format!(
+                "<article><p><b>{}</b> <code>{}</code></p><p class=dim>{}, {until}</p><form method=post><input type=hidden name=key value={key}>\
+                 <input type=hidden name=code value=\"{}\"><button name=do value=unban>Let them play again</button></form></article>",
+                safe(&b.name), safe(&b.code), safe(&b.why), safe(&b.code)
+            );
         }
         page
     }
 }
 
+const HEAD: &str = "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Reports</title><style>\
+    body{background:#241b3a;color:#fff3dc;font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;overflow-wrap:anywhere}\
+    h1{margin:32px 0 12px}h2{margin:0;font-size:20px}p{margin:4px 0}article{background:#332850;padding:16px;margin:0 0 16px;border-radius:6px}\
+    .dim{color:#b9acd0}.hot{color:#ffb52e}code{color:#b9acd0;font-size:14px}.line,.theirs{padding-left:12px;border-left:3px solid #55467a}\
+    .theirs{border-color:#ffb52e}form{margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}\
+    button,select{font:inherit;padding:8px 14px;border:0;border-radius:4px;background:#fff3dc;color:#241b3a}button[value=ban]{background:#ffb52e}</style>";
+
+/// Whatever a player wrote, so that it is only ever text on a page.
+fn safe(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out += "&amp;",
+            '<' => out += "&lt;",
+            '>' => out += "&gt;",
+            '"' => out += "&quot;",
+            '\'' => out += "&#39;",
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Writes them down, away from the lobbies. Those that are old go once a day, also if there are no new ones.
-fn keep(path: &PathBuf, all: &Mutex<Vec<Report>>, orders: &Receiver<()>) {
+fn keep(path: &PathBuf, all: &Mutex<Book>, orders: &Receiver<()>) {
     loop {
         match orders.recv_timeout(std::time::Duration::from_secs(DAY)) {
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
@@ -217,12 +377,12 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         let boards = folder.join("boards.db");
         let report = |at: u64, name: &str| Report {
-            at,
+            number: 0, at,
             lobby: "Fun".into(),
             why: protocol::Why::Hate.name().into(),
-            about: Person::new(name, None),
+            about: Person::new(name, Some([7; 16])),
             by: Person::new("Ann", Some([7; 16])),
-            chat: vec![(name.into(), "something bad".into())],
+            chat: vec![Said { name: name.into(), text: "something <b>bad".into(), theirs: true }],
         };
         let open = || Reports::open(&boards, Password("open sesame".into())).unwrap();
         let reports = open();
@@ -235,14 +395,27 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let page = open().page();
-        assert!(page.starts_with("1 report\n") && page.contains("Bob: something bad") && !page.contains("Old"), "{page}");
+        assert!(page.contains("<h1>1 report</h1>") && page.contains("something &lt;b&gt;bad") && !page.contains("Old"), "{page}");
         assert!(page.contains(&Code([7; 16]).to_string()));
         let taken = (0..50).filter(|_| reports.add(from(1), report(now(), "Bob"))).count();
         assert_eq!(taken, A_DAY, "nobody pushes out the others");
         for n in 0..KEPT {
             reports.add(from(n + 2), report(now(), "Bob"));
         }
-        assert!(reports.page().starts_with(&format!("{KEPT} reports")));
+        assert!(reports.page().contains(&format!("<h1>{KEPT} reports</h1>")));
+        // The buttons, which only work from the page itself.
+        let (who, key) = ([7; 16], &reports.key);
+        let last = lock(&reports.all).reports.last().unwrap().number;
+        assert_eq!(reports.read(&format!("report={last}&days=7&do=ban")), None);
+        assert_eq!(reports.read(&format!("key={}&report={last}&days=7&do=ban", "0".repeat(32))), None);
+        let ban = reports.read(&format!("key={key}&report={last}&days=7&do=ban")).unwrap();
+        assert!(!reports.is_banned(&who));
+        assert_eq!(reports.follow(ban), Some(who));
+        assert!(reports.is_banned(&who) && !reports.is_banned(&[8; 16]) && reports.page().contains("Let them play again"));
+        let code = Code(who).to_string();
+        reports.follow(reports.read(&format!("key={key}&code={code}&do=unban")).unwrap());
+        reports.follow(reports.read(&format!("key={key}&report={last}&do=done")).unwrap());
+        assert!(!reports.is_banned(&who) && reports.page().contains(&format!("<h1>{} reports</h1>", KEPT - 1)));
         // The clerk may still be writing.
         (0..200).any(|_| fs::remove_dir_all(&folder).is_ok() || { std::thread::sleep(std::time::Duration::from_millis(10)); false });
     }

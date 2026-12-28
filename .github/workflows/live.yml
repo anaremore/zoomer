@@ -40,7 +40,8 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG is no version."; exit 1; }
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
             --jq 'if .isDraft or .isPrerelease then error("not published") else "published" end'
-          echo "COMMIT=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" >> "$GITHUB_ENV"
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          echo "COMMIT=$commit" >> "$GITHUB_ENV"
       # Half an hour at most: whoever has the new version already can't play until the server has it.
       - name: Wait until nobody plays
         run: |

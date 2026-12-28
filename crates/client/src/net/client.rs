@@ -373,7 +373,11 @@ impl Client {
             Request::Watch(on) => return self.send(ToServer::Watch(*on)),
             Request::MakeHost(id) => return self.send(ToServer::MakeHost(*id)),
             Request::Report(about, why) => {
-                session.error = None;
+                let there = session.room.as_ref().is_some_and(|r| r.players.iter().any(|p| p.id == *about));
+                session.error = (!there).then(|| "They have left, so nothing was sent.".into());
+                if !there {
+                    return;
+                }
                 return self.send(ToServer::Complain { about: *about, why: *why });
             }
             Request::Say(say) => return self.send(ToServer::Say(say.clone())),
@@ -576,7 +580,11 @@ impl Client {
                             m.over = true;
                         }
                     }
-                    ToClient::Room(room) => begin = self.enter(room, session).or(begin),
+                    ToClient::Room(room) => {
+                        // Their number can go to somebody else.
+                        session.reported.retain(|id| room.players.iter().any(|p| p.id == *id));
+                        begin = self.enter(room, session).or(begin);
+                    }
                     ToClient::News(mut news) => {
                         if let Some(tick) = self.tick(at) {
                             let road = self.road();
@@ -631,7 +639,7 @@ impl Client {
                     session.error = Some(said(why));
                     let asked = self.asked.take();
                     self.reset(session);
-                    if matches!(why, Refusal::LetGo | Refusal::NoEntry) {
+                    if matches!(why, Refusal::LetGo | Refusal::NoEntry | Refusal::Banned) {
                         session.left = None;
                     }
                     if why == Refusal::ServerLocked {

@@ -274,6 +274,8 @@ pub struct Game {
     pub week: Option<identity::boards::Week>,
     /// The drive of a day that is on. It stays that of its day, also past midnight.
     pub daily: Option<daily::Daily>,
+    /// The vehicle of a round like one on the leaderboards. It stays that one, as does the traffic.
+    pub same: Option<CarKind>,
     /// Everyone on the leaderboards starts in the same world, however long they watched the
     /// introduction. So it is made anew as soon as that is over.
     fixed_start: bool,
@@ -360,6 +362,7 @@ impl Game {
             filed: None,
             week: None,
             daily: None,
+            same: None,
             fixed_start: false,
             watching: None,
             seen: false,
@@ -393,7 +396,7 @@ impl Game {
     /// The car is only ever changed here, never in the middle of a round.
     /// On the putting course that may be the golf cart, whatever was chosen.
     fn restart(&mut self, car: CarKind) {
-        let car = self.daily.map_or(car, |d| d.card.car);
+        let car = self.daily.map(|d| d.card.car).or(self.same).unwrap_or(car);
         (self.spectates, self.spectated, self.onlooker) = (None, None, false);
         if let Some(week) = self.week {
             self.seed = week.seed(self.road, self.mode, self.density as u8);
@@ -457,7 +460,7 @@ impl Game {
 
     /// Once more. On the endless road the traffic is another one every time.
     pub fn again(&mut self, car: CarKind) {
-        if self.world.is_cut_up() {
+        if self.world.is_cut_up() && self.same.is_none() {
             self.seed = self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407) >> 1;
         }
         self.restart(car);
@@ -496,6 +499,16 @@ impl Game {
     pub fn begin_week(&mut self, setup: MatchSetup, week: identity::boards::Week, car: CarKind, bot: bool) {
         let seed = week.seed(setup.road, setup.mode, setup.density as u8);
         self.start(MatchSetup { seed, ..setup }, Some(week), car, bot);
+    }
+
+    /// A round like one on the leaderboards. It counts if its traffic is that of this week.
+    pub fn begin_same(&mut self, setup: MatchSetup, week: Option<identity::boards::Week>, car: CarKind) {
+        match week {
+            Some(week) => self.begin_week(setup, week, car, false),
+            None => self.begin(setup, car, false),
+        }
+        self.same = Some(car);
+        self.fixed_start = self.intro().is_some();
     }
 
     /// The drive of the day: with the traffic of its week, or that from the date if nobody could tell us.
@@ -538,7 +551,7 @@ impl Game {
         (self.carts, self.chase, self.evening, self.silly, self.begins) = (setup.carts, setup.chase, setup.evening, setup.silly, setup.begins);
         self.seed = setup.seed;
         self.density = density;
-        (self.week, self.daily) = (week, None);
+        (self.week, self.daily, self.same) = (week, None, None);
         (self.seen, self.encore) = (false, false);
         self.bot = bot;
         self.backdrop = bot;

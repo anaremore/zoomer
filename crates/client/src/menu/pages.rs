@@ -788,7 +788,10 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     };
     let shown = b.rows().iter().enumerate().skip(v.menu.scroll).take(BOARD_ROWS).map(|(i, r)| {
         let id = Id::Record(i as u8);
-        rows.row(id, 41.0).kids(strip(r, rows.ink(id, if r.you { ACCENT } else { CREAM }), rows.ink(id, DIM)))
+        let row = rows.row(id, 41.0);
+        // The one that "Drive this" means.
+        let row = if v.menu.record == Some(id) && !rows.focused(id) { row.fill(CREAM.with_alpha(0.12)) } else { row };
+        row.kids(strip(r, rows.ink(id, if r.you { ACCENT } else { CREAM }), rows.ink(id, DIM)))
     });
     let mut list = El::new(Node {
         width: percent(100),
@@ -837,7 +840,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     you = match own {
         Some(r) => you.fill(EMPTY.with_alpha(0.6)).kids(strip(r, ACCENT, DIM)),
         None if seen || b.listing.is_none() => you,
-        None if v.settings.shown == Shown::Off => you.kids([medium("You left the leaderboards, in Settings, Player", 21.0, DIM)]),
+        None if v.settings.shown == Shown::Off => you.kids([medium("You left the leaderboards in Settings", 21.0, DIM)]),
         None => you.kids([medium("You are not on this board", 21.0, DIM)]),
     };
     let focused = v.menu.focus.and_then(|f| if let Id::Record(i) = f { b.rows().get(usize::from(i)) } else { None });
@@ -1062,12 +1065,15 @@ fn first_server(rows: Rows) -> Vec<El> {
     vec![
         heading("PLAY ONLINE"),
         panel(860.0).kids([
-            said("Zoomer has a server where anybody can play. You open a lobby there, and your friends join with its code."),
-            said("Others see your name and can write to you. Voice is off until you turn it on. You can mute, block or report anybody."),
-            said("Rounds you play alone go on its leaderboards, with your name. Settings, Player turns that off."),
-            medium(crate::net::HOME, 20.0, DIM).inset(),
+            said("Zoomer has a public server. Friends join your lobby from the list or with its code. Strangers can too, unless you give it a password."),
             space(8.0),
-            rows.button(Id::Home, "Play there", 46.0),
+            said("Others see your name and can chat with you. Voice is off until you turn it on. You can mute, block or report anybody."),
+            space(8.0),
+            said("Solo rounds go on its leaderboards with your name. You can turn that off in Settings."),
+            space(8.0),
+            medium(crate::net::HOME, 20.0, DIM).inset(),
+            space(10.0),
+            rows.button(Id::Home, "Play on this server", 46.0),
             rows.button(Id::Elsewhere, "Another server", 36.0),
             rows.button(Id::Back, "Back", 30.0),
         ]),
@@ -2326,10 +2332,14 @@ fn person(v: &View, rows: Rows) -> Vec<El> {
     }
     if let Some(p) = seat.filter(|p| v.session.house.reports && !p.bot) {
         all = all.kids([if v.session.reported.contains(&p.id) {
-            rows.waiting("Reported", 30.0).kids([medium("Thank you. Muting them is up to you", 20.0, DIM)])
+            let mut done = rows.waiting("Reported", 30.0).kids([medium("Thank you. Muting them is up to you", 20.0, DIM)]);
+            done.node.column_gap = px(14);
+            done
         } else {
             rows.button(Id::Report, "Report", 30.0)
         }]);
+    }
+    if who.seat.is_some() && v.session.house.reports {
         all = all.kids(v.session.error.as_ref().map(|why| medium(why, 21.0, PINK).wrap(740.0).inset()));
     }
     all = all.kids([rows.button(Id::Back, "Back", 30.0)]);

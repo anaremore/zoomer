@@ -170,6 +170,8 @@ pub enum Refusal {
     LetGo,
     /// Not wanted there. It doesn't say why, or by whom.
     NoEntry,
+    /// By whoever runs the server.
+    Banned,
 }
 
 impl Refusal {
@@ -191,6 +193,7 @@ impl Refusal {
             Refusal::InvitationOver => "That invitation is over.",
             Refusal::LetGo => "You are no longer in this lobby.",
             Refusal::NoEntry => "You can't join this lobby right now.",
+            Refusal::Banned => "You are banned from this server. Solo still works.",
         }
     }
 }

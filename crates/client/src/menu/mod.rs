@@ -653,6 +653,8 @@ pub struct Menu {
     scroll: usize,
     /// The row of the board that was watched, to come back to.
     record: Option<Id>,
+    /// For how long the same thing has had focus.
+    rested: (Option<Id>, f32),
     /// Code of the lobby whose password is being typed.
     wanted: String,
     /// Name and password being typed.
@@ -737,6 +739,7 @@ impl Menu {
             door: Door::default(),
             scroll: 0,
             record: None,
+            rested: (None, 0.0),
             wanted: String::new(),
             lobby_name: String::new(),
             password: String::new(),
@@ -1823,7 +1826,7 @@ impl Ctx<'_> {
                     Some(week) => {
                         let setup = self.boards.setup();
                         self.menu.broke = false;
-                        self.game.begin_week(setup, week, car, self.menu.bot);
+                        self.game.begin_same(setup, Some(week), car);
                         self.go(Screen::Playing);
                     }
                     // Its traffic comes with the round itself.
@@ -2556,6 +2559,13 @@ pub fn drive(
         ctx.open_layer(Layer::Update);
         ctx.menu.deaf = 0.8;
     }
+    // Where the mouse stays for a moment is the round they mean.
+    let (focus, dt) = (ctx.menu.focus, time.delta_secs());
+    let rested = &mut ctx.menu.rested;
+    *rested = if rested.0 == focus { (focus, rested.1 + dt) } else { (focus, 0.0) };
+    if let (Some(Id::Record(_)), 0.25..) = *rested {
+        ctx.menu.record = focus;
+    }
     if ctx.menu.ringing > 0.0 {
         // A slow frame still lets it be heard.
         ctx.menu.ringing -= time.delta_secs().min(0.05);
@@ -2766,7 +2776,12 @@ fn point(
     let moved = moved && ctx.menu.typing().is_none();
     if ctx.menu.pressed.is_none() && (moved || clicked) {
         if let Some(id) = over {
+            // On the way to "Drive this" the mouse crosses other rounds. See `rest`.
+            let picked = ctx.menu.record;
             ctx.focus(id);
+            if !clicked {
+                ctx.menu.record = picked;
+            }
         }
     }
     if clicked {

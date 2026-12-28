@@ -168,9 +168,13 @@ threats, cheating or spoiling the game. Whoever it is about isn't told.
 - Read them in a browser at `https://zoomer.example/reports`. Any user name will do, and the password is `reports_password`.
   Only do that over `https://`, or on the computer itself. After a few wrong guesses an address has to wait.
 - Each has the time, the lobby, both names and friend codes, the reason and the last 10 lines of the chat. The chat is what the
-  server saw, not what somebody claims. Voice is never recorded, so nothing of it is there.
-- They are in `reports.json` next to the leaderboards, for 90 days and 300 at most. An address can make 10 in a day.
-- Nothing happens by itself: it is up to you what you do about them.
+  server saw, not what somebody claims. The lines of whoever it is
+  about have a yellow edge, as two names can look the same. Voice is never recorded, so nothing of it is there.
+- They are in `reports.json` next to the leaderboards, for 90 days and 1000 at most, also if you take `reports_password` away again. An address can make 10 in a day.
+- Nothing happens by itself. **Ban** keeps the player out of all lobbies here for a day, a week, 30 days or for good, and puts
+  them out of the one they are in. **Done** deletes the report. Whom you banned is below, where you can also undo it.
+- A ban goes by the friend code. Whoever deletes `identity.key` gets a new one, and loses their friends and their
+  places on the leaderboards with it. Without a friend code nobody can be banned, but the game shows it to the server in every lobby.
 
 ## Leaderboards
 

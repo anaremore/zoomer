@@ -277,7 +277,7 @@ impl Boards {
             _ if settings.solo.is_putt() && !settings.solo.carts => Err("Just for fun: here only rounds in the golf cart count for the leaderboards"),
             _ if settings.server.is_empty() => Err("Just for fun: the leaderboards are on a server, and you have none yet"),
             _ if !settings.weekly => Err("Just for fun. To count, set Traffic pattern to Weekly leaderboard"),
-            _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards, in Settings, Player"),
+            _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards in Settings"),
             _ if bot => Err("Just for fun: the computer drives"),
             None if closed || self.problem.is_some() => Err("Just for fun: there is no word from the leaderboards, so no traffic of the week"),
             None => Err("Looking for this week's traffic..."),
@@ -291,7 +291,7 @@ impl Boards {
     pub fn today(&self, d: &Daily, settings: &Settings, bot: bool) -> Result<&'static str, &'static str> {
         match self.desk {
             _ if settings.server.is_empty() => Err("Just for fun: the leaderboards are on a server, and you have none yet"),
-            _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards, in Settings, Player"),
+            _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards in Settings"),
             _ if bot => Err("Just for fun: the computer drives"),
             _ if self.player.is_none() => Err("Just for fun: the key that signs your rounds is missing"),
             _ if self.layout_of(d.week).is_some() => Ok("Counts for this week's leaderboards"),
@@ -871,10 +871,7 @@ pub fn run(
                         // It still counts if that is the traffic of this week.
                         let week = b.layout().filter(|w| w.seed(s.road, s.mode, s.density) == s.seed);
                         let setup = MatchSetup::of(&s);
-                        match week {
-                            Some(week) => game.begin_week(setup, week, car, false),
-                            None => game.begin(setup, car, false),
-                        }
+                        game.begin_same(setup, week, car);
                     } else {
                         game.watch(&round, who);
                     }

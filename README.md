@@ -28,7 +28,7 @@
    ```sh
    curl -fsSL https://raw.githubusercontent.com/anaremore/zoomer/main/scripts/get-mac.sh | sh
    ```
-3. Online: choose **Multiplayer**, **Play there**, then **Open a lobby**. Your friends see it in the
+3. Online: choose **Multiplayer**, **Play on this server**, then **Open a lobby**. Your friends see it in the
    list or type its code. Up to four can play, six in a race or on the Downhill, and everyone needs the same version.
    That is on `zoomer.naremore.com`, where anybody may play, so give your lobby a password if you want to be among yourselves, or
    [run a server of your own](docs/SERVER.md).

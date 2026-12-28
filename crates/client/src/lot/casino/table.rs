@@ -420,7 +420,7 @@ fn free_stool(game: &Game, session: &Session, settings: &Settings) -> Option<usi
 pub fn prompt(game: &Game, session: &Session, settings: &Settings, names: Names) -> Option<String> {
     let near = stool_near(game, session)?;
     if !settings.cards {
-        return Some("Games are off in Settings, Player".into());
+        return Some("Games are off in Settings".into());
     }
     if near < MACHINES && closes(session) {
         return Some(CLOSES.into());

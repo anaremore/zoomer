@@ -340,7 +340,8 @@ Friends is in the main menu, in the lobby, at the results and in the pause menu.
   or reads the other. They aren't told, and the list of those you blocked is where you undo it. Somebody who is in
   your lobby already stays until you remove them.
 - **Report** is on the page of a player, in the lobby, at the results and in the pause menu, if the server takes reports. You
-  choose a reason, and whoever runs the server gets it with the last lines of the chat. The other isn't told.
+  choose a reason, and whoever runs the server gets it with the last lines of the chat. The other isn't told. They
+  can ban somebody from the server for it.
 - "Appear offline" and the small notices are in Settings, Player. Notices never show while driving.
 - Two people with the same name have a short number behind it. The word "friend" next to a player means
   that it really is them, whatever anybody else calls themselves.

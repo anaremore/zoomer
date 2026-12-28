@@ -295,7 +295,9 @@ The silly rules of Party Night have such pictures too. `scripts/rules.txt` says 
 
 `zoomer.naremore.com` is made from the branch `live`, which is always a published release. When you publish one,
 `.github/workflows/live.yml` waits until nobody plays, half an hour at most, moves `live` to it, and looks whether `/health`
-says the new version. The host builds the server whenever that branch moves.
+says the new version. The host builds the server whenever that branch moves, which takes some
+minutes, and then changes it, also if somebody has begun to play meanwhile. Its settings need `reports_password`, as the game
+says that players can be reported there.
 
 - If it fails, GitHub writes to you. Look at the host first, then Actions, Live server, Run workflow, with the tag.
 - Never push to `live` by hand, and never make it go back: a bad release is replaced by a better one.

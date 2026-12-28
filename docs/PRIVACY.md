@@ -8,7 +8,8 @@ you choose it under Multiplayer. You can choose any other instead. Whoever
 runs one is responsible for what is on it, so ask them if you want something deleted that the game can't take down itself.
 
 **For parents:** the game never asks for age, address or a real name. On a server, though, players can write and talk to
-each other, and nobody reads along. Voice chat is off until it is turned on, and everybody can be muted, blocked or reported.
+each other, and nobody reads along. Voice chat is off until it is turned on, and everybody can be muted or blocked, and
+reported if the server takes reports.
 Until a server is chosen there is nobody to meet.
 
 ## What the game sends
@@ -56,7 +57,8 @@ game nor the server records anything.
 | That you want to be left off the boards | Up to a year |
 | Friend requests and answers, with your name | Until the other game picks them up, 30 days at most |
 | Chat | The last 20 lines, in memory only, until the lobby ends |
-| Reports, if the server takes any: both names and friend codes, the lobby, the reason and the last 10 lines of its chat | 90 days, and the last 300 at most. Only whoever runs the server can read them. |
+| Reports, if the server takes any: both names and friend codes, the lobby, the reason and the last 10 lines of its chat | 90 days, and the last 1000 at most. Only whoever runs the server can read them. |
+| Whom the server's owner banned: name, friend code and reason | Until the ban is over, or the owner ends it |
 | Bets and hands in the casino | In memory only, until the lobby ends |
 | Wins of the evening | In memory only, until the lobby ends |
 | Whom you blocked | In memory only, while you are in a lobby, and not as a list of names or codes. The server can only tell whether somebody it meets there is one of them |

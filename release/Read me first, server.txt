@@ -15,7 +15,7 @@ START
   https://github.com/anaremore/zoomer/releases, which also has the SHA-256 sum of every file.
 
 PLAY ON IT
-  The game asks for the address of the server the first time you choose Multiplayer.
+  The first time you choose Multiplayer, choose "Another server" and type its address.
   Later it is in Settings, Player:
     on the same computer    localhost
     in the same network     the address of the computer, such as 192.168.1.5

@@ -356,7 +356,7 @@ struct Pass {
 /// How long a pass is good for. The game uses it at once.
 const PASS_TIME: u64 = 20_000_000;
 
-fn random<const N: usize>() -> [u8; N] {
+pub fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).expect("the system provides random numbers");
     bytes
@@ -425,6 +425,7 @@ impl Rooms {
 
     /// The same, for friends and for muting.
     pub fn recognize(&mut self, code: &str, token: &Token, who: Who, now: u64) {
+        let banned = self.is_banned(&who);
         let Some(party) = self.rooms.get_mut(code) else { return };
         let Some(at) = party.seats.iter().position(|s| !s.gone && bool::from(s.token.ct_eq(token))) else { return };
         if party.seats[at].friend == Some(who) {
@@ -434,7 +435,11 @@ impl Rooms {
         let unwanted = party.host_shuns(&who) && party.host != party.seats[at].id;
         let barred = party.barred.iter().any(|b| b.until > now && b.who == Some(who));
         let seat = &mut party.seats[at];
-        if barred || unwanted {
+        if banned {
+            seat.outbox.close(Refusal::Banned);
+            let id = seat.id;
+            party.leave(id, now);
+        } else if barred || unwanted {
             // Back from another address, or blocked by the host. Nobody can tell which.
             seat.outbox.close(Refusal::NoEntry);
             let id = seat.id;
@@ -444,6 +449,23 @@ impl Rooms {
             party.meet(id, who);
         }
         party.announce();
+        self.drop_empty();
+    }
+
+    fn is_banned(&self, who: &Who) -> bool {
+        self.reports.as_ref().is_some_and(|r| r.is_banned(who))
+    }
+
+    /// Out of every lobby, for whoever was just banned.
+    pub fn put_out(&mut self, who: Who, now: u64) {
+        for party in self.rooms.values_mut() {
+            while let Some(seat) = party.seats.iter().find(|s| !s.gone && s.friend == Some(who)) {
+                seat.outbox.close(Refusal::Banned);
+                let id = seat.id;
+                party.leave(id, now);
+                party.announce();
+            }
+        }
         self.drop_empty();
     }
 
@@ -681,6 +703,9 @@ impl Rooms {
             Enter::Invited { code, pass } => {
                 let found = self.passes.iter().position(|p| p.until > now && p.code == code && bool::from(p.token.ct_eq(&pass)));
                 let pass = self.passes.swap_remove(found.ok_or(Refusal::InvitationOver)?);
+                if self.is_banned(&pass.who) {
+                    return Err(Refusal::Banned);
+                }
                 let party = self.rooms.get_mut(&code).ok_or(Refusal::NoSuchRoom)?;
                 if party.host_shuns(&pass.who) {
                     return Err(Refusal::NoEntry);
@@ -1221,6 +1246,7 @@ impl Party {
         }
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
+        self.seats.iter_mut().for_each(|s| s.told.retain(|t| *t != id));
         // Whoever has left needs neither their color nor their name.
         let color = (0..COLORS).find(|c| self.seats.iter().all(|s| s.gone || s.color != *c)).unwrap_or(0);
         // Two people with the same name get numbers.
@@ -1407,14 +1433,20 @@ impl Party {
         if by.told.contains(&about) {
             return Notice::Reported(about);
         }
-        let late = self.chat.len().saturating_sub(reports::LINES);
+        // Whose line it is goes by the seat, as two names can look the same. Ready-made phrases say nothing here,
+        // and somebody could push out what they wrote with them.
+        let mut chat: Vec<_> = self.chat.iter().rev().filter(|l| matches!(l.say, Say::Text(_))).take(reports::LINES).map(|l| {
+            reports::Said { name: l.name.clone(), text: l.say.text().into(), theirs: l.from == about }
+        }).collect();
+        chat.reverse();
         let report = reports::Report {
+            number: 0,
             at: reports::now(),
             lobby: self.name.clone(),
             why: why.name().into(),
             about: person(other),
             by: person(by),
-            chat: self.chat.iter().skip(late).map(|l| (l.name.clone(), l.say.text().into())).collect(),
+            chat,
         };
         if !reports.add(by.from, report) {
             return Notice::TooChatty;
@@ -4268,8 +4300,27 @@ mod tests {
             assert_eq!(t.notice(0), Some(answer));
         }
         let page = reports.page();
-        assert!(page.starts_with("1 report\n") && page.contains("Insults") && page.contains("P1: rude 13"), "{page}");
-        assert!(page.contains("rude 4") && !page.contains("rude 3\n"), "{page}");
+        assert!(page.contains("<h1>1 report</h1>") && page.contains("Insults") && page.contains("<p class=theirs><b>P1</b> rude 13</p>"), "{page}");
+        assert!(page.contains("rude 4") && !page.contains("rude 3<"), "{page}");
+        // Whoever is banned has to go, and can't come back from anywhere.
+        let key = |t: &mut Table, seat: usize| {
+            let (code, token) = (t.seats[seat].0.code.clone(), t.seat(seat).token);
+            t.rooms.recognize(&code, &token, [5; 16], t.now);
+        };
+        let told = |t: &Table, seat: usize| {
+            while let crate::outbox::Next::Send(_) = t.seats[seat].1.next(Instant::now()) {}
+            t.seats[seat].1.next(Instant::now()) == crate::outbox::Next::SendAndClose(protocol::encode(&protocol::ToClient::Closed(Refusal::Banned)))
+        };
+        key(&mut t, 2);
+        complain(&mut t, 2);
+        assert_eq!(t.notice(0), Some(Notice::Reported(2)));
+        let who = reports.follow(reports::Order::Ban(1, 7)).unwrap();
+        t.rooms.put_out(who, t.now);
+        assert!(told(&t, 2) && t.room().players.len() == 2);
+        t.from = Some(9);
+        let again = t.enter("Else", join(&t.room().code, "")).unwrap();
+        key(&mut t, again);
+        assert!(told(&t, again) && t.room().players.len() == 2);
         // The clerk may still be writing.
         (0..200).any(|_| std::fs::remove_dir_all(&folder).is_ok() || { std::thread::sleep(std::time::Duration::from_millis(10)); false });
     }
