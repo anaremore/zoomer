@@ -66,13 +66,17 @@ impl Gesture {
     }
 }
 
+/// How a hand is turned whose fingers and thumb point these ways.
+pub fn pointing(fingers: Vec3, thumb: Vec3) -> Quat {
+    let wrist = -fingers.normalize_or(Vec3::NEG_Y);
+    let back = -thumb.reject_from(wrist).normalize_or(Vec3::Z);
+    Quat::from_mat3(&Mat3::from_cols(wrist.cross(back), wrist, back))
+}
+
 /// Turns a hand so that its fingers and its thumb point these ways, seen from the character.
 pub fn aim(pose: &mut Pose, frame: &Frame, side: f32, fingers: Vec3, thumb: Vec3) {
     let (_, forearm, hand, _) = ARMS[usize::from(side > 0.0)];
-    let wrist = -fingers.normalize_or(Vec3::NEG_Y);
-    let back = -thumb.reject_from(wrist).normalize_or(Vec3::Z);
-    let turned = Quat::from_mat3(&Mat3::from_cols(wrist.cross(back), wrist, back));
-    pose.turn(hand, pose.places(frame)[forearm as usize].rotation.inverse() * turned);
+    pose.turn(hand, pose.places(frame)[forearm as usize].rotation.inverse() * pointing(fingers, thumb));
 }
 
 /// How far a hand has got after `t` seconds, a little too far at first.

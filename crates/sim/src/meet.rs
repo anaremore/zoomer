@@ -119,7 +119,7 @@ pub(crate) fn off_street(road: Road, (s, vs): (f32, f32), room: f32) -> (f32, f3
 }
 
 /// What only cars can't get past.
-pub(crate) fn gates(road: Road) -> &'static [Solid] {
+pub fn gates(road: Road) -> &'static [Solid] {
     match road {
         Road::Casino => &[casino::GATE],
         _ => &[],

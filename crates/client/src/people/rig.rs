@@ -173,6 +173,17 @@ impl Pose {
         self.turn(hand, Quat::IDENTITY)
     }
 
+    /// Bends an arm by where its elbow goes, and points the forearm at something, both measured as in `reach`.
+    pub fn bend(&mut self, frame: &Frame, side: f32, elbow: Vec3, to: Vec3) -> &mut Self {
+        let (arm, forearm, hand) = pick(ARMS, side);
+        let torso = self.places(frame)[Torso as usize].compute_affine().inverse();
+        let way = (torso.transform_point3(elbow) - frame.rest(arm)).normalize_or(Vec3::NEG_Y);
+        let first = Quat::from_rotation_arc(Vec3::NEG_Y, way);
+        let rest = torso.transform_point3(to) - frame.rest(arm) - way * frame.arm;
+        let second = first.inverse() * rest.normalize_or(Vec3::NEG_Y);
+        self.turn(arm, first).turn(forearm, Quat::from_rotation_arc(Vec3::NEG_Y, second)).turn(hand, Quat::IDENTITY)
+    }
+
     /// The same for a leg, whose knee goes up and out. `toes` is how the foot stands.
     pub fn step(&mut self, frame: &Frame, side: f32, to: Vec3, toes: Quat) -> &mut Self {
         let (thigh, shin, foot) = pick(LEGS, side);

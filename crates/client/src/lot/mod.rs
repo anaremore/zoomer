@@ -496,3 +496,31 @@ pub fn animate(time: Res<Time>, game: Res<Game>, (groove, bass): (Res<Groove>, R
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Cut at the height of a bumper and of a hood, whatever stands on the lots has to be solid.
+    #[test]
+    fn nothing_on_a_lot_can_be_driven_through() {
+        let mut bad = std::collections::BTreeSet::new();
+        for (road, pieces, front) in [(Road::CarMeet, build(), meet::TO), (Road::Casino, casino::build(), sim::casino::FRONT)] {
+            let solids: Vec<_> = meet::solids(road).chain(meet::gates(road).iter().copied()).collect();
+            for high in [0.35f32, 0.75, 1.1] {
+                for f in pieces.iter().flat_map(|p| p.shape.faces()) {
+                    let sides = [(0, 1), (1, 2), (2, 0)].map(|(i, k)| (f.at[i], f.at[k]));
+                    for (a, b) in sides.into_iter().filter(|(a, b)| (a.y < high) != (b.y < high)) {
+                        let p = a.lerp(b, (high - a.y) / (b.y - a.y));
+                        let (x, s) = (p.x, -p.z);
+                        let on = x.abs() < meet::HALF - 0.4 && s > meet::FROM + 1.0 && s < front - 1.0;
+                        if on && !solids.iter().any(|b| (b.x - x).abs() < b.half_width + 0.15 && (b.s - s).abs() < b.half_length + 0.15) {
+                            bad.insert(format!("{road:?} {:.0} {:.0}", x, s));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+}

@@ -18,7 +18,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::prelude::*;
 use sim::CarKind;
 
-pub use wheels::{arm, steering_wheel};
+pub use wheels::arm;
 
 use craft::{LIGHT, Visor, arc, plate, raised, recess, round, sweep, turned};
 
@@ -439,6 +439,45 @@ pub fn build(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w, front): (f32,
     }
     keepsake(m, kind, paint);
     m.indoors();
+}
+
+/// What hangs from the edge of the hood and of the shoulders down to the dashboard, or one could look under the metal and see
+/// the road. The body has a hole for the cabin: half its width, its front and its back.
+pub fn cowl(m: &mut Shape, kind: CarKind, body: &Shape, (wide, ahead, _): (f32, f32, f32), (eye, front): (Vec3, f32)) {
+    const STEPS: i32 = 16;
+    let color = shade(look(kind).shell, 0.62);
+    let deck = eye.y + DECK - 0.012;
+    let metal: Vec<_> = body.faces().filter(|f| f.way().y > 0.6).collect();
+    // The lowest there is right above the dashboard: wipers, vents and mirrors are on top of it.
+    let edge = |x: f32, z: f32| {
+        let at = v(x, deck, z);
+        let up = metal.iter().filter_map(|f| f.over(at)).filter(|up| *up > 0.0).fold(f32::MAX, f32::min);
+        at + Vec3::Y * if up < 0.14 { up } else { 0.0 } - eye
+    };
+    let down = |p: Vec3| p.with_y(DECK - 0.10);
+    m.indoors();
+    let across: Vec<Vec3> = (0..=STEPS).map(|i| edge(wide * (2.0 * i as f32 / STEPS as f32 - 1.0), ahead - 0.004)).collect();
+    for p in across.windows(2) {
+        m.quad(down(p[0]), down(p[1]), p[1], p[0], color);
+    }
+    // From there back to where the doors have their own edge.
+    let back = eye.z - 0.60;
+    for side in [-1.0, 1.0] {
+        let mut along: Vec<Vec3> = (0..=STEPS / 2).map(|i| edge(side * (wide + 0.004), ahead + (back - ahead).max(0.0) * 2.0 * i as f32 / STEPS as f32)).collect();
+        // The foot of a mirror isn't the shoulder, which stays about as high as it begins.
+        let high = along[0].y + 0.005;
+        along.iter_mut().for_each(|p| p.y = p.y.min(high));
+        for p in along.windows(2) {
+            if side < 0.0 { m.quad(down(p[1]), down(p[0]), p[0], p[1], color) } else { m.quad(down(p[0]), down(p[1]), p[1], p[0], color) };
+        }
+    }
+    // The dashboard may end before the hood begins.
+    let (from, to) = (front, ahead - eye.z - 0.004);
+    if to < from {
+        let y = DECK - 0.012;
+        let (l, r) = (-wide - eye.x, wide - eye.x);
+        m.quad(v(l, y, from + 0.02), v(r, y, from + 0.02), v(r, y, to), v(l, y, to), color);
+    }
 }
 
 /// A round tube that points at the driver.

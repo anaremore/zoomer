@@ -239,10 +239,16 @@ fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
     let mut m = standing(kind, paint, wear);
     m.add(&garage::cabin(kind, trim::paint(wear, paint)), Transform::from_translation(fit.eye));
     if kind.is_bike() {
-        m.add(&crate::bikes::clock(kind), Transform::IDENTITY).add(&crate::bikes::hands(kind, who.arms().hands), Transform::IDENTITY);
+        m.add(&crate::bikes::clock(kind), Transform::IDENTITY).add(&crate::bikes::switches(kind), Transform::IDENTITY);
+        for (side, color) in [-1.0, 1.0].into_iter().zip(who.arms().hands) {
+            m.add(&crate::bikes::hold(kind, side, color), Transform::IDENTITY);
+        }
     } else {
-        let turned = Quat::from_rotation_x(-0.38);
-        m.add(&crate::panels::steering_wheel(kind, who.arms().hands), Transform::from_translation(fit.eye + garage::steering(kind)).with_rotation(turned));
+        let wheel = Transform::from_translation(fit.eye + garage::steering(kind)).with_rotation(Quat::from_rotation_x(-0.38));
+        m.add(&crate::panels::wheels::bare(kind), wheel);
+        for (side, color) in [-1.0, 1.0].into_iter().zip(who.arms().hands) {
+            m.add(&crate::panels::wheels::grips(kind, side, color), wheel);
+        }
     }
     if crate::panels::digital::has(kind) {
         m.add(&crate::cluster::all_on(), Transform::from_translation(fit.eye));

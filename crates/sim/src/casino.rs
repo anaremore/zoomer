@@ -48,6 +48,17 @@ pub const PORTS: [Solid; 6] = [
 /// Where one car at a time is shown to everybody: painted, with lights around it. Its middle and how wide it is.
 pub const STAGE: (f32, f32, f32) = (-27.0, -150.0, 6.5);
 
+/// The lights around the back of it.
+pub const LIGHTS: [Solid; 5] = [
+    solid(-20.58, -146.25, 0.13, 0.13, 0.58), solid(-23.34, -143.87, 0.13, 0.13, 0.58), solid(-27.0, -143.0, 0.13, 0.13, 0.58),
+    solid(-30.66, -143.87, 0.13, 0.13, 0.58), solid(-33.42, -146.25, 0.13, 0.13, 0.58),
+];
+/// The rim of the fountain, with what stands around it.
+pub const RIM: Solid = solid(FOUNTAIN.x, FOUNTAIN.s, 3.5, 3.5, 1.0);
+/// Ropes on both sides of where one gets out, and the sign beside the car of the boss.
+pub const ROPES: [Solid; 2] = [solid(6.3, -116.4, 0.2, 3.7, 1.07), solid(11.9, -116.4, 0.2, 3.7, 1.07)];
+pub const BOSS: Solid = solid(23.6, -153.6, 0.85, 0.32, 1.6);
+
 /// Cards against the house: the table, and from where to where around it people sit.
 pub const TABLE: Solid = solid(0.0, -89.0, 1.75, 1.0, 0.95);
 /// Where the stools of the table stand, from the left as seen by whoever sits there.
@@ -151,7 +162,7 @@ pub(crate) const EDGES: [Solid; 8] = [
     solid(0.0, FROM, 6.5, 0.25, 1.1),
 ];
 /// What only cars can't get past.
-pub(crate) const GATE: Solid = solid(0.0, POSTS + 5.0, DOOR + 0.2, 5.0, 14.0);
+pub(crate) const GATE: Solid = solid(0.0, POSTS + 4.85, DOOR + 0.65, 5.15, 14.0);
 
 /// Cars of others, as at the mall. People who go to a casino like to be seen arriving.
 pub const PARKED: [(CarKind, f32, f32); 24] = [
@@ -179,7 +190,7 @@ static ALL: LazyLock<Vec<Solid>> = LazyLock::new(|| {
     let stools = [STOOLS, POKER_STOOLS].concat().into_iter().map(|(x, s)| solid(x, s, 0.2, 0.2, 0.75));
     let parked = PARKED.map(|(kind, side, s)| solid(side * ROW, s, kind.spec().half_length, kind.spec().half_width, 1.4));
     let open = OPEN.map(|(kind, x, s, _)| solid(x, s, kind.spec().half_width, kind.spec().half_length, 1.4));
-    let more = BEDS.into_iter().chain(POLES).chain(ARCH).chain(PORTS).chain(rails()).chain(BENCHES).chain([COFFEE, SCREEN, CUPS]).chain(ENDS).chain(PIERS).chain(open);
+    let more = BEDS.into_iter().chain(POLES).chain(ARCH).chain(PORTS).chain(rails()).chain(BENCHES).chain([COFFEE, SCREEN, CUPS]).chain(ENDS).chain(PIERS).chain(LIGHTS).chain(ROPES).chain([BOSS, RIM]).chain(open);
     EDGES.into_iter().chain(PILLARS).chain([FOUNTAIN, PYLON, VALET, TABLE, POKER, BAR, CAGE, PRIZE]).chain(SOFAS).chain(PALMS).chain(SLOTS).chain(COLUMNS).chain(TUBS).chain(stools).chain(parked).chain(more).collect()
 });
 

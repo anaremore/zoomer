@@ -68,7 +68,8 @@ fn cabinets(car: CarKind) -> Vec<Cabinet> {
         CarKind::Woodie => vec![cabinet([0.0, 1.10, l - 0.42], [1.25, 0.30, 0.34])],
         CarKind::Truck => pair([0.82, 3.34, l + 0.12], [0.50, 0.50, 0.14]),
         CarKind::Albatross => pair([0.30, 1.05, 2.20], [0.26, 0.26, 0.40]),
-        CarKind::Bogetta => pair([0.42, 0.98, 1.34], [0.22, 0.22, 0.26]),
+        // On the tail, between its lights and over the plate.
+        CarKind::Bogetta => vec![cabinet([0.0, 0.645, 1.62], [0.30, 0.165, 0.17])],
         CarKind::ShotCaller => Vec::new(),
         // A top case behind whoever sits behind: a putter in its holster, or a bag of clubs, is where the others have theirs.
         CarKind::Scooter => vec![cabinet([0.0, 0.94, 1.08], [0.52, 0.23, 0.26])],
@@ -112,6 +113,13 @@ pub fn boxes(car: CarKind, sound: Sound) -> Shape {
             for x in [-0.09, 0.09] {
                 m.rod(at + Vec3::new(x, -size.y / 2.0, -0.05), at + Vec3::new(x, -size.y / 2.0 - 0.16, -0.26), 0.011, 6, CHROME);
                 m.rod(at + Vec3::new(x, -size.y / 2.0 - 0.008, -0.03), at + Vec3::new(x, -size.y / 2.0 - 0.008, 0.02 - size.z), 0.011, 6, CHROME);
+            }
+        }
+        if car == CarKind::Bogetta {
+            // It hangs from two rails behind the rack: the basket can come off.
+            for x in [-0.12, 0.12] {
+                let y = at.y + size.y / 2.0 + 0.008;
+                m.rod(Vec3::new(x, y, 1.29), Vec3::new(x, y, at.z - 0.01), 0.012, 6, CHROME);
             }
         }
         let front = |x: f32, y: f32, z: f32| at + Vec3::new(x, y, z);

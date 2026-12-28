@@ -33,7 +33,7 @@ use crate::{
     garage,
     input::Controls,
     legends::{self, tricks},
-    panels,
+    panels::{self, wheels::Shows},
     people::{Character, seat},
     plate::Plate,
     preview,
@@ -121,6 +121,9 @@ enum Inside {
     Steering,
     /// Left (-1) or right (1).
     Arm(f32),
+    /// A hand that holds on, and one that has let go to say something.
+    Hold(f32),
+    Free(f32, Shows),
     /// What the driver sees of themselves.
     Lap,
     Revs,
@@ -1541,11 +1544,21 @@ fn spawn_player(
             }
             let eye = fit.eye;
             if bike {
-                part(bikes::hands(kind, who.arms().hands), Vec3::ZERO, Inside::Steering);
+                part(bikes::switches(kind), Vec3::ZERO, Inside::Steering);
                 part(bikes::clock(kind), Vec3::ZERO, Inside::Clock);
             } else {
                 part(garage::cabin(kind, trim::paint(wear, garage::paint(kind))), eye, Inside::Cabin);
-                part(panels::steering_wheel(kind, who.arms().hands), eye + garage::steering(kind), Inside::Steering);
+                part(panels::wheels::bare(kind), eye + garage::steering(kind), Inside::Steering);
+            }
+            for (side, color) in [-1.0, 1.0].into_iter().zip(who.arms().hands) {
+                if bike {
+                    part(bikes::hold(kind, side, color), Vec3::ZERO, Inside::Hold(side));
+                } else {
+                    part(panels::wheels::grips(kind, side, color), eye + garage::steering(kind), Inside::Hold(side));
+                }
+                for shows in Shows::ALL {
+                    part(panels::wheels::free(shows, side, color), eye, Inside::Free(side, shows));
+                }
             }
             part(seat::lap(kind, &who), Vec3::ZERO, Inside::Lap);
             for side in [-1.0, 1.0] {
@@ -1678,9 +1691,25 @@ pub fn view(game: &Game, settings: &Settings) -> View {
     if chase { View::Chase } else { settings.view }
 }
 
+/// What the driver's own hands have to say. The last of it stays until they are back at the wheel.
+struct Says {
+    act: seat::Act,
+    t: f32,
+    /// How far they have gone from there, 0..1.
+    gone: f32,
+}
+
+impl Default for Says {
+    fn default() -> Self {
+        Self { act: seat::Act::Drive, t: 0.0, gone: 0.0 }
+    }
+}
+
 /// Shows what the driver sees, and moves the steering wheel, arms and needles.
 fn inside(
     game: Res<Game>,
+    (time, emotes): (Res<Time<Real>>, Res<crate::emotes::Emotes>),
+    mut says: Local<Says>,
     controls: Res<Controls>,
     settings: Res<Settings>,
     mut parts: Query<(&Inside, &mut Transform, &mut Visibility)>,
@@ -1692,25 +1721,43 @@ fn inside(
     let top = car.kind.spec().boost_top_speed;
     let bike = car.kind.is_bike();
     let bars = bikes::steer(car.kind, car.steered);
+    // Tricks of the car take both hands.
+    let shown = emotes.me.as_ref().filter(|s| s.trick().is_none() && w.foot.is_none());
+    if let Some(shown) = shown {
+        (says.act, says.t) = shown.act();
+    }
+    let step = time.delta_secs() * 5.0;
+    says.gone = (says.gone + if shown.is_some() { step } else { -step }).clamp(0.0, 1.0);
+    let gone = says.gone * says.gone * (3.0 - 2.0 * says.gone);
+    let holds = |side: f32| if bike { bars.transform_point(bikes::grip(car.kind, side)) } else { eye + garage::steering(car.kind) + turned * garage::hand(car.kind, side) };
+    // Where a wrist is that is not at the wheel, and how the hand is turned.
+    let frees = |side: f32| {
+        let from = holds(side) + Vec3::Z * 0.03;
+        let (at, way) = seat::own(says.act, says.t, side, seat::inner(car.kind), holds(side) - eye, car.kind == CarKind::Bogetta).filter(|_| gone > 0.0)?;
+        Some((from.lerp(eye + at, gone), way))
+    };
     for (part, mut t, mut visible) in &mut parts {
         let on = match part {
             Inside::Steering | Inside::Arm(_) | Inside::Lap => view == View::Cockpit,
+            Inside::Hold(side) => view == View::Cockpit && frees(*side).is_none(),
+            Inside::Free(side, shows) => view == View::Cockpit && *shows == seat::hand_of(says.act) && frees(*side).is_some(),
             Inside::Driver | Inside::Posts => !view.on_board(),
             _ => matches!(view, View::Cockpit | View::Dash),
         };
         visible.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
         match *part {
-            Inside::Steering if bike => *t = bars,
+            Inside::Steering | Inside::Hold(_) if bike => *t = bars,
             Inside::Clock => *t = bikes::ahead(car.kind, car.steered),
-            Inside::Steering => t.rotation = turned,
+            Inside::Steering | Inside::Hold(_) => t.rotation = turned,
+            Inside::Free(side, _) => {
+                if let Some((at, way)) = frees(side) {
+                    (t.translation, t.rotation) = (at, way);
+                }
+            }
             Inside::Arm(side) => {
-                let hand = if bike {
-                    bars.transform_point(bikes::grip(car.kind, side))
-                } else {
-                    eye + garage::steering(car.kind) + turned * garage::hand(car.kind, side)
-                };
+                let wrist = frees(side).map_or(holds(side) + Vec3::Z * 0.03, |f| f.0);
                 let elbow = eye + garage::elbow(side);
-                let reach = hand + Vec3::Z * 0.03 - elbow;
+                let reach = wrist - elbow;
                 t.translation = elbow;
                 t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, reach.normalize());
                 t.scale = Vec3::new(1.0, 1.0, reach.length());

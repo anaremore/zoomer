@@ -1,7 +1,7 @@
 //! The house from outside: its front, the roof one drives under, and what stands on the lot. `paving` is the ground of
 //! it, `beyond` what is around it, and `dusk` the light on the front.
 
-use sim::casino::{ARCH, BEDS, FOUNTAIN, OPEN, POLES, PORTS, STAGE};
+use sim::casino::{ARCH, BEDS, BOSS, FOUNTAIN, LIGHTS, OPEN, POLES, PORTS, ROPES, STAGE};
 
 use super::{dusk::{self, TEE, UP}, kit::*, *};
 use crate::signs::disk;
@@ -374,10 +374,10 @@ pub fn lot(m: &mut Shape) {
     signs::board(&mut plate, v(0.0, 1.2, 0.05), (1.7, 0.8), Corner::Round(0.12), (0.08, 0.05), BRASS, NIGHT);
     write(&mut plate, Face::Deco, "THE BOSS PARKS HERE", v(0.0, 1.32, 0.07), 0.17, 1.45, GOLD);
     write(&mut plate, Face::Road, "THE BOSS IS INSIDE", v(0.0, 1.05, 0.07), 0.13, 1.45, CREAM);
-    m.add(&plate, stand(show.1 - 3.4, 0.0, show.2 - 3.6, 0.3));
+    m.add(&plate, stand(BOSS.x, 0.0, BOSS.s, 0.3));
     ports(m);
     // Where one gets out, if one has somebody for that.
-    for x in [6.3f32, 11.9] {
+    for x in ROPES.map(|r| r.x) {
         for (i, z) in [112.9f32, 116.4, 119.9].into_iter().enumerate() {
             let foot = v(x, 0.0, z);
             m.lathe(foot, &[(0.2, 0.0), (0.2, 0.04), (0.03, 0.07), (0.03, 0.95), (0.07, 1.0), (0.0, 1.07)], 10, |_| BRASS);
@@ -440,10 +440,8 @@ fn arch(m: &mut Shape) {
     neon(&mut it, Face::Deco, "LOW HANDICAP SHOWCASE", v(0.0, 0.14 + 4.35, 0.46), 0.52, 6.7, GOLD);
     write(&mut it, Face::Road, "ONE AT A TIME. NOBODY IS LOOKING, EVERYBODY IS", v(0.0, -0.34 + 4.35, 0.46), 0.19, 6.5, CREAM);
     m.add(&it, stand(x, 0.0, s, 0.0));
-    for i in 0..5 {
-        // Lights around the back of it.
-        let a = PI * (0.18 + i as f32 * 0.16);
-        let foot = v(x + a.cos() * 7.6, 0.0, -STAGE.1 - a.sin() * 7.0);
+    for it in LIGHTS {
+        let foot = v(it.x, 0.0, -it.s);
         m.lathe(foot, &[(0.13, 0.0), (0.13, 0.42), (0.0, 0.42)], 8, |_| BRASS);
         m.glowing().sphere(foot + Vec3::Y * 0.46, Vec3::splat(0.12), (5, 8), |_, _| LIGHT).lit();
     }

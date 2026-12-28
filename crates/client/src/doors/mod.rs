@@ -300,6 +300,8 @@ pub fn bonnet(kind: CarKind) -> Option<((f32, f32), f32, f32)> {
         CarKind::ShotCaller => ((-2.40, -0.76), 0.66, 0.68),
         // As wide as what is dark on it.
         CarKind::Dogleg => ((-2.08, -0.74), 0.525, 0.60),
+        // Its round nose, between the badge and the windshield.
+        CarKind::Bogetta => ((-1.30, -0.50), 0.19, 0.46),
         _ => return None,
     })
 }
@@ -397,10 +399,12 @@ fn lift_off(whole: &Shape, ((front, back), wide, low): ((f32, f32), f32, f32), l
     }
     // The engine, and what else one points at with a serious face.
     let (middle, long) = ((front + back) / 2.0, back - front);
+    // Smaller where there is less room.
+    let w = (x / 0.5).min(1.0);
     bay.lit();
-    bay.cube(v(0.0, floor + 0.08, middle), v(0.46, 0.15, long * 0.55), SEAL);
-    bay.cube(v(0.0, floor + 0.175, middle), v(0.22, 0.036, long * 0.46), CHROME);
-    bay.cube(v(-x * 0.72, floor + 0.075, middle + long * 0.2), v(0.2, 0.14, 0.26), LEATHER);
-    bay.cube(v(x * 0.72, floor + 0.075, middle - long * 0.1), v(0.18, 0.14, 0.34), CHROME);
+    bay.cube(v(0.0, floor + 0.08, middle), v(0.46 * w, 0.15, long * 0.55), SEAL);
+    bay.cube(v(0.0, floor + 0.175, middle), v(0.22 * w, 0.036, long * 0.46), CHROME);
+    bay.cube(v(-x * 0.72, floor + 0.075, middle + long * 0.2), v(0.2 * w, 0.14, 0.26), LEATHER);
+    bay.cube(v(x * 0.72, floor + 0.075, middle - long * 0.1), v(0.18 * w, 0.14, 0.34), CHROME);
     Hood { rest, lid, bay, hinge, lip: lip - hinge }
 }

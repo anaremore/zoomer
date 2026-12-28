@@ -44,8 +44,8 @@ pub fn clock(kind: CarKind, (at, up): (Vec3, f32)) -> Shape {
     m
 }
 
-/// Both hands and what is next to them, for handlebars that point straight ahead.
-pub fn hands(kind: CarKind, grip: Vec3, hands: [Rgb; 2]) -> Shape {
+/// What is next to both hands, for handlebars that point straight ahead.
+pub fn switches(kind: CarKind) -> Shape {
     let mut m = Shape::new();
     m.indoors();
     let (.., switches, case) = look(kind);
@@ -70,8 +70,15 @@ pub fn hands(kind: CarKind, grip: Vec3, hands: [Rgb; 2]) -> Shape {
         };
         m.rod(place + v(-side * 0.006, -0.004, -0.014), bend, 0.0046, 6, SEAL).rod(bend, end, 0.0046, 6, SEAL);
         m.sphere(bend, Vec3::splat(0.0047), (4, 6), |_, _| SEAL);
-        hand(&mut m, grip * v(side, 1.0, 1.0), side, hands[usize::from(side > 0.0)]);
     }
+    m
+}
+
+/// One of the hands themselves.
+pub fn hold(grip: Vec3, side: f32, color: Rgb) -> Shape {
+    let mut m = Shape::new();
+    m.indoors();
+    hand(&mut m, grip * v(side, 1.0, 1.0), side, color);
     m
 }
 

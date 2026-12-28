@@ -354,6 +354,9 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
         bodywork::housing(&mut m, v(middle, up, -0.52), INSIDE_MIRROR, 0.05, DARK);
         m.rod(v(middle, up + 0.02, -0.53), v(middle, up + 0.12, -0.56), 0.010, 6, DARK);
     }
+    if !open && let Some(hole) = hollow(kind) {
+        panels::cowl(&mut m, kind, &body(kind, paint), hole, (eye, front));
+    }
     m.add(&crate::people::rear::build(kind, paint), Transform::from_translation(-eye));
     m
 }

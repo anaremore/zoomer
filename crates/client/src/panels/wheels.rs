@@ -80,15 +80,7 @@ fn hoop(m: &mut Shape, r: f32, thick: impl Fn(f32) -> f32, (from, to): (f32, f32
     m.skin(&rows, |_, i| Some(color(from + (to - from) * (i as f32 + 0.5) / steps as f32)));
 }
 
-pub fn steering_wheel(kind: CarKind, hands: [Rgb; 2]) -> Shape {
-    let mut m = bare(kind);
-    for side in [-1.0, 1.0] {
-        hand(&mut m, garage::hand(kind, side), side, style(kind).thick, hands[usize::from(side > 0.0)]);
-    }
-    m
-}
-
-/// Without the hands of whoever looks at it.
+/// Without the hands of whoever looks at it, see `grips`.
 pub fn bare(kind: CarKind) -> Shape {
     let r = garage::wheel_radius(kind);
     let it = style(kind);
@@ -104,7 +96,7 @@ pub fn bare(kind: CarKind) -> Shape {
     m
 }
 
-/// One hand of somebody else around the rim, measured from the middle of the wheel.
+/// One hand around the rim, measured from the middle of the wheel.
 pub fn grips(kind: CarKind, side: f32, color: Rgb) -> Shape {
     let mut m = Shape::new();
     m.indoors();
@@ -119,6 +111,10 @@ pub enum Shows {
     Fist,
     Thumb,
     Finger,
+}
+
+impl Shows {
+    pub const ALL: [Shows; 4] = [Shows::Open, Shows::Fist, Shows::Thumb, Shows::Finger];
 }
 
 /// The same hand in the air. The wrist is at the origin, the fingers go down, the thumb is in front and the palm faces in.

@@ -192,9 +192,14 @@ pub fn shade(kind: CarKind, up: i8) -> Shape {
     m
 }
 
-/// The driver's own hands and what is between them, for the view from the saddle. In the bike's space.
-pub fn hands(kind: CarKind, colors: [Rgb; 2]) -> Shape {
-    make(kind).map_or_else(Shape::new, |m| saddle::hands(kind, m.grip, colors))
+/// What is between the driver's own hands, for the view from the saddle. In the bike's space.
+pub fn switches(kind: CarKind) -> Shape {
+    make(kind).map_or_else(Shape::new, |_| saddle::switches(kind))
+}
+
+/// One of those hands.
+pub fn hold(kind: CarKind, side: f32, color: Rgb) -> Shape {
+    make(kind).map_or_else(Shape::new, |m| saddle::hold(m.grip, side, color))
 }
 
 /// The dial as somebody sees it who sits right behind it.
