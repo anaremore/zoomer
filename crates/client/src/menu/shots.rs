@@ -912,7 +912,11 @@ fn script() -> Vec<Step> {
         Release,
         Pad(pad::LEFT),
         Pad(pad::RIGHT),
-        Check("a gamepad steps through the modes", |w| w.resource::<Boards>().choice.mode == Mode::Golf),
+        Pad(pad::RIGHT),
+        Check("a gamepad steps through the modes, and past the last one", |w| {
+            let c = w.resource::<Boards>().choice;
+            (c.road, c.mode) == (sim::Road::from_index(1), Mode::Golf)
+        }),
         Click(Id::Record(2), 0.5),
         DOWN,
         DOWN,
