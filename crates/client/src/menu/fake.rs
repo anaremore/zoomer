@@ -62,7 +62,8 @@ pub fn invites(w: &mut World, who: Code, lobby: &str) {
 /// The other side of everything about friends.
 fn friends(mut friends: ResMut<Friends>, settings: Res<Settings>, mut known: Local<bool>) {
     if !std::mem::replace(&mut *known, true) {
-        let Ok(player) = Identity::new() else { return };
+        // Always the same one, as its code is in the pictures. Nobody else ever hears of it.
+        let Ok(player) = Identity::from_seed(&[7; _]) else { return };
         friends.pretend(player.into(), |book| {
             let friend = |n: u8| Bond::Friend { numbers: vec![[n; 16]], owe: None };
             let mut add = |code, name: &str, bond| drop(book.people.insert(code, Person { name: name.into(), bond }));
@@ -335,7 +336,7 @@ fn serve(
         let number = session.chat.last().map_or(1, |l| l.number + 1);
         let player = session.room.iter().flat_map(|r| &r.players).find(|p| p.id == from);
         let Some((name, color)) = player.map(|p| (p.name.clone(), p.color)) else { return };
-        let at = std::time::Instant::now();
+        let at = time.last_update().unwrap_or_else(std::time::Instant::now);
         session.chat.push(Said { number, from, name, color, text: text.into(), phrase: false, at });
     };
     plan.wait -= time.delta_secs().min(0.1);

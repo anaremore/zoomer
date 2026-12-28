@@ -7,7 +7,7 @@ use bevy::{
     camera::visibility::RenderLayers,
     light::NotShadowCaster,
     prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
+    tasks::{Task, block_on, poll_once},
 };
 use protocol::Emote;
 use sim::CarKind;
@@ -521,7 +521,7 @@ fn boots(
                     if boots.works.len() >= 6 {
                         boots.works.remove(0);
                     }
-                    let task = AsyncComputeTaskPool::get().spawn(async move { order.make().expect("has one") });
+                    let task = crate::exact::aside(async move { order.make().expect("has one") });
                     boots.works.push((order, Work::Busy(task)));
                 }
                 Some((_, Work::Busy(_))) => {}

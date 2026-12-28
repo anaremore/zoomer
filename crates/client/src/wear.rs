@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use bevy::{
     prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
+    tasks::{Task, block_on, poll_once},
 };
 use sim::{CarKind, Damage, Kind, Part};
 
@@ -279,7 +279,7 @@ pub fn own(
     // takes the place of what isn't done yet.
     let (whole, damage) = (whole.0.clone(), car.damage);
     let build = async move { if now.1 == 0 { whole.build() } else { batter(&whole, size, &damage, false).build() } };
-    *work = Some((entity, AsyncComputeTaskPool::get().spawn(build)));
+    *work = Some((entity, crate::exact::aside(build)));
 }
 
 /// Cars that somebody left on the road.

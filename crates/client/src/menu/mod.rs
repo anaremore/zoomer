@@ -1037,10 +1037,8 @@ fn backdrop(chosen: MatchSetup) -> MatchSetup {
 
 /// Short enough to read out to a friend.
 fn random_seed() -> u64 {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    let nanos = now.map_or(0, |d| d.as_nanos() as u64);
     // Windows clocks tick in steps of 100 ns.
-    1 + (nanos / 100) % 9999
+    1 + (crate::exact::chance() / 100) % 9999
 }
 
 // ------------------------------------------------------------------ Moves

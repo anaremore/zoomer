@@ -27,7 +27,7 @@ use bevy::{
     light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
+    tasks::{Task, futures::check_ready},
 };
 use sim::{Kind, Road, World as Course, cutup::LAP};
 
@@ -388,7 +388,7 @@ fn lay(
         && let Some(n) = (here..wanted.end).chain(wanted.start..here).find(|n| !scenery.laid.contains_key(n))
     {
         let begins = scenery.begins;
-        scenery.task = Some((n, AsyncComputeTaskPool::get().spawn(async move { make(n, begins) })));
+        scenery.task = Some((n, crate::exact::aside(async move { make(n, begins) })));
     }
     if !before.1.iter().eq(scenery.laid.keys()) || before.0 != laps || lit.0.len() != LISTS {
         lit.0 = vec![vec![]; LISTS];

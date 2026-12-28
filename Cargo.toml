@@ -26,6 +26,14 @@ bevy = { version = "0.20.1", default-features = false, features = ["2d", "3d", "
 opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
+# The game itself is by far the largest part. Like this a change is built in 24 seconds instead of 144, and it still
+# runs at about half its speed. To measure how fast it is, take `--profile player`.
+[profile.dev.package.zoomer]
+opt-level = 0
+debug = "line-tables-only"
+# Tests play whole rounds.
+[profile.dev.package.sim]
+opt-level = 3
 
 # What players download: see `scripts/download.sh`. Smaller and a little quicker, and slow to build.
 # Never `panic = "abort"`: a panic has to let go of the steering wheel first.

@@ -11,6 +11,12 @@ If SDL says that XCURSOR or the like is missing, add `libxcursor-dev libxi-dev l
     cargo run -- --fake-lobby       # try the lobby without a server
     cargo run -- --menu-shots DIR   # test every menu and save pictures of them
     cargo test --workspace          # everything that must never break, in under a minute
+    python scripts/check.py         # what your change can have broken: its tests, then the menus
+
+`cargo run` compiles the game itself without optimizing, so that a change is there in seconds. It is slower for it, so
+measure and play with `--release`.
+`scripts/check.py` shows only the pictures of the menus that changed, before on the left and after on the right. If they are right,
+`python scripts/check.py --accept` keeps them to compare with. `all` checks everything, as before a merge.
 
 Tests are few on purpose. A new one is only worth it if a break would be silent and costly: cheating, privacy, lost
 data, broken updates, or games that no longer agree. Nothing that anybody sees or hears within a minute of playing.
@@ -20,9 +26,11 @@ data, broken updates, or games that no longer agree. Nothing that anybody sees o
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
 `--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up, `--menu-part getaway` through Getaway,
 `--menu-part party` through an evening of Party Night, `--menu-part downhill` through Downhill, `--menu-part today` through today's drive,
-`--menu-part signal` through the signs of a bad connection,
+`--menu-part signal` through the signs of a bad connection, `--menu-part six` through a lobby of six, `--menu-part pages` through everything without a part of its own,
 and `--menu-part rest` through all but mini golf. `--menu-part ends` shows only the ends of rounds,
-best with `--size 3440x1440` and the like. Text that runs over the edge of its box or of the screen is a failure.
+best with `--size 3440x1440` and the like. Several go together with commas: `--menu-part ends,today`. Text that runs over the edge of its box or of the screen is a failure.
+A walk has a clock of its own and waits for other threads (`crates/client/src/exact.rs`), so its pictures are the same each time.
+What is made on another thread goes through `exact::aside`, and what rolls dice at the start asks `exact::chance`.
 `--postcards scripts/cards.txt --into DIR` photographs every course, and `python scripts/course_cards.py DIR`
 cuts the pictures on the cards of the events (`crates/client/src/courses`) out of those.
 `--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also

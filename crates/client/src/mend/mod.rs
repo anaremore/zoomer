@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use bevy::{
     camera::visibility::RenderLayers,
     prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
+    tasks::{Task, block_on, poll_once},
 };
 use sim::{Act, Body, Damage, Life, Part, Phase, Walker, World};
 
@@ -334,7 +334,7 @@ fn order(kits: &mut Vec<(Order, Work)>, it: Order) {
     if kits.len() >= KEPT {
         kits.remove(0);
     }
-    let work = AsyncComputeTaskPool::get().spawn(async move {
+    let work = crate::exact::aside(async move {
         let Kit { stages, hood, things, bay, piece } = it.make();
         Kit {
             stages: stages.iter().map(Shape::build).collect(),

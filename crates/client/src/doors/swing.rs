@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use bevy::{
     prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
+    tasks::{Task, block_on, poll_once},
 };
 use sim::{Act, Body, CarKind, Damage, Event, Kind, Life, Part, Phase, Walker, World};
 
@@ -490,8 +490,8 @@ fn order(works: &mut Vec<(Want, Work)>, it: Recipe) {
     if works.len() >= KEPT {
         works.remove(0);
     }
-    let (want, pool) = (it.want, AsyncComputeTaskPool::get());
-    works.push((want, Work::Busy(pool.spawn(async move { it.make().map(|shape| shape.build()) }))));
+    let want = it.want;
+    works.push((want, Work::Busy(crate::exact::aside(async move { it.make().map(|shape| shape.build()) }))));
 }
 
 type Cars<'w, 's> = Query<

@@ -64,6 +64,7 @@ mod doors;
 mod drifter;
 mod emotes;
 mod epic;
+mod exact;
 mod fairway;
 mod feats;
 mod finale;

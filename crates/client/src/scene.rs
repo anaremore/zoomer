@@ -9,7 +9,7 @@ use bevy::{
     post_process::motion_blur::MotionBlur,
     prelude::*,
     render::storage::ShaderBuffer,
-    tasks::{AsyncComputeTaskPool, Task, block_on},
+    tasks::{Task, block_on},
 };
 use sim::{
     wrap,
@@ -1138,7 +1138,7 @@ impl Ahead {
         let it = (road, mode, if road == Road::CutUp { begins } else { 0 });
         if self.0.as_ref().is_none_or(|(laid, _)| *laid != it) {
             let work = async move { calmly(|| build_course(it.0, it.1, it.2)) };
-            self.0 = Some((it, AsyncComputeTaskPool::get().spawn(work)));
+            self.0 = Some((it, crate::exact::aside(work)));
         }
         self.0.as_ref().is_some_and(|(_, task)| task.is_finished())
     }

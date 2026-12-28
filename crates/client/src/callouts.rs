@@ -15,7 +15,7 @@ use bevy::{
     asset::RenderAssetUsages,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
-    tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
+    tasks::{Task, block_on, poll_once},
 };
 use sim::Phase;
 
@@ -323,7 +323,7 @@ fn show(
         let look = Look::of(up, fine, back == 0);
         if sheet.painting.is_none() && sheet.look.as_ref() != Some(&look) {
             let wanted = look.clone();
-            sheet.painting = Some((look, AsyncComputeTaskPool::get().spawn(async move { paint(&wanted) })));
+            sheet.painting = Some((look, crate::exact::aside(async move { paint(&wanted) })));
         }
         if sheet.look.is_none() || back > rows {
             seen.set_if_neq(Visibility::Hidden);

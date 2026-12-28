@@ -3,6 +3,7 @@
 //! Exits with an error if anything is not as expected.
 
 use bevy::{
+    diagnostic::FrameCount,
     app::AppExit,
     input::{
         ButtonState,
@@ -11,9 +12,11 @@ use bevy::{
     },
     prelude::*,
     render::view::screenshot::save_to_disk,
+    time::TimeUpdateStrategy,
     ui::UiGlobalTransform,
     window::PrimaryWindow,
 };
+use std::time::Duration;
 use protocol::Class;
 use sim::{CarKind, Mode, Phase};
 
@@ -60,6 +63,14 @@ enum Step {
 }
 use Step::*;
 
+/// Pictures a second, by a clock of our own: the same walk has the same pictures on every computer, however
+/// slow it is, and doesn't wait for anybody.
+const RATE: u32 = 30;
+/// Before each picture that clock stands still for so many frames of at least this length, until files and the programs of the graphics
+/// card are there too.
+const SETTLES: u32 = 6;
+const PAUSE: Duration = Duration::from_millis(12);
+
 #[derive(Resource)]
 struct Script {
     folder: String,
@@ -68,46 +79,36 @@ struct Script {
     /// Frames to let pass as well, since a slow machine needs a few to react.
     frames: u32,
     failures: usize,
+    /// A picture that is about to be taken, and for how many frames the clock still stands for it.
+    still: Option<(&'static str, u32)>,
 }
 
 pub fn add(app: &mut App, folder: String) {
     if let Err(e) = std::fs::create_dir_all(&folder) {
         eprintln!("Could not create {folder}: {e}");
     }
-    // In two parts, which can run at the same time.
+    // In parts, which can run at the same time. "rest" is all of them but mini golf.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
-    // The ends of rounds are also a part of their own, to have a quick look at them in every size.
-    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "signal" | "ends" | "courses" | "logo" | "today")) { vec![] } else { script() };
-    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "signal" | "courses" | "logo" | "today")) {
-        steps.extend(ends());
-    }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "downhill" | "signal" | "logo")) {
-        steps.extend(today());
-    }
-    if part.as_deref() == Some("courses") {
-        steps.extend(courses());
-    } else if part.as_deref() == Some("logo") {
-        steps.extend(logo());
-    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "today" | "cut-up" | "getaway" | "party" | "downhill" | "signal")) {
-        steps.extend(mini_golf());
-    }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "getaway" | "party" | "downhill" | "signal" | "logo" | "today")) {
-        steps.extend(cut_up());
-    }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "party" | "downhill" | "signal" | "logo" | "today")) {
-        steps.extend(getaway());
-    }
-    // Also as a part of its own.
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "downhill" | "signal" | "logo" | "today")) {
-        steps.extend(party_night());
-    }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "signal" | "logo" | "today")) {
-        steps.extend(downhill());
-    }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "downhill" | "logo" | "today")) {
-        steps.extend(signals());
-        steps.extend(six());
-    }
+    let wished = |name| match &part {
+        None => !matches!(name, "courses" | "logo"),
+        Some(some) => some.split(',').any(|p| p == name || p == "rest" && !matches!(name, "courses" | "logo" | "putt")),
+    };
+    const PARTS: [(&str, fn() -> Vec<Step>); 12] = [
+        ("pages", script),
+        ("ends", ends),
+        ("today", today),
+        ("courses", courses),
+        ("logo", logo),
+        ("putt", mini_golf),
+        ("cut-up", cut_up),
+        ("getaway", getaway),
+        ("party", party_night),
+        ("downhill", downhill),
+        ("signal", signals),
+        ("six", six),
+    ];
+    let mut steps: Vec<Step> = PARTS.iter().filter(|(name, _)| wished(name)).flat_map(|(_, steps)| steps()).collect();
+    assert!(!steps.is_empty(), "the menus have no such part");
     // Pictures don't depend on the date.
     steps.insert(0, Do(|w| w.resource_mut::<Boards>().clock = Some(FRIDAY)));
     app.insert_resource(Script {
@@ -117,7 +118,9 @@ pub fn add(app: &mut App, folder: String) {
         wait: 6.0,
         frames: 0,
         failures: 0,
+        still: None,
     })
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE))
     .add_systems(First, run);
 }
 
@@ -1613,7 +1616,8 @@ fn script() -> Vec<Step> {
         Shot("shop-bikes"),
         Click(Id::TryOut, 0.2),
         Release,
-        Wait(1.5),
+        // Until the badge has slid in.
+        Wait(2.5),
         Check("a bike can be ridden for nothing", |w| {
             page(w).is_none() && game(w).world.car.kind == CarKind::DirtBike && !settings(w).owns(CarKind::DirtBike)
         }),
@@ -3889,6 +3893,18 @@ fn run(world: &mut World) {
     // by mistake. Only the script's own input counts.
     world.resource_mut::<Messages<KeyboardInput>>().clear();
     world.resource_mut::<Messages<MouseButtonInput>>().clear();
+    if let Some((name, left)) = world.resource::<Script>().still {
+        std::thread::sleep(PAUSE);
+        world.resource_mut::<Script>().still = Some((name, left.saturating_sub(1)));
+        if left == 0 && !world.resource::<crate::warm::Warming>().lacks() {
+            world.resource_mut::<Script>().still = None;
+            world.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE));
+            // The grain of motion blur is another one in each frame.
+            world.insert_resource(FrameCount(0));
+            take(world, name);
+        }
+        return;
+    }
     let dt = world.resource::<Time<Real>>().delta_secs().min(0.1);
     let mut script = world.resource_mut::<Script>();
     script.wait -= dt;
@@ -3938,15 +3954,8 @@ fn run(world: &mut World) {
         Do(what) => what(world),
         Release => mouse(world, ButtonState::Released),
         Shot(name) => {
-            for text in spilled(world) {
-                println!("FAIL  {name}: over the edge: {text:?}");
-                world.resource_mut::<Script>().failures += 1;
-            }
-            let mut script = world.resource_mut::<Script>();
-            script.wait = 0.4;
-            let path = format!("{}/{name}.png", script.folder);
-            let shot = world.resource::<crate::offscreen::Canvas>().shot();
-            world.spawn(shot).observe(save_to_disk(path));
+            world.resource_mut::<Script>().still = Some((name, SETTLES));
+            world.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
         }
         Check(what, test) => {
             let passed = test(world);
@@ -3960,6 +3969,18 @@ fn run(world: &mut World) {
             script.frames = 0;
         }
     }
+}
+
+fn take(world: &mut World, name: &str) {
+    for text in spilled(world) {
+        println!("FAIL  {name}: over the edge: {text:?}");
+        world.resource_mut::<Script>().failures += 1;
+    }
+    let mut script = world.resource_mut::<Script>();
+    script.wait = 0.4;
+    let path = format!("{}/{name}.png", script.folder);
+    let shot = world.resource::<crate::offscreen::Canvas>().shot();
+    world.spawn(shot).observe(save_to_disk(path));
 }
 
 fn mouse(world: &mut World, state: ButtonState) {

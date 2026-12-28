@@ -54,6 +54,11 @@ impl Warming {
     pub fn is_on(&self) -> bool {
         self.ready < PICTURES
     }
+
+    /// Whether something may be missing from the picture, now or later.
+    pub fn lacks(&self) -> bool {
+        self.is_on() || self.missing.load(Relaxed) > 0
+    }
 }
 
 #[derive(Component)]

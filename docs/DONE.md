@@ -12,7 +12,8 @@ Each line is a yes or a no. Commands are explained in [BUILDING.md](BUILDING.md)
       off in the lighter picture (`Settings::lighter`). The goal is 144 fps at 1440p on a mid-range gaming PC and 60 fps at
       1080p on a laptop without a graphics card of its own.
 - [ ] What moves is drawn in the set `clips::Cast`, what lies over it in `clips::Told`. A clip with F10 shows it.
-- [ ] `cargo test --workspace` passes, and `cargo test -p zoomer flicker -- --ignored` after changes to how things look.
+- [ ] `python scripts/check.py` has nothing to complain about, and with `all` before a merge. You looked at each picture that changed.
+- [ ] `cargo test --workspace` passes (`check.py all` runs it), and `cargo test -p zoomer flicker -- --ignored` after changes to how things look.
 - [ ] `--menu-shots` has 0 failures for every page that changed, also with `--size 1280x720`.
 - [ ] Rules or a course changed: `RULES` is raised and the proof blessed. Those or messages changed: `VERSION` is raised, and
       game and server go out together. It was played with several people, or at least several bots over the net.

@@ -254,7 +254,9 @@ fn pretend(stop: &AtomicBool, hear: &mut dyn FnMut(&mut [f32; VOICE_FRAME])) {
         if stop.load(Relaxed) {
             return;
         }
-        let mut frame = std::array::from_fn(|i| pretended((n as usize * VOICE_FRAME + i) as f32 / VOICE_RATE as f32));
+        // In pictures it holds the tone.
+        let moment = if crate::exact::walks() { 10 } else { n as usize };
+        let mut frame = std::array::from_fn(|i| pretended((moment * VOICE_FRAME + i) as f32 / VOICE_RATE as f32));
         hear(&mut frame);
     }
 }

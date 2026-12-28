@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bevy::{
     prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
+    tasks::{Task, block_on, poll_once},
     text::FontSize,
 };
 use sim::{Damage, Part};
@@ -196,7 +196,7 @@ fn show(
     }
     if s.plan.is_none() && s.planning.is_none() {
         let (kind, whole) = (w.car.kind, whole.0.clone());
-        s.planning = Some(AsyncComputeTaskPool::get().spawn(async move { Plan::new(kind, &whole) }));
+        s.planning = Some(crate::exact::aside(async move { Plan::new(kind, &whole) }));
     }
     if let Some(done) = s.work.as_mut().and_then(|task| block_on(poll_once(task))) {
         s.work = None;
@@ -224,7 +224,7 @@ fn show(
     if let Some(plan) = s.plan.as_ref().filter(|_| s.work.is_none() && s.look != Some(look)) {
         let (plan, news) = (plan.clone(), std::mem::take(&mut s.news));
         s.look = Some(look);
-        s.work = Some(AsyncComputeTaskPool::get().spawn(async move { draw(&plan, look, news) }));
+        s.work = Some(crate::exact::aside(async move { draw(&plan, look, news) }));
     }
     diagram.set_if_neq(if on && s.ready { Visibility::Inherited } else { Visibility::Hidden });
     if !on {

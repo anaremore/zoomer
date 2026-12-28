@@ -341,8 +341,7 @@ pub struct Dice(pub u32);
 
 impl Dice {
     pub fn new() -> Self {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-        Self(now.map_or(1, |d| d.subsec_nanos()) | 1)
+        Self((crate::exact::chance() % 1_000_000_000) as u32 | 1)
     }
 
     pub fn next(&mut self) -> u32 {

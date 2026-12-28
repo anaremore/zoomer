@@ -1499,7 +1499,8 @@ thread_local!(static CALM: Cell<bool> = const { Cell::new(false) });
 
 /// Does something large while the game goes on: it leaves most cores alone.
 pub fn calmly<T>(work: impl FnOnce() -> T) -> T {
-    let before = CALM.replace(true);
+    // Nobody sees a walk through the menus stutter.
+    let before = CALM.replace(!crate::exact::walks());
     let done = work();
     CALM.set(before);
     done
