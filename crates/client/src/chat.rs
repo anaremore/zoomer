@@ -308,8 +308,8 @@ pub fn player_color(index: u8) -> Color {
 }
 
 /// How much is left of a line: 1 is all of it.
-fn left(line: &Said, open: bool) -> f32 {
-    if open { 1.0 } else { ((STAYS + FADES - line.at.elapsed().as_secs_f32()) / FADES).clamp(0.0, 1.0) }
+fn left(line: &Said, open: bool, now: Instant) -> f32 {
+    if open { 1.0 } else { ((STAYS + FADES - now.saturating_duration_since(line.at).as_secs_f32()) / FADES).clamp(0.0, 1.0) }
 }
 
 /// What it says under older lines.
@@ -337,7 +337,8 @@ fn show(
     }
     let end = chat.end(&session.chat);
     let first = end.saturating_sub(LINES);
-    let line = |i: usize| session.chat[..end].get(first + i).map(|l| (l, left(l, chat.open || chat.read_to.is_some())));
+    let now = time.last_update().unwrap_or_else(Instant::now);
+    let line = |i: usize| session.chat[..end].get(first + i).map(|l| (l, left(l, chat.open || chat.read_to.is_some(), now)));
     let missed = newer(session.chat.len() - end);
     if newest.0.text != missed {
         newest.1.display = if missed.is_empty() { Display::None } else { Display::Flex };

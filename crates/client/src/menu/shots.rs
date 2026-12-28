@@ -120,7 +120,7 @@ pub fn add(app: &mut App, folder: String) {
         failures: 0,
         still: None,
     })
-    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
     .add_systems(First, run);
 }
 
@@ -3893,18 +3893,22 @@ fn run(world: &mut World) {
     // by mistake. Only the script's own input counts.
     world.resource_mut::<Messages<KeyboardInput>>().clear();
     world.resource_mut::<Messages<MouseButtonInput>>().clear();
+    // The clock only starts once the graphics card is ready, which takes longer on one day than on another.
+    if world.resource::<crate::warm::Warming>().is_on() {
+        return;
+    }
     if let Some((name, left)) = world.resource::<Script>().still {
         std::thread::sleep(PAUSE);
         world.resource_mut::<Script>().still = Some((name, left.saturating_sub(1)));
         if left == 0 && !world.resource::<crate::warm::Warming>().lacks() {
             world.resource_mut::<Script>().still = None;
-            world.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE));
             // The grain of motion blur is another one in each frame.
             world.insert_resource(FrameCount(0));
             take(world, name);
         }
         return;
     }
+    world.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE));
     let dt = world.resource::<Time<Real>>().delta_secs().min(0.1);
     let mut script = world.resource_mut::<Script>();
     script.wait -= dt;
