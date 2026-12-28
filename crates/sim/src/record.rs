@@ -59,8 +59,13 @@ impl Setup {
         if matches!(self.road, Road::PuttPalace | Road::CutUp) { 20 * 60 * TICK_RATE } else { MOST_TICKS }
     }
 
+    /// The step at which play starts for everybody on the leaderboards. An endless run starts rolling.
+    pub fn starts(&self) -> u32 {
+        if self.road == Road::CutUp { 1 } else { COUNTDOWN_TICKS }
+    }
+
     /// As it is written down. The putting course only knows golf without traffic, whatever was asked for.
-    fn plain(self) -> Self {
+    pub fn plain(self) -> Self {
         match self.road {
             Road::PuttPalace => Self { mode: Mode::Golf, density: NO_TRAFFIC, ..self },
             // The density only stirs the seed there. The traffic is that of the endless road.

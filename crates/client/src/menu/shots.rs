@@ -965,6 +965,25 @@ fn script() -> Vec<Step> {
         Release,
         Wait(0.4),
         Shot("records-older"),
+        Do(|w| {
+            let mut boards = w.resource_mut::<Boards>();
+            (boards.choice.road, boards.choice.mode, boards.choice.class) = (sim::Road::from_index(1), Mode::Golf, Class::Cars);
+        }),
+        Click(Id::Mode, 0.95),
+        Release,
+        Check("mini golf has a board", |w| w.resource::<Boards>().query().board.is_valid() && w.resource::<Boards>().choice.road == sim::Road::PuttPalace),
+        Wait(0.3),
+        Shot("records-mini-golf"),
+        Click(Id::Mode, 0.95),
+        Release,
+        Click(Id::Mode, 0.95),
+        Release,
+        Check("and so has Cut Up, after the races", |w| {
+            let b = w.resource::<Boards>();
+            focus(w) == Some(Id::Mode) && b.query().board.is_valid() && b.choice.road == sim::Road::CutUp && b.choice.before == sim::Road::from_index(1)
+        }),
+        Wait(0.3),
+        Shot("records-cut-up"),
         ESC,
         Check("back from the leaderboards", |w| focus(w) == Some(Id::OpenBoards)),
         // Friends.

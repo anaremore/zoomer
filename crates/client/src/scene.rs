@@ -121,6 +121,8 @@ enum Inside {
     Steering,
     /// Left (-1) or right (1).
     Arm(f32),
+    /// What the driver sees of themselves.
+    Lap,
     Revs,
     Speed,
     /// The dial of a bike, from close up.
@@ -1544,6 +1546,7 @@ fn spawn_player(
                 part(garage::cabin(kind, trim::paint(wear, garage::paint(kind))), eye, Inside::Cabin);
                 part(panels::steering_wheel(kind, who.arms().hands), eye + garage::steering(kind), Inside::Steering);
             }
+            part(seat::lap(kind, &who), Vec3::ZERO, Inside::Lap);
             for side in [-1.0, 1.0] {
                 part(panels::arm(who.arms()), eye, Inside::Arm(side));
             }
@@ -1694,7 +1697,7 @@ fn inside(
     let bars = bikes::steer(car.kind, car.steered);
     for (part, mut t, mut visible) in &mut parts {
         let on = match part {
-            Inside::Steering | Inside::Arm(_) => view == View::Cockpit,
+            Inside::Steering | Inside::Arm(_) | Inside::Lap => view == View::Cockpit,
             Inside::Driver | Inside::Posts => !view.on_board(),
             _ => matches!(view, View::Cockpit | View::Dash),
         };
@@ -1709,7 +1712,7 @@ fn inside(
                 } else {
                     eye + garage::steering(car.kind) + turned * garage::hand(car.kind, side)
                 };
-                let elbow = eye + Vec3::new(side * 0.27, -0.50, 0.02);
+                let elbow = eye + garage::elbow(side);
                 let reach = hand + Vec3::Z * 0.03 - elbow;
                 t.translation = elbow;
                 t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, reach.normalize());
@@ -1719,7 +1722,7 @@ fn inside(
             Inside::Speed => {
                 t.rotation = Quat::from_rotation_z(garage::gauge_angle(car.speed.abs() / top));
             }
-            Inside::Cabin | Inside::Driver | Inside::Posts => {}
+            Inside::Cabin | Inside::Driver | Inside::Posts | Inside::Lap => {}
         }
     }
 }

@@ -201,7 +201,7 @@ const GLOW_REACH: f32 = 2000.0;
 
 // The light from under a car: brightest along the sills, then two steps down, and dots where it ends. The
 // radius of the lamp also says which way the car looks and how large it is, see `shade::glow`.
-fn from_below(code: f32, steep: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 {
+fn from_below(code: f32, steep: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>, indoors: bool) -> f32 {
     let all = floor((code - 3.0) * 1048576.0 + 0.5);
     let yaw = floor(all / 256.0) / 4096.0 * 3.14159265;
     let size = all % 256.0;
@@ -210,6 +210,10 @@ fn from_below(code: f32, steep: f32, to: vec3<f32>, normal: vec3<f32>, pixel: ve
     let on = abs(vec2<f32>(to.x * ahead.y - to.z * ahead.x, dot(to.xz, ahead)));
     let out = length(max(on - half + 0.35, vec2<f32>(0.0))) - 0.35;
     if out > 1.45 {
+        return 0.0;
+    }
+    // Not up through the floor of the car itself. The floor of a hall that it stands in is lit.
+    if indoors && (normal.y < 0.6 || abs(dot(to, normal)) > 0.07) {
         return 0.0;
     }
     if normal.y < 0.6 {
@@ -227,7 +231,7 @@ fn from_below(code: f32, steep: f32, to: vec3<f32>, normal: vec3<f32>, pixel: ve
 // the engine, which knows the few there are. The radius of a light says what kind it is:
 // 1 and a bit throws spots that wander, 2 and a bit is a pool with soft steps, 3 and a bit is under a car, and 10 and more are
 // headlights.
-fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>, view_z: f32) -> vec3<f32> {
+fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>, view_z: f32, indoors: bool) -> vec3<f32> {
     // Sand and snow throw back much more than a road, and would drown in it.
     let pale = 0.20 / max(dot(base, vec3<f32>(0.21, 0.72, 0.07)), 0.20);
     var sum = vec3<f32>(0.0);
@@ -242,7 +246,7 @@ fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<
         let to = world - place.xyz;
         if place.w > 2.9 {
             // By day there is not much to see of it.
-            sum += tint.rgb * from_below(place.w, inverseSqrt(tint.w) - GLOW_REACH, to, normal, pixel) * mix(0.75, 1.0, clamp(look.light.a * 2.5, 0.0, 1.0)) * pale;
+            sum += tint.rgb * from_below(place.w, inverseSqrt(tint.w) - GLOW_REACH, to, normal, pixel, indoors) * mix(0.75, 1.0, clamp(look.light.a * 2.5, 0.0, 1.0)) * pale;
             continue;
         }
         // See `balls::light`.

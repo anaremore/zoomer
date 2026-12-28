@@ -4,7 +4,7 @@
 //! All of it says who signed it, so it stays worth something when another server passes it on.
 
 use crate::{Id, Identity, Purpose, Refused, digest_of, open};
-use sim::{Mode, Road};
+use sim::{Mode, NO_TRAFFIC, Road, SPACINGS};
 use std::io;
 
 const DAY: u64 = 24 * 60 * 60;
@@ -34,9 +34,34 @@ impl Week {
     /// Every course, mode and amount of traffic has a layout of its own. Damage and weather
     /// share it.
     pub fn seed(&self, road: Road, mode: Mode, density: u8) -> u64 {
+        // The putting course only knows golf without traffic, whatever else was chosen.
+        let (mode, density) = if road == Road::PuttPalace { (Mode::Golf, NO_TRAFFIC) } else { (mode, density) };
+        self.layout(road, mode, density)
+    }
+
+    fn layout(&self, road: Road, mode: Mode, density: u8) -> u64 {
         let race = u8::from(mode == Mode::Race);
         let hash = digest_of(&[b"zoomer layout\0", &self.root, &[road.index(), race, density]]);
         u64::from_le_bytes(hash[..8].try_into().expect("8 bytes"))
+    }
+
+    /// Runs of Cut Up are short, and always the same traffic would be learned by heart. So a week has this many,
+    /// which is still far too few to look for a lucky one.
+    pub const RUNS: u8 = 64;
+
+    fn run(&self, number: u8) -> u64 {
+        self.layout(Road::CutUp, Mode::Race, SPACINGS.len() as u8 + number)
+    }
+
+    /// The traffic of the run after this one. With any other seed, one of them to begin with.
+    pub fn next_run(&self, seed: u64) -> u64 {
+        let now = (0..Self::RUNS).find(|n| self.run(*n) == seed);
+        self.run(now.map_or((seed % u64::from(Self::RUNS)) as u8, |n| (n + 1) % Self::RUNS))
+    }
+
+    /// Whether this is traffic of this week.
+    pub fn has(&self, road: Road, mode: Mode, density: u8, seed: u64) -> bool {
+        if road == Road::CutUp { (0..Self::RUNS).any(|n| self.run(n) == seed) } else { self.seed(road, mode, density) == seed }
     }
 
     /// By the server that made it up.

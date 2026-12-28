@@ -18,7 +18,17 @@ mod system {
         window::Icon,
     };
 
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SetCurrentProcessExplicitAppUserModelID(name: *const u16) -> i32;
+    }
+
     pub fn plugin(app: &mut App) {
+        // The taskbar takes the picture of a program without a name from its file, and shows a blank one if it could
+        // not read that at once: with a big file that has only just been unpacked. With a name it takes the window's.
+        let name: Vec<u16> = "Zoomer.Game\0".encode_utf16().collect();
+        // SAFETY: It only reads the name, which ends with a zero.
+        unsafe { SetCurrentProcessExplicitAppUserModelID(name.as_ptr()) };
         app.add_systems(Update, put_on);
     }
 

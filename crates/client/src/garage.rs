@@ -403,6 +403,11 @@ pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Frame, (f32, f32))> {
     all
 }
 
+/// Where the driver's elbow is, from their eyes.
+pub fn elbow(side: f32) -> Vec3 {
+    v(side * 0.27, -0.50, 0.02)
+}
+
 /// Turns a gauge's needle: 0 is empty and 1 is full.
 pub fn gauge_angle(share: f32) -> f32 {
     2.2 - 4.4 * share.clamp(0.0, 1.0)

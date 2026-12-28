@@ -1,17 +1,15 @@
 ## What is new
 
-- Multiplayer offers a server where anybody can play. No address to type any more.
-- "Drive this" on the leaderboards: the same course, traffic and weather as the round you see.
-- Players can be reported, with a reason. Only whoever runs the server sees it.
+- Leaderboards for Cut Up and Mini Golf, with "Drive this" to take on the run you see.
+- Look down in your car: floor, pedals, and your own legs in your own clothes.
+- The DJ's song list works with a controller.
 
 ## And also
 
-- Click into what you typed, or use the arrows, Home and End, to change it in the middle.
-- Your own server is still one press away: "Another server". An address you typed before stays as it is.
-- If the server can't be reached or is full, the game says so and that you can play alone.
-- An invitation to somebody else's server asks first. Whoever runs that server can see your IP address.
-- The server needs about a fifth less of the processor.
-- The public server changes to a new version when that is published, once nobody plays, or after half an hour.
+- No more looking through the back of the Dogleg and other cars with its shape.
+- The disco ball rolls instead of sliding.
+- The leaderboards offer Zoomer's server if you haven't chosen one yet.
+- The Windows taskbar always shows the game's icon.
 
 ## Downloads
 

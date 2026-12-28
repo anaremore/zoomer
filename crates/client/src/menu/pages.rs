@@ -421,7 +421,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         _ if v.menu.broke => ("Something went wrong, so this ended early. Sorry! You can start again".into(), PINK),
         _ if s.road == sim::Road::Casino => ("The dealer has time for you. In a lobby friends can join".into(), ACCENT),
         _ if s.is_meet() => ("Alone it is for looking around. In a lobby your friends come too".into(), ACCENT),
-        _ if s.is_cut_up() => (cut_up_best(v.settings.cut_up_best), ACCENT),
+        verdict if s.is_cut_up() => (format!("{}. {}", cut_up_best(v.settings.cut_up_best), verdict.unwrap_or_else(|no| no)), ACCENT),
         _ if s.is_downhill() => ("What you roll down in is drawn, and changes every round".into(), ACCENT),
         _ if s.is_getaway() => ("Your getaway car. The police bring their own".into(), ACCENT),
         Ok(yes) => (yes.into(), ACCENT),
@@ -751,13 +751,15 @@ fn score(r: &Row, road: sim::Road, mode: Mode) -> f32 {
 
 /// The best rounds, and which of them to look at.
 fn records(v: &View, rows: Rows) -> Vec<El> {
-    let (b, c) = (v.boards, v.boards.choice);
+    let (b, c) = (v.boards, v.boards.choice.plain());
     let (class, ranked) = match c.class {
         Class::Cars => ("Cars", "cars"),
         Class::Bikes => ("Motorcycles", "motorcycles"),
         Class::One(_) => ("One vehicle", c.car.spec().name),
     };
-    let golf = c.mode == Mode::Golf;
+    let (putts, runs) = (c.road == sim::Road::PuttPalace, c.road == sim::Road::CutUp);
+    let ranked = if putts { "golf carts" } else { ranked };
+    let golf = c.mode == Mode::Golf && !putts;
     let cell = |width: f32, right: bool, el: El| {
         El::new(Node {
             width: px(width),
@@ -777,9 +779,18 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
             cell(54.0, true, bold(r.rank.to_string(), 25.0, ink)),
             cell(300.0, false, name),
             cell(62.0, false, medium(tag, 18.0, dim)),
-            cell(150.0, false, medium(CarKind::from_index(r.car).spec().name, 20.0, dim)),
-            spring(),
         ];
+        // All the same in mini golf.
+        all.extend((!putts).then(|| cell(150.0, false, medium(CarKind::from_index(r.car).spec().name, 20.0, dim))));
+        all.push(spring());
+        if putts || runs {
+            let seconds = r.ticks / sim::TICK_RATE;
+            all.push(cell(60.0, true, medium(format!("{}:{:02}", seconds / 60, seconds % 60), 21.0, dim)));
+            let points = sim::Outcome { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes }.points();
+            let result = if runs { crate::finale::thousands(points) } else { format!("{} strokes", r.strokes) };
+            all.push(cell(if runs { 112.0 } else { 140.0 }, true, bold(result, 25.0, ink)));
+            return all;
+        }
         if golf {
             all.push(cell(44.0, true, medium(r.strokes.to_string(), 21.0, dim)));
         }
@@ -802,6 +813,12 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     .fill(EMPTY.with_alpha(0.35));
     let note = |t: &str| [space(12.0), medium(t, 24.0, CREAM).wrap(800.0).inset()];
     list = match (&b.listing, &b.problem) {
+        _ if v.settings.server.is_empty() => {
+            let said = "The leaderboards are on a server, and you haven't chosen one yet. On Zoomer's own your solo rounds go on them with your name. You can turn that off in Settings.";
+            let mut button = rows.button(Id::HomeBoards, "Use Zoomer's server", 36.0);
+            (button.node.width, button.node.margin) = (px(380), UiRect::new(px(16), px(0), px(18), px(0)));
+            list.kids(note(said)).kids([button])
+        }
         (_, Some(why)) if b.rows().is_empty() => list.kids(note(why)),
         (None, _) => list.kids(note("Looking...")),
         (Some(l), _) if l.rows.is_empty() && c.friends => list.kids(note("None of your friends are on this board yet, or they hide their name.")),
@@ -820,7 +837,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         n => format!("{} to {} of {total}", first + 1, (first + BOARD_ROWS).min(n)),
     };
     let mut title = line(16.0).kids([
-        bold(format!("{}, {}, {ranked}", c.road.name(), mode_name(c.road, c.mode.into()).to_lowercase()), 30.0, CREAM),
+        bold(if runs { format!("Cut Up, {ranked}") } else { format!("{}, {}, {ranked}", c.road.name(), mode_name(c.road, c.mode.into()).to_lowercase()) }, 30.0, CREAM),
         spring(),
         medium(count, 20.0, DIM),
     ]);
@@ -875,18 +892,33 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         row
     };
     let weather = if c.weather == sim::Weather::Rain { "Rain" } else { "Clear" };
+    // Mini golf and Cut Up are only ranked alone, and there is nothing to choose about their course and traffic. The rows
+    // above the mode stay where they are, as somebody steps through that.
+    let set = |label: &str, value: &str| {
+        let mut row = fact(label, value.into());
+        row.node.height = px(45);
+        row
+    };
+    let special = c.is_special();
     let mut choices = vec![
-        choice(Id::Kind, "Rounds", if c.solo { "Solo" } else { "Matches" }),
+        if special { set("Rounds", "Solo") } else { choice(Id::Kind, "Rounds", if c.solo { "Solo" } else { "Matches" }) },
         choice(Id::Crowd, "Players", if c.friends { "Friends" } else { "Everyone" }),
         choice(Id::When, "From", when),
-        choice(Id::Road, "Course", c.road.name()),
+        if special { set("Course", road_name(c.road, c.mode.into())) } else { choice(Id::Road, "Course", c.road.name()) },
         choice(Id::Mode, "Mode", mode_name(c.road, c.mode.into())),
-        choice(Id::Density, "Traffic", ["Light", "Medium", "Heavy", "None"][c.density.min(3)]),
-        choice(Id::Harm, "Damage", c.harm.name()),
-        choice(Id::Weather, "Weather", weather),
-        choice(Id::Class, "Ranking", class),
     ];
-    if let Class::One(_) = c.class {
+    if !special {
+        choices.push(choice(Id::Density, "Traffic", ["Light", "Medium", "Heavy", "None"][c.density.min(3)]));
+    }
+    if !runs {
+        choices.extend([choice(Id::Harm, "Damage", c.harm.name()), choice(Id::Weather, "Weather", weather)]);
+    }
+    if !putts {
+        choices.push(choice(Id::Class, "Ranking", class));
+    }
+    if let Class::One(_) = c.class
+        && !putts
+    {
         choices.push(choice(Id::Car, "Vehicle", c.car.spec().name));
     }
     // Whether that would really be the same round as theirs.
@@ -895,6 +927,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     let (can, note) = match picked.filter(|r| b.can_watch(r)) {
         _ if b.is_fetching() => (false, "Getting the round...".into()),
         _ if !c.solo => (false, "Matches have traffic of their own".into()),
+        _ if putts && b.week_shown().is_some() => (true, "The same nine holes, in a golf cart".into()),
         _ if b.week_shown().is_some() => (true, format!("Same traffic as theirs, in your {car}")),
         Some(r) => (true, format!("The traffic {} had, in your {car}", if r.name.is_empty() { "they" } else { &r.name })),
         None => (false, "Choose one of the best rounds first".into()),

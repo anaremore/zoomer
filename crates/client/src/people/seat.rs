@@ -132,6 +132,37 @@ pub fn seated(kind: CarKind, who: &Character) -> (Transform, Pose, rig::Frame) {
     (seat.place, seat.pose, super::parts::build(who).0)
 }
 
+/// What the driver sees of themselves when they look down, in the car's own space: everything but the head, and the arms
+/// only as far as `panels::arm` goes on from the elbows.
+pub fn lap(kind: CarKind, who: &Character) -> Shape {
+    let mut seat = seat(kind, who);
+    let (frame, limbs) = rig::limbs(who);
+    if !kind.is_bike() {
+        let low = if kind == CarKind::GolfCart { room(kind).floor } else { rear::floor(kind) };
+        let [gas, brake] = rear::pedals(kind);
+        let up = rig::ANKLE * seat.place.scale.x;
+        let own = seat.place.compute_affine().inverse();
+        let rest = Vec3::new(brake.x - 0.14, low + up + 0.05, brake.z + 0.10);
+        for (side, to, toes) in [(1.0, gas + Vec3::new(0.0, 0.03, 0.10), 0.62), (-1.0, rest, 0.50)] {
+            seat.pose.step(&frame, side, own.transform_point3(to), Quat::from_rotation_y(-side * 0.10) * Quat::from_rotation_x(toes));
+        }
+    }
+    let places = seat.pose.places(&frame);
+    let mut m = Shape::new();
+    for joint in [Joint::Hips, Joint::Torso].into_iter().chain(rig::LEGS.iter().flat_map(|leg| [leg.0, leg.1, leg.2])) {
+        m.add(&limbs[joint as usize], places[joint as usize]);
+    }
+    let mut all = Shape::new();
+    all.indoors();
+    all.add(m.brighten(), seat.place);
+    let eye = garage::fit(kind).eye;
+    for (arm, .., side) in ARMS {
+        let shoulder = seat.place.transform_point(places[arm as usize].translation);
+        all.rod(shoulder, eye + garage::elbow(side) + Vec3::Z * 0.06, 0.062, 10, who.arms().sleeve);
+    }
+    all
+}
+
 /// How high the side of a car without doors is, where one climbs in. On a bike it is the saddle.
 pub fn over_the_side(kind: CarKind) -> f32 {
     if let Some(bike) = bikes::make(kind) {

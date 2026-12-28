@@ -22,6 +22,7 @@ use crate::{
         ui::{El, INK, Rows, bold, column, line, medium, spring},
     },
     net::Session,
+    boards::Boards,
     results::{self, Act, Button},
     scene::Draw,
     settings::Settings,
@@ -362,12 +363,14 @@ pub struct Report {
     compared: String,
     facts: [(&'static str, String); 5],
     style: u32,
+    /// What became of it on the leaderboards, and what is next there. Both have their place from the start.
+    board: Option<[String; 2]>,
     buttons: Vec<Button>,
     /// In a match, under the list of everybody.
     lower: bool,
 }
 
-pub fn report(game: &Game, session: &Session, settings: &Settings, names: Names) -> Option<Report> {
+pub fn report(game: &Game, session: &Session, settings: &Settings, boards: &Boards, names: Names) -> Option<Report> {
     let (w, run, wreck) = (&game.world, game.world.cut?, game.wreck?);
     const HEADLINES: [&str; 5] = ["WRECKED", "OUT OF ROOM", "THAT WAS A TRUCK", "NO GAP THERE", "CALL A TOW"];
     // Only true if it was one.
@@ -382,6 +385,8 @@ pub fn report(game: &Game, session: &Session, settings: &Settings, names: Names)
     let (minutes, seconds) = (w.clock as u32 / 60, w.clock as u32 % 60);
     let again = Button::new(Id::Restart, "Go again", results::again(names));
     let clip = Button::new(Id::SaveClip, "Save a clip", String::new());
+    let ranked = game.week.is_some() && !game.helped && !game.is_watching() && !w.is_guided();
+    let board = ranked.then(|| [boards.fate.text(boards.rode), boards.goal(w).unwrap_or_default()]);
     let buttons = if game.is_watching() {
         vec![Button::new(Id::QuitToMenu, "Back to the leaderboards", String::new())]
     } else if wreck.last {
@@ -391,7 +396,8 @@ pub fn report(game: &Game, session: &Session, settings: &Settings, names: Names)
         let off = !session.runners.iter().any(|r| r.going);
         vec![again, Button { off, ..Button::new(Id::WatchOthers, "Watch", key) }, clip]
     } else {
-        vec![again, clip, Button::new(Id::QuitToMenu, "Main menu", String::new())]
+        let board = board.is_some().then(|| Button::new(Id::ThisBoard, "Leaderboard", String::new()));
+        [again].into_iter().chain(board).chain([clip, Button::new(Id::QuitToMenu, "Main menu", String::new())]).collect()
     };
     Some(Report {
         headline: if wreck.late { "TIME'S UP" } else { HEADLINES[pick] },
@@ -406,6 +412,7 @@ pub fn report(game: &Game, session: &Session, settings: &Settings, names: Names)
             ("Threaded", thousands(run.threads)),
         ],
         style: wreck.style,
+        board,
         buttons,
         lower: w.is_guided(),
     })
@@ -435,6 +442,11 @@ pub fn card(it: &Report, focus: Option<Id>) -> El {
     all = all.fill(PANEL).edge(ACCENT).kids([bold(it.headline, 36.0, CREAM), points, line(14.0).kids(it.new.then_some(chip)).kids([compared]), rule()]);
     all = all.kids(it.facts.iter().map(|(name, value)| fact(name, value.clone(), CREAM)));
     all = all.kids((it.style > 0).then(|| fact("For the shop", format!("+{} style points", thousands(it.style)), ACCENT)));
+    for (text, ink) in it.board.iter().flatten().zip([ACCENT, CREAM]) {
+        let mut row = line(0.0).kids([medium(text, 23.0, ink)]);
+        row.node.height = px(34);
+        all = all.kids([row]);
+    }
     if it.buttons.is_empty() {
         all = all.kids([rule(), medium("That was the last one. Results are next", 23.0, CREAM)]);
     } else {

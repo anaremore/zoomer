@@ -28,7 +28,7 @@ use identity::{
 };
 use protocol::{Board, Class, Query, Reply, Unfit, Verdict, Who, clean_name};
 use rusqlite::ErrorCode;
-use sim::{COUNTDOWN_TICKS, CarKind, Outcome, RULES, Recording, Setup};
+use sim::{CarKind, Outcome, RULES, Recording, Setup};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 use crate::friends::{Change, Kept};
@@ -415,9 +415,9 @@ impl Clerk {
             return refuse(Unfit::Garbage);
         }
         let weeks = self.with(|s| s.open_weeks(week_of(now()))).ok_or(Verdict::Later)?;
-        let week = weeks.iter().find(|w| w.seed(road, mode, density) == seed);
+        let week = weeks.iter().find(|w| w.has(road, mode, density, seed));
         // Everyone starts at the same moment, however long they watched the introduction.
-        let Some(week) = week.filter(|_| head.go == COUNTDOWN_TICKS) else { return refuse(Unfit::Layout) };
+        let Some(week) = week.filter(|_| head.go == head.setup.starts()) else { return refuse(Unfit::Layout) };
         // Who says so.
         let Ok((player, recording)) = identity::open_recording(&signed) else {
             self.judge.lied(from, None, start);
@@ -515,8 +515,13 @@ pub fn tend(args: &[String]) -> Result<String, String> {
                 );
                 for r in rows {
                     let tag: String = r.tag.iter().map(|b| format!("{b:02x}")).collect();
-                    let score = f64::from(b.score(&Outcome { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes })) / f64::from(sim::TICK_RATE);
-                    text += &format!("  {:>3}. {score:>8.2}  {:<16} #{tag}  record {}\n", r.rank, r.name, r.number);
+                    let end = Outcome { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes };
+                    let score = match sim::Road::from_index(b.road) {
+                        sim::Road::CutUp => format!("{} points", end.points()),
+                        sim::Road::PuttPalace => format!("{} strokes", end.strokes),
+                        _ => format!("{:.2}", f64::from(b.score(&end)) / f64::from(sim::TICK_RATE)),
+                    };
+                    text += &format!("  {:>3}. {score:>8}  {:<16} #{tag}  record {}\n", r.rank, r.name, r.number);
                 }
             }
             Ok(text)

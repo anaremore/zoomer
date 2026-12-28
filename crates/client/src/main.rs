@@ -400,7 +400,10 @@ impl Game {
         let car = self.daily.map(|d| d.card.car).or(self.same).unwrap_or(car);
         (self.spectates, self.spectated, self.onlooker) = (None, None, false);
         if let Some(week) = self.week {
-            self.seed = week.seed(self.road, self.mode, self.density as u8);
+            if !week.has(self.road, self.mode, self.density as u8, self.seed) {
+                let cut_up = self.road == Road::CutUp;
+                self.seed = if cut_up { week.next_run(self.seed) } else { week.seed(self.road, self.mode, self.density as u8) };
+            }
         }
         (self.watching, self.fixed_start, self.dropped) = (None, false, false);
         let &mut Self { mode, road, seed, density, harm, weather, carts, evening, silly, chase, begins, .. } = self;
@@ -426,8 +429,9 @@ impl Game {
             seed: self.seed,
         };
         let counts = !self.chase && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
-        // Mini golf, Downhill and the meets have no leaderboards.
-        let counts = counts && (Road::ALL.contains(&self.road) || self.world.is_cut_up() && !self.endless);
+        // Downhill and the meets have no leaderboards, and that of mini golf is only for golf carts.
+        let carts = self.road == Road::PuttPalace && car == CarKind::GolfCart;
+        let counts = counts && (Road::ALL.contains(&self.road) || carts || self.world.is_cut_up() && !self.endless);
         self.recorder = counts.then(|| sim::Recorder::new(setup));
         if let Some(run) = &mut self.world.cut {
             run.practice = self.endless;
@@ -462,7 +466,10 @@ impl Game {
     /// Once more. On the endless road the traffic is another one every time.
     pub fn again(&mut self, car: CarKind) {
         if self.world.is_cut_up() && self.same.is_none() {
-            self.seed = self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407) >> 1;
+            self.seed = match self.week {
+                Some(week) => week.next_run(self.seed),
+                None => self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407) >> 1,
+            };
         }
         self.restart(car);
     }
@@ -498,8 +505,8 @@ impl Game {
 
     /// With the traffic of a week, for its leaderboards.
     pub fn begin_week(&mut self, setup: MatchSetup, week: identity::boards::Week, car: CarKind, bot: bool) {
-        let seed = week.seed(setup.road, setup.mode, setup.density as u8);
-        self.start(MatchSetup { seed, ..setup }, Some(week), car, bot);
+        // Its traffic is taken in `restart`.
+        self.start(setup, Some(week), car, bot);
     }
 
     /// A round like one on the leaderboards. It counts if its traffic is that of this week.

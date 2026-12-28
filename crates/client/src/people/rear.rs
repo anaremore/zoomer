@@ -1,5 +1,5 @@
-//! What is behind the driver when they turn their head: the rest of the cabin, with seats, walls and a ceiling. The body
-//! of a car can only be seen from outside, so without this they would look through it at the road.
+//! What is around the driver when they turn their head or look down: the rest of the cabin, with seats, walls, a ceiling,
+//! and the pedals. The body of a car can only be seen from outside, so without this they would look through it at the road.
 
 use bevy::prelude::*;
 use sim::CarKind;
@@ -18,13 +18,26 @@ const DOORS: f32 = 0.79;
 /// The same for how high.
 const EDGE: f32 = -0.255;
 
+/// Where the feet are, for the one who looks down at them: as far down as the doors go, and never out of reach.
+pub(super) fn floor(kind: CarKind) -> f32 {
+    let eye = garage::fit(kind).eye.y;
+    seat::room(kind).floor.clamp(eye - 1.0, eye - 0.92)
+}
+
+/// The middle of the gas and of the brake, in the car's own space.
+pub(super) fn pedals(kind: CarKind) -> [Vec3; 2] {
+    let (eye, low) = (garage::fit(kind).eye, floor(kind));
+    [Vec3::new(eye.x + 0.13, low + 0.12, eye.z - 0.47), Vec3::new(eye.x - 0.02, low + 0.15, eye.z - 0.44)]
+}
+
 /// In the car's own space.
 pub fn build(kind: CarKind, paint: Rgb) -> Shape {
     let mut m = Shape::new();
     if kind.is_bike() || kind == CarKind::GolfCart {
         return m;
     }
-    let (room, eye) = (seat::room(kind), garage::fit(kind).eye);
+    let (mut room, eye) = (seat::room(kind), garage::fit(kind).eye);
+    room.floor = floor(kind);
     let (shell, cover, seam) = panels::covers(kind, paint);
     m.indoors();
     if let Some(hollow) = garage::hollow(kind) {
@@ -48,6 +61,9 @@ pub fn build(kind: CarKind, paint: Rgb) -> Shape {
             m.block_at(x, (shoulder + 0.045, shoulder + 0.17), (0.11 * s, back - 0.05, back + 0.04), (0.09 * s, back - 0.03, back + 0.04), cover);
         }
     }
+    if let Some(hollow) = garage::hollow(kind) {
+        footwell(&mut m, kind, room.floor, eye, hollow, shell);
+    }
     seat::furnish(&mut m, kind);
     if let Some(top) = fleet::windows(kind) {
         // The posts, which are left out in front of the driver.
@@ -68,6 +84,31 @@ pub fn build(kind: CarKind, paint: Rgb) -> Shape {
         }
     }
     m
+}
+
+/// Under the dashboard: where the floor goes up, mats, and what the feet do.
+fn footwell(m: &mut Shape, kind: CarKind, low: f32, eye: Vec3, (w, front, _): (f32, f32, f32), shell: Rgb) {
+    let v = Vec3::new;
+    let (near, far) = ((eye.z - 0.62).max(front + 0.03), (eye.z - 0.86).max(front + 0.01));
+    m.quad(v(-w, low, near), v(w, low, near), v(w, eye.y - 0.36, far), v(-w, eye.y - 0.36, far), shade(shell, 0.62));
+    // A mat for each seat that has one next to it.
+    let sides: &[f32] = if eye.x.abs() < 0.05 { &[1.0] } else { &[1.0, -1.0] };
+    for side in sides {
+        let half = 0.21f32.min(w - eye.x.abs() - 0.03);
+        for (grow, up, by) in [(0.0, 0.010, 0.95), (-0.022, 0.014, 0.74)] {
+            m.block_at(side * eye.x, (low, low + up), (half + grow, near + 0.03 - grow, eye.z - 0.08 + grow), (half + grow, near + 0.03 - grow, eye.z - 0.08 + grow), shade(shell, by));
+        }
+    }
+    for (at, half, high) in pedals(kind).into_iter().zip([(0.030, 0.075), (0.045, 0.036)]).map(|(at, (half, high))| (at, half, high)) {
+        let mut one = Shape::new();
+        one.indoors();
+        one.cube(Vec3::ZERO, v(half * 2.0, high * 2.0, 0.016), CHROME);
+        for i in -1..=1 {
+            one.cube(v(0.0, i as f32 * high * 0.58, 0.010), v(half * 1.6, high * 0.20, 0.008), 0x1D1830);
+        }
+        m.add(&one, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-0.60)));
+        m.rod(at + v(0.0, 0.0, -0.012), v(at.x, at.y + 0.26, far + 0.05), 0.010, 6, 0x1D1830);
+    }
 }
 
 /// Where the back of a second row is, in a car that has room for one.

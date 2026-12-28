@@ -18,7 +18,7 @@ use identity::{
     digest_of,
 };
 use protocol::{Board, Class, Desk, Listing, Place, Query, Row, Token, Unfit, Verdict, When, clean_name};
-use sim::{COUNTDOWN_TICKS, CarKind, Harm, Mode, RULES, Recording, Road, Weather};
+use sim::{CarKind, Harm, Mode, RULES, Recording, Road, Weather};
 
 use crate::{
     Game,
@@ -56,6 +56,8 @@ pub struct Choice {
     pub class: Class,
     /// The one that `Class::One` is about, or would be.
     pub car: CarKind,
+    /// The course to go back to from mini golf and Cut Up, which have only one.
+    pub before: Road,
 }
 
 impl Choice {
@@ -66,6 +68,27 @@ impl Choice {
 
     pub fn only(self, car: CarKind) -> Self {
         Self { class: Class::One(car.index()), car, ..self }
+    }
+
+    /// Played in one way only, and ranked alone: see `Board::is_valid`.
+    pub fn is_special(&self) -> bool {
+        matches!(self.road, Road::PuttPalace | Road::CutUp)
+    }
+
+    /// What it really stands for, without what makes no sense there.
+    pub fn plain(self) -> Self {
+        let s = sim::Setup {
+            road: self.road,
+            mode: self.mode,
+            density: self.density as u8,
+            car: self.car,
+            harm: self.harm,
+            weather: self.weather,
+            seed: 0,
+        }
+        .plain();
+        let class = if self.road == Road::PuttPalace { Class::Cars } else { self.class };
+        Self { solo: self.solo || self.is_special(), mode: s.mode, density: s.density.into(), harm: s.harm, weather: s.weather, class, ..self }
     }
 }
 
@@ -82,6 +105,7 @@ impl Default for Choice {
             weather: default(),
             class: default(),
             car: default(),
+            before: default(),
         }
     }
 }
@@ -273,10 +297,9 @@ impl Boards {
     pub fn verdict(&self, settings: &Settings, bot: bool) -> Result<&'static str, &'static str> {
         let closed = self.desk.is_some_and(|d| !d.open);
         match self.layout() {
-            _ if settings.solo.is_putt() && !sim::Road::ALL.contains(&settings.solo.road) => Err("Just for fun: mini golf has no leaderboard yet. It will be for golf carts only"),
             _ if settings.solo.is_putt() && !settings.solo.carts => Err("Just for fun: here only rounds in the golf cart count for the leaderboards"),
             _ if settings.server.is_empty() => Err("Just for fun: the leaderboards are on a server, and you have none yet"),
-            _ if !settings.weekly => Err("Just for fun. To count, set Traffic pattern to Weekly leaderboard"),
+            _ if !settings.weekly && !settings.solo.is_putt() && !settings.solo.is_cut_up() => Err("Just for fun. To count, set Traffic pattern to Weekly leaderboard"),
             _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards in Settings"),
             _ if bot => Err("Just for fun: the computer drives"),
             None if closed || self.problem.is_some() => Err("Just for fun: there is no word from the leaderboards, so no traffic of the week"),
@@ -318,7 +341,7 @@ impl Boards {
     }
 
     pub fn query(&self) -> Query {
-        let c = self.choice;
+        let c = self.choice.plain();
         let board = Board {
             solo: c.solo,
             rules: RULES,
@@ -337,8 +360,7 @@ impl Boards {
         let s = settings.solo;
         self.choice = Choice {
             solo: self.choice.solo,
-            // Mini golf has no board yet.
-            road: if sim::Road::ALL.contains(&s.road) { s.road } else { default() },
+            road: if sim::Road::ALL.contains(&s.road) || s.is_putt() || s.is_cut_up() { s.road } else { default() },
             mode: s.mode,
             density: s.density,
             harm: s.harm,
@@ -389,7 +411,7 @@ impl Boards {
 
     /// Whether this game can play the round behind this row.
     pub fn can_watch(&self, row: &Row) -> bool {
-        self.choice.solo && row.replay
+        self.choice.plain().solo && row.replay
     }
 
     pub fn is_fetching(&self) -> bool {
@@ -415,13 +437,14 @@ impl Boards {
 
     /// The week whose traffic everybody on this board had, if we know it.
     pub fn week_shown(&self) -> Option<Week> {
-        let ago = self.choice.ago.filter(|_| self.choice.solo)?;
+        // Runs of Cut Up have different traffic in the same week, so there it comes with the run.
+        let ago = self.choice.ago.filter(|_| self.choice.plain().solo && self.choice.road != Road::CutUp)?;
         self.layout_of(self.this_week().saturating_sub(ago))
     }
 
     /// A round like those on the board.
     pub fn setup(&self) -> MatchSetup {
-        let c = self.choice;
+        let c = self.choice.plain();
         let weather = if c.weather == Weather::Rain { sim::Forecast::Rain } else { sim::Forecast::Clear };
         MatchSetup { mode: c.mode, road: c.road, density: c.density, harm: c.harm, weather, contact: false, carts: false, ..default() }
     }
@@ -429,6 +452,9 @@ impl Boards {
     /// The vehicle that the board is about, if they have it, and otherwise their own.
     pub fn car_for(&self, settings: &Settings) -> CarKind {
         let c = self.choice;
+        if c.road == Road::PuttPalace {
+            return CarKind::GolfCart;
+        }
         if matches!(c.class, Class::One(_)) && settings.owns(c.car) { c.car } else { settings.car }
     }
 
@@ -444,6 +470,25 @@ impl Boards {
     pub fn above(&self) -> Option<(u32, &str, u32)> {
         let (rank, name, ticks) = self.near.as_ref()?.1.as_ref()?;
         Some((*rank, name, *ticks))
+    }
+
+    /// What is missing to that, if it is anything.
+    pub fn goal(&self, w: &sim::World) -> Option<String> {
+        let (rank, name, theirs) = self.above()?;
+        let (query, _) = self.near.as_ref()?;
+        let ours = query.board.score(&sim::Outcome::of(w));
+        let less = ours.checked_sub(theirs).filter(|less| *less > 0)?;
+        let name = if name.is_empty() { String::new() } else { format!(", {name}") };
+        let less = match w.road {
+            Road::CutUp => format!("{} points", crate::finale::thousands(less)),
+            // Strokes first, and the time only between equals.
+            Road::PuttPalace if ours / 1_000_000 > theirs / 1_000_000 => match ours / 1_000_000 - theirs / 1_000_000 {
+                1 => "1 stroke".into(),
+                n => format!("{n} strokes"),
+            },
+            _ => format!("{} s", crate::results::gap(less)),
+        };
+        Some(format!("{less} to #{rank}{name}"))
     }
 
     /// The same for a match, once both places are known.
@@ -721,7 +766,7 @@ impl Boards {
                     && let Some(you) = &listing.you
                 {
                     let next = listing.rows.iter().rev().find(|r| r.rank < you.rank);
-                    let score = |r: &Row| sim::Outcome { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes }.score();
+                    let score = |r: &Row| query.board.score(&sim::Outcome { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes });
                     *above = next.map(|r| (r.rank, r.name.clone(), score(r)));
                     if matches!(query.class, Class::One(_)) {
                         self.among = Some((you.rank, listing.total));
@@ -863,13 +908,13 @@ pub fn run(
         if let News::Round(round) = news {
             let who = b.fetching.take();
             let drives = b.drives.take();
-            let whole = round.filter(|r| r.rules == RULES && r.go == COUNTDOWN_TICKS);
+            let whole = round.filter(|r| r.rules == RULES && r.go == r.setup.starts());
             match whole.zip(who) {
                 Some((round, who)) if *screen.get() == Screen::Records => {
                     if let Some(car) = drives {
                         let s = round.setup;
                         // It still counts if that is the traffic of this week.
-                        let week = b.layout().filter(|w| w.seed(s.road, s.mode, s.density) == s.seed);
+                        let week = b.layout().filter(|w| w.has(s.road, s.mode, s.density, s.seed));
                         let setup = MatchSetup::of(&s);
                         game.begin_same(setup, week, car);
                     } else {

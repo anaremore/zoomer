@@ -344,7 +344,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         }
 }
         color = mix(color, alive.glow, alive.share);
-        color += from_balls(paint.rgb, world.xyz, normal, in.position.xy, view_z);
+        color += from_balls(paint.rgb, world.xyz, normal, in.position.xy, view_z, indoors);
         if look.rain.y > 0.0 && distance < 34.0 && normal.y > 0.95 && (paint.a > 4.5 || abs(paint.a - 1.0) < 0.05) {
             // A drop lands: a ring that opens and is gone.
             let cell = world.xz * 1.35;

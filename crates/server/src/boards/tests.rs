@@ -54,6 +54,37 @@ fn by_bot(setup: Setup) -> Recording {
     })
 }
 
+/// Both are ranked in ways of their own, and only the traffic of the week counts there too.
+#[tokio::test(flavor = "multi_thread")]
+async fn mini_golf_and_cut_up_count() {
+    let folder = Folder::new("special");
+    let table = Table::open(&folder).await;
+    let mut visit = table.visit().await;
+    let week = visit.week().await;
+    let player = Identity::new().unwrap();
+    let card = card("Mika", Shown::Name, now()).sign(&player).unwrap();
+    let base = setup(&week, CarKind::GolfCart);
+    let putts = Setup { road: Road::PuttPalace, mode: sim::Mode::Golf, density: sim::NO_TRAFFIC, seed: week.seed(Road::PuttPalace, sim::Mode::Race, 1), ..base };
+    let first = week.next_run(5);
+    let run = |seed| Setup { road: Road::CutUp, mode: sim::Mode::Race, density: 2, harm: Harm::Off, car: CarKind::Coupe, seed, ..base };
+    assert!(week.has(Road::CutUp, sim::Mode::Race, 2, first) && week.next_run(first) != first);
+    let mut seed = first;
+    (0..Week::RUNS).for_each(|_| seed = week.next_run(seed));
+    assert_eq!(seed, first, "all of them have their turn");
+    for (setup, counts) in [(putts, true), (run(first), true), (run(5), false), (Setup { car: CarKind::Coupe, ..putts }, false)] {
+        let round = by_bot(setup);
+        let verdict = visit.hand_in(player.sign_recording(&round).unwrap(), card.clone()).await;
+        assert_eq!(matches!(verdict, Verdict::Counts { best: true, week: Some((1, 1)), .. }), counts, "{setup:?} {verdict:?}");
+        if counts {
+            let board = Board { solo: true, rules: RULES, road: setup.road.index(), mode: setup.mode.into(), density: setup.density, damage: setup.harm.index(), weather: 0 };
+            let row = visit.listing(board).await.rows.remove(0);
+            assert_eq!((row.ticks, row.strokes, row.style_strokes), (round.claim.ticks, round.claim.strokes, round.claim.style_strokes));
+        }
+    }
+    drop(visit);
+    table.close().await;
+}
+
 /// What the judge writes down about it.
 fn trace(round: &Recording) -> Vec<u8> {
     let (mut playback, mut trace) = (round.playback().unwrap(), Vec::new());

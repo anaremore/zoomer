@@ -808,6 +808,11 @@ below). Sharing between servers is still a plan.
   traffic. Damage and weather have boards apart but share the layout. Weeks begin on Monday
   at 00:00 UTC. The game keeps the last number it was given, and rounds are taken for 8 weeks after
   their own. Whoever has never been online has no traffic of the week, so it can't count.
+- Mini golf and Cut Up have boards too, only for rounds played alone. Both always count, as there is no traffic to choose.
+  Mini golf is for golf carts, ranked by strokes, and time breaks a tie. Cut Up is ranked by points, on one board
+  for cars and one for motorcycles. Its runs are short, so a week has 64 layouts for it that come one after the other
+  (`Week::next_run`): too many to learn by heart, and too few to look for a lucky one. "Drive this" takes that of the run.
+  Getaway and Downhill have none yet.
 - Finished rounds wait on the player's disk, apart for each server, until it has answered.
 - Players show their name, are "name hidden", or are off the boards (Settings, Player).
   Name is the default. That choice is a card signed by the player, and the newest one

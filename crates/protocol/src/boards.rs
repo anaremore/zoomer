@@ -38,9 +38,15 @@ pub struct Board {
 
 impl Board {
     pub fn is_valid(&self) -> bool {
-        // Neither mini golf nor Getaway is among these yet: this is what keeps them off the boards.
+        // Neither Getaway nor Downhill is among these yet: this is what keeps them off the boards.
+        let known = match sim::Road::from_index(self.road) {
+            // Both only alone, and there is one way to play them.
+            sim::Road::PuttPalace => self.solo && self.mode == Mode::Golf && self.density == sim::NO_TRAFFIC,
+            sim::Road::CutUp => self.solo && self.mode == Mode::Race && (self.density, self.damage, self.weather) == (2, sim::Harm::Off.index(), 0),
+            road => sim::Road::ALL.contains(&road) && road.index() == self.road,
+        };
         self.mode != Mode::Getaway
-            && sim::Road::ALL.iter().any(|r| r.index() == self.road)
+            && known
             && (self.density as usize) < SPACINGS.len()
             && (self.damage as usize) < sim::Harm::ALL.len()
             && (self.weather as usize) < sim::Weather::ALL.len()

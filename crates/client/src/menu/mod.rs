@@ -126,6 +126,8 @@ pub enum Id {
     Elsewhere,
     /// Zoomer's own server.
     Home,
+    /// The same, for its leaderboards.
+    HomeBoards,
     /// On the keyboard for those who hold a gamepad or a wheel.
     Key(char),
     Shift,
@@ -452,7 +454,9 @@ impl Page {
             Page::Main => menu.came_from,
             Page::Setup => Id::Start,
             Page::Today => Id::StartToday,
-            Page::Records => menu.record.unwrap_or(Id::Kind),
+            Page::Records if items.contains(&Id::HomeBoards) => Id::HomeBoards,
+            // That of mini golf and Cut Up has nothing to choose there.
+            Page::Records => menu.record.unwrap_or(if items.contains(&Id::Kind) { Id::Kind } else { Id::Crowd }),
             Page::Driver => Id::Preset,
             Page::Emotes => Id::Emote(0),
             Page::Shop => Id::Aisle(menu.aisle),
@@ -1423,7 +1427,12 @@ impl Ctx<'_> {
             Id::Crowd => c.friends ^= true,
             Id::When => c.ago = next(&[Some(0), Some(1), None], c.ago, by),
             Id::Road => c.road = next(&sim::Road::ALL, c.road, by),
-            Id::Mode => c.mode = next(&[Mode::Golf, Mode::Race], c.mode, by),
+            Id::Mode => {
+                let normal = if sim::Road::ALL.contains(&c.road) { c.road } else { c.before };
+                let all = [(normal, Mode::Golf), (sim::Road::PuttPalace, Mode::Golf), (normal, Mode::Race), (sim::Road::CutUp, Mode::Race)];
+                (c.road, c.mode) = next(&all, (c.road, c.mode), by);
+                c.before = normal;
+            }
             Id::Density => c.density = next(&[0, 1, 2, 3], c.density, by),
             Id::Harm => c.harm = next(&sim::Harm::ALL, c.harm, by),
             Id::Weather => c.weather = next(&sim::Weather::ALL, c.weather, by),
@@ -1930,6 +1939,11 @@ impl Ctx<'_> {
                 self.door(Door::List);
                 self.menu.focus = None;
             }
+            Id::HomeBoards => {
+                self.settings.server = crate::net::HOME.into();
+                self.boards.look();
+                self.menu.focus = None;
+            }
             Id::Host | Id::Visit => {
                 if let Some((server, code)) = parse_invite(&self.menu.host) {
                     self.settings.server = server;
@@ -2089,7 +2103,9 @@ impl Ctx<'_> {
                 return;
             }
         }
-        let week = self.boards.layout().filter(|_| self.settings.weekly && !solo.is_putt() && !solo.is_apart());
+        // Mini golf and Cut Up have no traffic to choose, so they always count.
+        let ranked = if solo.is_putt() { solo.carts } else { solo.is_cut_up() || self.settings.weekly && !solo.is_apart() };
+        let week = self.boards.layout().filter(|_| ranked);
         if week.is_none() && !self.settings.same_traffic || solo.is_cut_up() {
             self.settings.solo.seed = random_seed();
         }
@@ -3069,7 +3085,7 @@ pub fn draw(
     }
     let names = Names::new(&controls, &settings, &labels);
     let sheet = (page == Page::Finish).then(|| results::sheet(&game, &settings, Some(&boards), names, false)).flatten();
-    let run = (page == Page::Finish).then(|| highway::report(&game, &session, &settings, names)).flatten();
+    let run = (page == Page::Finish).then(|| highway::report(&game, &session, &settings, &boards, names)).flatten();
     let build = |menu: &Menu| {
         pages::build(&View {
             page,

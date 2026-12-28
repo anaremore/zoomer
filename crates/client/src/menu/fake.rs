@@ -149,7 +149,12 @@ fn records(mut boards: ResMut<Boards>, mut game: ResMut<Game>, mut next: ResMut<
             tag: if name.is_empty() { [0; 4] } else { [i as u8 * 7, 0xc4, 0, 0] },
             car: cars[i as usize % cars.len()],
             ticks: 14_000 + 311 * i,
-            strokes: if query.board.mode == protocol::Mode::Golf { 6 } else { 0 },
+            strokes: match sim::Road::from_index(query.board.road) {
+                sim::Road::PuttPalace => 24 + i as u16,
+                sim::Road::CutUp => 58_210 - 1_311 * i as u16,
+                _ if query.board.mode == protocol::Mode::Golf => 6,
+                _ => 0,
+            },
             style_strokes: 0,
             replay: query.board.solo && i < 10,
             you: i == 7,

@@ -170,7 +170,7 @@ pub fn is_ready(game: &Game) -> bool {
 }
 
 /// "2.4", and never "0.0".
-fn gap(ticks: u32) -> String {
+pub fn gap(ticks: u32) -> String {
     let seconds = bests::seconds(ticks);
     if seconds < 0.095 { format!("{:.2}", seconds.max(0.01)) } else { format!("{seconds:.1}") }
 }
@@ -191,9 +191,8 @@ fn compare(mark: Mark, ticks: u32, race: bool, today: bool) -> (bool, String) {
 /// The next thing to beat: whoever is right above us on the board, or else the target of the course.
 fn goal(game: &Game, boards: Option<&Boards>) -> Option<String> {
     let (w, ticks) = (&game.world, bests::ticks(&game.world));
-    if let Some((rank, name, theirs)) = boards.and_then(Boards::above) {
-        let name = if name.is_empty() { String::new() } else { format!(", {name}") };
-        return (ticks > theirs).then(|| format!("{} s to #{rank}{name}", gap(ticks - theirs)));
+    if let Some(boards) = boards.filter(|b| b.above().is_some()) {
+        return boards.goal(w);
     }
     // One number for all cars, so it says nothing about the one of the day.
     if game.daily.is_some() {
@@ -284,7 +283,7 @@ fn buttons(game: &Game, settings: &Settings, names: Names) -> Vec<Button> {
     if game.daily.is_none() && game.world.putt.is_none() {
         all.push(button(Id::NextCourse, "Next course", next_course(game.world.road).name().into()));
     }
-    if game.week.is_some() && !game.helped && !settings.server.is_empty() && Road::ALL.contains(&game.world.road) {
+    if game.week.is_some() && !game.helped && !settings.server.is_empty() && (Road::ALL.contains(&game.world.road) || game.world.putt.is_some()) {
         all.push(button(Id::ThisBoard, "Leaderboard", String::new()));
     }
     // Its key has no room beside the leaderboard.
