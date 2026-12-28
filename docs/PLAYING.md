@@ -27,6 +27,12 @@ there, and the same key then shows you the file. The results card also has "Save
 the round. Clips have the sound of the game, but never anybody's voice, chat or name.
 On Linux they are proper videos if `ffmpeg` is installed, and small GIFs without sound if not.
 
+## The aiming line
+
+In golf a line shows where the ball goes if you hit it now. In a lobby the host can play a round without it, under **Aiming
+line** in the match rules. Whoever wants none at all turns it off under **Aiming line in golf** in the video settings, which
+counts for nobody else.
+
 ## On two wheels
 
 The Putter is in the garage from the start, next to the cars. It has the same buttons, but steering makes it lean, and
