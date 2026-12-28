@@ -2,7 +2,8 @@
 
 There is no account, no e-mail address, no tracking, no advertising, and no report that is sent when something crashes.
 This page is about the game and the server program in this repository. Somebody who runs a server of their own
-could change theirs, so play on servers of people you trust. The game comes without the address of any server. Whoever
+could change theirs, so play on servers of people you trust. The game comes without the address of any server;
+the README names one, `zoomer.naremore.com`, where anybody may play. Whoever
 runs one is responsible for what is on it, so ask them if you want something deleted that the game can't take down itself.
 
 **For parents:** the game never asks for age, address or a real name. On a server, though, players can write and talk to

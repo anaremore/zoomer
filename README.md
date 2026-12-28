@@ -28,9 +28,10 @@
    ```sh
    curl -fsSL https://raw.githubusercontent.com/anaremore/zoomer/main/scripts/get-mac.sh | sh
    ```
-3. With friends: one of you [runs a server](docs/SERVER.md), and everybody types its address once, in **Multiplayer**.
-   Then **Open a lobby**. The others see it in the list or type its code. Up to four can play, six
-   in a race or on the Downhill, and everyone needs the same version.
+3. Online: choose **Multiplayer** and type `zoomer.naremore.com` once. Then **Open a lobby**. Your friends see it in the
+   list or type its code. Up to four can play, six in a race or on the Downhill, and everyone needs the same version.
+   Anybody may play there, so give your lobby a password if you want to be among yourselves, or
+   [run a server of your own](docs/SERVER.md).
 
 It runs on Windows 10 and 11, on Macs with Apple silicon and on Linux, where it has hardly been played yet. `Read me first.txt` in the
 download has the rest, also what to do if something goes wrong.
@@ -147,7 +148,7 @@ Everything can be changed in Settings, Buttons. **F12** saves a picture, and **F
 ## For parents
 
 The casino plays for style points, which no money can buy, and Settings, Player turns its cards and slots off.
-On a server, players can write to each other and, once they turn it on, talk. Nobody reads along, but everybody can be muted or blocked.
+On a server, players can write to each other and, once they turn it on, talk. On `zoomer.naremore.com` that can be anybody. Nobody reads along, but everybody can be muted or blocked.
 Crashes and punches are cartoonish, without blood, and some signs joke about bars.
 
 ## Licence
