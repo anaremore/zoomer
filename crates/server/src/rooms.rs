@@ -38,7 +38,8 @@ use crate::{
     signal::Answers,
     voice::Voicebox,
     outbox::{CHAT_KEPT, Outbox},
-    reports::{self, Person, Reports},
+    pages::{Here, Lobby as Seen},
+    reports::{self, MODES, Muted, Person, Reports},
     traffic::{News, Traffic},
 };
 
@@ -108,6 +109,8 @@ const EMOTE_EVERY: u64 = 700_000;
 const EMOTE_BURST: u64 = 4;
 /// How often it is looked at how good the connections are.
 const WEIGHED: u64 = 1_000_000;
+/// Whoever runs the server writes under this name, so nobody else has it.
+pub const SERVER: &str = "Server";
 
 /// One player's place in a room. `connection` tells an old, half-dead
 /// connection apart from the one that replaced it.
@@ -230,6 +233,9 @@ struct Seat {
     stirred: u64,
     /// Where what others say to them goes, if they want to hear it.
     ears: Option<Arc<Voicebox>>,
+    /// The owner of the server has turned off their chat and voice, and whether they have read so.
+    muted: Option<Muted>,
+    knows_muted: bool,
     /// See `Room::settled`.
     settled: Vec<protocol::cards::Settled>,
     /// As a ghost they ride on something that we have elsewhere.
@@ -306,8 +312,9 @@ struct Party {
     barred: Vec<Barred>,
     /// Somebody is back who wasn't there, and nobody was told yet.
     stale: bool,
-    /// Where results go that are kept.
+    /// Where results go that are kept, and where it is counted what is played.
     tray: Option<Arc<Tray>>,
+    reports: Option<Arc<Reports>>,
     /// Nobody was here since it was made ready for guests.
     fresh: bool,
     /// What everyone was told last about the room, and on which connections.
@@ -403,8 +410,9 @@ impl Rooms {
 
     /// Has what players say about each other written down.
     pub fn with_reports(mut self, reports: Option<Arc<Reports>>) -> Self {
+        self.house.reports = reports.is_some();
+        self.rooms.values_mut().for_each(|p| p.reports = reports.clone());
         self.reports = reports;
-        self.house.reports = self.reports.is_some();
         self
     }
 
@@ -423,10 +431,10 @@ impl Rooms {
 
     /// Somebody has proven who sits in this seat. False if nobody does.
     pub fn know(&mut self, code: &str, token: &Token, id: Id, card: NameCard) -> bool {
-        if self.is_banned(&id.code().0) {
+        if let Some(why) = self.banned(&id.code().0) {
             let party = self.rooms.get_mut(code);
             if let Some((party, at)) = party.and_then(|p| p.seats.iter().position(|s| !s.gone && bool::from(s.token.ct_eq(token))).map(|at| (p, at))) {
-                party.seats[at].outbox.close(Refusal::Banned);
+                party.seats[at].outbox.close(why);
                 let id = party.seats[at].id;
                 party.leave(id, party.now);
                 party.announce();
@@ -441,7 +449,7 @@ impl Rooms {
 
     /// The same, for friends and for muting.
     pub fn recognize(&mut self, code: &str, token: &Token, who: Who, now: u64) {
-        let banned = self.is_banned(&who);
+        let banned = self.banned(&who);
         let Some(party) = self.rooms.get_mut(code) else { return };
         let Some(at) = party.seats.iter().position(|s| !s.gone && bool::from(s.token.ct_eq(token))) else { return };
         if party.seats[at].friend == Some(who) {
@@ -451,8 +459,8 @@ impl Rooms {
         let unwanted = party.host_shuns(&who) && party.host != party.seats[at].id;
         let barred = party.barred.iter().any(|b| b.until > now && b.who == Some(who));
         let seat = &mut party.seats[at];
-        if banned {
-            seat.outbox.close(Refusal::Banned);
+        if let Some(why) = banned {
+            seat.outbox.close(why);
             let id = seat.id;
             party.leave(id, now);
         } else if barred || unwanted {
@@ -468,15 +476,78 @@ impl Rooms {
         self.drop_empty();
     }
 
-    fn is_banned(&self, who: &Who) -> bool {
-        self.reports.as_ref().is_some_and(|r| r.is_banned(who))
+    /// What they read about it, if they are.
+    fn banned(&self, who: &Who) -> Option<Refusal> {
+        self.reports.as_ref().and_then(|r| r.banned(who))
+    }
+
+    /// The owner turns off the chat and the voice of somebody, who reads why and until when if they are here.
+    pub fn mute(&mut self, who: Who, muted: &Muted) {
+        for party in self.rooms.values_mut() {
+            let here: Vec<u8> = party.seats.iter().filter(|s| !s.gone && s.friend == Some(who)).map(|s| s.id).collect();
+            for id in here {
+                if let Some(seat) = party.seat(id) {
+                    (seat.muted, seat.knows_muted) = (Some(muted.clone()), false);
+                }
+                party.is_muted(id);
+            }
+        }
+    }
+
+    /// What somebody who is here right now calls themselves.
+    pub fn name_of(&self, who: &Who) -> Option<String> {
+        let mut seats = self.rooms.values().flat_map(|p| &p.seats);
+        seats.find(|s| !s.gone && s.friend == Some(*who)).map(|s| s.name.clone())
+    }
+
+    pub fn unmute(&mut self, who: Who) {
+        let seats = self.rooms.values_mut().flat_map(|p| &mut p.seats);
+        seats.filter(|s| s.friend == Some(who)).for_each(|s| s.muted = None);
+    }
+
+    /// What the owner sees: every lobby that somebody is in. Only a short look, as all lobbies wait meanwhile.
+    pub fn look(&self) -> Here {
+        let lobbies = self.rooms.values().filter(|p| p.people() > 0).map(|p| Seen {
+            code: p.code.clone(),
+            name: p.name.clone(),
+            kind: p.kind(),
+            road: p.setup.road,
+            players: p.people(),
+            seats: p.places().into(),
+            locked: !p.password.0.is_empty(),
+            fixed: p.preset.is_some(),
+        });
+        Here { lobbies: lobbies.collect(), players: self.count().1, most: self.config.max_players, chat: self.house.chat }
+    }
+
+    /// The owner closes a lobby that a player opened. Its name, if there was one.
+    pub fn close(&mut self, code: &str) -> Option<String> {
+        let party = self.rooms.get(code).filter(|p| p.preset.is_none())?;
+        party.seats.iter().for_each(|s| s.outbox.close(Refusal::LetGo));
+        self.rooms.remove(code).map(|p| p.name)
+    }
+
+    /// A line from the owner in the chat of every lobby. How many people it went to.
+    pub fn tell_all(&mut self, text: &str) -> usize {
+        if !self.house.chat {
+            return 0;
+        }
+        let mut told = 0;
+        for party in self.rooms.values_mut() {
+            let line = party.from_server(text);
+            for seat in party.seats.iter().filter(|s| !s.gone && s.lost.is_none() && s.bot.is_none()) {
+                seat.outbox.chat(line.clone());
+                told += 1;
+            }
+        }
+        told
     }
 
     /// Out of every lobby, for whoever was just banned.
-    pub fn put_out(&mut self, who: Who, now: u64) {
+    pub fn put_out(&mut self, who: Who, now: u64, why: Refusal) {
         for party in self.rooms.values_mut() {
             while let Some(seat) = party.seats.iter().find(|s| !s.gone && s.friend == Some(who)) {
-                seat.outbox.close(Refusal::Banned);
+                seat.outbox.close(why);
                 let id = seat.id;
                 party.leave(id, now);
                 party.announce();
@@ -570,6 +641,7 @@ impl Rooms {
             barred: Vec::new(),
             stale: false,
             tray: self.tray.clone(),
+            reports: self.reports.clone(),
             fresh: true,
             told: None,
             told_at: 0,
@@ -721,8 +793,8 @@ impl Rooms {
             Enter::Invited { code, pass } => {
                 let found = self.passes.iter().position(|p| p.until > now && p.code == code && bool::from(p.token.ct_eq(&pass)));
                 let pass = self.passes.swap_remove(found.ok_or(Refusal::InvitationOver)?);
-                if self.is_banned(&pass.who) {
-                    return Err(Refusal::Banned);
+                if let Some(why) = self.banned(&pass.who) {
+                    return Err(outbox.fit(why));
                 }
                 let party = self.rooms.get_mut(&code).ok_or(Refusal::NoSuchRoom)?;
                 if party.host_shuns(&pass.who) {
@@ -1097,6 +1169,9 @@ impl Rooms {
         party.touched = now;
         let Some(speaker) = party.seat(key.player).filter(|s| !s.gone) else { return };
         (speaker.touched, speaker.stirred) = (now, now);
+        if speaker.muted.is_some() && party.is_muted(key.player) {
+            return;
+        }
         let Some(speaker) = party.seats.iter().find(|s| s.id == key.player) else { return };
         let others = party.seats.iter().filter(|s| s.id != speaker.id && !s.gone);
         for listener in others.filter(|l| party.hears(l, speaker, now)) {
@@ -1236,9 +1311,11 @@ impl Party {
     /// Now we know who sits there: somebody who may have been here before.
     fn meet(&mut self, id: u8, who: Who) {
         let before = self.wins.iter().position(|w| w.0 == who).map_or(0, |i| self.wins.swap_remove(i).1);
+        let muted = self.reports.as_ref().and_then(|r| r.muted(&who));
         if let Some(seat) = self.seat(id) {
             seat.friend = Some(who);
             seat.wins = seat.wins.saturating_add(before);
+            (seat.muted, seat.knows_muted) = (muted, false);
         }
         self.give_back(id, who);
         self.who_shuns_whom();
@@ -1275,6 +1352,9 @@ impl Party {
         let color = (0..COLORS).find(|c| self.seats.iter().all(|s| s.gone || s.color != *c)).unwrap_or(0);
         // Two people with the same name get numbers.
         let base = clean_name(name);
+        // Nobody writes as the owner does, however they spell it.
+        let letters: String = base.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+        let base = if letters == SERVER.to_lowercase() { clean_name("") } else { base };
         let mut name = base.clone();
         let mut number = 2;
         while self.seats.iter().any(|s| !s.gone && s.name == name) {
@@ -1350,6 +1430,8 @@ impl Party {
             touched: 0,
             stirred: 0,
             ears: None,
+            muted: None,
+            knows_muted: false,
             settled: Vec::new(),
             strayed: false,
             bot: None,
@@ -1430,6 +1512,9 @@ impl Party {
     /// in the order in which they came in here.
     fn say(&mut self, id: u8, say: Say, now: u64) {
         let Some(say) = say.clean() else { return };
+        if self.is_muted(id) {
+            return;
+        }
         let Some(seat) = self.seat(id) else { return };
         let next = seat.chatted.max(now) + CHAT_EVERY;
         if next > now + CHAT_BURST * CHAT_EVERY {
@@ -1447,6 +1532,53 @@ impl Party {
         for seat in self.seats.iter().filter(|s| !s.gone && s.lost.is_none() && !apart(s, speaker)) {
             seat.outbox.chat(line.clone());
         }
+    }
+
+    /// A line that the owner of the server writes, or the server itself. It is in nobody's seat, and isn't kept.
+    fn from_server(&mut self, text: &str) -> Line {
+        self.said = self.said.wrapping_add(1);
+        let line = Line { number: self.said, from: NOBODY, name: SERVER.into(), color: 0, say: Say::Text(text.into()) };
+        debug_assert!(line.is_sane(), "no game would show this: {line:?}");
+        line
+    }
+
+    /// Whether the owner has turned off their chat and voice. They read why and until when, once.
+    fn is_muted(&mut self, id: u8) -> bool {
+        let Some(seat) = self.seat(id) else { return false };
+        let Some(muted) = seat.muted.clone().filter(|m| m.until > reports::now()) else {
+            seat.muted = None;
+            return false;
+        };
+        if !std::mem::replace(&mut seat.knows_muted, true) {
+            let line = self.from_server(&muted.says);
+            if let Some(seat) = self.seat(id) {
+                seat.outbox.chat(line);
+            }
+        }
+        true
+    }
+
+    /// What is played here, as a place in `MODES`.
+    fn kind(&self) -> usize {
+        let road = sim::Road::from_index(self.setup.road);
+        let name = if self.setup.is_downhill() {
+            "Downhill"
+        } else if self.setup.is_party() || self.tonight.is_some() {
+            "Party Night"
+        } else if road.is_meet() {
+            "Car Meet"
+        } else if road == sim::Road::CutUp {
+            "Cut Up"
+        } else if road == sim::Road::PuttPalace {
+            "Mini Golf"
+        } else {
+            match self.setup.mode {
+                Mode::Getaway => "Getaway",
+                Mode::Race => "Race",
+                Mode::Golf => "Golf",
+            }
+        };
+        MODES.iter().position(|m| *m == name).unwrap_or(0)
     }
 
     /// Writes down what somebody says about another player, once for each of them.
@@ -1471,6 +1603,9 @@ impl Party {
             about: person(other),
             by: person(by),
             chat,
+            road: Some(self.setup.road),
+            kind: Some(self.kind() as u8),
+            dealt: false,
         };
         if !reports.add(by.from, report) {
             return Notice::TooChatty;
@@ -1625,7 +1760,10 @@ impl Party {
     fn begin(&mut self, now: u64) {
         self.open_evening();
         self.robbery = self.setup.is_getaway().then(chase::Robbery::default);
-        self.set_off(now);
+        // A whole evening and all rounds of a getaway are one match.
+        if let (true, Some(reports)) = (self.set_off(now), &self.reports) {
+            reports.played(self.kind());
+        }
     }
 
     /// A match, one event of an evening, or one round of Getaway. False if there is none left.
@@ -3203,7 +3341,16 @@ mod tests {
         }
 
         fn enter(&mut self, name: &str, enter: Enter) -> Result<usize, Refusal> {
-            let outbox = Arc::new(Outbox::default());
+            self.enter_with(name, enter, Outbox::default())
+        }
+
+        /// With a game that knows why somebody is banned.
+        fn enter_knowing(&mut self, name: &str, enter: Enter) -> Result<usize, Refusal> {
+            self.enter_with(name, enter, Outbox::knowing())
+        }
+
+        fn enter_with(&mut self, name: &str, enter: Enter, outbox: Outbox) -> Result<usize, Refusal> {
+            let outbox = Arc::new(outbox);
             let hello = Hello { name: name.into(), car: 0, look: Look::default(), password: self.password.clone(), enter };
             let from = IpAddr::from([10, 0, 0, self.from.unwrap_or(self.seats.len() as u8)]);
             let key = self.rooms.enter(self.now, from, hello, true, outbox.clone())?;
@@ -4332,7 +4479,7 @@ mod tests {
     fn a_report_has_the_chat_and_only_the_one_who_made_it_hears_of_it() {
         let folder = std::env::temp_dir().join(format!("zoomer-told-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let reports = Arc::new(Reports::open(&folder.join("boards.db"), Password("a long password".into())).unwrap());
+        let reports = Arc::new(Reports::open(&folder.join("boards.db"), Password("a long password".into()), 0, None).unwrap());
         let mut t = Table::new(3);
         let complain = |t: &mut Table, about: u8| t.say(0, ToServer::Complain { about, why: Why::Insults }).unwrap();
         complain(&mut t, 1);
@@ -4350,30 +4497,122 @@ mod tests {
             complain(&mut t, about);
             assert_eq!(t.notice(0), Some(answer));
         }
-        let page = reports.page(&reports::Now { players: 3, lobbies: 1, bots: 0, most: 100 });
-        assert!(page.contains("<h1>1 report</h1>") && page.contains("Insults") && page.contains("<p class=theirs><b>P1</b> rude 13</p>"), "{page}");
-        assert!(page.contains("rude 4") && !page.contains("rude 3<"), "{page}");
+        let told = reports.book().reports;
+        assert!(told.len() == 1 && told[0].why == "Insults" && (told[0].road, told[0].kind) == (Some(0), Some(0)), "{told:?}");
+        let said: Vec<_> = told[0].chat.iter().map(|l| (l.name.as_str(), l.text.as_str(), l.theirs)).collect();
+        assert!(said.len() == reports::LINES && said[0] == ("P1", "rude 4", true) && said[9] == ("P1", "rude 13", true), "{said:?}");
         // Whoever is banned has to go, and can't come back from anywhere.
         let key = |t: &mut Table, seat: usize| {
             let (code, token) = (t.seats[seat].0.code.clone(), t.seat(seat).token);
             t.rooms.recognize(&code, &token, [5; 16], t.now);
         };
-        let told = |t: &Table, seat: usize| {
+        let told = |t: &Table, seat: usize, why: Refusal| {
             while let crate::outbox::Next::Send(_) = t.seats[seat].1.next(Instant::now()) {}
-            t.seats[seat].1.next(Instant::now()) == crate::outbox::Next::SendAndClose(protocol::encode(&protocol::ToClient::Closed(Refusal::Banned)))
+            t.seats[seat].1.next(Instant::now()) == crate::outbox::Next::SendAndClose(protocol::encode(&protocol::ToClient::Closed(why)))
         };
         key(&mut t, 2);
         complain(&mut t, 2);
         assert_eq!(t.notice(0), Some(Notice::Reported(2)));
-        let who = reports.follow(reports::Order::Ban(1, 7)).unwrap();
-        t.rooms.put_out(who, t.now);
-        assert!(told(&t, 2) && t.room().players.len() == 2);
+        let reports::Effect::Out(who, why) = reports.follow(&reports::Order::Ban { who: [5; 16], days: 0, why: None }) else { panic!() };
+        assert_eq!(why, Refusal::BannedFor { why: Why::Insults as u8, month: 0, day: 0 });
+        t.rooms.put_out(who, t.now, why);
+        // A game of 0.5.1 only reads that it is banned.
+        assert!(told(&t, 2, Refusal::Banned) && t.room().players.len() == 2);
         t.from = Some(9);
-        let again = t.enter("Else", join(&t.room().code, "")).unwrap();
+        let again = t.enter_knowing("Else", join(&t.room().code, "")).unwrap();
         key(&mut t, again);
-        assert!(told(&t, again) && t.room().players.len() == 2);
+        assert!(told(&t, again, why) && t.room().players.len() == 2);
         // The clerk may still be writing.
         (0..200).any(|_| std::fs::remove_dir_all(&folder).is_ok() || { std::thread::sleep(std::time::Duration::from_millis(10)); false });
+    }
+
+    #[test]
+    fn whoever_is_muted_plays_on_unheard_and_stays_so_after_coming_back() {
+        let folder = std::env::temp_dir().join(format!("zoomer-muted-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let reports = Arc::new(Reports::open(&folder.join("boards.db"), Password("a long password".into()), 0, None).unwrap());
+        let mut t = Table::new(2);
+        t.rooms = std::mem::replace(&mut t.rooms, Rooms::new(Config::default())).with_reports(Some(reports.clone()));
+        let who = [5; 16];
+        let key = |t: &mut Table, seat: usize| {
+            let (code, token) = (t.seats[seat].0.code.clone(), t.seat(seat).token);
+            t.rooms.recognize(&code, &token, who, t.now);
+        };
+        let talk = |t: &mut Table, seat: usize, text: &str| {
+            t.wait(3.0);
+            t.say(seat, ToServer::Say(Say::Text(text.into()))).unwrap();
+            let frame = Spoken { from: 0, number: 1, last: false, sound: Arc::from([1u8].as_slice()) };
+            let key = t.seats[seat].0.clone();
+            t.rooms.speak(t.now, &key, frame);
+        };
+        let ears = |t: &mut Table, seat: usize| {
+            let listen = Listen { code: t.seats[seat].0.code.clone(), token: t.seat(seat).token };
+            t.rooms.listen(&listen).unwrap().1
+        };
+        let heard = ears(&mut t, 0);
+        key(&mut t, 1);
+        talk(&mut t, 1, "hello");
+        assert!(lines(&t, 0).len() == 1 && heard.take(Instant::now()).len() == 1);
+        // It starts at once for whoever is here, who reads why and until when, once, and nobody else does.
+        let reports::Effect::Muted(_, muted) = reports.follow(&reports::Order::Mute { who, days: 7, why: Some(Why::Insults as u8) }) else { panic!() };
+        t.rooms.mute(who, &muted);
+        let theirs = lines(&t, 1);
+        assert!(theirs.len() == 2 && theirs[1].name == SERVER && theirs[1].from == NOBODY && theirs[1].is_sane(), "{theirs:?}");
+        assert!(theirs[1].say.text().starts_with("Muted for insults until ") && theirs[1].say.text().ends_with(". Chat and voice are off for you."));
+        for _ in 0..3 {
+            talk(&mut t, 1, "you all drive like garbage");
+            t.say(1, ToServer::Say(Say::Phrase(1))).unwrap();
+        }
+        assert!(lines(&t, 0).is_empty() && lines(&t, 1).is_empty() && heard.take(Instant::now()).is_empty());
+        // They go on playing, and hear the others.
+        talk(&mut t, 0, "anybody there?");
+        assert!(lines(&t, 1).len() == 1 && lines(&t, 0).len() == 1 && t.room().players.len() == 2);
+        // Under another name, from another address and in a new seat it is the same, as it goes by the friend code.
+        t.say(1, ToServer::Leave).unwrap();
+        t.from = Some(9);
+        let again = t.enter("Somebody else", join(&t.room().code, "")).unwrap();
+        lines(&t, again);
+        key(&mut t, again);
+        talk(&mut t, again, "back again");
+        let theirs = lines(&t, again);
+        let (others, sound) = (lines(&t, 0), heard.take(Instant::now()).len());
+        assert!(others.is_empty() && sound == 0 && theirs.len() == 1 && theirs[0].name == SERVER, "{theirs:?} {others:?} {sound}");
+        // Until the owner takes it back.
+        assert_eq!(reports.follow(&reports::Order::Unmute(who)), reports::Effect::Unmuted(who));
+        t.rooms.unmute(who);
+        talk(&mut t, again, "sorry");
+        assert!(lines(&t, 0).len() == 1 && heard.take(Instant::now()).len() == 1);
+        (0..200).any(|_| std::fs::remove_dir_all(&folder).is_ok() || { std::thread::sleep(std::time::Duration::from_millis(10)); false });
+    }
+
+    #[test]
+    fn the_owner_writes_to_everybody_and_closes_a_lobby_and_nobody_else_is_the_server() {
+        let preset = Preset { name: "Coast race".into(), ..Config::default().read(r#"{"lobbies": [{"name": "x", "course": "Coast Bends", "mode": "race"}]}"#).unwrap().lobbies[0].clone() };
+        let mut t = Table { rooms: Rooms::new(Config { lobbies: vec![preset], ..Config::default() }), now: SECOND, seats: vec![], password: Password::default(), from: None };
+        let fixed = t.rooms.rooms.keys().next().unwrap().clone();
+        t.enter("P0", create("buy <gold>", "")).unwrap();
+        t.enter("P1", join(&t.seats[0].0.code.clone(), "")).unwrap();
+        // However they spell it.
+        for (i, name) in ["Server", "SERVER", " s e r v e r ", "[Server]", "Serv3r"].into_iter().enumerate() {
+            t.enter(name, join(&fixed, "")).unwrap();
+            let called = &t.rooms.rooms[&fixed].seats[i].name;
+            assert_eq!(called.starts_with("Player"), i < 4, "{called}");
+        }
+        (0..t.seats.len()).for_each(|i| drop(lines(&t, i)));
+        assert_eq!(t.rooms.tell_all("Update in 10 minutes"), 7);
+        for i in 0..t.seats.len() {
+            let line = lines(&t, i).pop().unwrap();
+            assert!(line.is_sane() && (line.name.as_str(), line.from, line.say.text()) == (SERVER, NOBODY, "Update in 10 minutes"));
+        }
+        // What the owner sees of them, and only theirs can be closed.
+        let here = t.rooms.look();
+        let seen: Vec<_> = MODES.iter().enumerate().map(|(kind, _)| here.lobbies.iter().filter(|l| l.kind == kind).map(|l| (l.name.as_str(), l.players, l.fixed)).collect::<Vec<_>>()).collect();
+        assert!(here.players == 7 && seen[0] == [("buy <gold>", 2, false)] && seen[1] == [("Coast race", 5, true)], "{seen:?}");
+        assert_eq!((t.rooms.close(&fixed), t.rooms.close("NOSUCH")), (None, None));
+        let code = t.seats[0].0.code.clone();
+        assert_eq!((t.rooms.close(&code).as_deref(), t.rooms.close(&code)), (Some("buy <gold>"), None));
+        assert!(t.seats[0].1.next(Instant::now()) == crate::outbox::Next::SendAndClose(protocol::encode(&protocol::ToClient::Closed(Refusal::LetGo))));
+        assert!(t.rooms.look().players == 5 && t.say(0, ToServer::Ready(true)) == Err(Refusal::Expired));
     }
 
     #[test]

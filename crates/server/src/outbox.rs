@@ -31,6 +31,8 @@ const BUMPS_KEPT: usize = 6;
 pub struct Outbox {
     waiting: Mutex<Waiting>,
     changed: Notify,
+    /// The game at the other end came in by `protocol::KNOWS`.
+    knows: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Default)]
@@ -82,6 +84,16 @@ pub enum Next {
 }
 
 impl Outbox {
+    /// For a game that understands why somebody is banned.
+    pub fn knowing() -> Self {
+        Self { knows: true.into(), ..Self::default() }
+    }
+
+    /// As this game can read it.
+    pub fn fit(&self, why: Refusal) -> Refusal {
+        if self.knows.load(std::sync::atomic::Ordering::Relaxed) { why } else { why.plain() }
+    }
+
     /// Something that goes out with the next news. Whoever waits for that already has no need to be woken.
     fn news(&self, change: impl FnOnce(&mut Waiting)) {
         let mut w = self.waiting.lock().unwrap();
@@ -217,7 +229,7 @@ impl Outbox {
         match self.due(now) {
             Due::Greeting(greeting) => Next::Send(protocol::encode_greeting(&greeting)),
             Due::Message(message) => Next::Send(encode(&message)),
-            Due::Closed(why) => Next::SendAndClose(encode(&ToClient::Closed(why))),
+            Due::Closed(why) => Next::SendAndClose(encode(&ToClient::Closed(self.fit(why)))),
             Due::Wait(time) => Next::Wait(time),
         }
     }

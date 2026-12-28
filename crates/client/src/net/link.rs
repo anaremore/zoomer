@@ -543,7 +543,8 @@ async fn reach(host: &str, port: u16) -> Option<TcpStream> {
 pub async fn dial(server: &str, door: &str, largest: usize) -> Result<Socket, End> {
     let Some((uri, host, port)) = address(server).and_then(|(uri, host, port)| {
         let uri = uri.to_string();
-        let uri = if door == "play" { uri } else { format!("{}/{door}", uri.rsplit_once('/')?.0) };
+        // A server that can say why and until when somebody is banned only does to a game that says it can read that.
+        let uri = if door == "play" { format!("{uri}{}{}", if uri.contains('?') { '&' } else { '?' }, protocol::KNOWS) } else { format!("{}/{door}", uri.rsplit_once('/')?.0) };
         Some((uri.parse::<Uri>().ok()?, host, port))
     }) else {
         return Err(End::Final("The server address in the settings isn't valid.".into()));

@@ -172,9 +172,32 @@ pub enum Refusal {
     NoEntry,
     /// By whoever runs the server.
     Banned,
+    /// The same, with why and until when: a place in `Why::ALL`, and the month from 1 and the day where the
+    /// server's owner lives. Anything else is no reason, and for good. Older games don't know it, so a server
+    /// only says it to a game that came in by `KNOWS`, and `Banned` to the others.
+    BannedFor { why: u8, month: u8, day: u8 },
 }
 
+/// What a game adds to the address of `/play` since it knows `Refusal::BannedFor`. Older servers don't mind.
+pub const KNOWS: &str = "knows=1";
+
+pub const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 impl Refusal {
+    /// As games knew it before there were reasons.
+    pub fn plain(self) -> Self {
+        if let Refusal::BannedFor { .. } = self { Refusal::Banned } else { self }
+    }
+
+    /// The same as `text`, with what only this one refusal knows: "Banned for insults until Jan 4."
+    pub fn says(self) -> String {
+        let Refusal::BannedFor { why, month, day } = self else { return self.text().into() };
+        let why = Why::ALL.get(usize::from(why)).map(|w| format!(" for {}", w.name().to_lowercase())).unwrap_or_default();
+        let month = MONTHS.get(usize::from(month).wrapping_sub(1)).filter(|_| (1..=31).contains(&day));
+        let until = month.map(|month| format!(" until {month} {day}")).unwrap_or_default();
+        format!("Banned{why}{until}. Solo still works.")
+    }
+
     pub fn text(self) -> &'static str {
         match self {
             Refusal::NoSuchRoom => "There is no room with that code.",
@@ -193,7 +216,7 @@ impl Refusal {
             Refusal::InvitationOver => "That invitation is over.",
             Refusal::LetGo => "You are no longer in this lobby.",
             Refusal::NoEntry => "You can't join this lobby right now.",
-            Refusal::Banned => "You are banned from this server. Solo still works.",
+            Refusal::Banned | Refusal::BannedFor { .. } => "You are banned from this server. Solo still works.",
         }
     }
 }
@@ -1566,6 +1589,19 @@ mod tests {
         // As one event of an evening it is the same for every room.
         assert_eq!(Setup { evening: Evening::Part, ..highway }.tidy().begins, 0);
         assert_eq!(decode::<Setup>(&encode(&highway), 64).ok(), Some(highway));
+    }
+
+    /// A game of 0.5.1 reads every refusal it knew as before, and never gets the new one.
+    #[test]
+    fn a_ban_says_why_and_until_when_to_games_that_know_how() {
+        assert_eq!(encode(&ToClient::Closed(Refusal::Banned)), [5, 16]);
+        let why = Refusal::BannedFor { why: 1, month: 1, day: 4 };
+        assert_eq!((encode(&ToClient::Closed(why)), why.plain(), Refusal::LetGo.plain()), (vec![5, 17, 1, 1, 4], Refusal::Banned, Refusal::LetGo));
+        assert_eq!(why.says(), "Banned for insults until Jan 4. Solo still works.");
+        assert_eq!(Refusal::BannedFor { why: 4, month: 0, day: 0 }.says(), "Banned for spoiling the game. Solo still works.");
+        // Whatever a server makes up, it is a sentence.
+        assert_eq!(Refusal::BannedFor { why: 200, month: 13, day: 40 }.says(), "Banned. Solo still works.");
+        assert_eq!(Refusal::Banned.says(), Refusal::Banned.text());
     }
 
     #[test]

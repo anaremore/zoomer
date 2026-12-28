@@ -156,7 +156,7 @@ fn who_hears(room: &protocol::Room, session: &mut Session) {
 
 /// Why the server won't have us. What it calls a room is a lobby for whoever plays.
 fn said(why: Refusal) -> String {
-    why.text().replace("room", "lobby")
+    why.says().replace("room", "lobby")
 }
 
 /// What everybody but the host reads when a meet is over all of a sudden, and what became of their hands.
@@ -639,7 +639,7 @@ impl Client {
                     session.error = Some(said(why));
                     let asked = self.asked.take();
                     self.reset(session);
-                    if matches!(why, Refusal::LetGo | Refusal::NoEntry | Refusal::Banned) {
+                    if matches!(why, Refusal::LetGo | Refusal::NoEntry | Refusal::Banned | Refusal::BannedFor { .. }) {
                         session.left = None;
                     }
                     if why == Refusal::ServerLocked {

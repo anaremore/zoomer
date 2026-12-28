@@ -24,6 +24,8 @@ identity = { path = "../identity" }
 protocol = { path = "../protocol" }
 # The one file with the leaderboards. Brings its own SQLite, so the image needs nothing.
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
+# For notes to the owner's Discord, if they want any. Both are in the tree already, for updates.
+rustls = { version = "0.23.48", default-features = false, features = ["prefer-post-quantum", "std", "tls12"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.157"
 sim = { path = "../sim" }
@@ -32,6 +34,7 @@ subtle = "2.6.1"
 tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 update = { path = "../update" }
+webpki-roots = "1.0.12"
 
 # Lets the leaderboards step back behind the matches.
 [target.'cfg(target_os = "linux")'.dependencies]
