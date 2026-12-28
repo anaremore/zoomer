@@ -26,6 +26,8 @@ pub struct Config {
     /// How players reach this server, as `protocol::clean_address` writes it. Without it
     /// they can't prove who they are, so matches get on no leaderboard.
     pub address: Option<String>,
+    /// To read what players report, see `reports`. Empty if nobody wants to know, and then they can't.
+    pub reports: Password,
     /// Records that whoever runs the server takes down, by number.
     pub strike: Vec<u64>,
     /// Lobbies that are always there.
@@ -68,6 +70,7 @@ impl Default for Config {
             trust_proxy: false,
             house: House::default(),
             password: Password::default(),
+            reports: Password::default(),
             listed: true,
             boards: None,
             address: None,
@@ -138,6 +141,8 @@ struct Written {
     welcome: Option<String>,
     #[serde(deserialize_with = "secret")]
     password: Option<String>,
+    #[serde(deserialize_with = "secret")]
+    reports_password: Option<String>,
     listed: Option<bool>,
     address: Option<String>,
     strike: Vec<u64>,
@@ -404,6 +409,10 @@ impl Config {
             ..self.house
         };
         self.password = password(written.password).map_err(|e| format!("\"password\": {e}"))?;
+        self.reports = password(written.reports_password).map_err(|e| format!("\"reports_password\": {e}"))?;
+        if !self.reports.0.is_empty() && self.reports.0.chars().count() < 12 {
+            return Err("\"reports_password\" needs at least 12 characters, as anybody can try to guess it".into());
+        }
         self.listed = written.listed.unwrap_or(true);
         self.address = written.address.map(|a| address(&a)).transpose()?;
         self.strike = written.strike;

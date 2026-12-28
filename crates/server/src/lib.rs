@@ -1,5 +1,5 @@
-//! The multiplayer server: rooms in memory and one port. Only the leaderboards, and letters
-//! to friends who are away, are kept on disk, if that is turned on.
+//! The multiplayer server: rooms in memory and one port. Only the leaderboards, letters to friends
+//! who are away and what players report are kept on disk, if that is turned on.
 
 mod boards;
 mod bots;
@@ -12,6 +12,7 @@ mod http;
 mod limits;
 mod lives;
 mod outbox;
+mod reports;
 mod rooms;
 mod signal;
 mod traffic;

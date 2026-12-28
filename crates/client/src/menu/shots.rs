@@ -947,6 +947,24 @@ fn script() -> Vec<Step> {
         Check("and leads back to the same row", |w| {
             page(w) == Some(Page::Records) && focus(w) == Some(Id::Record(3)) && settings(w).style_points == 0
         }),
+        Click(Id::DriveThis, 0.2),
+        Release,
+        Wait(1.0),
+        Check("the same round can be driven", |w| {
+            let (g, b) = (game(w), w.resource::<Boards>());
+            page(w).is_none() && !g.is_watching() && g.week.is_some() && (g.road, g.mode, g.density) == (b.choice.road, b.choice.mode, b.choice.density)
+        }),
+        Shot("records-drive"),
+        ESC,
+        Click(Id::QuitToMenu, 0.5),
+        Release,
+        Wait(0.3),
+        Click(Id::OpenBoards, 0.3),
+        Release,
+        Click(Id::When, 0.05),
+        Release,
+        Wait(0.4),
+        Shot("records-older"),
         ESC,
         Check("back from the leaderboards", |w| focus(w) == Some(Id::OpenBoards)),
         // Friends.
@@ -1072,6 +1090,14 @@ fn script() -> Vec<Step> {
         Release,
         Check("choosing a player leads to more about them", |w| page(w) == Some(Page::Person) && focus(w) == Some(Id::Mute)),
         Shot("person"),
+        Click(Id::Report, 0.2),
+        Release,
+        Check("a report asks what for, and one press too many sends nothing", |w| page(w) == Some(Page::Report) && focus(w) == Some(Id::Back)),
+        Shot("person-report"),
+        Click(Id::ReportFor(protocol::Why::Insults), 0.2),
+        Release,
+        Check("it goes to the server", |w| page(w) == Some(Page::Person) && w.resource::<Session>().reported == [0]),
+        Shot("person-reported"),
         Click(Id::Block, 0.2),
         Release,
         ENTER,
@@ -1844,14 +1870,29 @@ fn script() -> Vec<Step> {
             w.resource_mut::<Session>().left = None;
         }),
         ENTER,
-        Check("without a server the game asks for one", |w| {
+        Check("the first time the game says where it would go, and goes nowhere yet", |w| {
+            page(w) == Some(Page::Welcome) && focus(w) == Some(Id::Home) && settings(w).server.is_empty()
+        }),
+        Shot("host-first"),
+        ENTER,
+        Check("one press is enough for Zoomer's own server", |w| page(w) == Some(Page::Door) && settings(w).server == crate::net::HOME),
+        Do(|w| w.resource_mut::<Settings>().server.clear()),
+        ESC,
+        ENTER,
+        DOWN,
+        ENTER,
+        Check("another one can be typed", |w| {
             page(w) == Some(Page::Host) && focus(w) == Some(Id::Host) && settings(w).server.is_empty()
         }),
         Shot("host-empty"),
         ENTER,
         Check("and stays there until it has one", |w| page(w) == Some(Page::Host)),
         ESC,
-        Check("or goes back", |w| page(w) == Some(Page::Main) && focus(w) == Some(Id::Multiplayer)),
+        Check("or goes back", |w| page(w) == Some(Page::Welcome) && focus(w) == Some(Id::Elsewhere)),
+        ESC,
+        Check("all the way", |w| page(w) == Some(Page::Main) && focus(w) == Some(Id::Multiplayer)),
+        ENTER,
+        DOWN,
         ENTER,
         Type("golf:x"),
         ENTER,

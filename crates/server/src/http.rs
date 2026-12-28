@@ -38,6 +38,7 @@ use crate::{
     friends::{self, Friends},
     limits::{Addresses, Bucket, is_cloudflare},
     outbox::{Next, Outbox},
+    reports::{Reports, password_in},
     rooms::{Rooms, is_password},
 };
 
@@ -85,6 +86,7 @@ struct Server {
     /// The list of lobbies as last sent, and when it was made.
     list: Mutex<Option<(Instant, Arc<Vec<u8>>)>>,
     boards: Option<Boards>,
+    reports: Option<Arc<Reports>>,
     desks: Semaphore,
     readers: Arc<Addresses>,
     friends: Friends,
@@ -130,7 +132,11 @@ pub async fn run(
     // Those of friends come on top, so that they take none away from playing.
     let slots = Arc::new(Semaphore::new(config.max_connections.saturating_add(MOST_GUESTS)));
     let (crew, hired) = std::sync::mpsc::channel();
-    let mut rooms = Rooms::new(config.clone()).with_boards(tray);
+    let reports = match &config.boards {
+        Some(path) if !config.reports.0.is_empty() => Some(Arc::new(Reports::open(path, config.reports.clone())?)),
+        _ => None,
+    };
+    let mut rooms = Rooms::new(config.clone()).with_boards(tray).with_reports(reports.clone());
     if config.max_bots > 0 {
         rooms = rooms.with_crew(crew);
     }
@@ -146,6 +152,7 @@ pub async fn run(
         began: Instant::now(),
         list: Mutex::default(),
         boards,
+        reports,
         desks: Semaphore::new(MOST_DESKS),
         readers: Arc::default(),
     });
@@ -254,7 +261,7 @@ async fn serve(
     // would keep crawlers from ever seeing this header.
     let respond = async |stream: &mut TcpStream, status: &str, body: &str| {
         let text = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\
+            "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\n\
              Cache-Control: no-store\r\nX-Robots-Tag: noindex, nofollow\r\n\
              Connection: close\r\n\r\n{body}",
             body.len()
@@ -278,9 +285,25 @@ async fn serve(
                 Some(_) => "broken",
             };
             let friends = if server.friends.is_open() { "on" } else { "off" };
-            let body = format!("ok\nrooms {rooms}\nplayers {players}\nbots {bots}\nlisted {listed}\nboards {boards}\nfriends {friends}\n");
+            let body = format!("ok\nrooms {rooms}\nplayers {players}\nbots {bots}\nlisted {listed}\nboards {boards}\nfriends {friends}\nversion {}\n", env!("CARGO_PKG_VERSION"));
             *server.health.lock().unwrap() = Some((Instant::now(), body.clone()));
             return respond(&mut stream, "200 OK", &body).await;
+        }
+        "/reports" if let Some(reports) = &server.reports => {
+            let from = client_address(&request, address.ip(), server.config.trust_proxy);
+            let now = Instant::now();
+            let ask = "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Reports\", charset=\"UTF-8\"";
+            let said = request.headers().get("authorization").and_then(|h| h.to_str().ok());
+            let Some(said) = said else { return respond(&mut stream, ask, "This needs a password.\n").await };
+            if !server.addresses.may_guess(from, now) {
+                return respond(&mut stream, "429 Too Many Requests", "Too many wrong passwords. Wait a few minutes.\n").await;
+            }
+            if !password_in(said).is_some_and(|p| is_password(&reports.password, &p)) {
+                server.addresses.wrong_guess(from, now);
+                return respond(&mut stream, ask, "That is not the password.\n").await;
+            }
+            let page = reports.page();
+            return respond(&mut stream, "200 OK", &page).await;
         }
         "/play" | "/lobbies" | "/voice" | "/friends" => {}
         "/boards" if server.boards.is_some() => {}

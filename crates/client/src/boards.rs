@@ -27,12 +27,12 @@ use crate::{
     friends::Friends,
     menu::Menu,
     net::{Job, News, Office, Online, Session, Status, known_as},
-    settings::{Screen, Settings},
+    settings::{MatchSetup, Screen, Settings},
 };
 
 /// The server takes rounds for this many weeks after their own.
 const WEEKS: u32 = 8;
-const NOWHERE: &str = "The leaderboards are on a server, and you haven't chosen one yet. Multiplayer asks for its address.";
+const NOWHERE: &str = "The leaderboards are on a server, and you haven't chosen one yet. You do that under Multiplayer.";
 /// Rounds waiting for a server, at most.
 const MOST_WAITING: usize = 300;
 /// Seconds between tries to hand in what is left.
@@ -211,6 +211,8 @@ pub struct Boards {
     pub problem: Option<String>,
     /// The replay that was asked for: whose it is.
     fetching: Option<String>,
+    /// It is not to be watched but driven, in this car.
+    drives: Option<CarKind>,
     pub fate: Fate,
     /// It was on a motorcycle.
     pub rode: bool,
@@ -398,8 +400,36 @@ impl Boards {
         let Some(row) = self.rows().get(at).filter(|r| self.can_watch(r)).cloned() else { return };
         if self.fetching.is_none() {
             self.ask(Job::Watch(row.number));
+            self.drives = None;
             self.fetching = Some(if row.name.is_empty() { "Somebody".into() } else { row.name });
         }
+    }
+
+    /// The round behind this row, for oneself: with the same traffic, whichever week that was.
+    pub fn drive(&mut self, at: usize, car: CarKind) {
+        if self.fetching.is_none() {
+            self.watch(at);
+            self.drives = self.fetching.is_some().then_some(car);
+        }
+    }
+
+    /// The week whose traffic everybody on this board had, if we know it.
+    pub fn week_shown(&self) -> Option<Week> {
+        let ago = self.choice.ago.filter(|_| self.choice.solo)?;
+        self.layout_of(self.this_week().saturating_sub(ago))
+    }
+
+    /// A round like those on the board.
+    pub fn setup(&self) -> MatchSetup {
+        let c = self.choice;
+        let weather = if c.weather == Weather::Rain { sim::Forecast::Rain } else { sim::Forecast::Clear };
+        MatchSetup { mode: c.mode, road: c.road, density: c.density, harm: c.harm, weather, contact: false, carts: false, ..default() }
+    }
+
+    /// The vehicle that the board is about, if they have it, and otherwise their own.
+    pub fn car_for(&self, settings: &Settings) -> CarKind {
+        let c = self.choice;
+        if matches!(c.class, Class::One(_)) && settings.owns(c.car) { c.car } else { settings.car }
     }
 
     /// What the round that was just played alone has earned.
@@ -832,10 +862,22 @@ pub fn run(
     for news in b.office.as_ref().map_or(vec![], Office::news) {
         if let News::Round(round) = news {
             let who = b.fetching.take();
+            let drives = b.drives.take();
             let whole = round.filter(|r| r.rules == RULES && r.go == COUNTDOWN_TICKS);
             match whole.zip(who) {
                 Some((round, who)) if *screen.get() == Screen::Records => {
-                    game.watch(&round, who);
+                    if let Some(car) = drives {
+                        let s = round.setup;
+                        // It still counts if that is the traffic of this week.
+                        let week = b.layout().filter(|w| w.seed(s.road, s.mode, s.density) == s.seed);
+                        let setup = MatchSetup::of(&s);
+                        match week {
+                            Some(week) => game.begin_week(setup, week, car, false),
+                            None => game.begin(setup, car, false),
+                        }
+                    } else {
+                        game.watch(&round, who);
+                    }
                     next.set(Screen::Playing);
                 }
                 None => b.problem = Some("That round isn't kept any more.".into()),

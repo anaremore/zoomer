@@ -17,7 +17,7 @@ use crate::traffic;
 
 /// News goes out at once, unless the last of it went out less than this ago. Then
 /// several players' updates share one packet.
-const NEWS_EVERY: Duration = Duration::from_millis(8);
+const NEWS_EVERY: Duration = Duration::from_millis(15);
 /// Messages on their way that the player hasn't confirmed yet. Past this, half a
 /// second's worth or more, the connection is stuck and we wait. Buffers in the
 /// network or the proxy would otherwise fill up with old positions.

@@ -21,7 +21,7 @@ use protocol::{
     Act, Bots, Bump, Emote, Skill, MAX_BOTS, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Event, Finish, Gate, Green, Greeting, HORN,
     Hear, Hello, Hit, Line, Lobbies, Lobby, Look, MAX_LISTED, Mode, NOBODY, Notice,
     Password, Phase, Play, Player, Refusal, Report, Room, SIREN, Say, Score,
-    Listen, NoWay, Setup, Shade, Signal, Spoken, Spot, State, ToServer, Token, Way, Who, clean_code, clean_name,
+    Listen, NoWay, Setup, Shade, Signal, Spoken, Spot, State, ToServer, Token, Way, Who, Why, clean_code, clean_name,
 };
 use subtle::ConstantTimeEq;
 use sim::{COURSE_LENGTH, CarKind, GO_TICK, Harm, Part, TICK_RATE, WORST};
@@ -38,6 +38,7 @@ use crate::{
     signal::Answers,
     voice::Voicebox,
     outbox::{CHAT_KEPT, Outbox},
+    reports::{self, Person, Reports},
     traffic::{News, Traffic},
 };
 
@@ -132,6 +133,8 @@ struct Seat {
     /// Whom they have blocked, and who of those is here.
     shuns: Vec<Shade>,
     shunned: Vec<u8>,
+    /// Whom they have reported.
+    told: Vec<u8>,
     /// Still looks at the results of the last match.
     reading: bool,
     /// Lost for more than a moment, or did nothing for minutes. As of the last tick.
@@ -318,6 +321,7 @@ pub struct Rooms {
     rooms: HashMap<String, Party>,
     connections: u64,
     tray: Option<Arc<Tray>>,
+    reports: Option<Arc<Reports>>,
     passes: Vec<Pass>,
     /// Where bots go to work. Without it there are none.
     crew: Option<Sender<Hired>>,
@@ -384,12 +388,19 @@ pub fn is_password(right: &Password, guess: &Password) -> bool {
 
 impl Rooms {
     pub fn new(config: Config) -> Self {
-        let mut rooms = Self { rooms: HashMap::new(), connections: 0, house: config.house(), config: Arc::new(config), tray: None, passes: Vec::new(), crew: None };
+        let mut rooms = Self { rooms: HashMap::new(), connections: 0, house: config.house(), config: Arc::new(config), tray: None, reports: None, passes: Vec::new(), crew: None };
         for preset in rooms.config.lobbies.clone() {
             let (name, password) = (preset.name.clone(), preset.password.clone());
             rooms.open(name, password, Some(preset), 0);
         }
         rooms
+    }
+
+    /// Has what players say about each other written down.
+    pub fn with_reports(mut self, reports: Option<Arc<Reports>>) -> Self {
+        self.reports = reports;
+        self.house.reports = self.reports.is_some();
+        self
     }
 
     /// Has the results of matches kept.
@@ -785,7 +796,7 @@ impl Rooms {
             _ if bot => {}
             _ => party.touched = now,
         }
-        let asks = matches!(message, ToServer::Suggest(_) | ToServer::Countdown(true) | ToServer::Remove(_) | ToServer::MakeHost(_) | ToServer::Watch(_) | ToServer::Shun(_) | ToServer::PickRule(_));
+        let asks = matches!(message, ToServer::Suggest(_) | ToServer::Countdown(true) | ToServer::Remove(_) | ToServer::MakeHost(_) | ToServer::Watch(_) | ToServer::Shun(_) | ToServer::PickRule(_) | ToServer::Complain { .. });
         let refused = match message {
             _ if asks && seat.asks_too_much(now) => Some(Notice::TooChatty),
             ToServer::Ready(ready) => {
@@ -796,6 +807,17 @@ impl Rooms {
                     party.has_seen(key.player, ready, now);
                 }
                 None
+            }
+            ToServer::Complain { about, why } => {
+                let answer = match &self.reports {
+                    Some(reports) => party.complain(key.player, about, why, reports),
+                    None => Notice::NotHere,
+                };
+                // Nobody else learns of it, not even from a room that is sent again.
+                if let Some(seat) = party.seat(key.player) {
+                    seat.outbox.notice(answer);
+                }
+                return Ok(());
             }
             ToServer::PickRule(which) => party.pick_rule(key.player, which, now),
             ToServer::Back => {
@@ -1223,6 +1245,7 @@ impl Party {
             points: Default::default(),
             shuns: Vec::new(),
             shunned: Vec::new(),
+            told: Vec::new(),
             reading: false,
             away: false,
             suggests: None,
@@ -1374,6 +1397,30 @@ impl Party {
         for seat in self.seats.iter().filter(|s| !s.gone && s.lost.is_none() && !apart(s, speaker)) {
             seat.outbox.chat(line.clone());
         }
+    }
+
+    /// Writes down what somebody says about another player, once for each of them.
+    fn complain(&mut self, id: u8, about: u8, why: Why, reports: &Reports) -> Notice {
+        let person = |s: &Seat| Person::new(&s.name, s.friend);
+        let Some(by) = self.seats.iter().find(|s| s.id == id && s.bot.is_none()) else { return Notice::NotNow };
+        let Some(other) = self.seats.iter().find(|s| s.id == about && s.id != id && s.bot.is_none()) else { return Notice::NotNow };
+        if by.told.contains(&about) {
+            return Notice::Reported(about);
+        }
+        let late = self.chat.len().saturating_sub(reports::LINES);
+        let report = reports::Report {
+            at: reports::now(),
+            lobby: self.name.clone(),
+            why: why.name().into(),
+            about: person(other),
+            by: person(by),
+            chat: self.chat.iter().skip(late).map(|l| (l.name.clone(), l.say.text().into())).collect(),
+        };
+        if !reports.add(by.from, report) {
+            return Notice::TooChatty;
+        }
+        self.seat(id).expect("found above").told.push(about);
+        Notice::Reported(about)
     }
 
     /// Passes on to the others that somebody waves or dances, or has stopped. Whoever overdoes
@@ -4196,6 +4243,35 @@ mod tests {
             t.rooms.disconnected(t.now, &key);
             assert_eq!(t.room().players.len(), 1 + usize::from(heard));
         }
+    }
+
+    #[test]
+    fn a_report_has_the_chat_and_only_the_one_who_made_it_hears_of_it() {
+        let folder = std::env::temp_dir().join(format!("zoomer-told-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let reports = Arc::new(Reports::open(&folder.join("boards.db"), Password("a long password".into())).unwrap());
+        let mut t = Table::new(3);
+        let complain = |t: &mut Table, about: u8| t.say(0, ToServer::Complain { about, why: Why::Insults }).unwrap();
+        complain(&mut t, 1);
+        assert_eq!(t.notice(0), Some(Notice::NotHere), "nobody would read it");
+        t.rooms = std::mem::replace(&mut t.rooms, Rooms::new(Config::default())).with_reports(Some(reports.clone()));
+        for i in 0..14 {
+            t.say(1, ToServer::Say(Say::Text(format!("rude {i}")))).unwrap();
+            t.wait(3.0);
+        }
+        complain(&mut t, 1);
+        assert_eq!((t.notice(0), t.notice(1)), (Some(Notice::Reported(1)), None));
+        // Once is enough, and nobody can say it about themselves or about somebody who isn't there.
+        t.wait(3.0);
+        for (about, answer) in [(1, Notice::Reported(1)), (0, Notice::NotNow), (9, Notice::NotNow)] {
+            complain(&mut t, about);
+            assert_eq!(t.notice(0), Some(answer));
+        }
+        let page = reports.page();
+        assert!(page.starts_with("1 report\n") && page.contains("Insults") && page.contains("P1: rude 13"), "{page}");
+        assert!(page.contains("rude 4") && !page.contains("rude 3\n"), "{page}");
+        // The clerk may still be writing.
+        (0..200).any(|_| std::fs::remove_dir_all(&folder).is_ok() || { std::thread::sleep(std::time::Duration::from_millis(10)); false });
     }
 
     #[test]

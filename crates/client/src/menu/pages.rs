@@ -89,6 +89,7 @@ pub fn build(v: &View) -> El {
         Page::Hello => hello(v, rows),
         Page::Door => door(v, rows),
         Page::Host => host(v, rows),
+        Page::Welcome => first_server(rows),
         Page::NewLobby => new_lobby(v, rows),
         Page::Locked => locked(v, rows),
         Page::Board => board(v, rows),
@@ -105,6 +106,7 @@ pub fn build(v: &View) -> El {
         Page::Person => person(v, rows),
         Page::AddFriend => add_friend(v, rows),
         Page::Blocked => blocked(v, rows),
+        Page::Report => report(v, rows),
         Page::Update => update(v, rows),
     };
     let hint = if v.wheel.device.is_some() {
@@ -884,7 +886,18 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     if let Class::One(_) = c.class {
         choices.push(choice(Id::Car, "Vehicle", c.car.spec().name));
     }
-    let mut choices = panel(540.0).kids(choices).kids([spring(), rows.button(Id::Back, "Back", 30.0)]);
+    // Whether that would really be the same round as theirs.
+    let picked = v.menu.record.and_then(|r| if let Id::Record(i) = r { b.rows().get(usize::from(i)) } else { None });
+    let car = b.car_for(v.settings).spec().name;
+    let (can, note) = match picked.filter(|r| b.can_watch(r)) {
+        _ if b.is_fetching() => (false, "Getting the round...".into()),
+        _ if !c.solo => (false, "Matches have traffic of their own".into()),
+        _ if b.week_shown().is_some() => (true, format!("Same traffic as theirs, in your {car}")),
+        Some(r) => (true, format!("The traffic {} had, in your {car}", if r.name.is_empty() { "they" } else { &r.name })),
+        None => (false, "Choose one of the best rounds first".into()),
+    };
+    let drive = if can { rows.button(Id::DriveThis, "Drive this", 36.0) } else { rows.waiting("Drive this", 36.0) };
+    let mut choices = panel(540.0).kids(choices).kids([spring(), drive, medium(note, 19.0, DIM).inset(), rows.button(Id::Back, "Back", 30.0)]);
     // As high as with every row there can be, so that nothing moves when one comes.
     choices.node.min_height = px(575);
     let mut both = line(22.0).kids([board, choices]);
@@ -964,7 +977,7 @@ fn door(v: &View, rows: Rows) -> Vec<El> {
         own
     } else {
         let full = listing.players >= listing.max_players;
-        let why = if full { "The server is full right now" } else { "No new lobbies on this server" };
+        let why = if full { "The server is full right now. Solo still works" } else { "No new lobbies on this server" };
         own.kids([rows.waiting("Open a lobby", 40.0), medium(why, 20.0, DIM).inset()])
     };
     if listing.gate == Gate::Open {
@@ -1043,7 +1056,25 @@ pub fn padlock(color: Color) -> El {
 /// Of a server whose address begins with `ws://`.
 const READABLE: &str = "Not encrypted: others on the way there can read passwords and chat, and hear voices.";
 
-/// Which server to play on. The game knows none by itself.
+/// The first time, before anything is sent to any server.
+fn first_server(rows: Rows) -> Vec<El> {
+    let said = |text: &str| medium(text, 22.0, CREAM).wrap(790.0).inset();
+    vec![
+        heading("PLAY ONLINE"),
+        panel(860.0).kids([
+            said("Zoomer has a server where anybody can play. You open a lobby there, and your friends join with its code."),
+            said("Others see your name and can write to you. Voice is off until you turn it on. You can mute, block or report anybody."),
+            said("Rounds you play alone go on its leaderboards, with your name. Settings, Player turns that off."),
+            medium(crate::net::HOME, 20.0, DIM).inset(),
+            space(8.0),
+            rows.button(Id::Home, "Play there", 46.0),
+            rows.button(Id::Elsewhere, "Another server", 36.0),
+            rows.button(Id::Back, "Back", 30.0),
+        ]),
+    ]
+}
+
+/// Which server to play on.
 fn host(v: &View, rows: Rows) -> Vec<El> {
     let typed = &v.menu.host;
     let invite = super::parse_invite(typed);
@@ -1079,8 +1110,10 @@ fn host(v: &View, rows: Rows) -> Vec<El> {
                 actions.node.width = percent(100);
                 actions
             },
-            rows.button(Id::Back, "Back", 30.0),
-        ]),
+        ])
+        // The way back for whoever has tried another one.
+        .kids((typed != crate::net::HOME).then(|| rows.button(Id::Home, "Zoomer's own server", 30.0)))
+        .kids([rows.button(Id::Back, "Back", 30.0)]),
     ]
 }
 
@@ -1147,7 +1180,7 @@ fn lobbies(v: &View, rows: Rows) -> El {
         Find::Offline(why) => list.kids([
             space(12.0),
             note(why),
-            medium("Trying again every few seconds", 20.0, DIM).inset(),
+            medium("Trying again every few seconds. You can always play alone", 20.0, DIM).inset(),
             space(8.0),
             rows.button(Id::Elsewhere, "Another server", 36.0),
         ]),
@@ -2135,7 +2168,7 @@ fn own_code(v: &View, rows: Rows) -> Vec<El> {
 fn friends(v: &View, rows: Rows) -> Vec<El> {
     let all = v.friends.entries(v.session);
     let (state, ink) = match &v.friends.state {
-        _ if v.settings.server.is_empty() => ("Friends meet on a server. Multiplayer asks for its address.", DIM),
+        _ if v.settings.server.is_empty() => ("Friends meet on a server. Choose one under Multiplayer.", DIM),
         Contact::Off | Contact::Looking => ("Looking for the server...", DIM),
         Contact::On if v.settings.hidden => ("You appear offline", ACCENT),
         Contact::On => ("Your friends can see you", DIM),
@@ -2291,8 +2324,31 @@ fn person(v: &View, rows: Rows) -> Vec<El> {
     } else if who.code.is_some() {
         all = all.kids([sure(Id::Block, "Block", "Really block them?", 30.0)]);
     }
+    if let Some(p) = seat.filter(|p| v.session.house.reports && !p.bot) {
+        all = all.kids([if v.session.reported.contains(&p.id) {
+            rows.waiting("Reported", 30.0).kids([medium("Thank you. Muting them is up to you", 20.0, DIM)])
+        } else {
+            rows.button(Id::Report, "Report", 30.0)
+        }]);
+        all = all.kids(v.session.error.as_ref().map(|why| medium(why, 21.0, PINK).wrap(740.0).inset()));
+    }
     all = all.kids([rows.button(Id::Back, "Back", 30.0)]);
     vec![bold(name, if name.chars().count() > 14 { 64.0 } else { 88.0 }, CREAM).shadow(5.0), all]
+}
+
+/// What for, and what is sent then.
+fn report(v: &View, rows: Rows) -> Vec<El> {
+    let Some(who) = v.menu.someone() else { return vec![] };
+    let name = called(&who.name);
+    let note = "This tells whoever runs the server. They get both your names and friend codes, the name of the lobby and the \
+                last 10 lines of its chat. Voice is never recorded. The other player isn't told. It is deleted after 90 days.";
+    vec![
+        heading("REPORT"),
+        panel(800.0)
+            .kids([medium(format!("What did {name} do?"), 24.0, CREAM).inset(), space(4.0)])
+            .kids(protocol::Why::ALL.map(|why| rows.button(Id::ReportFor(why), why.name(), 38.0)))
+            .kids([space(4.0), medium(note, 20.0, DIM).wrap(740.0).inset(), rows.button(Id::Back, "Back", 30.0)]),
+    ]
 }
 
 // --------------------------------------------------------------- Settings

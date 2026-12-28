@@ -65,6 +65,25 @@ impl Emote {
     }
 }
 
+/// What somebody is reported for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Why {
+    Hate,
+    Insults,
+    Threats,
+    Cheating,
+    /// Whatever else keeps others from playing.
+    Spoiling,
+}
+
+impl Why {
+    pub const ALL: [Why; 5] = [Why::Hate, Why::Insults, Why::Threats, Why::Cheating, Why::Spoiling];
+
+    pub fn name(self) -> &'static str {
+        ["Hate", "Insults", "Threats", "Cheating", "Spoiling the game"][self as usize]
+    }
+}
+
 /// Something that was said. The server puts all lines of a room in one order,
 /// which is the same for everyone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

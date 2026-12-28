@@ -32,6 +32,8 @@ use browse::Browser;
 use client::Client;
 
 pub const MAX_PLAYERS: usize = protocol::MAX_PLAYERS;
+/// Zoomer's own server, where anybody may play. Nothing goes there before somebody has chosen it.
+pub const HOME: &str = "zoomer.naremore.com";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Status {
@@ -343,6 +345,8 @@ pub struct Session {
     pub error: Option<String>,
     /// How good the connections of those in the lobby are who have been measured, ours too.
     pub signals: Vec<(u8, protocol::Signal)>,
+    /// Players in this lobby that the server has a report about from us.
+    pub reported: Vec<u8>,
     /// Nothing has come from the server for a moment, though the connection isn't lost yet.
     pub silent: bool,
     /// A match is running that you joined too late for. `status` is `Lobby`.
@@ -428,6 +432,8 @@ pub enum Request {
     Remove(u8),
     /// Host only.
     MakeHost(u8),
+    /// Tells whoever runs the server about a player.
+    Report(u8, protocol::Why),
     /// The match that is running without us, or no more of it.
     Watch(bool),
     Leave,

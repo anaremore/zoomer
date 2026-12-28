@@ -511,14 +511,7 @@ impl Game {
     /// Shows a round that somebody else drove.
     pub fn watch(&mut self, round: &sim::Recording, who: String) {
         let s = round.setup;
-        let weather = match s.weather {
-            sim::Weather::Clear => sim::Forecast::Clear,
-            sim::Weather::Rain => sim::Forecast::Rain,
-            // Never on the leaderboards.
-            sim::Weather::Ice => sim::Forecast::Clear,
-        };
-        let setup = MatchSetup { mode: s.mode, road: s.road, seed: s.seed, density: s.density.into(), harm: s.harm, weather, contact: false, carts: false, ..default() };
-        self.start(setup, None, s.car, false);
+        self.start(MatchSetup::of(&s), None, s.car, false);
         // From the start of the countdown, like the round itself.
         self.restart(s.car);
         self.recorder = None;

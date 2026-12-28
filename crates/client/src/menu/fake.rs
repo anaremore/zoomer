@@ -396,6 +396,7 @@ fn serve(
                 game.begin(*setup, settings.car, false);
                 game.line_up(0);
             }
+            Request::Report(about, _) => session.reported.push(*about),
             Request::SetReady(ready) => me.into_iter().for_each(|p| p.ready = *ready),
             Request::SetColor(color) => me.into_iter().for_each(|p| p.color = *color),
             Request::SetCar(car) => me.into_iter().for_each(|p| p.car = *car),
@@ -553,7 +554,7 @@ fn serve(
             if permanent {
                 players.push(bot(3, "Miss Fortune"));
             }
-            session.house = session.listing.house.clone();
+            session.house = protocol::House { reports: true, ..session.listing.house.clone() };
             let setup = session.house.setup(4821);
             session.room = Some(Room {
                 code: plan.join.take().unwrap_or("KTRW".into()),

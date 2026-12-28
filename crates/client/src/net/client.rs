@@ -8,7 +8,7 @@ use std::{
 };
 
 use protocol::{
-    Enter, Finish, Hear, Hello, Look, MAX_SHUNNED, NOBODY, News, Password, Phase, Refusal, Shade, Share, Stage, ToClient, ToServer,
+    Enter, Finish, Hear, Hello, Look, MAX_SHUNNED, NOBODY, News, Notice, Password, Phase, Refusal, Shade, Share, Stage, ToClient, ToServer,
 };
 use identity::friends::{Code, shade};
 use sim::{CarKind, Mode, Road, TICK_RATE, Vec3, World};
@@ -372,6 +372,10 @@ impl Client {
             Request::Remove(id) => return self.send(ToServer::Remove(*id)),
             Request::Watch(on) => return self.send(ToServer::Watch(*on)),
             Request::MakeHost(id) => return self.send(ToServer::MakeHost(*id)),
+            Request::Report(about, why) => {
+                session.error = None;
+                return self.send(ToServer::Complain { about: *about, why: *why });
+            }
             Request::Say(say) => return self.send(ToServer::Say(say.clone())),
             Request::Emote(emote) => return self.send(ToServer::Emote(*emote)),
             Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
@@ -540,6 +544,7 @@ impl Client {
                     session.reconnecting = false;
                     session.error = None;
                     session.signals.clear();
+                    session.reported.clear();
                     self.heard = Some(now);
                     begin = self.enter(room, session).or(begin);
                     // Whatever was on its way is lost. The server now says how
@@ -583,6 +588,7 @@ impl Client {
                             self.news.push_back(news);
                         }
                     }
+                    ToClient::Notice(Notice::Reported(about)) => session.reported.push(about),
                     ToClient::Notice(notice) => {
                         session.error = Some(notice.text().into());
                         // It may have been one of these that can't be.

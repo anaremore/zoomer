@@ -46,14 +46,14 @@ pub use party::{EVENTS, HILL_ROUNDS, Night, hill_points, OFFERS, PARTY_CUT_UP, P
 pub use putt::{Card, Green, Putted};
 pub use share::Share;
 pub use tilt::Tilt;
-pub use social::{DANCES, Emote, GESTURES, Hear, LOUD, LOUD_LASTS, LOUDSPEAKER, Line, MAX_SAY, PHRASES, Say, clean_say};
+pub use social::{DANCES, Emote, GESTURES, Hear, LOUD, LOUD_LASTS, LOUDSPEAKER, Line, MAX_SAY, PHRASES, Say, Why, clean_say};
 pub use voice::{
     EARSHOT, Flow, Listen, MAX_SPOKEN, MAX_VOICE, SPOKEN_AT_ONCE, Spoken, VOICE_FRAME, VOICE_RATE,
     Voice, decode_listen, decode_voice, encode_listen, encode_voice,
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 50;
+pub const VERSION: u16 = 51;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -249,6 +249,8 @@ pub enum ToServer {
     /// `Pong::server`, sent back at once. So the server measures by its own clock how good a connection is. Made-up
     /// ones don't count, and whoever sends none has a poor one.
     Echo(u64),
+    /// Tells whoever runs the server about another player here. `Notice::Reported` is the answer.
+    Complain { about: u8, why: Why },
 }
 
 /// Somebody who is blocked, so that only a server that meets them can tell who that is: it learns
@@ -417,6 +419,8 @@ pub enum Notice {
     NotHere,
     /// There are more people in the lobby than can play it.
     TooMany,
+    /// Not turned down: what was said about this player is written down.
+    Reported(u8),
 }
 
 impl Notice {
@@ -429,6 +433,7 @@ impl Notice {
             Notice::NotNow => "You can't do that right now.",
             Notice::NotHere => "That is not possible on this server.",
             Notice::TooMany => "Up to four can play that together.",
+            Notice::Reported(_) => "Reported.",
             Notice::TooChatty => "That was a lot at once. Wait a moment.",
         }
     }

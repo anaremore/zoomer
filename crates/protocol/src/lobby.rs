@@ -59,6 +59,8 @@ pub struct House {
     pub cars: u8,
     /// Whether they can have computer opponents.
     pub bots: bool,
+    /// Whether players can report each other to whoever runs it.
+    pub reports: bool,
     /// Seconds to come back after losing the connection.
     pub reconnect: u8,
 }
@@ -80,6 +82,7 @@ impl Default for House {
             balls: u8::MAX,
             cars: u8::MAX,
             bots: true,
+            reports: false,
             reconnect: 15,
         }
     }

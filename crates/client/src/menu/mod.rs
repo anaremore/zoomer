@@ -68,6 +68,8 @@ pub enum Id {
     Multiplayer,
     OpenFriends,
     OpenBoards,
+    /// The same round as on the leaderboard, for oneself.
+    DriveThis,
     OpenDriver,
     Shop,
     OpenSettings,
@@ -121,6 +123,8 @@ pub enum Id {
     Host,
     Visit,
     Elsewhere,
+    /// Zoomer's own server.
+    Home,
     /// On the keyboard for those who hold a gamepad or a wheel.
     Key(char),
     Shift,
@@ -212,6 +216,9 @@ pub enum Id {
     MakeHost,
     /// Out of the lobby.
     LetGo,
+    /// The page to tell whoever runs the server about them, and what for.
+    Report,
+    ReportFor(protocol::Why),
     /// Somebody on the pages about friends, by their code.
     Pal([u8; 16]),
     CopyCode,
@@ -403,6 +410,8 @@ pub enum Page {
     Locked,
     /// Which server to play on.
     Host,
+    /// Before the very first server.
+    Welcome,
     Connecting,
     /// A keyboard on the screen, in front of any other page.
     Board,
@@ -419,6 +428,8 @@ pub enum Page {
     Person,
     AddFriend,
     Blocked,
+    /// What to report somebody for.
+    Report,
     /// A newer version of the game.
     Update,
     /// What to play, as pictures.
@@ -448,6 +459,7 @@ impl Page {
             Page::Door if items.contains(&Id::Rejoin) => Id::Rejoin,
             Page::Door => menu.came_in,
             Page::Host => Id::Host,
+            Page::Welcome => Id::Home,
             Page::NewLobby => Id::Create,
             Page::Locked => Id::Password,
             Page::Board => Id::Key('g'),
@@ -467,9 +479,11 @@ impl Page {
             Page::Update => items.first().copied().unwrap_or(Id::Back),
             Page::Blocked | Page::Rules => items.first().copied().unwrap_or(Id::Back),
             Page::Events => items.iter().copied().find(|i| matches!(i, Id::Event(_))).unwrap_or(Id::Back),
+            // Nothing is sent by pressing once too often.
+            Page::Report => Id::Back,
             // Nothing that takes something away.
             Page::Person => match items.first() {
-                Some(Id::Remove | Id::TakeBack | Id::Block | Id::MakeHost) | None => Id::Back,
+                Some(Id::Remove | Id::TakeBack | Id::Block | Id::MakeHost | Id::Report) | None => Id::Back,
                 Some(first) => *first,
             },
         }
@@ -493,6 +507,7 @@ enum Layer {
     Person(Someone),
     Add,
     Blocked,
+    Report(Someone),
     Update,
     Emotes,
     Events,
@@ -508,6 +523,8 @@ enum Door {
     Locked,
     /// Choosing a server.
     Host,
+    /// The same for the first time.
+    Welcome,
 }
 
 /// Lobbies that fit on the page at once.
@@ -884,7 +901,7 @@ impl Menu {
 
     /// Whom the page is about.
     fn someone(&self) -> Option<&Someone> {
-        self.layers.last().and_then(|l| if let Layer::Person(who) = &l.0 { Some(who) } else { None })
+        self.layers.last().and_then(|l| if let Layer::Person(who) | Layer::Report(who) = &l.0 { Some(who) } else { None })
     }
 
     fn page(&self, screen: Screen, status: Status) -> Option<Page> {
@@ -896,6 +913,7 @@ impl Menu {
                 Layer::Person(_) => Page::Person,
                 Layer::Add => Page::AddFriend,
                 Layer::Blocked => Page::Blocked,
+                Layer::Report(_) => Page::Report,
                 Layer::Update => Page::Update,
                 Layer::Emotes => Page::Emotes,
                 Layer::Events => Page::Events,
@@ -917,6 +935,7 @@ impl Menu {
                     Door::New => Page::NewLobby,
                     Door::Locked => Page::Locked,
                     Door::Host => Page::Host,
+                    Door::Welcome => Page::Welcome,
                 },
                 Status::Connecting => Page::Connecting,
                 // `Playing` only lasts a frame here, until the screen changes.
@@ -1137,7 +1156,7 @@ impl Ctx<'_> {
     fn door(&mut self, door: Door) {
         // There is nothing to list without a server.
         let nowhere = door == Door::List && self.settings.server.is_empty();
-        self.menu.door = if nowhere { Door::Host } else { door };
+        self.menu.door = if nowhere { Door::Welcome } else { door };
         self.menu.password.clear();
     }
 
@@ -1161,6 +1180,9 @@ impl Ctx<'_> {
             }
             if let Id::Bike(bike) = id {
                 self.menu.ride = Some(bike);
+            }
+            if let Id::Record(_) = id {
+                self.menu.record = Some(id);
             }
             self.menu.asking = None;
             self.menu.sure = None;
@@ -1399,7 +1421,7 @@ impl Ctx<'_> {
             _ => return false,
         }
         self.boards.look();
-        self.menu.scroll = 0;
+        (self.menu.scroll, self.menu.record) = (0, None);
         self.sounds.write(UiSound::Move);
         true
     }
@@ -1738,6 +1760,18 @@ impl Ctx<'_> {
             }
             Id::Mute | Id::MakeHost | Id::LetGo => self.about_seat(id),
             Id::OpenBlocked => self.open_layer(Layer::Blocked),
+            Id::Report => {
+                if let Some(who) = self.menu.someone().cloned() {
+                    self.open_layer(Layer::Report(who));
+                }
+            }
+            Id::ReportFor(why) => {
+                if let Some(about) = self.menu.someone().and_then(|w| w.seat) {
+                    self.requests.write(Request::Report(about, why));
+                    self.close_layer();
+                    self.menu.focus = Some(Id::Back);
+                }
+            }
             Id::Pal(code) => {
                 let code = Code(code);
                 let all = self.friends.entries(&self.session).into_iter().chain(self.friends.blocked());
@@ -1782,6 +1816,23 @@ impl Ctx<'_> {
                 self.boards.open(&self.settings);
                 self.menu.record = None;
                 self.go(Screen::Records);
+            }
+            Id::DriveThis => {
+                let car = self.boards.car_for(&self.settings);
+                match self.boards.week_shown() {
+                    Some(week) => {
+                        let setup = self.boards.setup();
+                        self.menu.broke = false;
+                        self.game.begin_week(setup, week, car, self.menu.bot);
+                        self.go(Screen::Playing);
+                    }
+                    // Its traffic comes with the round itself.
+                    None => {
+                        if let Some(Id::Record(at)) = self.menu.record {
+                            self.boards.drive(at.into(), car);
+                        }
+                    }
+                }
             }
             Id::Record(at) => {
                 self.menu.record = Some(id);
@@ -1858,6 +1909,13 @@ impl Ctx<'_> {
             Id::Elsewhere => {
                 self.menu.host = self.settings.server.clone();
                 self.door(Door::Host);
+                self.menu.focus = None;
+            }
+            // Nothing has gone to any server before this.
+            Id::Home => {
+                self.settings.server = crate::net::HOME.into();
+                self.menu.came_in = Id::NewLobby;
+                self.door(Door::List);
                 self.menu.focus = None;
             }
             Id::Host | Id::Visit => {
@@ -2272,7 +2330,11 @@ impl Ctx<'_> {
                 self.go(Screen::MainMenu);
             }
             Page::Setup | Page::Today | Page::Driver | Page::Shop | Page::Records | Page::Door | Page::Settings => self.go(Screen::MainMenu),
-            Page::Host if self.settings.server.is_empty() => self.go(Screen::MainMenu),
+            Page::Welcome => self.go(Screen::MainMenu),
+            Page::Host if self.settings.server.is_empty() => {
+                self.door(Door::Welcome);
+                self.menu.focus = Some(Id::Elsewhere);
+            }
             Page::Host => {
                 self.door(Door::List);
                 self.menu.focus = None;
@@ -2285,7 +2347,7 @@ impl Ctx<'_> {
             Page::Pause => self.overlay(None, None),
             // Taken care of above.
             Page::Finish => {}
-            Page::Friends | Page::Person | Page::AddFriend | Page::Blocked | Page::Emotes | Page::Events | Page::Rules => self.close_layer(),
+            Page::Friends | Page::Person | Page::AddFriend | Page::Blocked | Page::Report | Page::Emotes | Page::Events | Page::Rules => self.close_layer(),
             Page::Update => {
                 // Not asked again about this one. The main menu still has it.
                 if let Step::Out(offer) = &self.updates.step {

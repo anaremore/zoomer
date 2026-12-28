@@ -432,6 +432,17 @@ pub struct MatchSetup {
 }
 
 impl MatchSetup {
+    /// Like a round on the leaderboards, with its traffic.
+    pub fn of(s: &sim::Setup) -> Self {
+        let weather = match s.weather {
+            sim::Weather::Clear => sim::Forecast::Clear,
+            sim::Weather::Rain => sim::Forecast::Rain,
+            // Never on the leaderboards.
+            sim::Weather::Ice => sim::Forecast::Clear,
+        };
+        Self { mode: s.mode, road: s.road, seed: s.seed, density: s.density.into(), harm: s.harm, weather, contact: false, carts: false, ..default() }
+    }
+
     /// How many may play it together.
     pub fn seats(&self) -> u8 {
         crate::net::to_wire(self).seats()
