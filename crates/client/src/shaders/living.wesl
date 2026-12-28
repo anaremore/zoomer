@@ -213,7 +213,7 @@ fn from_below(code: f32, steep: f32, to: vec3<f32>, normal: vec3<f32>, pixel: ve
         return 0.0;
     }
     // Not up through the floor of the car itself. The floor of a hall that it stands in is lit.
-    if indoors && (normal.y < 0.6 || abs(dot(to, normal)) > 0.07) {
+    if indoors && (normal.y < 0.6 || abs(dot(to, normal)) > 0.045) {
         return 0.0;
     }
     if normal.y < 0.6 {

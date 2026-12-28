@@ -21,7 +21,14 @@ const EDGE: f32 = -0.255;
 /// Where the feet are, for the one who looks down at them: as far down as the doors go, and never out of reach.
 pub(super) fn floor(kind: CarKind) -> f32 {
     let eye = garage::fit(kind).eye.y;
-    seat::room(kind).floor.clamp(eye - 1.0, eye - 0.92)
+    // Above the underside of the body, which would show instead of it.
+    let least = match kind {
+        // One sits on top of the front wheels.
+        CarKind::Van | CarKind::IceCream => 0.80,
+        CarKind::Albatross | CarKind::Bogetta => 0.08,
+        _ => fleet::hull(kind).map_or(0.24, |h| h.sill) + 0.03,
+    };
+    seat::room(kind).floor.clamp(eye - 1.0, eye - 0.92).max(least)
 }
 
 /// The middle of the gas and of the brake, in the car's own space.
@@ -52,6 +59,8 @@ pub fn build(kind: CarKind, paint: Rgb) -> Shape {
     }
     for (x, z) in seat::places(kind) {
         let (sit, shoulder, s) = seat::chair(kind);
+        // Never sunk into the floor.
+        let sit = sit.max(room.floor + 0.16);
         chair(&mut m, (x, 0.24 * s), (room.floor, sit, shoulder - 0.012), (z - 0.3 * s, z + 0.33 * s), (cover, seam));
         if !garage::roofless(kind) {
             let back = z + 0.30 * s;
@@ -121,7 +130,8 @@ fn walls(m: &mut Shape, kind: CarKind, room: &Room, eye: Vec3, (w, front, back):
     let v = Vec3::new;
     let (low, top) = (room.floor, eye.y + EDGE);
     let (dark, light) = (shade(shell, 0.72), shade(shell, 1.28));
-    m.floor((-w, w), (front, back), low, shade(shell, 0.55));
+    let wide = w.max(kind.spec().half_width * 0.9);
+    m.floor((-wide, wide), (front, back), low, shade(shell, 0.55));
     // They go on where the doors end.
     let from = eye.z + DOORS;
     let face = (kind.spec().half_width * 0.9).min(w + 0.045) - 0.05;
@@ -168,6 +178,12 @@ fn chair(m: &mut Shape, (x, w): (f32, f32), (floor, sit, top): (f32, f32, f32), 
     m.block_at(x, (floor, sit - 0.12), (w * 0.9, front + 0.06, back), (w * 0.9, front + 0.06, back), shade(seam, 0.6));
     m.block_at(x, (sit - 0.12, sit), (w, front, back), (w * 0.95, front + 0.02, back), cover);
     m.block_at(x, (sit, top), (w, back - thick - 0.07, back - 0.05), (w * 0.86, back - thick * 0.8, back), cover);
+    // Its front, and what keeps one from sliding off to the sides.
+    m.block_at(x, (sit - 0.115, sit - 0.02), (w * 0.93, front - 0.012, front + 0.05), (w * 0.93, front - 0.004, front + 0.05), shade(cover, 0.78));
+    for side in [-1.0, 1.0] {
+        let (from, to) = (front + 0.02, back - thick - 0.07);
+        m.block_at(x + side * w * 0.85, (sit - 0.02, sit + 0.04), (w * 0.15, from, to), (w * 0.10, from + 0.06, to), shade(cover, 0.9));
+    }
     // Stitched, on both sides of the back and where one sits.
     for i in [-1.0, 0.0, 1.0] {
         let x = x + i * w * 0.42;

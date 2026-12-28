@@ -349,7 +349,6 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
         panels::doors(&mut m, kind, paint, (middle, spec.half_width * 0.9), corner.map(|c| c - v(0.0, eye.y, eye.z)));
     }
     if !open {
-        m.cube(v(middle, -0.95, -0.1), v(w * 2.0, 0.05, 2.0), DARK);
         // Mirror.
         let up = spec.height - 0.16 - eye.y;
         bodywork::housing(&mut m, v(middle, up, -0.52), INSIDE_MIRROR, 0.05, DARK);

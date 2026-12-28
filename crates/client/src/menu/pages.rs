@@ -781,14 +781,14 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
             cell(62.0, false, medium(tag, 18.0, dim)),
         ];
         // All the same in mini golf.
-        all.extend((!putts).then(|| cell(150.0, false, medium(CarKind::from_index(r.car).spec().name, 20.0, dim))));
+        all.extend((!putts).then(|| cell(if runs { 130.0 } else { 150.0 }, false, medium(CarKind::from_index(r.car).spec().name, 20.0, dim))));
         all.push(spring());
         if putts || runs {
             let seconds = r.ticks / sim::TICK_RATE;
             all.push(cell(60.0, true, medium(format!("{}:{:02}", seconds / 60, seconds % 60), 21.0, dim)));
             let points = sim::Outcome { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes }.points();
             let result = if runs { crate::finale::thousands(points) } else { format!("{} strokes", r.strokes) };
-            all.push(cell(if runs { 112.0 } else { 140.0 }, true, bold(result, 25.0, ink)));
+            all.push(cell(if runs { 118.0 } else { 140.0 }, true, bold(result, 25.0, ink)));
             return all;
         }
         if golf {

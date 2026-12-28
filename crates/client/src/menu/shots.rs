@@ -912,7 +912,11 @@ fn script() -> Vec<Step> {
         Release,
         Pad(pad::LEFT),
         Pad(pad::RIGHT),
-        Check("a gamepad steps through the modes", |w| w.resource::<Boards>().choice.mode == Mode::Golf),
+        Pad(pad::RIGHT),
+        Check("a gamepad steps through the modes, and past the last one", |w| {
+            let c = w.resource::<Boards>().choice;
+            (c.road, c.mode) == (sim::Road::from_index(1), Mode::Golf)
+        }),
         Click(Id::Record(2), 0.5),
         DOWN,
         DOWN,
@@ -984,6 +988,11 @@ fn script() -> Vec<Step> {
         }),
         Wait(0.3),
         Shot("records-cut-up"),
+        // The button is only looked at: it would ask the real one.
+        Do(|w| w.resource_mut::<Settings>().server.clear()),
+        Wait(0.3),
+        Shot("records-no-server"),
+        Do(|w| w.resource_mut::<Settings>().server = "golf.example.com".into()),
         ESC,
         Check("back from the leaderboards", |w| focus(w) == Some(Id::OpenBoards)),
         // Friends.
@@ -3202,13 +3211,16 @@ fn cut_up() -> Vec<Step> {
         Check("the end of a run has buttons, and Go again comes first", |w| page(w) == Some(Page::Finish) && focus(w) == Some(Id::Restart) && !w.resource::<Menu>().open),
         Shot("cut-up-end"),
         Key(KeyCode::ArrowDown),
-        Check("below it is the clip", |w| focus(w) == Some(Id::SaveClip)),
+        Check("below it is the leaderboard", |w| focus(w) == Some(Id::ThisBoard)),
         Pad(pad::RIGHT),
-        Check("beside that the menu", |w| focus(w) == Some(Id::QuitToMenu)),
+        Check("beside that the clip", |w| focus(w) == Some(Id::SaveClip)),
+        Pad(pad::RIGHT),
+        Check("and then the menu", |w| focus(w) == Some(Id::QuitToMenu)),
         Do(|w| w.resource_mut::<Controls>().device = Device::Gamepad),
         Wait(0.2),
         Shot("cut-up-end-gamepad"),
         // The dial of a wheel.
+        Pad(22),
         Pad(22),
         Pad(22),
         Pad(23),
