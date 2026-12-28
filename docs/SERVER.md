@@ -169,6 +169,8 @@ With `reports_password` in the settings, or `ZOOMER_REPORTS_PASSWORD`, and `ZOOM
 whoever runs it, and players can report somebody in their lobby: hate, insults, threats, cheating or spoiling the game.
 Whoever it is about isn't told.
 
+<img src="pictures/owner-page.png" width="100%" alt="The page on a computer: how many play, two reported players with their chat, the lobbies by mode, and whom the owner banned or muted">
+
 - Open `https://zoomer.example/admin` in a browser. Any user name will do, and the password is that one.
   Only do that over `https://`, or on the computer itself. After a few wrong guesses an address has to wait.
   `/reports`, where it was before, leads there.

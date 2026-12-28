@@ -3,13 +3,24 @@
 - Leaderboards for Cut Up and Mini Golf, with "Drive this" to take on the run you see.
 - Look down in your car: floor, pedals, and your own legs in your own clothes.
 - The DJ's song list works with a controller.
+- For whoever runs a server: a whole page to look after it, with mutes and Discord notes.
 
 ## And also
 
 - No more looking through the back of the Dogleg and other cars with its shape.
 - The disco ball rolls instead of sliding.
 - The leaderboards offer Zoomer's server if you haven't chosen one yet.
-- The Windows taskbar always shows the game's icon.
+- The Windows taskbar shows the game's icon, whichever folder you start it from.
+- If a server bans or mutes you, the game says why and until when.
+
+## A server of your own
+
+Its page at `/admin` is new: who plays what, reports by player, bans and mutes with a reason and an end, records you
+can take down, a message to every lobby, and what you did. It has no scripts, keeps only numbers about how busy it
+was, and shows nobody's address. It needs a password in the settings, and can write to a Discord channel when something needs you.
+[How to set it up](https://github.com/anaremore/zoomer/blob/main/docs/SERVER.md#the-owners-page)
+
+<img src="https://raw.githubusercontent.com/anaremore/zoomer/main/docs/pictures/owner-page.png" width="720" alt="The owner's page: 14 of 100 players, two reported players with their chat, and the lobbies by mode">
 
 ## Downloads
 
