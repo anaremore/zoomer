@@ -35,6 +35,9 @@ SETTINGS
   ZOOMER_CONFIG  The path of a file with JSON, or the JSON itself. Everything can be left out:
                    {"name": "Coast club", "password": "change me", "max_players": 20,
                     "lobbies": [{"name": "Coast race", "course": "Coast Bends", "mode": "race"}]}
+  ZOOMER_REPORTS_PASSWORD
+                 12 to 32 characters. With it and ZOOMER_BOARDS players can report each other, and you
+                 read that at /reports.
   ZOOMER_BOARDS  The path of a file for the leaderboards, in a folder that lasts. None without it.
                  The server's own key, identity.key, is made next to it. Never give that away.
   ZOOMER_UPDATE  "off" keeps this version. Otherwise the server gets newer ones by itself and puts

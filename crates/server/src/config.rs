@@ -415,9 +415,8 @@ impl Config {
             ..self.house
         };
         self.password = password(written.password).map_err(|e| format!("\"password\": {e}"))?;
-        self.reports = password(written.reports_password).map_err(|e| format!("\"reports_password\": {e}"))?;
-        if !self.reports.0.is_empty() && self.reports.0.chars().count() < 12 {
-            return Err("\"reports_password\" needs at least 12 characters, as anybody can try to guess it".into());
+        if let Some(written) = written.reports_password {
+            self = self.reports_password(written).map_err(|e| format!("\"reports_password\": {e}"))?;
         }
         self.only_from = written.only_from.iter().map(|t| Range::read(t).ok_or(t)).collect::<Result<_, _>>().map_err(|t| {
             format!("\"only_from\": \"{t}\" is no address. Write \"cloudflare\", or one like \"203.0.113.7\" or \"203.0.113.0/24\"")
@@ -471,6 +470,15 @@ impl Config {
     pub fn house(&self) -> House {
         let reconnect = self.reconnect.as_secs_f32().ceil() as u8;
         House { reconnect, ..self.house.clone() }
+    }
+
+    /// The password for the page with the reports. It can come by itself, so that it can be kept secret and the rest read.
+    pub fn reports_password(mut self, written: String) -> Result<Self, String> {
+        self.reports = password(Some(written))?;
+        if self.reports.0.chars().count() < 12 {
+            return Err("this needs at least 12 characters, as anybody can try to guess it".into());
+        }
+        Ok(self)
     }
 
     /// `value` is the configuration itself, or the path of a file that holds it.

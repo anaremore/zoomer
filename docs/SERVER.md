@@ -36,7 +36,7 @@ with it. Everything can be left out:
 
 | Key | Without it | What it does |
 | --- | --- | --- |
-| `reports_password` | none | To read what players report about each other, see below. 12 to 32 characters. Without it, or without `ZOOMER_BOARDS`, nobody can report anybody. |
+| `reports_password` | none | To read what players report about each other, see below. 12 to 32 characters. It can also be the variable `ZOOMER_REPORTS_PASSWORD` by itself, so that you can hide it and still read the rest. Without it, or without `ZOOMER_BOARDS`, nobody can report anybody. |
 | `only_from` | everybody | Who may connect, such as `["cloudflare"]`, `["203.0.113.7"]` or `["203.0.113.0/24", "2001:db8::/32"]`. All others get no answer. With `TRUST_PROXY=1` it is about whoever connects to your proxy. With `"cloudflare"` nobody gets past Cloudflare to the server, but the proxy itself still answers: only a firewall hides that. |
 | `address` | none | How players reach this server, such as `zoomer.example`. Needed for friends and for the leaderboards of matches. |
 | `strike` | none | Numbers of records to take off the leaderboards, such as `[17, 42]`, at the next start. |
@@ -163,17 +163,17 @@ Computer drivers never get on the leaderboards.
 
 ## Reports
 
-With `reports_password` in the settings and `ZOOMER_BOARDS` set, players can report somebody in their lobby: hate, insults,
+With `reports_password` in the settings, or `ZOOMER_REPORTS_PASSWORD`, and `ZOOMER_BOARDS` set, players can report somebody in their lobby: hate, insults,
 threats, cheating or spoiling the game. Whoever it is about isn't told.
 
 - Above them the page says how many play right now, and for each of the last 14 days how many were on at once at most, how often
   somebody came into a lobby, and how often the server was full.
-- Read them in a browser at `https://zoomer.example/reports`. Any user name will do, and the password is `reports_password`.
+- Read them in a browser at `https://zoomer.example/reports`. Any user name will do, and the password is that one.
   Only do that over `https://`, or on the computer itself. After a few wrong guesses an address has to wait.
 - Each has the time, the lobby, both names and friend codes, the reason and the last 10 lines of the chat. The chat is what the
   server saw, not what somebody claims. The lines of whoever it is
   about have a yellow edge, as two names can look the same. Voice is never recorded, so nothing of it is there.
-- They are in `reports.json` next to the leaderboards, for 90 days and 1000 at most, also if you take `reports_password` away again. An address can make 10 in a day.
+- They are in `reports.json` next to the leaderboards, for 90 days and 1000 at most, also if you take the password away again. An address can make 10 in a day.
 - Nothing happens by itself. **Ban** keeps the player out of all lobbies here for a day, a week, 30 days or for good, and puts
   them out of the one they are in. **Done** deletes the report. Whom you banned is below, where you can also undo it.
 - A ban goes by the friend code. Whoever deletes `identity.key` gets a new one, and loses their friends and their

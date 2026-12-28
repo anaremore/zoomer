@@ -5,6 +5,7 @@
 //!   Only for a server that can't be reached except through its proxy.
 //! - `ZOOMER_CONFIG`: name, passwords, limits, rules, and lobbies that are always
 //!   there. Either JSON or the path of a file with it. See docs/SERVER.md.
+//! - `ZOOMER_REPORTS_PASSWORD`: the same as `reports_password` in there, and goes before it.
 //!
 //! - `ZOOMER_BOARDS`: the file with the leaderboards, in a folder that lasts. Without it
 //!   there are none. The key of the server is next to it.
@@ -70,6 +71,17 @@ fn main() -> ExitCode {
         Ok(config) => config,
         Err(error) => {
             eprintln!("ZOOMER_CONFIG: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let config = match std::env::var("ZOOMER_REPORTS_PASSWORD") {
+        Ok(password) if !password.is_empty() => config.reports_password(password),
+        _ => Ok(config),
+    };
+    let config = match config {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("ZOOMER_REPORTS_PASSWORD: {error}");
             return ExitCode::FAILURE;
         }
     };
