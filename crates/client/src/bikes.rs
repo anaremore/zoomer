@@ -65,6 +65,8 @@ pub struct Make {
     pub scale: f32,
     /// What it lies on when it lies on its side: how far out and how high up those are.
     rests: [(f32, f32); 2],
+    /// How high and how far back the end of a long tail is, that touches the road before the bike goes over.
+    drags: Option<(f32, f32)>,
     pub bench: Bench,
     pub plate: Vec3,
     /// The glass of the right mirror.
@@ -115,12 +117,18 @@ impl Stance {
         Self { lean: b.lean - 0.11 * foot, pitch: b.pitch, foot, tuck, steered: car.steered, flying: b.flying }
     }
 
-    /// Leans it over the line between its tires, and tips it over one of them, or in the air over its own middle.
+    /// Leans it over the line between its tires, and tips it around the axle of one of them, as the tire is round and
+    /// stays on the road, or in the air around its own middle.
     pub fn place(&self, kind: CarKind) -> Transform {
         let Some(make) = make(kind) else { return Transform::IDENTITY };
-        let over = if self.flying { Vec3::Y * sim::turns_around(kind) } else { Vec3::Z * if self.pitch > 0.0 { make.rear.0 } else { make.fit.front.1 } };
+        let (z, radius) = if self.pitch > 0.0 { (make.rear.0, make.rear.1) } else { (make.fit.front.1, make.fit.front.2) };
+        let over = if self.flying { Vec3::Y * sim::turns_around(kind) } else { v(0.0, radius, z) };
+        // The rules count from where the tire touches the road. This is what a round one adds as it leaves and lands.
+        let round = if self.flying { radius * (1.0 - self.pitch.cos()) } else { 0.0 };
+        // On its tail the wheel comes off the road a little.
+        let tail = make.drags.map_or(0.0, |(y, z)| (y - make.rear.1) * self.pitch.cos() - (z - make.rear.0) * self.pitch.sin() + make.rear.1);
         Transform::from_rotation(Quat::from_rotation_z(-self.lean))
-            * Transform::from_translation(over)
+            * Transform::from_translation(over + Vec3::Y * (round - tail.min(0.0)))
             * Transform::from_rotation(Quat::from_rotation_x(self.pitch))
             * Transform::from_translation(-over)
     }
@@ -352,6 +360,7 @@ fn scooter() -> Make {
         scale: 0.86,
         // The end of the handlebars, and the edge of the floor.
         rests: [(0.36, 1.03), (0.21, 0.28)],
+        drags: None,
         bench: Bench {
             engine: v(0.15, 0.32, 0.30),
             chain: v(0.13, 0.27, 0.50),
@@ -505,4 +514,30 @@ fn scooter_bars(paint: Rgb) -> Shape {
     m.surface(Surface::Lit);
     dial(&mut m, DIAL, 0.056);
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As far as a bike can go over the back or over the handlebars, nothing of it is in the road.
+    #[test]
+    fn no_wheelie_and_no_endo_goes_into_the_road() {
+        let mut deep = Vec::new();
+        for kind in [CarKind::Scooter, CarKind::Cruiser, CarKind::Rocket, CarKind::DirtBike] {
+            for pitch in (-21..=26).map(|p| p as f32 * 0.05) {
+                let place = Stance { pitch, ..Stance::default() }.place(kind);
+                let body = crate::garage::body(kind, Rgb::default());
+                let wheels = crate::garage::turning(kind);
+                let parts = std::iter::once((Vec3::ZERO, &body)).chain(wheels.iter().map(|(at, m)| (*at, m)));
+                for (part, (at, m)) in parts.enumerate() {
+                    let low = m.points().map(|p| place.transform_point(at + *p).y).fold(f32::MAX, f32::min);
+                    if low < -0.02 {
+                        deep.push(format!("{kind:?} at {pitch:.2}: {} {low:.3}", ["body", "front wheel", "back wheel"][part]));
+                    }
+                }
+            }
+        }
+        assert!(deep.is_empty(), "{}", deep.join("\n"));
+    }
 }
