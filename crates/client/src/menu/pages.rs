@@ -185,6 +185,7 @@ fn main_menu(v: &View, rows: Rows) -> Vec<El> {
 fn trouble(settings: &Settings) -> Option<String> {
     Some(match settings.trouble.as_ref()? {
         Trouble::Kept(name) => format!("Your settings file could not be read, or not all of it. The old one is kept next to the new one, as {name}."),
+        Trouble::Changed(name) => format!("Your points or what you own were changed outside the game. They are back to how the game last saved them. The changed file is kept as {name}."),
         Trouble::Locked => "Your settings file could not be read. It stays as it is, and nothing new is saved this time. Quit and start again to get everything back.".into(),
     })
 }
@@ -894,8 +895,11 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     let weather = if c.weather == sim::Weather::Rain { "Rain" } else { "Clear" };
     // Mini golf and Cut Up are only ranked alone, and there is nothing to choose about their course and traffic. The rows
     // above the mode stay where they are, as somebody steps through that.
+    // Their values stand where those between arrows do.
     let set = |label: &str, value: &str| {
-        let mut row = fact(label, value.into());
+        let place = Node { width: px(190.0 + 2.0 * (44.0 + 16.0)), justify_content: JustifyContent::Center, ..default() };
+        let mut row = line(16.0).kids([medium(label, 27.0, DIM), spring(), El::new(place).kids([bold(value, 27.0, CREAM)])]);
+        row.node.padding = UiRect::axes(px(16), px(0));
         row.node.height = px(45);
         row
     };

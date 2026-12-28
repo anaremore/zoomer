@@ -477,7 +477,7 @@ impl Rooms {
     }
 
     /// What they read about it, if they are.
-    fn banned(&self, who: &Who) -> Option<Refusal> {
+    pub fn banned(&self, who: &Who) -> Option<Refusal> {
         self.reports.as_ref().and_then(|r| r.banned(who))
     }
 

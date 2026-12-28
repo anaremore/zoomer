@@ -61,6 +61,7 @@ mod film;
 #[cfg(test)]
 mod flat;
 mod doors;
+mod earned;
 mod drifter;
 mod emotes;
 mod epic;

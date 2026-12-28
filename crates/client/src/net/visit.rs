@@ -210,6 +210,10 @@ impl Guest {
                         _ => return lost(),
                     };
                     let tidings = match decode_word(&bytes) {
+                        Ok(Word::Banned(why)) => {
+                            let _ = self.tell.send(Tidings::Word(Word::Banned(why)));
+                            return End::Final(why.says());
+                        }
                         Ok(Word::Elsewhere) => return End::Final("You are playing with another copy of the game. Your friends see that one.".into()),
                         Ok(Word::Letter(signed)) => match Letter::open(&signed) {
                             Ok((from, letter)) if letter.to == self.player.id().code() => Tidings::Letter(from.code(), letter),

@@ -131,6 +131,11 @@ pub async fn serve<K: Fn(&Password) -> bool>(house: House<'_, K>, mut socket: So
     send(&mut socket, encode_porch(&porch)).await?;
     let Some(address) = address else { return goodbye(socket).await };
     let Some(who) = meet(&mut socket, &challenge, address, house.knock.as_ref()).await? else { return goodbye(socket).await };
+    let banned = house.rooms().banned(&who);
+    if let Some(why) = banned {
+        send(&mut socket, encode_word(&Word::Banned(why))).await?;
+        return goodbye(socket).await;
+    }
 
     let (tell, mut words) = channel(WAITING);
     let visit = house.friends.hub().arrive(who, tell, Instant::now());

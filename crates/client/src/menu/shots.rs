@@ -1720,6 +1720,14 @@ fn pages() -> Vec<Step> {
         DOWN,
         ENTER,
         Wait(0.6),
+        // The microphone has a thread and a clock of its own.
+        Do(|w| for _ in 0..200 {
+            if w.resource::<Voice>().is_open() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }),
+        Wait(0.1),
         Check("the meter shows the microphone", |w| {
             let voice = w.resource::<Voice>();
             settings(w).voice && voice.has_mic() && voice.level() > 0.3

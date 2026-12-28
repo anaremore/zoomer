@@ -75,6 +75,7 @@ never a name, a line of chat or an address. Whoever is muted by the owner is tol
 ## What stays on your computer
 
 - `identity.key`, which proves that you are you. It is made on your computer and never sent.
+- `settings.toml` and `earned.txt`, a copy of what you earned in case the first one is damaged.
 - `zoomer.log`, about the last start. Look through it before you send it to anybody: it can have names of folders and
   devices in it.
 - Pictures you take with F12, in the folder `Zoomer` among your pictures. They show whatever was on the screen.

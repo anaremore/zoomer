@@ -396,5 +396,9 @@ next to it is who you are to servers: keep it to yourself, and keep a copy. Roun
 wait to be handed in are in `leaderboards`, and your friends in `friends.txt`. `--player DIR` uses
 another folder for all of these, and automated runs have none without it.
 
+Your style points, cars and everything else you earned are sealed in `settings.toml`, with a copy in `earned.txt`. If they
+are changed by hand or the file is damaged, they go back to how the game last saved them. The rest of the file is yours
+to change. To move to another computer, take the whole folder along.
+
 The copies from the releases page also write down what happens, in `zoomer.log` next to the settings. If the game
 crashes, that and `zoomer-before.log` are what to send. Never send `identity.key`.

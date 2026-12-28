@@ -3,7 +3,7 @@
 //! Time goes by in even steps here, so nothing depends on how fast the computer is.
 //!
 //! A line is a name and then what differs from the usual:
-//! - `race`, `rain`, `hud` (everything on the glass), `calm` (less motion blur),
+//! - `race`, `rain`, `hud` (everything on the glass), `calm` (less motion blur), `metric`,
 //!   `talk` (with what people say) and `brutal` (the damage of that name)
 //! - `road=1 seed=7 traffic=1 car=0 driver=0 wear=gold,flames view=2`: as in the switches of the game
 //! - `any`: on the putting course, any car instead of the golf cart
@@ -107,6 +107,7 @@ struct Card {
     rain: bool,
     hud: bool,
     calm: bool,
+    metric: bool,
     any: bool,
     empty: bool,
     talk: bool,
@@ -211,6 +212,7 @@ impl Card {
                 "hud" => c.hud = true,
                 "rival" => c.rival = true,
                 "calm" => c.calm = true,
+                "metric" => c.metric = true,
                 "any" => c.any = true,
                 "empty" => c.empty = true,
                 "talk" => c.talk = true,
@@ -742,6 +744,7 @@ fn take(
         settings.driver = cast::look(card.driver);
         settings.looks = default();
         settings.view = View::Chase.step(card.view);
+        settings.units = if card.metric { crate::settings::Units::Metric } else { crate::settings::Units::Standard };
         settings.effects = if card.calm { crate::Effects::Reduced } else { crate::Effects::Full };
         (settings.commentator, settings.drivers_talk) = (card.talk, card.talk);
         if rack.films {

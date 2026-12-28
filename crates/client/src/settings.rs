@@ -23,7 +23,7 @@ use crate::{
     bests::Bests,
     binds::Binds,
     daily::Done,
-    emotes,
+    earned, emotes,
     input::Device,
     feats::{self, Beaten, Counts},
     people::Character,
@@ -172,6 +172,9 @@ impl View {
 pub enum Trouble {
     /// Not all of it could be read. The old file goes by this name now, next to the new one.
     Kept(String),
+    /// Points or something else that is earned was changed in the file, and is back to what it was. The changed file goes by
+    /// this name now.
+    Changed(String),
     /// It couldn't be read, or was damaged and couldn't be kept under another name. It stays as it is, and nothing is saved
     /// this time.
     Locked,
@@ -708,15 +711,20 @@ impl Settings {
         tidy(&mut self.server, SERVER_LENGTH, d.server);
     }
 
+    /// With the seal on what was earned at the top.
     fn to_text(&self) -> String {
+        let text = self.to_lines();
+        format!("# Zoomer settings. Delete this file to start over.\n{}{text}", earned::seal(&text))
+    }
+
+    fn to_lines(&self) -> String {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         // One line for each car that has something on. `wearing` is what shows in the chosen one, which is all that versions
         // before 0.3.0 know.
         let looks: String = self.looks.cars().map(|(car, wear)| format!("wearing_{} = \"{}\"\n", car_key(car), wear.to_text())).collect();
         let later: String = self.later.iter().map(|l| format!("{l}\n")).collect();
         format!(
-            "# Zoomer settings. Delete this file to start over.\n\
-             introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\ncasino = {}\ncasino_evening = \"{}\"\nodd_job = {}\n\
+            "introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\ncasino = {}\ncasino_evening = \"{}\"\nodd_job = {}\n\
              bought = \"{}\"\nwearing = \"{}\"\n{looks}emotes = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\ndaily = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\ncut_up_best = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
@@ -972,6 +980,7 @@ impl Settings {
                     had_each = true;
                     each.extend(unquote(value).map(|v| (car, Wear::from_text(&v))));
                 }
+                earned::SEAL => {}
                 name if s.later.len() < 100 && shop::is_key(name) && !value.contains(char::is_control) => s.later.push(format!("{name} = {value}")),
                 _ => {}
             }
@@ -1001,25 +1010,29 @@ impl Settings {
     /// What is in the file. A damaged one is kept under another name before anything is written. One that can't be read may
     /// be fine, so it stays where it is, and the next start finds it.
     fn load(path: &Path) -> Self {
-        let mut names = (1..1000).map(|n| format!("settings-damaged-{n}.toml")).map(|name| (path.with_file_name(&name), name));
-        let (found, kept) = match read_patiently(path) {
+        let (found, trouble) = match read_patiently(path) {
             Ok(None) => return Self::default(),
             Ok(Some(bytes)) => {
-                let found = Self::from_text(&String::from_utf8_lossy(&bytes));
-                if !is_damaged(&bytes) {
+                let text = String::from_utf8_lossy(&bytes);
+                let restored = earned::restored(&text, path);
+                let found = Self::from_text(restored.as_deref().unwrap_or(&text));
+                let damaged = is_damaged(&bytes);
+                if !damaged && restored.is_none() {
                     return found;
                 }
+                let what = if damaged { "damaged" } else { "changed" };
+                let mut names = (1..1000).map(|n| format!("settings-{what}-{n}.toml")).map(|name| (path.with_file_name(&name), name));
                 // The same one may have been here at the last start already.
                 let free = names.find(|(to, _)| !to.exists() || fs::read(to).is_ok_and(|old| old == bytes));
-                (found, free.filter(|(to, _)| fs::write(to, &bytes).is_ok()))
+                let kept = free.filter(|(to, _)| fs::write(to, &bytes).is_ok());
+                (found, kept.map_or(Trouble::Locked, |(_, name)| if damaged { Trouble::Kept(name) } else { Trouble::Changed(name) }))
             }
             Err(e) => {
                 eprintln!("Could not read {}: {e}", path.display());
-                (Self::default(), None)
+                (Self::default(), Trouble::Locked)
             }
         };
-        let trouble = kept.map_or(Trouble::Locked, |(_, name)| Trouble::Kept(name));
-        eprintln!("The settings were damaged or could not be read: {trouble:?}");
+        eprintln!("The settings were damaged, changed or could not be read: {trouble:?}");
         Self { trouble: Some(trouble), ..found }
     }
 }
@@ -1089,7 +1102,7 @@ pub fn own_folder() -> Option<PathBuf> {
 
 /// Writes a new file next to the old one and swaps them, so a crash or power cut
 /// leaves either the old settings or the new ones.
-fn write_file(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn write_file(path: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -1119,6 +1132,8 @@ pub struct Store {
     path: Option<PathBuf>,
     /// See `Trouble::Locked`. The path stays, as everything else that a player keeps is next to it.
     locked: bool,
+    /// What is in the file has no seal yet, or nothing to go back to, so it is saved without waiting for a change.
+    open: bool,
     saved: Settings,
     seen: Settings,
     wait: f32,
@@ -1128,14 +1143,24 @@ pub struct Store {
 
 impl Store {
     pub fn open(use_file: bool) -> (Self, Settings) {
-        let path = if use_file { own_folder().map(|f| f.join("settings.toml")) } else { None };
+        Self::at(if use_file { own_folder().map(|f| f.join("settings.toml")) } else { None })
+    }
+
+    fn at(path: Option<PathBuf>) -> (Self, Settings) {
         let settings = path.as_deref().map(Settings::load).unwrap_or_default();
+        let locked = settings.trouble == Some(Trouble::Locked);
+        let text = path.as_deref().filter(|_| !locked).and_then(|p| Some((fs::read(p).ok()?, p)));
+        let open = text.is_some_and(|(bytes, p)| {
+            let text = String::from_utf8_lossy(&bytes);
+            !earned::is_sealed(&text) || !earned::is_kept(&text, p)
+        });
         let store = Self {
             path,
-            locked: settings.trouble == Some(Trouble::Locked),
+            locked,
+            open,
             saved: settings.clone(),
             seen: settings.clone(),
-            wait: 0.0,
+            wait: if open { SAVE_DELAY } else { 0.0 },
             writer: None,
         };
         (store, settings)
@@ -1151,6 +1176,7 @@ impl Store {
         let Some((settings, writer)) = self.writer.take() else { return };
         if writer.join().unwrap_or(false) {
             self.saved = settings;
+            self.open = false;
         } else {
             self.wait = self.wait.max(TRY_AGAIN);
         }
@@ -1166,9 +1192,11 @@ impl Store {
         let mut clean = settings.clone();
         clean.clamp();
         let writer = std::thread::spawn(move || {
-            let done = write_file(&path, &clean.to_text());
-            if let Err(e) = &done {
-                eprintln!("Could not save {}: {e}", path.display());
+            let text = clean.to_text();
+            let done = write_file(&path, &text);
+            match &done {
+                Ok(()) => earned::keep(&text, &path),
+                Err(e) => eprintln!("Could not save {}: {e}", path.display()),
             }
             done.is_ok()
         });
@@ -1197,7 +1225,7 @@ pub(crate) fn save(
     }
     if quitting {
         // Also right after a save that failed, as this is the last chance.
-        if *settings != store.saved {
+        if store.open || *settings != store.saved {
             store.save(&settings);
             store.finish();
         }
@@ -1207,7 +1235,7 @@ pub(crate) fn save(
         if busy {
             store.wait = store.wait.max(0.05);
         }
-        if store.wait <= 0.0 && *settings != store.saved {
+        if store.wait <= 0.0 && (store.open || *settings != store.saved) {
             store.save(&settings);
         }
     }
@@ -1528,6 +1556,80 @@ mod tests {
         fs::create_dir(&path).unwrap();
         assert_eq!(Settings::load(&path).trouble, Some(Trouble::Locked));
         assert!(path.is_dir() && !path.with_file_name("settings-damaged-2.toml").exists());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn points_come_from_the_game_and_nobody_honest_loses_any() {
+        let folder = std::env::temp_dir().join(format!("zoomer-seal-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("settings.toml");
+        let kept = folder.join(earned::FILE);
+        let points = |found: &Settings| (found.style_points, found.trouble.is_some());
+        let save = |s: &Settings| {
+            let (mut store, _) = Store::open(false);
+            store.path = Some(path.clone());
+            store.save(s);
+            store.finish();
+        };
+        // Written before there was a seal: all of it counts, and so it does on a new computer.
+        let rich = Settings { style_points: 900, ..unusual() };
+        fs::write(&path, rich.to_lines()).unwrap();
+        assert_eq!(Settings::load(&path), rich);
+        save(&rich);
+        assert_eq!(Settings::load(&path), rich);
+        let good = fs::read_to_string(&path).unwrap();
+        // One from before the seal gets it as soon as the game starts, without anything else being changed.
+        fs::write(&path, rich.to_lines()).unwrap();
+        fs::remove_file(&kept).unwrap();
+        for opens in [true, false] {
+            let (store, settings) = Store::at(Some(path.clone()));
+            assert_eq!(store.open, opens);
+            let mut app = App::new();
+            app.init_resource::<Time<Real>>().add_message::<AppExit>().insert_resource(settings).insert_resource(store).add_plugins(plugin);
+            app.world_mut().write_message(AppExit::Success);
+            app.update();
+            assert!(earned::is_sealed(&fs::read_to_string(&path).unwrap()) && kept.exists());
+        }
+        // Typed in, with or without the seal, and as a second line. Everything else in the file is the player's to change.
+        let typed = good.replace("style_points = 900", "style_points = 99999").replace("music = ", "music = 0");
+        let bare: String = typed.lines().filter(|l| !l.starts_with("seal")).map(|l| format!("{l}\r\n")).collect();
+        for text in [typed.clone(), bare, format!("{good}style_points = 99999\n"), good.replace("unlocked = \"", "unlocked = \"rocket ")] {
+            fs::write(&path, text).unwrap();
+            let found = Settings::load(&path);
+            assert!(points(&found) == (900, true) && found.unlocked == rich.unlocked && found.bought == rich.bought && found.plate == rich.plate);
+        }
+        assert_eq!(fs::read_to_string(folder.join("settings-changed-1.toml")).unwrap(), typed);
+        let louder = good.replace("master = ", "master = 0").replace('\n', "\r\n");
+        fs::write(&path, louder).unwrap();
+        assert_eq!(points(&Settings::load(&path)), (900, false));
+        // Half of the file, or nothing but zeros after a power cut, still leaves what was earned.
+        for text in [&good[..good.find("bought").unwrap()], "\0\0\0\0"] {
+            fs::write(&path, text).unwrap();
+            let found = Settings::load(&path);
+            assert!(points(&found) == (900, true) && found.bought == rich.bought && found.bests == rich.bests);
+        }
+        // An older version has played on. It puts the line it doesn't know at the end.
+        let line = good.lines().find(|l| l.starts_with("seal")).unwrap();
+        let older = Settings { style_points: 1500, later: vec![line.into()], ..rich.clone() };
+        fs::write(&path, older.to_lines()).unwrap();
+        assert_eq!(points(&Settings::load(&path)), (1500, false));
+        // An older backup, sealed as it is, and one that comes to a computer where the game has been started already.
+        save(&Settings { style_points: 20, ..default() });
+        fs::write(&path, &good).unwrap();
+        assert_eq!(Settings::load(&path), rich);
+        // The copy is gone or broken: nothing to go back to, so what is there counts.
+        for copy in [None, Some("style_points = 5")] {
+            let _ = fs::remove_file(&kept);
+            copy.inspect(|c| fs::write(&kept, c).unwrap());
+            fs::write(&path, rich.to_lines()).unwrap();
+            assert_eq!(Settings::load(&path), rich);
+        }
+        // Whoever deletes the file starts over.
+        save(&rich);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(Settings::load(&path), Settings::default());
         fs::remove_dir_all(folder).unwrap();
     }
 

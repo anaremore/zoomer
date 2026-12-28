@@ -575,12 +575,20 @@ fn receive(
     shown: Res<State<Screen>>,
     mut ahead: ResMut<crate::scene::Ahead>,
     mut browser: Local<Option<Browser>>,
+    mut friends: ResMut<crate::friends::Friends>,
 ) {
     let session = &mut *session;
     let flag = |on: bool, bit: u8| if on { bit } else { 0 };
     online.0.signals =
         flag(signals.horn, protocol::HORN) | flag(signals.siren, protocol::SIREN);
     for request in requests.read() {
+        // Others would see them come and go otherwise.
+        if matches!(request, Request::Create | Request::Open { .. } | Request::Join(_) | Request::Unlock { .. } | Request::Invited { .. })
+            && let Some(why) = friends.bypass_change_detection().banned()
+        {
+            session.error = Some(why.says());
+            continue;
+        }
         online.0.request(request, &settings, session);
         if let (Request::Knock(password), Some(browser)) = (request, &mut *browser) {
             browser.knock(password.clone(), &mut session.listing);

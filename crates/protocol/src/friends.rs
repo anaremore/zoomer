@@ -87,6 +87,9 @@ pub enum Word {
     Go { number: u32, way: Result<Way, NoWay> },
     /// The same player is here with another game, which gets everything from now on.
     Elsewhere,
+    /// The server's owner banned them, so there is no use in going to a lobby. Nothing comes after it. Games before
+    /// 0.5.3 don't understand it and hear of it in the lobby.
+    Banned(crate::Refusal),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -101,6 +101,28 @@ async fn nobody_gets_in_as_somebody_else() {
     table.close().await;
 }
 
+/// So that they never show up in a lobby. Everybody else gets in as always.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_is_banned_hears_of_it_before_they_go_anywhere() {
+    use crate::reports::{Effect, Order, Reports};
+    let (folder, password) = (Folder::new("banned"), Password("a long password".into()));
+    let [robin, sam] = [(); 2].map(|()| Identity::new().unwrap());
+    {
+        let reports = Reports::open(&folder.file(), password.clone(), 0, None).unwrap();
+        assert!(matches!(reports.follow(&Order::Ban { who: who(&robin), days: 0, why: None }), Effect::Out(..)));
+        // The clerk writes it in the background.
+        let written = folder.file().with_file_name("reports.json");
+        assert!((0..500).any(|_| std::fs::read(&written).is_ok_and(|b| !b.is_empty()) || { std::thread::sleep(Duration::from_millis(10)); false }));
+    }
+    let table = Table::with(&folder, crate::Config { reports: password, ..Default::default() }).await;
+    let mut guest = Guest::meet(&table, &robin, &[]).await;
+    assert!(matches!(guest.hear().await, Some(Word::Banned(Refusal::BannedFor { month: 0, day: 0, .. }))));
+    assert_eq!(guest.hear().await, None);
+    let mut guest = Guest::meet(&table, &sam, &[]).await;
+    assert_eq!(guest.ask(Wish::Invite([0; 16])).await, Some(Word::Asked { tie: [0; 16], sent: false }));
+    table.close().await;
+}
+
 /// What one player hears of another who does this, that and the other thing.
 #[test]
 fn a_friend_who_hides_or_blocks_looks_exactly_like_one_who_is_away() {

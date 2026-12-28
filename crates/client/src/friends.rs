@@ -113,6 +113,8 @@ pub struct Friends {
     wanted: bool,
     /// It said that there is no use, until the page is opened again.
     closed: bool,
+    /// The server's owner banned the player there.
+    banned: Option<protocol::Refusal>,
     /// What the ties we showed stand for, and for which version of the book.
     ties: HashMap<Tie, Code>,
     tied: Option<u32>,
@@ -251,6 +253,13 @@ impl Friends {
         }
     }
 
+    /// Why there is no use in going to a lobby, if so. It asks the server again meanwhile, as that may be over.
+    pub fn banned(&mut self) -> Option<protocol::Refusal> {
+        let why = self.banned.take()?;
+        (self.closed, self.visit, self.state) = (false, None, Contact::Off);
+        Some(why)
+    }
+
     fn did(&mut self, result: Result<(), &'static str>, done: &str) -> bool {
         let fine = result.is_ok();
         self.problem = result.err().map(Into::into);
@@ -384,7 +393,7 @@ impl Friends {
 
     fn move_to(&mut self, server: &str) {
         self.server = Some(server.to_owned());
-        self.closed = false;
+        (self.closed, self.banned) = (false, None);
         self.hang_up();
         self.password = None;
     }
@@ -495,6 +504,7 @@ impl Friends {
                     Err(why) => self.problem = Some(why.text().into()),
                 }
             }
+            Word::Banned(why) => self.banned = Some(why),
             Word::Knocked(_) | Word::Met(_) | Word::Letter(_) | Word::Posted(_) | Word::Elsewhere => {}
         }
     }
