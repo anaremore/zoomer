@@ -20,6 +20,8 @@ pub enum Spot {
     Arrow(Id, i32),
     /// The bar of a slider.
     Track(Id),
+    /// What is typed in a field, from this letter on. Clicking it puts the caret there.
+    Letters(Id, usize),
     Live(Live),
     /// Can be clicked while the game goes on. The numbers are up to whoever draws them.
     Button(u8),
@@ -379,9 +381,28 @@ pub fn panel(width: f32) -> El {
     .edge(ACCENT)
 }
 
-/// Builds rows that know whether they have focus.
+/// What is typed in a field that has focus, with the caret in it and `after` letters behind that. About `fits` letters
+/// have room: of a longer text the part around the caret shows.
+pub fn typed(id: Id, text: &str, after: usize, size: f32, fits: usize) -> (JustifyContent, [El; 3]) {
+    let count = text.chars().count();
+    let after = after.min(count);
+    let before: String = text.chars().take(count - after).collect();
+    let to_end = count > fits && count - after > fits / 5;
+    let rest = text.chars().skip(count - after).take(if to_end { fits * 4 / 5 } else { after }).collect::<String>();
+    // It takes no room, so that no letter moves when it does.
+    let (left, right) = if after == 0 { (1, -4) } else { (-1, -2) };
+    let margin = UiRect { left: px(left), right: px(right), ..default() };
+    let caret = El::new(Node { width: px(3), height: px(28), margin, flex_shrink: 0.0, ..default() });
+    (if to_end { JustifyContent::End } else { JustifyContent::Start }, [
+        bold(before, size, CREAM).spot(Spot::Letters(id, 0)),
+        caret.fill(PINK).spot(Spot::Live(Live::Caret)),
+        bold(rest, size, CREAM).spot(Spot::Letters(id, count - after)),
+    ])
+}
+
+/// Builds rows that know whether they have focus, and how many letters are behind the caret.
 #[derive(Clone, Copy)]
-pub struct Rows(pub Option<Id>);
+pub struct Rows(pub Option<Id>, pub usize);
 
 impl Rows {
     pub fn focused(self, id: Id) -> bool {
@@ -502,38 +523,25 @@ impl Rows {
 
     /// Type straight into it while it has focus.
     pub fn field(self, id: Id, label: &str, text: &str, hint: &str, width: f32) -> El {
-        let shown = if text.is_empty() && !self.focused(id) {
-            medium(hint, 25.0, DIM)
+        let (side, shown) = if self.focused(id) {
+            let (side, shown) = typed(id, text, self.1, 25.0, (width / 14.0) as usize);
+            (side, shown.to_vec())
+        } else if text.is_empty() {
+            (JustifyContent::Start, vec![medium(hint, 25.0, DIM)])
         } else {
-            bold(text, 25.0, CREAM)
+            (JustifyContent::Start, vec![bold(text, 25.0, CREAM).spot(Spot::Letters(id, 0))])
         };
-        let mut inside = El::new(Node {
+        let inside = El::new(Node {
             width: px(width),
             height: px(42),
             padding: UiRect::axes(px(12), px(0)),
             align_items: AlignItems::Center,
-            // The end being typed stays visible when the text is too long.
-            justify_content: if self.focused(id) && text.chars().count() as f32 * 14.0 > width {
-                JustifyContent::End
-            } else {
-                JustifyContent::Start
-            },
+            justify_content: side,
             overflow: Overflow::clip(),
             ..default()
         })
         .fill(if self.focused(id) { INK } else { EMPTY })
-        .kids([shown]);
-        if self.focused(id) {
-            inside = inside.kids([El::new(Node {
-                width: px(3),
-                height: px(28),
-                margin: UiRect::left(px(3)),
-                flex_shrink: 0.0,
-                ..default()
-            })
-            .fill(PINK)
-            .spot(Spot::Live(Live::Caret))]);
-        }
+        .kids(shown);
         self.setting(id, label, [inside])
     }
 }

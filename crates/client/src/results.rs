@@ -490,7 +490,7 @@ pub fn all_buttons(buttons: &[Button], wide: usize, rows: Rows) -> Vec<El> {
 
 /// The whole of it, on the right, where the film leaves room.
 pub fn card(s: &Sheet, focus: Option<Id>) -> El {
-    let rows = Rows(focus);
+    let rows = Rows(focus, 0);
     let whole = El::new(Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() });
     if s.putts {
         // Under the card with the strokes.

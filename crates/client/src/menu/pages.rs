@@ -8,7 +8,7 @@ use wheel::Telemetry;
 
 use super::{
     BOARD_ROWS, FRIEND_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, events, goods, lobby_id, party,
-    ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, signal_icon, space, spring, talking},
+    ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, signal_icon, space, spring, talking, typed},
 };
 use crate::{
     NO_TRAFFIC, SPACINGS,
@@ -72,7 +72,7 @@ impl View<'_> {
 }
 
 pub fn build(v: &View) -> El {
-    let rows = Rows(v.menu.focus);
+    let rows = Rows(v.menu.focus, v.menu.after());
     // Everywhere else on the screen than the other pages, and the film can be seen behind it.
     if v.page == Page::Finish {
         let run = || v.run.map(|r| crate::highway::card(r, v.menu.focus));
@@ -1326,23 +1326,18 @@ fn board(v: &View, rows: Rows) -> Vec<El> {
             key(Id::Key(c), shown.into(), 74.0)
         }))
     });
+    let (side, shown) = typed(board.field, &text, 0, 32.0, 34);
     let typed = El::new(Node {
         width: px(794),
         height: px(58),
         padding: UiRect::axes(px(14), px(0)),
         align_items: AlignItems::Center,
-        // The end stays in view.
-        justify_content: if text.chars().count() > 34 { JustifyContent::End } else { JustifyContent::Start },
+        justify_content: side,
         overflow: Overflow::clip(),
         ..default()
     })
     .fill(INK)
-    .kids([
-        bold(text, 32.0, CREAM),
-        El::new(Node { width: px(3), height: px(28), margin: UiRect::left(px(3)), flex_shrink: 0.0, ..default() })
-            .fill(PINK)
-            .spot(Spot::Live(Live::Caret)),
-    ]);
+    .kids(shown);
     let last = line(6.0).kids([
         key(Id::Shift, if board.capitals { "abc" } else { "ABC" }.into(), 154.0),
         key(Id::Key(' '), "Space".into(), 314.0),

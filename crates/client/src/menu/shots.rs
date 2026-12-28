@@ -619,8 +619,8 @@ fn drop_in(w: &mut World, strokes: &[u32; 9]) {
 
 fn script() -> Vec<Step> {
     use KeyCode::{
-        ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Enter,
-        Escape, KeyB, KeyF, KeyQ, KeyS, KeyT, Tab as TabKey,
+        ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Delete, End, Enter,
+        Escape, Home, KeyB, KeyF, KeyQ, KeyS, KeyT, Tab as TabKey,
     };
     const UP: Step = Key(ArrowUp);
     const DOWN: Step = Key(ArrowDown);
@@ -1851,6 +1851,26 @@ fn script() -> Vec<Step> {
         Check("typing goes into the field", |w| {
             settings(w).player_name == "Playerernbe" && settings(w).effects == crate::Effects::Full
         }),
+        LEFT,
+        LEFT,
+        LEFT,
+        Type("r"),
+        Check("the arrows move the caret in it", |w| settings(w).player_name == "Playererrnbe" && focus(w) == Some(Id::Name)),
+        Shot("settings-caret"),
+        Key(Delete),
+        RIGHT,
+        Key(Backspace),
+        Check("and both ways to erase work there", |w| settings(w).player_name == "Playererre"),
+        Key(Home),
+        Type("b"),
+        Key(End),
+        Type("b"),
+        Check("to its beginning and its end", |w| settings(w).player_name == "bPlayererreb"),
+        Do(|w| click_letter(w, Id::Name, 3)),
+        Release,
+        Type("n"),
+        Check("a click puts it between two letters", |w| settings(w).player_name == "bPlnayererreb"),
+        Do(|w| w.resource_mut::<Settings>().player_name = "Playerernbe".into()),
         DOWN,
         Type("rn"),
         Check("the plate takes what is typed", |w| settings(w).plate.text() == "FORE 1RN"),
@@ -3843,9 +3863,6 @@ fn run(world: &mut World) {
     let Ok(window) = world.query_filtered::<Entity, With<PrimaryWindow>>().single(world) else {
         return;
     };
-    let mouse = |world: &mut World, state| {
-        world.write_message(MouseButtonInput { button: MouseButton::Left, state, window });
-    };
     if world.get::<Window>(window).is_some_and(|w| w.focused) {
         println!("note: this window has the keyboard focus");
     }
@@ -3897,6 +3914,21 @@ fn run(world: &mut World) {
             script.frames = 0;
         }
     }
+}
+
+fn mouse(world: &mut World, state: ButtonState) {
+    let Ok(window) = world.query_filtered::<Entity, With<PrimaryWindow>>().single(world) else { return };
+    world.write_message(MouseButtonInput { button: MouseButton::Left, state, window });
+}
+
+/// Clicks before this letter of what is in the field, going by how wide all of them are.
+fn click_letter(world: &mut World, id: Id, letter: usize) {
+    let found = world.query::<(&Spot, &bevy::text::TextLayoutInfo, &ComputedNode, &UiGlobalTransform)>().iter(world).find_map(|(spot, laid, n, t)| {
+        let glyph = laid.glyphs.get(letter).filter(|_| *spot == Spot::Letters(id, 0))?;
+        Some(t.translation + Vec2::new(glyph.position.x - glyph.atlas_info.rect.width() / 2.0 - n.size.x / 2.0, 0.0))
+    });
+    world.resource_mut::<Menu>().fake_cursor = found;
+    mouse(world, ButtonState::Pressed);
 }
 
 /// Press and release at once.

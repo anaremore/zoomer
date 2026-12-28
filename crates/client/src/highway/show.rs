@@ -438,7 +438,7 @@ pub fn card(it: &Report, focus: Option<Id>) -> El {
     if it.buttons.is_empty() {
         all = all.kids([rule(), medium("That was the last one. Results are next", 23.0, CREAM)]);
     } else {
-        let mut buttons = column(6.0).kids(results::all_buttons(&it.buttons, 1, Rows(focus)));
+        let mut buttons = column(6.0).kids(results::all_buttons(&it.buttons, 1, Rows(focus, 0)));
         buttons.node.margin = UiRect::top(px(14));
         all = all.kids([buttons]);
     }

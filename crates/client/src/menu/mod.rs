@@ -21,6 +21,7 @@ use bevy::{
     input::{ButtonState, keyboard::KeyboardInput, mouse::MouseWheel},
     clipboard::Clipboard,
     prelude::*,
+    text::TextLayoutInfo,
     ui::UiGlobalTransform,
     window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode},
 };
@@ -663,6 +664,8 @@ pub struct Menu {
     /// Address of a server being typed.
     host: String,
     board: Option<Board>,
+    /// The field with the caret, and how many letters are behind it. See `after`.
+    caret: (Option<Id>, usize),
     /// Room code being typed.
     code: String,
     /// License plate as it is being typed, spaces at the end and all.
@@ -745,6 +748,7 @@ impl Menu {
             password: String::new(),
             host: String::new(),
             board: None,
+            caret: (None, 0),
             code: String::new(),
             plate: String::new(),
             pressed: None,
@@ -888,6 +892,11 @@ impl Menu {
     /// The field that takes what is typed.
     pub fn typing(&self) -> Option<Id> {
         self.board.map(|b| b.field).or(self.focus.filter(|f| is_field(*f)))
+    }
+
+    /// How many letters are behind the caret. The letters on the screen always go to the end.
+    fn after(&self) -> usize {
+        if self.board.is_none() && self.caret.0.is_some() && self.caret.0 == self.typing() { self.caret.1 } else { 0 }
     }
 
     /// The next button that is pressed belongs to the settings.
@@ -1950,7 +1959,7 @@ impl Ctx<'_> {
                 }
             }
             Id::Key(c) => self.enter(c),
-            Id::Erase => drop(self.field().map(|(text, ..)| text.pop())),
+            Id::Erase => self.erase(),
             Id::Shift => self.menu.board.iter_mut().for_each(|b| b.capitals ^= true),
             Id::Done => {
                 if let Some(board) = self.menu.board.take() {
@@ -2297,6 +2306,7 @@ impl Ctx<'_> {
             }
             _ => {}
         }
+        self.keep_caret();
         text.chars().take(300).for_each(|c| self.enter(c));
     }
 
@@ -2396,13 +2406,64 @@ impl Ctx<'_> {
     /// Types one character, if it fits.
     fn enter(&mut self, c: char) {
         let c = if self.menu.board.is_some_and(|b| b.capitals) { c.to_ascii_uppercase() } else { c };
+        let after = self.menu.after();
         if let Some((text, length, fits)) = self.field()
             && let Some(c) = fits(c)
             && text.chars().count() < length
         {
-            text.push(c);
+            text.insert(caret(text, after), c);
         }
     }
+
+    /// Takes away the letter before the caret.
+    fn erase(&mut self) {
+        let after = self.menu.after();
+        if let Some((text, ..)) = self.field()
+            && let Some((at, _)) = text[..caret(text, after)].char_indices().next_back()
+        {
+            text.remove(at);
+        }
+    }
+
+    /// Moves the caret, or takes away the letter behind it. False if the key does nothing of that here.
+    fn edit(&mut self, key: KeyCode, far: bool) -> bool {
+        if self.menu.board.is_some() {
+            return false;
+        }
+        let after = self.menu.after();
+        let Some((text, ..)) = self.field() else { return false };
+        let count = text.chars().count();
+        let to = match key {
+            KeyCode::Home => count,
+            KeyCode::End => 0,
+            KeyCode::ArrowLeft if far && after < count => count,
+            KeyCode::ArrowRight if far && after > 0 => 0,
+            KeyCode::ArrowLeft if after < count => after + 1,
+            KeyCode::ArrowRight | KeyCode::Delete if after > 0 => {
+                if key == KeyCode::Delete {
+                    text.remove(caret(text, after));
+                }
+                after - 1
+            }
+            KeyCode::Delete => 0,
+            _ => return false,
+        };
+        self.menu.caret = (self.menu.typing(), to);
+        true
+    }
+
+    /// The caret is at the end of a field that was just entered, and never before its beginning.
+    fn keep_caret(&mut self) {
+        let after = self.menu.after();
+        let count = self.field().map_or(0, |(text, ..)| text.chars().count());
+        self.menu.caret = (self.menu.typing(), after.min(count));
+    }
+}
+
+/// Where in the text the caret is, with so many letters behind it.
+fn caret(text: &str, after: usize) -> usize {
+    let Some(last) = after.checked_sub(1) else { return text.len() };
+    text.char_indices().rev().nth(last).map_or(0, |(at, _)| at)
 }
 
 /// The device before or after this one. The first is the system's choice, and the
@@ -2518,6 +2579,7 @@ pub fn drive(
     mut wheeled: MessageReader<MouseWheel>,
     window: Query<&Window, With<PrimaryWindow>>,
     spots: Query<(&Spot, &ComputedNode, &UiGlobalTransform)>,
+    letters: Query<Letters>,
     mut wheel_before: Local<Vec<usize>>,
     mut cursor_before: Local<Option<Vec2>>,
     mut idle: Local<f32>,
@@ -2679,6 +2741,7 @@ pub fn drive(
         }
     } else if page == ctx.menu.drawn && ctx.menu.deaf <= 0.0 {
         // Until a new page has been laid out there is nothing to act on.
+        ctx.keep_caret();
         let area = |node: &ComputedNode, at: &UiGlobalTransform| {
             Rect::from_center_size(at.translation, node.size)
         };
@@ -2693,6 +2756,11 @@ pub fn drive(
 
         if let Some(at) = cursor {
             point(&mut ctx, &mouse, &items, &spots, at, cursor_moved, &area);
+            let field = ctx.menu.pressed.filter(|id| is_field(*id) && mouse.just_pressed(MouseButton::Left));
+            if let Some(before) = field.and_then(|id| letter_at(&letters, id, at.x)) {
+                let count = ctx.field().map_or(0, |(text, ..)| text.chars().count());
+                ctx.menu.caret = (field, count.saturating_sub(before));
+            }
         }
         let turned: f32 = wheeled.read().map(|w| w.y).sum();
         if matches!(page, Some(Page::Door | Page::Shop | Page::Records | Page::Friends | Page::Blocked)) && turned != 0.0 && !ctx.menu.automated {
@@ -2769,6 +2837,29 @@ pub fn drive(
     ctx.menu.open = ctx.page().is_some_and(|p| p != Page::Finish) || finish && ctx.game.backdrop;
 }
 
+/// The words of a field, and how they are laid out.
+type Letters = (&'static Spot, &'static Text, &'static TextLayoutInfo, &'static ComputedNode, &'static UiGlobalTransform);
+
+/// How many letters of the field are before this place. The nearest gap between two counts.
+fn letter_at(letters: &Query<Letters>, id: Id, x: f32) -> Option<usize> {
+    let mut gaps = Vec::new();
+    for (spot, text, laid, node, at) in letters {
+        let Spot::Letters(field, first) = *spot else { continue };
+        if field != id {
+            continue;
+        }
+        let (left, count) = (at.translation.x - node.size.x / 2.0, text.0.chars().count());
+        gaps.push((left + laid.size.x, first + count));
+        for n in 0..count {
+            let glyph = laid.glyphs.get(n).filter(|_| laid.glyphs.len() == count);
+            // Where two letters are drawn as one, all count as equally wide.
+            let along = glyph.map_or(laid.size.x * n as f32 / count as f32, |g| g.position.x - g.atlas_info.rect.width() / 2.0 - g.atlas_info.offset.x);
+            gaps.push((left + along, first + n));
+        }
+    }
+    gaps.into_iter().min_by(|a, b| (a.0 - x).abs().total_cmp(&(b.0 - x).abs())).map(|g| g.1)
+}
+
 /// The mouse: hovering focuses, clicking chooses, and sliders can be dragged.
 fn point(
     ctx: &mut Ctx,
@@ -2832,13 +2923,15 @@ fn point(
 fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
     if ctx.menu.typing().is_some() {
         if key.key_code == KeyCode::Backspace {
-            if let Some((text, ..)) = ctx.field() {
-                if shortcut {
-                    text.clear();
-                } else {
-                    text.pop();
-                }
+            if !shortcut {
+                ctx.erase();
+            } else if let Some((text, ..)) = ctx.field() {
+                text.clear();
+                ctx.keep_caret();
             }
+            return;
+        }
+        if ctx.edit(key.key_code, shortcut) {
             return;
         }
         if shortcut && key.key_code == KeyCode::KeyV && !key.repeat {
@@ -3033,7 +3126,7 @@ pub fn draw(
 
 /// Moves the live input display and blinks the text cursor.
 fn live(
-    controls: Res<Controls>,
+    (controls, menu): (Res<Controls>, Res<Menu>),
     (settings, labels): (Res<Settings>, Res<Labels>),
     voice: Res<Voice>,
     time: Res<Time<Real>>,
@@ -3062,7 +3155,8 @@ fn live(
                 }
             }
             Live::Caret => {
-                let on = time.elapsed_secs().fract() < 0.6;
+                // It shows while it moves.
+                let on = time.elapsed_secs().fract() < 0.6 || menu.still < 0.4;
                 let height = px(if on { 28 } else { 0 });
                 if node.height != height {
                     node.height = height;

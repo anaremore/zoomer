@@ -6,6 +6,7 @@
 
 ## And also
 
+- Click into what you typed, or use the arrows, Home and End, to change it in the middle.
 - Your own server is still one press away: "Another server". An address you typed before stays as it is.
 - If the server can't be reached or is full, the game says so and that you can play alone.
 - An invitation to somebody else's server asks first. Whoever runs that server can see your IP address.
