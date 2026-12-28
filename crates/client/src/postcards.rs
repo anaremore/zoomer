@@ -409,7 +409,7 @@ pub fn plugin(app: &mut App, list: &str, folder: String, only: &str, films: bool
         .add_systems(Update, look.after(crate::glide::show).before(crate::scene::Draw))
         .add_systems(Update, air.after(crate::epic::smoke::tires).before(crate::epic::puffs::Drawn))
         .add_systems(Last, (hear, notes))
-        .add_systems(Update, guest.after(crate::net::Receive).after(crate::glide::show).before(crate::scene::Draw))
+        .add_systems(Update, guest.after(crate::net::Receive).after(crate::glide::show).before(crate::emotes::run).before(crate::scene::Draw))
         .add_systems(PostUpdate, clear.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
 }
 
@@ -727,7 +727,7 @@ fn take(
     mut settings: ResMut<Settings>,
     canvas: Res<Canvas>,
     (time, tape, groove): (Res<Time<Real>>, Res<FilmTape>, Res<Groove>),
-    (mut pace, mut emotes, session): (ResMut<TimeUpdateStrategy>, ResMut<Emotes>, Res<Session>),
+    (mut pace, mut emotes, mut session): (ResMut<TimeUpdateStrategy>, ResMut<Emotes>, ResMut<Session>),
     mut requests: MessageWriter<Request>,
     (mut exit, warming): (MessageWriter<AppExit>, Res<crate::warm::Warming>),
     mut events: MessageWriter<GameEvent>,
@@ -972,6 +972,10 @@ fn take(
         // Whatever it is, they have it here. Nothing of this is saved.
         let what = if let Choice::Dance(d) = what { protocol::Emote::Dance(d) } else { what.emote(&settings) };
         emotes.me = Some(Shown::new(what, &groove, game.world.foot.is_some()));
+        // Whoever sits in the same car does it too, to see it from there.
+        if card.beside.is_some() {
+            session.emoted = session.remotes.iter().map(|r| (r.id, Some(what))).collect();
+        }
     }
     if film && (begins..ends).contains(&frame) {
         if frame == begins && let Some(tape) = &tape.0 {

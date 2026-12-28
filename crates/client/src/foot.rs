@@ -19,7 +19,7 @@ use crate::{
     binds::{Action, Names},
     doors::{entry, swing::{self, Doors}},
     legends, palace, ragdoll::{self, Falls},
-    net::{Session, Status, view::Haze},
+    net::{Session, Status, view::{Haze, lift}},
     people::{
         self, Character, Dice, Slot,
         barks::{Barks, Moment, Who},
@@ -687,7 +687,11 @@ fn figures(
         }
         if let Some(shown) = shown {
             let (t, busy) = (shown.time(), seen.ride.is_some() || stool.is_some() || pace > 0.3);
+            let sits = seen.ride.filter(|r| !r.dark).zip(figure.perch).and_then(|(r, (_, there))| {
+                seat::shows(r.kind, there, &person.frame, r.place, shown.gesture(), t)
+            });
             match (shown.gesture(), shown.emote) {
+                _ if sits.is_some() => want = sits.unwrap_or(want),
                 (Some(gesture), _) => {
                     let show = gestures::stand(gesture, &person.frame, t);
                     want = if busy { gestures::above(&want, &show) } else { show };
@@ -804,11 +808,31 @@ pub struct View {
     inside: bool,
     was: Transform,
     last: Transform,
+    /// How far a passenger looks over to the driver, who shows them something.
+    aside: f32,
 }
 
 const BACK: f32 = 4.3;
 
 impl View {
+    /// Where a passenger looks. When the driver has something to say with their hands, that is over to them as far as it
+    /// takes to see it, unless they look somewhere else on purpose.
+    pub fn over(&mut self, w: &sim::World, session: &Session, emotes: &Emotes, orbit: Vec2, dt: f32) -> Vec2 {
+        let vehicle = lift(w);
+        let host = session.remotes.iter().find(|r| Some(r.ride) == vehicle && r.foot.is_none()).filter(|r| !r.kind.is_bike());
+        let shows = host.and_then(|r| emotes.other(r.id)).is_some_and(|s| s.trick().is_none());
+        let mut want = 0.0;
+        if let (Some(r), Some(foot)) = (host.filter(|_| shows), w.foot) {
+            let side = if crate::garage::fit(r.kind).eye.x > 0.05 { 1.0 } else { -1.0 };
+            let now = sim::wrap(orbit.x - foot.yaw);
+            if now * side > -0.4 {
+                want = side * (0.88 - now * side).max(0.0);
+            }
+        }
+        self.aside += (want - self.aside) * (dt * 5.0).min(1.0);
+        orbit + Vec2::X * self.aside
+    }
+
     /// Moves the camera over from the car to the player and back, instead of cutting.
     /// Those who drive `on_board`, from the seat, see with their own `eyes` how they get there, and out.
     pub fn settle(&mut self, world: &sim::World, mut now: Transform, eyes: Option<(Transform, f32)>, on_board: bool, dt: f32) -> Transform {

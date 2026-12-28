@@ -196,6 +196,7 @@ Lie, a casino in the desert.
 - **Ride along:** walk up to the car of a friend while it stands or rolls slowly, and the same button puts you in the seat next
   to them. A sedan, a taxi, the surf wagon and the bus take three, the Bogetta and the Albatross nobody, and all others one.
   Look around as you like, from inside too, wave, talk, and press it again to get out once the car is slow.
+  When whoever drives makes a gesture, your view goes over to them, unless you look somewhere else.
 - Cars of others only touch yours if contact is on. You can get out and walk, but there are no fists.
 - **Back to the lobby** in the menu ends it for everybody, and only the host has it. Anybody can leave.
 - Whoever does nothing at a meet with others for half an hour is let go.

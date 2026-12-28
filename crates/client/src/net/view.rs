@@ -621,6 +621,8 @@ fn drivers(
             if had == want {
                 if let Ok(mut driver) = drivers.get_mut(driver) {
                     driver.stance = stance(r);
+                    // As far as our own wheel turns for the same curve.
+                    driver.turned = (lift(w) == Some(r.ride)).then_some(r.steered * 3.0);
                     (driver.act, driver.since) =
                         if w.clock > 0.0 { (seat::Act::Drive, w.clock) } else { seat::on_grid(w.time) };
                     if let Some(shown) = emotes.other(r.id) {
@@ -634,14 +636,16 @@ fn drivers(
             }
             commands.entity(driver).despawn();
         }
-        let driver =
-            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, (plate, wear), car, 0);
+        let driver = if within {
+            seat::spawn_within(&mut commands, &mut meshes, &skin.0, r.kind, &player.driver, wear, car)
+        } else {
+            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, (plate, wear), car, 0)
+        };
         let v = w.traffic.vehicles.get(r.ride as usize);
         if v.is_some_and(|v| club.taken(r.ride as usize, v.color).is_some()) {
             commands.entity(driver).insert(Transform::from_xyz(0.0, -crate::rough::crew::LOWER, 0.0));
         }
         if within {
-            commands.entity(driver).insert(Mesh3d(meshes.add(seat::within(r.kind, wear, &player.driver).build())));
             commands.entity(driver).with_children(|inside| {
                 let eye = garage::fit(r.kind).eye;
                 for (gauge, revs) in panels::gauges(r.kind).into_iter().zip([true, false]) {

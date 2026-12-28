@@ -262,7 +262,7 @@ pub fn start(emotes: &mut Emotes, emote: Emote, game: &Game, groove: &Groove, on
     true
 }
 
-fn run(
+pub fn run(
     (time, groove): (Res<Time<Real>>, Res<Groove>),
     game: Res<Game>,
     mut session: ResMut<Session>,

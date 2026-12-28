@@ -104,6 +104,52 @@ pub fn bare(kind: CarKind) -> Shape {
     m
 }
 
+/// One hand of somebody else around the rim, measured from the middle of the wheel.
+pub fn grips(kind: CarKind, side: f32, color: Rgb) -> Shape {
+    let mut m = Shape::new();
+    m.indoors();
+    hand(&mut m, garage::hand(kind, side), side, style(kind).thick, color);
+    m
+}
+
+/// What a hand does that is not on the wheel.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Shows {
+    Open,
+    Fist,
+    Thumb,
+    Finger,
+}
+
+/// The same hand in the air. The wrist is at the origin, the fingers go down, the thumb is in front and the palm faces in.
+pub fn free(shows: Shows, side: f32, color: Rgb) -> Shape {
+    let mut m = Shape::new();
+    m.indoors();
+    let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
+    let dark = shade(color, 0.86);
+    m.sphere(p(0.0, -0.046, 0.002), v(0.017, 0.050, 0.041), (6, 8), |_, _| color);
+    for i in 0..4 {
+        let z = -0.028 + i as f32 * 0.0192;
+        let long = [0.92, 1.0, 0.95, 0.78][i];
+        let straight = shows == Shows::Open || shows == Shows::Finger && i == 0;
+        let points = if straight {
+            // A little apart, and never quite flat.
+            let out = z * 0.35;
+            [p(0.002, -0.078, z), p(0.001, -0.078 - 0.044 * long, z + out * 0.6), p(-0.008, -0.078 - 0.078 * long, z + out)]
+        } else {
+            [p(0.006, -0.082, z), p(-0.026, -0.096, z), p(-0.034, -0.062, z)]
+        };
+        finger(&mut m, points, 0.0094, if i % 2 == 0 { color } else { dark });
+    }
+    let thumb = match shows {
+        Shows::Open => [p(-0.004, -0.024, -0.030), p(-0.008, -0.052, -0.056), p(-0.010, -0.080, -0.068)],
+        Shows::Thumb => [p(-0.004, -0.036, -0.026), p(-0.008, -0.042, -0.056), p(-0.006, -0.032, -0.084)],
+        Shows::Fist | Shows::Finger => [p(-0.010, -0.030, -0.034), p(-0.040, -0.058, -0.030), p(-0.046, -0.074, -0.004)],
+    };
+    finger(&mut m, thumb, if shows == Shows::Thumb { 0.0155 } else { 0.0106 }, color);
+    m
+}
+
 /// A flat bar from the hub to the rim, with an edge above and below.
 fn spoke(m: &mut Shape, angle: f32, (from, to): (f32, f32), (near, far): (f32, f32), z: (f32, f32), color: Rgb) {
     let mut it = Shape::new();

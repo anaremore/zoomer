@@ -1,6 +1,7 @@
 ## What is new
 
 - Ride along at a Car Meet: walk up to a friend's car, get in, and look around from the passenger seat.
+  You see each other's gestures in there.
 - Try the cars that stand out in the open there, eight at the mall and five at the casino.
 - A leaderboard for Downhill, for runs against the clock.
 - Seven new horns: slide whistle, level up, doorbell, ice cream chimes, steel drum, foghorn and flying saucer. If you had the

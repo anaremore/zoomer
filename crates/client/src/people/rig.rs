@@ -438,7 +438,7 @@ pub struct Person {
 struct Lively(Entity, &'static Living, usize);
 
 #[derive(Component)]
-struct Limb(Entity, Joint);
+pub struct Limb(pub Entity, pub Joint);
 
 pub fn plugin(app: &mut App) {
     app.add_systems(PostUpdate, (move_limbs, liven).before(TransformSystems::Propagate));

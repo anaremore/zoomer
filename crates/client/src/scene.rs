@@ -2197,7 +2197,7 @@ fn camera(
     settings: Res<Settings>,
     controls: Res<Controls>,
     time: Res<Time<Real>>,
-    (bass, still, arrivals, doors, playing, falls, session): (Res<Bass>, Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<Falls>, Res<crate::net::Session>),
+    (bass, still, arrivals, doors, playing, falls, session, emotes): (Res<Bass>, Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<Falls>, Res<crate::net::Session>, Res<crate::emotes::Emotes>),
     mut camera: Single<
         (&mut Transform, &mut Projection, Option<&mut MotionBlur>, &mut Print),
         (With<Eye>, Without<SkyDome>),
@@ -2319,7 +2319,8 @@ fn camera(
     }
     if let Some(walker) = &game.world.foot {
         let walker = falls.lies(Key::Me, walker, game.world.life).unwrap_or(*walker);
-        let beside = crate::foot::beside(&game.world, &session, controls.orbit).filter(|_| settings.view.on_board());
+        let orbit = foot.over(&game.world, &session, &emotes, controls.orbit, dt);
+        let beside = crate::foot::beside(&game.world, &session, orbit).filter(|_| settings.view.on_board());
         foot.sits = beside.is_some();
         **transform = beside.unwrap_or_else(|| foot.behind(&game.world, &walker, controls.orbit, dt));
         transform.translation += jitter * if foot.sits { 0.1 } else { 0.4 };
