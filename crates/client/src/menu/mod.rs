@@ -2756,7 +2756,9 @@ pub fn drive(
 
         if let Some(at) = cursor {
             point(&mut ctx, &mouse, &items, &spots, at, cursor_moved, &area);
-            let field = ctx.menu.pressed.filter(|id| is_field(*id) && mouse.just_pressed(MouseButton::Left));
+            // Clicking the label goes to the end of it.
+            let boxed = |id: Id| spots.iter().any(|(spot, node, t)| *spot == Spot::Track(id) && area(node, t).contains(at));
+            let field = ctx.menu.pressed.filter(|id| is_field(*id) && mouse.just_pressed(MouseButton::Left) && boxed(*id));
             if let Some(before) = field.and_then(|id| letter_at(&letters, id, at.x)) {
                 let count = ctx.field().map_or(0, |(text, ..)| text.chars().count());
                 ctx.menu.caret = (field, count.saturating_sub(before));

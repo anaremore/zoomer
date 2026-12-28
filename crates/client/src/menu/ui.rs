@@ -18,7 +18,7 @@ pub enum Spot {
     Item(Id),
     /// Clicking here steps the item by this much instead of choosing it.
     Arrow(Id, i32),
-    /// The bar of a slider.
+    /// The bar of a slider, or the box of a field.
     Track(Id),
     /// What is typed in a field, from this letter on. Clicking it puts the caret there.
     Letters(Id, usize),
@@ -541,6 +541,7 @@ impl Rows {
             ..default()
         })
         .fill(if self.focused(id) { INK } else { EMPTY })
+        .spot(Spot::Track(id))
         .kids(shown);
         self.setting(id, label, [inside])
     }

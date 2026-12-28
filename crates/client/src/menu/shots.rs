@@ -1870,7 +1870,21 @@ fn script() -> Vec<Step> {
         Release,
         Type("n"),
         Check("a click puts it between two letters", |w| settings(w).player_name == "bPlnayererreb"),
-        Do(|w| w.resource_mut::<Settings>().player_name = "Playerernbe".into()),
+        Do(|w| {
+            w.resource_mut::<Settings>().player_name = "Playerernbe".into();
+            w.resource_mut::<Settings>().server = "wss://the-long-way-round-to-the-club.golf.example.com/play".into();
+            w.resource_mut::<Menu>().focus = Some(Id::Server);
+        }),
+        Shot("settings-long-end"),
+        Key(Home),
+        RIGHT,
+        RIGHT,
+        RIGHT,
+        Shot("settings-long-start"),
+        Do(|w| {
+            w.resource_mut::<Settings>().server = "golf.example.com".into();
+            w.resource_mut::<Menu>().focus = Some(Id::Name);
+        }),
         DOWN,
         Type("rn"),
         Check("the plate takes what is typed", |w| settings(w).plate.text() == "FORE 1RN"),
