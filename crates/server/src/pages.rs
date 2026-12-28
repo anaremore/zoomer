@@ -617,7 +617,7 @@ const TRAFFIC: [&str; 4] = ["Light", "Medium", "Heavy", "None"];
 impl Choice {
     /// The courses that have boards, and what they are called here.
     fn courses() -> impl Iterator<Item = (Road, &'static str)> {
-        Road::ALL.into_iter().map(|r| (r, r.name())).chain([(Road::PuttPalace, "Mini Golf"), (Road::CutUp, "Cut Up")])
+        Road::ALL.into_iter().map(|r| (r, r.name())).chain([(Road::PuttPalace, "Mini Golf"), (Road::CutUp, "Cut Up"), (Road::Downhill, "Downhill")])
     }
 
     /// Out of what comes after the `?`. Whatever makes no sense is the usual.
@@ -643,7 +643,7 @@ impl Choice {
     fn plain(self) -> Self {
         let mode = if self.race { sim::Mode::Race } else { sim::Mode::Golf };
         let s = sim::Setup { road: self.road, mode, density: self.density, car: CarKind::default(), harm: self.harm, weather: self.weather, seed: 0 }.plain();
-        let special = matches!(self.road, Road::PuttPalace | Road::CutUp);
+        let special = matches!(self.road, Road::PuttPalace | Road::CutUp | Road::Downhill);
         Self {
             race: s.mode == sim::Mode::Race,
             solo: self.solo || special,

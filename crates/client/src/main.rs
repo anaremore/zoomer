@@ -429,9 +429,9 @@ impl Game {
             seed: self.seed,
         };
         let counts = !self.chase && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
-        // Downhill and the meets have no leaderboards, and that of mini golf is only for golf carts.
+        // The meets have no leaderboards, and that of mini golf is only for golf carts. Down the hill it is one run alone.
         let carts = self.road == Road::PuttPalace && car == CarKind::GolfCart;
-        let counts = counts && (Road::ALL.contains(&self.road) || carts || self.world.is_cut_up() && !self.endless);
+        let counts = counts && (Road::ALL.contains(&self.road) || carts || self.world.is_downhill() && self.mode == Mode::Race || self.world.is_cut_up() && !self.endless);
         self.recorder = counts.then(|| sim::Recorder::new(setup));
         if let Some(run) = &mut self.world.cut {
             run.practice = self.endless;

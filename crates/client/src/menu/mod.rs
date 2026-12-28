@@ -1427,7 +1427,7 @@ impl Ctx<'_> {
             Id::Road => c.road = next(&sim::Road::ALL, c.road, by),
             Id::Mode => {
                 let normal = if sim::Road::ALL.contains(&c.road) { c.road } else { c.before };
-                let all = [(normal, Mode::Golf), (sim::Road::PuttPalace, Mode::Golf), (normal, Mode::Race), (sim::Road::CutUp, Mode::Race)];
+                let all = [(normal, Mode::Golf), (sim::Road::PuttPalace, Mode::Golf), (normal, Mode::Race), (sim::Road::CutUp, Mode::Race), (sim::Road::Downhill, Mode::Race)];
                 (c.road, c.mode) = next(&all, (c.road, c.mode), by);
                 c.before = normal;
             }
@@ -1655,9 +1655,11 @@ impl Ctx<'_> {
             Id::Bots if self.page() == Some(Page::Setup) => {
                 let (most, all) = (i32::from(self.settings.solo.seats()) - 1, protocol::Skill::ALL);
                 let Bots { count, skill } = self.settings.rivals;
-                let now = skill as i32 * most + i32::from(count.max(1)).min(most) - 1;
-                let next = (now + by).rem_euclid(all.len() as i32 * most);
-                self.settings.rivals = Bots { count: (next % most + 1) as u8, skill: all[(next / most) as usize] };
+                // Nobody goes down the hill for the leaderboards. The police are needed.
+                let none = i32::from(self.settings.solo.is_downhill());
+                let now = if count == 0 && none == 1 { 0 } else { skill as i32 * most + i32::from(count.max(1)).min(most) - 1 + none };
+                let next = (now + by).rem_euclid(all.len() as i32 * most + none) - none;
+                self.settings.rivals = if next < 0 { Bots { count: 0, skill } } else { Bots { count: (next % most + 1) as u8, skill: all[(next / most) as usize] } };
             }
             Id::Bots => {
                 let Some(room) = self.session.room.as_ref().filter(|r| r.you == r.host) else { return true };
@@ -2101,16 +2103,21 @@ impl Ctx<'_> {
                 return;
             }
         }
-        // Mini golf and Cut Up have no traffic to choose, so they always count.
-        let ranked = if solo.is_putt() { solo.carts } else { solo.is_cut_up() || self.settings.weekly && !solo.is_apart() };
+        let clock = self.settings.against_clock();
+        // Mini golf, Cut Up and a run against the clock have no traffic to choose, so they always count.
+        let ranked = if solo.is_putt() { solo.carts } else { solo.is_cut_up() || clock || self.settings.weekly && !solo.is_apart() };
         let week = self.boards.layout().filter(|_| ranked);
         if week.is_none() && !self.settings.same_traffic || solo.is_cut_up() {
             self.settings.solo.seed = random_seed();
         }
-        let (setup, car, bot) = (self.settings.solo, self.settings.car, self.menu.bot);
-        if setup.is_getaway() || setup.is_downhill() || setup.road == sim::Road::Casino {
+        let (mut setup, car, bot) = (self.settings.solo, self.settings.car, self.menu.bot);
+        if clock {
+            // Without the ball.
+            setup.mode = Mode::Race;
+        }
+        if setup.is_getaway() || setup.is_downhill() && !clock || setup.road == sim::Road::Casino {
             // Everybody takes a turn, or gets something drawn or dealt, so it needs a referee: see `net::Request::Alone`.
-            let bots = if setup.is_meet() { protocol::Bots { count: 0, ..default() } } else { self.settings.rivals };
+            let bots = if setup.is_meet() { protocol::Bots { count: 0, ..default() } } else { protocol::Bots { count: self.settings.rivals.count.max(1), ..self.settings.rivals } };
             self.requests.write(Request::Alone(setup, bots));
             return;
         }

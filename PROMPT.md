@@ -812,7 +812,8 @@ below). Sharing between servers is still a plan.
   Mini golf is for golf carts, ranked by strokes, and time breaks a tie. Cut Up is ranked by points, on one board
   for cars and one for motorcycles. Its runs are short, so a week has 64 layouts for it that come one after the other
   (`Week::next_run`): too many to learn by heart, and too few to look for a lucky one. "Drive this" takes that of the run.
-  Getaway and Downhill have none yet.
+  Downhill has one too, for a run alone against the clock ("Others" set to None): one plain run, no rounds and no
+  twists, in a car of one's own. Getaway has none yet.
 - Finished rounds wait on the player's disk, apart for each server, until it has answered.
 - Players show their name, are "name hidden", or are off the boards (Settings, Player).
   Name is the default. That choice is a card signed by the player, and the newest one

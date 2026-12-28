@@ -306,6 +306,8 @@ fn mode_of(s: &MatchSetup) -> &'static str {
 pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let Some(room) = v.room() else { return vec![] };
     let (s, house, host) = (&room.setup, &v.session.house, room.you == room.host);
+    // For guests there are no arrows at all.
+    let fact = if host { pages::among } else { fact };
     // Where the server leaves no choice, there is nothing to step through.
     let choice = |id: Id, label: &str, value: &str, bits: u16, count: usize| {
         let some = (0..count).filter(|i| bits >> i & 1 == 1).count() > 1;

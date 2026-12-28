@@ -175,8 +175,13 @@ pub async fn serve<K: Fn(&Password) -> bool>(house: House<'_, K>, mut socket: So
     goodbye(socket).await
 }
 
+/// Gives them a moment to read the last word: whatever they were still saying would tear the connection down before that.
 async fn goodbye(mut socket: Socket) -> Result<(), Error> {
-    let _ = timeout(Duration::from_secs(1), socket.close(None)).await;
+    let ends = async {
+        let _ = socket.close(None).await;
+        while let Some(Ok(_)) = socket.next().await {}
+    };
+    let _ = timeout(Duration::from_secs(1), ends).await;
     Ok(())
 }
 

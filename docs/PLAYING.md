@@ -274,7 +274,8 @@ Choose it as the mode, alone with computer players or in a lobby.
   wind. If you are stuck, the button to get out takes you back to the start.
 - **Points:** 2 for getting down at all, and 3, 2 or 1 more for the first three. The last round counts double.
 - With the **golf ball** set to roll along, it is golf: few strokes and a short time are what counts.
-- Nothing of it counts for the leaderboards.
+- **Against the clock:** alone, set Others to None. That is one plain run in your own car, and it always counts for the
+  leaderboards. Rounds with others don't.
 
 ## Waving and dancing
 

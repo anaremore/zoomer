@@ -56,7 +56,7 @@ pub struct Choice {
     pub class: Class,
     /// The one that `Class::One` is about, or would be.
     pub car: CarKind,
-    /// The course to go back to from mini golf and Cut Up, which have only one.
+    /// The course to go back to from mini golf, Cut Up and Downhill, which have only one.
     pub before: Road,
 }
 
@@ -72,7 +72,7 @@ impl Choice {
 
     /// Played in one way only, and ranked alone: see `Board::is_valid`.
     pub fn is_special(&self) -> bool {
-        matches!(self.road, Road::PuttPalace | Road::CutUp)
+        matches!(self.road, Road::PuttPalace | Road::CutUp | Road::Downhill)
     }
 
     /// What it really stands for, without what makes no sense there.
@@ -299,7 +299,7 @@ impl Boards {
         match self.layout() {
             _ if settings.solo.is_putt() && !settings.solo.carts => Err("Just for fun: here only rounds in the golf cart count for the leaderboards"),
             _ if settings.server.is_empty() => Err("Just for fun: the leaderboards are on a server, and you have none yet"),
-            _ if !settings.weekly && !settings.solo.is_putt() && !settings.solo.is_cut_up() => Err("Just for fun. To count, set Traffic pattern to Weekly leaderboard"),
+            _ if !settings.weekly && !settings.solo.is_putt() && !settings.solo.is_cut_up() && !settings.against_clock() => Err("Just for fun. To count, set Traffic pattern to Weekly leaderboard"),
             _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards in Settings"),
             _ if bot => Err("Just for fun: the computer drives"),
             None if closed || self.problem.is_some() => Err("Just for fun: there is no word from the leaderboards, so no traffic of the week"),
@@ -360,7 +360,7 @@ impl Boards {
         let s = settings.solo;
         self.choice = Choice {
             solo: self.choice.solo,
-            road: if sim::Road::ALL.contains(&s.road) || s.is_putt() || s.is_cut_up() { s.road } else { default() },
+            road: if sim::Road::ALL.contains(&s.road) || s.is_putt() || s.is_cut_up() || s.is_downhill() { s.road } else { default() },
             mode: s.mode,
             density: s.density,
             harm: s.harm,

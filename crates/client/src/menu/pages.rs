@@ -348,7 +348,7 @@ pub fn pattern(v: &View) -> &'static str {
 /// Which traffic it is. On an empty road there is nothing to choose, and it must not sound as if there were.
 pub fn each_round(rows: Rows, setup: &MatchSetup, value: &str) -> El {
     const LABEL: &str = "Traffic pattern";
-    if setup.density == NO_TRAFFIC { fact(LABEL, "Empty road".into()) } else { rows.choice(Id::Pattern, LABEL, value) }
+    if setup.density == NO_TRAFFIC { among(LABEL, "Empty road".into()) } else { rows.choice(Id::Pattern, LABEL, value) }
 }
 
 /// Rows that take up less room, where there are many.
@@ -372,15 +372,16 @@ fn rules_box(caption: &str, rules: impl IntoIterator<Item = El>) -> El {
 fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     // As many as there is room for, whatever was chosen for something bigger.
-    let rivals = protocol::Bots { count: v.settings.rivals.count.min(s.seats() - 1), ..v.settings.rivals };
+    let clock = v.settings.against_clock();
+    let rivals = protocol::Bots { count: v.settings.rivals.count.max(u8::from(!clock)).min(s.seats() - 1), ..v.settings.rivals };
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1, v.menu.laying_out),
-        if s.is_cut_up() || s.is_downhill() || s.is_putt() { fact("Course", road_name(s.road, s.kind()).into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
+        if s.is_cut_up() || s.is_downhill() || s.is_putt() { among("Course", road_name(s.road, s.kind()).into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
     .kids([rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))])
     // At a meet the line about the place says it already.
-    .kids((!s.is_meet()).then(|| medium(mode_rule(s), 20.0, DIM).inset()));
+    .kids((!s.is_meet()).then(|| medium(if clock { "One run against the clock, without an engine" } else { mode_rule(s) }, 20.0, DIM).inset()));
     // The road is the same wherever it begins, so this is no rule.
     let round = round.kids(s.is_on_highway().then(|| rows.choice(Id::Begins, if s.chase { "Scenery" } else { "Begins in" }, crate::highway::scenery_name(s.begins))));
     // No traffic on the putting course, and no race.
@@ -393,13 +394,15 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
             rows.choice(Id::Bots, "Others", &bots(rivals)),
             rows.choice(Id::Density, "Traffic", density_name(s)),
             rows.choice(Id::Weather, "Weather", s.weather.name()),
-            low(fact("You start as", "The robber".into())),
+            low(among("You start as", "The robber".into())),
         ])
+    } else if clock {
+        house_rules([rows.choice(Id::Bots, "Others", &bots(rivals)), among("Rounds", "1".into())])
     } else if s.is_downhill() {
         house_rules([
             rows.choice(Id::Bots, "Others", &bots(rivals)),
             rows.choice(Id::Rolls, "Golf ball", rolls_name(s)),
-            fact("Rounds", hill_rounds()),
+            among("Rounds", hill_rounds()),
         ])
     } else if s.is_putt() {
         house_rules([
@@ -423,12 +426,12 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         _ if s.road == sim::Road::Casino => ("The dealer has time for you. In a lobby friends can join".into(), ACCENT),
         _ if s.is_meet() => ("Alone it is for looking around. In a lobby your friends come too".into(), ACCENT),
         verdict if s.is_cut_up() => (format!("{}. {}", cut_up_best(v.settings.cut_up_best), verdict.unwrap_or_else(|no| no)), ACCENT),
-        _ if s.is_downhill() => ("What you roll down in is drawn, and changes every round".into(), ACCENT),
+        _ if s.is_downhill() && !clock => ("What you roll down in is drawn, and changes every round".into(), ACCENT),
         _ if s.is_getaway() => ("Your getaway car. The police bring their own".into(), ACCENT),
         Ok(yes) => (yes.into(), ACCENT),
         Err(no) => (no.into(), CREAM),
     };
-    let car = panel(620.0).kids((!s.is_downhill()).then(|| car_picker(v, rows, preview::SIZE.1, true)).into_iter().flatten()).kids([
+    let car = panel(620.0).kids((!s.is_downhill() || clock).then(|| car_picker(v, rows, preview::SIZE.1, true)).into_iter().flatten()).kids([
         spring(),
         medium(word, 20.0, ink).wrap(560.0).inset(),
         rows.button(Id::Start, "Start", 46.0),
@@ -437,7 +440,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     ]);
     let mut both = line(22.0).kids([round, car]);
     // Without a car to choose there are only the buttons.
-    both.node.align_items = if s.is_downhill() { AlignItems::FlexEnd } else { AlignItems::Stretch };
+    both.node.align_items = if s.is_downhill() && !clock { AlignItems::FlexEnd } else { AlignItems::Stretch };
     vec![heading("PLAY SOLO"), both]
 }
 
@@ -617,7 +620,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
         // The gearbox takes some of its room.
         car_picture(if compares { height - 42.0 } else { height }),
         if v.menu.cart {
-            fact("Car", spec.name.into())
+            among("Car", spec.name.into())
         } else {
             rows.choice(Id::Car, "Car", &if locked { format!("{}  (locked)", spec.name) } else { spec.name.into() })
         },
@@ -641,6 +644,15 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
 /// Something that is so, and nobody can change here.
 pub fn fact(label: &str, value: String) -> El {
     let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
+    el.node.padding = UiRect::axes(px(16), px(0));
+    el.node.height = px(54);
+    el
+}
+
+/// The same among rows with arrows: the value stands where theirs do, if there is room for it.
+pub fn among(label: &str, value: String) -> El {
+    let place = Node { min_width: px(190.0 + 2.0 * (44.0 + 16.0)), justify_content: JustifyContent::Center, ..default() };
+    let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), El::new(place).kids([bold(value, 27.0, CREAM)])]);
     el.node.padding = UiRect::axes(px(16), px(0));
     el.node.height = px(54);
     el
@@ -838,7 +850,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         n => format!("{} to {} of {total}", first + 1, (first + BOARD_ROWS).min(n)),
     };
     let mut title = line(16.0).kids([
-        bold(if runs { format!("Cut Up, {ranked}") } else { format!("{}, {}, {ranked}", c.road.name(), mode_name(c.road, c.mode.into()).to_lowercase()) }, 30.0, CREAM),
+        bold(if runs || c.road == sim::Road::Downhill { format!("{}, {ranked}", road_name(c.road, c.mode.into())) } else { format!("{}, {}, {ranked}", c.road.name(), mode_name(c.road, c.mode.into()).to_lowercase()) }, 30.0, CREAM),
         spring(),
         medium(count, 20.0, DIM),
     ]);
@@ -893,13 +905,10 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         row
     };
     let weather = if c.weather == sim::Weather::Rain { "Rain" } else { "Clear" };
-    // Mini golf and Cut Up are only ranked alone, and there is nothing to choose about their course and traffic. The rows
+    // Mini golf, Cut Up and Downhill are only ranked alone, and there is nothing to choose about their course and traffic. The rows
     // above the mode stay where they are, as somebody steps through that.
-    // Their values stand where those between arrows do.
     let set = |label: &str, value: &str| {
-        let place = Node { width: px(190.0 + 2.0 * (44.0 + 16.0)), justify_content: JustifyContent::Center, ..default() };
-        let mut row = line(16.0).kids([medium(label, 27.0, DIM), spring(), El::new(place).kids([bold(value, 27.0, CREAM)])]);
-        row.node.padding = UiRect::axes(px(16), px(0));
+        let mut row = among(label, value.into());
         row.node.height = px(45);
         row
     };
@@ -914,7 +923,8 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     if !special {
         choices.push(choice(Id::Density, "Traffic", ["Light", "Medium", "Heavy", "None"][c.density.min(3)]));
     }
-    if !runs {
+    // Nothing breaks on either, and it is always clear.
+    if !runs && c.road != sim::Road::Downhill {
         choices.extend([choice(Id::Harm, "Damage", c.harm.name()), choice(Id::Weather, "Weather", weather)]);
     }
     if !putts {
@@ -932,6 +942,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         _ if b.is_fetching() => (false, "Getting the round...".into()),
         _ if !c.solo => (false, "Matches have traffic of their own".into()),
         _ if putts && b.week_shown().is_some() => (true, "The same nine holes, in a golf cart".into()),
+        _ if c.road == sim::Road::Downhill && b.week_shown().is_some() => (true, format!("The same hill, in your {car}")),
         _ if b.week_shown().is_some() => (true, format!("Same traffic as theirs, in your {car}")),
         Some(r) => (true, format!("The traffic {} had, in your {car}", if r.name.is_empty() { "they" } else { &r.name })),
         None => (false, "Choose one of the best rounds first".into()),

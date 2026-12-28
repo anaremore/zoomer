@@ -54,9 +54,9 @@ fn by_bot(setup: Setup) -> Recording {
     })
 }
 
-/// Both are ranked in ways of their own, and only the traffic of the week counts there too.
+/// They are ranked in ways of their own, and only the traffic of the week counts there too.
 #[tokio::test(flavor = "multi_thread")]
-async fn mini_golf_and_cut_up_count() {
+async fn mini_golf_cut_up_and_downhill_count() {
     let folder = Folder::new("special");
     let table = Table::open(&folder).await;
     let week = table.visit().await.week().await;
@@ -70,7 +70,8 @@ async fn mini_golf_and_cut_up_count() {
     let mut seed = first;
     (0..Week::RUNS).for_each(|_| seed = week.next_run(seed));
     assert_eq!(seed, first, "all of them have their turn");
-    for (setup, counts) in [(putts, true), (run(first), true), (run(5), false), (Setup { car: CarKind::Coupe, ..putts }, false)] {
+    let hill = Setup { road: Road::Downhill, mode: sim::Mode::Race, density: sim::NO_TRAFFIC, harm: Harm::Off, car: CarKind::Scooter, seed: week.seed(Road::Downhill, sim::Mode::Race, sim::NO_TRAFFIC), ..base };
+    for (setup, counts) in [(putts, true), (run(first), true), (hill, true), (Setup { seed: 5, ..hill }, false), (run(5), false), (Setup { car: CarKind::Coupe, ..putts }, false)] {
         let round = by_bot(setup);
         // Nobody may sit there silent for as long as the bot can take.
         let mut visit = table.visit().await;
@@ -78,7 +79,9 @@ async fn mini_golf_and_cut_up_count() {
         assert_eq!(matches!(verdict, Verdict::Counts { best: true, week: Some((1, 1)), .. }), counts, "{setup:?} {verdict:?}");
         if counts {
             let board = Board { solo: true, rules: RULES, road: setup.road.index(), mode: setup.mode.into(), density: setup.density, damage: setup.harm.index(), weather: 0 };
-            let row = visit.listing(board).await.rows.remove(0);
+            let class = Class::of(setup.car.index());
+            let Some(Reply::Board(mut found)) = visit.ask(Ask::Board(Query { board, when: When::Always, class, me: None, friends: false }, vec![])).await else { panic!("no board") };
+            let row = found.rows.remove(0);
             assert_eq!((row.ticks, row.strokes, row.style_strokes), (round.claim.ticks, round.claim.strokes, round.claim.style_strokes));
         }
     }

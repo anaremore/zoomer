@@ -942,12 +942,13 @@ fn pages() -> Vec<Step> {
         Release,
         Click(Id::Density, 0.95),
         Release,
-        Click(Id::Mode, 0.95),
+        // The arrow to the left.
+        Click(Id::Mode, 0.39),
         Release,
         Pad(pad::LEFT),
+        Pad(pad::LEFT),
         Pad(pad::RIGHT),
-        Pad(pad::RIGHT),
-        Check("a gamepad steps through the modes, and past the last one", |w| {
+        Check("a gamepad steps through the modes, and past the first one", |w| {
             let c = w.resource::<Boards>().choice;
             (c.road, c.mode) == (sim::Road::from_index(1), Mode::Golf)
         }),
@@ -1720,16 +1721,10 @@ fn pages() -> Vec<Step> {
         DOWN,
         ENTER,
         Wait(0.6),
-        // The microphone has a thread and a clock of its own.
-        Do(|w| for _ in 0..200 {
-            if w.resource::<Voice>().is_open() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }),
-        Wait(0.1),
         Check("the meter shows the microphone", |w| {
             let voice = w.resource::<Voice>();
+            // It has a thread and a clock of its own, while ours stands still.
+            let _ = (0..200).any(|_| voice.level() > 0.3 || { std::thread::sleep(Duration::from_millis(10)); false });
             settings(w).voice && voice.has_mic() && voice.level() > 0.3
         }),
         Shot("settings-voice"),
@@ -2806,6 +2801,19 @@ fn pages() -> Vec<Step> {
         ENTER,
         Check("quit to menu", |w| page(w) == Some(Page::Main) && game(w).bot),
         Wait(0.5),
+        Click(Id::OpenBoards, 0.3),
+        Release,
+        Do(|w| {
+            let mut boards = w.resource_mut::<Boards>();
+            (boards.choice.road, boards.choice.mode, boards.choice.class) = (sim::Road::CutUp, Mode::Race, Class::Cars);
+        }),
+        Click(Id::Mode, 0.95),
+        Release,
+        Check("Downhill has a board after Cut Up", |w| w.resource::<Boards>().query().board.is_valid() && w.resource::<Boards>().choice.road == sim::Road::Downhill),
+        Wait(0.3),
+        Shot("records-downhill"),
+        ESC,
+        Wait(0.5),
     ]
 }
 
@@ -3561,6 +3569,33 @@ fn downhill() -> Vec<Step> {
         ESC,
         ESC,
         Check("home from the hill", |w| page(w) == Some(Page::Main)),
+        Wait(0.5),
+        Do(|w| {
+            let mut settings = w.resource_mut::<Settings>();
+            settings.solo.road = sim::Road::Downhill;
+            settings.solo.mode = Mode::Race;
+            settings.rivals = protocol::Bots { count: 1, skill: protocol::Skill::ALL[0] };
+        }),
+        Click(Id::Solo, 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Bots)),
+        Key(KeyCode::ArrowLeft),
+        Check("nobody else is before the first bot, and then it is a run for the leaderboards", |w| settings(w).against_clock()),
+        Wait(0.3),
+        Shot("downhill-clock"),
+        Key(KeyCode::ArrowRight),
+        Check("and one bot comes after it", |w| settings(w).rivals.count == 1),
+        Key(KeyCode::ArrowLeft),
+        Click(Id::Start, 0.5),
+        Release,
+        Wait(1.0),
+        Check("it starts without a referee, and counts", |w| {
+            page(w).is_none() && game(w).world.is_downhill() && game(w).week.is_some() && !w.resource::<Session>().alone
+        }),
+        ESC,
+        Click(Id::QuitToMenu, 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Settings>().solo = default()),
         Wait(0.5),
     ]);
     steps

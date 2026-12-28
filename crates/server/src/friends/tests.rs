@@ -110,9 +110,8 @@ async fn whoever_is_banned_hears_of_it_before_they_go_anywhere() {
     {
         let reports = Reports::open(&folder.file(), password.clone(), 0, None).unwrap();
         assert!(matches!(reports.follow(&Order::Ban { who: who(&robin), days: 0, why: None }), Effect::Out(..)));
-        // The clerk writes it in the background.
-        let written = folder.file().with_file_name("reports.json");
-        assert!((0..500).any(|_| std::fs::read(&written).is_ok_and(|b| !b.is_empty()) || { std::thread::sleep(Duration::from_millis(10)); false }));
+        // As a server does before it stops. The clerk may still be at what it was before.
+        reports.save();
     }
     let table = Table::with(&folder, crate::Config { reports: password, ..Default::default() }).await;
     let mut guest = Guest::meet(&table, &robin, &[]).await;

@@ -589,6 +589,11 @@ pub fn car_key(car: CarKind) -> &'static str {
 
 impl Settings {
     /// Whether this car can be picked: most always can, special ones have to be won.
+    /// Down the hill with nobody else: one run in their own car, for the leaderboards.
+    pub fn against_clock(&self) -> bool {
+        self.solo.is_downhill() && self.rivals.count == 0
+    }
+
     pub fn owns(&self, car: CarKind) -> bool {
         CarKind::GARAGE.contains(&car) && (!car.spec().special || self.unlocked.contains(&car))
     }
@@ -963,7 +968,7 @@ impl Settings {
                 "solo_weather" => set(&mut s.solo.weather, plain.parse().ok().map(sim::Forecast::from_index)),
                 "solo_golf_carts" => set(&mut s.solo.carts, switch),
                 "solo_begins" => set(&mut s.solo.begins, plain.parse().ok().filter(|b| *b < protocol::SCENERIES)),
-                "solo_rivals" => set(&mut s.rivals.count, plain.parse().ok().filter(|n| (1..=protocol::MAX_BOTS).contains(n))),
+                "solo_rivals" => set(&mut s.rivals.count, plain.parse().ok().filter(|n| (0..=protocol::MAX_BOTS).contains(n))),
                 "solo_skill" => set(&mut s.rivals.skill, protocol::Skill::ALL.into_iter().find(|s| unquote(value).as_deref() == Some(s.name()))),
                 "solo_seed" => set(&mut s.solo.seed, plain.parse().ok()),
                 "weekly_traffic" => set(&mut s.weekly, switch),

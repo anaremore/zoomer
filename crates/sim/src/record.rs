@@ -70,6 +70,8 @@ impl Setup {
             Road::PuttPalace => Self { mode: Mode::Golf, density: NO_TRAFFIC, ..self },
             // The density only stirs the seed there. The traffic is that of the endless road.
             Road::CutUp => Self { mode: Mode::Race, density: 2, harm: Harm::Off, weather: Weather::Clear, ..self },
+            // One plain run, with nobody else on the hill.
+            Road::Downhill => Self { mode: Mode::Race, density: NO_TRAFFIC, harm: Harm::Off, weather: Weather::Clear, ..self },
             _ => self,
         }
     }

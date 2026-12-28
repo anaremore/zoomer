@@ -279,11 +279,11 @@ fn buttons(game: &Game, settings: &Settings, names: Names) -> Vec<Button> {
     }
     let mut all = vec![button(Id::Restart, "Go again", key())];
     // From the drive of the day it would write into what the player has set up.
-    // And there is only one for mini golf.
-    if game.daily.is_none() && game.world.putt.is_none() {
+    // And there is only one for mini golf, and one hill.
+    if game.daily.is_none() && game.world.putt.is_none() && !game.world.is_downhill() {
         all.push(button(Id::NextCourse, "Next course", next_course(game.world.road).name().into()));
     }
-    if game.week.is_some() && !game.helped && !settings.server.is_empty() && (Road::ALL.contains(&game.world.road) || game.world.putt.is_some()) {
+    if game.week.is_some() && !game.helped && !settings.server.is_empty() && (Road::ALL.contains(&game.world.road) || game.world.putt.is_some() || game.world.is_downhill()) {
         all.push(button(Id::ThisBoard, "Leaderboard", String::new()));
     }
     // Its key has no room beside the leaderboard.
