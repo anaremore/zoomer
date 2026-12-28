@@ -37,6 +37,7 @@
 //!   count from when it begins, with its introduction
 //! - `on=ball|foot|robber|1`: `from=` and `to=` are about the ball, whoever is on foot, the robber or one of the
 //!   others instead of the car. With `pans`, the eye of `spot=` stays where it is and follows them
+//! - `bass=1,1.4,2.7`: a heavy note hits at those seconds of the clip, for the speakers and all that jumps with them
 //! - `slow=1,2.5,0.3`: from one second of the clip to another, time goes by that fast
 //! - `does=wave`: what the driver does as it begins, as it is called in the settings file
 //! - `bare`: no words or signs at all, not even the one over the ball. `clear`: no smoke, to see what tires leave
@@ -75,6 +76,7 @@ use sim::{CarKind, Event, Forecast, Harm, Kind, Life, Mode, Road};
 use crate::{
     Burst, Game, MatchSetup,
     audio::{FILM_RATE, GameEvent, Take, FilmTape},
+    bass::Bass,
     emotes::{Choice, Emotes, Shown},
     epic::Groove,
     hud::Hud,
@@ -144,6 +146,7 @@ struct Card {
     on: String,
     pans: bool,
     slow: Option<[f32; 3]>,
+    bass: Vec<f32>,
     does: String,
     bare: bool,
     clear: bool,
@@ -214,6 +217,7 @@ impl Card {
                 "bots" => c.bots = number(value)?,
                 "on" => c.on = value.into(),
                 "slow" => c.slow = numbers(value)?,
+                "bass" => c.bass = value.split(',').map(number).collect::<Result<_, _>>()?,
                 "does" => c.does = value.into(),
                 "brutal" => c.brutal = true,
                 "road" => c.road = number(value)?,
@@ -684,7 +688,7 @@ fn take(
     mut requests: MessageWriter<Request>,
     (mut exit, warming): (MessageWriter<AppExit>, Res<crate::warm::Warming>),
     mut events: MessageWriter<GameEvent>,
-    (mut jobs, mut barks, mut dj): (ResMut<Jobs>, ResMut<Barks>, ResMut<Dj>),
+    (mut jobs, mut barks, mut dj, mut bass): (ResMut<Jobs>, ResMut<Barks>, ResMut<Dj>, ResMut<Bass>),
 ) {
     let rack = &mut *rack;
     if rack.films {
@@ -900,6 +904,8 @@ fn take(
     }
     let ends = begins + (card.clip * RATE as f32) as u32;
     let film = rack.films && card.clip > 0.0;
+    let now = |at: &f32| frame == begins + (at * RATE as f32) as u32;
+    bass.noted = (!card.bass.is_empty()).then(|| card.bass.iter().any(now));
     let slow = card.slow.filter(|[from, to, _]| (*from..*to).contains(&(t - card.after))).map_or(1.0, |s| s[2]);
     *pace = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(slow / RATE as f32));
     if frame == begins && let Some(what) = Choice::from_text(&card.does).filter(|_| !card.does.is_empty()) {
