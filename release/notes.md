@@ -8,6 +8,7 @@
 
 - Your own server is still one press away: "Another server". An address you typed before stays as it is.
 - If the server can't be reached or is full, the game says so and that you can play alone.
+- An invitation to somebody else's server asks first. Whoever runs that server can see your IP address.
 - The server needs about a fifth less of the processor.
 - The public server changes to a new version when that is published, once nobody plays, or after half an hour.
 
