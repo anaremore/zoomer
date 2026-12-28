@@ -476,6 +476,7 @@ impl Reports {
     }
 
     /// Does what is about this file, and says what has to happen in the lobbies.
+    #[cfg(test)]
     pub fn follow(&self, order: &Order) -> Effect {
         self.follow_as(order, None)
     }

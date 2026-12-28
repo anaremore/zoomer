@@ -135,7 +135,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0}dt{color:#b
 .find{flex-wrap:nowrap}.narrow{max-width:760px}.say{font-size:20px;margin-bottom:16px}.tag{font-size:22px}\
 @media(max-width:800px){body{padding:12px 16px 40px}h1{font-size:34px}section{padding:16px;margin-bottom:16px}nav{margin-bottom:20px;gap:18px}nav .at{display:none}\
 .mode>summary,.row{grid-template-columns:100px 1fr 112px;gap:8px}.days{gap:2px}.pick{grid-template-columns:1fr 1fr}.car{display:none}td small{display:block}.pair{display:block}.wide dl{grid-template-columns:auto 1fr}.wide dd{text-align:right;margin:0}\
-.cols>div{display:contents}.cols{display:flex;flex-direction:column;align-items:stretch;gap:0;margin-top:20px}.cols section{order:2}.cols .srv{order:1}.cols .needs{order:0}.report form{flex-wrap:nowrap;gap:6px}.report form button,.report form select{padding-left:10px;padding-right:10px}.report form select{padding-right:32px;background-position:right 16px center,right 10px center,0 0}}";
+.cols>div{display:contents}.cols{display:flex;flex-direction:column;align-items:stretch;gap:0;margin-top:20px}.cols section{order:2}.cols .srv{order:1}.cols .needs{order:0}.report form{flex-wrap:nowrap;gap:6px}.report form button,.report form select{padding-left:10px;padding-right:10px}.top-gap form select{flex:1 1 40%;min-width:0}.report form select{padding-right:32px;background-position:right 16px center,right 10px center,0 0}}";
 
 /// The beginning of every page, up to its title.
 fn head() -> &'static str {

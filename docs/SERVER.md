@@ -165,6 +165,8 @@ Computer drivers never get on the leaderboards.
 
 ## The owner's page
 
+![The owner's page with two reported players, who plays what, and what was done](pictures/owner-page.png)
+
 With `reports_password` in the settings, or `ZOOMER_REPORTS_PASSWORD`, and `ZOOMER_BOARDS` set, the server has a page for
 whoever runs it, and players can report somebody in their lobby: hate, insults, threats, cheating or spoiling the game.
 Whoever it is about isn't told.
