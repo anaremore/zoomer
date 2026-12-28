@@ -261,6 +261,10 @@ async fn serve(
     };
     let (request, rest, posts) = timeout(HANDSHAKE_TIME, read_request(&mut stream)).await??;
     drop(knock);
+    if !may_connect(&server.config, &request, address.ip()) {
+        // Without a word, so that nobody who tries all addresses there are learns what is here.
+        return Ok(());
+    }
     // Nothing here belongs in a search engine. There is no robots.txt on purpose: it
     // would keep crawlers from ever seeing this header.
     let respond = async |stream: &mut TcpStream, status: &str, body: &str| {
@@ -556,14 +560,29 @@ async fn read_request(stream: &mut TcpStream) -> std::io::Result<(Request, Vec<u
     }
 }
 
+/// Whoever connected to our proxy, if there is one.
+fn last_hop(request: &Request) -> Option<IpAddr> {
+    let last = request.headers().get_all("x-forwarded-for").iter().next_back()?;
+    last.to_str().ok()?.rsplit(',').next()?.trim().parse().ok()
+}
+
+/// Whether the settings let them in from there.
+fn may_connect(config: &Config, request: &Request, socket: IpAddr) -> bool {
+    let from = if config.trust_proxy { last_hop(request) } else { Some(socket) };
+    // This computer asks how the server is, and past the proxy so does whatever looks after the container.
+    let near = socket.to_canonical().is_loopback() || config.trust_proxy && !request.headers().contains_key("x-forwarded-for");
+    config.only_from.is_empty()
+        || from.is_some_and(|from| config.only_from.iter().any(|range| range.has(from)))
+        || near && matches!(request.uri().path(), "/health" | "/healthz")
+}
+
 /// The proxy adds the address it saw at the end, so only the last one counts.
 /// Anything before it was sent by the player and can be made up. If that last one
 /// is Cloudflare, it is their word for who the player is that counts: players
 /// can't come from those addresses themselves.
 fn client_address(request: &Request, socket: IpAddr, trust_proxy: bool) -> IpAddr {
     let forwarded = || {
-        let last = request.headers().get_all("x-forwarded-for").iter().next_back()?;
-        let last = last.to_str().ok()?.rsplit(',').next()?.trim().parse().ok()?;
+        let last = last_hop(request)?;
         let mut said = request.headers().get_all("cf-connecting-ip").iter();
         match (said.next(), said.next()) {
             (Some(player), None) if is_cloudflare(last) => {
@@ -714,6 +733,27 @@ async fn talk(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_those_in_the_settings_get_an_answer() {
+        let mut config = Config { trust_proxy: true, only_from: vec![crate::limits::Range::Cloudflare], ..Config::default() };
+        let may = |config: &Config, path: &str, forwarded: Option<&str>, socket: &str| {
+            let request = tungstenite::http::Request::builder().uri(path);
+            let request = forwarded.into_iter().fold(request, |r, f| r.header("X-Forwarded-For", f));
+            may_connect(config, &request.body(()).unwrap(), socket.parse().unwrap())
+        };
+        let proxy = "172.18.0.2";
+        assert!(may(&config, "/play", Some("203.0.113.7, 172.70.1.2"), proxy));
+        // Straight to the proxy, whatever they claim to be.
+        assert!(!may(&config, "/play", Some("172.70.1.2, 203.0.113.7"), proxy) && !may(&config, "/health", Some("203.0.113.7"), proxy));
+        // Past the proxy only for how it is.
+        assert!(may(&config, "/health", None, proxy) && !may(&config, "/play", None, proxy) && !may(&config, "/reports", None, "127.0.0.1"));
+        config.trust_proxy = false;
+        assert!(may(&config, "/play", None, "172.70.1.2") && !may(&config, "/play", Some("172.70.1.2"), "203.0.113.7"));
+        assert!(may(&config, "/health", None, "127.0.0.1") && !may(&config, "/health", None, "203.0.113.7"));
+        config.only_from.clear();
+        assert!(may(&config, "/play", None, "203.0.113.7"));
+    }
 
     #[test]
     fn players_behind_cloudflare_are_told_apart_and_nobody_can_pretend() {

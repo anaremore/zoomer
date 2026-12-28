@@ -37,6 +37,7 @@ with it. Everything can be left out:
 | Key | Without it | What it does |
 | --- | --- | --- |
 | `reports_password` | none | To read what players report about each other, see below. 12 to 32 characters. Without it, or without `ZOOMER_BOARDS`, nobody can report anybody. |
+| `only_from` | everybody | Who may connect, such as `["cloudflare"]`, `["203.0.113.7"]` or `["203.0.113.0/24", "2001:db8::/32"]`. All others get no answer. With `TRUST_PROXY=1` it is about whoever connects to your proxy. With `"cloudflare"` nobody gets past Cloudflare to the server, but the proxy itself still answers: only a firewall hides that. |
 | `address` | none | How players reach this server, such as `zoomer.example`. Needed for friends and for the leaderboards of matches. |
 | `strike` | none | Numbers of records to take off the leaderboards, such as `[17, 42]`, at the next start. |
 | `name` | none | Shown above the list of lobbies and in every lobby. Up to 24 characters. |

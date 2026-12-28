@@ -840,7 +840,8 @@ impl Rooms {
             _ => party.touched = now,
         }
         // One can turn these back and forth as fast as one likes, and everybody gets the whole room each time.
-        let often = matches!(message, ToServer::Ready(_) | ToServer::Color(_) | ToServer::Car(_) | ToServer::Look(_) | ToServer::Setup(_) | ToServer::Bots(_) | ToServer::Hear(_) | ToServer::Back | ToServer::Countdown(false));
+        let often = matches!(message, ToServer::Ready(_) | ToServer::Color(_) | ToServer::Car(_) | ToServer::Look(_) | ToServer::Setup(_) | ToServer::Bots(_) | ToServer::Hear(_) | ToServer::Back | ToServer::Countdown(false)
+            | ToServer::Table(_) | ToServer::Poker(_) | ToServer::Slots(_) | ToServer::Song(_));
         let asks = matches!(message, ToServer::Suggest(_) | ToServer::Countdown(true) | ToServer::Remove(_) | ToServer::MakeHost(_) | ToServer::Watch(_) | ToServer::Shun(_) | ToServer::PickRule(_) | ToServer::Complain { .. });
         let refused = match message {
             _ if asks && seat.asks_too_much(now) => Some(Notice::TooChatty),

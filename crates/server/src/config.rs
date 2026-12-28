@@ -10,11 +10,15 @@ use protocol::{
 use serde::{Deserialize, Deserializer};
 use sim::{Forecast, Harm, Road};
 
+use crate::limits::Range;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Read the player's address from `X-Forwarded-For`. Only safe when every
     /// connection comes through our own proxy.
     pub trust_proxy: bool,
+    /// Who may connect, or everybody if there is nothing here. Behind our own proxy it is whoever connects to that.
+    pub only_from: Vec<Range>,
     /// What players are told: name, welcome and what they can do here.
     pub house: House,
     /// For the whole server. Empty if there is none.
@@ -68,6 +72,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             trust_proxy: false,
+            only_from: Vec::new(),
             house: House::default(),
             password: Password::default(),
             reports: Password::default(),
@@ -143,6 +148,7 @@ struct Written {
     password: Option<String>,
     #[serde(deserialize_with = "secret")]
     reports_password: Option<String>,
+    only_from: Vec<String>,
     listed: Option<bool>,
     address: Option<String>,
     strike: Vec<u64>,
@@ -413,6 +419,9 @@ impl Config {
         if !self.reports.0.is_empty() && self.reports.0.chars().count() < 12 {
             return Err("\"reports_password\" needs at least 12 characters, as anybody can try to guess it".into());
         }
+        self.only_from = written.only_from.iter().map(|t| Range::read(t).ok_or(t)).collect::<Result<_, _>>().map_err(|t| {
+            format!("\"only_from\": \"{t}\" is no address. Write \"cloudflare\", or one like \"203.0.113.7\" or \"203.0.113.0/24\"")
+        })?;
         self.listed = written.listed.unwrap_or(true);
         self.address = written.address.map(|a| address(&a)).transpose()?;
         self.strike = written.strike;

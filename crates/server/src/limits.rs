@@ -173,6 +173,37 @@ pub fn is_cloudflare(address: IpAddr) -> bool {
     }
 }
 
+/// Some of the addresses there are, as somebody wrote them into the settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Range {
+    Cloudflare,
+    /// All that begin with so many bits of this one.
+    Net(IpAddr, u32),
+}
+
+impl Range {
+    /// `cloudflare`, one address, or a range such as `203.0.113.0/24`.
+    pub fn read(text: &str) -> Option<Self> {
+        if text.trim().eq_ignore_ascii_case("cloudflare") {
+            return Some(Self::Cloudflare);
+        }
+        let (address, length) = text.trim().split_once('/').map_or((text.trim(), None), |(a, l)| (a, Some(l)));
+        let address: IpAddr = address.parse().ok()?;
+        let most = if address.is_ipv4() { 32 } else { 128 };
+        let length = length.map_or(Some(most), |l| l.parse().ok())?;
+        (length <= most).then_some(Self::Net(address, length))
+    }
+
+    pub fn has(self, address: IpAddr) -> bool {
+        match (self, address.to_canonical()) {
+            (Self::Cloudflare, a) => is_cloudflare(a),
+            (Self::Net(IpAddr::V4(n), l), IpAddr::V4(a)) => (u32::from(n) ^ u32::from(a)).checked_shr(32 - l).unwrap_or(0) == 0,
+            (Self::Net(IpAddr::V6(n), l), IpAddr::V6(a)) => (u128::from(n) ^ u128::from(a)).checked_shr(128 - l).unwrap_or(0) == 0,
+            _ => false,
+        }
+    }
+}
+
 /// One household has a /56 of IPv6 addresses, or a /64, so count that as one.
 pub fn network(address: IpAddr) -> IpAddr {
     match address.to_canonical() {
@@ -188,6 +219,17 @@ pub fn network(address: IpAddr) -> IpAddr {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn ranges_have_what_they_say() {
+        let has = |range: &str, a: &str| Range::read(range).unwrap().has(a.parse().unwrap());
+        assert!(has("203.0.113.0/24", "203.0.113.9") && !has("203.0.113.0/24", "203.0.114.9"));
+        assert!(has("203.0.113.9", "203.0.113.9") && has("203.0.113.9", "::ffff:203.0.113.9") && !has("203.0.113.9", "203.0.113.8"));
+        assert!(has("0.0.0.0/0", "8.8.8.8") && !has("0.0.0.0/0", "2001:db8::1"));
+        assert!(has("2001:db8::/32", "2001:db8:5::1") && !has("2001:db8::/32", "2001:db9::1") && has("::/0", "2001:db9::1"));
+        assert!(has(" Cloudflare ", "172.70.1.2") && !has("cloudflare", "8.8.8.8"));
+        assert!(["", "cloud", "203.0.113.0/33", "203.0.113/24", "2001:db8::/129", "1.2.3.4/x"].iter().all(|t| Range::read(t).is_none()));
+    }
 
     #[test]
     fn addresses_are_limited_and_recover() {
