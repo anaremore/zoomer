@@ -2,7 +2,7 @@ use super::{store::*, *};
 use futures_util::{SinkExt, StreamExt};
 use identity::boards::{Week, entry};
 use protocol::{Ask, Desk, Listing, Mode, When, decode_desk, decode_reply, encode_ask};
-use sim::{Harm, Input, Phase, Recorder, Road, Weather, bot};
+use sim::{COUNTDOWN_TICKS, Harm, Input, Phase, Recorder, Road, Weather, bot};
 use std::net::SocketAddr;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::{WebSocketStream, client_async, tungstenite::Message};
@@ -59,8 +59,7 @@ fn by_bot(setup: Setup) -> Recording {
 async fn mini_golf_and_cut_up_count() {
     let folder = Folder::new("special");
     let table = Table::open(&folder).await;
-    let mut visit = table.visit().await;
-    let week = visit.week().await;
+    let week = table.visit().await.week().await;
     let player = Identity::new().unwrap();
     let card = card("Mika", Shown::Name, now()).sign(&player).unwrap();
     let base = setup(&week, CarKind::GolfCart);
@@ -73,6 +72,8 @@ async fn mini_golf_and_cut_up_count() {
     assert_eq!(seed, first, "all of them have their turn");
     for (setup, counts) in [(putts, true), (run(first), true), (run(5), false), (Setup { car: CarKind::Coupe, ..putts }, false)] {
         let round = by_bot(setup);
+        // Nobody may sit there silent for as long as the bot can take.
+        let mut visit = table.visit().await;
         let verdict = visit.hand_in(player.sign_recording(&round).unwrap(), card.clone()).await;
         assert_eq!(matches!(verdict, Verdict::Counts { best: true, week: Some((1, 1)), .. }), counts, "{setup:?} {verdict:?}");
         if counts {
@@ -81,7 +82,6 @@ async fn mini_golf_and_cut_up_count() {
             assert_eq!((row.ticks, row.strokes, row.style_strokes), (round.claim.ticks, round.claim.strokes, round.claim.style_strokes));
         }
     }
-    drop(visit);
     table.close().await;
 }
 
@@ -413,9 +413,14 @@ struct Visit {
 
 impl Visit {
     async fn hear(&mut self) -> Option<Reply> {
-        match self.socket.next().await {
-            Some(Ok(Message::Binary(bytes))) => Some(decode_reply(&bytes).unwrap()),
-            _ => None,
+        loop {
+            match tokio::time::timeout(Duration::from_secs(10), self.socket.next()).await {
+                Ok(Some(Ok(Message::Binary(bytes)))) => return Some(decode_reply(&bytes).unwrap()),
+                Ok(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => {}
+                // As the game does while the judge is at it.
+                Err(_) => self.socket.send(Message::Ping(Vec::new().into())).await.ok()?,
+                _ => return None,
+            }
         }
     }
 
