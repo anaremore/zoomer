@@ -100,7 +100,8 @@ struct Made<T> {
     standing: T,
     driven: T,
     leaves: Vec<T>,
-    frame: T,
+    /// The edges of the cut and the footwell. A body that brings its own has none.
+    frame: Option<T>,
     /// The legends on the road bring their own.
     inside: Option<T>,
     hinge: f32,
@@ -451,7 +452,7 @@ impl Recipe {
             standing: stands.rest,
             driven: drives.rest,
             leaves: if lost { Vec::new() } else { drives.leaves },
-            frame,
+            frame: (!frame.is_empty()).then_some(frame),
             inside,
             hinge: drives.hinge,
         }
@@ -465,7 +466,7 @@ pub fn wide_open(kind: Kind, color: u32, side: f32) -> Option<Shape> {
     let want = Want { vehicle: 0, left: side < 0.0, remote: false, looks: 0, wear: Wear::default(), color, kind };
     let made = Recipe { want, door, club: None, damage: Damage::default() }.make();
     let mut m = made.standing;
-    for part in std::iter::once(&made.frame).chain(&made.inside) {
+    for part in made.frame.iter().chain(&made.inside) {
         m.add(part, default());
     }
     for (leaf, place) in made.leaves.iter().zip(door.leaves(side, made.hinge, 1.0)) {
@@ -480,7 +481,7 @@ impl<T> Made<T> {
             standing: by(self.standing),
             driven: by(self.driven),
             leaves: self.leaves.into_iter().map(&mut by).collect(),
-            frame: by(self.frame),
+            frame: self.frame.map(&mut by),
             inside: self.inside.map(by),
             hinge: self.hinge,
         }
@@ -694,7 +695,7 @@ fn set_up(
         it.id()
     };
     let leaves = made.leaves.iter().zip(places).map(|(leaf, place)| spawn(leaf, place)).collect();
-    let mut others = vec![spawn(&made.frame, default())];
+    let mut others: Vec<Entity> = made.frame.iter().map(|frame| spawn(frame, default())).collect();
     let mut hidden = Vec::new();
     if stands {
         if star.is_none() {
