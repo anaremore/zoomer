@@ -22,6 +22,10 @@ const TOO_LATE: u32 = 3 * TICK_RATE;
 /// Players' clocks may be this far ahead of ours, in steps.
 const TOO_EARLY: u32 = TICK_RATE / 2;
 
+/// A car that a meet lends is put back after this many steps with nobody this close to it, in meters.
+const UNUSED: u32 = 60 * TICK_RATE;
+const ALONE: f32 = 35.0;
+
 /// Vehicle, step and what it was doing then.
 pub type News = (u16, u32, Now);
 
@@ -39,6 +43,8 @@ pub struct Traffic {
     told: BTreeMap<u16, Told>,
     /// Where everyone would be on the rails if nothing had happened.
     original: Vec<i64>,
+    /// The last step at which each car that a meet lends was where it belongs, or somebody was near.
+    minded: Vec<u32>,
 }
 
 impl Traffic {
@@ -52,7 +58,8 @@ impl Traffic {
         // Everyone's world starts with the same queue behind the grid.
         let told = world.loose.iter().map(|&l| (l.vehicle as u16, Told { state: l, at: 0 })).collect();
         let original = world.traffic.vehicles.iter().map(|v| v.start).collect();
-        Self { world, told, original }
+        let minded = vec![0; sim::meet::lent(road).len()];
+        Self { world, told, original, minded }
     }
 
     pub fn road(&self) -> sim::Road {
@@ -238,7 +245,29 @@ impl Traffic {
         let surprises: Vec<sim::Loose> =
             self.world.loose.iter().filter(|l| self.is_news(l)).copied().collect();
         news.extend(surprises.iter().map(|l| self.tell(l)));
+        self.tidy(&mut news);
         news
+    }
+
+    /// Cars that a meet lends go back to where they belong and are repaired, once nobody has been near for a while.
+    fn tidy(&mut self, news: &mut Vec<News>) {
+        for i in 0..self.minded.len() {
+            let Some(home) = sim::meet::home(self.world.road, i) else { continue };
+            let apart = |a: &Body, b: &Body| (a.x - b.x).hypot(a.s - b.s);
+            let strayed = self.world.loose_at(i).filter(|l| l.empty.is_some_and(|e| e.keeper.is_none())).is_some_and(|l| {
+                let left = apart(&l.body, &home) > 1.0 || l.empty.is_some_and(|e| !e.damage.is_whole());
+                left && self.world.cars.iter().all(|c| apart(c, &l.body).min(apart(c, &home)) > ALONE)
+            });
+            // Somebody may have left another car there.
+            let clear = |v: Body| (v.x - home.x).abs() > v.half_width + home.half_width || (v.s - home.s).abs() > v.half_length + home.half_length;
+            let free = || (0..self.original.len()).filter(|&v| v != i).filter_map(|v| self.world.vehicle(v)).all(clear);
+            if !strayed || !free() {
+                self.minded[i] = self.world.tick;
+            } else if self.world.tick - self.minded[i] > UNUSED {
+                self.world.park(i);
+                news.extend(self.world.loose_at(i).copied().map(|l| self.tell(&l)));
+            }
+        }
     }
 
     fn is_news(&self, now: &sim::Loose) -> bool {
@@ -352,6 +381,31 @@ mod tests {
                 Now::Driven => world.drive_off(vehicle as u32),
             }
         }
+    }
+
+    /// Somebody leaves a borrowed car across the lot, broken. It is back once nobody has been near for a minute, and not before.
+    #[test]
+    fn a_borrowed_car_finds_its_way_back() {
+        let road = sim::Road::CarMeet;
+        let mut server = Traffic::new(&Setup { road: road.index(), ..setup() });
+        let home = sim::meet::home(road, 0).unwrap();
+        let near = |b: Body| (b.x - home.x).abs().max((b.s - home.s).abs()) < 0.1;
+        let run = |server: &mut Traffic, seconds: u32, car: Body| -> Vec<News> {
+            (0..seconds * 60).flat_map(|_| server.advance(server.world.tick + 4, vec![car])).collect()
+        };
+        let far = Body { s: home.s + 110.0, ..home };
+        run(&mut server, 70, far);
+        assert!(near(server.place(0).unwrap()));
+        server.drive_off(0);
+        let left = Body { x: 0.0, s: home.s + 50.0, ..home };
+        server.abandon(0, left, sim::Damage::wreck(1));
+        run(&mut server, 70, Body { x: 5.0, ..left });
+        assert!(!near(server.place(0).unwrap()), "somebody was with it");
+        let news = run(&mut server, 70, far);
+        assert!(near(server.place(0).unwrap()) && server.damage(0).unwrap().is_whole());
+        assert!(news.iter().any(|n| n.0 == 0 && matches!(n.2, Now::Loose(_))));
+        // Whoever comes later hears of every one of them.
+        assert!((0..sim::meet::lent(road).len()).all(|i| server.all().iter().any(|n| n.0 == i as u16)));
     }
 
     /// A stopped car makes a jam. Someone who only hears the news 25 steps late

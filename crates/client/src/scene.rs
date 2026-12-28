@@ -201,7 +201,8 @@ pub struct Look {
     lamps: [Handle<Mesh>; 2],
     /// Which traffic is currently spawned, and what everyone's own cars look like.
     shown: Option<(Road, u64, usize)>,
-    own: [Option<(Kind, u32, Wear)>; sim::PLAYERS],
+    /// The cars of players, by their number among all vehicles.
+    own: Vec<Option<(Kind, u32, Wear)>>,
 }
 
 impl Look {
@@ -913,7 +914,7 @@ fn setup(
         wears: default(),
         plates: default(),
         shown: None,
-        own: [None; sim::PLAYERS],
+        own: Vec::new(),
     });
 }
 
@@ -1305,12 +1306,12 @@ fn spawn_traffic(
     mut bodies: Query<(Entity, &TrafficBody, &mut Mesh3d)>,
     seats: Query<(Entity, &ChildOf), With<Seats>>,
 ) {
-    // Players' own cars, which only show once they are out of them.
+    // Players' own cars, which only show once they are out of them, and those that are lent to anybody at a meet.
     let first = game.world.own(0) as usize;
-    for slot in 0..sim::PLAYERS {
-        let v = &game.world.traffic.vehicles[first + slot];
-        let (want, wear) = ((v.kind, v.color), look.wears[slot].of_car());
-        if look.own[slot] == Some((v.kind, v.color, wear)) {
+    look.own.resize(first + sim::PLAYERS, None);
+    for (i, v) in game.world.traffic.vehicles.iter().enumerate().filter(|(_, v)| matches!(v.kind, Kind::Own(_))) {
+        let (want, wear) = ((v.kind, v.color), i.checked_sub(first).map_or_else(Wear::default, |slot| look.wears[slot].of_car()));
+        if look.own[i] == Some((v.kind, v.color, wear)) {
             continue;
         }
         let mesh = match (v.kind, look.bodies.get(&want)) {
@@ -1325,8 +1326,8 @@ fn spawn_traffic(
                 mesh
             }
         };
-        look.own[slot] = Some((v.kind, v.color, wear));
-        for (entity, _, mut body) in bodies.iter_mut().filter(|(_, b, _)| b.0 == first + slot) {
+        look.own[i] = Some((v.kind, v.color, wear));
+        for (entity, _, mut body) in bodies.iter_mut().filter(|(_, b, _)| b.0 == i) {
             body.0 = mesh.clone();
             seats.iter().filter(|(_, of)| of.parent() == entity).for_each(|(old, _)| commands.entity(old).despawn());
             let Kind::Own(car) = v.kind else { continue };
@@ -1346,7 +1347,7 @@ fn spawn_traffic(
         return;
     }
     look.shown = Some(key);
-    look.own = default();
+    look.own.clear();
     for e in &old {
         commands.entity(e).despawn();
     }

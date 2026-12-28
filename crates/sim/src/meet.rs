@@ -4,6 +4,8 @@
 //! the street behind it to the front of the mall, as wide as `HALF`. Cars drive and break as anywhere, in any
 //! direction, but nobody is thrown out or runs out of lives. What stands about is in `solids` and `PARKED`, all of it as solid as a wall.
 
+use std::f32::consts::PI;
+
 use crate::*;
 
 /// The walls to the left and right, from the middle.
@@ -64,11 +66,15 @@ pub const PARKED: [(CarKind, f32, f32); 33] = [
     (CarKind::Dogleg, 1.0, -200.0), (CarKind::Woodie, 1.0, -192.0), (CarKind::Muscle, 1.0, -188.0), (CarKind::Coupe, 1.0, -120.0),
     (CarKind::Van, 1.0, -116.0),
 ];
-/// The same for those out in the open: how far across and along, and which way they look, 1 towards the mall.
-pub const OPEN: [(CarKind, f32, f32, f32); 9] = [
-    (CarKind::Muscle, -24.5, -216.8, 1.0), (CarKind::Dogleg, -27.5, -216.8, 1.0), (CarKind::Bogetta, -33.5, -216.8, 1.0),
-    (CarKind::Coupe, -21.5, -198.8, -1.0), (CarKind::Pickup, -30.5, -198.8, -1.0), (CarKind::Sedan, 24.5, -216.8, 1.0),
-    (CarKind::ShotCaller, 30.5, -216.8, 1.0), (CarKind::Woodie, 24.5, -198.8, -1.0), (CarKind::Dogleg, 27.5, -198.8, -1.0),
+/// The same for one out in the open: how far across and along, and which way it looks, 1 towards the mall.
+pub const OPEN: [(CarKind, f32, f32, f32); 1] = [(CarKind::ShotCaller, 30.5, -216.8, 1.0)];
+/// A car that is there for anybody to try, with nobody in it: like those in the open, and its paint as in `Vehicle::color`.
+/// It is a vehicle like any other, only that it belongs to nobody.
+pub type Lent = (CarKind, f32, f32, f32, u32);
+pub const LENT: [Lent; 8] = [
+    (CarKind::Muscle, -24.5, -216.8, 1.0, 5), (CarKind::Dogleg, -27.5, -216.8, 1.0, 4), (CarKind::Bogetta, -33.5, -216.8, 1.0, 0),
+    (CarKind::Coupe, -21.5, -198.8, -1.0, 3), (CarKind::Pickup, -30.5, -198.8, -1.0, 2), (CarKind::Sedan, 24.5, -216.8, 1.0, 6),
+    (CarKind::Woodie, 24.5, -198.8, -1.0, 3), (CarKind::Dogleg, 27.5, -198.8, -1.0, 2),
 ];
 /// How far from the middle they stand, and how much room each one has along the wall.
 pub const ROW: f32 = 51.0;
@@ -133,6 +139,22 @@ fn mall() -> impl Iterator<Item = Solid> {
     EDGES.into_iter().chain(PUMPS).chain([SHOP, PRICES, TRUCK, BOOTH]).chain(LAMPS).chain(TUBS).chain(parked).chain(open)
 }
 
+/// The cars that anybody can try. They are the first vehicles of a meet.
+pub fn lent(road: Road) -> &'static [Lent] {
+    match road {
+        Road::CarMeet => &LENT,
+        Road::Casino => &casino::LENT,
+        _ => &[],
+    }
+}
+
+/// Where one of them belongs.
+pub fn home(road: Road, lent: usize) -> Option<Body> {
+    let &(kind, x, s, way, _) = self::lent(road).get(lent)?;
+    let yaw = if way > 0.0 { 0.0 } else { PI };
+    Some(Car { x, s, yaw, ..Car::new(kind) }.body())
+}
+
 impl World {
     pub fn is_meet(&self) -> bool {
         self.road.is_meet()
@@ -169,7 +191,51 @@ impl World {
     /// Nobody just drives through, and nothing begins: people are there or they come.
     pub(crate) fn open_meet(&mut self) {
         (self.go, self.phase) = (0, Phase::Playing);
+        let lent = lent(self.road);
+        // In front of those of the players, which always come last.
+        let theirs = lent.iter().map(|&(kind, x, _, _, color)| Vehicle { kind: Kind::Own(kind), x, speed: 0.0, color, start: 0 });
+        let all: Vec<Vehicle> = theirs.chain(self.traffic.vehicles.iter().filter(|v| matches!(v.kind, Kind::Own(_))).copied()).collect();
+        self.traffic.vehicles = all.into();
         self.keep_traffic(|_| false);
+        (0..lent.len()).for_each(|i| self.park(i));
         self.refresh_ahead();
+    }
+
+    /// One of the cars that anybody can try, where it belongs and as good as new.
+    pub fn park(&mut self, lent: usize) {
+        if let Some(body) = home(self.road, lent) {
+            self.abandon(lent as u32, body, Damage::default());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anybody_can_try_the_cars_that_are_lent() {
+        for road in Road::MEETS {
+            for (i, &(kind, ..)) in lent(road).iter().enumerate() {
+                let mut w = World::new(3, 1000.0).with_road(road).with_car(CarKind::Taxi).with_slot(1);
+                let (mine, home) = (w.own(1), home(road, i).unwrap());
+                assert!(w.ride == mine && w.own_kind() == CarKind::Taxi);
+                // They stay where they are until somebody comes.
+                (0..TICK_RATE).for_each(|_| w.step(Input::default(), &mut Vec::new()));
+                let there = w.vehicle(i).unwrap();
+                assert!((there.x - home.x).abs().max((there.s - home.s).abs()) < 0.05, "{road:?} {kind:?} moves");
+                w.get_out(&mut Vec::new());
+                w.foot = Some(Walker::at(home.x, home.s - home.half_length - 0.6, 0.0));
+                (0..30).for_each(|_| w.step(Input::default(), &mut Vec::new()));
+                assert_eq!(w.at_hand(), Some(i as u32), "{road:?} {kind:?}");
+                w.step(Input { door: true, ..Input::default() }, &mut Vec::new());
+                (0..2 * TICK_RATE).for_each(|_| w.step(Input::default(), &mut Vec::new()));
+                assert!(w.foot.is_none() && w.ride == i as u32 && w.car.kind == kind, "{road:?} {kind:?}");
+                // It is only borrowed: nothing to win, and nothing to swap.
+                assert!(w.earned().is_none() && !w.can_swap() && w.own_kind() == CarKind::Taxi);
+                (0..TICK_RATE).for_each(|_| w.step(Input { throttle: 1.0, ..Input::default() }, &mut Vec::new()));
+                assert!((w.car.x - home.x).abs().max((w.car.s - home.s).abs()) > 0.5, "{road:?} {kind:?} is stuck");
+            }
+        }
     }
 }

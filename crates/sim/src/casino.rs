@@ -162,10 +162,12 @@ pub const PARKED: [(CarKind, f32, f32); 24] = [
     (CarKind::Taxi, 1.0, -200.0), (CarKind::Albatross, 1.0, -188.0), (CarKind::Dogleg, 1.0, -180.0),
     (CarKind::Bogetta, -1.0, -144.0), (CarKind::Coupe, -1.0, -132.0), (CarKind::Muscle, 1.0, -144.0), (CarKind::Woodie, 1.0, -136.0), (CarKind::Coupe, 1.0, -132.0),
 ];
-/// Those that are on show in the open, as at the mall, and the one with which nobody has ever been driven to their room.
-pub const OPEN: [(CarKind, f32, f32, f32); 6] = [
-    (CarKind::Albatross, 27.0, -150.0, -1.0), (CarKind::Muscle, 24.5, -130.0, -1.0), (CarKind::Dogleg, 28.5, -130.0, -1.0),
-    (CarKind::Bogetta, -24.5, -130.0, -1.0), (CarKind::Woodie, -28.5, -130.0, -1.0), (CarKind::GolfCart, 15.6, -111.4, -1.0),
+/// The one of the boss, which is on show in the open.
+pub const OPEN: [(CarKind, f32, f32, f32); 1] = [(CarKind::Albatross, 27.0, -150.0, -1.0)];
+/// Those that anybody can try, as at the mall, and the one with which nobody has ever been driven to their room.
+pub const LENT: [crate::meet::Lent; 5] = [
+    (CarKind::Muscle, 24.5, -130.0, -1.0, 1), (CarKind::Dogleg, 28.5, -130.0, -1.0, 3),
+    (CarKind::Bogetta, -24.5, -130.0, -1.0, 0), (CarKind::Woodie, -28.5, -130.0, -1.0, 2), (CarKind::GolfCart, 15.6, -111.4, -1.0, 6),
 ];
 
 /// The car that nobody has won so far, and two round sofas.
