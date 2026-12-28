@@ -180,6 +180,8 @@ pub struct Game {
     weather: sim::Forecast,
     /// Everybody is in a golf cart on the putting course.
     carts: bool,
+    /// Whether the lobby shows where the ball would go.
+    pub aim_line: bool,
     /// Whether it is an event of Party Night, and the silly rule there.
     pub evening: protocol::Evening,
     pub silly: Option<protocol::Silly>,
@@ -296,7 +298,7 @@ fn course(setup: &MatchSetup, car: CarKind, robber: u8) -> Course {
 
 impl Game {
     fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
-        let MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, begins, .. } = setup;
+        let MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, begins, aim_line, .. } = setup;
         Self {
             world: course(&setup, setup.car(car), protocol::NOBODY),
             seed,
@@ -306,6 +308,7 @@ impl Game {
             harm,
             weather,
             carts,
+            aim_line,
             evening,
             silly,
             begins,
@@ -538,6 +541,7 @@ impl Game {
         self.road = setup.road;
         self.harm = setup.harm;
         self.weather = setup.weather;
+        self.aim_line = setup.aim_line;
         (self.carts, self.chase, self.evening, self.silly, self.begins) = (setup.carts, setup.chase, setup.evening, setup.silly, setup.begins);
         self.seed = setup.seed;
         self.density = density;

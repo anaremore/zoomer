@@ -109,6 +109,7 @@ pub fn rules_line(s: &MatchSetup) -> String {
     });
     all.push(if s.contact { "contact on" } else { "contact off" });
     all.extend((s.mode == Mode::Golf && !s.balls).then_some("hands off other balls"));
+    all.extend((s.mode == Mode::Golf && !s.aim_line).then_some("no aiming line"));
     pages::capital(&all.join(", "))
 }
 
@@ -342,6 +343,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     // Without contact nobody gets arrested.
     rules.extend((!chase && !hill).then(|| choice(Id::Contact, "Contact", pages::on_off(s.contact), house.contact.into(), 2)));
     rules.extend((s.mode == Mode::Golf && !hill).then(|| choice(Id::Balls, "Hit other balls", pages::on_off(s.balls), house.balls.into(), 2)));
+    rules.extend((s.mode == Mode::Golf).then(|| choice(Id::RoundLine, "Aiming line", pages::on_off(s.aim_line), 0b11, 2)));
     let hear = if house.voice { pages::hear_name(room.hear) } else { "Off here" };
     let bots = pages::wanted_bots(room);
     let all = panel(780.0)

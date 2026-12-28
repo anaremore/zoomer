@@ -81,6 +81,8 @@ pub enum Id {
     Contact,
     /// Whether players hit each other's balls, and what everybody drives in mini golf.
     Balls,
+    /// Whether golf shows where the ball would go, in this lobby.
+    RoundLine,
     Carts,
     /// Whether a ball comes along down the hill.
     Rolls,
@@ -165,6 +167,7 @@ pub enum Id {
     Fullscreen,
     Vsync,
     Fps,
+    AimLine,
     Lighter,
     Quick,
     Motion,
@@ -1454,7 +1457,7 @@ impl Ctx<'_> {
                     s.evening = default();
                     if s.is_apart() || s.is_putt() {
                         // Nothing is known from before if the game was closed there. Its empty road is not what anybody chose.
-                        *s = MatchSetup { seed: s.seed, carts: s.carts, begins: s.begins, ..usual.unwrap_or_default() };
+                        *s = MatchSetup { seed: s.seed, carts: s.carts, begins: s.begins, aim_line: s.aim_line, ..usual.unwrap_or_default() };
                     }
                     if next == 5 {
                         (s.road, s.contact, s.evening) = (default(), false, protocol::Evening::Whole);
@@ -1519,6 +1522,7 @@ impl Ctx<'_> {
             }),
             Id::Contact => self.step_setup(by, 2, |s, _| s.contact ^= true),
             Id::Balls => self.step_setup(by, 2, |s, _| s.balls ^= true),
+            Id::RoundLine => self.step_setup(by, 2, |s, _| s.aim_line ^= true),
             Id::Carts => self.step_setup(by, 2, |s, _| s.carts ^= true),
             Id::Begins => {
                 let count = i32::from(protocol::SCENERIES);
@@ -1635,6 +1639,7 @@ impl Ctx<'_> {
             Id::Fullscreen => self.settings.fullscreen ^= true,
             Id::Vsync => self.settings.vsync ^= true,
             Id::Fps => self.settings.fps ^= true,
+            Id::AimLine => self.settings.aim_line ^= true,
             Id::Lighter => self.settings.lighter ^= true,
             Id::Quick => self.settings.quick ^= true,
             Id::Units => {

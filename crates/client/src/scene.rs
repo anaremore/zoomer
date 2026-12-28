@@ -1950,7 +1950,7 @@ fn burst(
     mut air: ResMut<Puffs>,
     mut shards: Query<(&mut Shard, &mut Transform, &mut Mesh3d, &mut Visibility)>,
     mut count: Local<i32>,
-    mut due: Local<f32>,
+    (mut due, mut drops): (Local<f32>, Local<Option<f32>>),
 ) {
     let dt = time.delta_secs().min(0.05);
     let pace = game.pace();
@@ -1996,8 +1996,19 @@ fn burst(
             }
             // The putts have confetti of their own.
             Burst::Holed if w.road == Road::PuttPalace => continue,
-            Burst::Holed => (courses::by_hole(w, 0.0, 1.0, 0.0), 60, &look.gold, 0.35, 14.0, Vec3::Y * 22.0, 2.2, 16.0),
+            Burst::Holed => {
+                *drops = Some(0.0);
+                continue;
+            }
         });
+    }
+    // Gold comes out of the hole when the ball is all the way in, and not in front of it at the edge.
+    if let Some(waited) = &mut *drops {
+        *waited += dt * pace;
+        if w.ball.pos.y < -2.0 * BALL_RADIUS || *waited > 1.5 {
+            *drops = None;
+            jobs.push((courses::by_hole(w, 0.0, 1.0, 0.0), 60, &look.gold, 0.35, 14.0, Vec3::Y * 22.0, 2.2, 16.0));
+        }
     }
     // Smoke, steam and sparks from every broken car: ours, the others' and those left behind.
     if now {
@@ -2403,10 +2414,12 @@ fn camera(
     print.ball = if game.gray > 0.0 { ball_on_screen(&game.world, transform, projection) } else { Vec4::ZERO };
 }
 
-/// Shows where the ball will go if you hit it as you are driving now.
-fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmos: Gizmos) {
+/// Shows where the ball will go if you hit it as you are driving now, for whoever wants that,
+/// unless the lobby plays without it.
+fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, settings: Res<Settings>, session: Res<crate::net::Session>, mut gizmos: Gizmos) {
     let w = &game.world;
-    if w.mode == Mode::Race || w.phase == Phase::Done || w.crashed > 0.0 || game.film.is_rolling() {
+    let allowed = game.aim_line || session.room.is_none();
+    if !allowed || !settings.aim_line || w.mode == Mode::Race || w.phase == Phase::Done || w.crashed > 0.0 || game.film.is_rolling() {
         return;
     }
     let place = |p: sim::Vec3| at(w.road, p.x, p.y, p.s);

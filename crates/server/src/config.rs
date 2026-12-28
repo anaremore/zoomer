@@ -117,6 +117,8 @@ pub struct Preset {
     pub balls: bool,
     /// Golf carts for everybody, on the putting course.
     pub carts: bool,
+    /// Whether golf shows where the ball would go.
+    pub aim_line: bool,
     /// Whether it is Party Night, whatever the course.
     pub evening: Evening,
     pub hear: Hear,
@@ -181,6 +183,7 @@ struct WrittenLobby {
     contact: Option<String>,
     hit_balls: Option<String>,
     putt_cars: Option<String>,
+    aiming_line: Option<String>,
     voice: Option<String>,
     #[serde(default, deserialize_with = "secret")]
     password: Option<String>,
@@ -367,6 +370,7 @@ impl WrittenLobby {
             contact: contact.map_or(!party && road.contact(), |c| c == 1),
             balls: word("hit_balls", &self.hit_balls, &OFF_ON)? != Some(0),
             carts: word("putt_cars", &self.putt_cars, &CARS)? != Some(0),
+            aim_line: word("aiming_line", &self.aiming_line, &OFF_ON)? != Some(0),
             evening: if party { Evening::Whole } else { Evening::None },
             hear: [Hear::Natural, Hear::Nearby, Hear::Off, Hear::Natural, Hear::All][hear.unwrap_or(if voice { 0 } else { 2 })],
             password: password(self.password.clone())?,

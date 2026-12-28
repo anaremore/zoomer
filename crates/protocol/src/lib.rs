@@ -53,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 49;
+pub const VERSION: u16 = 50;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -482,6 +482,8 @@ pub struct Setup {
     pub silly: Option<Silly>,
     /// Which of its sceneries the endless highway begins in, of `SCENERIES`. 0 everywhere else.
     pub begins: u8,
+    /// Whether golf shows the start of the way the ball would take, to those who want to see it.
+    pub aim_line: bool,
 }
 
 /// What it has to do with Party Night.
@@ -1285,7 +1287,7 @@ impl Setup {
             return Self { mode: Mode::Golf, road: 0, silly: None, ..self };
         }
         if self.is_cut_up() {
-            return Self { mode: Mode::Race, density: 2, damage: sim::Harm::Off.index(), weather: 0, balls: true, carts: true, ..self };
+            return Self { mode: Mode::Race, density: 2, damage: sim::Harm::Off.index(), weather: 0, balls: true, carts: true, aim_line: true, ..self };
         }
         if self.is_downhill() {
             // Bumping into each other is half of it, and there is no time to mend anything.
@@ -1293,11 +1295,11 @@ impl Setup {
             return Self { mode, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Off.index(), weather: 0, contact: true, balls: true, carts: true, ..self };
         }
         if self.is_meet() {
-            return Self { mode: Mode::Race, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Normal.index(), balls: true, carts: true, ..self };
+            return Self { mode: Mode::Race, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Normal.index(), balls: true, carts: true, aim_line: true, ..self };
         }
         if self.is_getaway() {
             // Without anybody in the way, or with cars that go through each other, there is nothing to it.
-            return Self { density: self.density.min(2), damage: sim::Harm::Normal.index(), contact: true, balls: true, carts: true, ..self };
+            return Self { density: self.density.min(2), damage: sim::Harm::Normal.index(), contact: true, balls: true, carts: true, aim_line: true, ..self };
         }
         if !self.is_putt() {
             // Down a quarry nobody can turn round.
@@ -1350,7 +1352,7 @@ mod tests {
             name: "Å".repeat(LOBBY_NAME_LENGTH),
             locked: true,
             host: 0,
-            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true, balls: true, carts: true, evening: Evening::Part, silly: Some(Silly { rule: Rule::IceCream, leader: 255 }), begins: 0 },
+            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true, balls: true, carts: true, evening: Evening::Part, silly: Some(Silly { rule: Rule::IceCream, leader: 255 }), begins: 0, aim_line: true },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
             // Four who play and leave, and as many who take their seats.
             players: (0..2 * MAX_PLAYERS as u8)
@@ -1548,7 +1550,7 @@ mod tests {
     /// Everybody in a match is told where the highway begins, so only what it has may be said, and only there.
     #[test]
     fn only_the_highway_begins_somewhere_else() {
-        let highway = Setup { mode: Mode::Race, road: sim::Road::CutUp.index(), seed: 5, density: 1, damage: 0, weather: 0, contact: false, balls: true, carts: true, evening: Evening::None, silly: None, begins: SCENERIES - 1 };
+        let highway = Setup { mode: Mode::Race, road: sim::Road::CutUp.index(), seed: 5, density: 1, damage: 0, weather: 0, contact: false, balls: true, carts: true, evening: Evening::None, silly: None, begins: SCENERIES - 1, aim_line: true };
         assert!(highway.is_valid() && highway.tidy().begins == SCENERIES - 1);
         assert!(!Setup { begins: SCENERIES, ..highway }.is_valid());
         assert_eq!(Setup { mode: Mode::Getaway, ..highway }.tidy().begins, SCENERIES - 1);
@@ -1659,7 +1661,7 @@ mod tests {
             encode_knock(&Password("abc".into())),
             encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, bots: 1, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),
             encode(&ToServer::Play(play())),
-            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0, contact: false, balls: true, carts: true, evening: Evening::None, silly: None, begins: 0 })),
+            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0, contact: false, balls: true, carts: true, evening: Evening::None, silly: None, begins: 0, aim_line: true })),
             encode(&ToClient::Room(room())),
             encode(&ToClient::Results(room())),
             encode(&ToServer::Suggest(Some(Event { mode: Mode::Race, road: 1 }))),

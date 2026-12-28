@@ -576,6 +576,7 @@ fn serve(
                     silly: None,
                     chase: setup.is_getaway(),
                     begins: setup.begins,
+                    aim_line: setup.aim_line,
                 },
                 players,
                 green: None,
