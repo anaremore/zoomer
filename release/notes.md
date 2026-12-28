@@ -12,7 +12,7 @@
 
 - Whoever was knocked down gets up like a person.
 - The hoods of the Dogleg and La Bogetta open when you repair the engine.
-- No more looking at the road through a gap between the dashboard and the hood.
+- No more looking at the road through a gap at the end of the dashboard or along the doors.
 - Drivers put an arm out of the window for an emote, not through the door.
 - The light posts at the casino stage are solid, and La Bogetta's speakers don't float without its basket.
 - A gear that would hurt the engine doesn't go in.

@@ -190,8 +190,8 @@ pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), 
         let x = middle + side * w;
         let face = x - side * 0.05;
         m.block_at(x, (-0.95, -0.258), (0.05, ahead, 0.80), (0.05, ahead, 0.80), shell);
-        // The edge that arms rest on is as soft as that of the dashboard, and runs into it.
-        let line = [(0.0, -0.284), (0.022, -0.280), (0.022, -0.280), (0.030, -0.266), (0.030, -0.250), (0.022, -0.238), (0.022, -0.238), (0.004, SILL), (-0.020, SILL), (-0.020, SILL), (-0.020, -0.256)];
+        // The edge that arms rest on is as soft as that of the dashboard, and runs into it. It ends where the metal begins.
+        let line = [(0.0, -0.284), (0.022, -0.280), (0.022, -0.280), (0.030, -0.266), (0.030, -0.250), (0.022, -0.238), (0.022, -0.238), (0.004, SILL), (-0.005, SILL), (-0.005, SILL), (-0.005, -0.256)];
         let row = |(out, y): (f32, f32)| {
             let ends = [v(face - side * out, y, -0.645), v(face - side * out, y, 0.79)];
             if side < 0.0 { vec![ends[1], ends[0]] } else { ends.to_vec() }
@@ -443,30 +443,32 @@ pub fn build(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w, front): (f32,
 
 /// What hangs from the edge of the hood and of the shoulders down to the dashboard, or one could look under the metal and see
 /// the road. The body has a hole for the cabin: half its width, its front and its back.
-pub fn cowl(m: &mut Shape, kind: CarKind, body: &Shape, (wide, ahead, _): (f32, f32, f32), (eye, front): (Vec3, f32)) {
+pub fn cowl(m: &mut Shape, kind: CarKind, body: &Shape, (wide, ahead, behind): (f32, f32, f32), (eye, front): (Vec3, f32)) {
     const STEPS: i32 = 16;
     let color = shade(look(kind).shell, 0.62);
     let deck = eye.y + DECK - 0.012;
     let metal: Vec<_> = body.faces().filter(|f| f.way().y > 0.6).collect();
     // The lowest there is right above the dashboard: wipers, vents and mirrors are on top of it.
-    let edge = |x: f32, z: f32| {
+    let edge = |x: f32, deck: f32, z: f32| {
         let at = v(x, deck, z);
         let up = metal.iter().filter_map(|f| f.over(at)).filter(|up| *up > 0.0).fold(f32::MAX, f32::min);
         at + Vec3::Y * if up < 0.14 { up } else { 0.0 } - eye
     };
     let down = |p: Vec3| p.with_y(DECK - 0.10);
     m.indoors();
-    let across: Vec<Vec3> = (0..=STEPS).map(|i| edge(wide * (2.0 * i as f32 / STEPS as f32 - 1.0), ahead - 0.004)).collect();
+    let across: Vec<Vec3> = (0..=STEPS).map(|i| edge(wide * (2.0 * i as f32 / STEPS as f32 - 1.0), deck, ahead - 0.004)).collect();
     for p in across.windows(2) {
         m.quad(down(p[0]), down(p[1]), p[1], p[0], color);
     }
-    // From there back to where the doors have their own edge.
-    let back = eye.z - 0.60;
+    // From there back, past the doors, whose own edge is lower than the shoulder.
+    let door = eye.y + SILL - 0.012;
+    let color = shade(look(kind).shell, 0.85);
     for side in [-1.0, 1.0] {
-        let mut along: Vec<Vec3> = (0..=STEPS / 2).map(|i| edge(side * (wide + 0.004), ahead + (back - ahead).max(0.0) * 2.0 * i as f32 / STEPS as f32)).collect();
-        // The foot of a mirror isn't the shoulder, which stays about as high as it begins.
-        let high = along[0].y + 0.005;
-        along.iter_mut().for_each(|p| p.y = p.y.min(high));
+        let mut along: Vec<Vec3> = (0..=2 * STEPS).map(|i| edge(side * (wide + 0.004), door, ahead + (behind - ahead) * i as f32 / (2 * STEPS) as f32)).collect();
+        // The foot of a mirror isn't the shoulder, which rises only slowly.
+        for i in 1..along.len() {
+            along[i].y = along[i].y.min(along[i - 1].y + (along[i].z - along[i - 1].z) * 0.12 + 0.001);
+        }
         for p in along.windows(2) {
             if side < 0.0 { m.quad(down(p[1]), down(p[0]), p[0], p[1], color) } else { m.quad(down(p[0]), down(p[1]), p[1], p[0], color) };
         }
