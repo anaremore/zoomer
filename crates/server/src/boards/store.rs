@@ -667,6 +667,35 @@ impl Store {
     }
 }
 
+/// A record of one player, and where it stands on its board of all time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub board: Board,
+    pub class: Class,
+    pub row: Row,
+}
+
+/// So many boards of one player are looked through for the owner.
+const HELD: usize = 20;
+
+impl Store {
+    /// What whoever has this friend code holds, the newest rules first. Only what anybody can see on the boards.
+    pub fn held(&self, who: Who) -> Result<Vec<Held>> {
+        let mut find = self.db.prepare_cached("SELECT id FROM players WHERE substr(id, 1, 16) = ?1 AND shown < 2 AND struck = 0")?;
+        let Some(id) = find.query_row([who], |r| r.get(0)).optional()?.map(Id) else { return Ok(Vec::new()) };
+        let mut find = self.db.prepare_cached("SELECT DISTINCT board, car FROM runs WHERE player = ?1 ORDER BY board DESC")?;
+        let ran: Vec<(i64, u8)> = find.query_map([id.0], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let mut boards: Vec<(i64, Class)> = ran.into_iter().map(|(board, car)| (board, Class::of(car))).collect();
+        boards.dedup();
+        let mut held = Vec::new();
+        for (board, class) in boards.into_iter().take(HELD) {
+            let all = self.ranked(board, When::Always, class)?;
+            held.extend(all.iter().find(|r| r.0 == id).map(|r| Held { board: unpack(board), class, row: r.1.clone() }));
+        }
+        Ok(held)
+    }
+}
+
 /// Remembers a player, or what they said about themselves last.
 fn introduce(db: &Transaction, player: Id, card: &Card) -> Result<()> {
     db.execute(

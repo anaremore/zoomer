@@ -10,7 +10,7 @@ use protocol::{
 use serde::{Deserialize, Deserializer};
 use sim::{Forecast, Harm, Road};
 
-use crate::limits::Range;
+use crate::{discord::Hook, limits::Range};
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -32,6 +32,10 @@ pub struct Config {
     pub address: Option<String>,
     /// To read what players report, see `reports`. Empty if nobody wants to know, and then they can't.
     pub reports: Password,
+    /// Hours that the owner's clock is ahead of UTC, in seconds. The days that are counted begin at their midnight.
+    pub utc_offset: i64,
+    /// Where a word goes when something needs the owner. None if they don't want any.
+    pub discord: Option<Hook>,
     /// Records that whoever runs the server takes down, by number.
     pub strike: Vec<u64>,
     /// Lobbies that are always there.
@@ -76,6 +80,8 @@ impl Default for Config {
             house: House::default(),
             password: Password::default(),
             reports: Password::default(),
+            utc_offset: 0,
+            discord: None,
             listed: true,
             boards: None,
             address: None,
@@ -148,6 +154,9 @@ struct Written {
     password: Option<String>,
     #[serde(deserialize_with = "secret")]
     reports_password: Option<String>,
+    #[serde(deserialize_with = "secret")]
+    discord_webhook: Option<String>,
+    utc_offset: Option<f64>,
     only_from: Vec<String>,
     listed: Option<bool>,
     address: Option<String>,
@@ -418,6 +427,17 @@ impl Config {
         if let Some(written) = written.reports_password {
             self = self.reports_password(written).map_err(|e| format!("\"reports_password\": {e}"))?;
         }
+        if let Some(written) = written.discord_webhook {
+            self = self.discord_webhook(&written);
+        }
+        // Some places are half an hour or a quarter off.
+        self.utc_offset = match written.utc_offset {
+            Some(hours) if !(-12.0..=14.0).contains(&hours) || (hours * 4.0).fract() != 0.0 => {
+                return Err(format!("\"utc_offset\" is how many hours your clock is ahead of UTC, from -12 to 14, such as -6 or 5.5, not {hours}"));
+            }
+            Some(hours) => (hours * 3600.0) as i64,
+            None => 0,
+        };
         self.only_from = written.only_from.iter().map(|t| Range::read(t).ok_or(t)).collect::<Result<_, _>>().map_err(|t| {
             format!("\"only_from\": \"{t}\" is no address. Write \"cloudflare\", or one like \"203.0.113.7\" or \"203.0.113.0/24\"")
         })?;
@@ -481,6 +501,17 @@ impl Config {
         Ok(self)
     }
 
+    /// The address of a webhook of Discord, for a word when something needs the owner. Nothing here says no to it out
+    /// loud with the address: whoever reads the log could write to the channel. One that can't be used is no reason
+    /// not to start, so there are no notes then.
+    pub fn discord_webhook(mut self, written: &str) -> Self {
+        self.discord = Hook::read(written.trim());
+        if self.discord.is_none() && !written.trim().is_empty() {
+            eprintln!("The address for Discord can't be used, so there are no notes. It begins with https://discord.com/api/webhooks/ and has a number and a key after it.");
+        }
+        self
+    }
+
     /// `value` is the configuration itself, or the path of a file that holds it.
     pub fn load(self, value: &str) -> Result<Self, String> {
         let value = value.trim();
@@ -504,6 +535,21 @@ mod tests {
 
     fn read(text: &str) -> Result<Config, String> {
         Config::default().load(text)
+    }
+
+    #[test]
+    fn the_owners_clock_and_discord_are_read_and_a_wrong_address_stops_nothing() {
+        let c = read(r#"{"utc_offset": -6, "discord_webhook": "https://discord.com/api/webhooks/123/abc_DEF-4"}"#).unwrap();
+        assert!(c.utc_offset == -6 * 3600 && c.discord.is_some() && !format!("{c:?}").contains("abc_DEF"));
+        assert_eq!(read(r#"{"utc_offset": 5.75}"#).unwrap().utc_offset, 20_700);
+        for wrong in ["15", "-13", "0.1", "\"-6\""] {
+            assert!(read(&format!(r#"{{"utc_offset": {wrong}}}"#)).is_err(), "{wrong}");
+        }
+        for wrong in ["", "https://example.com/api/webhooks/1/secret", "https://discord.com/api/webhooks/1/secret?wait=true"] {
+            assert!(read(&format!(r#"{{"discord_webhook": "{wrong}"}}"#)).unwrap().discord.is_none(), "{wrong}");
+        }
+        let said = read(r#"{"discord_webhook": 5}"#).unwrap_err();
+        assert!(said.contains("in quotes"), "{said}");
     }
 
     #[test]

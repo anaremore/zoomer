@@ -2,7 +2,7 @@ use super::{store::*, *};
 use futures_util::{SinkExt, StreamExt};
 use identity::boards::{Week, entry};
 use protocol::{Ask, Desk, Listing, Mode, When, decode_desk, decode_reply, encode_ask};
-use sim::{Harm, Input, Phase, Recorder, Road, Weather, bot};
+use sim::{COUNTDOWN_TICKS, Harm, Input, Phase, Recorder, Road, Weather, bot};
 use std::net::SocketAddr;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::{WebSocketStream, client_async, tungstenite::Message};

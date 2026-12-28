@@ -6,6 +6,8 @@
 //! - `ZOOMER_CONFIG`: name, passwords, limits, rules, and lobbies that are always
 //!   there. Either JSON or the path of a file with it. See docs/SERVER.md.
 //! - `ZOOMER_REPORTS_PASSWORD`: the same as `reports_password` in there, and goes before it.
+//! - `ZOOMER_DISCORD_WEBHOOK`: the same as `discord_webhook` in there, and goes before it. Empty means none. With one
+//!   that can't be used the server starts all the same, without notes.
 //!
 //! - `ZOOMER_BOARDS`: the file with the leaderboards, in a folder that lasts. Without it
 //!   there are none. The key of the server is next to it.
@@ -84,6 +86,10 @@ fn main() -> ExitCode {
             eprintln!("ZOOMER_REPORTS_PASSWORD: {error}");
             return ExitCode::FAILURE;
         }
+    };
+    let config = match std::env::var("ZOOMER_DISCORD_WEBHOOK") {
+        Ok(address) => config.discord_webhook(&address),
+        Err(_) => config,
     };
     match serve(&host, port, config, &updater, &door) {
         Ok(()) if door.is_closed() => updater.install(door.had_boards()),

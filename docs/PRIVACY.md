@@ -58,15 +58,19 @@ game nor the server records anything.
 | That you want to be left off the boards | Up to a year |
 | Friend requests and answers, with your name | Until the other game picks them up, 30 days at most |
 | Chat | The last 20 lines, in memory only, until the lobby ends |
-| Reports, if the server takes any: both names and friend codes, the lobby, the reason and the last 10 lines of its chat | 90 days, and the last 1000 at most. Only whoever runs the server can read them. |
-| How many people played on a day | 14 days. Only numbers, not who |
-| Whom the server's owner banned: name, friend code and reason | Until the ban is over, or the owner ends it |
+| Reports, if the server takes any: both names and friend codes, the lobby, its course and mode, the reason and the last 10 lines of its chat | 90 days, and the last 1000 at most. Only whoever runs the server can read them. |
+| How many people played on a day, and how many matches of each mode began | 28 days. Only numbers, not who |
+| Whom the server's owner banned or muted: name, friend code and reason | Until it is over or the owner ends it, and 90 days after that |
+| What the server's owner did: the day, what, and the name it was about | 90 days, and the last 200 at most |
 | Bets and hands in the casino | In memory only, until the lobby ends |
 | Wins of the evening | In memory only, until the lobby ends |
 | Whom you blocked | In memory only, while you are in a lobby, and not as a list of names or codes. The server can only tell whether somebody it meets there is one of them |
 | Voice, positions, IP addresses, how quick your connection is | In memory only, while they are needed |
 
 A proxy in front of a server may have a log with IP addresses, and the server's owner may have backups.
+
+A server can tell its owner on Discord that something needs them: "1 new report" or "The server is full". Only such counts go there,
+never a name, a line of chat or an address. Whoever is muted by the owner is told once in each lobby, and nobody else is.
 
 ## What stays on your computer
 

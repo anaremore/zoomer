@@ -1,5 +1,7 @@
 //! Sockets: the health check, the WebSocket handshake and each player's connection.
 
+mod admin;
+
 use std::{
     io::{Error, ErrorKind},
     net::{IpAddr, SocketAddr},
@@ -35,16 +37,18 @@ use crate::{
     bots::{Crew, Hired},
     Config,
     boards::Boards,
+    discord::{Notes, Target},
     friends::{self, Friends},
     limits::{Addresses, Bucket, is_cloudflare},
     outbox::{Next, Outbox},
-    reports::{Now, Reports, password_in},
+    reports::{self, Reports},
     rooms::{Rooms, is_password},
+    state::Watch,
 };
 
 const MAX_REQUEST: usize = 8 * 1024;
-/// A button on the page with the reports sends a few words.
-const MOST_FORM: usize = 1024;
+/// A button on the owner's pages sends a few words, and at most a line of chat with every letter written as three.
+const MOST_FORM: usize = 2048;
 /// How long a server that stops waits for everyone to hang up. Nobody does in tests.
 const GOODBYE: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(3) };
 const HANDSHAKE_TIME: Duration = Duration::from_secs(5);
@@ -89,6 +93,10 @@ struct Server {
     list: Mutex<Option<(Instant, Arc<Vec<u8>>)>>,
     boards: Option<Boards>,
     reports: Option<Arc<Reports>>,
+    /// Hears when something needs the owner, if they want that.
+    notes: Option<Arc<Notes>>,
+    /// Whether the steps of the game are on time.
+    watch: Watch,
     desks: Semaphore,
     readers: Arc<Addresses>,
     friends: Friends,
@@ -134,9 +142,12 @@ pub async fn run(
     // Those of friends come on top, so that they take none away from playing.
     let slots = Arc::new(Semaphore::new(config.max_connections.saturating_add(MOST_GUESTS)));
     let (crew, hired) = std::sync::mpsc::channel();
+    let notes = config.discord.clone().map(|hook| Notes::start(Target::discord(hook))).transpose()?;
     let reports = match &config.boards {
         // Those from before still go after their 90 days if no more are taken.
-        Some(path) if !config.reports.0.is_empty() || Reports::any(path) => Some(Arc::new(Reports::open(path, config.reports.clone())?)),
+        Some(path) if !config.reports.0.is_empty() || Reports::any(path) => {
+            Some(Arc::new(Reports::open(path, config.reports.clone(), config.utc_offset, notes.clone())?))
+        }
         _ => None,
     };
     let taken = reports.clone().filter(|_| !config.reports.0.is_empty());
@@ -157,6 +168,8 @@ pub async fn run(
         list: Mutex::default(),
         boards,
         reports,
+        notes,
+        watch: Watch::default(),
         desks: Semaphore::new(MOST_DESKS),
         readers: Arc::default(),
     });
@@ -169,6 +182,9 @@ pub async fn run(
             loop {
                 sleep(LOOK_EVERY).await;
                 server.friends.tick(&server.rooms, server.boards.as_ref());
+                if let (Some(notes), Some(boards)) = (&server.notes, &server.boards) {
+                    notes.boards(boards.is_open() && !boards.is_stuck());
+                }
             }
         }
     });
@@ -192,8 +208,10 @@ pub async fn run(
                     }
                     playing
                 };
+                let (late, took) = (start.saturating_duration_since(due.into_std()), start.elapsed());
+                server.watch.beat(late, took, || (reports::now(), reports::today(server.config.utc_offset)));
                 if let Some(boards) = &server.boards {
-                    boards.pulse.beat(start.saturating_duration_since(due.into_std()), start.elapsed(), playing);
+                    boards.pulse.beat(late, took, playing);
                 }
             }
             Some(_) = tasks.join_next() => {}
@@ -221,7 +239,31 @@ pub async fn run(
     if let Some(boards) = &server.boards {
         boards.close();
     }
+    // How many came today is on the disk before the server is gone.
+    if let Some(reports) = &server.reports {
+        reports.save();
+    }
+    if let Some(notes) = &server.notes {
+        notes.close();
+    }
     Ok(())
+}
+
+/// Nothing here belongs in a search engine. There is no robots.txt on purpose: it
+/// would keep crawlers from ever seeing this header. A page may have nothing in it but its own style and the letters
+/// of its headings: no script, no picture and nothing from anywhere else.
+async fn respond(stream: &mut TcpStream, status: &str, body: &str) -> std::io::Result<()> {
+    // Players wrote some of what is on the owner's pages.
+    let kind = if body.starts_with("<!doctype") { "html" } else { "plain" };
+    let text = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/{kind}; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\n\
+         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'\r\n\
+         Referrer-Policy: same-origin\r\nCache-Control: no-store\r\nX-Robots-Tag: noindex, nofollow\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    );
+    timeout(HANDSHAKE_TIME, stream.write_all(text.as_bytes())).await??;
+    stream.shutdown().await
 }
 
 /// Sleeps as long as there are no bots, and ends with the server.
@@ -265,23 +307,8 @@ async fn serve(
         // Without a word, so that nobody who tries all addresses there are learns what is here.
         return Ok(());
     }
-    // Nothing here belongs in a search engine. There is no robots.txt on purpose: it
-    // would keep crawlers from ever seeing this header.
-    let respond = async |stream: &mut TcpStream, status: &str, body: &str| {
-        // Players wrote some of what is on the page with the reports.
-        let kind = if body.starts_with("<!doctype") { "html" } else { "plain" };
-        let text = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: text/{kind}; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\n\
-             Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'\r\n\
-             Referrer-Policy: same-origin\r\nCache-Control: no-store\r\nX-Robots-Tag: noindex, nofollow\r\n\
-             Connection: close\r\n\r\n{body}",
-            body.len()
-        );
-        timeout(HANDSHAKE_TIME, stream.write_all(text.as_bytes())).await??;
-        stream.shutdown().await
-    };
     let path = request.uri().path();
-    if posts && path != "/reports" {
+    if posts && !path.starts_with("/admin") {
         return respond(&mut stream, "405 Method Not Allowed", "not here\n").await;
     }
     match path {
@@ -303,49 +330,20 @@ async fn serve(
             *server.health.lock().unwrap() = Some((Instant::now(), body.clone()));
             return respond(&mut stream, "200 OK", &body).await;
         }
-        "/reports" if let Some(reports) = server.reports.as_ref().filter(|r| !r.password.0.is_empty()) => {
+        "/reports" | "/admin" | "/admin/records" | "/admin/players" if let Some(reports) = server.reports.as_ref().filter(|r| !r.password.0.is_empty()) => {
+            // Where the page was before it had more on it than reports.
+            if path == "/reports" {
+                return respond(&mut stream, "303 See Other\r\nLocation: /admin", "").await;
+            }
             let from = client_address(&request, address.ip(), server.config.trust_proxy);
-            let now = Instant::now();
-            let ask = "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Reports\", charset=\"UTF-8\"";
-            let said = request.headers().get("authorization").and_then(|h| h.to_str().ok());
-            let Some(said) = said else { return respond(&mut stream, ask, "This needs a password.\n").await };
-            if !server.addresses.may_guess(from, now) {
-                return respond(&mut stream, "429 Too Many Requests", "Too many wrong passwords. Wait a few minutes.\n").await;
-            }
-            if !password_in(said).is_some_and(|p| is_password(&reports.password, &p)) {
-                server.addresses.wrong_guess(from, now);
-                return respond(&mut stream, ask, "That is not the password.\n").await;
-            }
-            if posts {
-                let length = request.headers().get("content-length").and_then(|h| h.to_str().ok()?.parse::<usize>().ok());
-                let Some(length) = length.filter(|l| *l <= MOST_FORM) else {
-                    return respond(&mut stream, "413 Content Too Large", "too long\n").await;
-                };
-                let mut form = rest;
-                while form.len() < length {
-                    if timeout(HANDSHAKE_TIME, stream.read_buf(&mut form)).await?? == 0 {
-                        return Err(ErrorKind::UnexpectedEof.into());
-                    }
-                }
-                form.truncate(length);
-                let Some(order) = std::str::from_utf8(&form).ok().and_then(|f| reports.read(f)) else {
-                    return respond(&mut stream, "403 Forbidden", "This page is from before the server started again. Open /reports anew.\n").await;
-                };
-                if let Some(who) = reports.follow(order) {
-                    server.rooms().put_out(who, server.now());
-                }
-                // So that reloading the page doesn't do it again.
-                return respond(&mut stream, "303 See Other\r\nLocation: /reports", "").await;
-            }
-            let here = { let all = server.rooms(); (all.count(), all.bots()) };
-            let ((lobbies, players), bots) = here;
-            let page = reports.page(&Now { players, lobbies, bots, most: server.config.max_players });
-            return respond(&mut stream, "200 OK", &page).await;
+            return admin::serve(&server, reports, &mut stream, &request, rest, posts, from).await;
         }
         "/play" | "/lobbies" | "/voice" | "/friends" => {}
         "/boards" if server.boards.is_some() => {}
         _ => return respond(&mut stream, "404 Not Found", "not found\n").await,
     }
+    // A game says so if it understands why somebody is banned.
+    let knows = request.uri().query().is_some_and(|q| q.split('&').any(|part| part == protocol::KNOWS));
     let Ok(response) = create_response(&request) else {
         return respond(&mut stream, "426 Upgrade Required", "this is a game server\n").await;
     };
@@ -416,7 +414,7 @@ async fn serve(
             };
             friends::serve(house, socket, from).await
         }
-        _ => play(&server, socket, from).await,
+        _ => play(&server, socket, from, knows).await,
     };
     drop(desk);
     Ok(())
@@ -535,7 +533,7 @@ async fn voice(server: &Server, mut socket: Socket) -> Result<(), tungstenite::E
 }
 
 /// Reads up to the end of the headers. Also returns anything after them.
-/// What they ask for, what came behind it, and whether it is a form. Only `/reports` takes any.
+/// What they ask for, what came behind it, and whether it is a form. Only the owner's pages take any.
 async fn read_request(stream: &mut TcpStream) -> std::io::Result<(Request, Vec<u8>, bool)> {
     let mut bytes = Vec::with_capacity(1024);
     loop {
@@ -596,7 +594,7 @@ fn client_address(request: &Request, socket: IpAddr, trust_proxy: bool) -> IpAdd
 
 type Socket = WebSocketStream<TcpStream>;
 
-async fn play(server: &Server, mut socket: Socket, from: IpAddr) -> Result<(), tungstenite::Error> {
+async fn play(server: &Server, mut socket: Socket, from: IpAddr, knows: bool) -> Result<(), tungstenite::Error> {
     let first = timeout(HANDSHAKE_TIME, socket.next()).await;
     let Ok(Some(Ok(Message::Binary(first)))) = first else { return Ok(()) };
     let hello = match protocol::decode_hello(&first) {
@@ -606,7 +604,7 @@ async fn play(server: &Server, mut socket: Socket, from: IpAddr) -> Result<(), t
         }
         Err(protocol::Error::Malformed) => return Ok(()),
     };
-    let outbox = Arc::new(Outbox::default());
+    let outbox = Arc::new(if knows { Outbox::knowing() } else { Outbox::default() });
     let guessed = !hello.password.0.is_empty();
     let may_guess = server.addresses.may_guess(from, Instant::now());
     let is_back = matches!(hello.enter, Enter::Resume { .. });
@@ -614,6 +612,9 @@ async fn play(server: &Server, mut socket: Socket, from: IpAddr) -> Result<(), t
     if let Some(reports) = server.reports.as_ref().filter(|_| !is_back && (entered.is_ok() || entered == Err(Refusal::ServerFull))) {
         let players = server.rooms().count().1;
         reports.counts(players, entered.is_err());
+    }
+    if let Some(notes) = server.notes.as_ref().filter(|_| entered == Err(Refusal::ServerFull)) {
+        notes.full();
     }
     if matches!(entered, Err(Refusal::WrongPassword)) || (guessed && entered == Err(Refusal::ServerLocked)) {
         server.addresses.wrong_guess(from, Instant::now());

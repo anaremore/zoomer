@@ -36,7 +36,9 @@ with it. Everything can be left out:
 
 | Key | Without it | What it does |
 | --- | --- | --- |
-| `reports_password` | none | To read what players report about each other, see below. 12 to 32 characters. It can also be the variable `ZOOMER_REPORTS_PASSWORD` by itself, so that you can hide it and still read the rest. Without it, or without `ZOOMER_BOARDS`, nobody can report anybody. |
+| `reports_password` | none | For the owner's page with what players report about each other, see below. 12 to 32 characters. It can also be the variable `ZOOMER_REPORTS_PASSWORD` by itself, so that you can hide it and still read the rest. Without it, or without `ZOOMER_BOARDS`, nobody can report anybody. |
+| `utc_offset` | 0 | How many hours your clock is ahead of UTC, from -12 to 14, such as `-6` or `5.5`. Only for the days and times on the owner's page and in what a banned or muted player reads. |
+| `discord_webhook` | none | Where to write a note when something needs you, see below. Also `ZOOMER_DISCORD_WEBHOOK`, which goes first. Empty means none. |
 | `only_from` | everybody | Who may connect, such as `["cloudflare"]`, `["203.0.113.7"]` or `["203.0.113.0/24", "2001:db8::/32"]`. All others get no answer. With `TRUST_PROXY=1` it is about whoever connects to your proxy. With `"cloudflare"` nobody gets past Cloudflare to the server, but the proxy itself still answers: only a firewall hides that. |
 | `address` | none | How players reach this server, such as `zoomer.example`. Needed for friends and for the leaderboards of matches. |
 | `strike` | none | Numbers of records to take off the leaderboards, such as `[17, 42]`, at the next start. |
@@ -161,24 +163,66 @@ A lobby with bots is never empty: whoever comes alone can start right away. For 
 
 Computer drivers never get on the leaderboards.
 
-## Reports
+## The owner's page
 
-With `reports_password` in the settings, or `ZOOMER_REPORTS_PASSWORD`, and `ZOOMER_BOARDS` set, players can report somebody in their lobby: hate, insults,
-threats, cheating or spoiling the game. Whoever it is about isn't told.
+With `reports_password` in the settings, or `ZOOMER_REPORTS_PASSWORD`, and `ZOOMER_BOARDS` set, the server has a page for
+whoever runs it, and players can report somebody in their lobby: hate, insults, threats, cheating or spoiling the game.
+Whoever it is about isn't told.
 
-- Above them the page says how many play right now, and for each of the last 14 days how many were on at once at most, how often
-  somebody came into a lobby, and how often the server was full.
-- Read them in a browser at `https://zoomer.example/reports`. Any user name will do, and the password is that one.
+- Open `https://zoomer.example/admin` in a browser. Any user name will do, and the password is that one.
   Only do that over `https://`, or on the computer itself. After a few wrong guesses an address has to wait.
-- Each has the time, the lobby, both names and friend codes, the reason and the last 10 lines of the chat. The chat is what the
-  server saw, not what somebody claims. The lines of whoever it is
+  `/reports`, where it was before, leads there.
+- The page has no scripts and asks nothing of any other server. Every button only works from a page of this start of
+  the server, so after a restart load the page anew.
+- On top it says how many play right now, and what needs you. Below: who plays what, with the lobbies of each mode,
+  whether the game clock is on time, how much memory is used (on Linux), whether the leaderboards can be written,
+  and for each of the last 28 days how many were on at once at most, how often somebody came into a lobby, how
+  often the server was full, and how many matches of each mode began. Only numbers, never who.
+  The days are those of your clock if `utc_offset` is set. They are written to the file every few minutes and when the server stops.
+
+**Reports** are grouped by whom they are about.
+
+- Each has the time, the lobby, the course and mode, both names and friend codes, the reason and the last 10 lines of the chat.
+  The chat is what the server saw, not what somebody claims. The lines of whoever it is
   about have a yellow edge, as two names can look the same. Voice is never recorded, so nothing of it is there.
 - They are in `reports.json` next to the leaderboards, for 90 days and 1000 at most, also if you take the password away again. An address can make 10 in a day.
 - Nothing happens by itself. **Ban** keeps the player out of all lobbies here for a day, a week, 30 days or for good, and puts
-  them out of the one they are in. **Done** deletes the report. Whom you banned is below, where you can also undo it.
-- A ban goes by the friend code. Whoever deletes `identity.key` gets a new one, and loses their friends and their
-  places on the leaderboards with it. Without a friend code nobody can be banned, but the game shows it to the server in every lobby.
+  them out of the one they are in. They read why and until when, such as "Banned for insults until Jan 4".
+  A game older than 0.5.2 only reads that it is banned.
+- **Mute** takes chat and voice from them for a day, a week or 30 days, never for good. They go on playing and hear the others.
+  They are told once in each lobby why and until when. It starts at once, also for somebody who is playing.
+- **Dismiss** takes the reports about somebody off the list. They stay on the page of that player until their 90 days are over.
+- Bans and mutes go by the friend code. Whoever deletes `identity.key` gets a new one, and loses their friends and their
+  places on the leaderboards with it. Without a friend code nobody can be banned or muted, but the game shows it to the server in every lobby.
   A changed game could keep it to itself.
+- Whom you banned or muted is on the right, where you can also end it.
+
+**Lobbies and messages**
+
+- **Close** ends a lobby after asking once more. Everybody in it is back at the list of lobbies. Lobbies from the settings can't be closed.
+- **Message to everybody** shows one line of up to 120 characters in the chat of every lobby, from "Server", after asking once more.
+  One every 30 seconds. Nobody can play under the name "Server".
+
+**Records** at `/admin/records` shows any board as players see it. **Take down** removes one record after asking once more,
+and the next best of that player counts again. A report of cheating links there.
+
+**Players** at `/admin/players` finds one player by friend code, and so does a click on a name in a report.
+The page has the reports about them of the last 90 days, their bans and mutes, those that are over for 90 days more, and their records.
+Nothing else is kept about anybody: not when they played, not from which address, not with whom.
+
+**What was done** lists what you did here: the day, what, and about whom. 90 days and 200 entries at most.
+
+### A note on Discord
+
+With `discord_webhook` in the settings, or `ZOOMER_DISCORD_WEBHOOK`, the server writes into a channel of yours when
+something needs you: "1 new report", "The server is full", "Leaderboards can't be written". Only that. Never a name, a line of chat or an address,
+and it can't ping anybody. One note a minute at most. If Discord can't be reached the note is dropped, and nobody playing notices.
+
+- In Discord: the settings of a channel, Integrations, Webhooks, New Webhook, Copy Webhook URL.
+- Whoever has the address can write into that channel, so keep it like a password: the variable is the better place.
+  The server never prints it and never shows it on a page.
+- Only an address that begins with `https://discord.com/api/webhooks/` is taken. With any other the server says so at the start,
+  without the address, and runs without notes.
 
 ## Leaderboards
 

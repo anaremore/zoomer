@@ -34,6 +34,7 @@ use tokio::sync::{mpsc::UnboundedSender, oneshot};
 use crate::friends::{Change, Kept};
 pub use desk::serve;
 use judge::{Case, Judge, Pulse};
+pub use store::Held;
 use store::{Added, PAGES, Proof, Run, Store, Trouble};
 
 /// Questions that wait for the clerk. More are told to come back later.
@@ -98,6 +99,9 @@ enum Job {
     HandIn { from: IpAddr, round: Vec<u8>, card: Vec<u8>, tell: UnboundedSender<Verdict> },
     Prove { said: Vec<u8>, proof: Vec<u8>, card: Vec<u8>, tell: oneshot::Sender<Option<(Id, Card)>> },
     Letters(Vec<Change>),
+    /// The owner takes a record down, or wants to see those of one player.
+    Strike(u64, oneshot::Sender<bool>),
+    Held(Who, oneshot::Sender<Vec<Held>>),
     /// There is something in the tray.
     Look,
     Close,
@@ -111,6 +115,8 @@ pub struct Boards {
     pub pulse: Arc<Pulse>,
     /// False if there is something wrong with the file.
     open: Arc<AtomicBool>,
+    /// Nothing can be written right now, as with a full disk.
+    stuck: Arc<AtomicBool>,
     /// Ours, as players sign it. Without it nobody can prove who they are, as they might be
     /// talking to somebody in between.
     address: Option<String>,
@@ -146,11 +152,12 @@ impl Boards {
             judge: Arc::default(),
             pulse: Arc::default(),
             open: Arc::new(AtomicBool::new(true)),
+            stuck: Arc::default(),
             address,
             letters: Arc::default(),
             threads: Mutex::default(),
         };
-        let clerk = Clerk { jobs, tray: boards.tray.clone(), judge: boards.judge.clone(), open: boards.open.clone(), letters: boards.letters.clone(), store: None, key: None, note: None, cleaned: 0, retry: None };
+        let clerk = Clerk { jobs, tray: boards.tray.clone(), judge: boards.judge.clone(), open: boards.open.clone(), stuck: boards.stuck.clone(), letters: boards.letters.clone(), store: None, key: None, note: None, cleaned: 0, retry: None };
         let path = path.to_owned();
         let work = move || {
             step_back(19);
@@ -172,6 +179,31 @@ impl Boards {
 
     pub fn is_open(&self) -> bool {
         self.open.load(Relaxed)
+    }
+
+    pub fn is_stuck(&self) -> bool {
+        self.stuck.load(Relaxed)
+    }
+
+    /// For the owner's pages: one board, as players see it. Nothing comes back if the clerk is too busy.
+    pub fn board(&self, query: Query) -> oneshot::Receiver<Reply> {
+        let (tell, told) = oneshot::channel();
+        self.ask(Job::Board(query, Vec::new(), tell));
+        told
+    }
+
+    /// Takes one record down. True if it was there.
+    pub fn strike(&self, number: u64) -> oneshot::Receiver<bool> {
+        let (tell, told) = oneshot::channel();
+        self.ask(Job::Strike(number, tell));
+        told
+    }
+
+    /// The records of whoever has this friend code.
+    pub fn held(&self, who: Who) -> oneshot::Receiver<Vec<Held>> {
+        let (tell, told) = oneshot::channel();
+        self.ask(Job::Held(who, tell));
+        told
     }
 
     /// The letters that were waiting when the server stopped. Only once.
@@ -212,6 +244,7 @@ struct Clerk {
     tray: Arc<Tray>,
     judge: Arc<Judge>,
     open: Arc<AtomicBool>,
+    stuck: Arc<AtomicBool>,
     letters: Arc<Mutex<Vec<Kept>>>,
     store: Option<Store>,
     /// The server's own, which signs the layout of the week.
@@ -254,6 +287,7 @@ impl Clerk {
                 self.with(|s| s.clean(now()));
             }
             self.empty_tray();
+            self.stuck.store(self.retry.is_some(), Relaxed);
             match self.jobs.recv_timeout(Duration::from_secs(1)) {
                 Ok(Job::Close) | Err(RecvTimeoutError::Disconnected) => break,
                 Ok(job) => {
@@ -371,6 +405,12 @@ impl Clerk {
                 let _ = tell.send(card);
             }
             Job::Letters(changes) => drop(self.with(|s| s.change_letters(&changes))),
+            Job::Strike(number, tell) => drop(tell.send(self.with(|s| s.strike(number, now())) == Some(true))),
+            Job::Held(who, tell) => {
+                if let Some(held) = self.with(|s| s.held(who)) {
+                    let _ = tell.send(held);
+                }
+            }
             Job::Look | Job::Close => {}
         }
     }

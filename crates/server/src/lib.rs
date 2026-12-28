@@ -1,10 +1,11 @@
 //! The multiplayer server: rooms in memory and one port. Only the leaderboards, letters to friends
-//! who are away and what players report are kept on disk, if that is turned on.
+//! who are away and what players report are kept on disk, if that is turned on. Whoever runs it has pages at `/admin`.
 
 mod boards;
 mod bots;
 mod config;
 mod contact;
+mod discord;
 mod door;
 mod friends;
 mod home;
@@ -12,9 +13,11 @@ mod http;
 mod limits;
 mod lives;
 mod outbox;
+mod pages;
 mod reports;
 mod rooms;
 mod signal;
+mod state;
 mod traffic;
 mod voice;
 
