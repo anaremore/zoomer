@@ -221,7 +221,7 @@ pub fn perch(kind: CarKind, who: &Character, n: usize, dark: bool) -> (Transform
     let mut free = Vec::new();
     if hips.x.abs() > 0.2 {
         free.push(Vec3::X * -2.0 * hips.x);
-        if matches!(kind, CarKind::Sedan | CarKind::Taxi | CarKind::Woodie | CarKind::Bus) {
+        if kind.guests() > 1 {
             free.extend([Vec3::Z * 0.95, Vec3::new(-2.0 * hips.x, 0.0, 0.95)]);
         }
     }
@@ -249,6 +249,21 @@ pub fn perch(kind: CarKind, who: &Character, n: usize, dark: bool) -> (Transform
     }
     seat.place.translation += moved;
     (seat.place, seat.pose)
+}
+
+/// The eyes of whoever sits in the `n`th of these places, in the car's own space.
+pub fn beside(kind: CarKind, n: usize) -> Vec3 {
+    let eye = garage::fit(kind).eye;
+    if kind.is_bike() {
+        // Past the one in front of them, with all of their hair.
+        return eye + Vec3::new(0.36, 0.22, 0.42 + n as f32 * 0.3);
+    }
+    // Those in the back look out between the seats.
+    match n {
+        0 => Vec3::new(-eye.x, eye.y, eye.z),
+        1 => eye + Vec3::new(0.12, 0.05, 0.95),
+        _ => Vec3::new(-eye.x - 0.12, eye.y + 0.05, eye.z + 0.95),
+    }
 }
 
 // ----------------------------------------------------------------- Acting
@@ -585,6 +600,15 @@ fn furnished(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> 
     wheel.cube(Vec3::ZERO, Vec3::new(WHEEL * 2.0, 0.035, 0.015), CHROME);
     wheel.cube(Vec3::Z * -0.12, Vec3::new(0.05, 0.05, 0.24), DARK);
     m.add(&wheel, Transform::from_translation(seat.wheel).with_rotation(Quat::from_rotation_x(-0.35)));
+    m
+}
+
+/// The same for somebody who sits in there too: with all that the driver sees, instead of what is enough from outside.
+pub fn within(kind: CarKind, wear: Wear, who: &Character) -> Shape {
+    let mut m = Shape::new();
+    m.add(&garage::cabin(kind, trim::paint(wear, garage::paint(kind))), Transform::from_translation(garage::fit(kind).eye));
+    let wheel = Transform::from_translation(seat(kind, who).wheel).with_rotation(Quat::from_rotation_x(-0.35));
+    m.add(&crate::panels::wheels::bare(kind), wheel.with_scale(Vec3::splat(WHEEL / garage::wheel_radius(kind))));
     m
 }
 

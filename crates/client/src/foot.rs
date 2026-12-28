@@ -516,6 +516,16 @@ struct Figure {
     wet: f32,
 }
 
+/// The view of whoever sits in somebody else's car: from their seat, turned to where they look.
+pub fn beside(w: &sim::World, session: &Session, orbit: Vec2) -> Option<Transform> {
+    let Act::Riding(vehicle) = w.foot?.act else { return None };
+    let (b, kind) = (w.anywhere(vehicle)?, w.traffic.vehicles.get(vehicle as usize)?.kind.car());
+    let first = session.remotes.iter().filter(|r| r.slot < w.me && r.foot.is_some_and(|f| f.act == Act::Riding(vehicle))).count();
+    let car = Transform::from_translation(at(w.road, b.x, b.y, b.s)).with_rotation(lying(w.road, b.s, b.yaw));
+    let look = facing(w.road, b.s, orbit.x) * Quat::from_rotation_x(orbit.y);
+    Some(Transform::from_translation(car.transform_point(seat::beside(kind, first))).with_rotation(look))
+}
+
 fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbed, doors: &Doors, repairs: &Repairs) -> Vec<Seen> {
     let w = &game.world;
     // Whoever has hold of a car while its driver flies out of it.
@@ -526,11 +536,10 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
     let playing = session.status == Status::Playing;
     // Ghosts on the same vehicle sit in the order of the grid, for everybody alike.
     let mut riders: Vec<(u32, u8)> = Vec::new();
-    let on = |life: Life| if let Life::Ghost { on, .. } = life { on } else { None };
-    riders.extend(on(w.life).map(|v| (v, w.me)));
-    riders.extend(session.remotes.iter().filter(|_| playing).filter_map(|r| Some((on(r.life)?, r.slot))));
-    let ride = |life: Life, slot: u8| {
-        let vehicle = on(life)?;
+    riders.extend(w.rides_on().map(|v| (v, w.me)));
+    riders.extend(session.remotes.iter().filter(|_| playing).filter_map(|r| Some((r.life.rides_on(r.foot)?, r.slot))));
+    let ride = |life: Life, foot: Walker, slot: u8| {
+        let vehicle = life.rides_on(Some(foot))?;
         let own = (vehicle == w.ride && w.foot.is_none()).then(|| w.car.body());
         let body = own.or_else(|| w.anywhere(vehicle))?;
         let kind = w.traffic.vehicles.get(vehicle as usize)?.kind.car();
@@ -544,7 +553,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         let it = staged(Key::Me);
         let robbing = walker.robbing || robbing(&walker);
         let free = w.putt.is_some_and(|round| round.watching);
-        all.push(Seen { free, key: Key::Me, who: settings.worn(w.own_kind()).driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
+        all.push(Seen { free, key: Key::Me, who: settings.worn(w.own_kind()).driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, walker, w.me), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
     }
     for r in session.remotes.iter().filter(|_| playing) {
         let Some(walker) = r.foot else { continue };
@@ -554,7 +563,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         let free = w.putt.is_some_and(|round| player.is_some_and(|p| usize::from(p.card.holes) > round.hole));
         let robbing = robbing(&walker);
         let it = staged(Key::Player(r.id));
-        all.push(Seen { free, key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, r.slot), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
+        all.push(Seen { free, key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, walker, r.slot), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
     }
     for v in &robbed.0 {
         let angry = match v.led {
@@ -637,7 +646,7 @@ fn figures(
             continue;
         };
         let unseen = seen.key == Key::Me && settings.view.on_board() && doors.eyes().is_some_and(|e| e.1 > 0.5);
-        let unseen = unseen || seen.key == Key::Me && table::hides(&playing);
+        let unseen = unseen || seen.key == Key::Me && (table::hides(&playing) || settings.view.on_board() && matches!(w.act, Act::Riding(_)));
         if figure.unseen != unseen {
             figure.unseen = unseen;
             commands.entity(figure.ground).insert(if unseen { Visibility::Hidden } else { Visibility::default() });
@@ -666,7 +675,7 @@ fn figures(
             Key::Player(id) => emotes.other(id),
             Key::Victim(_) => None,
         };
-        let shown = shown.filter(|_| w.act == Act::Free);
+        let shown = shown.filter(|_| matches!(w.act, Act::Free | Act::Riding(_)));
         if let Some((_, high)) = stool {
             (want, place) = (table::sitting(&person.frame, figure.clock, high), Transform::IDENTITY);
         }
@@ -782,6 +791,9 @@ fn figures(
 #[derive(Default)]
 pub struct View {
     on: bool,
+    /// They look out of somebody else's car, and whether they did in the last frame.
+    pub sits: bool,
+    sat: bool,
     /// How far behind them it is now.
     reach: f32,
     /// What is left of the move from one way of looking to the other, 1..0.
@@ -809,7 +821,8 @@ impl View {
         }
         let soon = on_board && self.inside;
         self.inside &= on;
-        if self.on != on {
+        if self.on != on || self.sat != self.sits {
+            self.sat = self.sits;
             // A new round is a cut.
             let near = self.last.translation.distance(now.translation) < 40.0;
             (self.on, self.left, self.was, self.soon) = (on, if near { 1.0 } else { 0.0 }, self.last, soon);
@@ -828,7 +841,7 @@ impl View {
     /// Over the player's shoulder, looking `orbit.x` to the right of the road and
     /// `orbit.y` up. Comes closer rather than going through a wall or a truck.
     pub fn behind(&mut self, world: &sim::World, w: &Walker, orbit: Vec2, dt: f32) -> Transform {
-        let on = if let Life::Ghost { on, .. } = world.life { on } else { None };
+        let on = world.rides_on();
         let ridden = on.and_then(|v| world.anywhere(v));
         let back = BACK + ridden.map_or(0.0, |b| b.half_length + 1.5);
         let near: Vec<(sim::Body, f32)> = (0..world.traffic.vehicles.len())
@@ -930,6 +943,9 @@ pub fn prompt(game: &Game, names: Names, has_sprinted: bool, has_walked: bool) -
     if let Act::Entering(..) = walker.act {
         return walker.robbing.then(|| "Out you get!".into());
     }
+    if let Act::Riding(_) = walker.act {
+        return w.may_get_out().then(|| format!("{door} Get out"));
+    }
     if walker.act != Act::Free {
         return None;
     }
@@ -938,7 +954,9 @@ pub fn prompt(game: &Game, names: Names, has_sprinted: bool, has_walked: bool) -
     if w.foes.iter().find(near).is_some() {
         lines.push(format!("{} Punch", names.hint(Action::Punch)));
     }
-    if let Some(vehicle) = w.at_hand() {
+    if let Some(vehicle) = w.lift_at_hand() {
+        lines.push(format!("{door} Ride along in {}", name(w.traffic.vehicles[vehicle as usize].kind, vehicle == w.own(w.me as usize))));
+    } else if let Some(vehicle) = w.at_hand() {
         let what = w.traffic.vehicles[vehicle as usize].kind;
         let mine = vehicle == w.own(w.me as usize);
         let verb = if w.has_driver(vehicle) { "Steal" } else if w.is_bike(vehicle) { "Get on" } else { "Get into" };

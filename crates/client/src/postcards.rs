@@ -45,6 +45,8 @@
 //! - `bare`: no words or signs at all, not even the one over the ball or the line where it would go. `clear`: no smoke, to see what tires leave
 //! - `rule=black-ice`: with this silly rule of Party Night
 //! - `with=CAR,X,S,TURNED,STEERS,LEANS,DRIVER;...`: up to three others, that far right of the car and ahead of it
+//! - `beside=1`: the player sits in the car of the first of these, and so do the others. That one stands `X` right of the
+//!   middle of the road and at `S`. With 0 all of them sit in the player's car
 //! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
 //! - `packed=5`: everybody else is around the car, that many meters apart, or with `alone` nowhere to be seen
 //! - `table=1`: cards are on the table in the casino, where the player sits, and so does everybody in `with`. 1 is our
@@ -135,6 +137,7 @@ struct Card {
     lie: Option<[f32; 2]>,
     afoot: Option<[f32; 2]>,
     walks: Option<[f32; 6]>,
+    beside: Option<u8>,
     punch: Option<f32>,
     /// Which way the driver looks: to the right and up.
     glance: Option<[f32; 2]>,
@@ -249,6 +252,7 @@ impl Card {
                 "lie" => c.lie = numbers(value)?,
                 "afoot" => c.afoot = numbers(value)?,
                 "walks" => c.walks = numbers(value)?,
+                "beside" => c.beside = Some(number(value)?),
                 "punch" => c.punch = Some(number(value)?),
                 "dj" => c.dj = number(value)?,
                 "job" => c.job = numbers(value)?,
@@ -455,7 +459,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             id,
             slot: id,
             kind: CarKind::from_index(car as u8),
-            car: sim::Vec3 { x: w.car.x + x, y: 0.0, s: w.car.s + s },
+            car: if card.beside == Some(1) { sim::Vec3 { x, y: 0.0, s } } else { sim::Vec3 { x: w.car.x + x, y: 0.0, s: w.car.s + s } },
             car_speed: w.car.speed,
             drift: turned,
             steered: steers,
@@ -466,6 +470,19 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             solid: true,
             ..default()
         }).collect();
+    }
+    if let Some(host) = card.beside {
+        let vehicle = w.own(host.into());
+        let sits = |x: f32, s: f32, yaw: f32| Some(sim::Walker { act: sim::Act::Riding(vehicle), ..sim::Walker::at(x, s, yaw) });
+        for r in session.remotes.iter_mut().filter(|r| r.id != host) {
+            r.foot = sits(w.car.x, w.car.s, w.car.yaw);
+        }
+        if let Some(r) = session.remotes.iter().find(|r| r.id == host) {
+            let body = r.sits_in().body();
+            game.world.set_player(host.into(), r.kind, u32::from(host) + 1);
+            game.world.driven = vec![sim::Driven { vehicle, slot: host, body, seat: true }];
+            game.world.foot = sits(body.x, body.s, body.yaw);
+        }
     }
     let players = |id: u8, driver: f32| Player {
         id,
@@ -675,6 +692,9 @@ fn look(rack: Res<Rack>, game: Res<Game>, session: Res<Session>, mut still: ResM
     let Some(card) = rack.cards.get(rack.now) else { return };
     if let Some(way) = card.glance {
         controls.glance = way.into();
+        if let Some(seat) = game.world.foot.filter(|_| card.beside.is_some()) {
+            controls.orbit = Vec2::new(seat.yaw + way[0], way[1] - 0.12);
+        }
     }
     // What `take` counts is one ahead by now.
     let t = rack.frame.saturating_sub(1) as f32 / RATE as f32;

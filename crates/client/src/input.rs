@@ -560,12 +560,21 @@ pub fn look_around(
     settings: Res<Settings>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     mut c: ResMut<Controls>,
+    mut driven: Local<Option<f32>>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let on_foot = game.world.foot.as_ref();
     if let Some(walker) = on_foot.filter(|_| !c.was_on_foot) {
         c.orbit = Vec2::new(walker.yaw, -0.15);
     }
+    // Whoever rides along looks ahead at first, and turns with the car.
+    let beside = on_foot.filter(|w| matches!(w.act, sim::Act::Riding(_))).map(|w| w.yaw);
+    match (*driven, beside) {
+        (Some(before), Some(now)) => c.orbit.x = wrap(c.orbit.x + wrap(now - before)),
+        (None, Some(now)) => c.orbit = Vec2::new(now, -0.12),
+        _ => {}
+    }
+    *driven = beside;
     c.was_on_foot = on_foot.is_some();
     // On foot the mouse always moves the view. Runs without anybody leave it alone.
     // At the end it is for the buttons.

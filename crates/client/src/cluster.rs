@@ -6,6 +6,7 @@ use bevy::{light::NotShadowCaster, prelude::*};
 use crate::{
     Game,
     art::{Ink, Shape},
+    net::{Session, view::beside},
     panels::digital::{self, SERIOUS, STEPS},
     scene,
     settings::{Settings, Units, View},
@@ -75,27 +76,30 @@ fn climbed(shown: usize, revs: f32) -> usize {
     if up > shown as f32 + 0.2 || up < shown as f32 - 1.2 { up.ceil() as usize } else { shown.max(1) }
 }
 
-pub fn shows(game: Res<Game>, settings: Res<Settings>, time: Res<Time<Real>>, mut now: Local<Reading>, mut parts: Query<(&Lit, &mut Mesh3d, &mut Visibility)>) {
+pub fn shows(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, time: Res<Time<Real>>, mut now: Local<Reading>, mut parts: Query<(&Lit, &mut Mesh3d, &mut Visibility)>) {
     if parts.is_empty() {
         *now = Reading::default();
         return;
     }
     let car = &game.world.car;
-    let on_board = matches!(scene::view(&game, &settings), View::Cockpit | View::Dash);
+    // In the car of somebody else it is theirs that counts.
+    let theirs = beside(&game.world, &session).filter(|_| settings.view.on_board());
+    let on_board = theirs.is_some() || matches!(scene::view(&game, &settings), View::Cockpit | View::Dash);
+    let (speed, gear, revs) = theirs.unwrap_or((car.speed, car.gear, car.revs));
     let t = time.elapsed_secs_wrapped();
     if now.speed.is_none() || (t - now.looked).abs() >= LOOKS {
         now.looked = t;
-        now.speed = Some(settled(now.speed, settings.units.per(car.speed.abs())));
+        now.speed = Some(settled(now.speed, settings.units.per(speed.abs())));
     }
-    now.steps = climbed(now.steps, car.revs);
+    now.steps = climbed(now.steps, revs);
     let (speed, steps) = (now.speed.unwrap_or_default(), now.steps);
     // By the clock of the world, which stands still in a pause.
-    let blinks = car.revs >= LIMIT && game.world.time % (BLINK * 2.0) >= BLINK;
+    let blinks = revs >= LIMIT && game.world.time % (BLINK * 2.0) >= BLINK;
     for (part, mut mesh, mut seen) in &mut parts {
         let which = match part.what {
             // Nothing is in front of the first digit.
             What::Speed(back) => (back == 0 || speed >= 10usize.pow(back as u32)).then_some(speed / 10usize.pow(back as u32) % 10),
-            What::Gear => Some((car.gear + 1).max(0) as usize),
+            What::Gear => Some((gear + 1).max(0) as usize),
             What::Revs => Some(if blinks { SERIOUS } else { steps } - 1),
             What::Unit => Some(usize::from(settings.units == Units::Metric)),
         };

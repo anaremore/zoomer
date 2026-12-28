@@ -10,7 +10,7 @@ mod leisure;
 mod office;
 mod racers;
 mod sports;
-mod wheels;
+pub mod wheels;
 mod work;
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -112,6 +112,14 @@ fn look(kind: CarKind) -> Look {
         CarKind::Bogetta => light(Cowl, 0x1E5A4A, 0xFFF1D6, RUST, BRASS, Face::Deco, ["GIRI", "VIA"]),
         _ => dark(Twin, 0x2F2848, INK, RUST, ["REV", "SPEED"]),
     }
+}
+
+pub fn needle(gauge: &Gauge) -> Shape {
+    let mut m = Shape::new();
+    let s = gauge.size;
+    m.glowing().cube(Vec3::Y * 0.021 * s, Vec3::new(0.007 * s, 0.062 * s, 0.002), gauge.needle);
+    m.disc(Vec3::Z * 0.0015, 0.009 * s, gauge.needle);
+    m
 }
 
 /// Revs, then speed. Not in the one that has `digital` ones.

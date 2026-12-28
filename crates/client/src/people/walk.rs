@@ -245,6 +245,8 @@ pub fn pose(w: &Walker, frame: &Frame, phase: f32, t: f32, robbing: bool) -> (Po
             rise(frame, false, up, [0.0; 2]).blend(&idle(0.0), own * own * (3.0 - 2.0 * own))
         }
         Act::Leaving(t) => leave(t),
+        // `seat::perch` has them sit.
+        Act::Riding(_) => idle(t),
         Act::Entering(_, t) => {
             let (pose, moved) = enter(t, robbing);
             place.translation = moved;

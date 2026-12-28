@@ -253,7 +253,7 @@ impl World {
             }
             Act::Tumbling(_) => w.roll_on(ground, true),
             Act::Rising(t) => w.act = if t + DT < foot::RISE_SECONDS { Act::Rising(t + DT) } else { Act::Free },
-            Act::Leaving(_) | Act::Entering(..) => w.act = Act::Free,
+            Act::Leaving(_) | Act::Entering(..) | Act::Riding(_) => w.act = Act::Free,
         }
         w.go(self.road, self.traffic.hole);
         // Whatever comes along.

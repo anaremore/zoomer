@@ -238,4 +238,40 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn whoever_rides_along_goes_where_the_driver_goes() {
+        let mut w = World::new(3, 1000.0).with_road(Road::CarMeet).with_slot(0);
+        let (theirs, still) = (w.own(1), Body { x: 6.0, s: -150.0, ..w.car.body() });
+        let go = |w: &mut World, input: Input, steps: u32| (0..steps).for_each(|_| w.step(input, &mut Vec::new()));
+        let door = Input { door: true, ..Input::default() };
+        w.get_out(&mut Vec::new());
+        w.foot = Some(Walker::at(still.x + 2.0, still.s, 0.0));
+        let drives = |w: &mut World, body: Body, seat: bool| w.driven = vec![Driven { vehicle: theirs, slot: 1, body, seat }];
+        drives(&mut w, still, false);
+        assert_eq!(w.lift_at_hand(), None, "they are full");
+        drives(&mut w, Body { vs: 9.0, ..still }, true);
+        assert_eq!(w.lift_at_hand(), None, "nobody jumps on");
+        drives(&mut w, still, true);
+        go(&mut w, door, 1);
+        assert_eq!(w.rides_on(), Some(theirs));
+        // Off they go, and nobody gets out on the way or falls over.
+        for i in 0..2 * TICK_RATE {
+            let s = still.s + i as f32 * 20.0 * DT;
+            drives(&mut w, Body { s, vs: 20.0, ..still }, true);
+            go(&mut w, door, 1);
+            assert!(w.rides_on() == Some(theirs) && w.car.s == s);
+        }
+        let there = Body { s: still.s + 40.0, ..still };
+        drives(&mut w, there, true);
+        go(&mut w, Input::default(), 1);
+        go(&mut w, door, 1);
+        assert!(w.rides_on().is_none() && w.foot.is_some_and(|f| f.gap(&there) < REACH && f.x > there.x));
+        // The same when the driver leaves, or has no seat for them any more.
+        go(&mut w, door, 1);
+        assert_eq!(w.rides_on(), Some(theirs));
+        drives(&mut w, there, false);
+        go(&mut w, Input::default(), 1);
+        assert!(w.rides_on().is_none() && w.foot.is_some());
+    }
 }

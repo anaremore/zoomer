@@ -1552,11 +1552,7 @@ fn spawn_player(
                 part(panels::arm(who.arms()), eye, Inside::Arm(side));
             }
             for (gauge, which) in panels::gauges(kind).into_iter().zip([Inside::Revs, Inside::Speed]).filter(|_| !bike) {
-                let mut needle = Shape::new();
-                let s = gauge.size;
-                needle.glowing().cube(Vec3::Y * 0.021 * s, Vec3::new(0.007 * s, 0.062 * s, 0.002), gauge.needle);
-                needle.disc(Vec3::Z * 0.0015, 0.009 * s, gauge.needle);
-                part(needle, eye + gauge.at + Vec3::Z * 0.017, which);
+                part(panels::needle(&gauge), eye + gauge.at + Vec3::Z * 0.017, which);
             }
             if panels::digital::has(kind) {
                 crate::cluster::spawn(car, &mut meshes, &look.ink, eye);
@@ -2201,7 +2197,7 @@ fn camera(
     settings: Res<Settings>,
     controls: Res<Controls>,
     time: Res<Time<Real>>,
-    (bass, still, arrivals, doors, playing, falls): (Res<Bass>, Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<Falls>),
+    (bass, still, arrivals, doors, playing, falls, session): (Res<Bass>, Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<Falls>, Res<crate::net::Session>),
     mut camera: Single<
         (&mut Transform, &mut Projection, Option<&mut MotionBlur>, &mut Print),
         (With<Eye>, Without<SkyDome>),
@@ -2323,8 +2319,12 @@ fn camera(
     }
     if let Some(walker) = &game.world.foot {
         let walker = falls.lies(Key::Me, walker, game.world.life).unwrap_or(*walker);
-        **transform = foot.behind(&game.world, &walker, controls.orbit, dt);
-        transform.translation += jitter * 0.4;
+        let beside = crate::foot::beside(&game.world, &session, controls.orbit).filter(|_| settings.view.on_board());
+        foot.sits = beside.is_some();
+        **transform = beside.unwrap_or_else(|| foot.behind(&game.world, &walker, controls.orbit, dt));
+        transform.translation += jitter * if foot.sits { 0.1 } else { 0.4 };
+    } else {
+        foot.sits = false;
     }
     let eyes = doors.eyes().filter(|_| settings.view.on_board());
     **transform = foot.settle(&game.world, **transform, eyes, settings.view.on_board(), dt);

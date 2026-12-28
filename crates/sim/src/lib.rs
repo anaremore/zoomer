@@ -47,7 +47,7 @@ use bike::Solid;
 use exact::Exact;
 pub use bike::{Balance, Cycle, LYING, reach};
 pub use bodies::{Body, Empty, Loose};
-pub use car::{Car, Help, LOCK, TOP_GEAR};
+pub use car::{Car, GEARS, Help, LOCK, TOP_GEAR};
 pub use check::possible;
 pub use contact::{HARDEST_SHOVE, Knock, Rival, Rivals, SAME_SHOVE, SHELTER, SHOVE_REST};
 pub use damage::{Blow, Damage, Harm, LONGEST_FIX, PARTS, Part, QUICKEST_FIX, WORST};

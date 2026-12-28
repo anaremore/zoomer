@@ -275,7 +275,7 @@ const fn earned(key: &'static str, name: &'static str, make: Make, blurb: &'stat
 
 /// Red is only for tail lights and hot pink only for the ball, so neither is for sale.
 /// Only add new ones after the last of their shelf: their place there is what is sent.
-pub static ITEMS: [Item; 117] = [
+pub static ITEMS: [Item; 122] = [
     item("midnight", "Midnight", 1_000, Make::Paint(0x2A2F63), "The color of the last hole of the day"),
     item("mint", "Peppermint", 1_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
     item("lilac", "Lilac", 1_500, Make::Paint(0xB99AE0), "Not pink. We checked"),
@@ -333,17 +333,22 @@ pub static ITEMS: [Item; 117] = [
     item("trail_confetti", "Confetti", 3_000, Make::Trail(trim::trail_confetti), "Every shot is a party"),
     earned("trail_ducks", "Ducklings", Make::Trail(trim::trail_ducks), "They think it is their mother"),
 
-    item("horn_duck", "Duck", 1_250, Make::Horn(0), "Quack quack quack"),
+    item("horn_duck", "Slide whistle", 1_000, Make::Horn(0), "What goes up"),
     item("horn_train", "Freight train", 2_250, Make::Horn(1), "Two miles long and not stopping"),
     item("horn_cucaracha", "La Cucaracha", 3_000, Make::Horn(2), "Always plays to the end"),
     item("horn_fanfare", "Royal fanfare", 3_000, Make::Horn(3), "Make way, make way"),
-    item("horn_goat", "Goat", 3_750, Make::Horn(4), "The greatest of all time"),
+    item("horn_goat", "Level up", 1_250, Make::Horn(4), "No actual levels included"),
     item("horn_hype", "DJ air horn", 4_500, Make::Horn(5), "Everything is a big moment now"),
     item("horn_trombone", "Sad trombone", 2_750, Make::Horn(6), "Best heard right after somebody else's mistake"),
     item("horn_ahooga", "Ahooga", 2_000, Make::Horn(7), "Older than the road"),
     item("horn_buzzer", "Wrong answer", 2_000, Make::Horn(8), "We are sorry, that is not correct"),
     item("horn_bell", "Bicycle bell", 1_500, Make::Horn(9), "Excuse me, says the truck"),
     item("horn_cow", "Cow", 1_500, Make::Horn(10), "Outstanding in her field"),
+    item("horn_doorbell", "Doorbell", 750, Make::Horn(11), "Somebody is at the bumper"),
+    item("horn_chimes", "Ice cream chimes", 1_000, Make::Horn(12), "Everybody will be so disappointed"),
+    item("horn_steel_drum", "Steel drum", 1_000, Make::Horn(13), "Five o'clock at every red light"),
+    item("horn_foghorn", "Foghorn", 1_250, Make::Horn(14), "Land ahoy, change lanes"),
+    item("horn_ufo", "Flying saucer", 1_250, Make::Horn(15), "Take me to your dealer"),
 
     item("blast_fireworks", "Fireworks", 25_000, Make::Blast(&blasts::FIREWORKS), "The ball rides the last rocket, and floats home"),
     item("blast_coins", "Jackpot", 35_000, Make::Blast(&blasts::GEYSER), "The hole pays out, and pays out"),

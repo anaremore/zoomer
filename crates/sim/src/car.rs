@@ -14,7 +14,7 @@ use std::f32::consts::PI;
 
 pub const TOP_GEAR: i8 = 6;
 /// Speed at the red line in each gear, as a share of the car's top speed.
-pub(crate) const GEARS: [f32; 6] = [0.22, 0.36, 0.52, 0.69, 0.87, 1.12];
+pub const GEARS: [f32; 6] = [0.22, 0.36, 0.52, 0.69, 0.87, 1.12];
 const REVERSE: f32 = 14.0;
 /// Below the first speed the handbrake whips the car round, from the second on it is only a
 /// brake (m/s).

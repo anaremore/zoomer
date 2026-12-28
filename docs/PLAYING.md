@@ -193,6 +193,9 @@ Lie, a casino in the desert.
 - **Try a car:** those that stand out in the open have nobody in them. Walk up to one and get in, eight at the mall and five
   at the casino. It is only borrowed, so you unlock nothing. In a lobby, one that somebody left lying about is back in its
   place, repaired, once nobody has been near it for a minute.
+- **Ride along:** walk up to the car of a friend while it stands or rolls slowly, and the same button puts you in the seat next
+  to them. A sedan, a taxi, the surf wagon and the bus take three, the Bogetta and the Albatross nobody, and all others one.
+  Look around as you like, from inside too, wave, talk, and press it again to get out once the car is slow.
 - Cars of others only touch yours if contact is on. You can get out and walk, but there are no fists.
 - **Back to the lobby** in the menu ends it for everybody, and only the host has it. Anybody can leave.
 - Whoever does nothing at a meet with others for half an hour is let go.

@@ -39,6 +39,17 @@ pub enum Life {
     Ghost { since: u32, on: Option<u32> },
 }
 
+impl Life {
+    /// What somebody on foot sits in or on without driving it, alive or as a ghost.
+    pub fn rides_on(self, foot: Option<Walker>) -> Option<u32> {
+        match (self, foot?.act) {
+            (Life::Ghost { on, .. }, _) => on,
+            (_, Act::Riding(vehicle)) => Some(vehicle),
+            _ => None,
+        }
+    }
+}
+
 /// A vehicle that another player drives, which is nowhere among the traffic.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Driven {
@@ -46,6 +57,8 @@ pub struct Driven {
     /// The driver's place on the grid.
     pub slot: u8,
     pub body: Body,
+    /// Whether the player may sit in it too, at a meet.
+    pub seat: bool,
 }
 
 impl World {

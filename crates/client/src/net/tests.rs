@@ -223,12 +223,28 @@ impl Bot {
     }
 
     fn drive(&mut self, world: &mut World) -> sim::Input {
+        if world.is_meet() && self.rests {
+            return Default::default();
+        }
+        if let Some(host) = self.thief_of.filter(|_| world.is_meet()) {
+            // Out of the car and over to theirs, for a ride.
+            let door = world.tick.is_multiple_of(40);
+            let theirs = self.session.remotes.iter().find(|r| r.id == host).map(|r| r.car);
+            return match (world.foot, theirs) {
+                (Some(foot), Some(car)) if world.rides_on().is_none() && world.lift_at_hand().is_none() => {
+                    let way = Vec2::new(car.x - foot.x, car.s - foot.s).normalize_or_zero();
+                    sim::Input { walk: way.into(), ..Default::default() }
+                }
+                (Some(_), _) => sim::Input { door: door && world.rides_on().is_none(), ..Default::default() },
+                _ => sim::Input { door, ..Default::default() },
+            };
+        }
         if world.is_meet() {
             // Off at once, then out of the car and on by foot.
             let (clock, still) = (world.clock, world.car.speed.abs() < 0.5);
             return match world.foot {
                 Some(_) => sim::Input { walk: (0.3, 1.0), ..Default::default() },
-                None if clock < 1.5 => sim::Input { throttle: 1.0, ..Default::default() },
+                None if clock < 1.5 + self.late => sim::Input { throttle: 1.0, ..Default::default() },
                 None => sim::Input { door: still, handbrake: true, ..Default::default() },
             };
         }
@@ -483,6 +499,33 @@ fn others_see_every_car_with_its_own_things_on() {
     run(&mut bots, 5, |b| wears(b, "gold") && b[0].me().car == CarKind::Muscle);
     // A clip of what went on before shows the car they had then, with what was on that one.
     assert_eq!(bots[0].room().clone().as_worn(&before).wears(), before);
+}
+
+/// Two of the real game and a real server: one sits down beside the other, who drives off with them and leaves.
+#[test]
+fn a_friend_comes_along_for_a_ride() {
+    let server = Server::start(Default::default());
+    let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 41)).collect();
+    let setup = MatchSetup { road: sim::Road::CarMeet, ..default() }.tidy();
+    let mut bots = gather(&lines, setup);
+    for i in [0, 2, 3] {
+        bots[i].rests = true;
+    }
+    bots[1].thief_of = Some(bots[0].room().you);
+    start(&mut bots);
+    let rides = |b: &[Bot]| b[1].world.as_ref().and_then(|w| w.rides_on());
+    run(&mut bots, 25, |b| rides(b).is_some());
+    let car = rides(&bots).unwrap();
+    // The driver sees them in there, too.
+    run(&mut bots, 5, |b| b[0].session.remotes.iter().any(|r| r.life.rides_on(r.foot) == Some(car)));
+    assert_eq!(bots[0].world.as_ref().unwrap().ride, car);
+    (bots[0].rests, bots[0].late) = (false, clock(&bots[0]));
+    // That one stops after a moment and gets out, and so does whoever came along.
+    bots[1].thief_of = None;
+    let from = bots[1].world.as_ref().unwrap().foot.unwrap().s;
+    run(&mut bots, 20, |b| rides(b).is_none());
+    let foot = bots[1].world.as_ref().unwrap().foot.unwrap();
+    assert!((foot.s - from).abs() > 3.0, "came along for {} m", foot.s - from);
 }
 
 /// Everything that can happen in a match, in one: a lost connection, a computer that

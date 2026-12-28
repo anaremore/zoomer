@@ -1,6 +1,6 @@
 //! Horns and the police siren. Every car has a horn of its own, and the shop has more.
 
-use std::f32::consts::TAU;
+use std::{f32::consts::TAU, sync::LazyLock};
 
 use bevy::prelude::default;
 use sim::CarKind;
@@ -25,6 +25,8 @@ enum Manner {
     /// Notes in a row, each as a share of the horn's own pitch (0 is a rest) and its
     /// seconds. It plays to the end, and over again while it is held.
     Tune(&'static [(f32, f32)]),
+    /// One of `TAPES`. It plays to the end, and over again while it is held.
+    Taped(usize),
 }
 
 /// A moment in what a mouth says. In between it goes smoothly from one to the next.
@@ -74,8 +76,6 @@ struct Horn {
     rough: f32,
     /// How much weaker every other swing is, which growls an octave below.
     growl: f32,
-    /// Trembles so many times a second, and how much of it that takes away.
-    shake: (f32, f32),
     /// Breath in the note, and what is let out of the valve afterwards.
     air: f32,
     hiss: f32,
@@ -95,7 +95,6 @@ const PLAIN: Horn = Horn {
     apart: 0.007,
     rough: 0.0025,
     growl: 0.0,
-    shake: (0.0, 0.0),
     air: 0.0,
     hiss: 0.0,
     level: 1.45,
@@ -193,27 +192,6 @@ const REFILL: &[Say] = &[
     say(0.07, 0.83, 0.45, [560.0, 1200.0, 2400.0]),
     say(0.12, 0.80, 0.0, [500.0, 1050.0, 2300.0]),
 ];
-/// Opens wide at once and closes again, falling all the way.
-const QUACK: &[Say] = &[
-    say(0.0, 0.94, 0.0, [500.0, 1300.0, 2600.0]),
-    say(0.02, 1.08, 1.0, [900.0, 1700.0, 2900.0]),
-    say(0.08, 1.04, 1.0, [1050.0, 1900.0, 3000.0]),
-    say(0.13, 0.90, 0.75, [850.0, 1650.0, 2800.0]),
-    say(0.18, 0.74, 0.25, [550.0, 1300.0, 2600.0]),
-    say(0.20, 0.70, 0.0, [500.0, 1200.0, 2500.0]),
-    say(0.36, 0.94, 0.0, [500.0, 1300.0, 2600.0]),
-];
-/// It begins with the mouth closed, as an M does.
-const BLEAT: &[Say] = &[
-    say(0.0, 0.80, 0.0, [300.0, 1000.0, 2300.0]),
-    say(0.05, 0.86, 0.4, [320.0, 1000.0, 2300.0]),
-    say(0.12, 1.05, 1.0, [720.0, 1750.0, 2650.0]),
-    say(0.35, 1.08, 1.0, [760.0, 1800.0, 2700.0]),
-    say(0.70, 1.0, 0.85, [720.0, 1750.0, 2650.0]),
-    say(0.95, 0.87, 0.45, [600.0, 1600.0, 2500.0]),
-    say(1.05, 0.80, 0.0, [500.0, 1500.0, 2400.0]),
-    say(1.35, 0.80, 0.0, [300.0, 1000.0, 2300.0]),
-];
 /// The first line of the old Spanish song.
 const CUCARACHA: &[(f32, f32)] = &[
     (0.749, 0.12), (0.749, 0.12), (0.749, 0.12), (1.0, 0.30), (1.26, 0.20),
@@ -245,22 +223,31 @@ const MOO: &[Say] = &[
 ];
 const BUZZ: &[(f32, f32)] = &[(1.0, 0.75), (0.0, 0.30)];
 const DING: &[(f32, f32)] = &[(1.0, 0.012), (0.0, 0.13), (1.0, 0.012), (0.0, 0.90)];
+/// Those that no disk and no trumpet can make. `horns/make.py` makes them.
+static TAPES: LazyLock<[Vec<f32>; 7]> = LazyLock::new(|| {
+    [
+        &include_bytes!("horns/slide.ogg")[..],
+        include_bytes!("horns/level_up.ogg"),
+        include_bytes!("horns/doorbell.ogg"),
+        include_bytes!("horns/chimes.ogg"),
+        include_bytes!("horns/steel_drum.ogg"),
+        include_bytes!("horns/foghorn.ogg"),
+        include_bytes!("horns/ufo.ogg"),
+    ]
+    .map(super::music::whole)
+});
+const TAPE_RATE: f32 = 48_000.0;
+
 /// What the shop sells. Only add new ones at the end.
-const BOUGHT: [Horn; 11] = [
-    Horn {
-        manner: Manner::Mouth(QUACK), notes: [270.0, 0.0, 0.0], bite: 150.0, bright: 300.0, body: [(900.0, 7.0, 1.6), (1700.0, 9.0, 1.7), (2900.0, 9.0, 0.9)],
-        attack: 0.004, release: 0.006, sag: 0.0, rough: 0.012, growl: 0.35, level: 3.20, ..PLAIN
-    },
+const BOUGHT: [Horn; 16] = [
+    Horn { manner: Manner::Taped(0), level: 0.20, ..PLAIN },
     // Five notes would be right. Three have to do.
     Horn {
         notes: [155.6, 233.1, 311.1], bite: 130.0, bright: 1000.0, body: TRUMPET, attack: 0.08, release: 0.26, sag: 0.05, apart: 0.05, rough: 0.003, air: 0.04, hiss: 0.03, level: 1.33, ..AIR
     },
     Horn { manner: Manner::Tune(CUCARACHA), notes: [466.2, 587.3, 0.0], bite: 45.0, body: TRUMPET, attack: 0.008, apart: 0.0, level: 1.20, ..PLAIN },
     Horn { manner: Manner::Tune(FANFARE), notes: [293.7, 294.9, 587.3], bite: 70.0, body: TRUMPET, attack: 0.018, apart: 0.004, sag: 0.03, level: 0.94, ..PLAIN },
-    Horn {
-        manner: Manner::Mouth(BLEAT), notes: [340.0, 0.0, 0.0], bite: 100.0, bright: 420.0, body: [(720.0, 7.0, 1.6), (1750.0, 10.0, 1.5), (2650.0, 10.0, 0.9)],
-        attack: 0.006, release: 0.010, sag: 0.0, rough: 0.012, growl: 0.12, shake: (9.0, 0.6), level: 3.20, ..PLAIN
-    },
+    Horn { manner: Manner::Taped(1), level: 0.30, ..PLAIN },
     Horn {
         manner: Manner::Tune(HYPE), notes: [466.2, 470.5, 554.4], bite: 170.0, bright: 1300.0, body: TRUMPET, attack: 0.008, release: 0.022, sag: 0.10, apart: 0.0, rough: 0.004, level: 1.25, ..PLAIN
     },
@@ -281,6 +268,11 @@ const BOUGHT: [Horn; 11] = [
         manner: Manner::Mouth(MOO), notes: [138.0, 0.0, 0.0], bite: 120.0, bright: 260.0, body: [(480.0, 6.0, 1.6), (920.0, 7.0, 1.5), (2300.0, 7.0, 1.0)],
         attack: 0.02, release: 0.04, sag: 0.0, rough: 0.010, growl: 0.12, level: 3.6, ..PLAIN
     },
+    Horn { manner: Manner::Taped(2), level: 0.45, ..PLAIN },
+    Horn { manner: Manner::Taped(3), level: 0.38, ..PLAIN },
+    Horn { manner: Manner::Taped(4), level: 0.38, ..PLAIN },
+    Horn { manner: Manner::Taped(5), level: 0.31, ..PLAIN },
+    Horn { manner: Manner::Taped(6), level: 0.28, ..PLAIN },
 ];
 
 /// `bought` is 0 for the car's own horn, or a place in `BOUGHT` plus one.
@@ -339,6 +331,10 @@ pub struct Horns {
     body: [Svf; 3],
     breath: Svf,
     dc: DcBlock,
+    /// The tape that plays, and the one before it, which fades: where each is, and how loud.
+    tapes: [(f32, f32); 2],
+    /// Samples of the tape to every one of ours.
+    winds: Ramp,
 }
 
 impl Horns {
@@ -361,7 +357,11 @@ impl Horns {
             body: default(),
             breath: Svf::new(2600.0, 0.6, rate),
             dc: DcBlock::new(60.0, rate),
+            tapes: [(0.0, 0.0); 2],
+            winds: Ramp::default(),
         };
+        // Not in the middle of the sound.
+        LazyLock::force(&TAPES);
         all.tune();
         all
     }
@@ -394,10 +394,13 @@ impl Horns {
         }
         self.held = held;
 
+        if let Manner::Taped(which) = self.horn.manner {
+            return self.wind(which, held, kind == self.kind, bend);
+        }
         let h = &self.horn;
         let sounding = held || self.since < SHORTEST;
         let mut said = None;
-        let (mut on, mut note) = match h.manner {
+        let (on, note) = match h.manner {
             Manner::Held => (f32::from(sounding), 1.0),
             Manner::Blast(length) => (f32::from(sounding && self.since < length), 1.0),
             Manner::Beeps(length, every) => {
@@ -432,15 +435,13 @@ impl Horns {
                 said = Some(if held || self.since < let_go { speak(HONK, self.since) } else { speak(REFILL, self.since - let_go) });
                 (said.unwrap().loud, said.unwrap().pitch)
             }
+            Manner::Taped(_) => return,
         };
         self.note = note;
         if let Some(Say { mouth, .. }) = said {
             for (ring, (note, (_, q, _))) in self.body.iter_mut().zip(mouth.into_iter().zip(h.body)) {
                 ring.set(note, q, self.rate);
             }
-            let trembles = (self.since * h.shake.0 * TAU).sin();
-            on *= 1.0 - h.shake.1 * (0.5 - 0.5 * trembles);
-            note *= 1.0 + 0.08 * h.shake.1 * trembles;
         }
         let mut most = 0.0f32;
         for (i, (reed, &own)) in self.reeds.iter_mut().zip(&h.notes).enumerate() {
@@ -472,7 +473,39 @@ impl Horns {
         self.level_ramp.aim(most);
     }
 
+    fn wind(&mut self, which: usize, held: bool, wanted: bool, bend: f32) {
+        let over = self.tapes[0].0 >= TAPES[which].len() as f32 || self.tapes[0].1 == 0.0;
+        if self.since == 0.0 || held && over {
+            self.tapes = [(0.0, 1.0), self.tapes[0]];
+        } else if over || !wanted && self.tapes[0].1 < 0.001 {
+            self.tapes[0].1 = 0.0;
+        }
+        let fade = (-(BLOCK as f32) / self.rate / 0.03).exp();
+        self.tapes[1].1 *= fade;
+        if !wanted {
+            // Another horn is waiting for this one to end.
+            self.tapes[0].1 *= fade;
+        }
+        self.winds.aim(TAPE_RATE / self.rate * bend);
+        self.level = self.tapes[0].1;
+    }
+
+    fn play(&mut self, which: usize) -> f32 {
+        let (tape, step) = (&TAPES[which], self.winds.tick());
+        let mut out = 0.0;
+        for (at, loud) in self.tapes.iter_mut().filter(|t| t.1 > 0.0) {
+            let i = *at as usize;
+            let sample = |i: usize| tape.get(i).copied().unwrap_or(0.0);
+            out += lerp(sample(i), sample(i + 1), at.fract()) * *loud;
+            *at += step;
+        }
+        out * self.horn.level
+    }
+
     pub fn tick(&mut self) -> f32 {
+        if let Manner::Taped(which) = self.horn.manner {
+            return self.play(which);
+        }
         let level = self.level_ramp.tick().max(0.0);
         let valve = self.valve_ramp.tick().max(0.0);
         if level + valve < 1e-6 && self.level + self.valve == 0.0 {

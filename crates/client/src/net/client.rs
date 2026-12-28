@@ -713,7 +713,7 @@ impl Client {
                 }
                 self.busy.extend(remote.foot.filter(|w| w.fixing));
                 if matches!(remote.life, sim::Life::Alive) {
-                    self.people.extend(remote.foot.map(|w| (p.id, w)));
+                    self.people.extend(remote.foot.filter(|w| !matches!(w.act, sim::Act::Riding(_))).map(|w| (p.id, w)));
                 }
                 if remote.foot.is_none() {
                     let certain = !finished && !remote.crashed && Share::is_certain(track.age(tick));
@@ -721,7 +721,8 @@ impl Client {
                     self.bodies.push(car.body());
                     let solid = certain && self.playing.as_ref().is_some_and(|m| m.share.is_solid(p.slot));
                     self.rivals.push(sim::Rival { id: p.id, body: car.body(), kind: remote.kind, lean: remote.lean, late: track.age(tick) as f32 * sim::DT, solid });
-                    self.driven.push(sim::Driven { vehicle: remote.ride, slot: p.slot, body: car.body() });
+                    let seat = self.playing.as_ref().is_some_and(|m| m.share.has_seat(p.slot));
+                    self.driven.push(sim::Driven { vehicle: remote.ride, slot: p.slot, body: car.body(), seat });
                 }
                 session.remotes.push(remote);
             }

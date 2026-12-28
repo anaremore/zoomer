@@ -194,7 +194,7 @@ impl Shown {
         if self.age < GRACE {
             self.walks = foot.is_some();
         }
-        if self.walks != foot.is_some() || foot.is_some_and(|f| f.act != sim::Act::Free) {
+        if self.walks != foot.is_some() || foot.is_some_and(|f| !matches!(f.act, sim::Act::Free | sim::Act::Riding(_))) {
             return false;
         }
         if let Some(trick) = self.trick() {
@@ -243,7 +243,7 @@ impl Emotes {
 /// Our own, on this screen and on all the others.
 pub fn start(emotes: &mut Emotes, emote: Emote, game: &Game, groove: &Groove, online: bool, requests: &mut MessageWriter<Request>) -> bool {
     let foot = game.world.foot.as_ref();
-    if emotes.wait > 0.0 || foot.is_some_and(|f| f.act != sim::Act::Free) {
+    if emotes.wait > 0.0 || foot.is_some_and(|f| !matches!(f.act, sim::Act::Free | sim::Act::Riding(_))) {
         return false;
     }
     emotes.wait = EVERY;
@@ -295,9 +295,8 @@ fn run(
     }
     let dt = time.delta_secs().min(0.1);
     emotes.wait = (emotes.wait - dt).max(0.0);
-    let rides = |life: sim::Life| matches!(life, sim::Life::Ghost { on: Some(_), .. });
     if let Some(me) = &mut emotes.me
-        && !me.go_on(dt, &groove, w.foot.as_ref(), rides(w.life))
+        && !me.go_on(dt, &groove, w.foot.as_ref(), w.rides_on().is_some())
     {
         // The others would notice as well, but only once they see us walk.
         if (me.gesture().is_none() && me.walks || me.emote == LOUDSPEAKER) && online {
@@ -308,7 +307,7 @@ fn run(
     if !emotes.others.is_empty() {
         emotes.others.retain_mut(|(id, shown)| {
             let r = session.remotes.iter().find(|r| r.id == *id);
-            r.is_some_and(|r| shown.go_on(dt, &groove, r.foot.as_ref(), rides(r.life)))
+            r.is_some_and(|r| shown.go_on(dt, &groove, r.foot.as_ref(), r.life.rides_on(r.foot).is_some()))
         });
     }
 }

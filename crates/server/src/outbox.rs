@@ -53,7 +53,8 @@ struct Waiting {
     pursuit: Option<Pursuit>,
     solid: u8,
     quick: u8,
-    /// One of these two has changed since it was last sent.
+    seats: u8,
+    /// One of these three has changed since it was last sent.
     changes: bool,
     heard: u16,
     /// `heard` is news too. The one before it was `told`.
@@ -131,7 +132,7 @@ impl Outbox {
             w.balls.clear();
             w.moves.clear();
             w.bumps.clear();
-            (w.pursuit, w.solid, w.quick, w.changes) = (None, 0, 0, false);
+            (w.pursuit, w.solid, w.quick, w.seats, w.changes) = (None, 0, 0, 0, false);
         });
     }
 
@@ -180,6 +181,11 @@ impl Outbox {
             w.changes |= (w.solid, w.quick) != (slots, quick);
             (w.solid, w.quick) = (slots, quick);
         });
+    }
+
+    /// In whose cars there is a seat for the player.
+    pub fn seats(&self, slots: u8) {
+        self.news(|w| (w.changes, w.seats) = (w.changes || w.seats != slots, slots));
     }
 
     /// How the chase stands.
@@ -286,6 +292,7 @@ impl Outbox {
                 tick,
                 solid: w.solid,
                 quick: w.quick,
+                seats: w.seats,
                 pursuit: w.pursuit.take(),
                 bumps: w.bumps.drain(..).collect(),
                 moves: moves

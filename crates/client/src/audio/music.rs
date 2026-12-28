@@ -472,6 +472,14 @@ impl Track {
         Ok(track)
     }
 
+    /// Everything that is in it, from the left side.
+    fn all(mut self) -> Vec<f32> {
+        while !self.drained {
+            self.decode();
+        }
+        self.source.iter().map(|f| f[0]).collect()
+    }
+
     fn finished(&self) -> bool {
         self.done
     }
@@ -541,6 +549,11 @@ impl Track {
         }
         Some(out)
     }
+}
+
+/// All of a short sound that is in the program.
+pub fn whole(bytes: &'static [u8]) -> Vec<f32> {
+    Track::open(&Source::Inside("horn.ogg", bytes), 0.0).expect("it came with the game").all()
 }
 
 /// Windowed sinc weights for every position between two source frames.

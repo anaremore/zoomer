@@ -81,6 +81,15 @@ fn hoop(m: &mut Shape, r: f32, thick: impl Fn(f32) -> f32, (from, to): (f32, f32
 }
 
 pub fn steering_wheel(kind: CarKind, hands: [Rgb; 2]) -> Shape {
+    let mut m = bare(kind);
+    for side in [-1.0, 1.0] {
+        hand(&mut m, garage::hand(kind, side), side, style(kind).thick, hands[usize::from(side > 0.0)]);
+    }
+    m
+}
+
+/// Without the hands of whoever looks at it.
+pub fn bare(kind: CarKind) -> Shape {
     let r = garage::wheel_radius(kind);
     let it = style(kind);
     let mut m = Shape::new();
@@ -92,9 +101,6 @@ pub fn steering_wheel(kind: CarKind, hands: [Rgb; 2]) -> Shape {
     // Shows which way is up: a band around the rim and no block on it, as that is right below the dials.
     hoop(&mut m, r, |_| it.thick * 1.16, (FRAC_PI_2 - 0.085, FRAC_PI_2 + 0.085), 3, |_| it.mark);
     spokes(&mut m, r, &it);
-    for side in [-1.0, 1.0] {
-        hand(&mut m, garage::hand(kind, side), side, it.thick, hands[usize::from(side > 0.0)]);
-    }
     m
 }
 

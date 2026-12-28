@@ -46,6 +46,8 @@ pub enum Act {
     Entering(u32, f32),
     /// Throwing a punch, seconds so far.
     Punching(f32),
+    /// Sits beside another player, who drives this vehicle.
+    Riding(u32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -535,6 +537,9 @@ impl World {
 
     pub(crate) fn on_foot(&mut self, input: Input, events: &mut Vec<Event>) {
         let Some(mut w) = self.foot else { return };
+        if let Act::Riding(vehicle) = w.act {
+            return self.ride_along(vehicle, w, input, events);
+        }
         // How high they are above it is what matters below.
         let ground = self.ground(w.x, w.s);
         w.safe = (w.safe - DT).max(0.0);
@@ -554,6 +559,12 @@ impl World {
                 }
                 if input.punch && !w.fixing && self.has_fists() {
                     w.act = Act::Punching(0.0);
+                } else if input.door && let Some(vehicle) = self.lift_at_hand() {
+                    w.act = Act::Riding(vehicle);
+                    w.fixing = false;
+                    self.foot = Some(w);
+                    events.push(Event::Hopped(true));
+                    return self.ride_along(vehicle, w, Input::default(), events);
                 } else if input.door && let Some(vehicle) = self.at_hand() {
                     w.robbing = self.has_driver(vehicle);
                     w.act = Act::Entering(vehicle, 0.0);
@@ -581,6 +592,7 @@ impl World {
                 w.act = Act::Entering(vehicle, t + DT);
                 entered = self.enter(vehicle, t, &mut w, events);
             }
+            Act::Riding(_) => {}
         }
         let holds = if let Act::Entering(vehicle, _) = w.act { Some(vehicle) } else { None };
         if self.putt.is_some() {
@@ -602,6 +614,47 @@ impl World {
         if let Some(vehicle) = entered {
             self.sit(vehicle, events);
         }
+    }
+
+    /// The car of another player that has a seat for this one, as long as it stands. One that is free and nearer comes first.
+    pub fn lift_at_hand(&self) -> Option<u32> {
+        let w = self.foot.as_ref().filter(|w| self.is_meet() && w.act == Act::Free && w.y - self.ground(w.x, w.s) < 0.2)?;
+        let stands = |b: &Body| b.vx.long_side(b.vs) < SLOW_ENOUGH && w.gap(b) < REACH;
+        let lifts = self.driven.iter().filter(|d| d.seat && stands(&d.body));
+        let lift = lifts.min_by(|a, b| w.gap(&a.body).order(&w.gap(&b.body)))?;
+        let nearer = self.at_hand().and_then(|i| self.vehicle(i as usize)).is_some_and(|b| w.gap(&b) < w.gap(&lift.body));
+        (!nearer).then_some(lift.vehicle)
+    }
+
+    /// What the player sits in or on without driving it.
+    pub fn rides_on(&self) -> Option<u32> {
+        self.life.rides_on(self.foot)
+    }
+
+    /// Whether whoever rides along could get out now.
+    pub fn may_get_out(&self) -> bool {
+        self.rides_on().and_then(|v| self.anywhere(v)).is_some_and(|b| b.vx.long_side(b.vs) < SLOW_ENOUGH)
+    }
+
+    /// One step beside another player. It ends when that one leaves or wants nobody there, or the player gets out.
+    fn ride_along(&mut self, vehicle: u32, mut w: Walker, input: Input, events: &mut Vec<Event>) {
+        let there = self.anywhere(vehicle).filter(|b| (b.s - w.s).abs() < 60.0);
+        let welcome = self.driven.iter().any(|d| d.vehicle == vehicle && d.seat);
+        if let Some(b) = there {
+            (w.x, w.y, w.s, w.yaw) = (b.x, b.y.max(0.0), b.s, wrap(b.yaw));
+            (w.vx, w.vy, w.vs) = (b.vx, 0.0, b.vs);
+        }
+        if there.is_none() || !welcome || input.door && self.may_get_out() {
+            let kind = self.traffic.vehicles.get(vehicle as usize).map_or(Kind::Car, |v| v.kind);
+            // By the other door than the driver, unless there is a wall.
+            let out = there.map(|b| [1.0, -1.0].map(|side| door(kind, &b, side)));
+            let out = out.and_then(|doors| doors.into_iter().find(|d| self.can_stand(d.0, d.1)));
+            (w.x, w.s) = out.unwrap_or((w.x, w.s));
+            w = Walker { y: self.ground(w.x, w.s), safe: 1.2, ..Walker::at(w.x, w.s, w.yaw) };
+            events.push(Event::Hopped(false));
+        }
+        self.foot = Some(w);
+        self.follow(&w);
     }
 
     /// Holds on to the door while getting in. Returns the vehicle once that is done.

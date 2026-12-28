@@ -2023,6 +2023,7 @@ impl Party {
             self.tell(&traffic.advance(tick, cars));
             self.traffic = Some(traffic);
             self.referee(tick);
+            self.offer_seats();
         }
         // Elsewhere anybody can hit any ball.
         if self.setup.contact || self.setup.is_putt() && self.setup.balls {
@@ -2206,6 +2207,10 @@ impl Party {
         {
             // It may have gone elsewhere since they got on, so nobody is to blame, and neither when they are back from there.
             self.seat(id).into_iter().for_each(|s| s.strayed = true);
+            return Ok(());
+        }
+        if let Body::OnFoot(foot) = state.body && let Some(vehicle) = foot.rides() && !self.rides_along(id, vehicle, &foot, state.tick) {
+            // The driver may have gone or have no seat any more, which they are about to hear.
             return Ok(());
         }
         let seat = self.seat(id).expect("found above");
@@ -2905,6 +2910,11 @@ impl Seat {
         matches!(self.last.body, Body::Driving(_))
     }
 
+    /// The vehicle that somebody else drives them in.
+    fn rides(&self) -> Option<u16> {
+        if let Body::OnFoot(foot) = self.last.body { foot.rides() } else { None }
+    }
+
     /// Whether they were in a car at this step.
     fn sat(&self, tick: u32) -> bool {
         self.sits() || !self.lives.is_alive() && tick <= self.fell
@@ -3005,7 +3015,11 @@ impl Seat {
     fn believes(&mut self, new: &State, now: u32, road: sim::Road, hole: bool, pushed: i64) -> bool {
         let mut rides = false;
         let to = match new.body {
-            Body::OnFoot(foot) | Body::Dying(foot, _) => Some(foot),
+            Body::OnFoot(foot) => {
+                rides = foot.rides().is_some() || self.rides().is_some();
+                Some(foot)
+            }
+            Body::Dying(foot, _) => Some(foot),
             Body::Ghost(ghost) => {
                 rides = ghost.on.is_some() || matches!(self.last.body, Body::Ghost(g) if g.on.is_some());
                 Some(ghost.foot)
@@ -3128,7 +3142,7 @@ impl Seat {
     /// The car as traffic sees it at a step of the match.
     fn obstacle(&self, road: sim::Road, tick: u32) -> Option<sim::Body> {
         let late = tick.saturating_sub(self.last.tick);
-        if !self.playing || self.gone || self.result.is_some() || self.run.is_cleared(tick) || self.is_watching() || matches!(self.last.body, Body::Ghost(_)) || (late > SILENT && tick > GO_TICK + SILENT) {
+        if !self.playing || self.gone || self.result.is_some() || self.run.is_cleared(tick) || self.is_watching() || matches!(self.last.body, Body::Ghost(_)) || self.rides().is_some() || (late > SILENT && tick > GO_TICK + SILENT) {
             return None;
         }
         self.body(road, tick)
@@ -5375,6 +5389,64 @@ mod tests {
         assert!(t.seat(last).playing && t.seat(last).slot == 1);
         t.say(0, ToServer::CloseMeet).unwrap();
         assert!(t.room().phase == Phase::Lobby && t.over().is_none() && t.room().dj.is_none());
+    }
+
+    #[test]
+    fn friends_ride_along_at_a_meet_as_long_as_there_is_a_seat() {
+        let mut t = Table::new(4);
+        t.wait(10.0);
+        let setup = Setup { road: sim::Road::CarMeet.index(), ..t.room().setup };
+        t.say(0, ToServer::Setup(setup)).unwrap();
+        t.say(0, ToServer::Car(CarKind::Coupe.index())).unwrap();
+        (1..4).for_each(|who| t.say(who, ToServer::Ready(true)).unwrap());
+        t.start();
+        t.wait(0.5);
+        let step = |t: &Table| {
+            let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+            tick_at(start, t.now)
+        };
+        let (ride, Body::Driving(car)) = (t.last(0).ride, t.last(0).body) else { panic!() };
+        // Everybody gets out, and goes to the car of the first one.
+        for who in 1..4 {
+            t.rooms.rooms.values_mut().next().unwrap().seats[who].last.body = Body::Driving(Car { x: car.x + 200, s: car.s, speed: 0, ..car });
+            let out = foot(&t.last(who), step(&t), car.x + 200, car.s, Act::Free);
+            t.say(who, play(out)).unwrap();
+            assert!(!t.seat(who).sits());
+        }
+        let rides = |t: &mut Table, who: usize, s: i32| {
+            t.wait(0.1);
+            let state = foot(&t.last(who), step(t), car.x, s, Act::Riding(ride));
+            t.say(who, play(state)).unwrap();
+            t.last(who) == state
+        };
+        assert!(rides(&mut t, 1, car.s));
+        // One seat in this one. Whoever comes second did nothing wrong.
+        assert!(!rides(&mut t, 2, car.s) && t.seat(2).strikes == 0);
+        let seats = |t: &Table, who: usize| t.news(who).last().unwrap().seats;
+        t.wait(0.1);
+        assert_eq!((seats(&t, 1), seats(&t, 2)), (1, 0));
+        // Nobody drives into their own passenger.
+        let road = sim::Road::CarMeet;
+        assert!(t.seat(1).obstacle(road, step(&t)).is_none() && t.seat(2).obstacle(road, step(&t)).is_some());
+        // Fast across the lot, both of them.
+        for i in 1..=10 {
+            t.wait(0.1);
+            let s = car.s + i * 300;
+            let state = State { tick: step(&t), body: Body::Driving(Car { s, speed: 30_00, ..car }), ..t.last(0) };
+            t.say(0, play(state)).unwrap();
+            assert!(rides(&mut t, 1, s));
+        }
+        assert_eq!((t.seat(0).strikes, t.seat(1).strikes), (0, 0));
+        // Not once the driver has blocked them.
+        t.rooms.rooms.values_mut().next().unwrap().seats[0].shunned = vec![t.seats[1].0.player];
+        assert!(!rides(&mut t, 1, car.s + 30_00) && t.seat(1).strikes == 0);
+        t.wait(0.1);
+        assert_eq!((seats(&t, 1), seats(&t, 2)), (0, 0));
+        let out = foot(&t.last(1), step(&t), car.x + 180, car.s + 30_00, Act::Free);
+        t.say(1, play(out)).unwrap();
+        assert!(t.last(1) == out && t.seat(1).strikes == 0);
+        t.wait(0.1);
+        assert_eq!(seats(&t, 2), 1, "the seat is free again");
     }
 
     /// The host closes a meet in the middle of a hand, while somebody isn't connected, and starts another one right after it.

@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// Nobody gets into a car that is further off than this, in cm. They may have run there since we heard from them.
+const BOARDS: i64 = 15_00;
+
 impl Party {
     /// How many it takes to begin. The first one at a meet can wait there for the others.
     pub(super) fn fewest(&self) -> usize {
@@ -45,6 +48,33 @@ impl Party {
             changed = true;
         }
         changed
+    }
+
+    /// Whether a player can sit in the car of another one, or go on sitting there. Nobody has to drive somebody around whom
+    /// they have blocked, or the other way round.
+    fn has_seat(&self, who: &Seat, driver: &Seat) -> bool {
+        let others = self.players().filter(|s| s.id != who.id && s.rides() == Some(driver.ride)).count();
+        self.setup.is_meet() && who.id != driver.id && driver.sits() && driver.bot.is_none() && !apart(who, driver) && others < driver.driving.guests()
+    }
+
+    /// Everybody hears in whose cars there is a seat for them.
+    pub(super) fn offer_seats(&self) {
+        if !self.setup.is_meet() {
+            return;
+        }
+        for who in self.players() {
+            let free = self.players().filter(|d| self.has_seat(who, d));
+            who.outbox.seats(free.fold(0, |all, d| all | 1u8.checked_shl(d.slot.into()).unwrap_or(0)));
+        }
+    }
+
+    /// Whether they can be sitting in this vehicle there, beside whoever drives it. They hear it from `offer_seats` if they can't.
+    pub(super) fn rides_along(&self, id: u8, vehicle: u16, foot: &protocol::Foot, tick: u32) -> bool {
+        let Some(who) = self.players().find(|s| s.id == id) else { return false };
+        let Some(driver) = self.players().find(|s| s.id != id && s.sits() && s.ride == vehicle) else { return false };
+        // Nobody gets in from across the lot.
+        let near = who.rides() == Some(vehicle) || (who.position() - driver.position()).abs() < BOARDS;
+        near && self.has_seat(who, driver) && self.goes_by(id, vehicle, foot, tick)
     }
 
     /// Whoever is there can have another car at any time, and the others see it change.

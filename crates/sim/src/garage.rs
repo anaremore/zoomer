@@ -145,6 +145,15 @@ impl CarKind {
         matches!(self, CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike)
     }
 
+    /// How many can sit in it besides the driver. Two of the cars have a single seat in the middle.
+    pub fn guests(self) -> usize {
+        match self {
+            CarKind::Bogetta | CarKind::Albatross => 0,
+            CarKind::Sedan | CarKind::Taxi | CarKind::Woodie | CarKind::Bus => 3,
+            _ => 1,
+        }
+    }
+
     /// Position in `GARAGE`, for those that can stand in it.
     pub fn spot(self) -> Option<usize> {
         Self::GARAGE.iter().position(|c| *c == self)

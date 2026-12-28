@@ -46,6 +46,8 @@ pub struct Share {
     solid: u8,
     /// The same for those whose connection is good enough to hit their ball in mini golf.
     quick: u8,
+    /// The same for those who have a seat for us in their car.
+    seats: u8,
     /// The last hole we said we are done with.
     putted: Option<Putted>,
 }
@@ -56,7 +58,7 @@ impl Share {
         self.unanswered.clear();
         // What we said last about our ball may have been lost, also if it lies still since.
         (self.ball, self.ball_news) = (Report::default(), true);
-        (self.solid, self.quick) = (0, 0);
+        (self.solid, self.quick, self.seats) = (0, 0, 0);
     }
 
     /// Whether our car and ball can touch the ball of the player in this place on the grid, on the
@@ -129,6 +131,11 @@ impl Share {
         self.solid.checked_shr(slot.into()).is_some_and(|b| b & 1 == 1)
     }
 
+    /// Whether we can sit in the car of the player in this place on the grid.
+    pub fn has_seat(&self, slot: u8) -> bool {
+        self.seats.checked_shr(slot.into()).is_some_and(|b| b & 1 == 1)
+    }
+
     /// Whether to believe news about something we may have touched since.
     fn believes(&self, about: Touched) -> bool {
         !self.unanswered.contains_key(&about)
@@ -145,7 +152,7 @@ impl Share {
         if latest > world.tick && latest - world.tick < TICK_RATE {
             return false;
         }
-        (self.solid, self.quick) = (news.solid, news.quick);
+        (self.solid, self.quick, self.seats) = (news.solid, news.quick, news.seats);
         for bump in &news.bumps {
             world.shoved_by(bump.with, bump.tick, bump.push());
         }

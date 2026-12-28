@@ -1,26 +1,18 @@
 ## What is new
 
-- Leaderboards for Cut Up and Mini Golf, with "Drive this" to take on the run you see.
-- Look down in your car: floor, pedals, and your own legs in your own clothes.
-- The DJ's song list works with a controller.
-- For whoever runs a server: a whole page to look after it, with mutes and Discord notes.
+- Ride along at a Car Meet: walk up to a friend's car, get in, and look around from the passenger seat.
+- Try the cars that stand out in the open there, eight at the mall and five at the casino.
+- A leaderboard for Downhill, for runs against the clock.
+- Seven new horns: slide whistle, level up, doorbell, ice cream chimes, steel drum, foghorn and flying saucer. If you had the
+  duck, you now have the slide whistle, and the goat became level up.
 
 ## And also
 
-- No more looking through the back of the Dogleg and other cars with its shape.
-- The disco ball rolls instead of sliding.
-- The leaderboards offer Zoomer's server if you haven't chosen one yet.
-- The Windows taskbar shows the game's icon, whichever folder you start it from.
-- If a server bans or mutes you, the game says why and until when.
-
-## A server of your own
-
-Its page at `/admin` is new: who plays what, reports by player, bans and mutes with a reason and an end, records you
-can take down, a message to every lobby, and what you did. It has no scripts, keeps only numbers about how busy it
-was, and shows nobody's address. It needs a password in the settings, and can write to a Discord channel when something needs you.
-[How to set it up](https://github.com/anaremore/zoomer/blob/main/docs/SERVER.md#the-owners-page)
-
-<img src="https://raw.githubusercontent.com/anaremore/zoomer/main/docs/pictures/owner-page.png" width="720" alt="The owner's page: 14 of 100 players, two reported players with their chat, and the lobbies by mode">
+- Whoever was knocked down gets up like a person.
+- The Dogleg's hood opens when you repair the engine.
+- A gear that would hurt the engine doesn't go in.
+- If a server restarts, the game says so and tries again.
+- Style points and unlocks typed into the settings file no longer count. Everything you earned stays.
 
 ## Downloads
 

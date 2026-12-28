@@ -30,6 +30,8 @@ pub enum Act {
     /// Wants to get into this vehicle. The server answers by making them its keeper.
     Entering(u16),
     Punching,
+    /// Sits beside the player who drives this vehicle. `News::seats` says who has a place.
+    Riding(u16),
 }
 
 /// Someone who has died and isn't back yet.
@@ -93,6 +95,7 @@ impl Foot {
             sim::Act::Leaving(t) => (Act::Leaving, t),
             sim::Act::Entering(vehicle, t) => (Act::Entering(vehicle as u16), t),
             sim::Act::Punching(t) => (Act::Punching, t),
+            sim::Act::Riding(vehicle) => (Act::Riding(vehicle as u16), 0.0),
         };
         Self {
             x: cm(w.x) as i16,
@@ -122,6 +125,7 @@ impl Foot {
                 Act::Leaving => sim::Act::Leaving(since),
                 Act::Entering(vehicle) => sim::Act::Entering(vehicle as u32, since),
                 Act::Punching => sim::Act::Punching(since),
+                Act::Riding(vehicle) => sim::Act::Riding(vehicle as u32),
             },
             fixing: self.act == Act::Fixing,
             ..sim::Walker::at(m(self.x), self.s as f32 / 100.0, self.yaw as f32 / 1000.0)
@@ -144,6 +148,7 @@ impl Foot {
             sim::Act::Leaving(a) => sim::Act::Leaving(on(a)),
             sim::Act::Entering(v, a) => sim::Act::Entering(v, on(a)),
             sim::Act::Punching(a) => sim::Act::Punching(on(a)),
+            sim::Act::Riding(v) => sim::Act::Riding(v),
         };
         w
     }
@@ -156,7 +161,14 @@ impl Foot {
             Act::Leaving => 15_00,
             Act::Entering(_) => 25_00,
             Act::Tumbling => before.max(38_00) + 2_00,
+            // As fast as the car. The server compares them with that one.
+            Act::Riding(_) => i16::MAX.into(),
         }
+    }
+
+    /// The vehicle that somebody else drives them in.
+    pub fn rides(&self) -> Option<u16> {
+        if let Act::Riding(vehicle) = self.act { Some(vehicle) } else { None }
     }
 
     pub fn pace(&self) -> i64 {

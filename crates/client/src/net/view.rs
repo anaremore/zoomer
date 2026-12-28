@@ -28,6 +28,7 @@ use crate::{
     hud::ACCENT,
     lot::casino::table::Playing,
     menu::INK,
+    panels,
     spun,
     plate::Plate,
     rides,
@@ -118,6 +119,9 @@ struct Bit(usize, usize);
 /// A police lamp of a remote car: which player, and left (-1) or right (1).
 #[derive(Component)]
 struct Lamp(usize, f32);
+/// A needle in the car somebody else drives while we sit in it: whose, and whether it is the one of the revs.
+#[derive(Component)]
+struct Dial(usize, bool);
 #[derive(Component)]
 struct Tag(usize);
 /// The box with the name in it, and the name itself.
@@ -178,7 +182,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Dressed>()
         .add_systems(Startup, setup)
         .add_systems(Update, (paint_own, dress).chain().before(Draw).in_set(Cast))
-        .add_systems(Update, (cars.in_set(Remotes), drivers, wheels.in_set(Remotes), lamps, balls.in_set(Remotes), trails).after(Draw).in_set(Cast))
+        .add_systems(Update, (cars.in_set(Remotes), (drivers, dials).chain(), wheels.in_set(Remotes), lamps, balls.in_set(Remotes), trails).after(Draw).in_set(Cast))
         // They stay where the photo of the game has them.
         .add_systems(Update, tags.after(Draw).in_set(Told).run_if(not(clips::is_drawing)));
 }
@@ -527,7 +531,7 @@ fn cars(
         // Whole on the grid, where nobody has to see past them yet.
         let grid = 1.0 - game.world.clock / 1.5;
         // What can be run into is there to be seen.
-        let near = if r.solid || game.onlooker || game.spectates == Some(r.id) { 1.0 } else { smooth(2.0, 20.0, distance) };
+        let near = if r.solid || game.world.rides_on() == Some(r.ride) || game.onlooker || game.spectates == Some(r.id) { 1.0 } else { smooth(2.0, 20.0, distance) };
         let solid = near.max(grid) * if r.crashed { 0.7 } else { 1.0 };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
@@ -595,8 +599,9 @@ fn drivers(
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
     (look, club, emotes, doors): (Res<Look>, Res<crate::rough::crew::Club>, Res<Emotes>, Res<crate::doors::swing::Doors>),
+    settings: Res<Settings>,
     mut drivers: Query<&mut seat::Driver>,
-    mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate, Wear))>; OTHERS]>,
+    mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate, Wear, bool))>; OTHERS]>,
 ) {
     let w = &game.world;
     for (car, &Car(i), skin) in &cars {
@@ -610,7 +615,8 @@ fn drivers(
         let theirs = || if game.film.is_clip() { Plate::new("ZOOMER") } else { player.plate };
         let plate = if own { theirs() } else { look.plate(w, r.ride) };
         let wear = dressed.car(i, w, r).and_then(|d| d.car).map_or(default(), |c| c.2);
-        let want = (r.kind, paint, player.driver, plate, wear);
+        let within = settings.view.on_board() && !r.kind.is_bike() && lift(w) == Some(r.ride);
+        let want = (r.kind, paint, player.driver, plate, wear, within);
         if let Some((driver, had)) = shown[i] {
             if had == want {
                 if let Ok(mut driver) = drivers.get_mut(driver) {
@@ -634,7 +640,49 @@ fn drivers(
         if v.is_some_and(|v| club.taken(r.ride as usize, v.color).is_some()) {
             commands.entity(driver).insert(Transform::from_xyz(0.0, -crate::rough::crew::LOWER, 0.0));
         }
+        if within {
+            commands.entity(driver).insert(Mesh3d(meshes.add(seat::within(r.kind, wear, &player.driver).build())));
+            commands.entity(driver).with_children(|inside| {
+                let eye = garage::fit(r.kind).eye;
+                for (gauge, revs) in panels::gauges(r.kind).into_iter().zip([true, false]) {
+                    let place = Transform::from_translation(eye + gauge.at + Vec3::Z * 0.017);
+                    inside.spawn((Mesh3d(meshes.add(panels::needle(&gauge).build())), MeshMaterial3d(look.ink.clone()), place, Dial(i, revs)));
+                }
+                if panels::digital::has(r.kind) {
+                    crate::cluster::spawn(inside, &mut meshes, &look.ink, eye);
+                }
+            });
+        }
         shown[i] = Some((driver, want));
+    }
+}
+
+/// The car of somebody else that the player sits in.
+pub fn lift(w: &sim::World) -> Option<u32> {
+    match w.foot?.act {
+        sim::Act::Riding(vehicle) => Some(vehicle),
+        _ => None,
+    }
+}
+
+/// What the gauges in there show: the speed, the gear and the revs. Only the first of them is sent.
+pub fn beside(w: &sim::World, session: &Session) -> Option<(f32, i8, f32)> {
+    let r = session.remotes.iter().find(|r| Some(r.ride) == lift(w) && r.foot.is_none())?;
+    let speed = r.car_speed.abs();
+    let revs = |gear: &f32| speed / (gear * r.kind.spec().top_speed);
+    let gear = sim::GEARS.iter().position(|g| revs(g) < 0.85).unwrap_or(sim::GEARS.len() - 1);
+    Some((speed, if r.car_speed < -0.5 { -1 } else { gear as i8 + 1 }, revs(&sim::GEARS[gear]).max(0.16)))
+}
+
+fn dials(game: Res<Game>, session: Res<Session>, mut dials: Query<(&Dial, &mut Transform)>) {
+    if dials.is_empty() {
+        return;
+    }
+    let Some((speed, _, revs)) = beside(&game.world, &session) else { return };
+    for (dial, mut t) in &mut dials {
+        let Some(r) = session.remotes.get(dial.0) else { continue };
+        let share = if dial.1 { revs / 1.12 } else { speed / r.kind.spec().boost_top_speed };
+        t.rotation = Quat::from_rotation_z(garage::gauge_angle(share));
     }
 }
 

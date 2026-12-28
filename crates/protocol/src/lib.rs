@@ -53,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 51;
+pub const VERSION: u16 = 52;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -407,6 +407,8 @@ pub struct News {
     /// The same for those whose connection is as good as the player's own. On the putting course
     /// only their balls can be hit.
     pub quick: u8,
+    /// The same for those in whose cars there is a seat for the player, at a meet.
+    pub seats: u8,
     /// Hits by others on the player's car.
     pub bumps: Vec<Bump>,
     /// How the chase stands, if that has changed.
@@ -1562,6 +1564,7 @@ mod tests {
             moves: vec![Move { vehicle: 400, ago: 300, now: Now::Loose(loose()) }; MOVES_AT_ONCE],
             solid: u8::MAX,
             quick: u8::MAX,
+            seats: u8::MAX,
             bumps: vec![bump(); 6],
             pursuit: Some(Pursuit {
                 van: Some(i32::MIN),
