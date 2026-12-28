@@ -11,7 +11,7 @@ use bevy::{
         mouse::MouseButtonInput,
     },
     prelude::*,
-    render::view::screenshot::save_to_disk,
+    render::view::screenshot::{Screenshot, save_to_disk},
     time::TimeUpdateStrategy,
     ui::UiGlobalTransform,
     window::PrimaryWindow,
@@ -81,6 +81,8 @@ struct Script {
     failures: usize,
     /// A picture that is about to be taken, and for how many frames the clock still stands for it.
     still: Option<(&'static str, u32)>,
+    /// Whether this frame is drawn. The others would only keep the graphics card busy.
+    drawn: bool,
 }
 
 pub fn add(app: &mut App, folder: String) {
@@ -93,8 +95,9 @@ pub fn add(app: &mut App, folder: String) {
         None => !matches!(name, "courses" | "logo"),
         Some(some) => some.split(',').any(|p| p == name || p == "rest" && !matches!(name, "courses" | "logo" | "putt")),
     };
-    const PARTS: [(&str, fn() -> Vec<Step>); 12] = [
-        ("pages", script),
+    const PARTS: [(&str, fn() -> Vec<Step>); 13] = [
+        ("solo", solo),
+        ("pages", pages),
         ("ends", ends),
         ("today", today),
         ("courses", courses),
@@ -119,9 +122,11 @@ pub fn add(app: &mut App, folder: String) {
         frames: 0,
         failures: 0,
         still: None,
+        drawn: true,
     })
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
-    .add_systems(First, run);
+    .add_systems(First, (open_eye, run).chain())
+    .add_systems(Last, close_eye);
 }
 
 /// How the name of the game comes in, 20 times a second, and then the menu as it stays.
@@ -620,10 +625,10 @@ fn drop_in(w: &mut World, strokes: &[u32; 9]) {
     (world.car.x, world.car.s) = (cup.0, cup.1 - 14.0);
 }
 
-fn script() -> Vec<Step> {
+/// The first start, news, and playing alone, with a look at the courses from its page.
+fn solo() -> Vec<Step> {
     use KeyCode::{
-        ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Delete, End, Enter,
-        Escape, Home, KeyB, KeyF, KeyQ, KeyS, KeyT, Tab as TabKey,
+        ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape,
     };
     const UP: Step = Key(ArrowUp);
     const DOWN: Step = Key(ArrowDown);
@@ -857,6 +862,32 @@ fn script() -> Vec<Step> {
         LEFT,
         Check("and back to the bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
         ESC,
+    ]
+}
+
+/// All pages after that which have no part of their own.
+fn pages() -> Vec<Step> {
+    use KeyCode::{
+        ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Delete, End, Enter,
+        Escape, Home, KeyB, KeyF, KeyQ, KeyS, KeyT, Tab as TabKey,
+    };
+    const UP: Step = Key(ArrowUp);
+    const DOWN: Step = Key(ArrowDown);
+    const LEFT: Step = Key(ArrowLeft);
+    const RIGHT: Step = Key(ArrowRight);
+    const ENTER: Step = Key(Enter);
+    const ESC: Step = Key(Escape);
+    vec![
+        // As the pages about playing alone leave it, which may not have been walked through.
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            s.server = "golf.example.com".into();
+            s.car = CarKind::Scooter;
+            (s.weekly, s.same_traffic) = (false, true);
+            (s.solo.mode, s.solo.road, s.solo.density, s.solo.harm) = (Mode::Race, sim::Road::CoastBends, 2, sim::Harm::Brutal);
+            w.resource_mut::<Menu>().focus = Some(Id::Solo);
+        }),
+        Wait(0.5),
         // Leaderboards. The drive of the day isn't in between: see `daily::OPEN`.
         Key(KeyS),
         Key(KeyS),
@@ -3888,6 +3919,19 @@ fn party_end() -> Vec<Step> {
     ]
 }
 
+/// The game's own camera is only closed after everything has been worked out, so that nothing notices.
+fn close_eye(script: Res<Script>, mut eye: Single<&mut Camera, With<crate::scene::Eye>>, photos: Query<(), With<Screenshot>>) {
+    if !script.drawn && photos.is_empty() {
+        eye.is_active = false;
+    }
+}
+
+fn open_eye(mut eye: Single<&mut Camera, With<crate::scene::Eye>>) {
+    if !eye.is_active {
+        eye.is_active = true;
+    }
+}
+
 fn run(world: &mut World) {
     // Whoever is at the computer may be typing in another window, or in this one
     // by mistake. Only the script's own input counts.
@@ -3897,6 +3941,8 @@ fn run(world: &mut World) {
     if world.resource::<crate::warm::Warming>().is_on() {
         return;
     }
+    let mut script = world.resource_mut::<Script>();
+    script.drawn = script.still.is_some();
     if let Some((name, left)) = world.resource::<Script>().still {
         std::thread::sleep(PAUSE);
         world.resource_mut::<Script>().still = Some((name, left.saturating_sub(1)));

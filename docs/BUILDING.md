@@ -26,7 +26,7 @@ data, broken updates, or games that no longer agree. Nothing that anybody sees o
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
 `--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up, `--menu-part getaway` through Getaway,
 `--menu-part party` through an evening of Party Night, `--menu-part downhill` through Downhill, `--menu-part today` through today's drive,
-`--menu-part signal` through the signs of a bad connection, `--menu-part six` through a lobby of six, `--menu-part pages` through everything without a part of its own,
+`--menu-part signal` through the signs of a bad connection, `--menu-part six` through a lobby of six, `--menu-part solo` through the first start and playing alone, `--menu-part pages` through everything without a part of its own,
 and `--menu-part rest` through all but mini golf. `--menu-part ends` shows only the ends of rounds,
 best with `--size 3440x1440` and the like. Several go together with commas: `--menu-part ends,today`. Text that runs over the edge of its box or of the screen is a failure.
 A walk has a clock of its own and waits for other threads (`crates/client/src/exact.rs`), so its pictures are the same each time.

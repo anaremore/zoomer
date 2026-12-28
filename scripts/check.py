@@ -22,7 +22,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-PARTS = ["pages", "ends,today", "cut-up,getaway", "party,six", "downhill,signal,putt", "courses"]
+PARTS = ["solo", "pages", "ends,today", "cut-up,getaway", "party,six", "downhill,signal,putt", "courses"]
 # How far a color has to be off, of 255, and how many of the points of a picture, to count as another one.
 FAR, MANY = 24, 0.0005
 ROWS = 6
