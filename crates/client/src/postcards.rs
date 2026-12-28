@@ -28,6 +28,8 @@
 //!   takes over again once the car has come down and slowed down
 //! - `trick=FROM,TO,PUSH,HELP;...`: from one second of the clip to another a bike does tricks, with that much gas, or
 //!   brakes below zero. 0 is Normal, 1 Relaxed and 2 Sim
+//! - `slides=lamps,14`: at the mall, somebody slides round the two lamps in the middle, or on the painted `ring`, so many
+//!   meters from their middles, from the start of the card. See `drifter.rs`
 //! - `rival`: another player does what `drive` and `roll` say, and we look on
 //! - `time=300`: no picture, but with `--time` how long that many frames take there
 //! - `hurt=engine=90,left=60`: what is broken from the start, as in the switch, and `struck=` what breaks a
@@ -138,6 +140,7 @@ struct Card {
     drive: Option<[f32; 4]>,
     trick: Vec<[f32; 4]>,
     roll: Option<[f32; 4]>,
+    slides: Option<(bool, f32)>,
     rival: bool,
     time: u32,
     bots: u8,
@@ -251,6 +254,10 @@ impl Card {
                 "drive" => c.drive = numbers(value)?,
                 "trick" => c.trick = list(value)?,
                 "roll" => c.roll = numbers(value)?,
+                "slides" => {
+                    let (what, r) = value.split_once(',').unwrap_or((value, "13"));
+                    c.slides = Some((what == "ring", number(r)?));
+                }
                 "time" => c.time = number(value)?,
                 "act" => c.act = value.into(),
                 "rule" => c.rule = Some(rule(value)?),
@@ -334,6 +341,8 @@ struct Rack {
     rests: u32,
     /// The game as another player has it.
     rival: Option<sim::World>,
+    /// The line that somebody slides along, and where on it they are.
+    slides: Option<(crate::drifter::Line, usize)>,
     /// Clips are films.
     films: bool,
     film: Option<Film>,
@@ -387,13 +396,13 @@ pub fn plugin(app: &mut App, list: &str, folder: String, only: &str, films: bool
     if let Err(e) = std::fs::create_dir_all(&folder) {
         eprintln!("Could not create {folder}: {e}");
     }
-    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, warm: false, life: Life::Alive, rests: 0, rival: None, films, film: None, writers: Vec::new(), last: Instant::now() })
+    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, warm: false, life: Life::Alive, rests: 0, rival: None, slides: None, films, film: None, writers: Vec::new(), last: Instant::now() })
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE))
         .add_systems(First, take)
         .add_systems(Update, people)
         .add_systems(Update, look.after(crate::glide::show).before(crate::scene::Draw))
         .add_systems(Update, air.after(crate::epic::smoke::tires).before(crate::epic::puffs::Drawn))
-        .add_systems(Last, hear)
+        .add_systems(Last, (hear, notes))
         .add_systems(Update, guest.after(crate::net::Receive).after(crate::glide::show).before(crate::scene::Draw))
         .add_systems(PostUpdate, clear.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
 }
@@ -648,6 +657,17 @@ fn hear(tape: Res<FilmTape>) {
     }
 }
 
+/// Says what happens in a film and when, for whoever cuts it.
+fn notes(rack: Res<Rack>, mut events: MessageReader<GameEvent>) {
+    let Some(card) = rack.cards.get(rack.now).filter(|_| rack.film.is_some()) else { return events.clear() };
+    let t = rack.frame.saturating_sub(1) as f32 / RATE as f32 - card.after;
+    for GameEvent(event) in events.read() {
+        if !matches!(event, Event::Scrape | Event::Overtook(_) | Event::Rub(_)) {
+            println!("{} {t:.2} {event:?}", card.name);
+        }
+    }
+}
+
 /// Points the camera where the card says, once everything is where it is in this picture.
 fn look(rack: Res<Rack>, game: Res<Game>, session: Res<Session>, mut still: ResMut<Still>, mut controls: ResMut<crate::input::Controls>) {
     let Some(card) = rack.cards.get(rack.now) else { return };
@@ -843,6 +863,22 @@ fn take(
         game.world.boost = 1.0;
         let punch = card.punch.is_some_and(|at| frame == (at * RATE as f32) as u32);
         game.script = Some(sim::Input { walk: (across, along), run: run > 0.0, punch, ..sim::Input::default() });
+    }
+    if let Some((ring, r)) = card.slides {
+        use crate::drifter::{Hands, Line};
+        let hands = if ring { Hands::RING } else { Hands::LAMPS };
+        if frame == 0 {
+            let line = if ring { Line::ring(r) } else { Line::lamps(r) };
+            let car = &mut game.world.car;
+            [car.x, car.s, car.yaw] = line.start(0);
+            car.speed = hands.speed;
+            rack.slides = Some((line, 0));
+        }
+        if let Some((line, at)) = &mut rack.slides {
+            let (input, now) = crate::drifter::drive(line, &hands, &game.world.car, *at);
+            *at = now;
+            game.script = Some(input);
+        }
     }
     let t = frame as f32 / RATE as f32;
     if game.world.life != rack.life {

@@ -61,6 +61,7 @@ mod film;
 #[cfg(test)]
 mod flat;
 mod doors;
+mod drifter;
 mod emotes;
 mod epic;
 mod fairway;

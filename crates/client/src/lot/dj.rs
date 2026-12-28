@@ -14,7 +14,7 @@ use crate::{
     binds::{Action, Labels, Names},
     clips::Told,
     hud::{ACCENT, CREAM, DIM, PANEL},
-    input::{Controls, pad},
+    input::{Controls, Device, pad},
     menu::{INK, Menu, ui::{El, Fonts, Spot, bold, column, dot, line, medium, spring}},
     net::{Request, Session},
     people::barks::{Barks, Moment, Who},
@@ -26,6 +26,8 @@ use crate::{
 const EARSHOT: f32 = 3.5;
 /// Seconds that the note about another song stays.
 const NOTE: f32 = 6.0;
+/// Goes back on a wheel, as in the menus.
+const CIRCLE: usize = 2;
 const BLACK: Color = Color::srgb(0.10, 0.08, 0.17);
 /// The label of each record.
 const LABELS: [u32; 10] = [0xD98A4A, 0x7BC77E, 0xE8508C, 0x4CC3F2, 0xF5B82E, 0x9C7BFF, 0xFF8FA3, 0x6AD9C4, 0xE05A3C, 0xF0D9B5];
@@ -40,8 +42,8 @@ pub struct Dj {
     pick: usize,
     /// So that a press counts only once, also for the server.
     wait: f32,
-    /// The D-pad in the last frame, and the mouse.
-    held: [bool; 2],
+    /// What was held in the last frame: up, down and back. And the mouse.
+    held: [bool; 3],
     mouse: Vec2,
     /// What the note says, and since when.
     heard: Option<(Wish, u32)>,
@@ -102,7 +104,7 @@ pub fn ask(
     (mut requests, mut sounds): (MessageWriter<Request>, MessageWriter<UiSound>),
 ) {
     dj.wait = (dj.wait - time.delta_secs()).max(0.0);
-    let ways = [(0, pad::UP), (2, pad::DOWN)].map(|(way, pad)| c.wheel.buttons.contains(&(::wheel::D_PAD + way)) || c.wheel.buttons.contains(&pad));
+    let ways = [[::wheel::D_PAD, pad::UP, pad::STICK_UP], [::wheel::D_PAD + 2, pad::DOWN, pad::STICK_DOWN], [CIRCLE, pad::B, pad::B]].map(|all| all.iter().any(|b| c.wheel.buttons.contains(b)));
     let held = std::mem::replace(&mut dj.held, ways);
     if !meets_him(&game) {
         dj.open = false;
@@ -124,15 +126,15 @@ pub fn ask(
     // Whoever reads doesn't walk.
     c.sits = true;
     c.drive = sim::Input::default();
-    // The D-pad may be the way out of the car as well, but here it goes up and down.
-    let up = ways[0] && !held[0];
-    if door && !up && dj.wait == 0.0 || keys.just_pressed(KeyCode::Backspace) {
+    // The D-pad is the way out of the car as well, up on a wheel and down on a gamepad, but here it goes up and down.
+    let [up, down, back] = std::array::from_fn(|i| ways[i] && !held[i]);
+    if door && !up && !down && dj.wait == 0.0 || back || keys.just_pressed(KeyCode::Backspace) {
         (dj.open, dj.wait) = (false, 0.3);
         sounds.write(UiSound::Back);
         return;
     }
     let up = up || keys.any_just_pressed([KeyCode::ArrowUp, KeyCode::KeyW]);
-    let down = ways[1] && !held[1] || keys.any_just_pressed([KeyCode::ArrowDown, KeyCode::KeyS]);
+    let down = down || keys.any_just_pressed([KeyCode::ArrowDown, KeyCode::KeyS]);
     let before = dj.pick;
     dj.pick = (dj.pick + SONGS.len() + usize::from(down) - usize::from(up)) % SONGS.len();
     let at = mouse.iter().next().and_then(|w| w.physical_cursor_position());
@@ -237,7 +239,9 @@ fn list(dj: &Dj, show: &Show, session: &Session, own: bool, names: Names) -> El 
     let mine = show.next.iter().any(|w| w.player == me(session));
     let mut head = line(12.0).kids([bold("DJ Mulligan", 30.0, CREAM), spring(), medium(if own { "You hear your own music here" } else if mine { "You can change your mind" } else { "One song each" }, 17.0, DIM)]);
     head.node.margin = UiRect::bottom(px(6));
-    let mut foot = line(20.0).kids([medium(format!("{} Ask for it", names.confirm()), 17.0, DIM), medium(format!("{} Leave", names.hint(Action::Door)), 17.0, DIM)]);
+    // Esc is the menu.
+    let back = if names.device == Device::Keyboard { names.hint(Action::Door) } else { names.back() };
+    let mut foot = line(20.0).kids([medium(format!("{} Ask for it", names.confirm()), 17.0, DIM), medium(format!("{back} Leave"), 17.0, DIM)]);
     foot.node.margin = UiRect::top(px(8));
     let mut paper = column(2.0).fill(PANEL).edge(ACCENT).kids([head]).kids(rows).kids([foot]);
     (paper.node.padding, paper.node.border, paper.node.width) = (UiRect::new(px(18), px(18), px(10), px(12)), UiRect::left(px(6)), px(520));
@@ -286,3 +290,58 @@ fn show(
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{MatchSetup, people::Dice};
+
+    /// Down on the D-pad is also the way out of a car there, and once closed the list.
+    #[test]
+    fn a_gamepad_goes_through_the_songs_and_asks_for_one() {
+        let mut app = App::new();
+        let mut game = Game::new(MatchSetup { road: Road::CarMeet, ..default() }, default(), false);
+        game.hands_off = false;
+        game.world.phase = Phase::Playing;
+        game.world.foot = Some(sim::Walker::at(meet::BOOTH.x, meet::BOOTH.s - 3.0, 0.0));
+        app.insert_resource(game)
+            .insert_resource(Menu::for_tests())
+            .insert_resource(Controls::new(false))
+            .insert_resource(Time::<Real>::default())
+            .init_resource::<Session>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Dj>()
+            .insert_resource(Barks::new(Dice::new()))
+            .add_message::<Request>()
+            .add_message::<UiSound>()
+            .add_systems(Update, ask);
+        app.world_mut().resource_mut::<Menu>().open = false;
+        app.world_mut().resource_mut::<Dj>().alone = Some(Show { now: Wish { song: 0, player: NOBODY }, since: 0, next: Vec::new() });
+        let mut before = None;
+        let mut press = |button: Option<usize>| {
+            let mut c = Controls::new(false);
+            c.wheel.buttons.extend(button);
+            c.confirm = button == Some(pad::A);
+            if button == Some(pad::DOWN) && before != button {
+                c.press(Action::Door);
+            }
+            before = button;
+            app.insert_resource(c);
+            app.world_mut().resource_mut::<Dj>().wait = 0.0;
+            app.update();
+            let dj = app.world().resource::<Dj>();
+            (dj.open, dj.pick, dj.alone.as_ref().unwrap().next.len())
+        };
+        assert_eq!(press(Some(pad::DOWN)), (true, 0, 0));
+        assert_eq!(press(None), (true, 0, 0));
+        assert_eq!(press(Some(pad::DOWN)), (true, 1, 0));
+        assert_eq!(press(Some(pad::DOWN)), (true, 1, 0), "held");
+        assert_eq!(press(Some(pad::STICK_DOWN)).1, 1, "still down");
+        press(None);
+        assert_eq!(press(Some(pad::STICK_DOWN)), (true, 2, 0));
+        assert_eq!(press(Some(pad::UP)), (true, 1, 0));
+        assert_eq!(press(Some(pad::A)), (false, 1, 1));
+        press(Some(pad::DOWN));
+        assert_eq!(press(Some(pad::B)), (false, 1, 1));
+    }
+}

@@ -76,7 +76,7 @@ pub fn light(disco: bool, color: Rgb, strong: f32, range: f32) -> PointLight {
     }
 }
 
-/// How a disco ball hangs there, whatever way it rolls.
+/// How a disco ball turns in the shop, as if it hung from a ceiling.
 pub fn slowly(t: f32) -> Quat {
     Quat::from_rotation_y(t * 0.55)
 }
@@ -101,8 +101,7 @@ pub fn shine(
     mut meshes: ResMut<Assets<Mesh>>,
     mut puffs: ResMut<Puffs>,
     eye: Single<&Transform, (With<Eye>, Without<BallMesh>, Without<view::Ball>)>,
-    mut own: Single<&mut Transform, (With<BallMesh>, Without<view::Ball>)>,
-    mut others: Query<(&view::Ball, &mut Transform, &MeshMaterial3d<Ghost>), Without<BallMesh>>,
+    others: Query<(&view::Ball, &MeshMaterial3d<Ghost>)>,
     mut lights: Query<&mut PointLight>,
     mut places: Query<(&mut Transform, &mut Visibility), (Without<Eye>, Without<BallMesh>, Without<view::Ball>)>,
     mut kits: Local<[Kit; OTHERS + 1]>,
@@ -119,7 +118,7 @@ pub fn shine(
             kit.made = want;
             let Some((disco, color)) = want else { continue };
             kit.light = Some(commands.spawn((light(disco, color, 0.0, 1.0), Transform::default(), Visibility::Hidden)).id());
-            let skin = one.and_then(|o| o.guest).and_then(|g| others.iter().find(|b| b.0.0 == g)).map(|b| b.2.0.clone());
+            let skin = one.and_then(|o| o.guest).and_then(|g| others.iter().find(|b| b.0.0 == g)).map(|b| b.1.0.clone());
             for h in (0..HULLS).filter(|_| !disco) {
                 let mesh = Mesh3d(meshes.add(hull(h, color).build()));
                 let mut it = commands.spawn((mesh, Transform::default(), Visibility::Hidden, NotShadowCaster));
@@ -156,12 +155,6 @@ pub fn shine(
             show(entity, Some(Transform::from_translation(ball + Vec3::Y * if disco { 1.3 } else { 0.7 })));
         }
         if disco {
-            // It hangs as if from a ceiling, and turns.
-            let turn = slowly(t * (0.4 + 0.6 * calm));
-            match one.guest {
-                Some(g) => _ = others.iter_mut().filter(|b| b.0.0 == g).map(|mut b| b.1.rotation = turn).count(),
-                None => own.rotation = turn,
-            }
             continue;
         }
         let moved = ball - kit.was;

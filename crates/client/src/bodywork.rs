@@ -177,6 +177,13 @@ impl Hull {
             j < 2 && (inside((hole.1, hole.2)) || self.bed.is_some_and(inside))
         };
         m.skin(&lid, |i, j| (!open(i, j)).then_some(paint));
+        // It is a little higher in the middle than the tail and the nose, which are straight. What is between them would
+        // be a slit to look into the car through.
+        let flat = |row: &[Vec3]| -> Vec<Vec3> { row.iter().map(|p| p.with_y(row[row.len() - 1].y)).collect() };
+        if let [tail, .., nose] = &lid[..] {
+            m.skin(&[flat(tail), tail.clone()], |_, _| Some(paint));
+            m.skin(&[nose.clone(), flat(nose)], |_, _| Some(paint));
+        }
 
         // Lips round the arches, and darkness inside them.
         m.surface(Surface::Lit);

@@ -276,7 +276,7 @@ pub struct Barks {
 }
 
 impl Barks {
-    fn new(dice: Dice) -> Self {
+    pub fn new(dice: Dice) -> Self {
         Self { lines: read(LINES), used: HashSet::new(), dice, quiet: 0.0, now: None }
     }
 
