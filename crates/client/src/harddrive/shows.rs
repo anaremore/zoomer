@@ -11,7 +11,7 @@ use crate::{
 
 /// What is said once in a round, about 130 m before it matters.
 const CALLS: [(f32, &str); 5] = [
-    (310.0, "JUMP THE LOOSE BITS"), (694.0, "YOUR PIN IS 1 2 3"), (1246.0, "ONTO THE DISK\nIT TAKES YOU ALONG"), (1904.0, "HOLD ON\nHERE COMES THE SLING"),
+    (310.0, "JUMP THE LOOSE BITS"), (694.0, "YOUR PIN IS 1 2 3"), (1246.0, "ONTO THE DISK\nDRIVE AROUND THE BLOCKS"), (1904.0, "HOLD ON\nHERE COMES THE SLING"),
     (2270.0, "RAMP\nUNDER THE BUG"),
 ];
 
