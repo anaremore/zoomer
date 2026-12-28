@@ -77,6 +77,8 @@ pub struct Bass {
     stage: f32,
     /// For pictures, which have no sound.
     held: bool,
+    /// The same for films: whether a note of theirs hits right now. None where they have none.
+    pub noted: Option<bool>,
 }
 
 impl Bass {
@@ -120,11 +122,12 @@ pub fn plugin(app: &mut App) {
 
 fn listen(time: Res<Time<Real>>, ears: Res<Ears>, settings: Res<Settings>, game: Res<Game>, mut bass: ResMut<Bass>) {
     // Asked for in any case, or they would all come at once later.
-    let fresh = ears.beat.thump().map_or(0.0, |t| ((t.hard - LIGHT) / (1.0 - LIGHT)).max(0.0));
+    let heard = ears.beat.thump().map_or(0.0, |t| ((t.hard - LIGHT) / (1.0 - LIGHT)).max(0.0));
+    let fresh = bass.noted.map_or(heard, |now| if now { 1.0 } else { 0.0 });
     bass.rest = (bass.rest - time.delta_secs()).max(0.0);
     if bass.held {
         (bass.hit, bass.flare) = (0.9, 0.9);
-    } else if !settings.big_bass || settings.music * settings.master <= 0.0 || game.paused {
+    } else if bass.noted.is_none() && (!settings.big_bass || settings.music * settings.master <= 0.0 || game.paused) {
         (bass.hit, bass.flare) = (0.0, 0.0);
     } else {
         let left = (-FADE * time.delta_secs()).exp();

@@ -216,6 +216,7 @@ pub fn to_wire(setup: &MatchSetup) -> protocol::Setup {
         evening: setup.evening,
         silly: setup.silly,
         begins: setup.begins,
+        aim_line: setup.aim_line,
     }
 }
 
@@ -235,6 +236,7 @@ pub fn from_wire(setup: &protocol::Setup) -> MatchSetup {
         silly: setup.silly,
         chase: setup.is_getaway(),
         begins: setup.begins,
+        aim_line: setup.aim_line,
     }
 }
 

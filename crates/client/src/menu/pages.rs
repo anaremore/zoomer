@@ -248,6 +248,12 @@ pub fn on_off(on: bool) -> &'static str {
     if on { "On" } else { "Off" }
 }
 
+/// A lobby can play without it, and then it is no fault that there is none.
+fn aim_line(v: &View) -> &'static str {
+    let without = v.room().is_some_and(|r| r.setup.mode == sim::Mode::Golf && !r.setup.aim_line);
+    if v.settings.aim_line && without { "On, but not in this lobby" } else { on_off(v.settings.aim_line) }
+}
+
 pub fn hill_rounds() -> String {
     format!("{}, and the last one counts double", protocol::HILL_ROUNDS)
 }
@@ -2427,6 +2433,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
                     Units::Metric => "km/h and km",
                 },
             ),
+            rows.choice(Id::AimLine, "Aiming line in golf", aim_line(v)),
             rows.choice(Id::Fps, "Show frames per second", on_off(s.fps)),
         ],
         Tab::Controls => controls(v, rows, knob),

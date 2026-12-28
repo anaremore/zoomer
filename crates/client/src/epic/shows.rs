@@ -7,7 +7,7 @@ use sim::{Event, Mode, Phase};
 
 use super::{
     OTHERS, Skins,
-    blasts::{Blast, Stage},
+    blasts::{Blast, FOIL, Stage},
     sheer, stage,
 };
 use crate::{
@@ -111,7 +111,7 @@ fn light_own(
     mut meshes: ResMut<Assets<Mesh>>,
     mut events: MessageReader<GameEvent>,
     shows: Query<(Entity, &Show)>,
-    mut last: Local<f32>,
+    (time, mut last, mut drops): (Res<Time>, Local<f32>, Local<Option<f32>>),
 ) {
     // Another round has begun, so everything that is still in the air goes.
     // The replay of a crash is none.
@@ -126,7 +126,25 @@ fn light_own(
         *last = game.world.time;
     }
     let over = events.read().any(|e| matches!(e.0, Event::Holed | Event::Finished));
-    if !over || *screen.get() != Screen::Playing || game.backdrop {
+    if *screen.get() != Screen::Playing || game.backdrop {
+        *drops = None;
+        return;
+    }
+    // Gold for everybody, as soon as the ball is all the way in. The putts have confetti of their own.
+    if over && game.world.mode == Mode::Golf && game.world.road != sim::Road::PuttPalace {
+        *drops = Some(0.0);
+    }
+    if let Some(waited) = &mut *drops {
+        *waited += time.delta_secs();
+        if game.world.ball.pos.y < -2.0 * sim::BALL_RADIUS || *waited > 1.5 {
+            *drops = None;
+            let show = spawn(&mut commands, &mut meshes, &mut shapes, &look.ink, (&FOIL, Stage::Hole, Owner::Me), look.ball, stage(game.world.road, false), 0);
+            if let Some(clip) = game.film.clip() {
+                commands.entity(show).insert(Filmed(clip));
+            }
+        }
+    }
+    if !over {
         return;
     }
     let Some(blast) = settings.worn(game.world.own_kind()).wear.blast() else { return };
@@ -236,7 +254,7 @@ fn run(
             show.heard += 1;
         }
         // The real one lies in the hole, and the show has a copy of it.
-        if show.owner == Owner::Me && show.stage == Stage::Hole {
+        if show.owner == Owner::Me && show.stage == Stage::Hole && !std::ptr::eq(show.blast, &FOIL) {
             ball.scale = Vec3::ZERO;
         }
         for &(i, n, entity) in &show.pieces {

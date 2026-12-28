@@ -263,6 +263,8 @@ pub struct Settings {
     pub quick: bool,
     /// How many pictures a second there are, in the corner.
     pub fps: bool,
+    /// In golf, the start of the way the ball would take.
+    pub aim_line: bool,
     /// Fraction of full motor strength. The wheel crate still enforces its limit.
     pub wheel_strength: f32,
     /// How hard a real wheel goes back to straight by itself, at any speed. 0 leaves it to the tires.
@@ -358,6 +360,7 @@ impl Default for Settings {
             lighter: false,
             quick: false,
             fps: false,
+            aim_line: true,
             wheel_strength: 0.5,
             wheel_centering: 0.4,
             wheel_range: 180.0,
@@ -424,6 +427,8 @@ pub struct MatchSetup {
     pub chase: bool,
     /// Cut Up and a Getaway there: the scenery of the first lap, see `highway::SCENERIES`.
     pub begins: u8,
+    /// Whether golf shows where the ball would go, for those who want that. Means nothing alone.
+    pub aim_line: bool,
 }
 
 impl MatchSetup {
@@ -486,7 +491,11 @@ impl MatchSetup {
         let all = [self.road.index(), self.density as u8, self.harm.index(), self.weather.index(), bits[0], bits[1], bits[2]];
         let text = all.iter().fold(race.into(), |text, n| format!("{text}-{n}"));
         // Only if it says something, so that files from before read the same.
-        if self.begins > 0 { format!("{text}-{}", self.begins) } else { text }
+        match self.aim_line {
+            false => format!("{text}-{}-0", self.begins),
+            true if self.begins > 0 => format!("{text}-{}", self.begins),
+            true => text,
+        }
     }
 
     fn mode_key(&self) -> &'static str {
@@ -509,14 +518,15 @@ impl MatchSetup {
         };
         let numbers: Vec<u8> = rest.split('-').map(|n| n.parse().ok()).collect::<Option<_>>()?;
         let &[road, density, damage, weather, contact, balls, carts] = numbers.first_chunk::<7>()?;
-        // Where the highway begins came later, and is left out where it says nothing.
-        let begins = match numbers[7..] {
-            [] => 0,
-            [begins] => begins,
+        // Where the highway begins came later, and then the aiming line. They are left out where they say nothing.
+        let (begins, aim_line) = match numbers[7..] {
+            [] => (0, 1),
+            [begins] => (begins, 1),
+            [begins, line] => (begins, line),
             _ => return None,
         };
         let on = |n: u8| n != 0;
-        let setup = protocol::Setup { mode, road, seed: 1, density, damage, weather, contact: on(contact), balls: on(balls), carts: on(carts), evening, silly: None, begins };
+        let setup = protocol::Setup { mode, road, seed: 1, density, damage, weather, contact: on(contact), balls: on(balls), carts: on(carts), evening, silly: None, begins, aim_line: on(aim_line) };
         setup.is_valid().then(|| crate::net::from_wire(&setup))
     }
 
@@ -528,7 +538,7 @@ impl MatchSetup {
 
 impl Default for MatchSetup {
     fn default() -> Self {
-        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true, evening: default(), silly: None, chase: false, begins: 0 }
+        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true, evening: default(), silly: None, chase: false, begins: 0, aim_line: true }
     }
 }
 
@@ -701,7 +711,7 @@ impl Settings {
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\nvoice_effects = \"{}\"\nbig_bass = {}\n\
-             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\nlighter_picture = {}\nquick_response = {}\nshow_fps = {}\n\
+             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\nlighter_picture = {}\nquick_response = {}\nshow_fps = {}\naiming_line = {}\n\
              wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\nlook_speed = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
@@ -749,6 +759,7 @@ impl Settings {
             self.lighter,
             self.quick,
             self.fps,
+            self.aim_line,
             self.wheel_strength,
             self.wheel_centering,
             self.wheel_range,
@@ -891,6 +902,7 @@ impl Settings {
                 "lighter_picture" => set(&mut s.lighter, switch),
                 "quick_response" => set(&mut s.quick, switch),
                 "show_fps" => set(&mut s.fps, switch),
+                "aiming_line" => set(&mut s.aim_line, switch),
                 "wheel_strength" => set(&mut s.wheel_strength, number),
                 "wheel_centering" => set(&mut s.wheel_centering, number),
                 "wheel_range" => set(&mut s.wheel_range, number),
@@ -1199,7 +1211,7 @@ mod tests {
         Settings {
             introduced: true,
             // The last one is the highway from another place than the first, which files from before never say.
-            recent: vec![MatchSetup { mode: sim::Mode::Race, density: 3, carts: false, ..default() }, default(), MatchSetup { road: sim::Road::CutUp, begins: 5, ..default() }.tidy()],
+            recent: vec![MatchSetup { mode: sim::Mode::Race, density: 3, carts: false, ..default() }, MatchSetup { aim_line: false, ..default() }, MatchSetup { road: sim::Road::CutUp, begins: 5, ..default() }.tidy()],
             muted: vec![Code([7; 16]), Code([0xfe; 16])],
             player_name: "Zoë \"#1\" \\ =".into(),
             car: CarKind::IceCream,
@@ -1255,6 +1267,7 @@ mod tests {
             lighter: true,
             quick: true,
             fps: true,
+            aim_line: false,
             wheel_strength: 0.35,
             wheel_centering: 0.65,
             wheel_range: 270.0,
@@ -1286,6 +1299,7 @@ mod tests {
                 contact: false,
                 chase: false,
                 begins: 4,
+                aim_line: true,
             },
             rivals: protocol::Bots { count: 2, skill: protocol::Skill::Hard },
             weekly: false,
@@ -1314,7 +1328,7 @@ mod tests {
         let old = format!("race-{}-2-0-0-0-1-1", sim::Road::CutUp.index());
         assert_eq!(MatchSetup::from_text(&old).map(|s| s.begins), Some(0));
         assert_eq!(MatchSetup::from_text(&format!("{old}-9")), None);
-        assert_eq!(MatchSetup::from_text(&format!("{old}-1-1")), None);
+        assert_eq!(MatchSetup::from_text(&format!("{old}-1-0-1")), None);
     }
 
     #[test]

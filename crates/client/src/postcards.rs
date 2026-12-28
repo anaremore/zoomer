@@ -37,9 +37,10 @@
 //!   count from when it begins, with its introduction
 //! - `on=ball|foot|robber|1`: `from=` and `to=` are about the ball, whoever is on foot, the robber or one of the
 //!   others instead of the car. With `pans`, the eye of `spot=` stays where it is and follows them
+//! - `bass=1,1.4,2.7`: a heavy note hits at those seconds of the clip, for the speakers and all that jumps with them
 //! - `slow=1,2.5,0.3`: from one second of the clip to another, time goes by that fast
 //! - `does=wave`: what the driver does as it begins, as it is called in the settings file
-//! - `bare`: no words or signs at all, not even the one over the ball. `clear`: no smoke, to see what tires leave
+//! - `bare`: no words or signs at all, not even the one over the ball or the line where it would go. `clear`: no smoke, to see what tires leave
 //! - `rule=black-ice`: with this silly rule of Party Night
 //! - `with=CAR,X,S,TURNED,STEERS,LEANS,DRIVER;...`: up to three others, that far right of the car and ahead of it
 //! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
@@ -50,7 +51,8 @@
 //!   clip begins: 7 loses, 8 is good, 10 a jackpot and 11 small. With 9 it is a hand of poker. `pulls=0.3`: they do
 //!   so that many seconds into the clip. From 12 to 15 it is Top Dollah: 12 is his jackpot, 15 gives the stake back,
 //!   and 13 and 14 are three keys. He is hit 6 and 10 seconds after the pull, up into his garage or back down, so
-//!   `pulls=-5` shows the open driveway with its first choice, `pulls=-7` how he rolls, and `pulls=-9` the second one
+//!   `pulls=-5` shows the open driveway with its first choice, `pulls=-7` how he rolls, and `pulls=-9` the second one.
+//!   With 10 everybody has the jackpot, to see it on several machines, and with 16 only the player, as in a real game
 //! - `job=1,2`: at the mall, the odd job of the first, second, third or fourth day, and how much of it is done.
 //!   0 is before Phil has told us. With `talk` he says what it is
 //! - `dj=1`: at the mall, the note about the song that begins, and with 2 the list of DJ Mulligan
@@ -75,6 +77,7 @@ use sim::{CarKind, Event, Forecast, Harm, Kind, Life, Mode, Road};
 use crate::{
     Burst, Game, MatchSetup,
     audio::{FILM_RATE, GameEvent, Take, FilmTape},
+    bass::Bass,
     emotes::{Choice, Emotes, Shown},
     epic::Groove,
     hud::Hud,
@@ -144,6 +147,7 @@ struct Card {
     on: String,
     pans: bool,
     slow: Option<[f32; 3]>,
+    bass: Vec<f32>,
     does: String,
     bare: bool,
     clear: bool,
@@ -214,6 +218,7 @@ impl Card {
                 "bots" => c.bots = number(value)?,
                 "on" => c.on = value.into(),
                 "slow" => c.slow = numbers(value)?,
+                "bass" => c.bass = value.split(',').map(number).collect::<Result<_, _>>()?,
                 "does" => c.does = value.into(),
                 "brutal" => c.brutal = true,
                 "road" => c.road = number(value)?,
@@ -515,7 +520,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             } else if card.table > 3 {
                 // Three albatrosses for the player, and nothing for whoever sits beside them.
                 room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], ..default() }).collect();
-                if card.table > 11 {
+                if (12..16).contains(&card.table) {
                     use protocol::slots::{DRIVE, PUTT, Roll, rolls};
                     let since = rack.frame as f32 / RATE as f32 - card.after - card.pulls.unwrap_or(if card.clip > 0.0 { 0.0 } else { -2.9 });
                     let play = &mut room.slots[0];
@@ -531,7 +536,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
                     }
                 } else if card.table > 6 {
                     let pulled = rack.frame as f32 > (card.after + card.pulls.unwrap_or(if card.clip > 0.0 { -2.0 } else { -2.9 })) * RATE as f32;
-                    let stops = match card.table { 7 => [1, 3, 7], 8 => [3, 8, 12], 10 => [0, 0, 0], _ => [0, 0, 3] };
+                    let stops = match card.table { 7 => [1, 3, 7], 8 => [3, 8, 12], 10 | 16 => [0, 0, 0], _ => [0, 0, 3] };
                     // The jackpot is for everybody, to see it on several kinds of machines.
                     for play in room.slots.iter_mut().take(if card.table == 10 { 4 } else { 1 }) {
                         (play.stops, play.pull) = (stops, 99 + u32::from(pulled));
@@ -685,7 +690,7 @@ fn take(
     mut requests: MessageWriter<Request>,
     (mut exit, warming): (MessageWriter<AppExit>, Res<crate::warm::Warming>),
     mut events: MessageWriter<GameEvent>,
-    (mut jobs, mut barks, mut dj): (ResMut<Jobs>, ResMut<Barks>, ResMut<Dj>),
+    (mut jobs, mut barks, mut dj, mut bass): (ResMut<Jobs>, ResMut<Barks>, ResMut<Dj>, ResMut<Bass>),
 ) {
     let rack = &mut *rack;
     if rack.films {
@@ -901,6 +906,8 @@ fn take(
     }
     let ends = begins + (card.clip * RATE as f32) as u32;
     let film = rack.films && card.clip > 0.0;
+    let now = |at: &f32| frame == begins + (at * RATE as f32) as u32;
+    bass.noted = (!card.bass.is_empty()).then(|| card.bass.iter().any(now));
     let slow = card.slow.filter(|[from, to, _]| (*from..*to).contains(&(t - card.after))).map_or(1.0, |s| s[2]);
     *pace = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(slow / RATE as f32));
     if frame == begins && let Some(what) = Choice::from_text(&card.does).filter(|_| !card.does.is_empty()) {
@@ -1032,11 +1039,12 @@ fn air(rack: Res<Rack>, mut puffs: ResMut<crate::epic::puffs::Puffs>) {
 }
 
 /// Nothing on the glass, where a picture is about the road.
-fn clear(rack: Res<Rack>, mut hud: Query<&mut Visibility, With<Hud>>, mut all: Query<&mut Visibility, (Or<(With<Node>, With<crate::scene::BallMarker>)>, Without<ChildOf>, Without<Hud>)>) {
+fn clear(rack: Res<Rack>, mut lines: ResMut<GizmoConfigStore>, mut hud: Query<&mut Visibility, With<Hud>>, mut all: Query<&mut Visibility, (Or<(With<Node>, With<crate::scene::BallMarker>)>, Without<ChildOf>, Without<Hud>)>) {
     let Some(card) = rack.cards.get(rack.now) else { return };
     if !card.hud {
         hud.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
     }
+    lines.config_mut::<DefaultGizmoConfigGroup>().0.enabled = !card.bare;
     if card.bare {
         all.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
     }

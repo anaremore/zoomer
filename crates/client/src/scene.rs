@@ -1997,9 +1997,6 @@ fn burst(
             &Burst::Pileup(x, s, v) => {
                 (at(w.road, x, 0.8, s), 6 + (v / 3.0) as usize, &look.gold, 0.13, 8.0, Vec3::Y * 5.0, 0.4, 20.0)
             }
-            // The putts have confetti of their own.
-            Burst::Holed if w.road == Road::PuttPalace => continue,
-            Burst::Holed => (courses::by_hole(w, 0.0, 1.0, 0.0), 60, &look.gold, 0.35, 14.0, Vec3::Y * 22.0, 2.2, 16.0),
         });
     }
     // Smoke, steam and sparks from every broken car: ours, the others' and those left behind.
@@ -2406,10 +2403,12 @@ fn camera(
     print.ball = if game.gray > 0.0 { ball_on_screen(&game.world, transform, projection) } else { Vec4::ZERO };
 }
 
-/// Shows where the ball will go if you hit it as you are driving now.
-fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmos: Gizmos) {
+/// Shows where the ball will go if you hit it as you are driving now, for whoever wants that,
+/// unless the lobby plays without it.
+fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, settings: Res<Settings>, session: Res<crate::net::Session>, mut gizmos: Gizmos) {
     let w = &game.world;
-    if w.mode == Mode::Race || w.phase == Phase::Done || w.crashed > 0.0 || game.film.is_rolling() {
+    let allowed = game.aim_line || session.room.is_none();
+    if !allowed || !settings.aim_line || w.mode == Mode::Race || w.phase == Phase::Done || w.crashed > 0.0 || game.film.is_rolling() {
         return;
     }
     let place = |p: sim::Vec3| at(w.road, p.x, p.y, p.s);

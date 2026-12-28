@@ -3549,6 +3549,14 @@ fn mini_golf() -> Vec<Step> {
         }),
         Click(Id::Balls, 0.95),
         Release,
+        Click(Id::RoundLine, 0.95),
+        Release,
+        Check("and play without the aiming line", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| !r.setup.aim_line)
+        }),
+        Shot("putt-rules-no-line"),
+        Click(Id::RoundLine, 0.95),
+        Release,
         ESC,
         Click(Id::StartMatch, 0.5),
         Release,
