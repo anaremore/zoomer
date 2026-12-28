@@ -2238,6 +2238,19 @@ impl Ctx<'_> {
         }
     }
 
+    /// An invitation that was pasted among the lobbies. To another server only after they have seen which one:
+    /// whoever runs it sees where they connect from.
+    fn invited(&mut self, server: String, code: String) {
+        if crate::net::known_as(&server) == crate::net::known_as(&self.settings.server) {
+            self.menu.code = code;
+            self.menu.focus = Some(Id::Join);
+        } else {
+            self.menu.host = format!("{server}#{code}");
+            self.door(Door::Host);
+            self.menu.focus = Some(Id::Visit);
+        }
+    }
+
     /// Pastes a `server#CODE` invite, bare lobby code, or server address from the clipboard.
     fn paste_invite(&mut self) {
         let Some(text) = self.read_clipboard() else { return };
@@ -2255,9 +2268,7 @@ impl Ctx<'_> {
             return;
         }
         if let Some((server, code)) = parse_invite(trimmed) {
-            self.settings.server = server;
-            self.menu.code = code;
-            self.menu.focus = Some(Id::Join);
+            self.invited(server, code);
         } else if let Some(code) = protocol::clean_code(trimmed) {
             self.menu.code = code;
             self.menu.focus = Some(Id::Join);
@@ -2274,9 +2285,7 @@ impl Ctx<'_> {
             Some(Id::Host) => self.menu.host.clear(),
             Some(Id::Code) => {
                 if let Some((server, code)) = parse_invite(&text) {
-                    self.settings.server = server;
-                    self.menu.code = code;
-                    self.menu.focus = Some(Id::Join);
+                    self.invited(server, code);
                     return;
                 }
                 if let Some(code) = protocol::clean_code(text.trim()) {

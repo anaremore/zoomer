@@ -29,7 +29,7 @@ const A_DAY: usize = 10;
 pub const LINES: usize = 10;
 
 /// Everything that is in the file.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Book {
     reports: Vec<Report>,
     bans: Vec<Ban>,
@@ -259,8 +259,14 @@ impl Reports {
 
     /// Everything there is, the newest first, as a page with buttons. All that players wrote goes through `safe`.
     pub fn page(&self, here: &Now) -> String {
-        let mut all = lock(&self.all);
-        drop_old(&mut all, now());
+        // Of a copy: whoever wants to know if somebody is banned holds up all lobbies meanwhile.
+        let all = {
+            let mut all = lock(&self.all);
+            drop_old(&mut all, now());
+            all.clone()
+        };
+        let mut about = HashMap::<&str, u32>::new();
+        all.reports.iter().filter_map(|r| r.about.code.as_deref()).for_each(|code| *about.entry(code).or_default() += 1);
         let key = &self.key;
         let count = match all.reports.len() {
             0 => "No reports".into(),
@@ -287,7 +293,7 @@ impl Reports {
                 Some(code) => format!("<b>{}</b> <code>{}</code>", safe(&p.name), safe(code)),
                 None => format!("<b>{}</b> <span class=dim>has not shown a friend code</span>", safe(&p.name)),
             };
-            let same = all.reports.iter().filter(|o| o.about.code.is_some() && o.about.code == r.about.code).count();
+            let same = r.about.code.as_deref().map_or(0, |code| about[code]);
             let often = if same > 1 { format!(" <span class=hot>{same} reports</span>") } else { String::new() };
             let banned = r.about.code.is_some() && all.bans.iter().any(|b| Some(&b.code) == r.about.code.as_ref());
             page += &format!(
@@ -361,11 +367,12 @@ fn keep(path: &PathBuf, all: &Mutex<Book>, orders: &Receiver<()>) {
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
             _ => while orders.try_recv().is_ok() {},
         }
-        let bytes = {
+        let copy = {
             let mut all = lock(all);
             drop_old(&mut all, now());
-            serde_json::to_vec_pretty(&*all).expect("plain text always encodes")
+            all.clone()
         };
+        let bytes = serde_json::to_vec_pretty(&copy).expect("plain text always encodes");
         // Never half a file, whatever happens in between.
         let new = path.with_extension("new");
         if let Err(error) = fs::write(&new, bytes).and_then(|()| fs::rename(&new, path)) {

@@ -62,8 +62,8 @@ const LIST_AGAIN: Duration = Duration::from_secs(20);
 
 /// Connections to the leaderboards, all together and from one address. They are apart from
 /// those for playing, so that a flood of them keeps nobody out of a match.
-const MOST_DESKS: usize = 48;
-const DESKS_EACH: usize = 6;
+const MOST_DESKS: usize = 128;
+const DESKS_EACH: usize = 4;
 
 /// The same for connections to friends, which every game has while it runs.
 const MOST_GUESTS: usize = 1000;
@@ -488,7 +488,9 @@ async fn voice(server: &Server, mut socket: Socket) -> Result<(), tungstenite::E
     let mut heard = Instant::now();
     loop {
         if ears.is_closed() || heard.elapsed() > server.config.silence {
-            return socket.close(None).await;
+            // Whoever reads nothing any more would keep their place here for a quarter of an hour.
+            let _ = timeout(Duration::from_secs(1), socket.close(None)).await;
+            return Ok(());
         }
         let ready = if flow.is_free() { ears.take(Instant::now()) } else { Vec::new() };
         if let Some(bytes) = flow.next(ready, Instant::now()) {
@@ -513,6 +515,10 @@ async fn voice(server: &Server, mut socket: Socket) -> Result<(), tungstenite::E
                     return Ok(());
                 }
                 flow.heard(&voice);
+                // Most only say what has arrived.
+                if voice.frames.is_empty() {
+                    continue;
+                }
                 let mut rooms = server.rooms();
                 for frame in voice.frames {
                     if frames.take(heard) {

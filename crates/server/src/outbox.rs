@@ -61,6 +61,8 @@ struct Waiting {
     confirmed: u16,
     last_news: Option<Instant>,
     closed: Option<Refusal>,
+    /// Whoever sends knows when to look again by themselves.
+    sleeps: bool,
 }
 
 /// The same before it is written down, for the bots.
@@ -80,6 +82,17 @@ pub enum Next {
 }
 
 impl Outbox {
+    /// Something that goes out with the next news. Whoever waits for that already has no need to be woken.
+    fn news(&self, change: impl FnOnce(&mut Waiting)) {
+        let mut w = self.waiting.lock().unwrap();
+        change(&mut w);
+        let sleeps = w.sleeps;
+        drop(w);
+        if !sleeps {
+            self.changed.notify_one();
+        }
+    }
+
     fn put(&self, change: impl FnOnce(&mut Waiting)) {
         change(&mut self.waiting.lock().unwrap());
         self.changed.notify_one();
@@ -136,22 +149,22 @@ impl Outbox {
     }
 
     pub fn state(&self, player: u8, state: State) {
-        self.put(|w| keep(&mut w.states, (player, state), |s| s.0 == player));
+        self.news(|w| keep(&mut w.states, (player, state), |s| s.0 == player));
     }
 
     pub fn ball(&self, owner: u8, report: Report) {
-        self.put(|w| keep(&mut w.balls, (owner, report), |b| b.0 == owner));
+        self.news(|w| keep(&mut w.balls, (owner, report), |b| b.0 == owner));
     }
 
     pub fn moves(&self, news: &[traffic::News]) {
         if !news.is_empty() {
-            self.put(|w| news.iter().for_each(|n| keep(&mut w.moves, *n, |m| m.0 == n.0)));
+            self.news(|w| news.iter().for_each(|n| keep(&mut w.moves, *n, |m| m.0 == n.0)));
         }
     }
 
     /// Whose cars are solid for the player, and whose balls can be hit on the putting course.
     pub fn solid(&self, slots: u8, quick: u8) {
-        self.put(|w| {
+        self.news(|w| {
             w.changes |= (w.solid, w.quick) != (slots, quick);
             (w.solid, w.quick) = (slots, quick);
         });
@@ -159,11 +172,11 @@ impl Outbox {
 
     /// How the chase stands.
     pub fn pursuit(&self, pursuit: Pursuit) {
-        self.put(|w| w.pursuit = Some(pursuit));
+        self.news(|w| w.pursuit = Some(pursuit));
     }
 
     pub fn bump(&self, bump: Bump) {
-        self.put(|w| {
+        self.news(|w| {
             // By then the first ones are too old to matter.
             if w.bumps.len() >= BUMPS_KEPT {
                 w.bumps.pop_front();
@@ -175,7 +188,7 @@ impl Outbox {
     /// The player's shoves and hits up to this one have been dealt with. Say so
     /// after what came of them.
     pub fn heard(&self, mark: u16) {
-        self.put(|w| (w.heard, w.answer) = (mark, true));
+        self.news(|w| (w.heard, w.answer) = (mark, true));
     }
 
     pub fn close(&self, why: Refusal) {
@@ -183,12 +196,17 @@ impl Outbox {
     }
 
     pub fn confirm(&self, number: u16) {
-        self.put(|w| {
-            // Ignore numbers we never sent.
-            if w.sent.wrapping_sub(number) <= w.sent.wrapping_sub(w.confirmed) {
-                w.confirmed = number;
-            }
-        });
+        let mut w = self.waiting.lock().unwrap();
+        let stuck = w.sent.wrapping_sub(w.confirmed) >= MAX_IN_FLIGHT;
+        // Ignore numbers we never sent.
+        if w.sent.wrapping_sub(number) <= w.sent.wrapping_sub(w.confirmed) {
+            w.confirmed = number;
+        }
+        drop(w);
+        // Otherwise nothing waited for this.
+        if stuck {
+            self.changed.notify_one();
+        }
     }
 
     pub async fn changed(&self) {
@@ -206,21 +224,23 @@ impl Outbox {
 
     pub fn due(&self, now: Instant) -> Due {
         let w = &mut *self.waiting.lock().unwrap();
+        w.sleeps = false;
         if let Some(greeting) = w.greeting.take() {
             return Due::Greeting(greeting);
         }
         if let Some(why) = w.closed {
             return Due::Closed(why);
         }
-        // Before the room, which goes on without them.
-        let message = if let Some(card) = w.results.take() {
+        // The results come before the room, which goes on without them.
+        let message = if let Some(pong) = w.pong.take() {
+            // Nothing may keep the clocks waiting.
+            pong
+        } else if let Some(card) = w.results.take() {
             ToClient::Results(card)
         } else if let Some(room) = w.room.take() {
             ToClient::Room(room)
         } else if let Some(notice) = w.notice.take() {
             ToClient::Notice(notice)
-        } else if let Some(pong) = w.pong.take() {
-            pong
         } else if let Some(all) = w.signals.take() {
             ToClient::Signals(all)
         } else if let Some(line) = w.chat.pop_front() {
@@ -235,6 +255,7 @@ impl Outbox {
         } else {
             let since = w.last_news.map_or(NEWS_EVERY, |t| now.saturating_duration_since(t));
             if since < NEWS_EVERY {
+                w.sleeps = true;
                 return Due::Wait(Some(NEWS_EVERY - since));
             }
             w.last_news = Some(now);

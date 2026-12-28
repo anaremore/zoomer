@@ -75,7 +75,11 @@ fn chance(mine: [Card; 2], board: &[Card], others: usize, dice: &mut Dice) -> f3
             left.swap(i, k);
         }
         let (rest, theirs) = left[..need].split_at(5 - board.len());
-        let hand = |two: &[Card]| worth(&[two, board, rest].concat());
+        let hand = |two: &[Card]| {
+            let mut all = [Card(0); 7];
+            all.iter_mut().zip(two.iter().chain(board).chain(rest)).for_each(|(a, c)| *a = *c);
+            worth(&all)
+        };
         let me = hand(&mine);
         let best = theirs.chunks(2).map(hand).max().unwrap_or(0);
         won += if me > best { 1.0 } else if me == best { 0.5 } else { 0.0 };

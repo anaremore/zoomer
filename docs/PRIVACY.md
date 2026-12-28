@@ -36,7 +36,8 @@ name of your computer or of your account on it.
 - **Friends:** whether you are playing, and in which lobby. They don't see who your other friends are.
 - **On the leaderboards:** your name, a short number that is yours, your car and result, and for the best rounds the
   round itself to watch.
-- **Nobody who plays** sees your IP address.
+- **Nobody who plays** sees your IP address: all goes through the server, voices too. Whoever runs a server can see it, as with
+  any website. So the game asks first if somebody's invitation leads to another server than yours.
 - Whoever you report isn't told, and neither is anybody else in the lobby.
 - Whether you appear offline, blocked somebody, or are just away looks the same to them.
 

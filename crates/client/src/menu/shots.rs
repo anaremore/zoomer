@@ -2186,6 +2186,15 @@ fn script() -> Vec<Step> {
             w.resource::<Menu>().code == "ACDE3" && settings(w).server == "golf.example.com" && focus(w) == Some(Id::Join)
         }),
         Shot("door-invite"),
+        Do(|w| w.resource_mut::<Menu>().pocket = "elsewhere.example.com#ACDE3".into()),
+        Click(Id::PasteInvite, 0.5),
+        Release,
+        Check("an invite to another server says so first", |w| {
+            page(w) == Some(Page::Host) && focus(w) == Some(Id::Visit) && settings(w).server == "golf.example.com"
+        }),
+        Shot("door-invite-elsewhere"),
+        ESC,
+        Check("and can be left alone", |w| page(w) == Some(Page::Door) && settings(w).server == "golf.example.com"),
         Do(|w| w.resource_mut::<Menu>().code = "full".into()),
         Click(Id::Code, 0.1),
         Release,

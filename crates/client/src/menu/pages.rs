@@ -1086,10 +1086,12 @@ fn host(v: &View, rows: Rows) -> Vec<El> {
     let invite = super::parse_invite(typed);
     let server = invite.as_ref().map_or(typed.as_str(), |(s, _)| s.as_str());
     let fits = invite.is_some() || crate::net::known_as(typed).is_some();
+    let joins = format!("This lobby is on {}. Whoever runs that server can see your IP address. Only join if you trust them.", server.trim());
     let (word, ink) = match typed.is_empty() {
         true => ("Ask the friend you want to play with, or paste their invite.", DIM),
         false if crate::net::is_readable(server) => (READABLE, PINK),
-        false if invite.is_some() => ("Joins that lobby on this server.", DIM),
+        false if invite.is_some() && crate::net::known_as(server).as_deref() != Some(crate::net::HOME) => (&*joins, CREAM),
+        false if invite.is_some() => ("Joins that lobby on Zoomer's own server.", DIM),
         false if fits => ("Lobbies, friends and leaderboards are all on this server.", DIM),
         false => ("That doesn't look like an address.", PINK),
     };

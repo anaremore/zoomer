@@ -87,6 +87,8 @@ const REPLAY_STEP: u64 = 50;
 const REPLAY_BURST: u64 = 1_000_000;
 /// How often somebody may say something on average, and how often in a row.
 const CHAT_EVERY: u64 = 1_500_000;
+/// How soon a room is sent again when somebody changes their mind about something.
+const ROOM_EVERY: u64 = 100_000;
 const CHAT_BURST: u64 = 5;
 /// The same for whatever else everyone gets to see.
 const ASK_EVERY: u64 = 500_000;
@@ -310,6 +312,9 @@ struct Party {
     fresh: bool,
     /// What everyone was told last about the room, and on which connections.
     told: Option<(Room, Vec<u64>)>,
+    /// When that was, and whether there is something newer that can wait a little.
+    told_at: u64,
+    late: bool,
     /// The same about their connections, and when those were looked at.
     signals: Vec<(u8, Signal)>,
     weighed: u64,
@@ -418,6 +423,17 @@ impl Rooms {
 
     /// Somebody has proven who sits in this seat. False if nobody does.
     pub fn know(&mut self, code: &str, token: &Token, id: Id, card: NameCard) -> bool {
+        if self.is_banned(&id.code().0) {
+            let party = self.rooms.get_mut(code);
+            if let Some((party, at)) = party.and_then(|p| p.seats.iter().position(|s| !s.gone && bool::from(s.token.ct_eq(token))).map(|at| (p, at))) {
+                party.seats[at].outbox.close(Refusal::Banned);
+                let id = party.seats[at].id;
+                party.leave(id, party.now);
+                party.announce();
+            }
+            self.drop_empty();
+            return false;
+        }
         let party = self.rooms.get_mut(code);
         let seat = party.and_then(|p| p.seats.iter_mut().find(|s| !s.gone && bool::from(s.token.ct_eq(token))));
         seat.map(|s| s.who = Some((id, card))).is_some()
@@ -556,6 +572,8 @@ impl Rooms {
             tray: self.tray.clone(),
             fresh: true,
             told: None,
+            told_at: 0,
+            late: false,
             signals: Vec::new(),
             weighed: now,
         };
@@ -821,6 +839,8 @@ impl Rooms {
             _ if bot => {}
             _ => party.touched = now,
         }
+        // One can turn these back and forth as fast as one likes, and everybody gets the whole room each time.
+        let often = matches!(message, ToServer::Ready(_) | ToServer::Color(_) | ToServer::Car(_) | ToServer::Look(_) | ToServer::Setup(_) | ToServer::Bots(_) | ToServer::Hear(_) | ToServer::Back | ToServer::Countdown(false));
         let asks = matches!(message, ToServer::Suggest(_) | ToServer::Countdown(true) | ToServer::Remove(_) | ToServer::MakeHost(_) | ToServer::Watch(_) | ToServer::Shun(_) | ToServer::PickRule(_) | ToServer::Complain { .. });
         let refused = match message {
             _ if asks && seat.asks_too_much(now) => Some(Notice::TooChatty),
@@ -1037,6 +1057,8 @@ impl Rooms {
             if let Some(seat) = party.seat(key.player) {
                 seat.outbox.notice(notice);
             }
+        } else if often && now.saturating_sub(party.told_at) < ROOM_EVERY {
+            party.late = true;
         } else {
             party.announce();
             if party.is_empty() {
@@ -1136,7 +1158,8 @@ impl Rooms {
             let moved = if party.preset.is_some() { party.run_itself(now, &config, &mut agency) } else { party.go_at_zero(now) };
             let staffed = party.staff(&mut agency);
             let dealt = party.shut() | party.keep_table() | party.keep_poker() | party.keep_slots() | party.keep_dj();
-            if dealt || !expired.is_empty() || ended || missed || moved || staffed {
+            let late = party.late && now.saturating_sub(party.told_at) >= ROOM_EVERY;
+            if dealt || !expired.is_empty() || ended || missed || moved || staffed || late {
                 party.announce();
             }
             party.weigh_signals(now);
@@ -1490,6 +1513,7 @@ impl Party {
     /// Tells everyone how the room is, unless they know: somebody who says the same again and
     /// again would have it sent to all of them each time.
     fn announce(&mut self) {
+        self.late = false;
         let view = self.view();
         debug_assert!(view.is_sane(), "no game could read this: {view:?}");
         let here: Vec<u64> = self.seats.iter().filter(|s| !s.gone && s.lost.is_none()).map(|s| s.connection).collect();
@@ -1497,6 +1521,7 @@ impl Party {
             return;
         }
         self.told = Some((view.clone(), here));
+        self.told_at = self.now;
         for seat in self.seats.iter().filter(|s| !s.gone && s.lost.is_none()) {
             // Nobody else hears what somebody holds.
             let hole = self.parlor.as_ref().and_then(|p| p.hole(seat.id));
@@ -4275,6 +4300,31 @@ mod tests {
             t.rooms.disconnected(t.now, &key);
             assert_eq!(t.room().players.len(), 1 + usize::from(heard));
         }
+    }
+
+    #[test]
+    fn nobody_floods_the_others_with_rooms() {
+        let mut t = Table::new(3);
+        t.wait(1.0);
+        while let crate::outbox::Next::Send(_) = t.seats[1].1.next(Instant::now()) {}
+        let (mut sent, mut ready) = (0, false);
+        // For a second, as fast as the connection takes it.
+        for i in 0..250 {
+            t.now += 4_000;
+            ready = !ready;
+            t.say(0, ToServer::Ready(ready)).unwrap();
+            if i % 4 == 0 {
+                t.rooms.tick(t.now);
+            }
+            while let crate::outbox::Next::Send(_) = t.seats[1].1.next(Instant::now()) {
+                sent += 1;
+            }
+        }
+        assert!((5..=11).contains(&sent), "{sent}");
+        // The last word gets there all the same.
+        t.say(0, ToServer::Ready(true)).unwrap();
+        t.wait(0.3);
+        assert!(!t.party().late && t.party().told.as_ref().unwrap().0.players[0].ready);
     }
 
     #[test]

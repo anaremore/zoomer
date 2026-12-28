@@ -177,6 +177,7 @@ threats, cheating or spoiling the game. Whoever it is about isn't told.
   them out of the one they are in. **Done** deletes the report. Whom you banned is below, where you can also undo it.
 - A ban goes by the friend code. Whoever deletes `identity.key` gets a new one, and loses their friends and their
   places on the leaderboards with it. Without a friend code nobody can be banned, but the game shows it to the server in every lobby.
+  A changed game could keep it to itself.
 
 ## Leaderboards
 
