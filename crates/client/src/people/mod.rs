@@ -14,6 +14,7 @@ pub mod moves;
 pub mod parts;
 pub mod rear;
 pub mod rig;
+pub mod rise;
 pub mod seat;
 pub mod stage;
 pub mod walk;

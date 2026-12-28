@@ -166,8 +166,6 @@ pub const SPACINGS: [(f32, &str); 4] = [
     (sim::SPACINGS[2], "heavy"),
     (sim::SPACINGS[3], "none"),
 ];
-/// These make another round of it, so they do nothing in the drive of the day.
-pub const ANOTHER: [Action; 5] = [Action::NewTraffic, Action::Traffic, Action::Mode, Action::Course, Action::Car];
 /// Index of the empty road.
 pub const NO_TRAFFIC: usize = sim::NO_TRAFFIC as usize;
 
@@ -1090,33 +1088,9 @@ fn menu_keys(
         let fixed = endless || game.world.is_meet();
         let free = game.daily.is_none();
         let newly = |a: Action| free && controls.newly(a);
-        if !free && ANOTHER.into_iter().any(|a| controls.newly(a)) {
+        // That makes another round of it, which the drive of the day can't have.
+        if !free && controls.newly(Action::Car) {
             game.say("SAME FOR EVERYBODY TODAY", 1.5);
-        }
-        if newly(Action::NewTraffic) && !putts && !fixed {
-            game.seed = game.seed.wrapping_add(1);
-            if game.week.take().is_some() {
-                // The seed of the week is nobody's to try others next to.
-                game.seed = 1 + game.seed % 9999;
-            }
-            game.restart(settings.drives());
-        }
-        if newly(Action::Traffic) && !putts && !fixed {
-            game.density = (game.density + 1) % SPACINGS.len();
-            game.restart(settings.drives());
-        }
-        if newly(Action::Mode) && putts {
-            game.say("ALWAYS GOLF HERE", 1.2);
-        } else if newly(Action::Mode) && !fixed {
-            game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
-            game.restart(settings.drives());
-        }
-        // At a meet this is the key to talk with, which nobody should be thrown out by.
-        if newly(Action::Course) && !fixed {
-            game.road = results::next_course(game.road);
-            game.restart(settings.drives());
-            let name = game.road.name();
-            game.say(name, 1.5);
         }
         if controls.newly(Action::NewBall) && game.density == NO_TRAFFIC && !putts && !fixed {
             game.world.drop_ball(70.0);

@@ -478,8 +478,10 @@ pub fn read(
     } else if on_a_pedal {
         c.device = Device::Wheel;
     }
+    // Whoever has chosen Automatic can't hurt the engine with a press: a gear that is too low doesn't go in.
+    let lower = c.newly(Action::GearDown) && (settings.manual || game.world.car.bears_lower_gear());
     // At a walking pace they choose between forward and reverse instead.
-    if c.newly(Action::GearUp) || c.newly(Action::GearDown) {
+    if c.newly(Action::GearUp) || lower {
         c.by_hand = BY_HAND;
     }
     let rolls = game.world.foot.is_none() && game.world.car.speed.abs() > 4.5;
@@ -492,7 +494,7 @@ pub fn read(
     c.raw.help = game.world.help(settings.handling);
     c.raw.raw_steering = at_wheel && c.raw.help != Help::Relaxed;
     c.raw.shift_up = c.newly(Action::GearUp);
-    c.raw.shift_down = c.newly(Action::GearDown);
+    c.raw.shift_down = lower;
     c.raw.door = c.newly(Action::Door);
     // One press is one gear, or one way through a door: it waits here until the rules
     // have taken a step.

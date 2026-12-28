@@ -273,9 +273,12 @@ impl Doll {
         (self.v[HIP] + self.v[HIP + 1] + self.v[SHOULDER] + self.v[SHOULDER + 1]) / 4.0
     }
 
-    /// Which way the head lies from the hips.
-    pub fn way(&self) -> Vec3 {
-        self.p[HEAD] - self.hips()
+    /// Which way they look once they are up, if they get up the shortest way, and whether they lie on their back.
+    pub fn faces(&self) -> (f32, bool) {
+        let (up, _, front) = self.trunk();
+        let on_back = front.y > 0.0;
+        let way = front + if on_back { -up } else { up };
+        (way.x.atan2(-way.z), on_back)
     }
 
     pub fn shift(&mut self, by: Vec3) {

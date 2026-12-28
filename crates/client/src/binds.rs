@@ -46,10 +46,6 @@ pub enum Action {
     Talk,
     Phrase(u8),
     Again,
-    NewTraffic,
-    Traffic,
-    Mode,
-    Course,
     Car,
     Bot,
     NewBall,
@@ -88,10 +84,10 @@ pub enum Group {
 }
 
 impl Action {
-    pub const ALL: [Action; 46] = [
+    pub const ALL: [Action; 42] = [
         Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Trick, LeanBack, LeanAhead, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
-        Door, Run, Jump, Fix, Punch, Chat, Talk, Phrase(0), Phrase(1), Phrase(2), Phrase(3), Phrase(4), Phrase(5), Again, NewTraffic,
-        Traffic, Mode, Course, Car, Bot, NewBall, Help, Softer, Stronger,
+        Door, Run, Jump, Fix, Punch, Chat, Talk, Phrase(0), Phrase(1), Phrase(2), Phrase(3), Phrase(4), Phrase(5), Again,
+        Car, Bot, NewBall, Help, Softer, Stronger,
         Picture, Clip, Card, Emote,
     ];
 
@@ -106,7 +102,7 @@ impl Action {
             LeanBack | LeanAhead => Group::Riding,
             Run | Jump | Fix | Punch => Group::Walking,
             Chat | Talk | Phrase(_) => Group::Others,
-            Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Group::Alone,
+            Again | Car | Bot | NewBall => Group::Alone,
             Help | Softer | Stronger | Picture | Clip | Card | Emote => Group::Rest,
         }
     }
@@ -143,10 +139,6 @@ impl Action {
             Phrase(i) => ["Quick phrase 1", "Quick phrase 2", "Quick phrase 3", "Quick phrase 4", "Quick phrase 5", "Quick phrase 6"]
                 [usize::from(i).min(5)],
             Again => "Start again",
-            NewTraffic => "New traffic",
-            Traffic => "Amount of traffic",
-            Mode => "Golf or race",
-            Course => "Next course",
             Car => "Next car",
             Bot => "The bot drives",
             NewBall => "Ball back (no traffic)",
@@ -190,10 +182,6 @@ impl Action {
             Talk => "talk",
             Phrase(i) => ["phrase_1", "phrase_2", "phrase_3", "phrase_4", "phrase_5", "phrase_6"][usize::from(i).min(5)],
             Again => "again",
-            NewTraffic => "new_traffic",
-            Traffic => "traffic",
-            Mode => "mode",
-            Course => "course",
             Car => "car",
             Bot => "bot",
             NewBall => "new_ball",
@@ -231,7 +219,7 @@ impl Action {
             Chat | Talk | Phrase(_) => Place { alone: false, ..everywhere },
             // Also with others, at a car meet.
             Car => everywhere,
-            Again | NewTraffic | Traffic | Mode | Course | Bot | NewBall => Place { online: false, ..everywhere },
+            Again | Bot | NewBall => Place { online: false, ..everywhere },
             Help | Softer | Stronger | Picture | Clip | Card | Emote => everywhere,
         }
     }
@@ -312,12 +300,10 @@ impl Action {
                 Horn | Punch => [key(KeyF), None],
                 Siren => [key(KeyG), None],
                 Door => [key(KeyC), None],
-                Chat | Traffic => [key(KeyT), None],
-                Talk | Course => [key(KeyV), None],
+                Chat => [key(KeyT), None],
+                Talk => [key(KeyV), None],
                 Phrase(i) => [key([Digit1, Digit2, Digit3, Digit4, Digit5, Digit6][usize::from(i).min(5)]), None],
                 Action::Again => [key(KeyR), None],
-                NewTraffic => [key(KeyN), None],
-                Mode => [key(KeyM), None],
                 Car => [key(KeyX), None],
                 Bot => [key(KeyB), None],
                 NewBall => [key(KeyY), None],

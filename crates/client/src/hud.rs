@@ -753,14 +753,13 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let bike = game.world.car.kind.is_bike();
     let shown = |a: &Action| match a.group() {
         _ if *a == Action::Card => putts,
-        _ if game.daily.is_some() && crate::ANOTHER.contains(a) => false,
-        _ if (game.world.is_cut_up() || game.world.is_meet()) && *a == Action::Course => false,
+        _ if game.daily.is_some() && *a == Action::Car => false,
         _ if matches!(a, Action::Trick | Action::LeanBack | Action::LeanAhead) => bike && !putts,
         // Down the hill there is only the wheel and the brakes.
         _ if game.world.road.coasts() && matches!(a, Action::Gas | Action::Boost | Action::GearDown | Action::GearUp) => false,
         // Bikes have neither, and tricks are on the same buttons.
         _ if matches!(a, Action::GearDown | Action::GearUp | Action::Siren) && bike => false,
-        _ if (putts || game.world.road.coasts() || game.world.is_cut_up() || game.world.is_meet() || game.world.chase.is_some()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
+        _ if (putts || game.world.road.coasts() || game.world.is_cut_up() || game.world.is_meet() || game.world.chase.is_some()) && *a == Action::NewBall => false,
         _ if *a == Action::Car && game.world.is_meet() => true,
         Group::Others => online,
         Group::Alone => !online,

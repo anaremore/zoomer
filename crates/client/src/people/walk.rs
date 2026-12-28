@@ -7,7 +7,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use bevy::prelude::*;
 use sim::{Act, Walker};
 
-use super::{gestures::above, parts::Sole, rig::{ANKLE, Frame, Joint, Pose, idle}};
+use super::{gestures::above, parts::Sole, rig::{ANKLE, Frame, Joint, Pose, idle}, rise::rise};
 
 /// How far one step takes somebody who goes this fast, in meters.
 pub fn step_length(pace: f32) -> f32 {
@@ -240,20 +240,9 @@ pub fn pose(w: &Walker, frame: &Frame, phase: f32, t: f32, robbing: bool) -> (Po
             if flying { flail(t) } else { sprawl() }
         }
         Act::Rising(t) => {
-            // Onto hands and knees, then up.
             let up = (t / 0.9).clamp(0.0, 1.0);
-            let up = up * up * (3.0 - 2.0 * up);
-            let turned = Quat::from_rotation_x(-FRAC_PI_2 * (1.0 - up).powf(1.4));
-            let hips = Vec3::Y * mix(0.22, middle, up);
-            place = Transform::from_translation(hips)
-                * Transform::from_rotation(turned)
-                * Transform::from_translation(Vec3::NEG_Y * middle);
-            let mut knees = Pose::default();
-            for side in [-1.0, 1.0] {
-                knees.arm(side, 1.5, 0.2, 0.1).leg(side, 1.2, 0.15, 1.6);
-            }
-            let kneel = (up * PI).sin();
-            sprawl().blend(&idle(0.0), up).blend(&knees, kneel * 0.7)
+            let own = ((up - 0.7) / 0.3).max(0.0);
+            rise(frame, false, up, [0.0; 2]).blend(&idle(0.0), own * own * (3.0 - 2.0 * own))
         }
         Act::Leaving(t) => leave(t),
         Act::Entering(_, t) => {

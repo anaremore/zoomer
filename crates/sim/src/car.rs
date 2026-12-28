@@ -366,6 +366,11 @@ impl Car {
         }
     }
 
+    /// Whether the engine takes no harm from the next gear down at this speed.
+    pub fn bears_lower_gear(&self) -> bool {
+        self.gear < 2 || self.revs_in(self.gear - 1, self.speed, self.kind.spec().top_speed) < OVER_REV
+    }
+
     /// Picks the gear, and says what the gas and brake pedals mean in it.
     fn gearbox(&mut self, input: Input, forward: f32, top: f32, limp: &Limp, dt: f32) -> (f32, f32) {
         self.shifting = (self.shifting - dt).max(0.0);

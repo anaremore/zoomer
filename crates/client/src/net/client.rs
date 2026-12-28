@@ -1119,6 +1119,7 @@ mod tests {
             .init_resource::<Auto>()
             .init_resource::<Session>()
             .init_resource::<Online>()
+            .init_resource::<crate::friends::Friends>()
             .init_resource::<scene::Ahead>()
             .init_resource::<Time<Real>>()
             .add_message::<Request>()

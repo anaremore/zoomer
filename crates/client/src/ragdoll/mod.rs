@@ -8,6 +8,8 @@ mod doll;
 #[cfg(test)]
 mod tests;
 
+use std::f32::consts::PI;
+
 use bevy::prelude::*;
 use sim::{Act, Body, CarKind, Kind, Life, Road, Walker, World, over_hole, putt};
 
@@ -16,7 +18,7 @@ pub use doll::{Block, Doll, Tie};
 use crate::{
     foot::Key,
     palace,
-    people::rig::{Frame, Pose},
+    people::{rig::{ANKLE, Frame, Joint, Pose}, rise},
     track::{at, lying},
 };
 
@@ -29,8 +31,8 @@ const LOOKS: f32 = 0.12;
 const AROUND: f32 = 40.0;
 /// How far the hips are over where the rules have somebody who flies.
 const OVER: f32 = 0.3;
-/// How long it takes from lying about to getting up.
-const RISES: f32 = 0.45;
+/// How long it takes to get up. The rules let them walk a little sooner, and then they do so half bent.
+const RISES: f32 = 1.2;
 
 pub struct Fall {
     pub key: Key,
@@ -122,14 +124,42 @@ impl Falls {
         Some(Walker { x: hips.x, y: hips.y - OVER, s: it.doll.from - hips.z, vx: vel.x, vy: vel.y, vs: -vel.z, ..*w })
     }
 
-    /// How somebody is drawn, and how much of that has given way to getting up, 0..1.
-    pub fn drawn(&self, key: Key, road: Road) -> Option<(Pose, Transform, f32)> {
+    /// How somebody is drawn who flies or lies there.
+    pub fn drawn(&self, key: Key, road: Road) -> Option<(Pose, Transform)> {
         let it = self.all.iter().find(|f| f.key == key)?;
-        let t = (it.up.unwrap_or(0.0) / RISES).min(1.0);
         let (pose, place) = it.doll.pose();
         let hips = it.doll.hips();
         let place = Transform::from_xyz(-hips.x, 0.0, -hips.z) * place;
-        Some((pose, stands(road, hips.x, it.doll.from - hips.z) * place, t * t * (3.0 - 2.0 * t)))
+        Some((pose, stands(road, hips.x, it.doll.from - hips.z) * place))
+    }
+
+    /// The same for somebody who gets up to where the rules have them, on `ground`, and to what they do there.
+    pub fn rises(&self, key: Key, road: Road, frame: &Frame, ground: Transform, want: &Pose, walks: bool) -> Option<(Pose, Transform)> {
+        let it = self.all.iter().find(|f| f.key == key)?;
+        let t = it.up?;
+        let (mut lay, there) = self.drawn(key, road)?;
+        let soft = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let (u, (yaw, on_back)) = (t / RISES, it.doll.faces());
+        let (stand, first) = (Vec3::Y * (frame.thigh + frame.shin + ANKLE), rise::lies(frame, on_back));
+        let (s, hips) = (it.doll.from - it.doll.hips().z, there.transform_point(stand));
+        // The way they lie first. They turn round with small steps once they are half up.
+        let turned = lying(road, s, yaw);
+        let from = Transform::from_translation(hips - turned * first).with_rotation(turned);
+        let (turns, far) = (soft((u - 0.5) / 0.5), from.rotation.angle_between(ground.rotation));
+        let steps = (turns * PI * 2.0 * (far / 1.6).ceil()).sin() * 0.13 * (far / 1.6).min(1.0);
+        let here = Transform {
+            translation: from.translation.lerp(ground.translation, soft((u - 0.1) / 0.75)),
+            rotation: from.rotation.slerp(ground.rotation, turns),
+            scale: Vec3::ONE,
+        };
+        let back = here.rotation.inverse();
+        lay.hips = back * (hips - here.translation) - stand;
+        lay.turn(Joint::Hips, back * there.rotation * lay.joints[Joint::Hips as usize]);
+        let own = soft((u - 0.72) / 0.28).max(if walks { soft((t - sim::RISE_SECONDS) / 0.2) } else { 0.0 });
+        Some((lay.blend(&rise::rise(frame, on_back, u, [steps.max(0.0), (-steps).max(0.0)]), soft(t / 0.3)).blend(want, own), here))
     }
 
     /// Those who are on their feet again are done with it.

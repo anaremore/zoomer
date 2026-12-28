@@ -53,7 +53,7 @@ pub use contact::{HARDEST_SHOVE, Knock, Rival, Rivals, SAME_SHOVE, SHELTER, SHOV
 pub use damage::{Blow, Damage, Harm, LONGEST_FIX, PARTS, Part, QUICKEST_FIX, WORST};
 pub use fists::{Foe, Mood, PUNCH_EVERY, PUNCH_REACH, PUNCH_SECONDS};
 pub use hops::{Deck, Plate};
-pub use foot::{Act, ENTER_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
+pub use foot::{Act, ENTER_SECONDS, JOG, REACH, RISE_SECONDS, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
 pub use ghost::{AFTERMATH, DEADLY, Driven, HAUNT, HOP, LIVES, Life, SHORT_OF_FINISH, SKIP_AFTER};
 pub use pit::{Fall, LIP, over_hole};
@@ -1973,6 +1973,26 @@ mod tests {
         w.ahead.clear();
         (w.car.x, w.car.s, w.car.speed) = (0.0, 0.0, speed);
         w
+    }
+
+    /// With an automatic a lower gear only goes in if `bears_lower_gear`, and then it must not cost the engine anything.
+    #[test]
+    fn a_lower_gear_that_is_said_to_be_fine_is() {
+        let (mut fine, mut harmful) = (0, 0);
+        for kind in CarKind::GARAGE {
+            for speed in (4..80).step_by(4) {
+                for gear in 2..=TOP_GEAR {
+                    let mut w = open_road(kind, speed as f32);
+                    w.car.gear = gear;
+                    let fits = w.car.bears_lower_gear();
+                    w.car.gear -= 1;
+                    w.step(Input { manual: true, ..Input::default() }, &mut Vec::new());
+                    assert!(!fits || w.car.strain == 0.0, "{kind:?} at {speed} m/s from gear {gear}");
+                    if fits { fine += 1 } else { harmful += 1 }
+                }
+            }
+        }
+        assert!(fine > 100 && harmful > 100, "{fine} and {harmful}");
     }
 
     /// The server takes cars for cheats that go much faster than their top speed, so

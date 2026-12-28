@@ -25,7 +25,7 @@ const THROW_OUT_SECONDS: f32 = 1.3;
 const LEAVE_SECONDS: f32 = 0.45;
 /// How long to stand at the door waiting for the server's word.
 const PATIENCE: f32 = 2.5;
-pub(crate) const RISE_SECONDS: f32 = 0.9;
+pub const RISE_SECONDS: f32 = 0.9;
 /// People as round posts: radius in meters, weight in tonnes.
 pub(crate) const GIRTH: f32 = 0.35;
 const WEIGHT: f32 = 0.08;

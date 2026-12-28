@@ -268,8 +268,7 @@ fn robbed(
             v.since = v.since.min(UP - 0.01);
             if fall.doll.asleep || fall.doll.age > LONGEST {
                 // The way they lie, and out of the hole if there is one.
-                let way = fall.doll.way();
-                p.yaw = way.x.atan2(-way.z);
+                p.yaw = fall.doll.faces().0;
                 if w.traffic.hole && sim::over_hole(p.x, p.s) {
                     p.x = (sim::HOLE_HALF_SIZE + 1.0) * if p.x < 0.0 { -1.0 } else { 1.0 };
                 }
@@ -630,7 +629,7 @@ fn figures(
         let fallen = falls.drawn(seen.key, road).filter(|_| seen.ride.is_none());
         // They only exist from the next frame on. Whoever goes through a door must not be seen anywhere else.
         let Ok(mut person) = people.get_mut(figure.person) else {
-            if let Some((pose, there)) = seen.staged.or(fallen.map(|f| (f.0, f.1))) {
+            if let Some((pose, there)) = seen.staged.or(fallen) {
                 let there = Transform::from_matrix(ground.to_matrix().inverse() * there.to_matrix());
                 figure.place = there;
                 commands.entity(figure.person).insert(there).entry::<Person>().and_modify(move |mut p| p.pose = pose);
@@ -701,11 +700,9 @@ fn figures(
         if let Some(t) = seen.scared {
             walk::panic(&mut want, t, t < STUMBLES);
         }
-        if let Some((pose, there, up)) = fallen {
-            // From how they lay to how they get up.
-            let to = ground * place;
-            let rotation = there.rotation.slerp(to.rotation, up);
-            seen.staged = Some((pose.blend(&want, up), Transform { translation: there.translation.lerp(to.translation, up), rotation, scale: Vec3::ONE }));
+        if fallen.is_some() {
+            let own = if matches!(w.act, Act::Rising(_)) { rig::idle(0.0) } else { want };
+            seen.staged = falls.rises(seen.key, road, &person.frame, ground, &own, pace > 0.3 || !matches!(w.act, Act::Rising(_) | Act::Free)).or(fallen);
         }
         // Smooths over the change from one thing to the next. A tumble is too quick for that.
         let quick = if matches!(w.act, Act::Tumbling(_)) { 40.0 } else { 16.0 };
