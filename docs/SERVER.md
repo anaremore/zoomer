@@ -165,6 +165,8 @@ Computer drivers never get on the leaderboards.
 With `reports_password` in the settings and `ZOOMER_BOARDS` set, players can report somebody in their lobby: hate, insults,
 threats, cheating or spoiling the game. Whoever it is about isn't told.
 
+- Above them the page says how many play right now, and for each of the last 14 days how many were on at once at most, how often
+  somebody came into a lobby, and how often the server was full.
 - Read them in a browser at `https://zoomer.example/reports`. Any user name will do, and the password is `reports_password`.
   Only do that over `https://`, or on the computer itself. After a few wrong guesses an address has to wait.
 - Each has the time, the lobby, both names and friend codes, the reason and the last 10 lines of the chat. The chat is what the

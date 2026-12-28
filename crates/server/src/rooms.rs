@@ -4299,7 +4299,7 @@ mod tests {
             complain(&mut t, about);
             assert_eq!(t.notice(0), Some(answer));
         }
-        let page = reports.page();
+        let page = reports.page(&reports::Now { players: 3, lobbies: 1, bots: 0, most: 100 });
         assert!(page.contains("<h1>1 report</h1>") && page.contains("Insults") && page.contains("<p class=theirs><b>P1</b> rude 13</p>"), "{page}");
         assert!(page.contains("rude 4") && !page.contains("rude 3<"), "{page}");
         // Whoever is banned has to go, and can't come back from anywhere.

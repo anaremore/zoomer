@@ -1,5 +1,5 @@
 //! What players report about each other, for whoever runs the server, and whom they banned for it. It is
-//! one small file next to the leaderboards. Only whoever knows the password for it sees the page, `/reports`.
+//! one small file next to the leaderboards, with how many played on each day. Only whoever knows the password for it sees the page, `/reports`.
 
 use std::{
     collections::HashMap,
@@ -22,6 +22,7 @@ use subtle::ConstantTimeEq;
 const KEPT: usize = 1000;
 const KEPT_FOR: u64 = 90 * DAY;
 const DAY: u64 = 24 * 60 * 60;
+const DAYS: usize = 14;
 /// From one address in a day, or somebody could push out what others say about them.
 const A_DAY: usize = 10;
 /// Lines of chat that go with one.
@@ -34,6 +35,29 @@ struct Book {
     bans: Vec<Ban>,
     /// The number of the next report.
     next: u64,
+    #[serde(default)]
+    days: Vec<Day>,
+}
+
+/// How much was going on. Only ever numbers, and nobody's name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Day {
+    /// Since 1970.
+    day: u64,
+    /// People in lobbies at once.
+    most: usize,
+    /// How often somebody came into a lobby.
+    came: u32,
+    /// How often somebody couldn't, as the server was full.
+    full: u32,
+}
+
+/// What is going on right now.
+pub struct Now {
+    pub players: usize,
+    pub lobbies: usize,
+    pub bots: usize,
+    pub most: usize,
 }
 
 /// Somebody who can't come into any lobby here.
@@ -100,6 +124,7 @@ pub fn now() -> u64 {
 
 pub struct Reports {
     pub password: Password,
+    since: u64,
     /// Goes along with every button, so that no other page can press one in the owner's browser.
     key: String,
     all: Arc<Mutex<Book>>,
@@ -147,7 +172,7 @@ impl Reports {
         std::thread::Builder::new().name("reports".into()).spawn(move || keep(&path, &theirs, &orders))?;
         // What got too old while the server was off goes from the disk too.
         let _ = clerk.send(());
-        Ok(Self { password, key: hex(&crate::rooms::random::<16>()), all, lately: Mutex::default(), clerk })
+        Ok(Self { password, since: now(), key: hex(&crate::rooms::random::<16>()), all, lately: Mutex::default(), clerk })
     }
 
     /// False if there were too many from there today.
@@ -171,6 +196,20 @@ impl Reports {
         drop(all);
         let _ = self.clerk.send(());
         true
+    }
+
+    /// Somebody came into a lobby, or found the server full. `players`: how many are here now.
+    pub fn counts(&self, players: usize, full: bool) {
+        let today = now() / DAY;
+        let days = &mut lock(&self.all).days;
+        if days.last().is_none_or(|d| d.day != today) {
+            days.push(Day { day: today, ..Day::default() });
+            let over = days.len().saturating_sub(DAYS);
+            days.drain(..over);
+        }
+        let day = days.last_mut().expect("just made");
+        day.most = day.most.max(players);
+        *if full { &mut day.full } else { &mut day.came } += 1;
     }
 
     pub fn is_banned(&self, who: &Who) -> bool {
@@ -219,7 +258,7 @@ impl Reports {
     }
 
     /// Everything there is, the newest first, as a page with buttons. All that players wrote goes through `safe`.
-    pub fn page(&self) -> String {
+    pub fn page(&self, here: &Now) -> String {
         let mut all = lock(&self.all);
         drop_old(&mut all, now());
         let key = &self.key;
@@ -228,7 +267,18 @@ impl Reports {
             1 => "1 report".into(),
             n => format!("{n} reports"),
         };
-        let mut page = format!("{HEAD}<h1>{count}</h1>");
+        let mut page = format!(
+            "{HEAD}<h1>{} of {} players</h1><p class=dim>In {} lobbies, with {} bots. Zoomer {}, running since {}.</p>",
+            here.players, here.most, here.lobbies, here.bots, env!("CARGO_PKG_VERSION"), date(self.since)
+        );
+        if !all.days.is_empty() {
+            page += "<table><tr><th>Day (UTC)<th>Most at once<th>Joined a lobby<th>Found it full</tr>";
+            for d in all.days.iter().rev() {
+                page += &format!("<tr><td>{}<td>{}<td>{}<td>{}</tr>", &date(d.day * DAY)[..10], d.most, d.came, d.full);
+            }
+            page += "</table>";
+        }
+        page += &format!("<h1>{count}</h1>");
         if all.reports.len() >= KEPT {
             page += "<p class=dim>The list is full, so older ones may be missing.</p>";
         }
@@ -279,6 +329,7 @@ impl Reports {
 const HEAD: &str = "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Reports</title><style>\
     body{background:#241b3a;color:#fff3dc;font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;overflow-wrap:anywhere}\
     h1{margin:32px 0 12px}h2{margin:0;font-size:20px}p{margin:4px 0}article{background:#332850;padding:16px;margin:0 0 16px;border-radius:6px}\
+    table{border-spacing:0;margin-top:12px}td,th{text-align:left;padding:2px 24px 2px 0;font-weight:400}th{color:#b9acd0}\
     .dim{color:#b9acd0}.hot{color:#ffb52e}code{color:#b9acd0;font-size:14px}.line,.theirs{padding-left:12px;border-left:3px solid #55467a}\
     .theirs{border-color:#ffb52e}form{margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}\
     button,select{font:inherit;padding:8px 14px;border:0;border-radius:4px;background:#fff3dc;color:#241b3a}button[value=ban]{background:#ffb52e}</style>";
@@ -303,10 +354,10 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Writes them down, away from the lobbies. Those that are old go once a day, also if there are no new ones.
+/// Writes them down, away from the lobbies. Once an hour also if there are no new ones: some get too old, and people have come.
 fn keep(path: &PathBuf, all: &Mutex<Book>, orders: &Receiver<()>) {
     loop {
-        match orders.recv_timeout(std::time::Duration::from_secs(DAY)) {
+        match orders.recv_timeout(std::time::Duration::from_secs(DAY / 24)) {
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
             _ => while orders.try_recv().is_ok() {},
         }
@@ -371,6 +422,8 @@ pub fn password_in(header: &str) -> Option<Password> {
 mod tests {
     use super::*;
 
+    const HERE: Now = Now { players: 3, lobbies: 2, bots: 1, most: 100 };
+
     #[test]
     fn reports_last_for_a_while_and_survive_a_restart() {
         let folder = std::env::temp_dir().join(format!("zoomer-reports-{}", std::process::id()));
@@ -394,7 +447,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let page = open().page();
+        let page = open().page(&HERE);
         assert!(page.contains("<h1>1 report</h1>") && page.contains("something &lt;b&gt;bad") && !page.contains("Old"), "{page}");
         assert!(page.contains(&Code([7; 16]).to_string()));
         let taken = (0..50).filter(|_| reports.add(from(1), report(now(), "Bob"))).count();
@@ -402,7 +455,10 @@ mod tests {
         for n in 0..KEPT {
             reports.add(from(n + 2), report(now(), "Bob"));
         }
-        assert!(reports.page().contains(&format!("<h1>{KEPT} reports</h1>")));
+        assert!(reports.page(&HERE).contains(&format!("<h1>{KEPT} reports</h1>")));
+        // How many played, without who.
+        (reports.counts(3, false), reports.counts(5, false), reports.counts(5, true));
+        assert!(reports.page(&HERE).contains("<td>5<td>2<td>1</tr>"));
         // The buttons, which only work from the page itself.
         let (who, key) = ([7; 16], &reports.key);
         let last = lock(&reports.all).reports.last().unwrap().number;
@@ -411,11 +467,11 @@ mod tests {
         let ban = reports.read(&format!("key={key}&report={last}&days=7&do=ban")).unwrap();
         assert!(!reports.is_banned(&who));
         assert_eq!(reports.follow(ban), Some(who));
-        assert!(reports.is_banned(&who) && !reports.is_banned(&[8; 16]) && reports.page().contains("Let them play again"));
+        assert!(reports.is_banned(&who) && !reports.is_banned(&[8; 16]) && reports.page(&HERE).contains("Let them play again"));
         let code = Code(who).to_string();
         reports.follow(reports.read(&format!("key={key}&code={code}&do=unban")).unwrap());
         reports.follow(reports.read(&format!("key={key}&report={last}&do=done")).unwrap());
-        assert!(!reports.is_banned(&who) && reports.page().contains(&format!("<h1>{} reports</h1>", KEPT - 1)));
+        assert!(!reports.is_banned(&who) && reports.page(&HERE).contains(&format!("<h1>{} reports</h1>", KEPT - 1)));
         // The clerk may still be writing.
         (0..200).any(|_| fs::remove_dir_all(&folder).is_ok() || { std::thread::sleep(std::time::Duration::from_millis(10)); false });
     }

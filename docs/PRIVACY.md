@@ -58,6 +58,7 @@ game nor the server records anything.
 | Friend requests and answers, with your name | Until the other game picks them up, 30 days at most |
 | Chat | The last 20 lines, in memory only, until the lobby ends |
 | Reports, if the server takes any: both names and friend codes, the lobby, the reason and the last 10 lines of its chat | 90 days, and the last 1000 at most. Only whoever runs the server can read them. |
+| How many people played on a day | 14 days. Only numbers, not who |
 | Whom the server's owner banned: name, friend code and reason | Until the ban is over, or the owner ends it |
 | Bets and hands in the casino | In memory only, until the lobby ends |
 | Wins of the evening | In memory only, until the lobby ends |

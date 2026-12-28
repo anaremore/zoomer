@@ -11,7 +11,7 @@ use std::{
 };
 
 use futures_util::{SinkExt, StreamExt};
-use protocol::{Flow, Gate, Greeting, MAX_ASK, MAX_REPLY, MAX_TO_SERVER, MAX_VOICE, MAX_WISH, Refusal, ToServer};
+use protocol::{Enter, Flow, Gate, Greeting, MAX_ASK, MAX_REPLY, MAX_TO_SERVER, MAX_VOICE, MAX_WISH, Refusal, ToServer};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -38,7 +38,7 @@ use crate::{
     friends::{self, Friends},
     limits::{Addresses, Bucket, is_cloudflare},
     outbox::{Next, Outbox},
-    reports::{Reports, password_in},
+    reports::{Now, Reports, password_in},
     rooms::{Rooms, is_password},
 };
 
@@ -333,7 +333,9 @@ async fn serve(
                 // So that reloading the page doesn't do it again.
                 return respond(&mut stream, "303 See Other\r\nLocation: /reports", "").await;
             }
-            let page = reports.page();
+            let here = { let all = server.rooms(); (all.count(), all.bots()) };
+            let ((lobbies, players), bots) = here;
+            let page = reports.page(&Now { players, lobbies, bots, most: server.config.max_players });
             return respond(&mut stream, "200 OK", &page).await;
         }
         "/play" | "/lobbies" | "/voice" | "/friends" => {}
@@ -582,7 +584,12 @@ async fn play(server: &Server, mut socket: Socket, from: IpAddr) -> Result<(), t
     let outbox = Arc::new(Outbox::default());
     let guessed = !hello.password.0.is_empty();
     let may_guess = server.addresses.may_guess(from, Instant::now());
+    let is_back = matches!(hello.enter, Enter::Resume { .. });
     let entered = server.rooms().enter(server.now(), from, hello, may_guess, outbox.clone());
+    if let Some(reports) = server.reports.as_ref().filter(|_| !is_back && (entered.is_ok() || entered == Err(Refusal::ServerFull))) {
+        let players = server.rooms().count().1;
+        reports.counts(players, entered.is_err());
+    }
     if matches!(entered, Err(Refusal::WrongPassword)) || (guessed && entered == Err(Refusal::ServerLocked)) {
         server.addresses.wrong_guess(from, Instant::now());
     }
