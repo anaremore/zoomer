@@ -742,15 +742,24 @@ fn sunflowers(m: &mut Shape) {
             let shade = usize::from(scatter(row * 31 + i, 500) > 0.5);
             let (a, b) = (line(i), line(i + 1));
             for k in 0..4 {
-                // Leaves behind the heads that stand on their own, and only yellow farther up.
-                let front = if row < 2 && i >= 0 { [0x5F8440, 0x587A3C] } else { [0xF7BE36, 0xF2B52E] };
-                let color = [STEMS, front[shade], [0xE39F22, 0xE9A828][shade], STEMS][k];
+                let color = [STEMS, [0x5F8440, 0x587A3C][shade], [0x6A9044, 0x628740][shade], STEMS][k];
                 m.quad(b[k], a[k], a[k + 1], b[k + 1], color);
+            }
+            // Heads all over it, as from low down one looks along the rows. In front of the first two stand better ones.
+            for n in 0..16 {
+                let r = |k: i32| scatter(row * 977 + i * 16 + n, k + 580);
+                let (across, along) = (n % 4, ((n / 4) as f32 + 0.15 + r(0) * 0.7) / 4.0);
+                if across == 0 && row < 2 && i >= 0 {
+                    continue;
+                }
+                let on = |l: &[Vec3; 5]| if across == 0 { l[1].lerp(l[2], 0.65) } else { l[2].lerp(l[3], (across as f32 - 0.8 + r(1) * 0.5) / 3.0) };
+                let turn = Quat::from_rotation_y(-0.75 + (r(2) - 0.5) * 0.7) * Quat::from_rotation_x(-0.45 - r(3) * 0.3);
+                bloom(m, on(&a).lerp(on(&b), along) + Vec3::Y * (0.3 + r(4) * 0.35), turn, 0.85 + r(5) * 0.3);
             }
         }
         for (p, front) in [(line(-1), true), (line(PARTS), false)] {
             for i in 1..p.len() - 1 {
-                let color = if i == 2 { 0xF2B52E } else { STEMS };
+                let color = if i == 2 { 0x628740 } else { STEMS };
                 if front { m.tri(p[0], p[i + 1], p[i], color) } else { m.tri(p[i], p[i + 1], p[0], color) };
             }
         }
@@ -807,6 +816,22 @@ fn sunflower(m: &mut Shape, at: Vec3, turn: Quat, big: f32) {
         for k in 1..n - 1 {
             m.tri(p(0), p(k), p(k + 1), color);
         }
+    }
+}
+
+/// The same for the rows behind, in one piece.
+fn bloom(m: &mut Shape, at: Vec3, turn: Quat, big: f32) {
+    const PETALS: i32 = 10;
+    let p = |k: i32, n: i32, out: f32, far: f32| {
+        let (sin, cos) = (k as f32 / n as f32 * TAU).sin_cos();
+        at + turn * (v(cos * out, sin * out, far) * big)
+    };
+    for k in 0..PETALS * 2 {
+        let out = |k: i32| if k % 2 == 0 { 1.0 } else { 0.76 };
+        m.tri(at, p(k, PETALS * 2, out(k), 0.0), p(k + 1, PETALS * 2, out(k + 1), 0.0), if k % 4 < 2 { 0xFFD149 } else { 0xF7BE36 });
+    }
+    for k in 1..6 {
+        m.tri(p(0, 7, 0.44, 0.08), p(k, 7, 0.44, 0.08), p(k + 1, 7, 0.44, 0.08), 0x7A4A2C);
     }
 }
 

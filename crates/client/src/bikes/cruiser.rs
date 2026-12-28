@@ -36,6 +36,7 @@ pub fn make() -> Make {
         tucks: 0.12,
         scale: 0.88,
         rests: [(0.43, 1.13), (0.30, 0.42)],
+        drags: Some((0.237, 1.282)),
         bench: Bench {
             engine: v(0.16, 0.52, -0.13),
             chain: v(0.20, 0.37, 0.30),

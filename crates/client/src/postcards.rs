@@ -51,7 +51,8 @@
 //!   clip begins: 7 loses, 8 is good, 10 a jackpot and 11 small. With 9 it is a hand of poker. `pulls=0.3`: they do
 //!   so that many seconds into the clip. From 12 to 15 it is Top Dollah: 12 is his jackpot, 15 gives the stake back,
 //!   and 13 and 14 are three keys. He is hit 6 and 10 seconds after the pull, up into his garage or back down, so
-//!   `pulls=-5` shows the open driveway with its first choice, `pulls=-7` how he rolls, and `pulls=-9` the second one
+//!   `pulls=-5` shows the open driveway with its first choice, `pulls=-7` how he rolls, and `pulls=-9` the second one.
+//!   With 10 everybody has the jackpot, to see it on several machines, and with 16 only the player, as in a real game
 //! - `job=1,2`: at the mall, the odd job of the first, second, third or fourth day, and how much of it is done.
 //!   0 is before Phil has told us. With `talk` he says what it is
 //! - `dj=1`: at the mall, the note about the song that begins, and with 2 the list of DJ Mulligan
@@ -519,7 +520,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             } else if card.table > 3 {
                 // Three albatrosses for the player, and nothing for whoever sits beside them.
                 room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], ..default() }).collect();
-                if card.table > 11 {
+                if (12..16).contains(&card.table) {
                     use protocol::slots::{DRIVE, PUTT, Roll, rolls};
                     let since = rack.frame as f32 / RATE as f32 - card.after - card.pulls.unwrap_or(if card.clip > 0.0 { 0.0 } else { -2.9 });
                     let play = &mut room.slots[0];
@@ -535,7 +536,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
                     }
                 } else if card.table > 6 {
                     let pulled = rack.frame as f32 > (card.after + card.pulls.unwrap_or(if card.clip > 0.0 { -2.0 } else { -2.9 })) * RATE as f32;
-                    let stops = match card.table { 7 => [1, 3, 7], 8 => [3, 8, 12], 10 => [0, 0, 0], _ => [0, 0, 3] };
+                    let stops = match card.table { 7 => [1, 3, 7], 8 => [3, 8, 12], 10 | 16 => [0, 0, 0], _ => [0, 0, 3] };
                     // The jackpot is for everybody, to see it on several kinds of machines.
                     for play in room.slots.iter_mut().take(if card.table == 10 { 4 } else { 1 }) {
                         (play.stops, play.pull) = (stops, 99 + u32::from(pulled));
