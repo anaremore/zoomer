@@ -21,9 +21,6 @@ use crate::{
     signs::disk,
 };
 
-/// Nobody can lose more than this in one evening, which is over so many seconds after its first hand.
-const LIMIT: u32 = 2_000;
-const EVENING: u64 = 12 * 3600;
 /// For whoever has nothing left, once in so many seconds.
 const GIFT: u32 = 300;
 const AGAIN: u64 = 20 * 3600;
@@ -35,31 +32,21 @@ pub const CLOSES: &str = "The meet closes after the hands at the tables";
 const MACHINES: usize = CHAIRS + poker::SEATS;
 const DOLLAH: usize = MACHINES + casino::DOLLAH;
 
-/// What the game remembers about the player's evening. It is kept in the settings, like the points themselves.
+/// What the game remembers about the player's evenings. It is kept in the settings, like the points themselves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Evening {
-    /// When it began, and when the house last gave them something, in seconds since 1970.
-    since: u64,
+    /// When the house last gave them something, in seconds since 1970.
     gift: u64,
-    /// Lost since then, less what was won.
-    lost: u32,
 }
 
 impl Evening {
+    /// The gift is in the middle. Around it was what they had lost, when there was still a limit for that.
     pub fn to_text(self) -> String {
-        format!("{} {} {}", self.since, self.gift, self.lost)
+        format!("0 {} 0", self.gift)
     }
 
     pub fn from_text(text: &str) -> Self {
-        let mut all = text.split_whitespace().map(|w| w.parse::<u64>().unwrap_or(0));
-        let mut next = || all.next().unwrap_or(0);
-        Self { since: next(), gift: next(), lost: next().min(LIMIT.into()) as u32 }
-    }
-
-    /// What may still be lost today.
-    fn left(&self, now: u64) -> u32 {
-        // A clock that was set back is not a way to begin a new one.
-        if now >= self.since.saturating_add(EVENING) { LIMIT } else { LIMIT.saturating_sub(self.lost) }
+        Self { gift: text.split_whitespace().nth(1).and_then(|w| w.parse().ok()).unwrap_or(0) }
     }
 }
 
@@ -67,23 +54,9 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// The most that the player can have on the table.
-fn most(settings: &Settings, now: u64) -> u32 {
-    settings.style_points.min(settings.evening.left(now))
-}
-
 /// Pays, or takes.
-fn settle(settings: &mut Settings, paid: i32, now: u64) {
-    if now >= settings.evening.since.saturating_add(EVENING) {
-        (settings.evening.since, settings.evening.lost) = (now, 0);
-    }
-    if paid >= 0 {
-        settings.style_points = settings.style_points.saturating_add(paid as u32);
-        settings.evening.lost = settings.evening.lost.saturating_sub(paid as u32);
-    } else {
-        settings.style_points = settings.style_points.saturating_sub(paid.unsigned_abs());
-        settings.evening.lost = (settings.evening.lost + paid.unsigned_abs()).min(LIMIT);
-    }
+fn settle(settings: &mut Settings, paid: i32) {
+    settings.style_points = settings.style_points.saturating_add_signed(paid);
 }
 
 /// How hands ended that the player didn't see end.
@@ -100,8 +73,7 @@ pub fn ended(hands: &[i32]) -> String {
 
 /// The house helps whoever can't pay for a single hand. Whether it would now.
 fn gives(settings: &Settings, now: u64) -> bool {
-    let broke = settings.style_points < u32::from(LEAST) && settings.evening.left(now) >= GIFT;
-    broke && now >= settings.evening.gift.saturating_add(AGAIN)
+    settings.style_points < u32::from(LEAST) && now >= settings.evening.gift.saturating_add(AGAIN)
 }
 
 fn gift(settings: &mut Settings, now: u64) -> bool {
@@ -115,13 +87,9 @@ fn gift(settings: &mut Settings, now: u64) -> bool {
 
 /// With how much the player would sit down at poker, or why they can't.
 fn brings(settings: &Settings, now: u64) -> Result<u32, String> {
-    let (points, left) = (settings.style_points, settings.evening.left(now));
+    let points = settings.style_points;
     let given = if gives(settings, now) { GIFT } else { 0 };
-    holdem::brings((points + given).min(left)).ok_or_else(|| match left {
-        _ if points < holdem::TAKES => format!("Poker takes {} points, and you have {points}", holdem::TAKES),
-        0 => no_more(points, holdem::TAKES),
-        _ => format!("Poker takes {} points, and you can only lose {left} more tonight", holdem::TAKES),
-    })
+    holdem::brings(points + given).ok_or_else(|| format!("Poker takes {} points, and you have {points}", holdem::TAKES))
 }
 
 /// Seconds from one pull to the next. The server counts from when it hears of one, so a little is left over.
@@ -231,10 +199,10 @@ impl Playing {
     }
 
     /// Pays, or takes, but never more than was put down.
-    fn pay(&mut self, settings: &mut Settings, paid: i32, now: u64) {
+    fn pay(&mut self, settings: &mut Settings, paid: i32) {
         let paid = paid.max(-(self.risk.min(i32::MAX as u32) as i32));
         self.risk = self.risk.saturating_add_signed(paid);
-        settle(settings, paid, now);
+        settle(settings, paid);
     }
 
     /// Where the server has them, if it is known, and whether the connection is gone. Returns the stool that they have to get
@@ -280,7 +248,7 @@ impl Playing {
     /// Takes and pays for the machine as it stands now, each pull and each bonus once. `None` is for whoever got up, and
     /// for the end of the meet or of the session: they get what they were last told. While the line is only lost the room
     /// stays as it was, and so does the play.
-    fn at_machine(&mut self, play: Option<&slots::Play>, settings: &mut Settings, now: u64, dt: f32) {
+    fn at_machine(&mut self, play: Option<&slots::Play>, settings: &mut Settings, dt: f32) {
         let before = (self.spun, self.roll_age);
         self.spun += dt;
         self.counted += dt;
@@ -288,16 +256,16 @@ impl Playing {
             // The number at the machine when somebody sits down is of nobody's pull.
             if self.pull.replace(play.pull).is_some() {
                 if let Some(due) = self.due.take() {
-                    self.pay(settings, due as i32, now);
+                    self.pay(settings, due as i32);
                 }
                 self.said.clear();
-                self.pay(settings, -(slots::STAKE as i32), now);
+                self.pay(settings, -(slots::STAKE as i32));
                 self.owes = Some(play.pull);
                 (self.due, self.won, self.spun) = (Some(slots::pays(play.machine.into(), play.stops) * slots::STAKE), None, 0.0);
             }
         }
         if (self.spun > reels::SEEN || play.is_none()) && let Some(due) = self.due.take() {
-            self.pay(settings, due as i32, now);
+            self.pay(settings, due as i32);
             (self.won, self.counted) = (Some(due), self.spun - reels::SEEN);
             // The bunker and the driveway have their own words.
             let line = play.filter(|p| p.bonus().is_none()).and_then(|p| characters::remark(p.machine.into(), p.pull, p.stops, due / slots::STAKE));
@@ -308,7 +276,7 @@ impl Playing {
         // What it brought is paid once it closes, also if nobody saw that. Whoever gets up before has what they were last told.
         let ended = play.and_then(|p| p.last).or(self.bonus.filter(|_| play.is_none()));
         if let Some((pull, stakes)) = ended && self.owes.take_if(|p| *p == pull).is_some() {
-            self.pay(settings, (stakes * slots::STAKE) as i32, now);
+            self.pay(settings, (stakes * slots::STAKE) as i32);
             // His sign has begun with it when he stopped. The bunker has shown all of it before.
             (self.won, self.counted) = (Some(stakes * slots::STAKE), if self.roll.is_some() { self.roll_age - reels::ROLLING } else { 60.0 });
         }
@@ -364,14 +332,13 @@ fn quit(mut exit: MessageReader<AppExit>, session: Res<Session>, mut settings: R
     if exit.read().next().is_none() {
         return;
     }
-    let now = now();
     // As everywhere else, a broken line costs nothing.
     let stake = me.open.take().filter(|_| !session.reconnecting).map(|stake| -stake);
     let due = me.due.take().map(|due| due as i32);
     let owes = me.owes.take();
     let bonus = me.bonus.take().filter(|b| owes == Some(b.0)).map(|b| (b.1 * slots::STAKE) as i32);
     for paid in [stake, due, bonus].into_iter().flatten() {
-        me.pay(&mut settings, paid, now);
+        me.pay(&mut settings, paid);
     }
 }
 
@@ -507,11 +474,11 @@ pub fn play(
     let (pad_left, pad_right) = (newly(3), newly(1));
     me.held = ways;
     // Money first, whatever else is going on.
-    me.at_machine(play, &mut settings, now, dt);
+    me.at_machine(play, &mut settings, dt);
     let mut missed = Vec::new();
     // The host has closed the meet, and the server says how the hands ended. The lobby says it as well.
     for hand in session.room.as_ref().map_or(Vec::new(), |r| me.news_after(&r.settled)) {
-        me.pay(&mut settings, hand.paid, now);
+        me.pay(&mut settings, hand.paid);
         if session.status == Status::Playing || session.arrives {
             missed.push(hand.paid);
         }
@@ -523,7 +490,7 @@ pub fn play(
     };
     for (which, last) in [table.map(|t| &t.last), poker.map(|t| &t.last)].into_iter().enumerate() {
         for hand in last.map_or(Vec::new(), |last| me.news(which, last, you)) {
-            me.pay(&mut settings, hand.paid, now);
+            me.pay(&mut settings, hand.paid);
             if seen != Some((which, hand.round)) {
                 missed.push(hand.paid);
             }
@@ -556,7 +523,7 @@ pub fn play(
     } else if let Some(stake) = me.open.take() {
         // Whoever walks out of the casino in the middle of a hand leaves the chips there. A broken line costs nothing.
         if session.room.is_none() && session.error.is_none() {
-            me.pay(&mut settings, -stake, now);
+            me.pay(&mut settings, -stake);
         }
     }
     if session.room.is_none() {
@@ -655,7 +622,7 @@ pub fn play(
             }
             return;
         }
-        if (takes || clicked.is_some()) && me.wait == 0.0 && me.due.is_none() && me.spun > PULL && most(&settings, now) >= slots::STAKE {
+        if (takes || clicked.is_some()) && me.wait == 0.0 && me.due.is_none() && me.spun > PULL && settings.style_points >= slots::STAKE {
             let wish = Request::Slots(slots::Wish::Pull);
             me.puts_down(&wish, table, you);
             requests.write(wish);
@@ -677,7 +644,7 @@ pub fn play(
         return;
     }
     let Some(t) = table else { return };
-    let most = most(&settings, now);
+    let most = settings.style_points;
     let wish = match t.stage {
         Stage::Bets if me.chair.and_then(|i| t.chairs[i].as_ref()).is_some_and(|c| c.bet == 0) => {
             let top = (most.min(MOST.into()) as u16) / STEP * STEP;
@@ -1229,9 +1196,8 @@ fn board(
             }
         }
     }
-    let now = now();
     let names = Names::new(&controls, &settings, &key_names);
-    let bar = Bar { closes: closes(&session), ..Bar::new(&me, &settings, names, controls.device, now) };
+    let bar = Bar { closes: closes(&session), ..Bar::new(&me, &settings, names, controls.device) };
     let seat = me.chair.and_then(|c| c.checked_sub(CHAIRS)).filter(|_| !menu.open);
     let machine = me.chair.is_some_and(|c| c >= MACHINES) && !menu.open;
     let want = match (table, holdem::table(&game, &session).zip(seat.filter(|s| *s < poker::SEATS))) {
@@ -1274,15 +1240,13 @@ struct Bar<'a> {
     me: &'a Playing,
     names: Names<'a>,
     device: Device,
-    most: u32,
     points: u32,
-    limit: u32,
     closes: bool,
 }
 
 impl<'a> Bar<'a> {
-    fn new(me: &'a Playing, settings: &'a Settings, names: Names<'a>, device: Device, now: u64) -> Self {
-        Self { me, names, device, most: most(settings, now), points: settings.style_points, limit: settings.evening.left(now), closes: false }
+    fn new(me: &'a Playing, settings: &'a Settings, names: Names<'a>, device: Device) -> Self {
+        Self { me, names, device, points: settings.style_points, closes: false }
     }
 
     fn sides(self) -> String {
@@ -1338,7 +1302,7 @@ impl<'a> Bar<'a> {
         if self.closes {
             return all.kids([paper(medium(CLOSES, 18.0, WORDS))]);
         }
-        all.kids([paper(medium(format!("{} style points     {} left to lose tonight", crate::finale::thousands(self.points), crate::finale::thousands(self.limit)), 18.0, DIM))])
+        all.kids([paper(medium(format!("{} style points", crate::finale::thousands(self.points)), 18.0, DIM))])
     }
 }
 
@@ -1373,10 +1337,7 @@ fn poker_page(t: &poker::Table, at: usize, bar: Bar, session: &Session, tick: u3
 }
 
 /// Why nothing can be bet.
-fn no_more(points: u32, least: u32) -> String {
-    let why = if points < least { "No points left. The road pays better anyway" } else { "That's the limit for this evening. Go do a donut outside" };
-    why.into()
-}
+const BROKE: &str = "No points left. The road pays better anyway";
 
 fn machine_page(bar: Bar, tick: u32) -> El {
     let me = bar.me;
@@ -1404,8 +1365,8 @@ fn machine_page(bar: Bar, tick: u32) -> El {
         });
         return bar.show(format!("{asks}{}", left(roll.until)), clubs.collect(), format!("{} Choose     {} Hit him", bar.sides(), bar.confirm()), true);
     }
-    if me.due.is_none() && bar.most < slots::STAKE {
-        return bar.show(no_more(bar.points, slots::STAKE), Vec::new(), String::new(), true);
+    if me.due.is_none() && bar.points < slots::STAKE {
+        return bar.show(BROKE.into(), Vec::new(), String::new(), true);
     }
     let counts = me.won.is_some_and(|points| points > 0 && glass::counts(me.counted, points / slots::STAKE));
     // Nor does what one has give it away.
@@ -1426,14 +1387,14 @@ fn machine_page(bar: Bar, tick: u32) -> El {
 
 fn page(t: &Table, you: u8, bar: Bar, tick: u32) -> El {
     let mine = t.chair_of(you).and_then(|c| t.chairs[c].as_ref());
-    let (me, most) = (bar.me, bar.most);
+    let (me, most) = (bar.me, bar.points);
     let (sides, confirm) = (bar.sides(), bar.confirm());
     let seconds = seconds(t.until, tick).map_or(String::new(), |s| format!("{s}"));
     let leaves = mine.is_some_and(|c| c.hands.is_empty()) || t.stage == Stage::Bets;
     let (title, row, hint): (String, Vec<El>, String) = match t.stage {
         Stage::Bets if mine.is_some_and(|c| c.bet == 0) => {
             if most < LEAST.into() {
-                (no_more(bar.points, LEAST.into()), Vec::new(), String::new())
+                (BROKE.into(), Vec::new(), String::new())
             } else {
                 let bet = u32::from(me.bet.max(LEAST));
                 (format!("Your bet   {seconds}"), vec![chip(LESS, "-".into(), me.over == Some(LESS) && bet > LEAST.into(), bet > LEAST.into()), chip(0, format!("{bet}"), true, true), chip(MORE, "+".into(), me.over == Some(MORE) && bet < most.min(MOST.into()), bet < most.min(MOST.into()))], format!("{sides} Change it     {confirm} Play"))
@@ -1485,37 +1446,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_evening_has_a_limit_and_the_house_helps_once() {
-        let mut s = Settings { style_points: 2_600, ..Settings::default() };
+    fn the_house_helps_whoever_has_nothing_left_once() {
+        let mut s = Settings { style_points: 5_000, ..Settings::default() };
         let t = 1_000_000_000;
-        settle(&mut s, -1_500, t);
-        settle(&mut s, 200, t + 10);
-        assert_eq!((s.style_points, most(&s, t + 20)), (1_300, 700));
-        settle(&mut s, -700, t + 30);
-        assert_eq!((most(&s, t + 40), gift(&mut s, t + 40)), (0, false));
-        assert_eq!(Evening::from_text(&s.evening.to_text()), s.evening);
-        // The next one begins with the first hand after this one is over.
-        assert_eq!(most(&s, t + EVENING), 600);
-        s.style_points = 20;
-        assert!(gift(&mut s, t + EVENING) && !gift(&mut s, t + EVENING + 60));
+        settle(&mut s, -4_980);
+        assert!(gift(&mut s, t) && !gift(&mut s, t + 60));
         assert_eq!(s.style_points, 320);
+        settle(&mut s, -320);
+        assert_eq!((gift(&mut s, t + AGAIN - 1), gift(&mut s, t + AGAIN)), (false, true));
+        // Files from when there was a limit remember the gift, too.
+        assert_eq!(Evening::from_text(&s.evening.to_text()), s.evening);
+        assert_eq!(Evening::from_text("1798000000 1797000000 850"), Evening { gift: 1_797_000_000 });
     }
 
     #[test]
     fn nobody_loses_more_than_they_have_put_down() {
         let new = || (Settings { style_points: 5_000, ..Settings::default() }, Playing::default());
-        let t = 1_000_000_000;
         // Whoever has never played pays for nothing.
         let (mut s, mut me) = new();
-        me.pay(&mut s, -4_000_000, t);
+        me.pay(&mut s, -4_000_000);
         for pull in [7, 8, 9] {
-            me.at_machine(Some(&slots::Play { pull, stops: [1, 2, 3], ..default() }), &mut s, t, 0.1);
+            me.at_machine(Some(&slots::Play { pull, stops: [1, 2, 3], ..default() }), &mut s, 0.1);
         }
-        assert_eq!((s.style_points, s.evening.lost), (5_000, 0));
+        assert_eq!(s.style_points, 5_000);
         // At poker it is what they brought and what they have won with it.
         let (mut s, mut me) = new();
         me.puts_down(&Request::Poker(poker::Wish::Sit(0, 1_000)), None, 0);
-        [500, -900, -4_000_000].into_iter().for_each(|paid| me.pay(&mut s, paid, t));
+        [500, -900, -4_000_000].into_iter().for_each(|paid| me.pay(&mut s, paid));
         assert_eq!(s.style_points, 4_000);
         // A bet that was doubled, and a smaller one that came too late. The meet was closed before they saw how it ended.
         let (mut s, mut me) = new();
@@ -1524,7 +1481,7 @@ mod tests {
             me.puts_down(&Request::Table(wish), Some(&table), 0);
         }
         for hand in me.news_after(&[Settled { round: 3, paid: -200 }]) {
-            me.pay(&mut s, hand.paid, t);
+            me.pay(&mut s, hand.paid);
         }
         assert_eq!((s.style_points, me.risk), (4_800, 0));
     }
@@ -1556,8 +1513,8 @@ mod tests {
         let mut me = Playing { risk: 1_000, ..Playing::default() };
         let quiet = Play { player: 0, machine: casino::DOLLAH as u8, pull: 7, stops: [0, 1, 2], ..Play::default() };
         let mut sees = |play: Option<Play>, dt: f32| {
-            me.at_machine(play.as_ref(), &mut s, 1_000_000_000, dt);
-            me.at_machine(play.as_ref(), &mut s, 1_000_000_000, 0.0);
+            me.at_machine(play.as_ref(), &mut s, dt);
+            me.at_machine(play.as_ref(), &mut s, 0.0);
             s.style_points
         };
         let at = |pull: u32, hits: u8, at: u8| Some(Play { pull, stops: [2, 1, 1], roll: Some(Roll { hits, at, from: at, hard: false, until: 0 }), ..quiet });

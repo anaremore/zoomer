@@ -1,7 +1,7 @@
 // Drawn smoke, glints and sparks. See `epic/puffs.rs`, and `paper.wesl` for their shapes.
 import bevy_pbr::render::mesh_view_bindings as view_bindings;
 import zoomer::shaders::look::{look, haze_color};
-import zoomer::shaders::paper::{Paper, age_of, cloud, is_paper, kind_of, unfold};
+import zoomer::shaders::paper::{Paper, age_of, cloud, gleam, is_paper, kind_of, unfold};
 
 @vertex
 fn vertex(
@@ -38,6 +38,11 @@ fn fragment(in: Paper) -> @location(0) vec4<f32> {
     } else if kind < 1.5 {
         let d = pow(abs(in.uv.x) + 0.0001, 0.5) + pow(abs(in.uv.y) + 0.0001, 0.5);
         color = mix(vec3<f32>(1.0, 0.98, 0.90), color, smoothstep(0.35, 0.75, d));
+    } else if kind > 2.5 {
+        // Three flat tones, from cream in the middle to its own at the tips.
+        let d = gleam(in.uv);
+        color = mix(vec3<f32>(1.0, 0.80, 0.27), color, smoothstep(0.80, 0.82, d));
+        color = mix(vec3<f32>(1.0, 0.98, 0.88), color, smoothstep(0.62, 0.64, d));
     } else {
         // A flake of fire: a hot middle and a colored edge.
         let d = abs(in.uv.x) * 1.15 + abs(in.uv.y);

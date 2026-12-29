@@ -35,6 +35,15 @@ fn cloud(p: vec2<f32>, seed: f32) -> f32 {
     return most;
 }
 
+// How far out on a gleam this is, 1 at its edge: two long rays, two shorter ones and four stubs between them.
+fn gleam(p: vec2<f32>) -> f32 {
+    let a = abs(p) + 0.0001;
+    let b = abs(vec2<f32>(p.x + p.y, p.x - p.y)) * 0.7071 + 0.0001;
+    let long = pow(a.x * 1.55, 0.44) + pow(a.y, 0.44);
+    let short = (pow(b.x, 0.5) + pow(b.y, 0.5)) * 1.55;
+    return min(long, short);
+}
+
 fn kind_of(in: Paper) -> f32 {
     return floor(in.what.x * 0.5);
 }
@@ -57,6 +66,10 @@ fn is_paper(in: Paper) -> bool {
     } else if kind < 1.5 {
         // Four points.
         if pow(abs(in.uv.x) + 0.0001, 0.5) + pow(abs(in.uv.y) + 0.0001, 0.5) > 0.97 {
+            return false;
+        }
+    } else if kind > 2.5 {
+        if gleam(in.uv) > 0.97 {
             return false;
         }
     } else if abs(in.uv.x) * 1.15 + abs(in.uv.y) > 0.97 {

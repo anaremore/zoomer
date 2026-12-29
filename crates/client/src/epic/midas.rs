@@ -20,6 +20,34 @@ use crate::{
 const LASTS: f32 = 4.5;
 const FULL: f32 = 64.0;
 
+/// Somewhere on the outside of something this large, where it catches the light.
+fn outside(puffs: &mut Puffs, wide: f32, high: f32, long: f32) -> Vec3 {
+    let (way, top) = (puffs.any_way(), puffs.chance() > 0.0);
+    let z = way.z * long * 0.94;
+    if top {
+        // The roof is in the middle, and the nose and the tail are lower. So is all of a bike: above it there is only its rider.
+        Vec3::new(way.x * wide * 0.75, high * if way.z.abs() < 0.4 && wide > 0.6 { 1.02 } else { 0.70 }, z)
+    } else {
+        Vec3::new(wide.copysign(way.x) * 1.04, high * (0.46 + 0.20 * way.y), z)
+    }
+}
+
+/// One gleam: most are small, and now and then there is a large one.
+fn gleam(puffs: &mut Puffs, at: Vec3, speed: Vec3) {
+    let (much, turn) = (puffs.chance().abs().powi(3), puffs.chance() * 0.35);
+    puffs.throw(Puff {
+        kind: Kind::Gleam,
+        at,
+        speed,
+        span: 0.34 + 0.30 * much,
+        size: (0.0, 0.20 + 0.40 * much),
+        color: 0xE58A12,
+        solid: 1.0,
+        turn,
+        ..default()
+    });
+}
+
 #[derive(Default)]
 pub struct Touched {
     since: f32,
@@ -57,16 +85,25 @@ pub fn touch(
             continue;
         }
         let spec = one.kind.spec();
-        if puffs.chance() * 0.5 + 0.5 < dt * 5.0 * calm {
-            let at = puffs.any_way() * Vec3::new(spec.half_width, spec.height * 0.4, spec.half_length);
+        if puffs.chance() * 0.5 + 0.5 < dt * 6.0 * calm {
+            let at = outside(&mut puffs, spec.half_width, spec.height, spec.half_length);
+            gleam(&mut puffs, one.car * at, one.moving());
+        }
+        // Dust of gold comes off the tail while it moves, but never as far back as the camera.
+        if one.speed > 6.0 && puffs.chance() * 0.5 + 0.5 < dt * 14.0 * calm {
+            let (way, turn) = (puffs.any_way(), puffs.chance());
+            let at = Vec3::new(way.x * spec.half_width, spec.height * (0.45 + 0.25 * way.y), spec.half_length);
             puffs.throw(Puff {
-                kind: Kind::Glint,
-                at: one.car * (at + Vec3::Y * spec.height * 0.6),
-                speed: one.moving(),
-                span: 0.45,
-                size: (0.0, 0.34),
-                color: 0xFFD658,
+                kind: Kind::Spark,
+                at: one.car * at,
+                speed: one.moving() * (1.0 - 3.0 / one.speed.max(15.0)) + way * 0.7 + Vec3::Y * 0.5,
+                rise: -1.6,
+                drag: 0.0,
+                span: 0.75,
+                size: (0.030, 0.0),
+                color: 0xF2A81D,
                 solid: 1.0,
+                turn,
                 ..default()
             });
         }
@@ -102,17 +139,10 @@ pub fn touch(
             None => _ = commands.entity(entity).insert(MeshTag::new(it.shown)),
         }
         if it.shown > 20 && *visible != Visibility::Hidden && puffs.chance() * 0.5 + 0.5 < dt * 9.0 * calm {
-            let (half, high) = (w.vehicle(body.0).map_or(1.0, |b| b.half_width), w.traffic.vehicles[body.0].kind.size().1);
-            let at = puffs.any_way() * Vec3::new(half, high * 0.4, 2.0);
-            puffs.throw(Puff {
-                kind: Kind::Glint,
-                at: *place * (at + Vec3::Y * high * 0.6),
-                span: 0.5,
-                size: (0.0, 0.5),
-                color: 0xFFD658,
-                solid: 1.0,
-                ..default()
-            });
+            let high = w.traffic.vehicles[body.0].kind.size().1;
+            let (wide, long, speed) = w.vehicle(body.0).map_or((1.0, 2.0, 0.0), |b| (b.half_width, b.half_length, b.vx.hypot(b.vs)));
+            let at = outside(&mut puffs, wide, high, long);
+            gleam(&mut puffs, *place * at, place.rotation * Vec3::NEG_Z * speed);
         }
     }
     gold.retain(|_, it| it.since < LASTS || it.shown > 0);
