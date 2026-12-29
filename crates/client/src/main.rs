@@ -154,6 +154,7 @@ static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use bevy::{
     app::AppExit,
     prelude::*,
+    render::{RenderPlugin, settings::{InstanceFlags, WgpuSettings}},
     window::{PrimaryWindow, WindowResolution},
 };
 use sim::{CarKind, Event, Mode, Move, Part, Phase, Road, World as Course, studio::Trick};
@@ -161,6 +162,15 @@ use sim::{CarKind, Event, Mode, Move, Part, Phase, Road, World as Course, studio
 use binds::Action;
 use callouts::{Callout, Kind};
 use settings::{MatchSetup, Screen, Settings};
+
+/// The engine has every draw checked on the way, because DirectX needs that. Elsewhere there is none, and it only takes time.
+fn graphics() -> WgpuSettings {
+    let mut settings = WgpuSettings::default();
+    if cfg!(not(any(windows, debug_assertions))) {
+        settings.instance_flags.remove(InstanceFlags::VALIDATION_INDIRECT_CALL);
+    }
+    settings
+}
 
 pub const SPACINGS: [(f32, &str); 4] = [
     (sim::SPACINGS[0], "light"),
@@ -866,6 +876,7 @@ fn main() -> AppExit {
                     }),
                     ..default()
                 })
+                .set(RenderPlugin { render_creation: graphics().into(), ..default() })
                 // SDL must be the only library that opens the wheel.
                 .disable::<bevy::gilrs::GilrsPlugin>(),
         )

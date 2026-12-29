@@ -60,6 +60,10 @@ const HEDGE: [Rgb; 2] = [0x3F6E58, 0x4C7F62];
 const WIDE: f32 = 4.0;
 const HIGH: f32 = 0.14;
 
+/// Parts of the ground, along the lot, and how long each is.
+const TILES: usize = 4;
+const TILE: f32 = (meet::TO - meet::FROM) / TILES as f32;
+
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
@@ -100,20 +104,28 @@ pub fn floor(x: f32, s: f32) -> f32 {
     if x.abs() > meet::HALF || !(meet::FROM..meet::TO).contains(&s) { HIGH } else { 0.0 }
 }
 
-/// Everything that stands still. All of the lot is one piece, as one sees nearly all of it from anywhere.
+/// Everything that stands still. The cars are pieces of their own: all in one with the ground, every part of the shadows
+/// would draw all of them again.
 pub fn build() -> Vec<Piece> {
     let mut lamps: Vec<Lamp> = meet::LAMPS.iter().map(|l| lamp((l.x, l.high, l.s), LAMPLIGHT_DIM, 0.45, 19.0)).collect();
     let pumps = (meet::PUMPS[0].x + meet::PUMPS[1].x) / 2.0;
     lamps.extend([-154.0, -146.0].map(|s| lamp((pumps, gas::CANOPY, s), 0xC9AE8C, 1.5, 12.0)));
-    let mut ground = ground();
     let mut mall = Shape::new();
     shops::mall(&mut mall, &mut lamps);
     let mut stands = Shape::new();
     yard::stands(&mut stands, &mut lamps);
     yard::lamps_and_trees(&mut stands);
     let around = around();
-    parked(Road::CarMeet, &mut ground);
-    vec![Piece { shape: ground, lamps, afar: &[] }, mall.into(), stands.into(), around.into()]
+    // Each part of the ground only asks the lamps that reach it.
+    let mut rest = ground();
+    let ground = (0..TILES).map(|i| {
+        let (from, to) = (meet::FROM + i as f32 * TILE, meet::FROM + (i + 1) as f32 * TILE);
+        let mut shape = Shape::new();
+        rest.take(|f| i + 1 == TILES || -(f.at[0].z + f.at[1].z + f.at[2].z) / 3.0 < to).iter().for_each(|f| shape.put(f));
+        let near = |l: &&Lamp| (from - l.reach - 4.0..to + l.reach + 4.0).contains(&-l.place.z);
+        Piece { shape, lamps: lamps.iter().filter(near).cloned().collect(), afar: &[] }
+    });
+    ground.chain([mall.into(), stands.into(), around.into()]).chain(cars(Road::CarMeet).map(Piece::from)).collect()
 }
 
 fn lamp((x, y, s): (f32, f32, f32), color: Rgb, wide: f32, reach: f32) -> Lamp {
@@ -129,7 +141,8 @@ fn ground() -> Shape {
     };
     m.surface(Surface::Wet);
     // The way out goes through the hedge to the street.
-    flat(&mut m, (-half, half), (from, to), 0.0, ASPHALT);
+    let tiles = (0..TILES).map(|i| (from + i as f32 * TILE, from + (i + 1) as f32 * TILE));
+    tiles.clone().for_each(|s| flat(&mut m, (-half, half), s, 0.0, ASPHALT));
     flat(&mut m, (-6.5, 6.5), (from - 7.0, from), 0.0, ASPHALT);
     // Where they have mended it.
     for i in 0..26 {
@@ -185,7 +198,7 @@ fn ground() -> Shape {
     // Sidewalks, with a curb the color of taxis in front of the doors.
     for side in [-1.0f32, 1.0] {
         let (a, b) = (side * half, side * (half + WIDE));
-        flat(&mut m, (a.min(b), a.max(b)), (from, to), HIGH, WALK);
+        tiles.clone().for_each(|s| flat(&mut m, (a.min(b), a.max(b)), s, HIGH, WALK));
     }
     flat(&mut m, (-half - WIDE, half + WIDE), (to, to + WIDE), HIGH, WALK);
     m.lit();
@@ -231,10 +244,6 @@ fn all(road: Road) -> Vec<(CarKind, Transform)> {
     });
     let open = open.iter().map(|&(kind, x, s, way)| (kind, stand(x, 0.0, s, if way > 0.0 { 0.0 } else { PI })));
     rows.chain(open).collect()
-}
-
-fn parked(road: Road, m: &mut Shape) {
-    cars(road).for_each(|car| _ = m.add(&car, Transform::IDENTITY));
 }
 
 /// Each of them where it stands, with what lies under it.

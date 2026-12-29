@@ -103,6 +103,19 @@ pub fn rolling(mut m: Shape, wheels: Vec<(Vec3, Shape)>) -> Shape {
     m
 }
 
+/// From how far away (m) on something in the traffic is drawn simpler, and by how much its corners may move for that. It is a
+/// pixel or two on a large screen: most of the traffic is that far away, and all of it together was most of what is drawn.
+pub const AFAR: [(f32, f32); 2] = [(110.0, 0.08), (350.0, 0.3)];
+
+pub fn afar(whole: &Shape) -> [Shape; 2] {
+    // The near one first, so the other has less to look at.
+    let mut last = whole.clone();
+    AFAR.map(|(_, apart)| {
+        last = last.merged(apart).seen(apart * 0.75);
+        last.clone()
+    })
+}
+
 /// A whole vehicle with its wheels, as it stands on the road.
 pub fn shape(kind: Kind, color: u32) -> Shape {
     rolling(bare(kind, color), wheels(kind, color))
@@ -649,6 +662,17 @@ pub fn room(kind: CarKind) -> (f32, f32, f32, f32) {
 mod tests {
     use super::*;
     use crate::{shop::Wear, trim};
+
+    #[test]
+    fn traffic_is_simpler_from_afar() {
+        for kind in [Kind::Car, Kind::Van, Kind::Truck, Kind::Taxi, Kind::Dumper] {
+            for style in [0, 5] {
+                let whole = shape(kind, style);
+                let [near, far] = afar(&whole).map(|it| it.triangles());
+                assert!(near * 3 < whole.triangles() * 2 && far * 3 < whole.triangles(), "{kind:?} {style}: {} {near} {far}", whole.triangles());
+            }
+        }
+    }
 
     /// None may be part of the body as well, or there would be one that stands still inside the one that turns.
     #[test]

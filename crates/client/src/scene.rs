@@ -18,6 +18,7 @@ use sim::{
 };
 
 use crate::{
+    exact::aside,
     film::Aside,
     lot::casino::table,
     Burst, Game,
@@ -184,6 +185,11 @@ pub struct Look {
     pub ink: Handle<Ink>,
     /// By kind and `rides::style`. Players' own cars are added as they turn up.
     pub bodies: HashMap<(Kind, u32), Handle<Mesh>>,
+    /// What rolls in the traffic whole and as in `rides::AFAR`, by each of them.
+    afar: HashMap<AssetId<Mesh>, [Handle<Mesh>; 3]>,
+    /// Those whose simpler ones are still to be made, and the one it is about just now.
+    whole: Vec<(Kind, u32)>,
+    simpler: Option<((Kind, u32), Task<[Mesh; 2]>)>,
     pink: Handle<Mesh>,
     cream: Handle<Mesh>,
     scrap: Handle<Mesh>,
@@ -249,7 +255,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, crate::cluster::shows, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, (crate::spiral::animate, crate::spiral::animate_night).chain(), crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, in_front).chain(), aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, crate::cluster::shows, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, (crate::spiral::animate, crate::spiral::animate_night).chain(), crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, in_front, from_afar).chain(), aim_line).chain().in_set(Draw),
         )
         // The credits of Movie Studio are written in `Draw`, and name the players.
         .add_systems(Update, crate::film::hide_names.after(Draw).in_set(crate::clips::Cast))
@@ -895,7 +901,9 @@ fn setup(
         .chain([Kind::Car, Kind::Van, Kind::Truck].into_iter().flat_map(|kind| (0..rides::PROPS).map(move |n| (kind, sim::studio::PROP + n))))
         .chain([(Kind::Taxi, 0), (Kind::Dumper, 0)]);
     let built = build_all(all.clone().map(|(kind, style)| move || rides::shape(kind, style).build()));
-    let bodies = all.zip(built.into_iter().map(|mesh| meshes.add(mesh))).collect();
+    let bodies = all.clone().zip(built.into_iter().map(|mesh| meshes.add(mesh))).collect();
+    // The body of a legend is a thing of its own, and there is only one.
+    let whole = all.filter(|(kind, _)| !matches!(kind, Kind::Legend(_))).collect();
     commands.insert_resource(Look {
         sky,
         road: meshes.add(road_chunk().build()),
@@ -911,6 +919,9 @@ fn setup(
         }),
         ink,
         bodies,
+        afar: default(),
+        whole,
+        simpler: None,
         pink,
         cream,
         scrap,
@@ -2277,6 +2288,45 @@ fn in_front(game: Res<Game>, eye: Single<&Transform, (With<Eye>, Without<BallMar
     if let Some(share) = over(game.world.road).iter().filter_map(hides).min_by(f32::total_cmp) {
         marker.translation = eye.translation.lerp(sight, share);
         marker.scale *= share;
+    }
+}
+
+/// Takes simpler shapes for the traffic that is far away. Whatever others gave it, such as dents or an open door, stays.
+fn from_afar(
+    mut look: ResMut<Look>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut hurry: Local<Option<bool>>,
+    eye: Single<(&Transform, &Projection), With<Eye>>,
+    mut bodies: Query<(&Transform, &Visibility, &mut Mesh3d), (With<TrafficBody>, Without<Eye>)>,
+) {
+    let mut keep = |look: &mut Look, which, [near, far]: [Mesh; 2]| {
+        let versions = [look.bodies[&which].clone(), meshes.add(near), meshes.add(far)];
+        look.afar.extend(versions.each_ref().map(|it| (it.id(), versions.clone())));
+    };
+    let simple = |(kind, style)| rides::afar(&rides::shape(kind, style)).map(|it| it.build());
+    if *hurry.get_or_insert_with(|| std::env::args().any(|a| a == "--offscreen")) {
+        // Pictures that are compared have to come out the same each time.
+        let all = std::mem::take(&mut look.whole);
+        let made = build_all(all.iter().map(|&which| move || simple(which)));
+        all.into_iter().zip(made).for_each(|(which, it)| keep(&mut look, which, it));
+    } else if let Some((which, task)) = look.simpler.take_if(|(_, task)| task.is_finished()) {
+        keep(&mut look, which, block_on(task));
+    } else if look.simpler.is_none() && let Some(which) = look.whole.pop() {
+        // One after the other, as courses are laid by the same threads. It takes half a minute, and until then they are drawn whole.
+        look.simpler = Some((which, aside(async move { simple(which) })));
+    }
+    let (eye, lens) = *eye;
+    // Through a long lens everything is closer.
+    let zoom = if let Projection::Perspective(lens) = lens { (lens.fov / 2.0).tan() / 30f32.to_radians().tan() } else { 1.0 };
+    for (place, shown, mut mesh) in &mut bodies {
+        let Some(versions) = look.afar.get(&mesh.id()).filter(|_| *shown != Visibility::Hidden) else { continue };
+        let now = versions.iter().position(|it| *it == mesh.0).unwrap_or(0);
+        let far = place.translation.distance(eye.translation) * zoom.min(1.0);
+        // Not back and forth for one that stays that far ahead.
+        let want = rides::AFAR.iter().enumerate().filter(|&(i, &(from, _))| far > if now > i { from * 0.93 } else { from }).count();
+        if want != now {
+            mesh.0 = versions[want].clone();
+        }
     }
 }
 

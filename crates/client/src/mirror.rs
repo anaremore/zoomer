@@ -5,7 +5,7 @@ use bevy::{
     asset::{RenderAssetUsages, embedded_asset},
     camera::RenderTarget,
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
-    light::{NotShadowCaster, cluster::ClusterConfig, ShadowFilteringMethod},
+    light::{Cascades, NotShadowCaster, SimulationLightSystems, cluster::ClusterConfig, ShadowFilteringMethod},
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
     render::render_resource::{AsBindGroup, TextureFormat},
@@ -23,6 +23,9 @@ use crate::{
 };
 
 const SIZE: (u32, u32) = (1024, 320);
+/// So many steps of the shadows are drawn for the mirrors, which ends them some 55 m behind the car. The others would draw the
+/// world twice more, for shadows of a few pixels.
+const STEPS: usize = 2;
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 struct Reflection {
@@ -51,7 +54,8 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "shaders/mirror.wesl");
     app.add_plugins(MaterialPlugin::<Reflection>::default())
         .add_systems(Startup, setup)
-        .add_systems(Update, (hang, look).chain().after(Draw).in_set(Cast));
+        .add_systems(Update, (hang, look).chain().after(Draw).in_set(Cast))
+        .add_systems(PostUpdate, near_shadows.after(SimulationLightSystems::UpdateDirectionalLightCascades).before(SimulationLightSystems::UpdateLightFrusta));
 }
 
 fn setup(
@@ -73,6 +77,15 @@ fn setup(
         Transform::default(),
     ));
     commands.insert_resource(Behind(image.clone(), glass.add(Reflection { behind: image })));
+}
+
+/// Everybody gets as many steps of shadows as the main picture, so what the mirrors don't need is taken away again.
+fn near_shadows(mirror: Single<Entity, With<Backwards>>, mut suns: Query<&mut Cascades>) {
+    for mut sun in &mut suns {
+        if let Some(steps) = sun.cascades.get_mut(&*mirror) {
+            steps.truncate(STEPS);
+        }
+    }
 }
 
 /// A flat pane facing back, showing the picture from `from` to `to` across, swapped left

@@ -1221,6 +1221,58 @@ impl Shape {
         less
     }
 
+    /// Only what can be seen from somewhere around it, with dots of this size (m). What is behind or inside something else goes.
+    /// Not for anything one can get close to.
+    pub fn seen(&self, dot: f32) -> Shape {
+        let faces: Vec<_> = self.faces().collect();
+        let corners = || faces.iter().flat_map(|f| f.at);
+        let (low, high) = corners().fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
+        let (middle, half) = ((low + high) / 2.0, (high - low).length() / 2.0 + dot);
+        let wide = (half * 2.0 / dot) as usize + 1;
+        let mut hit = vec![false; faces.len()];
+        let mut nearest = vec![(f32::MIN, usize::MAX); wide * wide];
+        // Around it from a little below, as on a hill, up to nearly straight down.
+        let ways = [(-0.06f32, 8), (0.1, 12), (0.4, 8), (0.9, 4), (1.5, 1)];
+        for (rise, around) in ways.into_iter().flat_map(|(rise, n)| (0..n).map(move |i| (rise, (i as f32 + rise.fract()) / n as f32 * std::f32::consts::TAU))) {
+            let toward = Vec3::new(around.sin() * rise.cos(), rise.sin(), around.cos() * rise.cos());
+            let right = Vec3::Y.cross(toward).normalize();
+            let up = toward.cross(right);
+            nearest.fill((f32::MIN, usize::MAX));
+            for (i, f) in faces.iter().enumerate().filter(|(_, f)| f.way().dot(toward) > 0.0) {
+                // In dots, with how near it is as the third.
+                let [a, b, c] = f.at.map(|p| p - middle).map(|p| Vec3::new((p.dot(right) + half) / dot, (p.dot(up) + half) / dot, p.dot(toward)));
+                let area = (b - a).truncate().perp_dot((c - a).truncate());
+                if area <= 0.0 {
+                    continue;
+                }
+                // How much nearer it gets with each dot to the right and up.
+                let (ab, ac) = (b - a, c - a);
+                let (right, up) = ((ab.z * ac.y - ac.z * ab.y) / area, (ac.z * ab.x - ab.z * ac.x) / area);
+                for y in (a.y.min(b.y).min(c.y) - 0.5).ceil() as usize..=(a.y.max(b.y).max(c.y) - 0.5).max(0.0) as usize {
+                    let at = y as f32 + 0.5;
+                    // From where to where this row is in it.
+                    let ends = [(a, b), (b, c), (c, a)].into_iter().filter(|(a, b)| (a.y > at) != (b.y > at)).map(|(a, b)| a.x + (b.x - a.x) * (at - a.y) / (b.y - a.y));
+                    let (from, to) = ends.fold((f32::MAX, f32::MIN), |(low, high), x| (low.min(x), high.max(x)));
+                    if from > to {
+                        continue;
+                    }
+                    let row = y * wide;
+                    let (first, last) = ((from - 0.5).ceil().max(0.0) as usize, (to + 0.5).floor() as usize);
+                    for (x, spot) in nearest[row + first..row + last.max(first)].iter_mut().enumerate() {
+                        let near = a.z + right * ((first + x) as f32 + 0.5 - a.x) + up * (at - a.y);
+                        if near > spot.0 {
+                            *spot = (near, i);
+                        }
+                    }
+                }
+            }
+            nearest.iter().filter(|spot| spot.1 != usize::MAX).for_each(|spot| hit[spot.1] = true);
+        }
+        let mut less = Shape::new();
+        faces.iter().zip(&hit).filter(|(_, hit)| **hit).for_each(|(f, _)| less.put(f));
+        less
+    }
+
     /// Its faces, sorted into those that hang together.
     fn things(&self) -> Vec<Vec<Facet>> {
         fn top(group: &mut [usize], mut i: usize) -> usize {

@@ -251,6 +251,10 @@ fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<
         let tint = view_bindings::clustered_lights.data[id].color_inverse_square_range;
         let to = world - place.xyz;
         if place.w > 2.9 {
+            // Not even that of the longest car gets any further.
+            if dot(to.xz, to.xz) > 61.0 {
+                continue;
+            }
             // By day there is not much to see of it.
             sum += tint.rgb * from_below(place.w, inverseSqrt(tint.w) - GLOW_REACH, to, normal, pixel, indoors) * mix(0.75, 1.0, clamp(look.light.a * 2.5, 0.0, 1.0)) * pale;
             continue;
