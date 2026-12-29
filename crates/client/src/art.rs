@@ -645,6 +645,17 @@ impl Shape {
         self.positions.iter_mut().skip(from).for_each(|p| *p = to(*p));
     }
 
+    /// Presses all of it after the first `from` corners into another shape, and turns its faces along.
+    pub fn mold(&mut self, from: usize, to: impl Fn(Vec3) -> Vec3) {
+        const STEP: f32 = 0.0005;
+        for (at, normal) in self.positions.iter_mut().zip(&mut self.normals).skip(from) {
+            let a = normal.any_orthonormal_vector();
+            let along = |way: Vec3| to(*at + way * STEP) - to(*at - way * STEP);
+            *normal = along(a).cross(along(normal.cross(a))).normalize_or(*normal);
+            *at = to(*at);
+        }
+    }
+
     /// Shades flat faces as one round thing wherever they meet at less than about 42 degrees. Real edges stay.
     pub fn soften(&mut self) {
         let spot = |p: Vec3| (p * 5000.0).round().as_ivec3();

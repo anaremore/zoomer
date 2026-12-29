@@ -197,7 +197,9 @@ picks one of those from the command line.
 
 There are two of everybody. From close by (in a car, on foot, those one walks up to) they come from `parts::speaking`: heads and
 hair from `heads.rs`, bodies and hands from `fine.rs`, clothes from `clothes.rs`, Gus Woolly from `woolly.rs`. In a crowd and in
-traffic it is `parts::build`, with simple heads. A new part is drawn for both, asks `kit.near()` which one it is for, and
+traffic it is `parts::build`, with simple heads. Felt is one of the skins: `woolly.rs` sews everything on such a head for Gus,
+who is round, and `heads::Mold` presses it into the other shapes, so what is new there fits all of them.
+A new part is drawn for both, asks `kit.near()` which one it is for, and
 under a hat (`kit.tucked`, `kit.low`, `kit.band`) hair is only what comes out below it. `rig::spawn` has them made on another
 thread and keeps those made lately, so they are there a picture or two later. After changes: `flicker heads`, `people` and `clothes`.
 

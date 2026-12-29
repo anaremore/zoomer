@@ -249,7 +249,7 @@ static SKINS: [Part; 5] = [
         kit.on_face(0.0, 0.196, (0.15, 0.022), WHITE);
         kit.head().cube(v(0.0, 0.196, -0.158), v(0.04, 0.03, 0.035), WHITE);
     }),
-    // Drawn by `woolly::bare` in place of everything else.
+    // A material: `woolly::bare` sews every shape of face and all eyes out of it.
     part("felt", "Felt", ["peach", ""], |_, _, _| {}).picked(),
 ];
 
@@ -328,8 +328,8 @@ static HAIR: [Part; 16] = [
 static FACES: [Part; 6] = [
     part("clean", "Clean shaven", ["", ""], |_, _, _| {}),
     part("moustache", "Moustache", ["brown", ""], |kit, color, _| {
-        if kit.fine {
-            return heads::moustache(kit, color);
+        if kit.near() {
+            return kit.grown(heads::moustache, color);
         }
         for side in [-1.0, 1.0] {
             let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
@@ -338,8 +338,8 @@ static FACES: [Part; 6] = [
         }
     }),
     part("handlebar", "Handlebar", ["brown", ""], |kit, color, _| {
-        if kit.fine {
-            return heads::handlebar(kit, color);
+        if kit.near() {
+            return kit.grown(heads::handlebar, color);
         }
         for side in [-1.0, 1.0] {
             let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
@@ -349,8 +349,8 @@ static FACES: [Part; 6] = [
         }
     }),
     part("beard", "Full beard", ["brown", ""], |kit, color, _| {
-        if kit.fine {
-            return heads::beard(kit, color);
+        if kit.near() {
+            return kit.grown(heads::beard, color);
         }
         let m = kit.head();
         let rings = [(0.01, 0.045, 0.045, -0.05), (0.05, 0.095, 0.105, -0.03), (0.11, 0.13, 0.133, -0.02), (0.165, 0.132, 0.128, -0.018)];
@@ -360,8 +360,8 @@ static FACES: [Part; 6] = [
         m.cube(v(0.0, 0.132, -0.15), v(0.05, 0.012, 0.012), 0x4A2430);
     }),
     part("scowl", "Scowl", ["brown", ""], |kit, color, _| {
-        if kit.fine {
-            return heads::scowl(kit, color);
+        if kit.near() {
+            return kit.grown(heads::scowl, color);
         }
         for side in [-1.0, 1.0] {
             let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
@@ -398,7 +398,7 @@ static HATS: [Part; 12] = [
     })
     .covers(Cover::All),
     part("crown", "Crown", ["amber", "teal"], |kit, color, jewel| {
-        if kit.fine {
+        if kit.near() {
             return fine::crown(kit, color, jewel);
         }
         let m = kit.head();
@@ -412,7 +412,7 @@ static HATS: [Part; 12] = [
         }
     }),
     part("paper", "Ice cream hat", ["cream", "mint"], |kit, color, stripe| {
-        if kit.fine {
+        if kit.near() {
             // Folded flat at the top.
             let folded = [(0.283, 0.150, 0.172, -0.004), (0.303, 0.147, 0.176, -0.004), (0.338, 0.126, 0.184, -0.004), (0.410, 0.026, 0.192, -0.004)];
             return loft(kit.head(), &folded, 16, |row, _| if row == 1 { stripe } else { color });
@@ -481,7 +481,7 @@ static GLASSES: [Part; 18] = [
     part("none", "None", ["", ""], |_, _, _| {}),
     part("sunglasses", "Sunglasses", ["ink", "teal"], |kit, frame, lens| {
         for side in [-1.0, 1.0] {
-            if kit.fine {
+            if kit.near() {
                 let m = kit.head();
                 let at = |out: f32| move |p: Vec2| v(side * 0.05 + p.x, 0.223 + p.y, -out);
                 fine::pane(m, vec2(0.044, 0.031), 0.020, at(0.158), frame);
@@ -497,7 +497,7 @@ static GLASSES: [Part; 18] = [
     }),
     part("aviators", "Aviators", ["ink", "amber"], |kit, lens, frame| {
         for side in [-1.0, 1.0] {
-            if kit.fine {
+            if kit.near() {
                 let m = kit.head();
                 // Like a drop: narrower and further out at the bottom, and around the face at the sides.
                 let at = |out: f32| move |p: Vec2| {
@@ -1002,6 +1002,8 @@ pub struct Kit {
     pub low: bool,
     /// It has no top, but a band that presses the hair down.
     pub band: bool,
+    /// They wear a false nose over their own.
+    pub masked: bool,
     /// Which hands have gloves on.
     pub gloved: Cover,
     /// Made the way of `fine` and `heads`, for whoever one looks at from close by.
@@ -1098,6 +1100,7 @@ fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (
         tucked: it.part(Slot::Hat).cover == Cover::All,
         low: it.part(Slot::Hat).key == "beanie",
         band: it.part(Slot::Hat).key == "visor",
+        masked: it.part(Slot::Glasses).key == "disguise",
         gloved: it.part(Slot::Gloves).cover,
         fine,
         felt,
@@ -1115,7 +1118,7 @@ fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (
         heads::head(&mut kit, matches!(face, "beard" | "curly"));
         fine::limbs(&mut kit, near && clothes::covers_legs(it));
     } else if felt {
-        woolly::bare(&mut kit, brow, matches!(face, "clean" | "moustache" | "handlebar"));
+        woolly::bare(&mut kit, brow, face);
     } else {
         kit.bare();
     }
@@ -1134,7 +1137,7 @@ fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (
             if !(near && clothes::wear(&mut kit, it, slot)) {
                 draw(&mut kit, it.paint(slot, 0), it.paint(slot, 1));
             }
-            if fine && matches!(slot, Slot::Hat | Slot::Glasses) {
+            if kit.near() && matches!(slot, Slot::Hat | Slot::Glasses) {
                 heads::fit(&mut kit, from);
             }
         }
@@ -1241,6 +1244,11 @@ impl Kit {
         self.fine || self.felt
     }
 
+    /// Something of hair on a face, whatever that is made of.
+    fn grown(&mut self, draw: fn(&mut Kit, Rgb), color: Rgb) {
+        if self.felt { woolly::grown(self, draw, color) } else { draw(self, color) }
+    }
+
     /// How wide a strap around the head is. Below the band of a visor there is more hair in its way.
     fn strap(&self, usual: f32) -> f32 {
         if self.band { 0.1435 } else { usual }
@@ -1248,7 +1256,7 @@ impl Kit {
 
     /// The peak of a cap, reaching this far forward.
     fn brim(&mut self, y: f32, reach: f32, color: Rgb) {
-        if self.fine {
+        if self.near() {
             return fine::peak(self.head(), y, reach, color);
         }
         self.head().block((y - 0.012, y + 0.008), (0.1, -reach, -0.09), (0.115, -reach + 0.02, -0.09), color);
@@ -1507,6 +1515,34 @@ mod tests {
         each(all, |it| for (_, limbs) in [handy(&it), build(&it)] {
             limbs.iter().for_each(|limb| assert!(limb.is_sound(), "{it:?}"));
         });
+    }
+
+    /// Felt is one of the skins and not a face of its own: whatever one can pick beside it is there to see, eyes in every color too.
+    #[test]
+    fn felt_shows_every_choice() {
+        let drawn = |it: &Character| {
+            let (_, limbs, jaw) = speaking(it);
+            let corners = limbs.iter().chain([&jaw]).flat_map(Shape::faces).flat_map(|f| [0, 1, 2].map(|i| (f.at[i].to_array().map(f32::to_bits), f.colors[i].map(f32::to_bits))));
+            corners.collect::<Vec<_>>()
+        };
+        let mut gus = cast::look(6);
+        for slot in [Slot::Hat, Slot::Glasses, Slot::Face] {
+            gus.wear_part(slot, 0);
+        }
+        for slot in Slot::ALL.into_iter().filter(|s| !matches!(s, Slot::Skin | Slot::Celebration)) {
+            let colors = if slot == Slot::Eyes { slot.palette().len() } else { 1 };
+            let mut seen = std::collections::HashMap::new();
+            for part in 0..slot.parts().len() as u8 {
+                let mut it = gus;
+                it.wear_part(slot, part);
+                for _ in 0..colors {
+                    it.step_color(slot, 0, 1);
+                    if let Some(twin) = seen.insert(drawn(&it), it.to_text()) {
+                        panic!("these look the same on felt:\n{twin}\n{}", it.to_text());
+                    }
+                }
+            }
+        }
     }
 
     /// How many triangles everybody has, from afar and from close by, and every piece of clothing.
