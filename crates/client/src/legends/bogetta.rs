@@ -107,6 +107,14 @@ fn body(paint: Rgb) -> Shape {
     m.bar(v(0.0, 0.735, 1.30), v(0.29, 0.735, 1.30), 0.012, 4, CHROME);
     m.bar(v(0.27, 0.735, 0.88), v(0.27, 0.735, 1.32), 0.012, 4, CHROME);
     m.bar(v(0.27, 0.735, 1.30), v(0.18, 0.60, 1.30), 0.012, 4, CHROME);
+    // The tail ends in a small flat plate, or one sees the seat from behind.
+    m.surface(Surface::Paint);
+    let end: Vec<Vec3> = (0..=super::RING).map(|i| HULL.at(1.60, i as f32 / super::RING as f32)).collect();
+    for pair in end.windows(2) {
+        let middle = |p: Vec3| p.with_x(0.0);
+        m.quad(middle(pair[0]), pair[0], pair[1], middle(pair[1]), paint);
+    }
+    m.surface(Surface::Lit);
     m.mirrored();
 
     // The mouth.

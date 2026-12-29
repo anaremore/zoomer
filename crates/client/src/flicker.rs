@@ -901,6 +901,7 @@ fn no_inside_comes_through_the_metal() {
         let belt = garage::fit(cabin.kind).eye.y - 0.30 + place.translation.y;
         let metal = faces(body);
         let mut done = std::collections::HashSet::new();
+        let mut looked: HashMap<(IVec3, IVec3), bool> = HashMap::new();
         let mut found: Vec<(Vec3, Vec3)> = Vec::new();
         for f in inside.faces() {
             let [a, b, c] = f.at;
@@ -912,7 +913,13 @@ fn no_inside_comes_through_the_metal() {
                         continue;
                     }
                     for way in [Vec3::X * p.x.signum(), Vec3::NEG_Z, Vec3::Z] {
-                        if open(&metal, p + way * 0.001, way, 9.0) {
+                        // A little beside it, as the halves of a car meet in the very middle. What is open from here all the
+                        // way up to the windows is a window itself.
+                        let mut out = |up: f32| {
+                            let from = p + way * 0.001 + Vec3::new(0.0013, up, 0.0011);
+                            *looked.entry((way.as_ivec3(), (from / 0.02).round().as_ivec3())).or_insert_with(|| open(&metal, from, way, 9.0))
+                        };
+                        if out(0.0) && !(1..).map(|i| i as f32 * 0.02).take_while(|up| p.y + up < belt).all(out) {
                             found.push((way, p));
                         }
                     }

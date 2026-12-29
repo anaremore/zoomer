@@ -113,6 +113,9 @@ pub struct Tube {
     pub high: &'static [(f32, f32)],
 }
 
+/// How many corners half a ring around it has.
+const RING: usize = 18;
+
 impl Tube {
     /// A point on the right half: `up` runs from the middle of the belly (0) over the
     /// side (0.5) to the middle of the back (1).
@@ -146,7 +149,7 @@ impl Tube {
     /// The right half. `color` gets the place and how far `up` it is, and leaves out what
     /// it returns nothing for.
     pub fn skin(&self, m: &mut Shape, color: impl Fn(Vec3, f32) -> Option<Rgb>) {
-        const ROWS: usize = 18;
+        const ROWS: usize = RING;
         const PARTS: usize = 44;
         let (front, back) = (self.wide[0].0, self.wide[self.wide.len() - 1].0);
         // Closer together at the ends, where it is roundest.
