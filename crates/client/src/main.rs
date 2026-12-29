@@ -43,6 +43,7 @@ mod brakes;
 mod caddie;
 mod callouts;
 mod card;
+mod cabins;
 mod cargo;
 mod chat;
 mod cliffs;

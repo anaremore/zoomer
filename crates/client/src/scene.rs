@@ -24,6 +24,7 @@ use crate::{
     flame::{self, Fire},
     bass::Bass,
     bikes::{self, Stance},
+    cabins::{Cabin, Make},
     art::{Ink, LAMPS, Lamp, Lamps, Print, Rgb, Shape, Sky, Surface, build_all, calmly, lamplight, lit_by, scatter},
     courses::{self, Less, Stage},
     airport, cliffs, cup, palace, quarry, ragdoll::Falls, rides, studio,
@@ -1428,7 +1429,7 @@ fn spawn_player(
     mut meshes: ResMut<Assets<Mesh>>,
     settings: Res<Settings>,
     old: Query<Entity, With<PlayerCar>>,
-    mut shown: Local<Option<(CarKind, Character, Plate, Option<Rgb>, Option<(u32, u32)>, Wear)>>,
+    mut shown: Local<Option<(Cabin, Character, Plate, Option<Rgb>, Option<(u32, u32)>, Wear)>>,
 ) {
     let w = &game.world;
     let (kind, mine) = (w.car.kind, settings.worn(w.own_kind()));
@@ -1448,17 +1449,17 @@ fn spawn_player(
         mine.wear
     };
     let wear = wear.of_car();
-    if *shown == Some((kind, who, plate, look.paint, which, wear)) {
+    // What it really is, which also says where seats and dashboard are.
+    let cabin = if taken { Cabin::at(w, w.ride, kind) } else { kind.into() };
+    if *shown == Some((cabin, who, plate, look.paint, which, wear)) {
         return;
     }
-    *shown = Some((kind, who, plate, look.paint, which, wear));
+    *shown = Some((cabin, who, plate, look.paint, which, wear));
     let paint = match v.kind {
         Kind::Own(car) if taken => rides::own_paint(car, v.color),
         _ => look.paint.unwrap_or(garage::paint(kind)),
     };
     let lowrider = if taken { crew::ride(w, w.ride) } else { None };
-    let low = if lowrider.is_some() { crew::LOWER } else { 0.0 };
-    let is_low = lowrider.is_some();
     // Neither somebody's own nor a legend.
     let from_traffic = taken && rides::from_the_road(kind) && !matches!(v.kind, Kind::Own(_) | Kind::Legend(_));
     let (body, wheels) = if let Some(lowrider) = lowrider {
@@ -1468,7 +1469,7 @@ fn spawn_player(
     } else {
         (trim::body(kind, paint, wear), trim::turning(kind, wear))
     };
-    let (posts, body) = match rides::front_posts(kind, &body).filter(|_| !is_low) {
+    let (posts, body) = match rides::front_posts(cabin, &body).filter(|_| cabin.make != Make::Cart) {
         Some((posts, rest)) => (Some(posts), rest),
         None => (None, body),
     };
@@ -1477,7 +1478,7 @@ fn spawn_player(
         commands.entity(e).despawn();
     }
     let under = shade::Of(if from_traffic { v.kind } else { Kind::Own(kind) }, v.color, wear);
-    let fit = garage::fit(kind);
+    let fit = garage::fit(cabin.kind);
     let car = commands
         .spawn((
             PlayerCar,
@@ -1530,6 +1531,10 @@ fn spawn_player(
                         ));
                     });
             }
+            if let Some(posts) = posts {
+                car.spawn((Mesh3d(meshes.add(posts.build())), MeshMaterial3d(look.ink.clone()), Transform::default(), Visibility::Hidden, Inside::Posts));
+            }
+            car.spawn((cabin.frame(), Visibility::default())).with_children(|car| {
             let mut part = |shape: Shape, place: Vec3, part: Inside| {
                 car.spawn((
                     Mesh3d(meshes.add(shape.build())),
@@ -1539,42 +1544,40 @@ fn spawn_player(
                     part,
                 ));
             };
-            if let Some(posts) = posts {
-                part(posts, Vec3::ZERO, Inside::Posts);
-            }
             let eye = fit.eye;
             if bike {
                 part(bikes::switches(kind), Vec3::ZERO, Inside::Steering);
                 part(bikes::clock(kind), Vec3::ZERO, Inside::Clock);
             } else {
-                part(garage::cabin(kind, trim::paint(wear, garage::paint(kind))), eye, Inside::Cabin);
-                part(panels::wheels::bare(kind), eye + garage::steering(kind), Inside::Steering);
+                part(garage::cabin(cabin, trim::paint(wear, cabin.paint)), eye, Inside::Cabin);
+                part(panels::wheels::bare(cabin), eye + garage::steering(cabin.kind), Inside::Steering);
             }
             for (side, color) in [-1.0, 1.0].into_iter().zip(who.arms().hands) {
                 if bike {
                     part(bikes::hold(kind, side, color), Vec3::ZERO, Inside::Hold(side));
                 } else {
-                    part(panels::wheels::grips(kind, side, color), eye + garage::steering(kind), Inside::Hold(side));
+                    part(panels::wheels::grips(cabin, side, color), eye + garage::steering(cabin.kind), Inside::Hold(side));
                 }
                 for shows in Shows::ALL {
                     part(panels::wheels::free(shows, side, color), eye, Inside::Free(side, shows));
                 }
             }
-            part(seat::lap(kind, &who), Vec3::ZERO, Inside::Lap);
+            part(seat::lap(cabin, &who), Vec3::ZERO, Inside::Lap);
             for side in [-1.0, 1.0] {
                 part(panels::arm(who.arms()), eye, Inside::Arm(side));
             }
-            for (gauge, which) in panels::gauges(kind).into_iter().zip([Inside::Revs, Inside::Speed]).filter(|_| !bike) {
+            for (gauge, which) in panels::gauges(cabin).into_iter().zip([Inside::Revs, Inside::Speed]).filter(|_| !bike) {
                 part(panels::needle(&gauge), eye + gauge.at + Vec3::Z * 0.017, which);
             }
             if panels::digital::has(kind) {
                 crate::cluster::spawn(car, &mut meshes, &look.ink, eye);
             }
+            });
         })
         .id();
-    let colors = (kind, paint);
+    let colors = (cabin, paint);
     let driver = seat::spawn_driver(&mut commands, &mut meshes, &look.ink, colors, &who, (plate, wear), car, 0);
-    commands.entity(driver).insert((Inside::Driver, seat::Me, Transform::from_xyz(0.0, -low, 0.0)));
+    commands.entity(driver).insert((Inside::Driver, seat::Me));
 }
 
 // ---------------------------------------------------------------- Movement
@@ -1716,7 +1719,8 @@ fn inside(
 ) {
     let w = &game.world;
     let (car, view) = (&w.car, view(&game, &settings));
-    let eye = garage::fit(car.kind).eye;
+    let kind = Cabin::mine(w).kind;
+    let eye = garage::fit(kind).eye;
     let turned = Quat::from_rotation_x(-0.38) * Quat::from_rotation_z(-controls.turned);
     let top = car.kind.spec().boost_top_speed;
     let bike = car.kind.is_bike();
@@ -1729,11 +1733,11 @@ fn inside(
     let step = time.delta_secs() * 5.0;
     says.gone = (says.gone + if shown.is_some() { step } else { -step }).clamp(0.0, 1.0);
     let gone = says.gone * says.gone * (3.0 - 2.0 * says.gone);
-    let holds = |side: f32| if bike { bars.transform_point(bikes::grip(car.kind, side)) } else { eye + garage::steering(car.kind) + turned * garage::hand(car.kind, side) };
+    let holds = |side: f32| if bike { bars.transform_point(bikes::grip(car.kind, side)) } else { eye + garage::steering(kind) + turned * garage::hand(kind, side) };
     // Where a wrist is that is not at the wheel, and how the hand is turned.
     let frees = |side: f32| {
         let from = holds(side) + Vec3::Z * 0.03;
-        let (at, way) = seat::own(says.act, says.t, side, seat::inner(car.kind), holds(side) - eye, car.kind == CarKind::Bogetta).filter(|_| gone > 0.0)?;
+        let (at, way) = seat::own(says.act, says.t, side, seat::inner(kind), holds(side) - eye, car.kind == CarKind::Bogetta).filter(|_| gone > 0.0)?;
         Some((from.lerp(eye + at, gone), way))
     };
     let within = matches!(view, View::Cockpit | View::Dash);
@@ -2364,9 +2368,11 @@ fn camera(
     // The driver looks where the car is going: into the corner, or down the slide.
     let want = (car.steered * 0.35 - car.drift * 0.45 + into_bend * 0.5).clamp(-0.6, 0.6);
     *glance += (want - *glance) * (dt * 6.0).min(1.0);
+    let cabin = Cabin::mine(&game.world);
+    let within = garage::fit(cabin.kind);
     let seat = match view {
         View::Chase | View::Far => None,
-        View::Cockpit => Some((fit.eye, -0.06)),
+        View::Cockpit => Some((within.eye, -0.06)),
         // Not as close on a bike, and as far down as it takes to have the hands in the picture.
         View::Dash if car.kind.is_bike() => {
             let eye = fit.eye - Vec3::Z * 0.07;
@@ -2374,14 +2380,14 @@ fn camera(
             Some((eye, -(hand.y.atan2(hand.z) - 0.57).clamp(0.10, 0.26)))
         }
         // Just over the steering wheel.
-        View::Dash => Some((fit.eye + Vec3::new(0.0, 0.0, -0.24), -0.05)),
-        View::Hood => Some((fit.hood, -0.05)),
+        View::Dash => Some((within.eye + Vec3::new(0.0, 0.0, -0.24), -0.05)),
+        View::Hood => Some((within.hood, -0.05)),
     };
     if let Some((seat, down)) = seat {
         let (side, up) = ((*glance + glance_at.x).clamp(-2.7, 2.7), down - glance_at.y * 0.8);
         let look = Quat::from_rotation_y(-side) * Quat::from_rotation_x(up);
         **transform = pose(&game.world)
-            * Transform::from_translation(seat + jitter * 0.25).with_rotation(look);
+            * Transform::from_translation(cabin.frame().transform_point(seat) + jitter * 0.25).with_rotation(look);
         if car.kind.is_bike() {
             // The rider leans with the bike, but keeps the horizon nearly level.
             let stance = Stance::of(car);

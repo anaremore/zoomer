@@ -8,6 +8,7 @@ use sim::CarKind;
 use super::{AMBER, BRASS, CREAM, ICE, INK, LIME, WOOD, craft::{DIM, LIGHT, plate, round, turned}, shade, v};
 use crate::{
     art::{Rgb, Shape},
+    cabins::{Cabin, Make},
     garage,
     people::Arms,
     scene::CHROME,
@@ -39,7 +40,25 @@ struct Style {
     badge: Rgb,
 }
 
-fn style(kind: CarKind) -> Style {
+fn style(cabin: Cabin) -> Style {
+    let Some(colors) = cabin.colors() else { return usual(cabin.kind) };
+    let shell = colors.shell;
+    let it = Style { rim: shade(shell, 0.66), grip: shade(shell, 1.12), metal: shade(shell, 1.12), hub: shade(shell, 0.88), ..usual(cabin.kind) };
+    match cabin.make {
+        Make::Limousine | Make::Lowrider(_) => Style { rim: CREAM, grip: CREAM, metal: BRASS, ..usual(CarKind::ShotCaller) }.with_hub(shell),
+        Make::Stunt => usual(CarKind::Muscle).with_hub(it.rim),
+        Make::Cart => usual(cabin.kind).with_hub(shell),
+        _ => it,
+    }
+}
+
+impl Style {
+    fn with_hub(self, hub: Rgb) -> Self {
+        Self { hub, ..self }
+    }
+}
+
+fn usual(kind: CarKind) -> Style {
     use Spokes::*;
     let black = 0x231E38;
     let it = |spokes, rim, grip, mark, thick, metal, hub, badge| Style { rim, grip, mark, thick, spokes, metal, hub, badge };
@@ -81,9 +100,10 @@ fn hoop(m: &mut Shape, r: f32, thick: impl Fn(f32) -> f32, (from, to): (f32, f32
 }
 
 /// Without the hands of whoever looks at it, see `grips`.
-pub fn bare(kind: CarKind) -> Shape {
-    let r = garage::wheel_radius(kind);
-    let it = style(kind);
+pub fn bare(cabin: impl Into<Cabin>) -> Shape {
+    let cabin = cabin.into();
+    let r = garage::wheel_radius(cabin.kind);
+    let it = style(cabin);
     let mut m = Shape::new();
     m.indoors();
     // Where the hands go, measured from straight up.
@@ -97,10 +117,11 @@ pub fn bare(kind: CarKind) -> Shape {
 }
 
 /// One hand around the rim, measured from the middle of the wheel.
-pub fn grips(kind: CarKind, side: f32, color: Rgb) -> Shape {
+pub fn grips(cabin: impl Into<Cabin>, side: f32, color: Rgb) -> Shape {
+    let cabin = cabin.into();
     let mut m = Shape::new();
     m.indoors();
-    hand(&mut m, garage::hand(kind, side), side, style(kind).thick, color);
+    hand(&mut m, garage::hand(cabin.kind, side), side, style(cabin).thick, color);
     m
 }
 

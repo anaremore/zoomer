@@ -1,7 +1,7 @@
 //! Those that somebody has to drive: one flat box, and dials like old televisions.
 
 use super::{AMBER, CREAM, Colors, EDGE, FRONT, ICE, INK, Place, craft::{key, knob, lid, plate, recess, screen, tell, tuner, vent}, hood, mount, shade, v};
-use crate::{art::{Rgb, Shape}, scene::CHROME, signs::Face};
+use crate::{art::{Rgb, Shape}, cabins::Make, scene::CHROME, signs::Face};
 use bevy::prelude::*;
 
 /// What all three have: the box with both dials and three lamps in it, and a smaller one next to it.
@@ -84,9 +84,15 @@ pub fn taxi(m: &mut Shape, p: &Place) {
 
 pub fn sedan(m: &mut Shape, p: &Place) {
     let shell = p.it.shell;
-    boxes(m, p, &Colors { top: shade(shell, 1.08), edge: shade(shell, EDGE), band: p.paint, low: shade(shell, 0.88) }, [0x4FB878, AMBER, shade(shell, 0.8)]);
-    for x in [0.2725, 0.3515] {
-        vent(m, v(x, -0.200, FRONT + 0.0005), (Vec2::new(0.0365, 0.0330), 0.008), 4, shade(shell, 1.32), shade(shell, 1.5));
+    let colors = Colors { top: shade(shell, 1.08), edge: shade(shell, EDGE), band: p.it.band.unwrap_or(p.paint), low: shade(shell, 0.88) };
+    boxes(m, p, &colors, [0x4FB878, AMBER, shade(shell, 0.8)]);
+    if p.cabin.make == Make::Crew {
+        // What the camera on the roof sees, or at least that it does.
+        screen(m, v(0.312, -0.200, FRONT + 0.0005), (Vec2::new(0.072, 0.0370), 0.006), (0.004, 0.008), shade(shell, 1.32), (Face::Road, "TAKE 9", ICE));
+    } else {
+        for x in [0.2725, 0.3515] {
+            vent(m, v(x, -0.200, FRONT + 0.0005), (Vec2::new(0.0365, 0.0330), 0.008), 4, shade(shell, 1.32), shade(shell, 1.5));
+        }
     }
     mount(m, (0.393, 0.30), |m| {
         plate(m, Vec3::ZERO, (Vec2::new(0.120, 0.030), 0.008), 0.007, 0.002, shade(shell, 0.52));
@@ -103,6 +109,6 @@ pub fn sedan(m: &mut Shape, p: &Place) {
             knob(m, v(-0.072 + i as f32 * 0.072, 0.0, 0.0), 0.0165, 0.014, (shade(shell, 1.24), CREAM), share);
         }
     });
-    mount(m, (0.735, 0.50), |m| lid(m, Vec3::ZERO, (Vec2::new(0.205, 0.054), 0.014), shade(shell, 1.02), CHROME));
+    mount(m, (0.735, 0.50), |m| lid(m, Vec3::ZERO, (Vec2::new(0.205, 0.054), 0.014), if p.cabin.make == Make::Wagon { colors.band } else { shade(shell, 1.02) }, CHROME));
     mount(m, (-0.330, 0.42), |m| vent(m, Vec3::ZERO, (Vec2::new(0.052, 0.030), 0.010), 3, shade(shell, 1.32), shade(shell, 1.5)));
 }

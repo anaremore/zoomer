@@ -126,6 +126,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   other cards would split the players, so only change them in a release that raises `RULES` or `VERSION`. After that, and after
   changes to the rules, a course or a car, `cargo test --release -p zoomer daily -- --ignored --nocapture` has the bot drive
   every card three times and prints how long it took. If it doesn't get to the end of one, change that card and not the test.
+- What it looks like in the vehicles from the road: `crates/client/src/cabins.rs`. A `Cabin` says what somebody really sits
+  in, and its colors. A `CarKind` does not, as a limousine and a lowrider are both a `Sedan` to the rules.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
   To add something, add one entry after the last of its kind, with its shape in `trim.rs`,
   `people/parts.rs`, `people/glasses.rs`, `people/moves.rs`, `audio/horn.rs` or `epic`.

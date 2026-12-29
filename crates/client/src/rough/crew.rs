@@ -11,6 +11,7 @@ use crate::{
     art::Ink,
     audio::GameEvent,
     bodywork::{self, Hull, RUBBER, SEAL, Top, lamp, mirror},
+    cabins::Cabin,
     crowd::{Rows, Seat, Way},
     plate, rides,
     people::{
@@ -30,7 +31,7 @@ pub const STYLES: u32 = 6;
 
 // ---------------------------------------------------------------- Lowriders
 
-const BOAT: Hull = Hull {
+pub const BOAT: Hull = Hull {
     half: (0.89, 2.13),
     sill: 0.15,
     belt: &[(-2.13, 0.68), (-1.9, 0.74), (-0.8, 0.77), (0.9, 0.78), (1.9, 0.76), (2.13, 0.72)],
@@ -80,6 +81,24 @@ fn axles() -> Shape {
     m
 }
 
+/// Where the arm of its mirror ends.
+pub const MIRROR: Vec3 = Vec3::new(0.84, 0.86, -0.52);
+
+/// The windows and the roof.
+pub fn top(style: u32) -> Top {
+    let (low, high) = [
+        ((0.79, -0.72, 1.36), (0.66, -0.20, 0.92)),
+        ((0.79, -0.72, 1.62), (0.67, -0.20, 1.02)),
+        ((0.79, -0.72, 1.30), (0.68, -0.24, 0.98)),
+    ][style as usize % 3];
+    Top { y: (0.77, 1.24), low, high, posts: &[0.42], open: false }
+}
+
+/// The paint of a style.
+pub fn candy(style: u32) -> Rgb {
+    CANDY[(style % STYLES) as usize]
+}
+
 /// Everything above the axles.
 fn riding(paint: Rgb, style: u32) -> Shape {
     let hull = &BOAT;
@@ -92,12 +111,7 @@ fn riding(paint: Rgb, style: u32) -> Shape {
         let p = |dz: f32, t: f32| hull.on_side(z + dz, t) + Vec3::X * 0.014;
         m.quad(p(0.0, 0.52), p(-0.11, 0.68), p(0.0, 0.84), p(0.11, 0.68), if i % 2 == 0 { paint } else { DARK });
     }
-    let (low, high) = [
-        ((0.79, -0.72, 1.36), (0.66, -0.20, 0.92)),
-        ((0.79, -0.72, 1.62), (0.67, -0.20, 1.02)),
-        ((0.79, -0.72, 1.30), (0.68, -0.24, 0.98)),
-    ][style as usize % 3];
-    let top = Top { y: (0.77, 1.24), low, high, posts: &[0.42], open: false };
+    let top = top(style);
     top.sides(&mut m, if style % 2 == 0 { paint } else { trim });
     top.roof(&mut m, if style % 2 == 0 { trim } else { paint });
     m.surface(Surface::Lit);
@@ -106,9 +120,9 @@ fn riding(paint: Rgb, style: u32) -> Shape {
     }
     m.cube(hull.on_side(0.42, 0.93) + Vec3::X * 0.008, v(0.03, 0.025, 0.15), CHROME);
     // Chrome wherever there is room for it.
-    hull.band(&mut m, (0.17, 0.225), 0.018, |z| z.abs() < 0.90, CHROME);
+    hull.band(&mut m, (0.175, 0.225), 0.018, |z| z.abs() < 0.90, CHROME);
     hull.band(&mut m, (0.30, 0.46), 0.075, |z| z.abs() > 1.95, CHROME);
-    mirror(&mut m, v(0.84, 0.86, -0.52), 0xC9C2D6);
+    mirror(&mut m, MIRROR, 0xC9C2D6);
     for x in [0.47, 0.70] {
         lamp(&mut m, v(x, 0.58, -2.125), 0.072, true, LAMP);
     }
@@ -205,7 +219,7 @@ pub const LOWER: f32 = 0.17;
 pub fn taken(style: u32) -> Shape {
     let mut m = riding(CANDY[style as usize], style);
     m.add(&axles(), Transform::IDENTITY);
-    m.opened(0.77, rides::LINING)
+    m.opened(0.77, Cabin::of(Kind::Car, 0, Some(style)).lining())
 }
 
 fn ours(it: &Vehicle) -> bool {

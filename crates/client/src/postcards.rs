@@ -50,7 +50,8 @@
 //! - `beside=1`: the player sits in the car of the first of these, and so do the others. That one stands `X` right of the
 //!   middle of the road and at `S`. With 0 all of them sit in the player's car
 //! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
-//! - `taken=car,8`: the player drives one from the road, `car`, `van`, `truck`, `taxi` or `club`, in that style
+//! - `taken=car,8`: the player drives one from the road, `car`, `van`, `truck`, `taxi` or `club`, in that style.
+//!   With `beside=1` that is what the first of the others drives
 //! - `packed=5`: everybody else is around the car, that many meters apart, or with `alone` nowhere to be seen
 //! - `table=1`: cards are on the table in the casino, where the player sits, and so does everybody in `with`. 1 is our
 //!   turn, 2 is the end of the round and 3 is before it. With 4 all of them play the slots, 5 has
@@ -484,14 +485,22 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
         }).collect();
     }
     if let Some(host) = card.beside {
-        let vehicle = w.own(host.into());
+        // Their own car, or one that they have from the road.
+        let taken = card.taken.as_ref().and_then(|(kind, style)| borrowed(&mut game.world, kind, *style));
+        let w = &game.world;
+        let vehicle = taken.unwrap_or(w.own(host.into()));
+        if let Some(r) = session.remotes.iter_mut().find(|r| r.id == host && taken.is_some()) {
+            (r.ride, r.kind) = (vehicle, w.traffic.vehicles[vehicle as usize].kind.car());
+        }
         let sits = |x: f32, s: f32, yaw: f32| Some(sim::Walker { act: sim::Act::Riding(vehicle), ..sim::Walker::at(x, s, yaw) });
         for r in session.remotes.iter_mut().filter(|r| r.id != host) {
             r.foot = sits(w.car.x, w.car.s, w.car.yaw);
         }
         if let Some(r) = session.remotes.iter().find(|r| r.id == host) {
             let body = r.sits_in().body();
-            game.world.set_player(host.into(), r.kind, u32::from(host) + 1);
+            if taken.is_none() {
+                game.world.set_player(host.into(), r.kind, u32::from(host) + 1);
+            }
             game.world.driven = vec![sim::Driven { vehicle, slot: host, body, seat: true }];
             game.world.foot = sits(body.x, body.s, body.yaw);
         }
@@ -654,6 +663,16 @@ fn arrange(card: &Card, w: &mut sim::World) {
 
 /// Puts the player into a vehicle from the road, as if they had taken it.
 fn hand_over(w: &mut sim::World, kind: &str, style: u32) {
+    let Some(i) = borrowed(w, kind, style) else { return };
+    let (x, s, speed) = (w.car.x, w.car.s, w.car.speed);
+    w.car = sim::Car::new(w.traffic.vehicles[i as usize].kind.car());
+    (w.car.x, w.car.s, w.car.speed) = (x, s, speed);
+    w.drive_off(i);
+    w.ride = i;
+}
+
+/// One of them from the road, in that style.
+fn borrowed(w: &mut sim::World, kind: &str, style: u32) -> Option<u32> {
     let own = w.own(0);
     let found = (0..own).find(|&i| match (kind, w.traffic.vehicles[i as usize].kind) {
         ("club", _) => crate::rough::crew::style(w, i).is_some(),
@@ -662,14 +681,11 @@ fn hand_over(w: &mut sim::World, kind: &str, style: u32) {
         ("taxi", kind) => kind == Kind::Taxi,
         (_, kind) => kind == Kind::Car && crate::rough::crew::style(w, i).is_none(),
     });
-    let Some(i) = found else { return println!("there is no {kind} on this road") };
-    let v = &mut std::sync::Arc::make_mut(&mut w.traffic.vehicles)[i as usize];
-    v.color = style;
-    let (x, s, speed) = (w.car.x, w.car.s, w.car.speed);
-    w.car = sim::Car::new(v.kind.car());
-    (w.car.x, w.car.s, w.car.speed) = (x, s, speed);
-    w.drive_off(i);
-    w.ride = i;
+    match found {
+        Some(i) => std::sync::Arc::make_mut(&mut w.traffic.vehicles)[i as usize].color = style,
+        None => println!("there is no {kind} on this road"),
+    }
+    found
 }
 
 /// Puts vehicles in the way, and throws the player at them. Returns the cars among those.
@@ -845,7 +861,7 @@ fn take(
             }
             _ => game.begin(setup, settings.car, true),
         }
-        if let Some((kind, style)) = &card.taken {
+        if let Some((kind, style)) = card.taken.as_ref().filter(|_| card.beside.is_none()) {
             hand_over(&mut game.world, kind, *style);
         }
         // Crashes behind the menus have no replay.

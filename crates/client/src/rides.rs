@@ -7,9 +7,11 @@ use sim::{CarKind, Kind, studio::PROP};
 use crate::{
     art::{Rgb, Shape, Surface},
     bodywork::{self, Hull, Top},
+    cabins::{Cabin, Make},
     garage::{self, Fit},
     lettering::{Face, blocks},
     livery, plate,
+    rough::crew,
     scene::{ACCENT, CHROME, DARK, LAMP, PAINT, TAIL, TEAL},
     settings::PLAYER_COLORS,
 };
@@ -106,11 +108,32 @@ pub fn shape(kind: Kind, color: u32) -> Shape {
     rolling(bare(kind, color), wheels(kind, color))
 }
 
+/// The paint of something in traffic, in this style.
+pub fn road_paint(kind: Kind, style: u32) -> Rgb {
+    let film = |all: [Rgb; PROPS as usize]| style.checked_sub(PROP).map(|which| all[which as usize % all.len()]);
+    match kind {
+        Kind::Car => film([PAINT, BLACK, 0xE8792F, 0x2A8C92, 0xF0B93E]),
+        Kind::Van => film(TRADES.map(|t| t.0)),
+        Kind::Truck => film([0xE8792F, 0x2A8C92, 0x6B4AA8, 0xF0B93E, BLACK]),
+        _ => None,
+    }.unwrap_or(CAR_PAINTS[style as usize % CAR_PAINTS.len()])
+}
+
+const BLACK: Rgb = 0x2B2C3E;
+/// What the vans of the film studio are for.
+const TRADES: [(Rgb, &str, &str); PROPS as usize] = [
+    (0xE8792F, "CATERING", "LUNCH IS A SCENE"),
+    (0x6B4AA8, "WIGS & BEARDS", "NOBODY WILL KNOW"),
+    (0x2A8C92, "STUDIO TOUR", "ON YOUR LEFT: PAINT"),
+    (0xC8553D, "LOST PROPS", "IF FOUND, ACT NATURAL"),
+    (0x4F9A5C, "FAKE PLANTS", "NEVER WATERED"),
+];
+
 /// The same without its wheels.
 fn bare(kind: Kind, color: u32) -> Shape {
     // So that one keeps what is on its roof when somebody takes it.
     let color = style(kind, color);
-    let paint = CAR_PAINTS[color as usize % CAR_PAINTS.len()];
+    let paint = road_paint(kind, color);
     let trailers = crate::scene::TRAILERS;
     if color >= PROP && let Some(it) = prop(kind, color - PROP) {
         return it;
@@ -134,7 +157,7 @@ fn bare(kind: Kind, color: u32) -> Shape {
 
 /// What drives around on the lot of a film studio, no bigger than what it stands for.
 fn prop(kind: Kind, which: u32) -> Option<Shape> {
-    const BLACK: Rgb = 0x2B2C3E;
+    let paint = road_paint(kind, PROP + which);
     let star = |m: &mut Shape, x: f32, y: f32, z: f32, size: f32| {
         for side in [-1.0f32, 1.0] {
             let mut it = Shape::new();
@@ -145,7 +168,7 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
     Some(match (kind, which) {
         // Limousines of the stars, with little flags.
         (Kind::Car, 0 | 1) => {
-            let mut m = bodywork::saloon(if which == 0 { PAINT } else { BLACK }, 1, 2);
+            let mut m = bodywork::saloon(paint, 1, 2);
             m.lit();
             star(&mut m, 0.905, 0.62, 0.65, 0.2);
             for x in [-0.72f32, 0.72] {
@@ -157,10 +180,10 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
         }
         // For stunts: a number, stripes and a cage of cardboard.
         (Kind::Car, 2) => {
-            let mut m = bodywork::saloon(0xE8792F, 0, 1);
+            let mut m = bodywork::saloon(paint, 0, 1);
             m.lit();
             for x in [-0.22, 0.22] {
-                m.cube(Vec3::new(x, 1.44, 0.3), Vec3::new(0.16, 0.02, 1.0), PAINT);
+                m.cube(Vec3::new(x, 1.445, 0.3), Vec3::new(0.16, 0.01, 1.0), PAINT);
             }
             for side in [-1.0f32, 1.0] {
                 let turn = Quat::from_rotation_y(side * std::f32::consts::FRAC_PI_2);
@@ -171,7 +194,7 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
         }
         // One of the crew, filming whoever is behind it.
         (Kind::Car, 3) => {
-            let mut m = bodywork::saloon(0x2A8C92, 1, 1);
+            let mut m = bodywork::saloon(paint, 1, 1);
             m.lit().bar(Vec3::new(0.0, 1.40, 0.7), Vec3::new(0.0, 1.72, 0.7), 0.07, 6, CHROME);
             m.add(&crate::studio::film_camera(), Transform::from_xyz(0.0, 1.95, 0.8).with_scale(Vec3::splat(0.7)));
             m
@@ -179,18 +202,12 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
         // A golf cart of the studio, a size up.
         (Kind::Car, _) => {
             let mut m = Shape::new();
-            let cart = garage::loaded(CarKind::GolfCart, 0xF0B93E);
+            let cart = garage::loaded(CarKind::GolfCart, paint);
             m.add(&cart, Transform::from_scale(Vec3::splat(LARGER)));
             m
         }
         (Kind::Van, _) => {
-            let (paint, words, line) = [
-                (0xE8792F, "CATERING", "LUNCH IS A SCENE"),
-                (0x6B4AA8, "WIGS & BEARDS", "NOBODY WILL KNOW"),
-                (0x2A8C92, "STUDIO TOUR", "ON YOUR LEFT: PAINT"),
-                (0xC8553D, "LOST PROPS", "IF FOUND, ACT NATURAL"),
-                (0x4F9A5C, "FAKE PLANTS", "NEVER WATERED"),
-            ][which as usize % 5];
+            let (_, words, line) = TRADES[which as usize % TRADES.len()];
             let mut m = bodywork::van(paint, which);
             m.lit();
             for side in [-1.0f32, 1.0] {
@@ -198,16 +215,16 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
                 let mut sign = Shape::new();
                 sign.cube(Vec3::new(0.0, 0.0, -0.02), Vec3::new(2.9, 0.42, 0.03), PAINT);
                 crate::studio::text(&mut sign, words, Vec3::Z * 0.004, 0.34, 2.7, paint);
-                m.add(&sign, Transform::from_xyz(side * 0.985, 0.86, 0.45).with_rotation(turn));
+                m.add(&sign, Transform::from_xyz(side, 0.86, 0.45).with_rotation(turn));
             }
             let mut back = Shape::new();
             back.cube(Vec3::new(0.0, 0.0, -0.02), Vec3::new(1.5, 0.24, 0.03), PAINT);
             crate::studio::text(&mut back, line, Vec3::Z * 0.004, 0.17, 1.4, paint);
-            m.add(&back, Transform::from_xyz(0.0, 1.03, 2.70));
+            m.add(&back, Transform::from_xyz(0.0, 1.03, 2.704));
             m
         }
         (Kind::Truck, _) => bodywork::truck(
-            [0xE8792F, 0x2A8C92, 0x6B4AA8, 0xF0B93E, BLACK][which as usize % 5],
+            paint,
             [(PAINT, 0xC8553D), (0xF0B93E, 0x2A3A5A), (PAINT, 0x6B4AA8), (0xE8D2B0, 0x2A8C92), (PAINT, 0x4F86C2)][which as usize % 5],
             PROP + which,
         ),
@@ -220,24 +237,35 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
 pub fn driven(kind: Kind, color: u32) -> Shape {
     let it = bare(kind, color);
     // Those from a garage are open already.
-    let dark = from_the_road(kind.car()) && !matches!(kind, Kind::Own(_) | Kind::Legend(_));
-    if dark { it.opened(room(kind.car()).1, LINING) } else { it }
+    let dark = from_the_road(kind.car()) && !is_cart(kind, color) && !matches!(kind, Kind::Own(_) | Kind::Legend(_));
+    if dark { it.opened(room(kind.car()).1, Cabin::of(kind, color, None).lining()) } else { it }
 }
 
 /// Takes the posts beside the windshield off a body. They are as wide as looks right from outside, and right in
-/// front of the driver, who has slim ones in the cabin instead.
-pub fn front_posts(kind: CarKind, body: &Shape) -> Option<(Shape, Shape)> {
-    let (low, high, out) = windshield(kind)?;
+/// front of the driver, who has slim ones in the cabin instead. What is on the roof of a wagon goes with them, or its
+/// end would hang in the air over the windshield.
+pub fn front_posts(cabin: Cabin, body: &Shape) -> Option<(Shape, Shape)> {
+    let (low, high, out) = windshield(cabin)?;
+    // Those of a lowrider have the arms of its mirrors right behind them.
+    let (deep, low, high) = match cabin.make {
+        Make::Lowrider(_) => (0.15, (low.0 - crew::LOWER, low.1), (high.0 - crew::LOWER, high.1)),
+        _ => (0.20, low, high),
+    };
     Some(body.split(|p| {
         let t = (p.y - low.0) / (high.0 - low.0);
         let z = p.z - (low.1 + (high.1 - low.1) * t);
-        p.y > low.0 - 0.025 && p.y < high.0 - 0.045 && (-0.06..0.20).contains(&z) && p.x.abs() > 0.45 && p.x.abs() < out
+        cabin.make == Make::Wagon && p.y > high.0 + 0.03 || p.y > low.0 - 0.025 && p.y < high.0 - 0.045 && (-0.06..deep).contains(&z) && p.x.abs() > 0.45 && p.x.abs() < out
     }))
 }
 
 /// Where the windshield begins and ends: how high, and how far ahead. Then how far out the posts are: the mirrors
 /// come right after them.
-pub fn windshield(kind: CarKind) -> Option<((f32, f32), (f32, f32), f32)> {
+pub fn windshield(cabin: impl Into<Cabin>) -> Option<((f32, f32), (f32, f32), f32)> {
+    let cabin = cabin.into();
+    if let Make::Lowrider(_) = cabin.make {
+        return cabin.top().map(|top| ((top.y.0, top.low.1), (top.y.1, top.high.1), 0.82));
+    }
+    let kind = cabin.kind;
     Some(match kind {
         CarKind::Taxi | CarKind::Sedan => ((0.875, -0.92), (1.43, -0.22), 0.826),
         CarKind::Woodie => ((1.03, -0.78), (1.70, -0.34), 0.856),
@@ -251,7 +279,12 @@ pub fn windshield(kind: CarKind) -> Option<((f32, f32), (f32, f32), f32)> {
 }
 
 /// The roof: half its width, where it begins and ends, and how high it is.
-pub fn roof(kind: CarKind) -> Option<((f32, f32, f32), f32)> {
+pub fn roof(cabin: impl Into<Cabin>) -> Option<((f32, f32, f32), f32)> {
+    let cabin = cabin.into();
+    if let Some(top) = cabin.top() {
+        return Some((top.high, top.y.1));
+    }
+    let kind = cabin.kind;
     let (_, (y, front), _) = windshield(kind)?;
     let (w, long) = match kind {
         CarKind::Truck => (1.02, 1.76),
@@ -608,7 +641,7 @@ pub fn room(kind: CarKind) -> (f32, f32, f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{rough::crew, shop::Wear, trim};
+    use crate::{shop::Wear, trim};
 
     /// None may be part of the body as well, or there would be one that stands still inside the one that turns.
     #[test]

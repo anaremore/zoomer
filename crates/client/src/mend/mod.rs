@@ -267,7 +267,7 @@ impl Order {
             things.push((Thing::Spare, from_the_middle));
             damage.set(part, 0);
         }
-        let open = |m: Shape| match self.door.and_then(|(side, _)| Some((doors::door(kind, self.stand.club.is_some())?, side))) {
+        let open = |m: Shape| match self.door.and_then(|(side, _)| Some((doors::door(self.stand.cabin())?, side))) {
             Some((door, side)) => doors::cut(&m, &door, side).rest,
             None => m,
         };
