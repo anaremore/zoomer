@@ -521,19 +521,17 @@ fn nothing_flickers_on_a_wreck() {
             let mut hurt = Damage::default();
             hurt.set(panel, level);
             hurt.set(Part::FrontLeft, 100);
-            let broken = move |whole: &Shape, size| wear::batter(whole, size, &hurt, true);
+            let broken = move |whole: &Shape, kind| wear::batter(whole, kind, &hurt, true);
             for kind in kinds() {
-                let spec = kind.spec();
-                let size = (spec.half_width, spec.height, spec.half_length);
                 jobs.push(Box::new(move || {
-                    let mut m = broken(&trim::whole(kind, garage::paint(kind), Wear::default()), size);
+                    let mut m = broken(&trim::whole(kind, garage::paint(kind), Wear::default()), sim::Kind::Own(kind));
                     m.add(&crate::shade::shape(sim::Kind::Own(kind)), Transform::IDENTITY);
                     look(&format!("{kind:?} {panel:?} {}", hurt.step(panel)), &m, &Eyes::Around, 100.0)
                 }));
             }
             for (style, kind) in [(0, sim::Kind::Car), (5, sim::Kind::Car), (1, sim::Kind::Van), (2, sim::Kind::Truck)] {
                 jobs.push(Box::new(move || {
-                    look(&format!("{kind:?}{style} {panel:?} {}", hurt.step(panel)), &broken(&rides::shape(kind, style), kind.size()), &Eyes::Around, 100.0)
+                    look(&format!("{kind:?}{style} {panel:?} {}", hurt.step(panel)), &broken(&rides::shape(kind, style), kind), &Eyes::Around, 100.0)
                 }));
             }
         }

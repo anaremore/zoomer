@@ -511,8 +511,7 @@ impl Plugin for Showroom {
                     }
                     if !hurt.is_whole() {
                         let whole = trim::whole(kind, garage::paint(kind), wear);
-                        let size = (spec.half_width, spec.height, spec.half_length);
-                        let broken = crate::wear::batter(&whole, size, &hurt, true);
+                        let broken = crate::wear::batter(&whole, sim::Kind::Own(kind), &hurt, true);
                         commands.entity(body).insert(Mesh3d(meshes.add(broken.build())));
                     }
                     commands

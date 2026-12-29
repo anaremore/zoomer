@@ -71,9 +71,9 @@ fn crumple(p: Vec3) -> Vec3 {
 }
 
 /// The same car after what it has been through. `(half width, height, half length)`.
-pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) -> Shape {
-    let mut m = bent(whole, size, damage, tires);
-    hang_all(&mut m, whole, size, damage);
+pub fn batter(whole: &Shape, kind: Kind, damage: &Damage, tires: bool) -> Shape {
+    let mut m = bent(whole, kind, damage, tires);
+    hang_all(&mut m, whole, kind.size(), damage);
     m
 }
 
@@ -100,13 +100,16 @@ pub fn hang_all(m: &mut Shape, whole: &Shape, size: (f32, f32, f32), damage: &Da
 }
 
 /// The same without what hangs from it.
-pub fn bent(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) -> Shape {
-    eased(whole, size, damage, tires, None)
+pub fn bent(whole: &Shape, kind: Kind, damage: &Damage, tires: bool) -> Shape {
+    eased(whole, kind, damage, tires, None)
 }
 
 /// And with only this share left of the dents in one panel, for whoever hammers them out.
-pub fn eased(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool, ease: Option<(Part, f32)>) -> Shape {
+pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Option<(Part, f32)>) -> Shape {
+    let size = kind.size();
     let (w, h, l) = size;
+    // Who rides a bike sees its dial in one that is always whole, so the one on the outside stays inside of that.
+    let dial = bikes::dial_at(kind.car());
     let (side, slim) = (waist(whole, size), is_slim(size));
     let half = Vec3::new(side, h, l);
     // Long vehicles have large panels, and nobody needs more detail in those.
@@ -121,7 +124,7 @@ pub fn eased(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool,
         let at = p / half;
         let mut to = p;
         for &(panel, step) in &bent {
-            let much = belongs(panel, at, slim);
+            let much = belongs(panel, at, slim) * dial.map_or(1.0, |d| smooth(0.08, 0.20, p.distance(d)));
             if much <= 0.0 {
                 continue;
             }
@@ -248,7 +251,7 @@ impl Yard {
             self.0.clear();
         }
         let key = (kind, color, which, on, looks(damage, tires));
-        self.0.entry(key).or_insert_with(|| meshes.add(batter(&whole(), kind.size(), damage, tires).build())).clone()
+        self.0.entry(key).or_insert_with(|| meshes.add(batter(&whole(), kind, damage, tires).build())).clone()
     }
 }
 
@@ -273,12 +276,11 @@ pub fn own(
     if before == Some(now) || now.1 == 0 && before.is_none_or(|b| b.0 != entity) {
         return;
     }
-    let spec = car.kind.spec();
-    let size = (spec.half_width, spec.height, spec.half_length);
+    let kind = Kind::Own(car.kind);
     // Not while the picture waits: a dent may come a moment after the bang. Newer damage
     // takes the place of what isn't done yet.
     let (whole, damage) = (whole.0.clone(), car.damage);
-    let build = async move { if now.1 == 0 { whole.build() } else { batter(&whole, size, &damage, false).build() } };
+    let build = async move { if now.1 == 0 { whole.build() } else { batter(&whole, kind, &damage, false).build() } };
     *work = Some((entity, crate::exact::aside(build)));
 }
 

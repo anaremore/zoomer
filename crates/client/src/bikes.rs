@@ -325,6 +325,10 @@ fn dial(m: &mut Shape, (at, up): (Vec3, f32), radius: f32) {
     m.add(&it, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-up)));
 }
 
+pub fn dial_at(kind: CarKind) -> Option<Vec3> {
+    make(kind).map(|m| m.dial.0)
+}
+
 /// A place for something that nods: level, on the back of the cup that holds the dial.
 fn shelf(kind: CarKind, (at, up): (Vec3, f32)) -> Vec3 {
     // Far enough behind the glass for paws and clubs.

@@ -428,7 +428,7 @@ impl Recipe {
         let whole = self.damage.is_whole();
         let size = kind.size();
         let open = |shape: Shape, tires: bool| {
-            let bent = if whole { shape.clone() } else { wear::bent(&shape, size, &self.damage, tires) };
+            let bent = if whole { shape.clone() } else { wear::bent(&shape, kind, &self.damage, tires) };
             let mut it = cut(&bent, &self.door, side);
             if !whole {
                 wear::hang_all(&mut it.rest, &shape, size, &self.damage);

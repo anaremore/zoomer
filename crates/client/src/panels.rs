@@ -707,7 +707,7 @@ fn keepsake(m: &mut Shape, cabin: Cabin, paint: Rgb) {
         }
         CarKind::Truck => {
             // Pull to stay.
-            it.cube(v(0.0, -0.010, -0.010), v(0.080, 0.080, 0.016), INK);
+            barrel(&mut it, v(0.0, -0.004, -0.018), 0.036, 0.014, CHROME);
             it.rod(v(0.0, -0.004, 0.0), v(0.0, -0.004, 0.024), 0.008, 7, CHROME);
             let edge: Vec<Vec3> = (0..8).map(|i| {
                 let a = (i as f32 + 0.5) * TAU / 8.0;
@@ -742,8 +742,7 @@ fn keepsake(m: &mut Shape, cabin: Cabin, paint: Rgb) {
         }
         CarKind::Albatross => {
             // Once, with the wind.
-            plate(&mut it, -Vec3::Z * 0.003, (Vec2::new(0.052, 0.026), 0.004), 0.006, 0.0015, BRASS);
-            raised(&mut it, Face::Stencil, "300+", v(0.0, 0.0, 0.003), (0.050, 0.086), BRASS);
+            raised(&mut it, Face::Stencil, "300+", -Vec3::Z * 0.0035, (0.050, 0.086), 0xCFC9D8);
             (v(0.268, -0.228, FRONT + 0.004), 0.0)
         }
         CarKind::Bogetta => {

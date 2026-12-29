@@ -990,7 +990,7 @@ pub fn prompt(game: &Game, names: Names, has_sprinted: bool, has_walked: bool) -
     }
     if let Some(part) = w.work_at_hand() {
         let seconds = part.fix_seconds(w.car.damage.level(part));
-        lines.push(format!("Hold {fix} to repair the {}  ({seconds:.1} s)", wear::name(w.car.kind, part)));
+        lines.push(format!("Hold {fix} to repair the {}  ({seconds:.1}\u{a0}s)", wear::name(w.car.kind, part)));
     } else if w.vehicle(w.ride as usize).is_some_and(|b| walker.gap(&b) < 6.0) {
         // Somewhere else on the car, worst first.
         let damage = &w.car.damage;

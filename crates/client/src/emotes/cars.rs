@@ -458,7 +458,7 @@ impl Order {
         let whole = if self.remote { trim::loaded(car, paint, wear) } else { trim::body(car, paint, wear) };
         let mut bent = whole.clone();
         if !self.damage.is_whole() {
-            bent = wear::bent(&whole, kind.size(), &self.damage, false);
+            bent = wear::bent(&whole, kind, &self.damage, false);
             wear::hang_all(&mut bent, &whole, kind.size(), &self.damage);
         }
         let mut it = doors::boot(&bent, car)?;

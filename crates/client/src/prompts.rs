@@ -305,6 +305,11 @@ pub fn lay(commands: &mut Commands, column: Entity, text: &str, style: &Style, f
                 }
             }
         }
+        if style.wrap {
+            // What is around it becomes as wide as the words, and then rounding can leave a hair too little for them. This
+            // counts as two pixels there, and as nothing where lines break.
+            commands.spawn((ChildOf(row), Node { width: px(2), min_width: px(0), flex_basis: px(0), ..default() }));
+        }
         for (id, wide) in gaps {
             commands.entity(id).entry::<Node>().and_modify(move |mut node| node.margin.right = px(wide));
         }

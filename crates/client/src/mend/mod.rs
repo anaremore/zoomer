@@ -277,7 +277,7 @@ impl Order {
             if left.is_some() {
                 damage.set(part, 30);
             }
-            let bent = wear::eased(&whole, size, &damage, true, left.map(|l| (part, l)));
+            let bent = wear::eased(&whole, self.stand.kind, &damage, true, left.map(|l| (part, l)));
             let mut m = open(bent);
             // The one that is put back is on its own.
             let mut hangs = damage;
