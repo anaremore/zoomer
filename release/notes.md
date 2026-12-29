@@ -1,5 +1,10 @@
 ## What is new
 
+- Every vehicle you can take from the road has an inside of its own: cars, wagons, campers, trucks, lowriders and all
+  that drives at the Movie Studio. Their colors go with the paint.
+- A new driver: Gus Woolly. He is handmade.
+- King Doug is the same king, only better made, and he holds on to the wheel.
+- The clock of the Woodie and the switches of the lowriders are built into the dashboard.
 - On a motorcycle your own chest no longer hides the handlebars. King Doug can see where he is going.
 - The Dashboard view shows your hands: on the handlebars of a motorcycle, and in a car when you look down.
 - Every motorcycle has mirrors of its own shape: round, teardrop, blade and six-sided.
