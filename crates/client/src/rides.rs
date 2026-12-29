@@ -182,8 +182,15 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
         (Kind::Car, 2) => {
             let mut m = bodywork::saloon(paint, 0, 1);
             m.lit();
+            // On the roof, and bent where that is.
+            let top = bodywork::saloon_top(0);
+            let (_, front, back) = top.high;
+            let bent = [(front + 0.02, -0.015), (front + 0.16, -0.002), (front + 0.384, 0.008), (back - 0.384, 0.008), (back - 0.16, -0.002), (back - 0.02, -0.015)];
             for x in [-0.22, 0.22] {
-                m.cube(Vec3::new(x, 1.445, 0.3), Vec3::new(0.16, 0.01, 1.0), PAINT);
+                for pair in bent.windows(2) {
+                    let p = |x: f32, (z, y): (f32, f32)| Vec3::new(x, top.y.1 + y + livery::WORDS, z);
+                    m.quad(p(x - 0.08, pair[1]), p(x + 0.08, pair[1]), p(x + 0.08, pair[0]), p(x - 0.08, pair[0]), PAINT);
+                }
             }
             for side in [-1.0f32, 1.0] {
                 let turn = Quat::from_rotation_y(side * std::f32::consts::FRAC_PI_2);

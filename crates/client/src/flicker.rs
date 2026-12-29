@@ -783,6 +783,12 @@ fn loose(shape: &Shape) -> Vec<(Vec3, Vec3, f32, usize)> {
         for u in 0..=n {
             for w in 0..=n - u {
                 let p = a + (b - a) * (u as f32 / n as f32) + (c - a) * (w as f32 / n as f32);
+                // Something is there already, and that has looked around.
+                let known = cells.get(&cell(p)).and_then(|all| all.iter().find(|(q, _)| q.distance_squared(p) < 25e-6));
+                if let Some((_, k)) = known {
+                    join(i, *k);
+                    continue;
+                }
                 for by in around() {
                     for (q, k) in cells.get(&(cell(p) + by)).into_iter().flatten() {
                         if q.distance_squared(p) < NEAR * NEAR {
@@ -790,10 +796,7 @@ fn loose(shape: &Shape) -> Vec<(Vec3, Vec3, f32, usize)> {
                         }
                     }
                 }
-                let here = cells.entry(cell(p)).or_default();
-                if !here.iter().any(|(q, k)| *k == i || q.distance_squared(p) < 1e-6) {
-                    here.push((p, i));
-                }
+                cells.entry(cell(p)).or_default().push((p, i));
             }
         }
     }
@@ -820,7 +823,9 @@ fn loose(shape: &Shape) -> Vec<(Vec3, Vec3, f32, usize)> {
 fn nothing_hangs_in_the_air() {
     let mut jobs: Vec<Job> = Vec::new();
     fn tell(name: &str, m: &Shape) -> usize {
-        let found = loose(m);
+        let mut found = loose(m);
+        // Wheels stand on the road.
+        found.retain(|(at, size, ..)| at.y - size.y / 2.0 > 0.02);
         for (at, size, far, n) in &found {
             println!("{name}: at {at:.3} size {size:.3} gap {:.0} mm, {n} faces", far * 1000.0);
         }
@@ -856,6 +861,71 @@ fn nothing_hangs_in_the_air() {
     }
     for style in 0..crew::STYLES {
         jobs.push(Box::new(move || tell(&format!("club {style}"), &taken(sim::Kind::Car, 0, Some(style))[0].0)));
+    }
+    look_at_all(jobs);
+}
+
+/// Where the inside of a car comes out of its metal: below the windows somebody beside it, in front of it, behind it or
+/// under it sees a piece of it.
+#[test]
+#[ignore = "by hand, after changes to what things look like"]
+fn no_inside_comes_through_the_metal() {
+    fn tell(name: &str, cabin: Cabin, body: &Shape) -> usize {
+        let place = cabin.frame();
+        let paint = cabin.paint;
+        let mut inside = Shape::new();
+        inside.add(&garage::looked_into(cabin, paint, &seat::lap(cabin, &Character::default()).0.weight()), place);
+        let belt = garage::fit(cabin.kind).eye.y - 0.30 + place.translation.y;
+        let metal = faces(body);
+        let mut done = std::collections::HashSet::new();
+        let mut found: Vec<(Vec3, Vec3)> = Vec::new();
+        for f in inside.faces() {
+            let [a, b, c] = f.at;
+            let n = ((a.distance(b).max(b.distance(c)).max(c.distance(a)) / 0.03).ceil() as usize).max(1);
+            for i in 0..=n {
+                for j in 0..=n - i {
+                    let p = a + (b - a) * (i as f32 / n as f32) + (c - a) * (j as f32 / n as f32);
+                    if p.y > belt || !done.insert((p / 0.02).round().as_ivec3()) {
+                        continue;
+                    }
+                    for way in [Vec3::X * p.x.signum(), Vec3::NEG_Z, Vec3::Z] {
+                        if open(&metal, p + way * 0.001, way, 9.0) {
+                            found.push((way, p));
+                        }
+                    }
+                }
+            }
+        }
+        let mut all = 0;
+        for way in [Vec3::X, Vec3::NEG_X, Vec3::NEG_Z, Vec3::Z] {
+            let mut left: Vec<Vec3> = found.iter().filter(|f| f.0 == way).map(|f| f.1).collect();
+            while let Some(first) = left.pop() {
+                let (mut group, mut next) = (vec![first], 0);
+                while next < group.len() {
+                    let at = group[next];
+                    let (near, far): (Vec<_>, Vec<_>) = left.iter().partition(|p| p.distance(at) < 0.08);
+                    (left, next) = (far, next + 1);
+                    group.extend(near);
+                }
+                let low = group.iter().copied().reduce(Vec3::min).unwrap_or(first);
+                let high = group.iter().copied().reduce(Vec3::max).unwrap_or(first);
+                println!("{name}: seen from {way} at {low:.3} to {high:.3}, {} points", group.len());
+                all += 1;
+            }
+        }
+        all
+    }
+    let mut jobs: Vec<Job> = Vec::new();
+    for kind in kinds().filter(|k| !k.is_bike()) {
+        jobs.push(Box::new(move || tell(&format!("{kind:?}"), kind.into(), &trim::whole(kind, garage::paint(kind), Wear::default()))));
+    }
+    for (kind, n) in [(sim::Kind::Car, rides::STYLES), (sim::Kind::Van, 1), (sim::Kind::Truck, 1)] {
+        for style in (0..n).chain(sim::studio::PROP..sim::studio::PROP + rides::PROPS) {
+            jobs.push(Box::new(move || tell(&format!("taken {kind:?} {style}"), Cabin::of(kind, style, None), &rides::rolling(rides::driven(kind, style), rides::wheels(kind, style)))));
+        }
+    }
+    for style in 0..crew::STYLES {
+        jobs.push(Box::new(move || tell(&format!("club {style}"), Cabin::of(sim::Kind::Car, 0, Some(style)), &rides::rolling(crew::taken(style), crew::wheels()))));
     }
     look_at_all(jobs);
 }

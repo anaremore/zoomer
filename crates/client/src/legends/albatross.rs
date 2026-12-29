@@ -118,7 +118,8 @@ fn body(paint: Rgb) -> Shape {
     HEADREST.skin(&mut m, |_, _| Some(paint));
     m.surface(Surface::Lit);
     // A soft edge round the driver.
-    let rim = [(0.0, hollow.1), (0.30, hollow.1), (0.40, hollow.1 + 0.12), (0.40, hollow.2 - 0.12), (0.24, hollow.2)];
+    // It covers the corners of the hole, which are square.
+    let rim = [(0.0, hollow.1), (0.375, hollow.1), (0.40, hollow.1 + 0.025), (0.40, hollow.2 - 0.025), (0.375, hollow.2), (0.20, hollow.2)];
     for pair in rim.windows(2) {
         let on = |(x, z): (f32, f32)| v(x, curve(HULL.high, z) - 0.02 - x * x * 0.35, z);
         m.bar(on(pair[0]), on(pair[1]), 0.026, 6, DARK);

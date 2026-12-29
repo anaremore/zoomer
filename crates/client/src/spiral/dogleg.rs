@@ -107,6 +107,7 @@ pub fn body(paint: Rgb) -> Shape {
     for x in [-0.42, 0.12] {
         m.rod(v(x, 0.87, -0.68), v(x + 0.36, 0.92, -0.55), 0.009, 4, RUBBER);
     }
-    tubes(&mut m, &if light == GLOW { LIGHT } else { Underglow { colors: [light, crate::trim::mix(light, 0xFFFFFF, 0.5)], ..LIGHT } });
+    // Under the skirts.
+    tubes(&mut m, &if light == GLOW { LIGHT } else { Underglow { colors: [light, crate::trim::mix(light, 0xFFFFFF, 0.5)], ..LIGHT } }, 0.137);
     m
 }

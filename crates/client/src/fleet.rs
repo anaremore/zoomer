@@ -52,7 +52,7 @@ pub fn soft(m: &mut Shape, center: Vec3, half: Vec3, radius: f32, color: Rgb) {
     let ring = |inset: f32, y: f32| {
         Top::ring((half.x - inset, -half.z + inset, half.z - inset), y, (radius - inset * 0.5).max(0.01))
     };
-    let point = |y: f32| Top::ring((0.004, -half.z * 0.5, half.z * 0.5), y, 0.003);
+    let point = |y: f32| Top::ridge((-half.z * 0.5, half.z * 0.5), y);
     let h = half.y;
     it.skin(
         &[point(-h), ring(edge, -h), ring(0.0, -h + edge), ring(0.0, h - edge), ring(edge * 0.35, h - edge * 0.3), ring(edge, h), point(h)],
@@ -64,7 +64,9 @@ pub fn soft(m: &mut Shape, center: Vec3, half: Vec3, radius: f32, color: Rgb) {
 
 /// Walls that go up and lean in, from `(half width, front, back, height)`. Right half only.
 fn shell(m: &mut Shape, rows: &[(f32, f32, f32, f32)], radius: f32, color: impl Fn(usize) -> Rgb) {
-    let rows: Vec<Vec<Vec3>> = rows.iter().map(|&(w, front, back, y)| Top::ring((w, front, back), y, radius.min(w))).collect();
+    // A roof ends in a ridge, or there would be a slit along its middle.
+    let ring = |&(w, front, back, y): &(f32, f32, f32, f32)| if w < 0.02 { Top::ridge((front, back), y) } else { Top::ring((w, front, back), y, radius.min(w)) };
+    let rows: Vec<Vec<Vec3>> = rows.iter().map(ring).collect();
     m.surface(Surface::Paint).skin(&rows, |i, _| Some(color(i)));
     m.surface(Surface::Lit);
 }
@@ -469,7 +471,7 @@ pub fn golf_cart(paint: Rgb) -> Shape {
     let ring = |grow: f32, y: f32| Top::ring((0.62 + grow, front - grow, back + grow), y, 0.14);
     m.surface(Surface::Paint);
     m.skin(
-        &[ring(-0.05, 1.745), ring(0.0, 1.745), ring(0.012, 1.77), ring(0.0, 1.80), ring(-0.10, 1.83), ring(-0.35, 1.845), Top::ring((0.004, -0.1, 0.3), 1.85, 0.003)],
+        &[ring(-0.05, 1.745), ring(0.0, 1.745), ring(0.012, 1.77), ring(0.0, 1.80), ring(-0.10, 1.83), ring(-0.35, 1.845), Top::ridge((-0.1, 0.3), 1.85)],
         |i, _| Some(if i == 1 { paint } else { PAINT }),
     );
     // The ceiling, above the rim that goes round it.
@@ -590,7 +592,7 @@ pub fn ice_cream(paint: Rgb) -> Shape {
     let mut lip = Shape::new();
     let ring = |grow: f32, y: f32| Top::ring((0.90 + grow, -2.02 - grow, -1.05), y, 0.16);
     lip.surface(Surface::Paint);
-    lip.skin(&[ring(0.0, 1.92), ring(0.03, 1.93), ring(0.02, 1.97), ring(-0.08, 2.0), Top::ring((0.004, -1.5, -1.1), 2.02, 0.003)], |_, _| Some(VANILLA));
+    lip.skin(&[ring(0.0, 1.92), ring(0.03, 1.93), ring(0.02, 1.97), ring(-0.08, 2.0), Top::ridge((-1.5, -1.1), 2.02)], |_, _| Some(VANILLA));
     lip.mirrored();
     m.add(&lip, Transform::IDENTITY);
     // Grille like a smile, and a badge.

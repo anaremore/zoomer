@@ -324,6 +324,11 @@ fn close(cabin: Cabin, who: &Character) -> Seat {
     seat
 }
 
+/// How far somebody's shoes reach ahead of the ankle.
+fn toes(who: &Character) -> f32 {
+    -parts::SOLES[who.picks[super::Slot::Shoes as usize].part as usize].toe
+}
+
 /// The same on a bike.
 fn saddle(kind: CarKind, who: &Character, stance: Stance) -> Seat {
     let frame = &parts::frame(who);
@@ -331,7 +336,7 @@ fn saddle(kind: CarKind, who: &Character, stance: Stance) -> Seat {
     let wheel = (bikes::grip(kind, -1.0) + bikes::grip(kind, 1.0)) / 2.0;
     let reach = (Vec3::new(-1.3, 0.75, -1.0), Vec3::new(1.3, 2.4, 1.0));
     let fingers = parts::has_fingers(who);
-    let pose = bikes::rides(kind, frame, &stance);
+    let pose = bikes::rides(kind, frame, toes(who), &stance);
     let mut seat = Seat {
         place, wheel, reach, pose, bike: Some((kind, stance)), rim: None, grip: Grip::default(), pedals: None, feet: Feet::default(), rest: pose,
         window: (0.0, wheel.y - 0.22), lap: false, fingers,
@@ -2077,6 +2082,29 @@ mod tests {
                         if deep > 0.0 {
                             bad.push(format!("{kind:?} {n} {down:?} {joint:?}: {deep:.3} too low"));
                         }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// And no toes through the shield of the scooter, on the road or waiting.
+    #[test]
+    fn toes_stay_behind_the_shield() {
+        let mut bad = Vec::new();
+        for (n, shoes) in (0..cast::CAST.len()).flat_map(|n| (0..parts::SOLES.len()).map(move |s| (n, s))) {
+            let mut who = cast::look(n);
+            who.picks[crate::people::Slot::Shoes as usize].part = shoes as u8;
+            let (frame, limbs) = parts::handy(&who);
+            for foot in [0.0, 0.5, 1.0] {
+                let stance = Stance { foot, ..Stance::PARKED };
+                let places = bikes::rides(CarKind::Scooter, &frame, toes(&who), &stance).places(&frame);
+                for joint in [Joint::FootL, Joint::FootR, Joint::ShinL, Joint::ShinR] {
+                    let place = bikes::sits(CarKind::Scooter, &frame) * places[joint as usize];
+                    let out = limbs[joint as usize].points().map(|p| bikes::past_the_shield(place.transform_point(*p))).fold(-1.0, f32::max);
+                    if out > 0.0 {
+                        bad.push(format!("{n} in {shoes}, {foot} {joint:?}: {out:.3} too far ahead"));
                     }
                 }
             }

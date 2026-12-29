@@ -268,9 +268,10 @@ pub fn accent(paint: Rgb, own: &'static [Rgb; 2]) -> &'static [Rgb; 2] {
     ACCENTS.iter().find(|a| a.0 == paint).map_or(own, |a| &a.1)
 }
 
-pub fn tubes(m: &mut Shape, light: &Underglow) {
+/// Right under the sill, however low that is.
+pub fn tubes(m: &mut Shape, light: &Underglow, sill: f32) {
     let mut it = Shape::new();
-    it.glowing().cube(v(light.half.0 - 0.01, 0.125, 0.0), v(0.04, 0.03, light.half.1 * 0.8), light.colors[1]);
+    it.glowing().cube(v(light.half.0 - 0.01, sill - 0.012, 0.0), v(0.04, 0.03, light.half.1 * 0.8), light.colors[1]);
     it.mirrored();
     m.add(&it, Transform::IDENTITY);
 }

@@ -120,7 +120,7 @@ fn body(paint: Rgb) -> Shape {
         m.rod(v(side * 0.80, 0.86, 2.20), v(side * 0.92, 1.75, 2.55), 0.007, 4, CHROME);
         m.sphere(v(side * 0.92, 1.75, 2.55), Vec3::splat(0.035), (5, 7), |_, _| GOLD);
     }
-    tubes(&mut m, &LIGHT);
+    tubes(&mut m, &LIGHT, HULL.sill);
     m
 }
 

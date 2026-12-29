@@ -146,23 +146,28 @@ fn riding(paint: Rgb, style: u32) -> Shape {
     plate::plain(&mut m, at, ["LOW 9", "B9CC", "PAR T", "2 PUTT", "HOP 18", "FORE U"][style as usize % 6], 0.066, CHROME);
     // Two crossed clubs and a ball across the bonnet.
     for side in [-1.0_f32, 1.0] {
-        let y = |z: f32| bodywork::curve(hull.belt, z) + 0.034;
-        let (a, b) = (v(side * 0.40, y(-0.95), -0.95), v(-side * 0.34, y(-1.85), -1.85));
-        m.rod(a, b, 0.018, 4, GOLD);
-        m.rod(b, b + v(side * 0.17, 0.0, -0.05), 0.03, 4, GOLD);
+        let on = |x: f32, z: f32| v(side * x, hull.top(x, z) + 0.008, z);
+        // In pieces, since the bonnet is round.
+        let along = |t: f32| on(0.40 - 0.74 * t, -0.95 - 0.90 * t);
+        for i in 0..6 {
+            m.rod(along(i as f32 / 6.0), along((i + 1) as f32 / 6.0), 0.018, 4, GOLD);
+        }
+        m.rod(on(-0.34, -1.85), on(-0.17, -1.90), 0.03, 4, GOLD);
     }
     // A bird on the nose, about to take off.
+    let nose = v(0.0, hull.top(0.0, -1.98), -1.98);
+    m.rod(nose - Vec3::Y * 0.02, nose + Vec3::Y * 0.05, 0.02, 6, CHROME);
     for side in [-1.0, 1.0] {
-        m.rod(v(0.0, 0.76, -2.08), v(side * 0.15, 0.85, -1.94), 0.018, 4, CHROME);
+        m.rod(nose + Vec3::Y * 0.045, nose + v(side * 0.15, 0.13, 0.14), 0.018, 4, CHROME);
     }
     // A golf ball on the aerial.
     m.rod(v(0.78, 0.74, 1.72), v(0.80, 1.40, 1.90), 0.007, 4, CHROME);
     m.sphere(v(0.80, 1.40, 1.90), Vec3::splat(0.045), (5, 8), |_, _| PAINT);
-    // The spare wheel sits outside, on the boot.
+    // The spare wheel stands outside, on the boot.
     if style % 2 == 1 {
         let mut spare = Shape::new();
         spare.lathe(Vec3::ZERO, &[(0.0, -0.06), (0.25, -0.06), (0.25, 0.05), (0.18, 0.08), (0.0, 0.085)], 18, |i| if i == 3 { GOLD } else { trim });
-        m.add(&spare, Transform::from_xyz(0.0, 0.80, 2.02).with_rotation(Quat::from_rotation_x(1.25)));
+        m.add(&spare, Transform::from_xyz(0.0, 1.02, 1.95).with_rotation(Quat::from_rotation_x(1.25)));
     }
     m
 }

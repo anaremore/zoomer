@@ -221,7 +221,7 @@ pub fn sits(kind: CarKind, frame: &Frame) -> Transform {
 }
 
 /// Hands on the grips, feet up or one of them down, and into the turn with the shoulders.
-pub fn rides(kind: CarKind, frame: &Frame, stance: &Stance) -> Pose {
+pub fn rides(kind: CarKind, frame: &Frame, toes: f32, stance: &Stance) -> Pose {
     let mut pose = Pose::default();
     let Some(make) = make(kind) else { return pose };
     let place = sits(kind, frame);
@@ -255,15 +255,17 @@ pub fn rides(kind: CarKind, frame: &Frame, stance: &Stance) -> Pose {
         Joint::Head,
         Quat::from_rotation_x(forward * 0.85) * Quat::from_rotation_y(-turn) * Quat::from_rotation_z(stance.lean * 0.55),
     );
+    // Who comes in flippers has to turn them out, past the shield of the scooter.
+    let out = 0.12 + if kind == CarKind::Scooter { (toes - 0.23).max(0.0) * 3.4 } else { 0.0 };
     for side in [-1.0, 1.0] {
         let mut to = make.peg * v(side, 1.0, 1.0);
-        let mut toes = Quat::from_rotation_y(-side * 0.12);
+        let mut toes = Quat::from_rotation_y(-side * out);
         if side < 0.0 && stance.foot > 0.0 {
             // On the road next to it, wherever the bike leans.
             let upright = Quat::from_rotation_z(stance.lean);
             to = to.lerp(upright * v(-0.36, ANKLE * make.scale, make.peg.z + 0.10), stance.foot);
             to.y += (stance.foot * PI).sin() * 0.05;
-            toes = upright * Quat::from_rotation_y(0.12 + stance.foot * 0.3);
+            toes = upright * Quat::from_rotation_y(out + stance.foot * 0.3);
         }
         pose.step(frame, side, from_bike.transform_point3(to), toes);
     }
@@ -387,7 +389,7 @@ fn scooter() -> Make {
         dial: DIAL,
         nose: false,
         seat: v(0.0, 0.80, 0.23),
-        peg: v(0.135, 0.325 + ANKLE * 0.86, -0.14),
+        peg: v(0.135, 0.325 + ANKLE * 0.86, -0.10),
         pillion: v(0.0, 0.825, 0.66),
         leans: 0.0,
         tucks: 0.75,
@@ -427,6 +429,16 @@ fn shield(y: f32, across: f32) -> Vec3 {
     let wide = curve(&[(0.30, 0.20), (0.42, 0.255), (0.66, 0.245), (0.84, 0.19), (0.93, 0.09)], y);
     let z = curve(&[(0.30, -0.36), (0.45, -0.385), (0.93, -0.44)], y);
     v(across * wide, y, z + across * across * 0.085)
+}
+
+/// How far ahead of the back of the shield something is, if that is in the way at all.
+#[cfg(test)]
+pub fn past_the_shield(at: Vec3) -> f32 {
+    let edge = shield(at.y, 1.0).x;
+    if !(0.30..0.93).contains(&at.y) || at.x.abs() > edge + 0.013 {
+        return -1.0;
+    }
+    shield(at.y, (at.x / edge).clamp(-1.0, 1.0)).z + 0.016 - at.z
 }
 
 fn scooter_body(paint: Rgb) -> Shape {
@@ -471,9 +483,12 @@ fn scooter_body(paint: Rgb) -> Shape {
     m.cube(v(0.0, 0.735, -0.3065), v(0.05, 0.018, 0.012), CHROME);
     // The floor, with ribs so that feet stay on it.
     m.block((0.265, 0.305), (0.19, -0.375, 0.12), (0.205, -0.385, 0.12), paint);
-    m.block((0.305, 0.312), (0.18, -0.34, 0.06), (0.18, -0.34, 0.06), SEAL);
-    for x in [-0.14, -0.07, 0.0, 0.07, 0.14] {
-        m.cube(v(x, 0.316, -0.14), v(0.018, 0.012, 0.38), CHROME);
+    // They end behind the shield, which curves back at its sides.
+    for (x, half, front) in [(0.0, 0.10, -0.32), (-0.14, 0.04, -0.265), (0.14, 0.04, -0.265)] {
+        m.block_at(x, (0.305, 0.312), (half, front, 0.06), (half, front, 0.06), SEAL);
+    }
+    for (x, front) in [(-0.14, -0.27), (-0.07, -0.32), (0.0, -0.33), (0.07, -0.32), (0.14, -0.27)] {
+        m.cube(v(x, 0.316, (front + 0.05) / 2.0), v(0.018, 0.012, 0.05 - front), CHROME);
     }
     // What drives it, which is not much.
     m.bar(v(-0.115, 0.235, 0.66), v(-0.115, 0.30, 0.24), 0.05, 10, 0x8E879C);

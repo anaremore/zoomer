@@ -343,6 +343,15 @@ pub fn cabin(cabin: impl Into<Cabin>, paint: Rgb, driver: &seat::Weight) -> Shap
     built(cabin.into(), paint, true, driver).0
 }
 
+/// Where a round body is slimmer than the hole on top of it: lines (x, y) up its right side, and nothing may be further out.
+fn slim(kind: CarKind) -> &'static [((f32, f32), (f32, f32))] {
+    match kind {
+        CarKind::Albatross => &[((0.35, 0.17), (0.40, 0.235))],
+        CarKind::Bogetta => &[((0.13, 0.18), (0.275, 0.24)), ((0.275, 0.585), (0.235, 0.645))],
+        _ => &[],
+    }
+}
+
 /// The same for those who look in from outside, in the car's own space: without what the body has there anyway, and all
 /// of it inside that body.
 pub fn looked_into(cabin: Cabin, paint: Rgb, driver: &seat::Weight) -> Shape {
@@ -355,7 +364,9 @@ pub fn looked_into(cabin: Cabin, paint: Rgb, driver: &seat::Weight) -> Shape {
     if let Some((w, front, back)) = hollow(cabin) {
         let (w, belt) = (w - 0.0035, crate::people::seat::over_the_side(kind) - 0.007);
         // The slim ones end higher over the road than their floor would be.
-        let under = body(kind, paint).faces().flat_map(|f| f.at).filter(|p| p.x.abs() < w + 0.1 && (front..back).contains(&p.z)).map(|p| p.y).fold(f32::MAX, f32::min) + 0.012;
+        let under = cabin.metal().faces().flat_map(|f| f.at).filter(|p| p.x.abs() < w + 0.1 && (front..back).contains(&p.z)).map(|p| p.y).fold(f32::MAX, f32::min) + 0.012;
+        // Skirts hang lower than that.
+        let under = under.max(fleet::hull(kind).map_or(0.0, |h| h.sill + 0.022));
         let ceiling = roof(cabin).map_or(f32::MAX, |r| r.1 - 0.2);
         let all: Vec<_> = m.take(|_| true);
         // What holds the mirror at the windshield would come out over the roof.
@@ -375,8 +386,14 @@ pub fn looked_into(cabin: Cabin, paint: Rgb, driver: &seat::Weight) -> Shape {
                 over.iter().chain(&below).for_each(|f| m.put(f));
                 continue;
             }
-            let ends = [(Vec3::NEG_Y, -top), (Vec3::X, -w), (Vec3::NEG_X, -w), (Vec3::Y, under), (Vec3::Z, front + 0.0035), (Vec3::NEG_Z, -back + 0.0035)];
             let mut left = vec![it];
+            for &((x0, y0), (x1, y1)) in slim(kind) {
+                for side in [-1.0, 1.0] {
+                    let way = v(side * (y0 - y1), x1 - x0, 0.0).normalize();
+                    left = kept(left, way, way.dot(v(side * x0, y0, 0.0)));
+                }
+            }
+            let ends = [(Vec3::NEG_Y, -top), (Vec3::X, -w), (Vec3::NEG_X, -w), (Vec3::Y, under), (Vec3::Z, front + 0.0035), (Vec3::NEG_Z, -back + 0.0035)];
             for (way, out) in ends {
                 left = kept(left, way, out);
             }
@@ -391,6 +408,23 @@ pub fn looked_into(cabin: Cabin, paint: Rgb, driver: &seat::Weight) -> Shape {
             }
             left.iter().for_each(|f| m.put(f));
         }
+    }
+    // The front wheels turn in there.
+    let (_, z, axle) = fit(kind).front;
+    if !kind.is_bike() {
+        let (x, radius) = (kind.spec().half_width * 0.47, axle * 1.22 + 0.01);
+        let mut all: Vec<_> = m.take(|_| true);
+        for side in [-1.0, 1.0] {
+            let mut within = all;
+            all = Vec::new();
+            let round = (0..=8).map(|i| Vec2::from_angle(i as f32 / 8.0 * std::f32::consts::PI)).map(|a| (v(0.0, a.y, a.x), a.x * z + a.y * axle + radius));
+            for (way, out) in round.chain([(v(-side, 0.0, 0.0), -x)]) {
+                let mut rest = Vec::new();
+                within.iter().for_each(|f| f.cut(way, out, &mut all, &mut rest));
+                within = rest;
+            }
+        }
+        all.iter().for_each(|f| m.put(f));
     }
     // Where a hood ends at the windshield, a needle does, too.
     let planes = panes(cabin, kind.spec().half_width).planes(-eye.x);
@@ -412,6 +446,8 @@ pub fn looked_into(cabin: Cabin, paint: Rgb, driver: &seat::Weight) -> Shape {
 /// the height of the eyes, and how that changes with each meter up.
 pub struct Panes {
     glass: Option<(f32, f32)>,
+    /// How much further back the glass is with each meter to the side.
+    bent: f32,
     ends: Option<(f32, f32)>,
     /// How much the corners between them are rounded.
     pub round: f32,
@@ -439,7 +475,9 @@ impl Panes {
         let mut all = Vec::new();
         let mut put = |way: Vec3, out: f32| all.push((way.normalize(), out / way.length()));
         if let Some((at, lean)) = self.glass {
-            put(v(0.0, -lean, 1.0), at);
+            for side in [-1.0, 1.0] {
+                put(v(-side * self.bent, -lean, 1.0), at - side * self.bent * middle);
+            }
         }
         for side in [-1.0, 1.0] {
             let Some((wide, narrower)) = self.ends else { continue };
@@ -453,6 +491,7 @@ impl Panes {
 }
 
 /// The same as others see it from outside.
+#[cfg(test)]
 pub fn glass(cabin: Cabin) -> Panes {
     panes(cabin, cabin.kind.spec().half_width)
 }
@@ -473,6 +512,7 @@ fn panes(cabin: Cabin, w: f32) -> Panes {
         return Panes {
             glass: line((y.0, low.1 + GLASS - eye.z), (y.1, high.1 + GLASS - eye.z)),
             ends: line((y.0, low.0 - POST), (y.1, high.0 - POST)),
+            bent: 0.0,
             round: 0.094,
             belt: y.0 - eye.y,
         };
@@ -481,18 +521,19 @@ fn panes(cabin: Cabin, w: f32) -> Panes {
         return Panes {
             glass: line((y0, z0 + GLASS - eye.z), (y1, z1 + GLASS - eye.z)),
             ends: line((y0, out - 2.0 * POST), (y1, high - POST)),
+            bent: 0.0,
             round: 0.08,
             belt: y0 - eye.y,
         };
     }
     match kind {
-        CarKind::GolfCart => Panes { glass: Some((-0.80, 0.0)), ends: Some((w, 0.0)), round: 0.0, belt: panels::DECK },
+        CarKind::GolfCart => Panes { glass: Some((-0.80, 0.0)), ends: Some((w, 0.0)), bent: 0.0, round: 0.0, belt: panels::DECK },
         CarKind::ShotCaller => {
             let (at, way) = legends::SCREEN;
             let lean = -way.y / way.z;
-            Panes { glass: Some((at.z + GLASS - eye.z + (eye.y - at.y) * lean, lean)), ends: None, round: 0.0, belt: panels::DECK }
+            Panes { glass: Some((at.z + GLASS - eye.z + (eye.y - at.y) * lean, lean)), ends: None, bent: 0.09, round: 0.0, belt: panels::DECK }
         }
-        _ => Panes { glass: None, ends: hollow(cabin).map(|h| (h.0 + 0.008, 0.0)), round: 0.0, belt: panels::DECK },
+        _ => Panes { glass: None, ends: hollow(cabin).map(|h| (h.0 + 0.008, 0.0)), bent: 0.0, round: 0.0, belt: panels::DECK },
     }
 }
 
@@ -541,7 +582,7 @@ fn built(cabin: Cabin, paint: Rgb, within: bool, driver: &seat::Weight) -> (Shap
     }
     // That of the ice cream van would hang over its roof.
     if !open && (within || kind != CarKind::IceCream) {
-        inside_mirror(&mut m, cabin);
+        inside_mirror(&mut m, cabin, within);
     }
     if !open && within && let Some(hole) = hollow(cabin) {
         let metal = if cabin.make == Make::Usual { body(kind, paint) } else { cabin.metal() };
@@ -564,7 +605,8 @@ fn mirror_at(kind: CarKind) -> Vec3 {
 }
 
 /// The mirror hangs on a short arm from a pad that is glued to the windshield, behind the arm and as steep as the glass.
-fn inside_mirror(m: &mut Shape, cabin: Cabin) {
+/// From outside nobody sees that glass, and it would hang in the air. For them the arm comes from the front of the roof.
+fn inside_mirror(m: &mut Shape, cabin: Cabin, within: bool) {
     let kind = cabin.kind;
     let (eye, at) = (fit(kind).eye, mirror_at(kind));
     if kind == CarKind::Bus {
@@ -578,6 +620,10 @@ fn inside_mirror(m: &mut Shape, cabin: Cabin) {
         return;
     }
     bodywork::housing(m, at, INSIDE_MIRROR, 0.042, DARK);
+    if let Some(((_, front, _), high)) = roof(cabin).filter(|_| !within) {
+        m.bar(at + v(0.0, 0.012, -0.012), v(at.x, high - 0.045 - eye.y, front + 0.03 - eye.z), 0.009, 8, DARK);
+        return;
+    }
     let glass = fleet::windows(kind).map(|t| ((t.y.0, t.low.1), (t.y.1, t.high.1))).or_else(|| rides::windshield(cabin).map(|w| (w.0, w.1)));
     let Some((low, high)) = glass else { return };
     // How far the glass comes back with each meter up, and where that is a little above the mirror from here.

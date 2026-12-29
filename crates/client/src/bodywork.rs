@@ -207,10 +207,13 @@ impl Hull {
             // The well: from the lip straight in, down to the sill at both ends, and a wall behind the wheel. Without it
             // one looks past the darkness into the empty body. In front it is so far in that a wheel can turn all the way.
             let lip = ring(0.0, -0.02);
-            let ends = |k: usize| v(lip[k].x, self.sill, lip[k].z);
+            // The side comes down to the sill a little further away, and the well has to meet it there.
+            let ends = |k: usize| self.side((w, at + (lip[k].z - at) * 1.12), 0.0) - Vec3::X * 0.004;
             let edge: Vec<Vec3> = [ends(0)].into_iter().chain(lip.iter().copied()).chain([ends(14)]).collect();
-            let deep: Vec<Vec3> = edge.iter().map(|p| p.with_x(w * if i == 0 { 0.50 } else { 0.905 })).collect();
-            let foot: Vec<Vec3> = deep.iter().map(|p| p.with_y(self.sill)).collect();
+            // Over the wheel it comes back out, since that is where the driver's legs are.
+            let within = |p: &Vec3| if i == 0 { 0.50 + 0.22 * ((p.y - self.axle) / r).clamp(0.0, 1.0) } else { 0.905 };
+            let deep: Vec<Vec3> = edge.iter().map(|p| p.with_x(w * within(p))).collect();
+            let foot: Vec<Vec3> = deep.iter().map(|p| v(w * if i == 0 { 0.50 } else { 0.905 }, self.sill, p.z)).collect();
             m.skin(&[foot, deep, edge], |_, _| Some(RUBBER));
             // What is seen of it from the cabin: the same from its other side, open to the wheel.
             let (inner, outer, low, high) = (w * 0.42, w * 0.90, self.sill, self.axle + r * 0.98);
@@ -249,9 +252,9 @@ impl Hull {
         let path: Vec<Vec3> = part
             .iter()
             .map(|&p| {
-                let high = curve(self.belt, p.1);
-                let low = self.bottom(0.0, p.1);
-                self.side(p, (((y.0 + y.1) / 2.0 - low) / (high - low)).clamp(0.0, 1.0))
+                // By height, not by share: over a wheel the side starts higher, and the strip would sink into the flare.
+                let low = self.bottom(p.0, p.1);
+                self.at(p, ((y.0 + y.1) / 2.0).clamp(low, curve(self.belt, p.1).max(low)))
             })
             .collect();
         if path.len() < 2 {
@@ -388,6 +391,11 @@ impl Top {
         p
     }
 
+    /// As many points on a line in the middle, where a ring closes. A narrow ring there would leave a slit.
+    pub fn ridge((front, back): (f32, f32), y: f32) -> Vec<Vec3> {
+        Self::ring((0.001, front, back), y, 0.001).into_iter().map(|p| p.with_x(0.0)).collect()
+    }
+
     /// Whether a strip of the ring is bodywork rather than glass.
     fn solid(&self, j: usize) -> bool {
         // Two steps across the back, four round the corner, then the side.
@@ -463,7 +471,7 @@ impl Top {
             grow(-0.02, y - 0.015),
             grow(-0.16, y - 0.002),
             grow(-flat, y + 0.008),
-            Self::ring((0.001, (front + back) / 2.0 - tip, (front + back) / 2.0 + tip), y + 0.01, 0.001),
+            Self::ridge(((front + back) / 2.0 - tip, (front + back) / 2.0 + tip), y + 0.01),
         ];
         m.surface(Surface::Paint).skin(&rows, |_, _| Some(paint));
     }
@@ -540,7 +548,7 @@ pub const SHADE: f32 = 0.027;
 /// The soft dark patch where a car meets the road.
 pub fn grounded(m: &mut Shape, w: f32, l: f32) {
     let mut patch = Shape::new();
-    let half = [Top::ring((w, -l, l), SHADE, 0.4), Top::ring((w * 0.01, -l * 0.5, l * 0.5), SHADE, 0.01)];
+    let half = [Top::ring((w, -l, l), SHADE, 0.4), Top::ridge((-l * 0.5, l * 0.5), SHADE)];
     patch.glowing().skin(&half, |_, _| Some(0x251C3C));
     patch.mirrored();
     m.add(&patch, Transform::IDENTITY);
@@ -955,7 +963,9 @@ pub const CAB: Hull = Hull {
 pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     let (w, h, l) = (1.25, 3.8, 7.5);
     let mut cab = CAB.build(paint);
-    let top = Top { y: (1.73, 3.0), low: (1.14, -1.08, 1.16), high: (1.02, -0.66, 1.1), posts: &[0.05, 0.2, 0.35, 0.5], open: false };
+    // One window in the door, and behind it the wall of the sleeper.
+    let posts = &[0.02, 0.06, 0.10, 0.15, 0.19, 0.23, 0.27, 0.31, 0.35, 0.40, 0.44, 0.48];
+    let top = Top { y: (1.73, 3.0), low: (1.14, -1.08, 1.16), high: (1.02, -0.66, 1.1), posts, open: false };
     top.sides(&mut cab, paint);
     top.roof(&mut cab, paint);
     cab.surface(Surface::Lit);
@@ -1010,7 +1020,7 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
         // A guard rail, mud flaps and tank.
         m.cube(v(side * (w - 0.06), 0.72, 1.2), v(0.05, 0.08, 4.6), CHROME);
         m.cube(v(side * (w - 0.22), 0.36, l - 0.52), v(0.42, 0.5, 0.03), RUBBER);
-        m.bar(v(side * 0.86, 0.72, -l + 3.0), v(side * 0.86, 0.72, -l + 4.2), 0.26, 12, CHROME);
+        m.bar(v(side * 0.86, 0.72, -l + 4.1), v(side * 0.86, 0.72, -l + 5.3), 0.26, 12, CHROME);
         m.bar(v(side * 1.02, 0.9, -l + 2.55), v(side * 1.02, 3.75, -l + 2.55), 0.07, 8, CHROME);
     }
     // The back doors, with bars, and over them boards with a warning and the name again.
