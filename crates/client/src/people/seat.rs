@@ -1433,7 +1433,11 @@ impl Driver {
 }
 
 /// Hands are shut as long as they are on the wheel or the handlebars. Once they let go, they show what is asked for.
-fn close_hands(mut drivers: Query<&mut Driver>, people: Query<&Person>, mut limbs: Query<(&Limb, &mut Mesh3d)>) {
+fn close_hands(wardrobe: Res<rig::Wardrobe>, mut drivers: Query<&mut Driver>, people: Query<&Person>, mut limbs: Query<(&Limb, &mut Mesh3d)>) {
+    // Until theirs are made they keep the hands they have, instead of none.
+    if wardrobe.is_busy() {
+        return;
+    }
     for mut driver in &mut drivers {
         if driver.hands.is_none() {
             continue;
@@ -1822,8 +1826,15 @@ fn spawn_person<M: Material>(
     let person = rig::spawn(commands, ink, who, inside, layer, Some(seat.pose), true, near);
     commands.entity(person).insert(seat.place);
     let snug = seat.snug(&parts::frame(who));
-    let hands = (seat.fingers && parts::has_fingers(who)).then(|| Hands { looks: default(), shows: [Shows::Open; 2] });
-    if hands.is_some() {
+    let fingers = seat.fingers && parts::has_fingers(who);
+    let hands = fingers.then(|| Hands { looks: default(), shows: [Shows::Open; 2] });
+    commands
+        .entity(inside)
+        .insert(Driver {
+            who: *who, kind, seat, stance: Stance::PARKED, person, act: Act::Drive, since: 0.0, turned: 0.0, along: false, says: 0.0, gaze: (0.0, 0.0),
+            speed: 0.0, before: 0.0, pull: 0.0, firm: [1.0; 2], hands,
+        });
+    if fingers {
         let who = *who;
         commands.queue(move |world: &mut World| {
             let all = rig::made(world, &who, rig::Order::Hands { snug });
@@ -1833,12 +1844,6 @@ fn spawn_person<M: Material>(
             }
         });
     }
-    commands
-        .entity(inside)
-        .insert(Driver {
-            who: *who, kind, seat, stance: Stance::PARKED, person, act: Act::Drive, since: 0.0, turned: 0.0, along: false, says: 0.0, gaze: (0.0, 0.0),
-            speed: 0.0, before: 0.0, pull: 0.0, firm: [1.0; 2], hands,
-        });
     person
 }
 
