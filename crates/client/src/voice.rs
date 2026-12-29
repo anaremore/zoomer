@@ -15,7 +15,7 @@ use bevy::{platform::cell::SyncCell, prelude::*, text::FontSize};
 
 use crate::{
     Game,
-    audio::{Ears, who_hears},
+    audio::{self, Ears, VoiceEffects, who_hears},
     chat::{Chat, player_color},
     emotes::Emotes,
     hud::{ACCENT, CREAM, PANEL},
@@ -75,6 +75,18 @@ impl Voice {
     /// who are blocked.
     pub fn is_talking(&self, id: u8) -> bool {
         !self.silenced.contains(&id) && self.heard.lock().unwrap().iter().any(|h| h.0 == id && h.1.elapsed() < LINGERS)
+    }
+
+    /// How far the mouth of another player is open, 0..1. Whoever is muted or blocked keeps it shut, and so does everybody
+    /// if the player wants no voice effects.
+    pub fn mouth(&self, id: u8, settings: &Settings) -> f32 {
+        if settings.voice_effects != VoiceEffects::Off && self.gain(id) > 0.0 && self.is_talking(id) { audio::said(id) } else { 0.0 }
+    }
+
+    /// The same for our own, which others see.
+    pub fn own_mouth(&self, settings: &Settings) -> f32 {
+        // `level` is 0 at -60 dB, and people speak at about -20.
+        if settings.voice_effects != VoiceEffects::Off && self.is_sending() { ((self.level() - 0.35) / 0.40).clamp(0.0, 1.0) } else { 0.0 }
     }
 
     /// Others hear us right now.

@@ -4,6 +4,8 @@
 //! A voice takes up to three ways at once, and glides from one to the other: plain, as it was
 //! sent; natural, from where that person is; and over the radio, for those who are far away.
 
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
 use opus::{Channels, Decoder};
 use protocol::{EARSHOT, LOUD, MAX_SPOKEN, Spoken, VOICE_FRAME, VOICE_RATE};
 
@@ -33,6 +35,15 @@ impl VoiceEffects {
             Self::Off => "Off",
         }
     }
+}
+
+/// How loud everybody is whom one hears right now, by their number in the room, as the bits of a float. The sound that is
+/// played writes it, and mouths move by it.
+static SAID: [AtomicU32; 256] = [const { AtomicU32::new(0) }; 256];
+
+/// How loud this player is in what is played right now: 0 is silence, and 1 as loud as people speak.
+pub fn said(id: u8) -> f32 {
+    f32::from_bits(SAID[id as usize].load(Relaxed))
 }
 
 /// `Spoken` without any memory of its own, so it can go through a ring buffer.
@@ -635,7 +646,8 @@ impl Voices {
         for voice in &mut self.voices {
             let id = voice.who.map(|w| w.id);
             voice.who = speakers.iter().flatten().find(|s| Some(s.id) == id).map(sane);
-            if id.is_some() && voice.who.is_none() {
+            if let Some(id) = id.filter(|_| voice.who.is_none()) {
+                SAID[id as usize].store(0, Relaxed);
                 (voice.buffer, voice.length) = (Buffer::new(), 0);
                 // Somebody else may come in their place.
                 (voice.cut.seen, voice.cut.on, voice.cut.age) = (None, false, CUT_EVERY);
@@ -722,6 +734,12 @@ impl Voices {
     }
 }
 
+/// How far a mouth is open for this average of the squares. Everybody arrives about equally loud, see `mic`.
+pub fn opens(power: f32) -> f32 {
+    let loud = 10.0 * (power + 1e-9).log10();
+    smoothstep(-42.0, -16.0, loud)
+}
+
 impl Voice {
     /// The next sample at the speed of the sound card.
     fn pull(&mut self, step: f32) -> f32 {
@@ -734,6 +752,10 @@ impl Voice {
             self.at -= self.length as f32;
             self.before = if self.length > 0 { self.sound[self.length - 1] } else { 0.0 };
             self.decode();
+            if let Some(who) = &self.who {
+                let power = self.sound.iter().map(|x| x * x).sum::<f32>() / VOICE_FRAME as f32;
+                SAID[who.id as usize].store(opens(power).to_bits(), Relaxed);
+            }
         }
         let whole = self.at as usize;
         let from = if whole == 0 { self.before } else { self.sound[whole - 1] };
@@ -789,6 +811,28 @@ mod takes;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mouths open with what is played, and shut when it ends.
+    #[test]
+    fn whoever_is_heard_opens_their_mouth() {
+        let mut coder = opus::Encoder::new(VOICE_RATE, Channels::Mono, opus::Application::Voip).unwrap();
+        let mut voices = Voices::new(48_000.0);
+        voices.follow(&[Some(Speaker { id: 201, gain: 1.0, place: None }), None, None, None, None], VoiceEffects::Headphones);
+        let mut open = Vec::new();
+        for i in 0..60 * VOICE_FRAME {
+            if i % VOICE_FRAME == 0 {
+                open.push(said(201));
+                let number = i / VOICE_FRAME;
+                if number < 30 {
+                    let sound: Vec<f32> = (0..VOICE_FRAME).map(|n| (n as f32 * 0.05).sin() * 0.2).collect();
+                    let sound = coder.encode_vec_float(&sound, MAX_SPOKEN).unwrap();
+                    voices.hear(Packet::new(&Spoken { from: 201, number: number as u16, last: number == 29, sound: sound.into() }));
+                }
+            }
+            voices.tick();
+        }
+        assert!(open[0] == 0.0 && open[10..28].iter().all(|x| *x > 0.6) && open[45..].iter().all(|x| *x == 0.0), "{open:.2?}");
+    }
 
     #[test]
     fn effects_can_be_off_and_no_secret_is_told() {

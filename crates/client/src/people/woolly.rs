@@ -354,6 +354,11 @@ pub fn nape(kit: &mut Kit, color: Rgb, _: Rgb) {
     let top = if kit.low { 0.200 } else { 0.292 };
     let edge = |a: f32| (along(&LOW, a), top, along(&THICK, a));
     locks(kit.head(), (1.74, TAU - 1.74), 22, 9, |a| edge(if a > PI { TAU - a } else { a }), |row, i| curly(color, 70, row, i));
+    if !kit.low {
+        // Without a cap that presses them down they stand out, or nobody would know them from short hair.
+        let row = |n: usize, y: f32, r: f32, from: f32| (0..n).map(move |i| (from + (TAU - 2.0 * from) * i as f32 / (n - 1) as f32, y + if i % 2 == 0 { 0.006 } else { -0.006 }, r));
+        super::heads::balls(kit, row(9, 0.176, 0.028, 1.74).chain(row(9, 0.128, 0.031, 1.86)).chain(row(7, 0.080, 0.028, 2.06)), 0.006, color);
+    }
 }
 
 // ------------------------------------------------------------------ Extras

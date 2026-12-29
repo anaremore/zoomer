@@ -474,7 +474,7 @@ struct Lively(Entity, &'static Living, usize);
 
 /// The lower lip, the chin and the beard of somebody.
 #[derive(Component)]
-struct Jaw(Entity);
+struct Jaw(Entity, f32);
 
 #[derive(Component)]
 pub struct Limb(pub Entity, pub Joint);
@@ -501,11 +501,16 @@ fn liven(time: Res<Time<Real>>, groove: Res<crate::epic::Groove>, people: Query<
 /// Everybody says something, for pictures of it.
 pub static CHATTER: AtomicBool = AtomicBool::new(false);
 
-fn talk(time: Res<Time>, people: Query<&Person>, mut jaws: Query<(&Jaw, &mut Transform)>) {
+fn talk(time: Res<Time>, people: Query<&Person>, mut jaws: Query<(&mut Jaw, &mut Transform)>) {
     let chatter = CHATTER.load(Relaxed).then(|| heads::chatter(time.elapsed_secs_wrapped()));
-    for (jaw, mut at) in &mut jaws {
+    let dt = time.delta_secs().min(0.05);
+    for (mut jaw, mut at) in &mut jaws {
+        // Sound comes in steps, and jaws have some weight: they open quickly, and close a little slower.
         let says = chatter.unwrap_or_else(|| people.get(jaw.0).map_or(0.0, |p| p.says));
-        at.set_if_neq(heads::talking(says));
+        let quick = if says > jaw.1 { 28.0 } else { 16.0 };
+        let now = jaw.1 + (says - jaw.1) * (1.0 - (-quick * dt).exp());
+        jaw.1 = if chatter.is_some() || (now - says).abs() < 0.004 { says } else { now };
+        at.set_if_neq(heads::talking(jaw.1));
     }
 }
 
@@ -563,7 +568,7 @@ pub fn spawn<M: Material>(
     }
     if jaw.count() > 0 {
         commands.spawn((
-            Jaw(person),
+            Jaw(person, 0.0),
             Mesh3d(meshes.add(jaw.build())),
             MeshMaterial3d(ink.clone()),
             heads::talking(0.0),

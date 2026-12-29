@@ -181,7 +181,7 @@ fn sitting(kind: CarKind, who: &Character, player: bool) -> Seat {
 /// and how thick it is. In the car's own space. And how deep the cushion gives way at most: without end under whoever
 /// is there, and only a little where nobody has to be.
 #[derive(Clone)]
-pub struct Weight([(Vec3, Vec3, f32); 4], f32);
+pub struct Weight([(Vec3, Vec3, f32); 5], f32);
 
 impl Weight {
     /// How much wider trousers are than the legs in them.
@@ -200,7 +200,9 @@ impl Weight {
         let behind = hips + Vec3::Z * 0.05 * s;
         // Between them, up to where they part.
         let between = hips - Vec3::Z * 0.16 * s;
-        Self([left, right, (behind - wide, behind + wide, 0.185 * s), (behind, between, 0.205 * s)], f32::INFINITY)
+        // And what would be left standing between their knees.
+        let ahead = (left.1 + right.1) / 2.0;
+        Self([left, right, (behind - wide, behind + wide, 0.185 * s), (behind, between, 0.205 * s), (between, ahead, left.2)], f32::INFINITY)
     }
 
     /// Of whoever sits in this chair: the driver, or somebody of the usual size. All that ride along sit as high as they do.
@@ -264,12 +266,14 @@ pub(super) fn cushion<'a>(m: &mut Shape, on: &'a [Weight], (x, w): (f32, f32), (
     const ALONG: usize = 10;
     let high = move |px: f32, pz: f32| {
         let side = (((px - x).abs() / w - 0.62) / 0.26).clamp(0.0, 1.0);
-        let round = (1.0 - (pz - front) / 0.05).clamp(0.0, 1.0);
-        let flat = sit + raised.0 * side - 0.022 * round * round;
+        let round = (1.0 - (pz - front) / 0.13).clamp(0.0, 1.0);
+        let flat = sit + raised.0 * side * ((pz - front) / 0.16).clamp(0.0, 1.0) - (0.042 + 0.045 * side) * round * round;
         let under = on.iter().fold(flat, |high, weight| weight.under(px, pz, high));
         // Its edges are firm: whoever sinks in does it between them.
-        let firm = (((px - x).abs() / w - 0.78) / 0.20).clamp(0.0, 1.0);
-        under.max(flat - 0.035 - 0.25 * (1.0 - firm))
+        let firm = (((px - x).abs() / w - 0.70) / 0.28).clamp(0.0, 1.0);
+        // In front long legs press down the corners too.
+        let front = 0.12 * (1.0 - (pz - front) / 0.24).clamp(0.0, 1.0);
+        under.max(flat - 0.015 - front - 0.25 * (1.0 - firm))
     };
     // Even the deepest dent has something below it.
     let point = |i: usize, k: usize| {
@@ -1180,6 +1184,8 @@ pub struct Driver {
     pub gaze: (f32, f32),
     /// How fast their car goes, from which one can tell what their feet do.
     pub speed: f32,
+    /// How far their mouth is open, see `rig::Person`.
+    pub says: f32,
     before: f32,
     pull: f32,
     /// How firmly each hand holds on, 0..1, after it did something else.
@@ -1278,6 +1284,7 @@ fn act(
             driver.since += dt;
         }
         let Ok(mut person) = people.get_mut(driver.person) else { continue };
+        person.says = driver.says;
         let (along, side) = (driver.along, inner(driver.kind));
         let busy = driver.act.busy(along, side);
         if let Some((kind, was)) = driver.seat.bike
@@ -1543,7 +1550,7 @@ fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, driver: &Weight,
             let sit = on[0].sit(sit, floor.min(room.floor) + 0.10);
             let z = z + on[0].moved(kind, (x, z));
             let _ = cushion(&mut m, &on, (x, 0.24 * s), (sit - 0.14, sit), (z - 0.3 * s, z + 0.2 * s), (0.0, leather), leather);
-            m.block_at(x, (sit - 0.10, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), leather);
+            m.block_at(x, (sit - 0.14, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), leather);
         }
         if let Some((w, back)) = garage::hollow(cabin).and_then(|(w, _, back)| Some((w - 0.06, rear::bench(kind, garage::fit(kind).eye.z, back)?))) {
             let on = in_the_back(kind);
@@ -1816,7 +1823,7 @@ fn spawn_person<M: Material>(
     commands
         .entity(inside)
         .insert(Driver {
-            who: *who, kind, seat, stance: Stance::PARKED, person, act: Act::Drive, since: 0.0, turned: 0.0, along: false, gaze: (0.0, 0.0),
+            who: *who, kind, seat, stance: Stance::PARKED, person, act: Act::Drive, since: 0.0, turned: 0.0, along: false, says: 0.0, gaze: (0.0, 0.0),
             speed: 0.0, before: 0.0, pull: 0.0, firm: [1.0; 2], hands,
         });
     person

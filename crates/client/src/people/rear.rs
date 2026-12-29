@@ -248,13 +248,14 @@ fn chair(m: &mut Shape, on: &[Weight], (x, w): (f32, f32), (floor, sit, top): (f
     let high = seat::cushion(m, on, (x, w), (sit - 0.12, sit), (front, back), (0.04, shade(cover, 0.9)), cover);
     let least = |z: f32| (0..=16).map(|i| high(x + w * (i as f32 / 8.0 - 1.0), z)).fold(f32::MAX, f32::min);
     let deep = (0..=8).map(|i| least(front + (back - front) * i as f32 / 8.0)).fold(sit - 0.10, f32::min) - 0.02;
-    if deep > floor {
+    if deep > floor + 0.01 {
         m.block_at(x, (floor, deep), (w * 0.9, front + 0.06, back), (w * 0.9, front + 0.06, back), shade(seam, 0.6));
     }
-    m.block_at(x, (sit - 0.10, top), (w, back - thick - 0.07, back - 0.05), (w * 0.86, back - thick * 0.8, back), cover);
+    // Down to where even the deepest dent has its end.
+    m.block_at(x, (deep.max(floor + 0.006).min(sit - 0.10), top), (w, back - thick - 0.07, back - 0.05), (w * 0.86, back - thick * 0.8, back), cover);
     // Its front.
     let edge = least(front).min(sit - 0.03) - 0.012;
-    m.block_at(x, (edge - 0.085, edge), (w * 0.93, front - 0.012, front + 0.03), (w * 0.93, front - 0.004, front + 0.03), shade(cover, 0.78));
+    m.block_at(x, ((edge - 0.085).max(floor + 0.006), edge), (w * 0.93, front - 0.012, front + 0.03), (w * 0.93, front - 0.004, front + 0.03), shade(cover, 0.78));
     // Stitched, on both sides of the back and where one sits.
     for i in [-1.0, 0.0, 1.0] {
         let x = x + i * w * 0.42;

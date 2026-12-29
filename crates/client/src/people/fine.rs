@@ -74,9 +74,11 @@ pub fn peak(m: &mut Shape, y: f32, reach: f32, color: Rgb) {
     const STEPS: usize = 10;
     let edge = |i: usize, out: f32, y: f32| {
         let (s, c) = (i as f32 / STEPS as f32 * PI).sin_cos();
+        // It ends in the cap at both sides, and not in a step over the ears.
+        let up = 0.022 * (1.0 - s.max(0.0).powf(0.7));
         // As wide as the cap, with round corners, and lower at the sides.
         let far = c.signum() * c.abs().powf(0.75);
-        v(far * 0.126, y - far * far * 0.008, -0.060 - (reach - 0.060) * out * s.max(0.0).powf(0.55))
+        v(far * 0.126, y - far * far * 0.008 + up, -0.060 - (reach - 0.060) * out * s.max(0.0).powf(0.55))
     };
     let row = |out: f32, y: f32| -> Vec<Vec3> { (0..=STEPS).map(|i| edge(i, out, y)).collect() };
     let (low, high) = (row(1.0, y - 0.010), row(1.0, y + 0.002));

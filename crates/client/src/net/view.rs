@@ -599,7 +599,7 @@ fn drivers(
     dressed: Res<Dressed>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
-    (look, emotes, doors): (Res<Look>, Res<Emotes>, Res<crate::doors::swing::Doors>),
+    (look, emotes, doors, voice): (Res<Look>, Res<Emotes>, Res<crate::doors::swing::Doors>, Res<Voice>),
     settings: Res<Settings>,
     mut drivers: Query<&mut seat::Driver>,
     mut shown: Local<[Option<(Entity, (Cabin, Rgb, Character, Plate, Wear, bool))>; OTHERS]>,
@@ -625,6 +625,7 @@ fn drivers(
                     driver.stance = stance(r);
                     // As far as our own wheel turns for the same curve.
                     driver.turned = r.steered * 3.0;
+                    driver.says = voice.mouth(r.id, &settings);
                     (driver.along, driver.speed, driver.gaze) = (lift(w) == Some(r.ride), r.car_speed, r.gaze);
                     (driver.act, driver.since) =
                         if w.clock > 0.0 { (seat::Act::Drive, w.clock) } else { seat::on_grid(w.time) };

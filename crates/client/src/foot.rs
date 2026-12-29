@@ -612,7 +612,7 @@ fn figures(
     (robbed, falls, emotes, doors, repairs, playing): (Res<Robbed>, Res<Falls>, Res<Emotes>, Res<Doors>, Res<Repairs>, Res<table::Playing>),
     (mut dancers, mut steps): (ResMut<Dancers>, ResMut<Steps>),
     // Missing when only the menus are tried, without a network.
-    (look, haze, controls): (Res<Look>, Option<Res<Haze>>, Option<Res<Controls>>),
+    (look, haze, controls, voice): (Res<Look>, Option<Res<Haze>>, Option<Res<Controls>>, Option<Res<crate::voice::Voice>>),
     time: Res<Time<Real>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut people: Query<&mut Person>,
@@ -666,6 +666,11 @@ fn figures(
             }
             continue;
         };
+        person.says = voice.as_ref().map_or(0.0, |voice| match seen.key {
+            Key::Me => voice.own_mouth(&settings),
+            Key::Player(id) => voice.mouth(id, &settings),
+            Key::Victim(_) => 0.0,
+        });
         let unseen = seen.key == Key::Me && settings.view.on_board() && doors.eyes().is_some_and(|e| e.1 > 0.5);
         let unseen = unseen || seen.key == Key::Me && (table::hides(&playing) || settings.view.on_board() && matches!(w.act, Act::Riding(_)));
         if figure.unseen != unseen {

@@ -27,8 +27,9 @@ const BROW: f32 = 0.263;
 /// How high the middle of an ear is, and how far back.
 const EAR: (f32, f32) = (0.203, 0.006);
 
-/// What a jaw turns around, and how far when a mouth is wide open.
-const HINGE: Vec3 = Vec3::new(0.0, 0.150, 0.030);
+/// What a jaw turns around, and how far when a mouth is wide open. It is about as high as the mouth, so that the lip goes
+/// straight down: from higher up it would go back into the head, and from lower down come out of it.
+const HINGE: Vec3 = Vec3::new(0.0, 0.112, 0.030);
 const WIDE: f32 = 0.21;
 
 /// Where the jaw is in its head, for a mouth that is this far open: 0 is shut, and 1 is wide open.
@@ -294,15 +295,16 @@ fn beside(face: &Face, x: f32) -> f32 {
     soft(half - 0.004, half + 0.026, x.abs())
 }
 
+/// How far to the side the opening goes, and where the cheek is back at the front, as shares of half the mouth. The chin
+/// covers both, so that nothing of it shows while the mouth is shut.
+const OPENING: (f32, f32) = (0.86, 0.92);
+
 /// How much of the hollow behind the jaw there is: 1 in the middle of the chin, and 0 where head and jaw meet.
 fn hollow(face: &Face, a: f32, y: f32, mood: f32) -> f32 {
-    let x = a.sin() * face.level(y).0;
-    // Beside the mouth the cheek goes on further down.
+    let (mouth, half) = face.build.mouth;
+    let x = a.sin() * face.level(mouth).0;
     let below = face.lips(x, mood) - y;
-    // And the opening is narrower there, so that its corners are round.
-    let half = face.build.mouth.1;
-    let below = below - 0.060 * soft(half - 0.012, half + 0.002, x.abs() + 0.30 * below.clamp(0.0, 0.030));
-    soft(0.0, 0.008, below) * (1.0 - soft(0.60, 1.05, a.abs()))
+    soft(0.0, 0.008, below) * (1.0 - soft(half * OPENING.0, half * OPENING.1, x.abs())) * f32::from(a.abs() < 1.05)
 }
 
 fn skull(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
@@ -313,24 +315,29 @@ fn skull(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
     // Closer together in front, where there is more to see.
     let angle = |i: usize| {
         let t = 1.0 - (i % SIDES) as f32 / SIDES as f32 * 2.0;
-        t.signum() * t.abs().powf(1.4) * PI
+        // The first ones to both sides are where the opening of the mouth is.
+        let own = match (i % SIDES).abs_diff(SIDES / 2) {
+            1 => Some(0.45),
+            2 => Some(OPENING.0),
+            3 => Some(OPENING.1),
+            _ => None,
+        };
+        t.signum() * own.map_or(t.abs().powf(1.4) * PI, |share| (share * face.build.mouth.1 / face.level(mouth).0).asin())
     };
     let rows: Vec<Vec<Vec3>> = heights.iter().map(|&y| {
         (0..=SIDES).map(|i| {
             let a = angle(i);
             let bend = face.lips(a.sin() * face.level(y).0, mood) - mouth;
             let y = y + bend * (1.0 - soft(0.004, 0.030, (y - mouth).abs())) * (1.0 - soft(0.7, 1.1, a.abs()));
-            face.on(a, y, -0.024 * hollow(face, a, y, mood))
+            face.on(a, y, -0.030 * hollow(face, a, y, mood))
         }).collect()
     }).collect();
-    let within = |i: usize| angle(i).abs().max(angle(i + 1).abs()).sin() * face.level(mouth).0 < face.build.mouth.1 * 1.05 && i > SIDES / 4 && i < SIDES * 3 / 4;
-    // Everything in the hollow is dark.
+    // The hollow is dark as far down as the jaw ever opens it.
     let inside = |row: usize, i: usize| {
-        let (p, q) = (rows[row][i], rows[row + 1][i + 1]);
-        let a = (angle(i) + angle(i + 1)) / 2.0;
-        i > 0 && i + 1 < SIDES && (a.sin() * face.level(mouth).0).abs() < face.build.mouth.1 + 0.004 && hollow(face, a, (p.y + q.y) / 2.0, mood) > 0.08
+        let deep: f32 = [(row, i), (row, i + 1), (row + 1, i), (row + 1, i + 1)].map(|(r, k)| hollow(face, angle(k), rows[r][k].y, mood)).iter().sum();
+        row >= 4 && deep > 0.9
     };
-    m.skin(&rows, |row, i| Some(if (4..6).contains(&row) && within(i) || inside(row, i) { MOUTH } else { skin }));
+    m.skin(&rows, |row, i| Some(if inside(row, i) { MOUTH } else { skin }));
     let (low, high) = (&rows[0], &rows[rows.len() - 1]);
     for i in 0..SIDES {
         m.tri(low[i + 1], low[i], v(0.0, chin, -0.02), skin);
@@ -353,7 +360,7 @@ fn chin(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
             let y = y + bend * soft(0.45, 1.0, (y - low) / (mouth - low));
             // Beside the mouth its upper edge is in the cheek.
             let side = beside(face, x) * soft(0.052, 0.012, face.lips(x, mood) - y);
-            let sunk = -0.0045 * side.max(soft(0.62, 1.05, a.abs()));
+            let sunk = -0.0070 * side.max(soft(0.62, 1.05, a.abs()));
             match r {
                 0 => v(face.on(a, low, 0.0).x * 0.45, low - 0.0005, -0.035),
                 r if r == last => face.on(a, y, -0.020),
@@ -361,7 +368,9 @@ fn chin(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
             }
         }).collect()
     }).collect();
-    m.skin(&rows, |r, i| Some(if r + 1 == last && (5..STEPS - 5).contains(&i) { MOUTH } else { skin }));
+    // Only between the corners it is dark, or that would show beside them when it opens.
+    let within = |i: usize| rows[last - 1][i].x.abs().max(rows[last - 1][i + 1].x.abs()) < face.build.mouth.1 * 0.92;
+    m.skin(&rows, |r, i| Some(if r + 1 == last && within(i) { MOUTH } else { skin }));
 }
 
 /// They are all a little too large, as those of puppets are.
@@ -580,7 +589,9 @@ pub fn handlebar(kit: &mut Kit, color: Rgb) {
 /// Thick, and flat over the eyes unless somebody is in a mood.
 pub fn brows(kit: &mut Kit, color: Rgb) {
     let up = kit.mood.clamp(-0.6, 1.0) * 0.006;
-    tuft(kit, &[(0.024, BROW + up * 0.4, 0.0062), (0.038, BROW + 0.002 + up, 0.0088), (0.058, BROW + 0.002 + up, 0.0085), (0.076, BROW - 0.004, 0.0050)], 0.004, color);
+    // Most hats reach down to them. If only their inner ends were left, everybody would look angry.
+    let y = if kit.tucked && !kit.low { BROW - 0.008 } else { BROW };
+    tuft(kit, &[(0.024, y + up * 0.4, 0.0062), (0.038, y + 0.002 + up, 0.0088), (0.058, y + 0.002 + up, 0.0085), (0.076, y - 0.004, 0.0050)], 0.004, color);
 }
 
 pub fn scowl(kit: &mut Kit, color: Rgb) {
@@ -699,26 +710,26 @@ pub fn short(kit: &mut Kit, color: Rgb) {
     sheet(kit, 56, true, low, |a, up| 0.009 + 0.010 * up + 0.006 * soft(1.2, 0.2, a.abs()) * soft(0.0, 0.3, up), |_, _| color);
 }
 
-/// What is left of it. A little of it stands out over the ears.
+/// What is left of it: a thick ring from one temple around the back to the other, and nothing on top.
 pub fn horseshoe(kit: &mut Kit, color: Rgb) {
     let (face, under) = (Face::of(kit), under(kit));
     const STEPS: usize = 36;
-    let top = if under == Under::Beanie { 0.226 } else { 0.272 };
+    let (top, full) = match under { Under::Nothing => (0.306, 1.7), Under::Hat => (0.272, 1.0), Under::Beanie => (0.226, 0.6) };
     let rows = [(0.0, -0.012), (0.0, 0.004), (0.35, 0.015), (0.72, 0.016), (1.0, 0.006), (1.0, -0.012)].map(|(up, out)| {
         (0..=STEPS).map(|i| {
             let a = TAU - 1.16 - (TAU - 2.32) * i as f32 / STEPS as f32;
             let b = if a > PI { TAU - a } else { a };
-            let low = along(&[(1.10, 0.222), (1.28, 0.200), (1.40, 0.240), (1.80, 0.240), (2.02, 0.150), (2.40, 0.104), (PI, 0.100)], b);
-            let high = along(&[(1.10, 0.236), (1.40, top), (PI, top + 0.006)], b);
+            let low = along(&[(1.10, 0.214), (1.28, 0.194), (1.40, 0.240), (1.80, 0.240), (2.02, 0.150), (2.40, 0.104), (PI, 0.100)], b);
+            let high = along(&[(1.10, 0.250_f32.min(top)), (1.30, top), (PI, top + 0.006)], b);
             let out = out - if i % 2 == 1 && out > 0.0 { 0.003 } else { 0.0 };
-            face.on(a, low.lerp(high, up), if under == Under::Beanie { out * 0.6 } else { out })
+            face.on(a, low.lerp(high, up), if out > 0.0 { out * full } else { out })
         }).collect::<Vec<_>>()
     });
     kit.head().skin(&rows, |i, k| Some(if i == 0 { dim(color, 0.75) } else { strand(color, (k as i32 + 1) / 2, 19) }));
 }
 
 /// Balls of hair on the head, by angle, height and size.
-fn balls(kit: &mut Kit, all: impl IntoIterator<Item = (f32, f32, f32)>, out: f32, color: Rgb) {
+pub fn balls(kit: &mut Kit, all: impl IntoIterator<Item = (f32, f32, f32)>, out: f32, color: Rgb) {
     let (face, under) = (Face::of(kit), under(kit));
     for (i, (a, y, r)) in all.into_iter().enumerate() {
         let end = match under { Under::Nothing => 1.0, Under::Hat => 0.215, Under::Beanie => 0.150 };

@@ -1074,7 +1074,7 @@ pub fn hands(it: &Character, snug: f32) -> Option<[[Shape; 2]; Shows::ALL.len()]
 }
 
 /// How the seven look at the world, by their voice.
-const MOODS: [f32; cast::CAST.len()] = [0.2, 1.0, -0.6, 0.35, 0.15, 0.8, 0.5];
+const MOODS: [f32; cast::CAST.len()] = [0.8, 1.0, 1.0, 0.5, 0.5, 0.8, 0.5];
 
 fn drawn(it: &Character, fine: bool, fingers: bool, (shows, snug): (Shows, f32)) -> (Frame, [Shape; JOINTS], Shape) {
     let felt = !fine && is_felt(it);
