@@ -478,8 +478,9 @@ pub fn golf_cart(paint: Rgb) -> Shape {
     let (front, back) = (front + 0.04, back - 0.04);
     m.quad(v(0.0, 1.757, front), v(0.58, 1.757, front), v(0.58, 1.757, back), v(0.0, 1.757, back), SEAL);
     m.surface(Surface::Lit);
-    for i in 0..17 {
-        let z = front + 0.01 + i as f32 * 0.10;
+    // Only where the edge is straight, or it would hang in the air at the round corners.
+    for i in 0..14 {
+        let z = -0.54 + i as f32 * 0.10;
         m.quad(v(0.625, 1.755, z + 0.045), v(0.625, 1.755, z - 0.045), v(0.625, 1.70, z - 0.03), v(0.625, 1.70, z + 0.03), ACCENT);
         m.quad(v(0.625, 1.70, z + 0.03), v(0.625, 1.70, z - 0.03), v(0.625, 1.755, z - 0.045), v(0.625, 1.755, z + 0.045), ACCENT);
     }

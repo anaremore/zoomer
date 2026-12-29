@@ -72,8 +72,8 @@ fn cabinets(car: CarKind) -> Vec<Cabinet> {
         CarKind::Bogetta => vec![cabinet([0.0, 0.645, 1.62], [0.30, 0.165, 0.17])],
         CarKind::ShotCaller => Vec::new(),
         // A top case behind whoever sits behind: a putter in its holster, or a bag of clubs, is where the others have theirs.
-        CarKind::Scooter => vec![cabinet([0.0, 0.94, 1.08], [0.52, 0.23, 0.26])],
-        CarKind::Cruiser => vec![cabinet([0.0, 0.94, 1.26], [0.52, 0.23, 0.26])],
+        CarKind::Scooter => vec![cabinet([0.0, 0.94, 1.16], [0.52, 0.23, 0.26])],
+        CarKind::Cruiser => vec![cabinet([0.0, 0.85, 1.33], [0.52, 0.23, 0.26])],
         // Two cases beside the back wheel, below whoever sits behind.
         CarKind::Rocket | CarKind::DirtBike => {
             let Some(make) = bikes::make(car) else { return Vec::new() };
@@ -174,16 +174,19 @@ pub fn boxes(car: CarKind, sound: Sound) -> Shape {
 pub fn on_top(car: CarKind) -> (Vec3, f32) {
     let stand = epic::stand(car);
     if car.is_bike() {
-        return (stand + Vec3::new(0.0, 0.10, 0.22), 0.62);
+        // Behind the back of whoever sits there.
+        return (stand + Vec3::new(0.0, 0.10, if car == CarKind::DirtBike { 0.52 } else { 0.42 }), 0.62);
     }
     let l = car.spec().half_length;
     match car {
-        // Over what is on their roofs anyway.
-        CarKind::Police => (Vec3::new(0.0, stand.y + 0.24, stand.z), 1.0),
+        // Behind the blue light, and over it.
+        CarKind::Police => (Vec3::new(-0.24, 1.695, 0.56), 1.0),
         // Next to the sign.
         CarKind::Taxi => (Vec3::new(-0.41, 1.485, 0.22), 0.85),
         CarKind::Bus => (Vec3::new(0.0, 3.03, 1.2 - l), 1.8),
         CarKind::Truck => (Vec3::new(0.0, 3.12, 0.85 - l), 1.7),
+        // On the roll bar.
+        CarKind::Bogetta => (Vec3::new(-0.05, 1.145, 0.69), 0.75),
         // On the frame of the windscreen.
         CarKind::ShotCaller => (Vec3::new(0.34, 1.30, -0.30), 1.0),
         _ => (Vec3::new(if stand.x > 0.2 { -0.12 } else { -0.42 }, stand.y + 0.05, stand.z), 1.0),
@@ -217,6 +220,13 @@ fn horns(car: CarKind) -> Shape {
     let (at, size) = on_top(car);
     let mut all = Shape::new();
     all.add(&m, Transform::from_translation(at).with_scale(Vec3::splat(size)));
+    if car.is_bike() {
+        // Two stays carry them, from the end of the seat.
+        let seat = epic::stand(car) + Vec3::new(0.0, -0.025, 0.17);
+        for x in [-0.075, 0.075] {
+            all.rod(seat + Vec3::X * x, at + Vec3::new(x, -0.03, 0.0), 0.010, 6, CHROME);
+        }
+    }
     all
 }
 

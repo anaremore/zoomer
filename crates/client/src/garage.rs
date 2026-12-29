@@ -248,7 +248,7 @@ pub fn loaded(kind: CarKind, paint: Rgb) -> Shape {
     if let Some(bars) = bikes::bars(kind, paint) {
         m.add(&bars, Transform::IDENTITY);
     }
-    cargo::load(&mut m, kind);
+    cargo::load(&mut m, kind, Wear::default());
     m
 }
 

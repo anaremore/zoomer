@@ -327,7 +327,17 @@ pub fn top(points: &[Vec3], x: f32, z: f32, under: f32) -> f32 {
 pub fn stand(kind: CarKind) -> Vec3 {
     if let Some(make) = crate::bikes::make(kind) {
         // Where a second person would sit.
-        return make.pillion;
+        return make.pillion + Vec3::Z * if kind == CarKind::DirtBike { 0.02 } else { 0.0 };
+    }
+    // Clear of what is on their roofs anyway: a sign, a blue light, surfboards, and a wall behind.
+    match kind {
+        CarKind::Taxi => return Vec3::new(0.52, 1.45, 0.58),
+        CarKind::Police => return Vec3::new(0.42, 1.455, 0.76),
+        // On the rack, where lunch is otherwise, see `cargo`.
+        CarKind::Bogetta => return Vec3::new(0.23, 0.757, 1.04),
+        CarKind::Woodie => return Vec3::new(0.62, 1.95, 1.20),
+        CarKind::IceCream => return Vec3::new(0.47, 2.03, -1.68),
+        _ => {}
     }
     static SPOTS: std::sync::Mutex<Vec<(CarKind, Vec3)>> = std::sync::Mutex::new(Vec::new());
     let mut spots = SPOTS.lock().unwrap_or_else(|e| e.into_inner());

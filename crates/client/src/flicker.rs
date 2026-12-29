@@ -929,3 +929,84 @@ fn no_inside_comes_through_the_metal() {
     }
     look_at_all(jobs);
 }
+
+/// Where the edges of one thing go through the faces of another: how often, and between which corners.
+fn crossed(a: &Shape, b: &Shape) -> Option<(usize, Vec3, Vec3)> {
+    let bounds = |f: &Facet| (f.at[0].min(f.at[1]).min(f.at[2]), f.at[0].max(f.at[1]).max(f.at[2]));
+    let (a, b): (Vec<Facet>, Vec<Facet>) = (a.clone().take(|_| true), b.clone().take(|_| true));
+    let (low, high) = a.iter().map(bounds).reduce(|x, y| (x.0.min(y.0), x.1.max(y.1)))?;
+    let near: Vec<_> = b.iter().map(|f| (f, bounds(f))).filter(|(_, (l, h))| l.cmple(high).all() && h.cmpge(low).all()).collect();
+    let mut found: Option<(usize, Vec3, Vec3)> = None;
+    let mut cut = |from: Vec3, to: Vec3, f: &Facet| {
+        let (way, u, w) = (to - from, f.at[1] - f.at[0], f.at[2] - f.at[0]);
+        let p = way.cross(w);
+        let det = u.dot(p);
+        if det.abs() < 1e-10 {
+            return;
+        }
+        let s = from - f.at[0];
+        let q = s.cross(u);
+        let (i, k, t) = (s.dot(p) / det, way.dot(q) / det, w.dot(q) / det);
+        if i >= 0.0 && k >= 0.0 && i + k <= 1.0 && (0.0..=1.0).contains(&t) {
+            let at = from + way * t;
+            let it = found.get_or_insert((0, at, at));
+            *it = (it.0 + 1, it.1.min(at), it.2.max(at));
+        }
+    };
+    for f in &a {
+        let (l, h) = bounds(f);
+        for (g, (gl, gh)) in &near {
+            if l.cmple(*gh).all() && h.cmpge(*gl).all() {
+                for i in 0..3 {
+                    cut(f.at[i], f.at[(i + 1) % 3], g);
+                    cut(g.at[i], g.at[(i + 1) % 3], f);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Whoever stands on the roof goes through nothing there, not through what makes the music, and on a bike not through
+/// the rider.
+#[test]
+#[ignore = "by hand, after changes to what things look like"]
+fn nothing_goes_through_a_buddy() {
+    let bad = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for kind in kinds() {
+            let bad = &bad;
+            s.spawn(move || {
+                let paint = garage::paint(kind);
+                for item in &ITEMS {
+                    let on = wearing(item);
+                    if on.wear.buddy().is_none() {
+                        continue;
+                    }
+                    let mut car = trim::whole(kind, paint, on.wear);
+                    car.add(&seat::occupied(kind, paint, &Character::default(), on.wear), Transform::IDENTITY);
+                    let what = if let Some(doll) = on.wear.buddy() {
+                        let mut m = Shape::new();
+                        m.add(&doll.figure(&Cast::default(), &Feel::default()), Transform::from_translation(epic::stand(kind)));
+                        for (name, sound) in ITEMS.iter().filter_map(|i| Some((i.key, wearing(i).wear.sound()?))) {
+                            if let Some(at) = crossed(&m, &crate::speakers::boxes(kind, sound)) {
+                                bad.lock().unwrap().push(format!("{kind:?} {} and {name}: {at:.2?}", item.key));
+                            }
+                        }
+                        m
+                    } else {
+                        continue;
+                    };
+                    // Its soles may rest on it.
+                    let sole = epic::stand(kind).y + 0.03;
+                    if let Some(at) = crossed(&what, &car).filter(|at| at.2.y > sole) {
+                        bad.lock().unwrap().push(format!("{kind:?} {}: {at:.2?}, stands at {:.2?}", item.key, epic::stand(kind)));
+                    }
+                }
+            });
+        }
+    });
+    let mut bad = bad.into_inner().unwrap();
+    bad.sort();
+    assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.join("\n"));
+}

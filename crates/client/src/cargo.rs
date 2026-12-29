@@ -14,6 +14,8 @@ use crate::{
     garage::{TAN, bag},
     palace,
     scene::{self, ACCENT, Draw, PlayerCar, TEAL},
+    settings::Settings,
+    shop::Wear,
     track::{facing, on_road},
 };
 
@@ -55,7 +57,8 @@ struct Thing {
     half: Vec3,
 }
 
-fn things(kind: CarKind) -> Vec<Thing> {
+/// With a buddy on board, lunch stays at home: a small racer has only one place for the two.
+fn things(kind: CarKind, wear: Wear) -> Vec<Thing> {
     let thing = |look, home: [f32; 3], size: [f32; 3]| Thing {
         look,
         home: home.into(),
@@ -91,6 +94,7 @@ fn things(kind: CarKind) -> Vec<Thing> {
             thing(Look::Case(0x2F7F86, scene::PAINT), [-0.20, 1.215, 1.75], [0.62, 0.15, 0.42]),
             thing(Look::Ball, [0.34, 1.30, 1.76], [0.32, 0.32, 0.32]),
         ],
+        CarKind::Bogetta if wear.buddy().is_some() => Vec::new(),
         CarKind::Bogetta => vec![thing(Look::Basket, [0.0, 0.92, 1.10], [0.62, 0.34, 0.40])],
         _ => Vec::new(),
     }
@@ -267,8 +271,8 @@ fn draw(m: &mut Shape, thing: &Thing, c: Vec3) {
 }
 
 /// Adds everything in its place, for cars that are only looked at.
-pub fn load(m: &mut Shape, kind: CarKind) {
-    for thing in things(kind) {
+pub fn load(m: &mut Shape, kind: CarKind, wear: Wear) {
+    for thing in things(kind, wear) {
         draw(m, &thing, thing.home);
     }
 }
@@ -436,7 +440,7 @@ struct Piece(usize);
 #[derive(Default)]
 struct Hold {
     /// What we drive, and whether it is a lowrider of the club, which has no luggage.
-    kind: Option<(CarKind, bool)>,
+    kind: Option<(CarKind, bool, bool)>,
     hole: Option<usize>,
     /// Whether we were dead.
     dead: bool,
@@ -463,14 +467,16 @@ fn carry(
     mut pieces: Query<(Entity, &Piece, &mut Transform, &mut Visibility)>,
     (mut hold, mut aside): (Local<Hold>, Local<Aside<Hold>>),
     // The pieces that there are, in whichever world.
-    mut made: Local<Option<(CarKind, bool)>>,
+    mut made: Local<Option<(CarKind, bool, bool)>>,
+    settings: Res<Settings>,
 ) {
     aside.turn(game.film.take(), &mut hold);
     let game = &mut *game;
     let (w, hold) = (&game.world, &mut *hold);
     let kind = w.car.kind;
     // Whatever is in those from the road is part of them, see `cabins`.
-    let what = (kind, Cabin::mine(w).make != Make::Usual);
+    let wear = settings.worn(w.own_kind()).wear;
+    let what = (kind, Cabin::mine(w).make != Make::Usual, wear.buddy().is_some());
     // Somebody picks everything up between two holes, and when the car is put back on the felt.
     let hole = w.putt.as_ref().map(|round| round.hole);
     let tough = if hole.is_some() { ON_FELT } else { 1.0 };
@@ -480,7 +486,7 @@ fn carry(
     if hold.kind != Some(what) || w.time < hold.time || hold.hole != hole || hold.down && !down || was_dead && !hold.dead {
         (hold.kind, hold.hole, hold.down) = (Some(what), hole, false);
         hold.before = None;
-        let load = if what.1 { Vec::new() } else { things(kind) };
+        let load = if what.1 { Vec::new() } else { things(kind, wear) };
         hold.things =
             load.into_iter().map(|t| (t, State::Tied(Vec3::ZERO, Vec3::ZERO, 0.0))).collect();
     }

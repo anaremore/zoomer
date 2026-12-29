@@ -87,7 +87,7 @@ pub fn loaded(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     if let Some(bars) = bars(kind, usual, wear) {
         m.add(&bars, Transform::IDENTITY);
     }
-    cargo::load(&mut m, kind);
+    cargo::load(&mut m, kind, wear);
     m
 }
 
