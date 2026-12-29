@@ -56,7 +56,7 @@ pub fn door(cabin: impl Into<Cabin>) -> Option<Door> {
     let hinged = |z, y, inner, mirror, grip| Door { way: Way::Hinged, z, y, inner, mirror, grip, arch: None };
     Some(match kind {
         _ if matches!(make, Make::Lowrider(_)) => hinged((-0.62, 0.62), (0.232, 0.81), 0.74, 0.81, (0.42, 0.72)),
-        CarKind::Coupe => hinged((-0.52, 0.66), (0.2795, 0.83), 0.80, 0.855, (0.5, 0.67)),
+        CarKind::Coupe => hinged((-0.52, 0.66), (0.2785, 0.83), 0.80, 0.855, (0.5, 0.67)),
         CarKind::Muscle => hinged((-0.36, 0.92), (0.30, 0.86), 0.84, 0.90, (0.74, 0.72)),
         CarKind::Police => hinged((-0.72, 0.18), (0.29, 0.92), 0.84, 0.90, (0.04, 0.77)),
         CarKind::Pickup => hinged((-0.94, 0.74), (0.50, 1.16), 0.87, 0.95, (0.58, 1.0)),
@@ -162,9 +162,11 @@ pub fn cards(cabin: Cabin, all: &Shape) -> (Shape, [Shape; 2]) {
                 let (a, b) = (f.at[k], f.at[(k + 1) % 3]);
                 let on = |z: f32| (a.z - z).abs() < 2e-4 && (b.z - z).abs() < 2e-4;
                 if on(it.z.0) || on(it.z.1) {
+                    // Not in one plane with the frame of the door, and with what ends there anyway.
+                    let into = Vec3::Z * if on(it.z.0) { 0.002 } else { -0.002 };
                     let deep = |p: Vec3| p.with_x(side * it.inner.max(p.x * side));
-                    card.quad(b, a, deep(a), deep(b), SEAL);
-                    stays.quad(a, b, deep(b), deep(a), FLOOR);
+                    card.quad(b + into, a + into, deep(a) + into, deep(b) + into, SEAL);
+                    stays.quad(a - into, b - into, deep(b) - into, deep(a) - into, FLOOR);
                 }
             }
         }

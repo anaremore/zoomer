@@ -332,7 +332,8 @@ pub const PIVOT: Vec3 = Vec3::new(0.0, 0.31, 0.0);
 
 /// Presses all hair after the first `from` corners into a band. Below and above it, it swells out again.
 pub fn press(kit: &mut Kit, from: usize, band: &Band) {
-    let (face, stout, rings) = (Face::of(kit), kit.belly() > 0.0, band.rings);
+    // Hats are made wider for a round head only where `fit` does that.
+    let (face, stout, rings) = (Face::of(kit), kit.near() && kit.belly() > 0.0, band.rings);
     let (first, last) = (rings[0].0, rings[rings.len() - 1].0);
     let far = |p: Vec3| {
         let (x, z) = band.room(p.y);
@@ -342,6 +343,10 @@ pub fn press(kit: &mut Kit, from: usize, band: &Band) {
     let mut cuts: Vec<f32> = rings.iter().map(|r| r.0).collect();
     cuts.extend([0.45, 1.0].into_iter().flat_map(|k| [first - Band::SWELLS * k, last + Band::SWELLS * k]));
     let old = std::mem::take(kit.head());
+    // All that is pressed lies in one and the same surface, so it has one color there: the one that most of it has.
+    let mut colors: Vec<_> = old.faces().skip(from / 3).map(|f| f.colors[0]).collect();
+    colors.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let color = colors.chunk_by(|a, b| a == b).max_by_key(|same| same.len()).map(|same| same[0]);
     let m = kit.head();
     for (i, it) in old.faces().enumerate() {
         if i * 3 < from {
@@ -361,6 +366,9 @@ pub fn press(kit: &mut Kit, from: usize, band: &Band) {
             continue;
         }
         for mut f in parts {
+            if let Some(color) = color.filter(|_| f.at.iter().any(|p| far(*p) > 1.0)) {
+                f.colors = [color; 3];
+            }
             f.at = f.at.map(|p| {
                 let far = far(p);
                 PIVOT + band.tilt * (p * if far > 1.0 { v(1.0 / far, 1.0, 1.0 / far) } else { Vec3::ONE } - PIVOT)
@@ -1134,7 +1142,7 @@ pub fn shaggy(kit: &mut Kit, color: Rgb) {
     let (face, under) = (Face::of(kit), under(kit));
     let line = |a: f32| along(&[(0.0, 0.312), (0.45, 0.292), (0.85, 0.258), (1.12, 0.215), (1.45, 0.190), (PI, 0.120)], a.abs());
     sheet(kit, 48, true, line, |_, up| 0.013 + 0.014 * up, |_, _| dim(color, 0.88));
-    let top = |a: f32| match under { Under::Nothing => 0.364, Under::Hat => 0.270, Under::Beanie => rim(a) + 0.006 };
+    let top = |a: f32| match under { Under::Nothing => 0.364, Under::Hat => 0.270, Under::Beanie => rim(a) + 0.016 };
     // Ears of felt stand out further.
     let clear = if kit.felt { 0.004 } else { 0.0 };
     // For each lock on one side: where it begins and ends, how far down it hangs, and how wide it is.
@@ -1178,7 +1186,7 @@ pub fn bob(kit: &mut Kit, color: Rgb) {
 /// Parted in the middle, and in large waves down to the shoulders.
 pub fn waves(kit: &mut Kit, color: Rgb) {
     let (face, under) = (Face::of(kit), under(kit));
-    let line = |a: f32| along(&[(0.0, 0.322), (0.40, 0.306), (0.80, 0.270), (1.05, 0.210), (1.40, 0.130), (PI, 0.100)], a.abs());
+    let line = |a: f32| along(&[(0.0, 0.322), (0.40, 0.306), (0.80, 0.270), (1.05, 0.210), (1.40, 0.126), (2.2, 0.074), (PI, 0.060)], a.abs());
     sheet_to(kit, 56, true, 0.022, line, |a, up| 0.014 + 0.010 * up - 0.008 * soft(0.16, 0.0, a.abs()) * soft(0.0, 0.5, up), |_, _| dim(color, 0.90));
     let top = |a: f32| match under { Under::Nothing => 0.352, Under::Hat => 0.268, Under::Beanie => rim(a) + 0.006 };
     // For each lock on one side: where it begins and ends, how far down it hangs, and how wide it is.
@@ -1202,12 +1210,12 @@ pub fn waves(kit: &mut Kit, color: Rgb) {
                 let y = top(from).lerp(end, t);
                 // Neighbors go the same way, or there would be gaps between them.
                 let bend = ((0.27 - y) * 21.0 + 0.25 * i as f32).sin() * soft(0.25, 0.13, y);
-                let near = if under == Under::Nothing { 0.018 } else { -0.005 + 0.023 * soft(0.0, 0.25, t) };
+                let near = if under == Under::Nothing { 0.018 } else { -0.004 + 0.023 * soft(0.0, 0.25, t) };
                 // Every second one lies over its neighbors, and not in them.
-                let out = near + 0.012 * soft(0.20, 0.05, y) + 0.015 * bend + 0.0035 * (i % 2) as f32;
+                let out = near + 0.012 * soft(0.20, 0.05, y) + 0.015 * bend + 0.0042 * (i % 2) as f32;
                 let a = side * (from.lerp(to, soft(0.0, aside, t)) + 0.085 * bend);
                 // Around a square head they are further apart.
-                let wide = wide * (1.0 + 0.5 * (face.edge(y) - 2.0));
+                let wide = wide * (1.0 + if i % 2 == 0 { 0.25 } else { 0.15 } * (face.edge(y) - 2.0));
                 let thin = [0.60, 0.90, 1.0][k.min(2)] * soft(1.10, 0.86, t).max(0.14_f32);
                 (face.on(a, y.max(0.105), out).with_y(y), wide * thin, 0.0165 * thin.max(0.4))
             }).collect();

@@ -1056,9 +1056,9 @@ fn whole((frame, mut limbs, jaw): (Frame, [Shape; JOINTS], Shape)) -> (Frame, [S
 
 /// What presses their hair in, if they wear something like that.
 fn band(near: bool, it: &Character) -> Option<heads::Band> {
-    const VISOR: [(f32, f32, f32); 2] = [(0.268, 0.1405, 0.1505), (0.327, 0.1355, 0.1455)];
+    const VISOR: [(f32, f32, f32); 2] = [(0.268, 0.1384, 0.1484), (0.333, 0.1318, 0.1418)];
     const CROWN: [(f32, f32, f32); 4] = [(0.298, 0.1310, 0.1430), (0.322, 0.1340, 0.1460), (0.384, 0.1430, 0.1550), (0.450, 0.1500, 0.1620)];
-    const PLAIN: [(f32, f32, f32); 2] = [(0.313, 0.1370, 0.1450), (0.377, 0.1460, 0.1540)];
+    const PLAIN: [(f32, f32, f32); 2] = [(0.313, 0.1358, 0.1438), (0.377, 0.1448, 0.1528)];
     match it.part(Slot::Hat).key {
         "visor" => Some(heads::Band { rings: &VISOR, tilt: Quat::IDENTITY }),
         "crown" if near => Some(heads::Band { rings: &CROWN, tilt: fine::askew() }),
@@ -1260,7 +1260,7 @@ impl Kit {
     }
 
     /// Whether hair and the like are made for a look from close by.
-    fn near(&self) -> bool {
+    pub fn near(&self) -> bool {
         self.fine || self.felt
     }
 
@@ -1276,7 +1276,7 @@ impl Kit {
 
     /// How wide a strap around the head is. Below the band of a visor there is more hair in its way.
     fn strap(&self, usual: f32) -> f32 {
-        if self.band { 0.1435 } else { usual }
+        if self.band { 0.1455 } else if self.low { usual + 0.0030 } else { usual }
     }
 
     /// The peak of a cap, reaching this far forward.

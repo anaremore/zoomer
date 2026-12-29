@@ -195,6 +195,10 @@ fn fights(shape: &Shape, eyes: &Eyes, least: f32) -> Vec<Fight> {
 
 /// Prints what is in one thing, and says how much that was.
 fn look(name: &str, shape: &Shape, eyes: &Eyes, least: f32) -> usize {
+    // LIKE="waves visor|open at" looks at those only.
+    if std::env::var("LIKE").is_ok_and(|like| !like.split('|').any(|l| name.contains(l))) {
+        return 0;
+    }
     let found = fights(shape, eyes, least);
     for f in &found {
         println!("{name}: {:.2} cm2 at {:.3} faces {:.1} gap {:.2} mm {:x?} {:x?}", f.area, f.at, f.normal, f.gap * 1000.0, f.colors[0], f.colors[1]);
