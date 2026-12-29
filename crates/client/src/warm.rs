@@ -13,6 +13,7 @@ use bevy::{
     render::{Render, RenderApp, RenderSystems, render_resource::PipelineCache},
 };
 use std::{
+    f32::consts::TAU,
     sync::{Arc, atomic::{AtomicU32, Ordering::Relaxed}},
     time::Instant,
 };
@@ -47,7 +48,30 @@ struct Missing(Arc<AtomicU32>);
 
 /// The page, and since when it has not been needed.
 #[derive(Component)]
-struct Page(Option<Instant>);
+struct Page {
+    over: Option<Instant>,
+    /// The most that was ever missing at once, and how much of the stripe is painted.
+    most: u32,
+    done: f32,
+}
+
+/// What is on the page, in its own color.
+#[derive(Component)]
+struct Part(Color);
+
+/// The stripe behind the ball, and the ball that paints it.
+#[derive(Component)]
+struct Stripe;
+
+#[derive(Component)]
+struct Ball;
+
+/// How long the stripe gets, how thick it is and how large the ball is, in hundredths of the picture's height.
+const LONG: f32 = 38.0;
+const THICK: f32 = 0.8;
+const ROUND: f32 = 3.8;
+/// How wide a dimple is on a ball that is 1 wide.
+const DENT: f32 = 0.15;
 
 impl Warming {
     /// Whoever hides something until it is needed leaves it there for now.
@@ -86,38 +110,81 @@ fn tell(pipelines: Res<PipelineCache>, missing: Res<Missing>) {
 }
 
 fn cover(mut commands: Commands, fonts: Res<Fonts>) {
-    let all = Node { width: percent(100), height: percent(100), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() };
-    commands.spawn((Page(None), all, BackgroundColor(PAGE), GlobalZIndex(i32::MAX))).with_child((
-        Text::new("Mixing the paint"),
-        TextFont { font: fonts.bold.clone().into(), font_size: FontSize::Vh(3.6), ..default() },
-        TextColor(Color::NONE),
-    ));
+    let all = Node { width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, row_gap: vh(3.2), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() };
+    let at = |x: f32, y: f32, wide: f32, high: f32| {
+        Node { position_type: PositionType::Absolute, left: vh(x), top: vh(y), width: vh(wide), height: vh(high), border_radius: BorderRadius::MAX, ..default() }
+    };
+    let part = |color: Color| (Part(color), BackgroundColor(Color::NONE));
+    commands.spawn((Page { over: None, most: 0, done: 0.0 }, all, BackgroundColor(PAGE), GlobalZIndex(i32::MAX))).with_children(|page| {
+        page.spawn((
+            Part(hud::CREAM),
+            Text::new("Mixing the paint"),
+            TextFont { font: fonts.bold.clone().into(), font_size: FontSize::Vh(3.6), ..default() },
+            TextColor(Color::NONE),
+        ));
+        page.spawn(Node { width: vh(LONG), height: vh(ROUND + THICK), ..default() }).with_children(|line| {
+            line.spawn((part(hud::DIM.with_alpha(0.22)), at(0.0, ROUND, LONG, THICK)));
+            line.spawn((Stripe, part(hud::ACCENT), at(0.0, ROUND, 0.0, THICK)));
+            line.spawn((Ball, part(hud::CREAM), at(-ROUND / 2.0, 0.0, ROUND, ROUND), UiTransform::default())).with_children(|ball| {
+                // Six around one.
+                let around = (0..6).map(|i| Vec2::from_angle(i as f32 * TAU / 6.0) * 0.31);
+                for dimple in around.chain([Vec2::ZERO]) {
+                    let (at_x, at_y) = (0.5 + dimple.x - DENT / 2.0, 0.5 + dimple.y - DENT / 2.0);
+                    ball.spawn((part(DIMPLE), at(at_x * ROUND, at_y * ROUND, DENT * ROUND, DENT * ROUND)));
+                }
+            });
+        });
+    });
 }
 
 const PAGE: Color = Color::srgb(0.141, 0.102, 0.220);
+const DIMPLE: Color = Color::srgb(0.78, 0.68, 0.62);
 
-fn uncover(mut commands: Commands, warming: Res<Warming>, page: Option<Single<(Entity, &mut Page, &mut BackgroundColor, &Children)>>, mut words: Query<&mut TextColor>) {
+fn uncover(
+    mut commands: Commands,
+    (time, warming): (Res<Time<Real>>, Res<Warming>),
+    page: Option<Single<(Entity, &mut Page, &mut BackgroundColor), Without<Part>>>,
+    mut parts: Query<(&Part, Option<&mut TextColor>, Option<&mut BackgroundColor>)>,
+    mut stripe: Query<&mut Node, (With<Stripe>, Without<Ball>)>,
+    mut ball: Query<(&mut Node, &mut UiTransform), With<Ball>>,
+) {
     let Some(page) = page else { return };
-    let (entity, mut page, mut back, children) = page.into_inner();
-    if warming.is_on() {
-        let shown = ((warming.since.elapsed().as_secs_f32() - PATIENCE) / FADE).clamp(0.0, 1.0);
-        for word in children {
-            if let Ok(mut color) = words.get_mut(*word) {
-                color.0 = hud::CREAM.with_alpha(shown);
-            }
+    let (entity, mut page, mut back) = page.into_inner();
+    let mut shown = ((warming.since.elapsed().as_secs_f32() - PATIENCE) / FADE).clamp(0.0, 1.0);
+    if !warming.is_on() {
+        let left = 1.0 - page.over.get_or_insert_with(Instant::now).elapsed().as_secs_f32() / FADE;
+        if left <= 0.0 {
+            commands.entity(entity).despawn();
+            return;
         }
+        back.0 = PAGE.with_alpha(left);
+        shown = shown.min(left);
+    }
+    for (part, text, fill) in &mut parts {
+        let color = part.0.with_alpha(part.0.alpha() * shown);
+        if let Some(mut text) = text {
+            text.0 = color;
+        } else if let Some(mut fill) = fill {
+            fill.0 = color;
+        }
+    }
+    let missing = warming.missing.load(Relaxed);
+    page.most = page.most.max(missing);
+    if shown <= 0.0 {
         return;
     }
-    let left = 1.0 - page.0.get_or_insert_with(Instant::now).elapsed().as_secs_f32() / FADE;
-    if left <= 0.0 {
-        commands.entity(entity).despawn();
-        return;
+    // It always rolls a little, never back, and only gets to the end with the last one.
+    let dt = time.delta_secs().min(0.05);
+    let real = if warming.is_on() { 0.97 * (1.0 - missing as f32 / page.most.max(1) as f32) } else { 1.0 };
+    let step = (real - page.done).max(0.0) * 5.0 + (0.97 - page.done).max(0.0) * 0.12;
+    page.done = (page.done + step * dt).min(1.0);
+    let way = page.done * LONG;
+    for mut node in &mut stripe {
+        node.width = vh(way);
     }
-    back.0 = PAGE.with_alpha(left);
-    for word in children {
-        if let Ok(mut color) = words.get_mut(*word) {
-            color.0 = color.0.with_alpha(color.0.alpha().min(left));
-        }
+    for (mut node, mut turned) in &mut ball {
+        node.left = vh(way - ROUND / 2.0);
+        turned.rotation = Rot2::radians(way / (ROUND / 2.0));
     }
 }
 
