@@ -214,6 +214,12 @@ impl Weight {
         Self(usual.0.map(|(a, b, r)| (a + vec3(x - hips.x, up, z - hips.z), b + vec3(x - hips.x, up, z - hips.z), r)), Self::FREE)
     }
 
+    /// How far this chair is moved, so that whoever has it sits in the middle of it: ahead for those with short legs.
+    pub(super) fn moved(&self, kind: CarKind, (x, z): (f32, f32)) -> f32 {
+        let (hips, usual) = (self.hips(), Self::usual(kind).hips());
+        if self.1.is_finite() || vec2(hips.x - x, hips.z - z).length() > 0.40 { 0.0 } else { (hips.z - usual.z).clamp(-0.22, 0.05) }
+    }
+
     pub fn usual(kind: CarKind) -> Self {
         let who = Character::default();
         Self::of(&seat(kind, &who), &parts::frame(&who))
@@ -260,7 +266,10 @@ pub(super) fn cushion<'a>(m: &mut Shape, on: &'a [Weight], (x, w): (f32, f32), (
         let side = (((px - x).abs() / w - 0.62) / 0.26).clamp(0.0, 1.0);
         let round = (1.0 - (pz - front) / 0.05).clamp(0.0, 1.0);
         let flat = sit + raised.0 * side - 0.022 * round * round;
-        on.iter().fold(flat, |high, weight| weight.under(px, pz, high))
+        let under = on.iter().fold(flat, |high, weight| weight.under(px, pz, high));
+        // Its edges are firm: whoever sinks in does it between them.
+        let firm = (((px - x).abs() / w - 0.78) / 0.20).clamp(0.0, 1.0);
+        under.max(flat - 0.035 - 0.25 * (1.0 - firm))
     };
     // Even the deepest dent has something below it.
     let point = |i: usize, k: usize| {
@@ -1532,6 +1541,7 @@ fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, driver: &Weight,
         for (x, z) in places(kind) {
             let on = [Weight::on(driver, kind, (x, z), 0.0)];
             let sit = on[0].sit(sit, floor.min(room.floor) + 0.10);
+            let z = z + on[0].moved(kind, (x, z));
             let _ = cushion(&mut m, &on, (x, 0.24 * s), (sit - 0.14, sit), (z - 0.3 * s, z + 0.2 * s), (0.0, leather), leather);
             m.block_at(x, (sit - 0.10, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), leather);
         }
@@ -1721,11 +1731,10 @@ pub fn occupied(cabin: impl Into<Cabin>, usual: Rgb, who: &Character, wear: Wear
     m
 }
 
-/// Whoever others see at the wheel of their own car, with their feet if there is no roof over them.
+/// Whoever others see at the wheel of their own car, with their feet on the pedals.
 fn out_there(cabin: Cabin, who: &Character) -> Seat {
     let mut seat = seat(cabin.kind, who);
-    // There is no room for feet to be seen in the slim ones.
-    if garage::roofless(cabin.kind) && !cabin.kind.is_bike() && !matches!(cabin.kind, CarKind::Albatross | CarKind::Bogetta) {
+    if !cabin.kind.is_bike() {
         seat.pedals = Some(cabin);
         let frame = parts::frame(who);
         seat.pose = seat.rest;
@@ -2106,7 +2115,7 @@ mod tests {
                                         let palm = edges(shown.unwrap_or(&limbs[hand as usize]), at);
                                         for (limb, lines) in [("arm", edges(&limbs[forearm as usize], place * places[forearm as usize])), ("hand", palm), ("upper", if side < 0.0 && what == "outside" { edges(&limbs[arm as usize], place * places[arm as usize]) } else { Vec::new() }), ("head", if what == "outside" { edges(&limbs[Joint::Head as usize], place * places[Joint::Head as usize]) } else { Vec::new() })] {
                                             // An arm may lie on something and lean on the seat, and it goes out over the door and back in quickly.
-                                            let settled = (0.32..1.7).contains(&t);
+                                            let settled = (0.24..1.7).contains(&t);
                                             if limb != "hand" && what == "outside" && !settled { continue }
                                             // Between the narrow sides of this one the arms always touch something.
                                             if limb != "hand" && what == "outside" && kind == CarKind::Bogetta { continue }
@@ -2118,7 +2127,7 @@ mod tests {
                                         }
                                     }
                                 };
-                                let sat = seat(kind, &who);
+                                let sat = out_there(kind.into(), &who);
                                 check("outside", sat.place, perform(&sat, &frame, &who, act, t, false), Some(&sat));
                                 if kind.guests() > 0 {
                                     let seat = close(kind.into(), &who);

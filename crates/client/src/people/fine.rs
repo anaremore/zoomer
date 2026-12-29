@@ -449,7 +449,7 @@ pub fn collar(kit: &mut Kit, color: Rgb) {
             v(a.cos() * wide * k, high - tip * points * 0.042, -a.sin() * deep * (1.0 + tip * points * 0.24))
         }).collect()
     };
-    let rows = [row(0.108, 0.104, y - 0.012, 1.0), row(0.128, 0.124, y - 0.004, 1.0), row(0.104, 0.101, y + 0.034, 0.3), row(0.087, 0.085, y + 0.052, 0.0), row(0.074, 0.072, y + 0.030, 0.0)];
+    let rows = [row(0.108, 0.104, y - 0.009, 1.0), row(0.128, 0.124, y - 0.0005, 1.0), row(0.104, 0.101, y + 0.034, 0.3), row(0.087, 0.085, y + 0.052, 0.0), row(0.074, 0.072, y + 0.030, 0.0)];
     let m = kit.limb(Joint::Torso);
     m.skin(&rows, |_, _| Some(color));
     for (i, turned) in [(0, false), (STEPS, true)] {

@@ -394,22 +394,28 @@ fn eye(m: &mut Shape, face: &Face, side: f32, (skin, iris): (Rgb, Rgb), eyes: &E
     puff(&mut white, Vec3::ZERO, ball, (9, 14), WHITE);
     m.add(&white, Transform::from_translation(at).with_rotation(turned));
     // They look ahead, whichever way the ball is turned.
-    let mut disc = |r: Vec2, out: f32, off: Vec2, color: Rgb| {
+    let mut disc = |inner: Vec2, r: Vec2, out: f32, off: Vec2, color: Rgb| {
         let on = |p: Vec2| {
             let z = -(1.0 - (p / ball.xy()).length_squared()).max(0.0).sqrt() * ball.z - out;
             place(p.extend(z))
         };
         let middle = off - vec2(side * 0.0026, 0.0);
         for i in 0..14 {
-            let [a, b] = [i, i + 1].map(|i| on(middle + r * Vec2::from_angle(i as f32 / 14.0 * TAU)));
-            m.tri(on(middle), b, a, color);
+            let [a, b] = [i, i + 1].map(|i| Vec2::from_angle(i as f32 / 14.0 * TAU));
+            if inner == Vec2::ZERO {
+                m.tri(on(middle), on(middle + r * b), on(middle + r * a), color);
+            } else {
+                m.quad(on(middle + inner * a), on(middle + inner * b), on(middle + r * b), on(middle + r * a), color);
+            }
         }
     };
     let k = eyes.pupil;
-    disc(vec2(0.0148, 0.0158) * k, 0.0006, Vec2::ZERO, dim(iris, 0.58));
-    disc(vec2(0.0122, 0.0132) * k, 0.0010, Vec2::ZERO, iris);
-    disc(vec2(0.0080, 0.0092) * k, 0.0014, Vec2::ZERO, INK);
-    disc(vec2(0.0032, 0.0032), 0.0020, vec2(-0.0044, 0.0050), WHITE);
+    // One around the other and not on top of it, or they would flicker from a little further away.
+    let [rim, middle, pupil] = [vec2(0.0148, 0.0158), vec2(0.0122, 0.0132), vec2(0.0080, 0.0092)].map(|r| r * k);
+    disc(middle, rim, 0.0012, Vec2::ZERO, dim(iris, 0.58));
+    disc(pupil, middle, 0.0012, Vec2::ZERO, iris);
+    disc(Vec2::ZERO, pupil, 0.0012, Vec2::ZERO, INK);
+    disc(Vec2::ZERO, vec2(0.0032, 0.0032), 0.0026, vec2(-0.0044, 0.0050), WHITE);
     let tilt = Quat::from_rotation_z(-side * eyes.falls);
     let mut lid = |edge: [(f32, f32); 4], color: Rgb| {
         let rows: Vec<Vec<Vec3>> = edge.iter().map(|&(up, big)| {

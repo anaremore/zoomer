@@ -114,6 +114,7 @@ pub fn build(cabin: Cabin, paint: Rgb, within: bool, driver: &Weight) -> Shape {
         // Never sunk into the floor.
         let on = [Weight::on(driver, kind, (x, z), 0.0)];
         let sit = on[0].sit(sit, room.floor + 0.16).max(room.floor + 0.16);
+        let z = z + on[0].moved(kind, (x, z));
         chair(&mut m, &on, (x, 0.24 * s), (room.floor, sit, shoulder - 0.012), (z - 0.3 * s, z + 0.33 * s), (cover, seam));
         if !garage::roofless(kind) {
             let back = z + 0.30 * s;
