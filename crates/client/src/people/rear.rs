@@ -38,17 +38,25 @@ pub(super) fn floor(cabin: Cabin) -> f32 {
     seat::room(kind).floor.clamp(eye - 1.0, eye - 0.92).max(least)
 }
 
-/// The middle of the gas and of the brake, in the car's own space.
+/// How far in front of the eyes the floor starts to go up, and where it ends under the dashboard.
+fn slope(cabin: Cabin) -> (f32, f32) {
+    let eye = garage::fit(cabin.kind).eye;
+    let front = garage::hollow(cabin).map_or(f32::MIN, |h| h.1);
+    ((eye.z - 0.76).max(front + 0.03), (eye.z - 0.95).max(front + 0.01))
+}
+
+/// The middle of the gas and of the brake, in the car's own space. As in a real car they are well beyond the wheel, so that
+/// nobody has to pull up their knees.
 pub(super) fn pedals(cabin: Cabin) -> [Vec3; 2] {
     let (eye, low) = (garage::fit(cabin.kind).eye, floor(cabin));
-    [Vec3::new(eye.x + 0.13, low + 0.12, eye.z - 0.47), Vec3::new(eye.x - 0.02, low + 0.15, eye.z - 0.44)]
+    let far = (eye.z - 0.61).max(slope(cabin).0 + 0.09);
+    [Vec3::new(eye.x + 0.13, low + 0.12, far), Vec3::new(eye.x - 0.02, low + 0.15, far + 0.03)]
 }
 
 /// Where one of them hangs from, under the dashboard.
 fn hinge(cabin: Cabin, which: usize) -> Vec3 {
-    let (at, eye) = (pedals(cabin)[which], garage::fit(cabin.kind).eye);
-    let front = garage::hollow(cabin).map_or(f32::MIN, |h| h.1);
-    Vec3::new(at.x, at.y + 0.26, (eye.z - 0.86).max(front + 0.01) + 0.05)
+    let at = pedals(cabin)[which];
+    Vec3::new(at.x, at.y + 0.26, slope(cabin).1 + 0.05)
 }
 
 /// Where the gas (0) or the brake (1) is that somebody presses so far, 0..1.
@@ -113,7 +121,7 @@ pub fn build(cabin: Cabin, paint: Rgb) -> Shape {
         }
     }
     if let Some(hollow) = garage::hollow(cabin) {
-        footwell(&mut m, room.floor, eye, hollow, shell);
+        footwell(&mut m, room.floor, eye, hollow.0, slope(cabin), shell);
     }
     seat::furnish(&mut m, cabin);
     if let Some(top) = cabin.top() {
@@ -141,9 +149,8 @@ pub fn build(cabin: Cabin, paint: Rgb) -> Shape {
 }
 
 /// Under the dashboard: where the floor goes up, and mats.
-fn footwell(m: &mut Shape, low: f32, eye: Vec3, (w, front, _): (f32, f32, f32), shell: Rgb) {
+fn footwell(m: &mut Shape, low: f32, eye: Vec3, w: f32, (near, far): (f32, f32), shell: Rgb) {
     let v = Vec3::new;
-    let (near, far) = ((eye.z - 0.62).max(front + 0.03), (eye.z - 0.86).max(front + 0.01));
     m.quad(v(-w, low, near), v(w, low, near), v(w, eye.y - 0.36, far), v(-w, eye.y - 0.36, far), shade(shell, 0.62));
     // A mat for each seat that has one next to it.
     let sides: &[f32] = if eye.x.abs() < 0.05 { &[1.0] } else { &[1.0, -1.0] };

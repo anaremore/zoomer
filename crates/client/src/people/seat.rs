@@ -177,9 +177,10 @@ fn sitting(kind: CarKind, who: &Character, player: bool) -> Seat {
 }
 
 /// The same for somebody who is looked at from the next seat. The wheel is where the driver has it, and not where it shows
-/// best through the windows, so they sit as close to it as their arms need.
-fn close(kind: CarKind, who: &Character) -> Seat {
-    let mut seat = seat(kind, who);
+/// best through the windows, so they sit closer to it.
+fn close(cabin: Cabin, who: &Character) -> Seat {
+    let kind = cabin.kind;
+    let mut seat = Seat { pedals: Some(cabin), ..seat(kind, who) };
     let frame = parts::frame(who);
     seat.wheel = garage::fit(kind).eye + garage::steering(kind);
     seat.rim = Some(Rim::within(kind));
@@ -192,10 +193,10 @@ fn close(kind: CarKind, who: &Character) -> Seat {
             seat.place.transform_point(places[*joint as usize].translation).distance(seat.grip(*side)) < arm
         })
     };
-    for _ in 0..30 {
-        if near(&seat) {
-            break;
-        }
+    let back = seat.place.translation.z;
+    seat.place.translation.z -= seat.short_of(&frame);
+    // Only so far for their arms, or their knees are in the way: the rest is up to their back, see `hold`.
+    while !near(&seat) && back - seat.place.translation.z < 0.06 {
         seat.place.translation.z -= 0.01;
     }
     seat.rest = seat.pose;
@@ -227,6 +228,9 @@ pub fn seated(kind: CarKind, who: &Character) -> (Transform, Pose, rig::Frame) {
     (seat.place, seat.pose, parts::frame(who))
 }
 
+/// Where the ankle is of a foot on a pedal.
+const ON_PEDAL: Vec3 = Vec3::new(0.0, 0.03, 0.10);
+
 /// How far below the eyes a rider's own chest stays: this much, and that much more for each meter in front of them. It
 /// is just under the picture then, and there for whoever looks down.
 const CHEST_BELOW: (f32, f32) = (0.10, 0.95);
@@ -250,8 +254,12 @@ pub fn lap(cabin: Cabin, who: &Character) -> (Own, Shape, Vec<(Joint, Shape)>) {
     if !kind.is_bike() {
         (seat.rim, seat.pedals) = (Some(Rim::within(kind)), Some(cabin));
         seat.wheel = garage::fit(kind).eye + garage::steering(kind);
-        // As they sit back, whatever others see: only the shoulders go along, see `arm`.
+        // As they sit back, whatever others see: only the shoulders go along, see `arm`. Those with short legs do it with
+        // their hips further ahead.
         seat.pose = seat.rest;
+        let ahead = seat.short_of(&frame) / seat.place.scale.x;
+        seat.pose.hips.z -= ahead;
+        seat.pose.turn(Joint::Torso, Quat::from_rotation_x(0.05 + (ahead / frame.torso).min(0.5)));
         seat.tread(&frame);
     }
     let mut places = seat.pose.places(&frame);
@@ -315,10 +323,11 @@ impl Own {
     /// along, and then the arm gets as long as it takes: from here nobody sees that, but everybody would see a hand next to
     /// the wheel.
     pub fn arm(&self, side: f32, wrist: Vec3, hand: Quat) -> [Transform; 3] {
-        let (from, s) = (self.shoulders[usize::from(side > 0.0)], self.seat.place.scale.x);
+        let (own, s) = (self.shoulders[usize::from(side > 0.0)], self.seat.place.scale.x);
+        let (from, short) = (own, self.frame.arm * s);
         let (a, b) = (self.frame.arm * s, self.frame.forearm * s);
         let way = wrist - from;
-        let from = from + way.normalize_or_zero() * (way.length() - (a + b) * 0.95).clamp(0.0, 0.22);
+        let from = from + way.normalize_or_zero() * (way.length() - (a + b) * 0.95).clamp(0.0, 0.16);
         let way = wrist - from;
         let far = way.length().max((a - b).abs() + 0.02);
         let more = (far / ((a + b) * 0.985)).max(1.0);
@@ -330,8 +339,10 @@ impl Own {
         let first = Quat::from_rotation_arc(Vec3::NEG_Y, elbow.normalize());
         let second = Quat::from_rotation_arc(Vec3::NEG_Y, first.inverse() * (way * far - elbow).normalize());
         let long = Vec3::new(s, s * more, s);
+        // Nobody sees where the upper arm begins, so it goes on all the way back.
+        let upper = from + elbow - own;
         [
-            Transform::from_translation(from).with_rotation(first).with_scale(long),
+            Transform::from_translation(own).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Y, upper.normalize_or(Vec3::NEG_Y))).with_scale(Vec3::new(s, s * upper.length() / short, s)),
             Transform::from_translation(from + elbow).with_rotation(first * second).with_scale(long),
             Transform::from_translation(wrist).with_rotation(hand).with_scale(Vec3::splat(s)),
         ]
@@ -452,13 +463,22 @@ impl Seat {
         }
     }
 
+    /// How far ahead somebody has to sit to press the pedals with their knees still a little bent.
+    fn short_of(&self, frame: &rig::Frame) -> f32 {
+        let Some(cabin) = self.pedals else { return 0.0 };
+        let hip = self.place.transform_point(self.pose.places(frame)[Joint::ThighR as usize].translation);
+        let way = rear::pad(cabin, 0, 1.0) + ON_PEDAL - hip;
+        let leg = (frame.thigh + frame.shin) * self.place.scale.x * 0.97;
+        (-way.z - (leg * leg - way.x * way.x - way.y * way.y).max(0.0).sqrt()).max(0.0)
+    }
+
     /// Feet on the pedals, for whoever can be seen doing that.
     fn tread(&mut self, frame: &rig::Frame) {
         let Some(cabin) = self.pedals else { return };
         let ease = |t: f32| t * t * (3.0 - 2.0 * t);
         let feet = self.feet;
         let up = rig::ANKLE * self.place.scale.x;
-        let on = |which: usize| rear::pad(cabin, which, feet.down[which]) + Vec3::new(0.0, 0.03, 0.10);
+        let on = |which: usize| rear::pad(cabin, which, feet.down[which]) + ON_PEDAL;
         let brake = rear::pedals(cabin)[1];
         let rest = Vec3::new(brake.x - 0.14, rear::floor(cabin) + up + 0.05, brake.z + 0.10);
         // From one to the other it comes off a little.
@@ -1323,7 +1343,7 @@ pub fn spawn_within<M: Material>(
     car: Entity,
 ) -> Entity {
     let kind = cabin.kind;
-    let mut seat = Seat { pedals: Some(cabin), ..close(kind, who) };
+    let mut seat = close(cabin, who);
     let frame = parts::frame(who);
     seat.pose = seat.rest;
     seat.hold(&frame);
@@ -1484,6 +1504,10 @@ fn out_there(cabin: Cabin, who: &Character) -> Seat {
         seat.pedals = Some(cabin);
         let frame = parts::frame(who);
         seat.pose = seat.rest;
+        let ahead = seat.short_of(&frame);
+        seat.place.translation.z -= ahead;
+        // Those with the shortest legs would have the wheel at their chest.
+        seat.wheel.z -= (ahead - 0.12).max(0.0);
         seat.hold(&frame);
         seat.tread(&frame);
     }
@@ -1614,13 +1638,10 @@ mod tests {
     use crate::people::cast;
 
     /// The first place where an edge of one goes through a face of the other.
-    fn hits(edges: &[[Vec3; 2]], walls: &[[Vec3; 3]]) -> Option<Vec3> {
+    fn hits(edges: &[[Vec3; 2]], walls: &[Wall]) -> Option<Vec3> {
         let points = || edges.iter().flatten();
         let (low, high) = points().fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(*p), h.max(*p)));
-        let near: Vec<_> = walls.iter().filter(|w| {
-            let (l, h) = (w[0].min(w[1]).min(w[2]), w[0].max(w[1]).max(w[2]));
-            l.cmple(high).all() && h.cmpge(low).all()
-        }).collect();
+        let near: Vec<_> = walls.iter().filter(|w| w.low.cmple(high).all() && w.high.cmpge(low).all()).map(|w| w.at).collect();
         edges.iter().find_map(|[from, to]| near.iter().find_map(|[a, b, c]| {
             let (way, ab, ac) = (*to - *from, *b - *a, *c - *a);
             let p = way.cross(ac);
@@ -1643,8 +1664,16 @@ mod tests {
         }).collect()
     }
 
-    fn walls(m: &Shape, at: Vec3) -> Vec<[Vec3; 3]> {
-        m.faces().map(|f| f.at.map(|p| p + at)).collect()
+    /// A face, and the box around it.
+    #[derive(Clone, Copy)]
+    struct Wall {
+        low: Vec3,
+        high: Vec3,
+        at: [Vec3; 3],
+    }
+
+    fn walls(m: &Shape, at: Vec3) -> Vec<Wall> {
+        m.faces().map(|f| f.at.map(|p| p + at)).map(|at| Wall { low: at[0].min(at[1]).min(at[2]), high: at[0].max(at[1]).max(at[2]), at }).collect()
     }
 
     /// However far the handlebars or the wheel are turned, and whoever does it, closed hands stay around them. The same from the next seat, and for what drivers see of themselves.
@@ -1669,7 +1698,7 @@ mod tests {
                     continue;
                 }
                 let mut own = lap(kind.into(), &who).0;
-                let mut seats = [("outside", out_there(kind.into(), &who)), ("beside", close(kind, &who))];
+                let mut seats = [("outside", out_there(kind.into(), &who)), ("beside", close(kind.into(), &who))];
                 let mut grip = Grip::default();
                 // Lock to lock and back in five seconds.
                 for i in 0..300 {
@@ -1688,7 +1717,7 @@ mod tests {
                     for (.., side) in ARMS {
                         let (wrist, way) = own.holds(side);
                         let off = (wrist + way * super::super::fine::bar(&frame, side) * own.seat.place.scale.x).distance(own.seat.grip(side));
-                        let long = own.arm(side, wrist, way)[0].scale;
+                        let long = own.arm(side, wrist, way)[1].scale;
                         if off > 0.005 || long.y > long.x * 1.45 {
                             bad.push(format!("{kind:?} {n} own {:.2} {side} at {:?}: {off:.3} {:.2}", grip.turned, grip.hand(side), long.y / long.x));
                         }
@@ -1706,7 +1735,7 @@ mod tests {
         for kind in [CarKind::Coupe, CarKind::Bus, CarKind::GolfCart, CarKind::Truck] {
             for (n, who) in (0..cast::CAST.len()).map(cast::look).enumerate() {
                 let frame = parts::frame(&who);
-                for (what, mut seat) in [("outside", out_there(kind.into(), &who)), ("beside", close(kind, &who))] {
+                for (what, mut seat) in [("outside", out_there(kind.into(), &who)), ("beside", close(kind.into(), &who))] {
                     let mut before = None;
                     for i in 0..1200 {
                         seat.grip.step((i as f32 / 240.0 * std::f32::consts::TAU / 5.0).sin() * 450f32.to_radians(), [false; 2], 1.0 / 240.0);
@@ -1745,6 +1774,10 @@ mod tests {
                     // From outside nobody sees the cabin, which is only there for those in it.
                     let body = walls(&trim::loaded(kind, paint, Wear::default()), Vec3::ZERO);
                     all.extend(&body);
+                    // No arm gets any further than this from where somebody sits.
+                    let far = |w: &Wall| (w.low - eye).cmplt(Vec3::new(2.0, 1.5, 2.2)).all() && (w.high - eye).cmpgt(Vec3::new(-2.0, -1.5, -1.6)).all();
+                    all.retain(far);
+                    let body: Vec<_> = body.into_iter().filter(far).collect();
                     let times = |act: Act| (0..24).map(move |i| i as f32 * if let Act::Gesture(g) = act { g.length() } else { 3.0 } / 24.0);
                     for &(which, act) in acts {
                         for t in times(act) {
@@ -1786,7 +1819,7 @@ mod tests {
                                 let sat = seat(kind, &who);
                                 check("outside", sat.place, perform(&sat, &frame, &who, act, t, false), Some(&sat));
                                 if kind.guests() > 0 {
-                                    let seat = close(kind, &who);
+                                    let seat = close(kind.into(), &who);
                                     check("driver", seat.place, perform(&seat, &frame, &who, act, t, true), Some(&seat));
                                 }
                                 for n in 0..kind.guests() {
