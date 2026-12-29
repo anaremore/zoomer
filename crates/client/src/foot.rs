@@ -35,6 +35,7 @@ use crate::{
     skids,
     track::{at, facing, lying, on_road},
     wear,
+    tuning::{self, Lows},
 };
 
 pub fn plugin(app: &mut App) {
@@ -488,6 +489,8 @@ struct Seen {
 struct Ride {
     cabin: Cabin,
     body: Body,
+    /// How much lower that car is than others.
+    low: f32,
     place: usize,
     /// Traffic has dark windows.
     dark: bool,
@@ -521,12 +524,12 @@ struct Figure {
 }
 
 /// The view of whoever sits in somebody else's car: from their seat, turned to where they look.
-pub fn beside(w: &sim::World, session: &Session, orbit: Vec2) -> Option<Transform> {
+pub fn beside(w: &sim::World, session: &Session, lows: &Lows, orbit: Vec2) -> Option<Transform> {
     let Act::Riding(vehicle) = w.foot?.act else { return None };
     let (b, kind) = (w.anywhere(vehicle)?, w.traffic.vehicles.get(vehicle as usize)?.kind.car());
     let cabin = Cabin::at(w, vehicle, kind);
     let first = session.remotes.iter().filter(|r| r.slot < w.me && r.foot.is_some_and(|f| f.act == Act::Riding(vehicle))).count();
-    let car = Transform::from_translation(at(w.road, b.x, b.y, b.s)).with_rotation(lying(w.road, b.s, b.yaw));
+    let car = Transform::from_translation(at(w.road, b.x, b.y, b.s)).with_rotation(lying(w.road, b.s, b.yaw)) * tuning::down(lows.of(w, vehicle));
     let look = facing(w.road, b.s, orbit.x) * Quat::from_rotation_x(orbit.y);
     Some(Transform::from_translation((car * cabin.frame()).transform_point(seat::beside(cabin.kind, first))).with_rotation(look))
 }
@@ -547,7 +550,7 @@ impl Seen {
     }
 }
 
-fn everybody(game: &Game, session: &Session, settings: &Settings, controls: Option<&Controls>, robbed: &Robbed, doors: &Doors, repairs: &Repairs) -> Vec<Seen> {
+fn everybody(game: &Game, session: &Session, settings: &Settings, controls: Option<&Controls>, robbed: &Robbed, doors: &Doors, repairs: &Repairs, lows: &Lows) -> Vec<Seen> {
     let w = &game.world;
     // Whoever has hold of a car while its driver flies out of it.
     let robbing = |walker: &Walker| match walker.act {
@@ -566,7 +569,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, controls: Opti
         let kind = w.traffic.vehicles.get(vehicle as usize)?.kind.car();
         let place = riders.iter().filter(|(v, other)| *v == vehicle && *other < slot).count();
         let driven = own.is_some() || w.driven.iter().any(|d| d.vehicle == vehicle);
-        Some(Ride { cabin: Cabin::at(w, vehicle, kind), body, place, dark: !driven })
+        Some(Ride { cabin: Cabin::at(w, vehicle, kind), body, low: lows.of(w, vehicle), place, dark: !driven })
     };
     let staged = |key: Key| doors.pose(key).map(|p| (p, false)).or_else(|| Some((repairs.pose(key)?, true)));
     let mut all = Vec::new();
@@ -612,7 +615,7 @@ fn figures(
     (robbed, falls, emotes, doors, repairs, playing): (Res<Robbed>, Res<Falls>, Res<Emotes>, Res<Doors>, Res<Repairs>, Res<table::Playing>),
     (mut dancers, mut steps): (ResMut<Dancers>, ResMut<Steps>),
     // Missing when only the menus are tried, without a network.
-    (look, haze, controls, voice): (Res<Look>, Option<Res<Haze>>, Option<Res<Controls>>, Option<Res<crate::voice::Voice>>),
+    (look, lows, haze, controls, voice): (Res<Look>, Res<Lows>, Option<Res<Haze>>, Option<Res<Controls>>, Option<Res<crate::voice::Voice>>),
     time: Res<Time<Real>>,
     mut people: Query<&mut Person>,
     mut places: Query<&mut Transform>,
@@ -620,7 +623,7 @@ fn figures(
 ) {
     let road = game.world.road;
     let dt = if game.paused { 0.0 } else { time.delta_secs().min(0.05) };
-    let all = everybody(&game, &session, &settings, controls.as_deref().filter(|_| !game.film.is_clip()), &robbed, &doors, &repairs);
+    let all = everybody(&game, &session, &settings, controls.as_deref().filter(|_| !game.film.is_clip()), &robbed, &doors, &repairs, &lows);
     drawn.retain(|key, figure| {
         let stays = all.iter().any(|s| s.key == *key && s.who == figure.who && s.ghost == figure.ghost);
         if !stays {
@@ -633,8 +636,8 @@ fn figures(
     for mut seen in all {
         let w = &seen.walker;
         let ground = match seen.ride {
-            Some(Ride { body: b, .. }) => {
-                Transform::from_translation(at(road, b.x, b.y, b.s)).with_rotation(lying(road, b.s, b.yaw))
+            Some(Ride { body: b, low, .. }) => {
+                Transform::from_translation(at(road, b.x, b.y, b.s)).with_rotation(lying(road, b.s, b.yaw)) * tuning::down(low)
             }
             None => Transform::from_translation(at(road, w.x, stands(road, w), w.s)).with_rotation(facing(road, w.s, w.yaw)),
         };

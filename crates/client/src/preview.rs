@@ -7,6 +7,7 @@ use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     mesh::VertexAttributeValues,
+    light::NotShadowCaster,
     prelude::*,
     render::{
         render_resource::TextureFormat,
@@ -25,6 +26,7 @@ use crate::{
     shade,
     shop::{ITEMS, Shelf, Wear},
     trim,
+    tuning,
 };
 
 pub const LAYER: usize = 1;
@@ -105,6 +107,8 @@ struct Shown {
     wear: Wear,
     /// `None` outside the shop.
     shelf: Option<Shelf>,
+    /// On the page about tuning, and whether that is about how the wheels lean.
+    tunes: Option<bool>,
     /// For a figure of somebody.
     cast: Cast,
 }
@@ -112,6 +116,9 @@ struct Shown {
 /// What is there now, for `perform`. Nothing on every other page.
 #[derive(Resource, Default)]
 struct OnTable(Option<Shown>);
+
+/// The color of the lines on the page about tuning, as everything to look at in the menus.
+const AMBER: u32 = 0xF6B72E;
 
 /// The circle that a ball with a trail rolls around.
 const RING: f32 = 3.0;
@@ -132,7 +139,9 @@ fn show(
     (mut shown, mut on_table): (Local<Option<Shown>>, ResMut<OnTable>),
     (kids, bodies, mouse, mut stale): (Query<&Children>, Query<&Mesh3d>, Res<ButtonInput<MouseButton>>, Local<f32>),
 ) {
+    let tunes = menu.tunes(&settings);
     let shelf = match screen.get() {
+        _ if tunes.is_some() => None,
         Screen::Setup | Screen::Lobby if menu.shows.car => None,
         // The driver has a stage of their own.
         now if menu.shops(*now) && !menu.shelf().on_driver() => Some(menu.shelf()),
@@ -148,7 +157,11 @@ fn show(
             return;
         }
     };
-    let Some((mut camera, mut eye, _)) = booths.iter_mut().find(|(.., b)| b.shop == shelf.is_some()) else { return };
+    // The one of the page before this one, or it would go on.
+    for (mut camera, ..) in booths.iter_mut().filter(|(c, _, b)| c.is_active && b.shop != (shelf.is_some() || tunes.is_some())) {
+        camera.is_active = false;
+    }
+    let Some((mut camera, mut eye, _)) = booths.iter_mut().find(|(.., b)| b.shop == (shelf.is_some() || tunes.is_some())) else { return };
     if !camera.is_active {
         camera.is_active = true;
     }
@@ -163,9 +176,9 @@ fn show(
     }
     // A horn changes nothing to look at.
     let shelf = shelf.map(|s| if s == Shelf::Horn { Shelf::Paint } else { s });
-    let now = Shown { car, locked, who: outfit.driver, plate: settings.plate, wear: outfit.wear.silent(), shelf, cast: default() };
+    let now = Shown { car, locked, who: outfit.driver, plate: settings.plate, wear: outfit.wear.silent(), shelf, tunes, cast: default() };
     let now = match shelf {
-        Some(_) if outfit.wear.bobble().is_some() => Shown { cast: Cast { me: outfit.driver, rival: settings.rival, cuts: feats::cuts(&settings), ..default() }, ..now },
+        _ if (shelf.is_some() || tunes.is_some()) && outfit.wear.bobble().is_some() => Shown { cast: Cast { me: outfit.driver, rival: settings.rival, cuts: feats::cuts(&settings), ..default() }, ..now },
         _ => now,
     };
     let ball = matches!(shelf, Some(Shelf::Ball | Shelf::Trail));
@@ -189,7 +202,7 @@ fn show(
     if *shown != Some(now) || rested && *stale <= 0.0 {
         *stale = 0.0;
         // The next thing on a shelf is seen from where the last one was.
-        let same_place = shown.is_some_and(|s| s.shelf == shelf);
+        let same_place = shown.is_some_and(|s| s.shelf == shelf && s.tunes == tunes);
         let turned = table.iter().next().filter(|_| same_place).map(|(_, t, _)| t.rotation);
         *shown = Some(now);
         for (old, ..) in &table {
@@ -304,14 +317,23 @@ fn show(
         commands.entity(root).add_child(body);
         commands.entity(body).insert(Parked);
         // Everything that is on shows at once.
-        if let Some(bobble) = now.wear.bobble().filter(|_| shelf.is_some() && !locked) {
+        let low = tuning::down(tuning::Sits::of(car, now.wear).drop);
+        if let Some(bobble) = now.wear.bobble().filter(|_| (shelf.is_some() || tunes.is_some()) && !locked) {
             let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, bobble, &Cast { rides: Some(car), ..now.cast }, false, LAYER);
-            commands.entity(doll).insert((Rehearsing, epic::dash(car, false), ChildOf(root)));
+            commands.entity(doll).insert((Rehearsing, low * epic::dash(car, false), ChildOf(root)));
         }
         let at = epic::stand(car);
-        if let Some(buddy) = now.wear.buddy().filter(|_| shelf.is_some() && !locked) {
+        if let Some(buddy) = now.wear.buddy().filter(|_| (shelf.is_some() || tunes.is_some()) && !locked) {
             let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, buddy, &Cast::default(), false, LAYER);
-            commands.entity(doll).insert((Rehearsing, Transform::from_translation(at), ChildOf(root)));
+            commands.entity(doll).insert((Rehearsing, low * Transform::from_translation(at), ChildOf(root)));
+        }
+        if let Some(leans) = tunes {
+            *eye = tuning_eye(car, leans);
+            if let Some(mark) = Mark::of(car, now.wear, leans) {
+                let look = (Mesh3d(meshes.add(mark.draw(&eye))), MeshMaterial3d(ink_too), RenderLayers::layer(LAYER));
+                commands.spawn((Turntable, NotShadowCaster, Transform::default(), look));
+            }
+            return;
         }
         if shelf == Some(Shelf::Buddy) {
             let middle = Vec3::Y * (at.y + 0.12);
@@ -341,6 +363,8 @@ fn show(
     for (_, mut t, mut seen) in &mut table {
         seen.set_if_neq(Visibility::Inherited);
         match shelf {
+            // Still, to see what each step does.
+            None if tunes.is_some() => t.rotation = Quat::IDENTITY,
             // These are only on one side of the car, or best seen from there.
             Some(Shelf::Plate) => t.rotation = Quat::from_rotation_y(sway * 0.12),
             Some(Shelf::Blast) => {}
@@ -400,6 +424,88 @@ fn keep_paint(menu: Res<crate::menu::Menu>, new: Query<(Entity, &Mesh3d), Added<
         {
             mesh.asset_usage = RenderAssetUsages::all();
         }
+    }
+}
+
+/// Half of what the camera sees, up and to the right, one step ahead of it.
+const HALF: f32 = 0.181_968;
+
+/// Where the page about tuning looks at a car from: at its side, or at one of its front wheels.
+fn tuning_eye(car: CarKind, leans: bool) -> Transform {
+    let spec = car.spec();
+    let wide = HALF * SHOP_SIZE.0 / SHOP_SIZE.1;
+    if !leans || car.is_bike() {
+        let away = f32::max((spec.half_length + 0.35) / wide, spec.height * 0.72 / HALF) + spec.half_width;
+        let middle = Vec3::Y * spec.height * 0.5;
+        return Transform::from_translation(middle + Vec3::new(away, away * 0.05, 0.0)).looking_at(middle, Vec3::Y);
+    }
+    let [(x, z, radius, _), _] = garage::axles(car);
+    let middle = Vec3::new(x * 0.62, radius * 1.35, -z.abs());
+    let away = radius * 2.7 / HALF;
+    Transform::from_translation(middle + Vec3::new(0.62, 0.16, -0.78) * away).looking_at(middle, Vec3::Y)
+}
+
+/// Lines in that picture that show what has changed, and where the words about them go.
+pub struct Mark {
+    /// Where the car was, in pieces, and how it is now.
+    was: (Vec3, Vec3),
+    now: Option<(Vec3, Vec3)>,
+    words: Vec3,
+}
+
+impl Mark {
+    /// None as long as everything is as it came from the factory.
+    pub fn of(car: CarKind, wear: Wear, leans: bool) -> Option<Self> {
+        let sits = tuning::Sits::of(car, wear);
+        let spec = car.spec();
+        if !leans {
+            // Without a roof it is the fin, or the basket.
+            let (high, back) = match car {
+                CarKind::Albatross => (spec.height, 0.95),
+                CarKind::Bogetta => (1.20, 0.95),
+                _ => (spec.height, 0.5),
+            };
+            let end = Vec3::new(0.0, high, -spec.half_length * 0.5);
+            return (sits.drop > 0.0).then_some(Self { was: (end.with_z(spec.half_length * back), end), now: None, words: end });
+        }
+        let [(x, z, radius, width), _] = garage::axles(car);
+        let lean = sits.lean[0];
+        let wheel = sits.wheel(Vec3::new(x, radius, -z.abs()), false, 0.0);
+        // On the outer side of the tire, from the road to a little over it.
+        let foot = wheel * Vec3::new(width / 2.0, -radius, 0.0);
+        let long = radius * 2.3;
+        let top = foot + Vec3::Y * long;
+        (lean > 0.0).then(|| Self { was: (foot, top), now: Some((foot, foot + wheel.rotation * Vec3::Y * long)), words: top })
+    }
+
+    /// Where the words begin or end, as shares of the picture from its upper left corner.
+    pub fn at(&self, car: CarKind, leans: bool) -> Vec2 {
+        let p = tuning_eye(car, leans).compute_affine().inverse().transform_point3(self.words);
+        let ahead = -p.z * HALF;
+        Vec2::new(0.5 + p.x / ahead * SHOP_SIZE.1 / SHOP_SIZE.0 / 2.0, 0.5 - p.y / ahead / 2.0)
+    }
+
+    /// Close to the eye, so that nothing is in front of them.
+    fn draw(&self, eye: &Transform) -> Mesh {
+        const DASHES: usize = 9;
+        let mut lines = Shape::new();
+        lines.glowing();
+        // With a dark edge, to be seen on every paint: that is a thicker line behind it.
+        for (close, wide, color) in [(0.21, 0.0032, 0x2A2238), (0.2, 0.0016, AMBER)] {
+            let near = |p: Vec3| eye.translation + (p - eye.translation) * close;
+            let thick = |p: Vec3| p.distance(eye.translation) * close * wide;
+            let (from, to) = self.was;
+            // The edge goes around the ends as well.
+            let more = (to - from).normalize() * from.distance(eye.translation) * (wide - 0.0016);
+            for i in 0..DASHES {
+                let at = |part: f32, more: Vec3| near(from.lerp(to, (i as f32 + part) / (DASHES as f32 - 0.4)) + more);
+                lines.bar(at(0.0, -more), at(0.6, more), thick(from), 6, color);
+            }
+            if let Some((from, to)) = self.now {
+                lines.bar(near(from - more), near(to + more), thick(from) * 1.2, 6, color);
+            }
+        }
+        lines.build()
     }
 }
 
@@ -506,8 +612,9 @@ fn perform(
         let t = t % (entrance::OVER + 1.6);
         set.show(&mut places, base, t);
         it.air(&mut puffs, base, t, dt * (0.4 + 0.6 * calm), now.car, true);
+        let low = tuning::down(tuning::Sits::of(now.car, now.wear).drop);
         for mut car in &mut car {
-            *car = it.car(t, 0, spec.height);
+            *car = it.car(t, 0, spec.height) * low;
             under.iter_mut().for_each(|mut at| *at = shade::on_stage(&car));
         }
     }

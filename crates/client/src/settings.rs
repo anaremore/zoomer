@@ -94,6 +94,16 @@ impl Units {
         }
     }
 
+    /// How much lower a car is and the like, from meters.
+    pub fn small(self, meters: f32) -> String {
+        let (much, unit) = match self {
+            Units::Standard => (meters * 39.37, "inches"),
+            Units::Metric => (meters * 100.0, "cm"),
+        };
+        let text = format!("{much:.1}");
+        format!("{} {unit}", text.trim_end_matches(".0"))
+    }
+
     /// How long a course is, from meters.
     pub fn course(self, meters: f32) -> String {
         match self {
@@ -1468,6 +1478,22 @@ mod tests {
         for odd in ["bought = 7", "bought = \"BAD/key \u{1F697}\"", "wearing = \"\"", "wearing = \"no end"] {
             assert_eq!(Settings::from_text(odd), Settings::default(), "{odd}");
         }
+    }
+
+    #[test]
+    fn each_car_remembers_how_it_stands() {
+        let stock = Settings::from_text("car = \"bus\"\nunlocked = \"taxi\"\nbought = \"gold\"\nwearing_bus = \"gold\"\nwearing_taxi = \"tune_higher\"");
+        assert!(CarKind::GARAGE.into_iter().all(|car| stock.looks.of(car).tune() == default()), "old files and unknown words are stock");
+        let mut s = stock.clone();
+        let tune = protocol::Tune { height: 2, camber: 1 };
+        s.looks.put(CarKind::Bus, s.looks.of(CarKind::Bus).tuned(tune));
+        let again = Settings::from_text(&s.to_text());
+        assert_eq!(again, s);
+        assert_eq!([CarKind::Bus, CarKind::Taxi].map(|car| again.looks.of(car).tune()), [tune, default()]);
+        assert!(again.looks.of(CarKind::Bus).has("gold"));
+        // Taking something off in the shop leaves it as low as it was.
+        s.set_outfit(Outfit { wear: Wear::from_text("").tuned(s.outfit().wear.tune()), ..s.outfit() });
+        assert_eq!(Settings::from_text(&s.to_text()).looks.of(CarKind::Bus).tune(), tune);
     }
 
     #[test]

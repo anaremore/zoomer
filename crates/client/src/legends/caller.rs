@@ -18,7 +18,7 @@ const GLOW: Rgb = 0xFFC23C;
 const PLATE: Vec3 = Vec3::new(0.0, 0.62, 2.657);
 pub const LIGHT: Underglow = Underglow { half: (0.96, 2.66), colors: [GLOW, 0xFFE9A8] };
 
-const HULL: Hull = Hull {
+pub const HULL: Hull = Hull {
     half: (0.96, 2.68),
     sill: 0.17,
     belt: &[(-2.68, 0.72), (-2.4, 0.79), (-0.9, 0.83), (0.9, 0.84), (2.1, 0.88), (2.68, 0.84)],

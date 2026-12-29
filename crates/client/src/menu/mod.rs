@@ -13,6 +13,7 @@ mod party;
 pub use party::number as part_number;
 pub mod reel;
 mod shots;
+mod tuning;
 pub mod ui;
 mod dial;
 
@@ -215,6 +216,11 @@ pub enum Id {
     /// Leads to the page with the wheel of emotes, and one of the places on it.
     OpenEmotes,
     Emote(usize),
+    /// Leads to the page about how the car stands, and what there is on it.
+    OpenTuning,
+    Height,
+    Camber,
+    Stock,
     DriversTalk,
     Commentator,
     Cards,
@@ -453,6 +459,8 @@ pub enum Page {
     Events,
     /// Everything about the next match in the lobby.
     Rules,
+    /// How the car stands.
+    Tuning,
 }
 
 /// Moving pictures on a page.
@@ -473,6 +481,7 @@ impl Page {
             Page::Records => menu.record.unwrap_or(if items.contains(&Id::Kind) { Id::Kind } else { Id::Crowd }),
             Page::Driver => Id::Preset,
             Page::Emotes => Id::Emote(0),
+            Page::Tuning => [Id::Height, Id::Camber, Id::Car].into_iter().find(|i| items.contains(i)).unwrap_or(Id::Back),
             Page::Shop => Id::Aisle(menu.aisle),
             Page::Hello => Id::Name,
             Page::Door if items.contains(&Id::Rejoin) => Id::Rejoin,
@@ -531,6 +540,7 @@ enum Layer {
     Emotes,
     Events,
     Rules,
+    Tuning,
 }
 
 /// Where in the multiplayer pages, outside a room.
@@ -701,6 +711,8 @@ pub struct Menu {
     /// The page has the film of the course, or the car on its turntable. They cost as much as
     /// another view of the road, so nobody films what nobody sees.
     pub shows: Shows,
+    /// The page about tuning shows how far the wheels lean, and not how low the car is.
+    leans: bool,
     last_status: Status,
     /// Whether that was in a game of our own.
     last_alone: bool,
@@ -778,6 +790,7 @@ impl Menu {
             pressed: None,
             drawn: None,
             shows: Shows::default(),
+            leans: false,
             last_status: Status::Offline,
             last_alone: false,
             broke: false,
@@ -957,6 +970,7 @@ impl Menu {
                 Layer::Emotes => Page::Emotes,
                 Layer::Events => Page::Events,
                 Layer::Rules => Page::Rules,
+                Layer::Tuning => Page::Tuning,
             },
             (Screen::Playing, Some(Overlay::Pause)) => Page::Pause,
             (Screen::Playing, Some(Overlay::Shop)) => Page::Shop,
@@ -1485,9 +1499,12 @@ impl Ctx<'_> {
                 }
             }
             // In the shop and at a meet, among those that are theirs. See `change_cars`.
-            Id::Car if self.menu.pauses() || self.page() == Some(Page::Shop) => {
+            Id::Car if self.menu.pauses() || matches!(self.page(), Some(Page::Shop | Page::Tuning)) => {
                 if let Some(car) = self.settings.next_car(by) {
                     self.settings.car = car;
+                    if self.lobby().is_some() {
+                        self.requests.write(Request::SetCar(car));
+                    }
                 }
             }
             Id::Car => {
@@ -1653,6 +1670,7 @@ impl Ctx<'_> {
                 let at = all.iter().position(|c| c == it).unwrap_or(0) as i32;
                 *it = all[(at + by).rem_euclid(all.len() as i32) as usize];
             }
+            Id::Height | Id::Camber => self.tune(id, by),
             Id::Hidden => self.settings.hidden ^= true,
             Id::Notices => self.settings.friend_notices ^= true,
             Id::Updates => self.settings.updates ^= true,
@@ -1876,6 +1894,11 @@ impl Ctx<'_> {
                 self.go(Screen::Driver);
             }
             Id::OpenEmotes => self.open_layer(Layer::Emotes),
+            Id::OpenTuning => {
+                self.menu.leans = false;
+                self.open_layer(Layer::Tuning);
+            }
+            Id::Stock => self.stock(),
             Id::OpenBoards => {
                 self.boards.open(&self.settings);
                 self.menu.record = None;
@@ -2444,7 +2467,7 @@ impl Ctx<'_> {
             Page::Pause => self.overlay(None, None),
             // Taken care of above.
             Page::Finish => {}
-            Page::Friends | Page::Person | Page::AddFriend | Page::Blocked | Page::Report | Page::Emotes | Page::Events | Page::Rules => self.close_layer(),
+            Page::Friends | Page::Person | Page::AddFriend | Page::Blocked | Page::Report | Page::Emotes | Page::Events | Page::Rules | Page::Tuning => self.close_layer(),
             Page::Update => {
                 // Not asked again about this one. The main menu still has it.
                 if let Step::Out(offer) = &self.updates.step {
@@ -3151,6 +3174,10 @@ pub fn draw(
         (menu.drawn, menu.shows) = (None, Shows::default());
         return;
     };
+    // The other rows of that page leave the picture as it is.
+    if let Some(leans) = menu.focus.filter(|f| matches!(f, Id::Height | Id::Camber)).map(|f| f == Id::Camber).filter(|l| *l != menu.leans) {
+        menu.leans = leans;
+    }
     let (all, fit) = list(Some(page), &menu, &session, &boards, &friends);
     menu.scroll = menu.scroll.min(all.len().saturating_sub(fit));
     if let Some(at) = all.iter().position(|id| id.is_some() && *id == menu.focus) {

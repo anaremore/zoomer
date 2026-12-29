@@ -33,6 +33,7 @@ use crate::{
     shop::Wear,
     trim,
     voice::Voice,
+    tuning,
 };
 
 const INSIDE: Rgb = 0x3B3156;
@@ -1901,11 +1902,12 @@ pub fn spawn_car<M: Material>(
     (plate, wear): (Plate, Wear),
     layer: usize,
 ) -> (Entity, Entity) {
+    let place = tuning::down(tuning::Sits::of(kind, wear).drop);
     let car = commands
         .spawn((
             Mesh3d(meshes.add(trim::whole(kind, paint, wear).build())),
             MeshMaterial3d(ink.clone()),
-            Transform::default(),
+            place,
             RenderLayers::layer(layer),
         ))
         .id();
@@ -1913,7 +1915,7 @@ pub fn spawn_car<M: Material>(
         (shade::OnStage, shade::Glow::of(kind, paint, wear)),
         Mesh3d(meshes.add(shade::shape(sim::Kind::Own(kind)).build())),
         MeshMaterial3d(ink.clone()),
-        Transform::default(),
+        shade::on_stage(&place),
         RenderLayers::layer(layer),
         NotShadowCaster,
         ChildOf(car),

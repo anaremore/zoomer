@@ -4457,7 +4457,7 @@ mod tests {
     /// A changed game may send any color. Nobody gets to see one that is taken.
     #[test]
     fn nobody_wears_the_red_of_tail_lights() {
-        let red = || Look(vec![], protocol::Dyes(vec![(0, [0xF0, 0x20, 0x2A]), (13, [0x40, 0x9A, 0xA4])]));
+        let red = || Look(vec![], protocol::Dyes(vec![(0, [0xF0, 0x20, 0x2A]), (13, [0x40, 0x9A, 0xA4])]), protocol::Tune::default());
         let is_fine = |room: Room| {
             let dyes = &room.players.last().unwrap().look.1;
             protocol::dye::is_allowed(dyes.get(0).unwrap()) && dyes.get(13) == Some(0x409AA4)
@@ -5326,6 +5326,18 @@ mod tests {
             drive(&mut t, tick, b.x, s);
         }
         assert!(s > rolled + 100.0);
+    }
+
+    #[test]
+    fn nobody_sends_a_way_to_stand_that_there_is_not() {
+        let mut t = Table::new(1);
+        let wild = Look(vec![7; 9], protocol::Dyes::default(), protocol::Tune { height: 255, camber: 3 });
+        let most = protocol::Tune { height: 2, camber: 2 };
+        let code = t.seats[0].0.code.clone();
+        let hello = Hello { name: "Low".into(), car: 0, look: wild.clone(), password: t.password.clone(), enter: join(&code, "") };
+        t.rooms.enter(t.now, IpAddr::from([10, 0, 0, 9]), hello, true, Arc::new(Outbox::default())).unwrap();
+        t.say(0, ToServer::Look(wild)).unwrap();
+        assert!(t.room().players.iter().all(|p| p.look == Look(vec![7; 9], protocol::Dyes::default(), most)));
     }
 
     #[test]

@@ -40,6 +40,7 @@ use crate::{
     track::{at, lying},
     voice::Voice,
     wear,
+    tuning::{self, Lows, Sits},
 };
 
 /// `Player::color` is an index into this list.
@@ -187,7 +188,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Dressed>()
         .add_systems(Startup, setup)
         .add_systems(Update, (paint_own, dress).chain().before(Draw).in_set(Cast))
-        .add_systems(Update, (cars.in_set(Remotes), (drivers, dials).chain(), wheels.in_set(Remotes), lamps, balls.in_set(Remotes), trails).after(Draw).in_set(Cast))
+        .add_systems(Update, (cars.in_set(Remotes), (drivers, dials).chain(), wheels.after(cars).in_set(Remotes), lamps, balls.in_set(Remotes), trails).after(Draw).in_set(Cast))
         // They stay where the photo of the game has them.
         .add_systems(Update, tags.after(Draw).in_set(Told).run_if(not(clips::is_drawing)));
 }
@@ -494,7 +495,7 @@ fn cars(
     >,
     time: Res<Time>,
     mut falls: Local<[sim::Fall; sim::PLAYERS]>,
-    mut yard: ResMut<wear::Yard>,
+    (mut yard, mut lows): (ResMut<wear::Yard>, ResMut<Lows>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut opened: Local<std::collections::HashMap<(sim::Kind, u32), Handle<Mesh>>>,
 ) {
@@ -574,8 +575,12 @@ fn cars(
         if mesh.0 != want {
             mesh.0 = want;
         }
+        let mut sits = Sits::default();
         t.translation = place;
         t.rotation = lying(road, r.car.s, r.yaw + r.drift) * tilt * wear::sag(&r.damage);
+        if let Some((kind, _, on)) = dressed.and_then(|d| d.car) {
+            sits = Sits::of(kind, on);
+        }
         if r.flies {
             *t = crate::bikes::flying(road, &r.sits_in()) * Transform::from_rotation(wear::sag(&r.damage));
         } else if r.kind.is_bike() {
@@ -584,6 +589,9 @@ fn cars(
             let lies = crate::tumbling::place(road, r.kind, (r.car.x, r.up, r.car.s), r.yaw + r.drift, &r.tilt());
             *t = lies * Transform::from_rotation(wear::sag(&r.damage));
         }
+        let low = sits.settle(road, r.kind, &t, r.car.s, 0.0);
+        lows.set(&game.world, r.ride, low);
+        *t = *t * tuning::down(low);
     }
 }
 
@@ -697,7 +705,7 @@ type Found = (CarKind, bool, bool);
 
 /// Wheels roll, and the front ones turn with each player's steering, also on the grid.
 fn wheels(
-    game: Res<Game>,
+    (game, lows): (Res<Game>, Res<Lows>),
     dressed: Res<Dressed>,
     session: Res<Session>,
     models: Res<Models>,
@@ -735,9 +743,11 @@ fn wheels(
         let bike = r.kind.is_bike();
         let (down, size) = wear::flat(&r.damage, if bike { wheel.1 * 2 } else { wheel.1 }).unwrap_or((0.0, Vec3::ONE));
         t.scale = size;
-        t.translation = *home - Vec3::Y * home.y * down;
+        let sits = dressed.and_then(|d| d.car).map_or(default(), |(kind, _, on)| Sits::of(kind, on));
+        let stands = sits.wheel(*home, wheel.1 > 1, lows.of(&game.world, r.ride));
+        t.translation = stands.translation - Vec3::Y * home.y * down;
         let steered = if wheel.1 < 2 && !bike { r.steered } else { 0.0 };
-        t.rotation = Quat::from_rotation_y(-steered) * Quat::from_rotation_x(-roll.angle);
+        t.rotation = Quat::from_rotation_y(-steered) * stands.rotation * Quat::from_rotation_x(-roll.angle);
         if mesh.0 != *want {
             mesh.0 = want.clone();
         }

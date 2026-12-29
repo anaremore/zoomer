@@ -7,7 +7,7 @@ use sim::{CarKind, CarSpec, Help, Mode};
 use wheel::Telemetry;
 
 use super::{
-    BOARD_ROWS, FRIEND_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, events, goods, lobby_id, party, dial,
+    BOARD_ROWS, FRIEND_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, events, goods, lobby_id, party, dial, tuning,
     ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, signal_icon, space, spring, talking, typed},
 };
 use crate::{
@@ -85,6 +85,7 @@ pub fn build(v: &View) -> El {
         Page::Driver if let Some(it) = &v.menu.mixing && let dial::Of::Cloth(slot, which) = it.of => dial::cloth(v, rows, it, slot, which),
         Page::Driver => driver(v.settings, v.menu.before, rows, &v.names.confirm()),
         Page::Emotes => emotes(v, rows),
+        Page::Tuning => tuning::page(v, rows),
         Page::Shop => goods::page(v, rows),
         Page::Records => records(v, rows),
         Page::Hello => hello(v, rows),
@@ -420,7 +421,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         ])
     }]);
     // As high in every mode, so that nothing moves when one is chosen.
-    round.node.min_height = px(650);
+    round.node.min_height = px(668);
     // Before the start, so nobody drives their best round for nothing.
     let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
         _ if v.menu.broke => ("Something went wrong, so this ended early. Sorry! You can start again".into(), PINK),
@@ -619,11 +620,11 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let compares = compare && !settings.solo.is_meet();
     let mut all = vec![
         // The gearbox takes some of its room.
-        car_picture(if compares { height - 42.0 } else { height }),
+        car_picture(if compares { height - 60.0 } else { height }),
         if v.menu.cart {
             among("Car", spec.name.into())
         } else {
-            rows.choice(Id::Car, "Car", &if locked { format!("{}  (locked)", spec.name) } else { spec.name.into() })
+            rows.choice(Id::Car, sort(car), &if locked { format!("{}  (locked)", spec.name) } else { spec.name.into() })
         },
     ];
     if v.menu.cart {
@@ -636,6 +637,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
         all.push(medium(if locked { wanted } else { spec.blurb.into() }, 20.0, if locked { ACCENT } else { DIM }).inset());
     }
     all.push(low(gearbox(settings, rows)));
+    all.push(low(tuning::way(v, rows)));
     if compares {
         all.push(bars);
     }
@@ -657,6 +659,11 @@ pub fn among(label: &str, value: String) -> El {
     el.node.padding = UiRect::axes(px(16), px(0));
     el.node.height = px(54);
     el
+}
+
+/// What the row is called in which one picks what to drive.
+pub fn sort(kind: CarKind) -> &'static str {
+    if kind.is_bike() { "Motorcycle" } else { "Car" }
 }
 
 /// Everyone picks their own, before every round.
@@ -1793,7 +1800,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         ],
     )])
     // A line about the golf carts needs some of the room.
-    .kids(car_picker(v, rows, if room.setup.is_putt() && room.setup.carts { 72.0 } else { 106.0 }, false));
+    .kids(car_picker(v, rows, if room.setup.is_putt() && room.setup.carts { 46.0 } else { 78.0 }, false));
     options = options.kids([space(4.0)]).kids(events::next_up(room, v.menu.laying_out, rows)).kids([space(4.0)]);
     let counts = v.session.starts_in.is_some();
     options = options.kids([if v.session.waiting {
@@ -2113,7 +2120,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
         list = list.kids([rows.button(Id::Restart, if v.meets { "Back to the entrance" } else { "Restart" }, 46.0)]);
     }
     if v.meets && !looks_on {
-        list = list.kids([rows.choice(Id::Car, "Car", v.settings.car.spec().name)]);
+        list = list.kids([rows.choice(Id::Car, sort(v.settings.car), v.settings.car.spec().name)]);
         list = list.kids(v.keeps.map(|why| medium(why, 20.0, DIM).inset()));
         list = list.kids([rows.button(Id::Shop, "Shop", 46.0)]);
     }

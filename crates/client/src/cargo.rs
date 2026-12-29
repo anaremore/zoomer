@@ -17,6 +17,7 @@ use crate::{
     settings::Settings,
     shop::Wear,
     track::{facing, on_road},
+    tuning::Lows,
 };
 
 /// A little heavier than real, like the ball's, so things come down in time to be seen.
@@ -468,7 +469,7 @@ fn carry(
     (mut hold, mut aside): (Local<Hold>, Local<Aside<Hold>>),
     // The pieces that there are, in whichever world.
     mut made: Local<Option<(CarKind, bool, bool)>>,
-    settings: Res<Settings>,
+    (settings, lows): (Res<Settings>, Res<Lows>),
 ) {
     aside.turn(game.film.take(), &mut hold);
     let game = &mut *game;
@@ -515,7 +516,7 @@ fn carry(
         }
         return;
     }
-    let pose = scene::pose(w);
+    let pose = scene::pose(w) * lows.own;
     let way = facing(w.road, w.car.s, w.car.yaw) * Vec3::NEG_Z;
     let bend = w.road.curvature(w.car.s) * w.car.velocity_s();
     let now = Ride { pose, velocity: way * w.car.speed, spin: -(w.car.spin - bend) };

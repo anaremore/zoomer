@@ -893,6 +893,7 @@ fn take(
         let mut outfit = settings.outfit();
         card.wear.split_whitespace().filter_map(shop::find).for_each(|i| outfit.put_on(i));
         card.wear.split_whitespace().filter_map(shop::read_mix).for_each(|color| outfit.wear.mix(color));
+        outfit.wear = outfit.wear.tuned(shop::Wear::from_text(&card.wear).tune());
         settings.set_outfit(outfit);
         // On all of them, as a round may be one in a cart.
         CarKind::GARAGE.into_iter().for_each(|car| settings.looks.put(car, outfit.wear));

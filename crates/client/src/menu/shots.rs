@@ -95,7 +95,7 @@ pub fn add(app: &mut App, folder: String) {
         None => !matches!(name, "courses" | "logo"),
         Some(some) => some.split(',').any(|p| p == name || p == "rest" && !matches!(name, "courses" | "logo" | "putt")),
     };
-    const PARTS: [(&str, fn() -> Vec<Step>); 14] = [
+    const PARTS: [(&str, fn() -> Vec<Step>); 15] = [
         ("solo", solo),
         ("pages", pages),
         ("ends", ends),
@@ -107,6 +107,7 @@ pub fn add(app: &mut App, folder: String) {
         ("getaway", getaway),
         ("party", party_night),
         ("downhill", downhill),
+        ("tuning", tuning),
         ("signal", signals),
         ("six", six),
         ("wheel", color_wheel),
@@ -3363,6 +3364,96 @@ fn courses() -> Vec<Step> {
 }
 
 /// From the main menu and back.
+/// The page about how a car stands, from where one picks the car, and from the shop.
+fn tuning() -> Vec<Step> {
+    const ENTER: Step = Key(KeyCode::Enter);
+    const ESC: Step = Key(KeyCode::Escape);
+    const RIGHT: Step = Key(KeyCode::ArrowRight);
+    const DOWN: Step = Key(KeyCode::ArrowDown);
+    fn stands(w: &World, car: CarKind) -> (u8, u8) {
+        let tune = settings(w).looks.of(car).tune();
+        (tune.height, tune.camber)
+    }
+    fn drives(w: &mut World, car: CarKind) {
+        w.resource_mut::<Settings>().car = car;
+    }
+    vec![
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            (s.unlocked, s.car) = (CarKind::GARAGE.to_vec(), CarKind::Coupe);
+            s.looks = default();
+            s.solo = default();
+        }),
+        Click(Id::Solo, 0.5),
+        Release,
+        Click(Id::OpenTuning, 0.5),
+        Release,
+        Check("tuning has a page of its own", |w| page(w) == Some(Page::Tuning) && focus(w) == Some(Id::Height)),
+        Wait(0.5),
+        Shot("tuning-stock"),
+        RIGHT,
+        Check("the car comes down one step", |w| stands(w, CarKind::Coupe) == (1, 0)),
+        RIGHT,
+        Wait(0.5),
+        Shot("tuning-height"),
+        Pad(pad::DOWN),
+        Pad(pad::RIGHT),
+        Pad(pad::RIGHT),
+        Check("a gamepad does the same for the wheels", |w| stands(w, CarKind::Coupe) == (2, 2) && focus(w) == Some(Id::Camber)),
+        Wait(0.5),
+        Shot("tuning-camber"),
+        DOWN,
+        Wait(0.5),
+        Check("the picture stays with the wheels", |w| w.resource::<Menu>().tunes(settings(w)) == Some(true)),
+        ENTER,
+        Check("back to stock", |w| stands(w, CarKind::Coupe) == (0, 0) && focus(w) == Some(Id::Height)),
+        RIGHT,
+        Click(Id::Camber, 0.95),
+        Release,
+        Check("a click on the arrow does it too", |w| stands(w, CarKind::Coupe) == (1, 1)),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Car)),
+        RIGHT,
+        Check("each car has its own", |w| settings(w).car != CarKind::Coupe && stands(w, settings(w).car) == (0, 0) && stands(w, CarKind::Coupe) == (1, 1)),
+        Do(|w| drives(w, CarKind::ShotCaller)),
+        Wait(0.5),
+        Check("the lowest one has only its wheels", |w| !w.resource::<Menu>().order.contains(&Id::Height) && w.resource::<Menu>().order.contains(&Id::Camber)),
+        Shot("tuning-lowest"),
+        Do(|w| drives(w, CarKind::from_index(sim::CarKind::GARAGE.iter().find(|c| c.is_bike()).map_or(0, |c| c.index())))),
+        Wait(0.5),
+        Check("a motorcycle has nothing", |w| !w.resource::<Menu>().order.iter().any(|i| matches!(i, Id::Height | Id::Camber | Id::Stock))),
+        Shot("tuning-bike"),
+        Do(|w| drives(w, CarKind::Coupe)),
+        ESC,
+        Check("and back to the round", |w| page(w) == Some(Page::Setup) && focus(w) == Some(Id::OpenTuning)),
+        Wait(0.5),
+        Shot("tuning-setup"),
+        ESC,
+        Click(Id::Shop, 0.5),
+        Release,
+        Shot("tuning-shop"),
+        Click(Id::OpenTuning, 0.5),
+        Release,
+        RIGHT,
+        Wait(0.5),
+        Check("from the shop as well", |w| page(w) == Some(Page::Tuning) && stands(w, CarKind::Coupe) == (2, 1)),
+        ESC,
+        Check("and back to the shop", |w| page(w) == Some(Page::Shop)),
+        ESC,
+    ]
+    .into_iter().chain(tour()).collect() //TEMP
+}
+fn tour() -> Vec<Step> { //TEMP
+    let mut all = vec![Click(Id::Solo, 0.5), Release, Click(Id::OpenTuning, 0.5), Release];
+    for i in 0..sim::CarKind::GARAGE.len() {
+        all.push(Do(|w| { let mut s = w.resource_mut::<Settings>(); let c = s.car; let l = s.looks.of(c).tuned(protocol::Tune { height: 2, camber: 2 }); s.looks.put(c, l); w.resource_mut::<Menu>().focus = Some(Id::Height); }));
+        all.push(Wait(0.4)); all.push(Shot(Box::leak(format!("t{i:02}-h").into_boxed_str())));
+        all.push(Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Camber)));
+        all.push(Wait(0.4)); all.push(Shot(Box::leak(format!("t{i:02}-c").into_boxed_str())));
+        all.push(Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Car))); all.push(Key(KeyCode::ArrowRight));
+    }
+    all
+} //TEMP
+
 fn cut_up() -> Vec<Step> {
     const ENTER: Step = Key(KeyCode::Enter);
     vec![

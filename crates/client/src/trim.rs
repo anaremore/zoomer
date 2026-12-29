@@ -11,6 +11,7 @@ use crate::{
     bikes, cargo, fleet, garage, rides,
     scene::{self, ACCENT, CHROME, DARK, PAINT},
     shop::{Make, Shelf, Wear},
+    tuning::{self, Sits},
 };
 
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
@@ -82,7 +83,7 @@ pub fn bars(kind: CarKind, usual: Rgb, wear: Wear) -> Option<Shape> {
 
 /// `garage::body` with everything on it.
 pub fn body(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
-    let mut m = garage::body(kind, paint(wear, usual));
+    let mut m = tuning::roomy(garage::body(kind, paint(wear, usual)), kind, &Sits::of(kind, wear));
     finish(&mut m, kind, usual, wear);
     m
 }
@@ -97,10 +98,11 @@ pub fn loaded(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     m
 }
 
-/// And with its wheels. What lies on the road under it is in `shade`.
+/// And with its wheels, as they stand. Whoever draws it has to put it lower by `Sits::drop`. What lies on the road under it
+/// is in `shade`.
 pub fn whole(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = loaded(kind, usual, wear);
-    for (place, wheel) in turning(kind, wear) {
+    for (place, wheel) in standing(kind, wear) {
         m.add(&wheel, Transform::from_translation(place));
     }
     m
@@ -128,6 +130,21 @@ pub fn turning(kind: CarKind, wear: Wear) -> Vec<(Vec3, Shape)> {
             *wheel = Shape::new();
             wheel.add(&draw(radius, width / 2.0), Transform::from_rotation(turn));
         }
+    }
+    wheels
+}
+
+/// The same where they are on a car that stands still, and leaning as they do there.
+pub fn standing(kind: CarKind, wear: Wear) -> Vec<(Vec3, Shape)> {
+    let (sits, mut wheels) = (Sits::of(kind, wear), turning(kind, wear));
+    if sits == Sits::default() {
+        return wheels;
+    }
+    for (i, (place, wheel)) in wheels.iter_mut().enumerate() {
+        let at = sits.wheel(*place, i > 1, sits.drop);
+        let upright = std::mem::take(wheel);
+        wheel.add(&upright, Transform::from_rotation(at.rotation));
+        *place = at.translation;
     }
     wheels
 }

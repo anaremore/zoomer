@@ -15,6 +15,7 @@ use crate::{
     preview,
     scene::{Draw, Look, PlayerCar},
     settings::{Screen, Settings},
+    tuning::Lows,
 };
 
 const COLORS: [Rgb; 5] = [0xF5B82E, 0x2FBFB0, 0xC3A6D8, 0xFBEBCF, 0xF08A4B];
@@ -106,7 +107,7 @@ fn light(
     mut commands: Commands,
     (time, groove, screen): (Res<Time<Real>>, Res<Groove>, Res<State<Screen>>),
     (game, settings, menu): (Res<Game>, Res<Settings>, Res<Menu>),
-    (look, dancers): (Res<Look>, Res<Dancers>),
+    (look, dancers, lows): (Res<Look>, Res<Dancers>, Res<Lows>),
     car: Single<&Transform, (With<PlayerCar>, Without<Lights>)>,
     mut lights: Query<(Entity, &mut Lights, &mut Transform, &mut Mesh3d, &mut Visibility, Has<MeshMaterial3d<Ink>>)>,
 ) {
@@ -134,7 +135,7 @@ fn light(
         let place = if let Some(i) = it.feet {
             // Larger than on the stage, where the camera is close.
             dancers.0[i] * Transform::from_xyz(0.0, HIGH, 0.0).with_scale(Vec3::splat(1.35))
-        } else if it.shop { Transform::from_translation(stage::PLACE + Vec3::Y * 0.006) } else { **car * Transform::from_xyz(0.0, HIGH, 0.0) };
+        } else if it.shop { Transform::from_translation(stage::PLACE + Vec3::Y * 0.006) } else { **car * Transform::from_xyz(0.0, HIGH + lows.of(&game.world, game.world.ride), 0.0) };
         let grown = 1.0 - (1.0 - it.open).powi(3);
         *at = place.with_scale(place.scale * Vec3::new(grown, 1.0, grown).max(Vec3::splat(0.01)));
         let turn = groove.beat.max(0.0) as usize % TURNS;
