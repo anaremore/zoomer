@@ -79,6 +79,11 @@ pub fn styles(slot: Slot, key: &str) -> &'static [(&'static str, Print)] {
     }
 }
 
+/// Whether nothing is seen of the legs of whoever wears this, except for the ankles.
+pub fn covers_legs(it: &Character) -> bool {
+    matches!(it.part(Slot::Bottoms).key, "chinos" | "checks" | "tracksuit" | "plus_fours")
+}
+
 /// Draws what somebody has on there, unless it is made with care already.
 pub fn wear(kit: &mut Kit, it: &Character, slot: Slot) -> bool {
     let (a, b) = (it.paint(slot, 0), it.paint(slot, 1));
@@ -95,7 +100,7 @@ pub fn wear(kit: &mut Kit, it: &Character, slot: Slot) -> bool {
         (Slot::Top, "robe") => robe(kit, cloth),
         (Slot::Top, "tee") if cloth.print != Print::Own => tee(kit, cloth.toned()),
         (Slot::Bottoms, "chinos") => chinos(kit, cloth, booted),
-        (Slot::Bottoms, "plus_fours") => plus_fours(kit, cloth),
+        (Slot::Bottoms, "plus_fours") => plus_fours(kit, cloth, booted),
         (Slot::Bottoms, "shorts") if cloth.print == Print::Plain => fine::shorts(kit, a, b),
         (Slot::Bottoms, "shorts") => shorts(kit, cloth, 0.88, true),
         (Slot::Bottoms, "turn_ups") if cloth.print != Print::Own => shorts(kit, cloth.toned(), 1.01, false),
@@ -103,7 +108,7 @@ pub fn wear(kit: &mut Kit, it: &Character, slot: Slot) -> bool {
         (Slot::Bottoms, "checks") => trousers(kit, cloth, b, 0.96, booted),
         (Slot::Bottoms, "tracksuit") => tracksuit(kit, cloth, booted),
         (Slot::Shoes, "golf") => golf_shoes(kit, cloth),
-        (Slot::Shoes, "sandals") => sandals(kit, a, Cloth { a: b, b: a, ..cloth }),
+        (Slot::Shoes, "sandals") => sandals(kit, a, Cloth { a: b, b: a, ..cloth }, it.part(Slot::Bottoms).key == "plus_fours"),
         (Slot::Shoes, "trainers") => trainers(kit, cloth),
         (Slot::Shoes, "boots") => boots(kit, a, b),
         (Slot::Shoes, "flippers") => fine::flippers(kit, a, b),
@@ -1096,7 +1101,7 @@ fn tracksuit(kit: &mut Kit, cloth: Cloth, booted: bool) {
     let [upper, mut lower] = long_legs(kit, 0.98, booted);
     let shin = kit.frame.shin;
     if !booted {
-        lower.splice(..3, [round(0.009 - shin, r * 0.76), round(0.009 - shin, r * 0.80 + 0.007), round(-shin * 0.905, r * 0.80 + 0.007), round(-shin * 0.90, r * 0.84)]);
+        lower.splice(..3, [round(0.009 - shin, r * 0.76), round(0.009 - shin, r * 0.80 + 0.010), round(-shin * 0.905, r * 0.80 + 0.010), round(-shin * 0.90, r * 0.84)]);
     }
     for (thigh, calf, _, side) in LEGS {
         let outer = if side > 0.0 { 0 } else { 6 };
@@ -1114,7 +1119,7 @@ fn tracksuit(kit: &mut Kit, cloth: Cloth, booted: bool) {
 }
 
 /// Wide down to below the knee, where a band holds them over knitted socks.
-fn plus_fours(kit: &mut Kit, cloth: Cloth) {
+fn plus_fours(kit: &mut Kit, cloth: Cloth, booted: bool) {
     let (color, socks) = (cloth.a, cloth.b);
     let belt = dim(color, 0.70);
     hips(kit, cloth);
@@ -1128,7 +1133,7 @@ fn plus_fours(kit: &mut Kit, cloth: Cloth) {
     dome(&mut pouf, knee);
     let band = [round(-0.156, r * 0.88), round(-0.156, r + 0.004), round(-0.112, r + 0.006)];
     // Not just as wide as a shoe is at the top.
-    let ankle = if (0.0415..0.0505).contains(&(r * 0.62)) { 0.0505 } else { r * 0.62 };
+    let ankle = if booted { r * 0.50 } else if (0.0415..0.0545).contains(&(r * 0.62)) { 0.0545 } else { r * 0.62 };
     let calf = Shell(vec![round(-shin + 0.002, ankle), round(-shin * 0.82, (r * 0.61).max(ankle - 0.002)), round(-shin * 0.60, r * 0.76).back(0.004), round(-shin * 0.48, r * 0.89).back(0.007), round(-0.120, r * 0.93).back(0.004)]);
     let rows: Vec<_> = calf.between((-shin + 0.002, -0.120), 6).iter().map(|h| h.points(10)).collect();
     let dark = dim(socks, 0.74);
@@ -1175,8 +1180,8 @@ const LOW: [(f32, f32, f32, f32); 6] = [
     (-0.044, 0.050, 0.069, -0.196),
     (-0.024, 0.049, 0.067, -0.172),
     (-0.006, 0.047, 0.064, -0.128),
-    (0.012, 0.046, 0.060, -0.086),
-    (0.032, 0.047, 0.058, -0.060),
+    (0.012, 0.049, 0.061, -0.086),
+    (0.032, 0.051, 0.060, -0.062),
 ];
 const LACED: [(f32, f32); 3] = [(-0.006, -0.128), (0.007, -0.103), (0.019, -0.080)];
 
@@ -1254,7 +1259,7 @@ fn boots(kit: &mut Kit, color: Rgb, sole: Rgb) {
 }
 
 /// Two straps over a sock that is pulled up.
-fn sandals(kit: &mut Kit, leather: Rgb, cloth: Cloth) {
+fn sandals(kit: &mut Kit, leather: Rgb, cloth: Cloth, stockings: bool) {
     let sock = cloth.a;
     let (shin, r) = (kit.frame.shin, kit.frame.leg_radius);
     let sole = [(-0.080, 0.054, 0.073, -0.212), (-0.080, 0.056, 0.075, -0.215), (-0.060, 0.056, 0.075, -0.215), (-0.058, 0.052, 0.071, -0.211)].map(outline);
@@ -1280,8 +1285,14 @@ fn sandals(kit: &mut Kit, leather: Rgb, cloth: Cloth) {
         round(high, r * 0.83 + 0.007).back(0.004),
         round(high, r * 0.80).back(0.004),
     ];
-    let mut leg = cloth.around(&rows[..5], 12, (0, sock), [sock; 2], 0.0);
-    leg.add(&wrap(&rows[4..], 12, [sock, dim(sock, INSIDE)], |_, _| dim(sock, 0.88)), Transform::IDENTITY);
+    let leg = if stockings {
+        // Only the ankle, as the stockings of plus fours are over it.
+        cloth.around(&rows.map(|h| Hoop { x: h.x - 0.007, z: h.z - 0.007, ..h })[..3], 12, (0, sock), [sock; 2], 0.0)
+    } else {
+        let mut leg = cloth.around(&rows[..5], 12, (0, sock), [sock; 2], 0.0);
+        leg.add(&wrap(&rows[4..], 12, [sock, dim(sock, INSIDE)], |_, _| dim(sock, 0.88)), Transform::IDENTITY);
+        leg
+    };
     let mut m = sew(&sole, [leather; 2], |_, _| leather);
     fine::last(&mut m, &foot_shape, 10, sock);
     strap(&mut m, -0.105, -0.152);

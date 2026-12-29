@@ -11,6 +11,7 @@ use sim::{CarKind, Kind, Road, meet};
 
 use crate::{
     Game,
+    audio::Ears,
     bass::Bass,
     art::{Ink, Lamp, Palette, Rgb, Shape, Surface, scatter, tone},
     courses::{CourseLook, Piece},
@@ -18,7 +19,8 @@ use crate::{
     epic::Groove,
     garage,
     lettering::letters_in,
-    people::{Character, moves as made, rig::{self, Joint, Person}},
+    net::Session,
+    people::{Character, gestures, moves as made, rig::{self, Joint, Person}},
     rough::palm,
     scene::Ground,
     signs::Face,
@@ -342,6 +344,9 @@ pub fn crowd() -> Vec<Vec<Seat>> {
 
 // --------------------------------------------------------------- What moves
 
+/// Seconds that the DJ takes to thank somebody for a tip.
+const THANKS: f32 = 2.4;
+
 #[derive(Component)]
 pub struct Moves(How);
 
@@ -395,7 +400,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     for (i, (x, y, s, with)) in dancers.into_iter().enumerate() {
         let turn = if x < -50.0 { -FRAC_PI_2 } else { PI };
         let spot = commands.spawn((tag.clone(), stand(x, y, s, turn), Visibility::default())).id();
-        let person = rig::spawn(commands, meshes, ink, &Character::random(i as u32 * 97 + 613), spot, 0, None, false, false);
+        let person = rig::spawn(commands, meshes, ink, &Character::random(i as u32 * 97 + 613), spot, 0, None, false, true);
         commands.entity(person).insert(Moves(How::Dance { with }));
     }
     for (place, r) in stage::cones() {
@@ -448,11 +453,19 @@ fn records(beat: f32) -> rig::Pose {
     pose
 }
 
-pub fn animate(time: Res<Time>, game: Res<Game>, (groove, bass): (Res<Groove>, Res<Bass>), mut things: Query<(&Moves, &mut Transform, Option<&mut Person>)>) {
+pub fn animate(
+    (time, game, session): (Res<Time>, Res<Game>, Res<Session>),
+    (groove, bass, ears, dj): (Res<Groove>, Res<Bass>, Res<Ears>, Res<dj::Dj>),
+    mut things: Query<(&Moves, &mut Transform, Option<&mut Person>)>,
+    mut rest: Local<f32>,
+) {
     if game.paused || !game.world.is_meet() {
         return;
     }
     let now = time.elapsed_secs();
+    // Nobody dances to a beat that nobody hears.
+    let (quiet, tipped) = dj::mood(&game, &session, &dj);
+    *rest = (*rest + time.delta_secs() * if quiet && !ears.beat.is_own() { 2.5 } else { -2.5 }).clamp(0.0, 1.0);
     for (Moves(how), mut place, person) in &mut things {
         match *how {
             How::Hop { ref home, axle } => {
@@ -490,7 +503,15 @@ pub fn animate(time: Res<Time>, game: Res<Game>, (groove, bass): (Res<Groove>, R
             How::Thump { ref home, grows } => *place = *home * Transform::from_xyz(0.0, 0.0, 0.05 * bass.hit).with_scale(Vec3::splat(1.0 + grows * bass.hit)),
             How::Dance { with } => {
                 if let Some(mut person) = person {
-                    person.pose = moves(groove.song, with, groove.beat);
+                    let mut pose = moves(groove.song, with, groove.beat);
+                    if *rest > 0.0 {
+                        pose = pose.blend(&rig::idle(now + place.translation.x), *rest);
+                    }
+                    if let Some((gesture, age)) = tipped.filter(|t| with == 0 && t.1 < THANKS) {
+                        let share = (age * 4.0).min((THANKS - age) * 4.0).clamp(0.0, 1.0);
+                        pose = pose.blend(&gestures::stand(gesture, &person.frame, age), share);
+                    }
+                    person.pose = pose;
                 }
             }
         }

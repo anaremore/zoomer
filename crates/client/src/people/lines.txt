@@ -506,8 +506,16 @@ tomorrow: You've done today's. Go and enjoy the asphalt.
 
 [dj]
 song: Good ears. It's in the crate, coming up.
-song: After this one. I never stop a record halfway.
+song: After this one. I don't stop a record halfway for free.
 song: I was hoping somebody would ask for that.
 song: Yours is in line. Go and find a dance floor.
 song: Noted. In pencil, but with feeling.
 song*: Everybody gets one do-over here. It's in the name.
+tip: For you I'll lift the needle.
+tip: Generous. The other song had the best part behind it anyway.
+tip: Right now? Right now.
+tip*: The jar says thank you. So do my shoes.
+hush: Quiet it is. I'll dust the records.
+hush: Fine. Two minutes to hear the crickets.
+hush: My best solo yet: nothing at all.
+hush*: The most anybody has paid for my silence. Except my neighbors.

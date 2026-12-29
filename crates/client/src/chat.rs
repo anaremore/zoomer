@@ -110,7 +110,7 @@ fn read(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     session: Res<Session>,
     menu: Res<Menu>,
-    (game, playing): (Res<Game>, Res<crate::lot::casino::table::Playing>),
+    (game, playing, dj): (Res<Game>, Res<crate::lot::casino::table::Playing>, Res<crate::lot::dj::Dj>),
     controls: Res<Controls>,
     settings: Res<Settings>,
     mut chat: ResMut<Chat>,
@@ -133,7 +133,7 @@ fn read(
     ]);
     if !chat.open {
         // Where there are buttons, Enter is for them, and in Cut Up already as they come.
-        let buttons = menu.chooses || crate::highway::is_told(&game) && crate::highway::may_go_again(&game, &session);
+        let buttons = menu.chooses || dj.open || crate::highway::is_told(&game) && crate::highway::may_go_again(&game, &session);
         let mut opens = if buttons { vec![] } else { vec![KeyCode::Enter, KeyCode::NumpadEnter] };
         opens.extend(keys_for(&settings, Action::Chat));
         // Alt+Enter and the like are not for us.
@@ -141,8 +141,8 @@ fn read(
         if !opened {
             typed.clear();
             let phrase = (0..6).find(|i| controls.newly(Action::Phrase(*i)));
-            // The same buttons choose at the table, and those of a gamepad on a card.
-            let chooses = playing.sits() || menu.chooses && controls.device != Device::Keyboard;
+            // The same buttons choose at the table and in the list of the DJ, and those of a gamepad on a card.
+            let chooses = playing.sits() || dj.open || menu.chooses && controls.device != Device::Keyboard;
             if let Some(phrase) = phrase.filter(|_| !game.hands_off && !chooses) {
                 requests.write(Request::Say(Say::Phrase(phrase)));
             }
@@ -260,7 +260,7 @@ fn turn(
     mut typed: MessageReader<KeyboardInput>,
     session: Res<Session>,
     (menu, screen): (Res<Menu>, Res<State<crate::Screen>>),
-    controls: Res<Controls>,
+    (controls, game): (Res<Controls>, Res<Game>),
     time: Res<Time<Real>>,
     mut chat: ResMut<Chat>,
     mut rest: Local<f32>,
@@ -274,6 +274,10 @@ fn turn(
         wheeled.clear();
         typed.clear();
         return;
+    }
+    // At a meet it moves the camera, unless they are writing.
+    if road && game.world.is_meet() && !chat.open {
+        wheeled.clear();
     }
     // Upwards is back. A touchpad counts in pixels.
     for w in wheeled.read() {
@@ -430,6 +434,7 @@ mod tests {
             .init_resource::<Settings>()
             .init_resource::<Session>()
             .init_resource::<crate::lot::casino::table::Playing>()
+            .init_resource::<crate::lot::dj::Dj>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Chat>()
             .add_message::<KeyboardInput>()

@@ -7,7 +7,7 @@ use crate::{
     bikes, cargo, fleet, legends, panels,
     bodywork::{self, CAB_MIRROR, DOOR_MIRROR, Frame, glass_of, outline},
     cabins::{Cabin, Make},
-    art::{Rgb, Shape},
+    art::{Facet, Rgb, Shape},
     people::seat,
     rides,
     rough::crew,
@@ -332,10 +332,174 @@ pub fn steering(kind: CarKind) -> Vec3 {
     v(0.0, -0.170 - r * 1.18, -0.46)
 }
 
+/// A place on the column behind it, in the car's own space.
+pub fn column(kind: CarKind, far: f32) -> Vec3 {
+    fit(kind).eye + steering(kind) + Quat::from_rotation_x(-TILT) * v(0.0, 0.0, -far)
+}
+
 /// The inside of the car as the driver sees it, without anything that moves.
-/// Measured from the driver's eyes, like everything else in here.
-pub fn cabin(cabin: impl Into<Cabin>, paint: Rgb) -> Shape {
-    let cabin = cabin.into();
+/// Measured from the driver's eyes, like everything else in here. Their seat gives way under the `driver`.
+pub fn cabin(cabin: impl Into<Cabin>, paint: Rgb, driver: &seat::Weight) -> Shape {
+    built(cabin.into(), paint, true, driver).0
+}
+
+/// The same for those who look in from outside, in the car's own space: without what the body has there anyway, and all
+/// of it inside that body.
+pub fn looked_into(cabin: Cabin, paint: Rgb, driver: &seat::Weight) -> Shape {
+    let kind = cabin.kind;
+    let (eye, open) = (fit(kind).eye, roofless(kind));
+    let (inside, dashboard) = built(cabin, paint, false, driver);
+    let mut m = Shape::new();
+    // Where the dashboard of an open one touches the metal, the metal is on top.
+    m.add(&inside, Transform::from_translation(eye - if open { Vec3::Y * 0.006 } else { Vec3::ZERO }));
+    if let Some((w, front, back)) = hollow(cabin) {
+        let (w, belt) = (w - 0.0035, crate::people::seat::over_the_side(kind) - 0.007);
+        // The slim ones end higher over the road than their floor would be.
+        let under = body(kind, paint).faces().flat_map(|f| f.at).filter(|p| p.x.abs() < w + 0.1 && (front..back).contains(&p.z)).map(|p| p.y).fold(f32::MAX, f32::min) + 0.012;
+        let ceiling = roof(cabin).map_or(f32::MAX, |r| r.1 - 0.2);
+        let all: Vec<_> = m.take(|_| true);
+        // What holds the mirror at the windshield would come out over the roof.
+        let top = roof(cabin).map_or(f32::MAX, |r| r.1 - 0.03);
+        for (i, it) in all.into_iter().enumerate() {
+            // Nobody sees these but from under the car.
+            if it.way().y < -0.9 && it.at.iter().all(|p| p.y < belt - 0.05) {
+                continue;
+            }
+            // The dashboard has its shape already. Only what is lower than the doors has to be between them, too.
+            if i * 3 < dashboard {
+                let (mut over, mut below) = (Vec::new(), Vec::new());
+                it.cut(Vec3::Y, belt - 0.009, &mut over, &mut below);
+                for (way, out) in [(Vec3::X, -w), (Vec3::NEG_X, -w), (Vec3::Y, under)] {
+                    below = kept(below, way, out);
+                }
+                over.iter().chain(&below).for_each(|f| m.put(f));
+                continue;
+            }
+            let ends = [(Vec3::NEG_Y, -top), (Vec3::X, -w), (Vec3::NEG_X, -w), (Vec3::Y, under), (Vec3::Z, front + 0.0035), (Vec3::NEG_Z, -back + 0.0035)];
+            let mut left = vec![it];
+            for (way, out) in ends {
+                left = kept(left, way, out);
+            }
+            // Next to the doors nothing but the ceiling is higher than they are.
+            if it.at.iter().any(|p| p.y > belt) && it.at.iter().all(|p| p.y < ceiling) {
+                for side in [Vec3::X, Vec3::NEG_X] {
+                    let (mut near, mut rest) = (Vec::new(), Vec::new());
+                    left.iter().for_each(|f| f.cut(side, w - 0.055, &mut near, &mut rest));
+                    rest.extend(kept(near, Vec3::NEG_Y, -belt));
+                    left = rest;
+                }
+            }
+            left.iter().for_each(|f| m.put(f));
+        }
+    }
+    // Where a hood ends at the windshield, a needle does, too.
+    let planes = panes(cabin, kind.spec().half_width).planes(-eye.x);
+    for gauge in panels::gauges(cabin) {
+        let mut it = Shape::new();
+        it.add(&panels::needle(&gauge), Transform::from_translation(gauge.at + Vec3::Z * 0.017));
+        let mut all: Vec<_> = it.take(|_| true);
+        for (way, out) in &planes {
+            all = kept(all, *way, *out);
+        }
+        let mut it = Shape::new();
+        all.iter().for_each(|f| it.put(f));
+        m.add(&it, Transform::from_translation(eye));
+    }
+    m
+}
+
+/// The windshield and the posts at the ends of a dashboard, as seen from the driver's eyes. Each is a line: where it is at
+/// the height of the eyes, and how that changes with each meter up.
+pub struct Panes {
+    glass: Option<(f32, f32)>,
+    ends: Option<(f32, f32)>,
+    /// How much the corners between them are rounded.
+    pub round: f32,
+    /// How high the body is there.
+    pub belt: f32,
+}
+
+impl Panes {
+    /// How far ahead there is room at that height.
+    pub fn ahead(&self, y: f32) -> f32 {
+        self.glass.map_or(f32::MIN, |(at, lean)| at + lean * y)
+    }
+
+    /// Half the width there is at that height.
+    pub fn wide(&self, y: f32) -> f32 {
+        self.ends.map_or(f32::MAX, |(at, lean)| at + lean * y)
+    }
+
+    pub fn has_ends(&self) -> bool {
+        self.ends.is_some()
+    }
+
+    /// The same as planes, with their front to the room.
+    fn planes(&self, middle: f32) -> Vec<(Vec3, f32)> {
+        let mut all = Vec::new();
+        let mut put = |way: Vec3, out: f32| all.push((way.normalize(), out / way.length()));
+        if let Some((at, lean)) = self.glass {
+            put(v(0.0, -lean, 1.0), at);
+        }
+        for side in [-1.0, 1.0] {
+            let Some((wide, narrower)) = self.ends else { continue };
+            put(v(-side, narrower, 0.0), -wide - side * middle);
+            if let Some((at, lean)) = self.glass {
+                put(v(-side, narrower - lean, 1.0), self.round - wide + at - side * middle);
+            }
+        }
+        all
+    }
+}
+
+/// `w` is half as wide as the dashboard of an open one with doors.
+fn panes(cabin: Cabin, w: f32) -> Panes {
+    let kind = cabin.kind;
+    let eye = fit(kind).eye;
+    let line = |(y0, a): (f32, f32), (y1, b): (f32, f32)| {
+        let lean = (b - a) / (y1 - y0);
+        Some((a + (eye.y - y0) * lean, lean))
+    };
+    // Into the posts, but not out of them, and behind the glass.
+    const GLASS: f32 = 0.015;
+    const POST: f32 = 0.022;
+    if let Some(top) = cabin.top().or_else(|| fleet::windows(kind)) {
+        let (y, low, high) = (top.y, top.low, top.high);
+        return Panes {
+            glass: line((y.0, low.1 + GLASS - eye.z), (y.1, high.1 + GLASS - eye.z)),
+            ends: line((y.0, low.0 - POST), (y.1, high.0 - POST)),
+            round: 0.094,
+            belt: y.0 - eye.y,
+        };
+    }
+    if let (Some(((y0, z0), (y1, z1), out)), Some(((high, _, _), _))) = (rides::windshield(cabin), roof(cabin)) {
+        return Panes {
+            glass: line((y0, z0 + GLASS - eye.z), (y1, z1 + GLASS - eye.z)),
+            ends: line((y0, out - 2.0 * POST), (y1, high - POST)),
+            round: 0.08,
+            belt: y0 - eye.y,
+        };
+    }
+    match kind {
+        CarKind::GolfCart => Panes { glass: Some((-0.80, 0.0)), ends: Some((w, 0.0)), round: 0.0, belt: panels::DECK },
+        CarKind::ShotCaller => {
+            let (at, way) = legends::SCREEN;
+            let lean = -way.y / way.z;
+            Panes { glass: Some((at.z + GLASS - eye.z + (eye.y - at.y) * lean, lean)), ends: None, round: 0.0, belt: panels::DECK }
+        }
+        _ => Panes { glass: None, ends: hollow(cabin).map(|h| (h.0 + 0.008, 0.0)), round: 0.0, belt: panels::DECK },
+    }
+}
+
+/// What of these is in front of a plane.
+fn kept(from: Vec<Facet>, way: Vec3, out: f32) -> Vec<Facet> {
+    let (mut front, mut back) = (Vec::new(), Vec::new());
+    from.iter().for_each(|f| f.cut(way, out, &mut front, &mut back));
+    front
+}
+
+/// `within`: for whoever sits in there. Also how many corners are those of the dashboard.
+fn built(cabin: Cabin, paint: Rgb, within: bool, driver: &seat::Weight) -> (Shape, usize) {
     let kind = cabin.kind;
     let eye = fit(kind).eye;
     let spec = kind.spec();
@@ -346,21 +510,40 @@ pub fn cabin(cabin: impl Into<Cabin>, paint: Rgb) -> Shape {
     let (w, middle) = (spec.half_width * if open { 0.8 } else { 0.9 }, -eye.x);
     // Where there is no windshield frame to hide it, it ends where the hood does.
     let front = hollow(cabin).filter(|_| open).map_or(-1.08, |h| (h.1 - eye.z).max(-1.08));
-    panels::build(&mut m, cabin, paint, (middle, w, front));
-    let corner = roof(cabin).map(|((w, front, _), y)| v(w, y, front));
+    if within {
+        panels::build(&mut m, cabin, paint, (middle, w, front));
+    } else {
+        // From outside it has to fill the room between the windshield and the posts, and not more.
+        let panes = panes(cabin, w);
+        let front = if open { front } else { panes.ahead(panels::DECK).max(panes.ahead(panes.belt)) };
+        panels::build(&mut m, cabin, paint, (middle, if panes.has_ends() { panes.wide(panes.belt.min(panels::DECK)) } else { w }, front));
+        panels::closed(&mut m, cabin, middle, &panes);
+        let mut all: Vec<_> = m.take(|_| true);
+        for (way, out) in panes.planes(middle) {
+            all = kept(all, way, out);
+        }
+        all.iter().for_each(|f| m.put(f));
+    }
+    if within && !kind.is_bike() {
+        // Others see the wheel somewhere else, see `seat`.
+        m.rod(column(kind, 0.02) - eye, column(kind, 0.09) - eye, 0.024, 12, crate::scene::DARK);
+    }
+    let dashboard = m.count();
+    let corner = roof(cabin).filter(|_| within).map(|((w, front, _), y)| v(w, y, front));
     // A golf cart has none.
     if kind != CarKind::GolfCart && !kind.is_bike() {
         panels::doors(&mut m, cabin, paint, (middle, spec.half_width * 0.9), corner.map(|c| c - v(0.0, eye.y, eye.z)));
     }
-    if !open {
+    // That of the ice cream van would hang over its roof.
+    if !open && (within || kind != CarKind::IceCream) {
         inside_mirror(&mut m, cabin);
     }
-    if !open && let Some(hole) = hollow(cabin) {
+    if !open && within && let Some(hole) = hollow(cabin) {
         let metal = if cabin.make == Make::Usual { body(kind, paint) } else { cabin.metal() };
         panels::cowl(&mut m, cabin, &metal, hole, (eye, front));
     }
-    m.add(&crate::people::rear::build(cabin, paint), Transform::from_translation(-eye));
-    m
+    m.add(&crate::people::rear::build(cabin, paint, within, driver), Transform::from_translation(-eye));
+    (m, dashboard)
 }
 
 const INSIDE_MIRROR: Frame = (Vec2::new(0.106, 0.032), 0.022);

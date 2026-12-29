@@ -246,7 +246,7 @@ fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
 fn fitted(cabin: Cabin, wear: Wear, who: &Character) -> Shape {
     let (kind, fit) = (cabin.kind, garage::fit(cabin.kind));
     let mut m = Shape::new();
-    m.add(&garage::cabin(cabin, trim::paint(wear, cabin.paint)), Transform::from_translation(fit.eye));
+    m.add(&garage::cabin(cabin, trim::paint(wear, cabin.paint), &seat::lap(cabin, who).0.weight()), Transform::from_translation(fit.eye));
     if kind.is_bike() {
         m.add(&crate::bikes::clock(kind), Transform::IDENTITY).add(&crate::bikes::switches(kind), Transform::IDENTITY);
     } else {

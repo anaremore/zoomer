@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use sim::CarKind;
 
-use super::seat::{self, Room};
+use super::seat::{self, Room, Weight};
 use crate::{
     art::{Rgb, Shape},
     bodywork::Top,
@@ -86,8 +86,8 @@ pub fn pedal(cabin: Cabin, which: usize) -> Shape {
     m
 }
 
-/// In the car's own space, without the pedals, which move.
-pub fn build(cabin: Cabin, paint: Rgb) -> Shape {
+/// In the car's own space, without the pedals, which move. Only `within` one sees the posts from their other side.
+pub fn build(cabin: Cabin, paint: Rgb, within: bool, driver: &Weight) -> Shape {
     let kind = cabin.kind;
     let mut m = Shape::new();
     if kind.is_bike() || kind == CarKind::GolfCart {
@@ -102,16 +102,20 @@ pub fn build(cabin: Cabin, paint: Rgb) -> Shape {
         if let Some(at) = bench(kind, eye.z, hollow.2) {
             let w = hollow.0 - 0.06;
             // Two that share one, each with a dent of their own.
+            let on = seat::in_the_back(kind);
+            let sit = on[0].sit(room.belt - 0.16, room.floor + 0.16);
             for x in [-0.5, 0.5] {
-                chair(&mut m, (x * w, w * 0.48), (room.floor, room.belt - 0.16, room.belt + 0.09), (at - 0.42, at), (cover, seam));
+                chair(&mut m, &on, (x * w, w * 0.48), (room.floor, sit, room.belt + 0.09), (at - 0.42, at), (cover, seam));
             }
         }
     }
     for (x, z) in seat::places(kind) {
         let (sit, shoulder, s) = seat::chair(kind);
         // Never sunk into the floor.
-        let sit = sit.max(room.floor + 0.16);
-        chair(&mut m, (x, 0.24 * s), (room.floor, sit, shoulder - 0.012), (z - 0.3 * s, z + 0.33 * s), (cover, seam));
+        let on = [Weight::on(driver, kind, (x, z), 0.0)];
+        let sit = on[0].sit(sit, room.floor + 0.16).max(room.floor + 0.16);
+        let z = z + on[0].moved(kind, (x, z));
+        chair(&mut m, &on, (x, 0.24 * s), (room.floor, sit, shoulder - 0.012), (z - 0.3 * s, z + 0.33 * s), (cover, seam));
         if !garage::roofless(kind) {
             let back = z + 0.30 * s;
             for side in [-0.05, 0.05] {
@@ -127,7 +131,7 @@ pub fn build(cabin: Cabin, paint: Rgb) -> Shape {
     if let Some(top) = cabin.top() {
         shelf(&mut m, &top, garage::hollow(cabin).map_or(0.0, |h| h.2), eye.y + EDGE + 0.031, shade(shell, 1.28));
     }
-    if let Some(top) = fleet::windows(kind) {
+    if let Some(top) = fleet::windows(kind).filter(|_| within) {
         // The posts, which are left out in front of the driver.
         top.lining(&mut m, eye.z + 0.20, shade(shell, 1.1));
     }
@@ -211,9 +215,8 @@ fn walls(m: &mut Shape, cabin: Cabin, room: &Room, eye: Vec3, (w, front, back): 
         let (high, color) = match cabin.make {
             // The boxes of a lowrider come up through the seat, so they are padded like the rest of it.
             Make::Lowrider(_) => (high + 0.10, cover),
-            // Not through the seat over it.
-            Make::Usual => (high, shell),
-            _ if bench(kind, eye.z, back).is_some() => (high.min(room.belt - 0.17), shell),
+            // Not through the seat over it, wherever that gives way.
+            _ if bench(kind, eye.z, back).is_some() => (high.min(seat::in_the_back(kind)[0].sit(room.belt - 0.16, room.floor + 0.16) - 0.07), shell),
             _ => (high, shell),
         };
         for side in [-1.0, 1.0] {
@@ -240,21 +243,29 @@ fn walls(m: &mut Shape, cabin: Cabin, room: &Room, eye: Vec3, (w, front, back): 
 }
 
 /// A seat: the middle and half the width, the floor, where one sits and the shoulders, and its front and back.
-fn chair(m: &mut Shape, (x, w): (f32, f32), (floor, sit, top): (f32, f32, f32), (front, back): (f32, f32), (cover, seam): (Rgb, Rgb)) {
+fn chair(m: &mut Shape, on: &[Weight], (x, w): (f32, f32), (floor, sit, top): (f32, f32, f32), (front, back): (f32, f32), (cover, seam): (Rgb, Rgb)) {
     let thick = 0.11;
-    m.block_at(x, (floor, sit - 0.12), (w * 0.9, front + 0.06, back), (w * 0.9, front + 0.06, back), shade(seam, 0.6));
-    m.block_at(x, (sit - 0.12, sit), (w, front, back), (w * 0.95, front + 0.02, back), cover);
-    m.block_at(x, (sit, top), (w, back - thick - 0.07, back - 0.05), (w * 0.86, back - thick * 0.8, back), cover);
-    // Its front, and what keeps one from sliding off to the sides.
-    m.block_at(x, (sit - 0.115, sit - 0.02), (w * 0.93, front - 0.012, front + 0.05), (w * 0.93, front - 0.004, front + 0.05), shade(cover, 0.78));
-    for side in [-1.0, 1.0] {
-        let (from, to) = (front + 0.02, back - thick - 0.07);
-        m.block_at(x + side * w * 0.85, (sit - 0.02, sit + 0.04), (w * 0.15, from, to), (w * 0.10, from + 0.06, to), shade(cover, 0.9));
+    let high = seat::cushion(m, on, (x, w), (sit - 0.12, sit), (front, back), (0.04, shade(cover, 0.9)), cover);
+    let least = |z: f32| (0..=16).map(|i| high(x + w * (i as f32 / 8.0 - 1.0), z)).fold(f32::MAX, f32::min);
+    let deep = (0..=8).map(|i| least(front + (back - front) * i as f32 / 8.0)).fold(sit - 0.10, f32::min) - 0.02;
+    if deep > floor {
+        m.block_at(x, (floor, deep), (w * 0.9, front + 0.06, back), (w * 0.9, front + 0.06, back), shade(seam, 0.6));
     }
+    m.block_at(x, (sit - 0.10, top), (w, back - thick - 0.07, back - 0.05), (w * 0.86, back - thick * 0.8, back), cover);
+    // Its front.
+    let edge = least(front).min(sit - 0.03) - 0.012;
+    m.block_at(x, (edge - 0.085, edge), (w * 0.93, front - 0.012, front + 0.03), (w * 0.93, front - 0.004, front + 0.03), shade(cover, 0.78));
     // Stitched, on both sides of the back and where one sits.
     for i in [-1.0, 0.0, 1.0] {
         let x = x + i * w * 0.42;
-        m.cube(Vec3::new(x, sit + 0.007, (front + back - thick - 0.07) / 2.0), Vec3::new(0.012, 0.018, back - front - thick - 0.16), seam);
+        // It goes down with the cushion.
+        let at = |k: usize, side: f32| {
+            let (x, z) = (x + side * 0.006, front + 0.045 + (back - front - thick - 0.16) * k as f32 / 8.0);
+            Vec3::new(x, high(x, z) + 0.004, z)
+        };
+        for k in 0..8 {
+            m.quad(at(k + 1, -1.0), at(k + 1, 1.0), at(k, 1.0), at(k, -1.0), seam);
+        }
         m.rod(Vec3::new(x, sit + 0.01, back - thick - 0.069), Vec3::new(x, top - 0.02, back - thick * 0.8 - 0.004), 0.007, 4, seam);
     }
 }

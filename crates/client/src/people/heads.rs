@@ -1,0 +1,998 @@
+//! The heads of people one looks at from close by: six shapes of face, what is in a face, hair and beards.
+//!
+//! All shapes have some places in common, so that every hat, all glasses and every beard fit each of them: from the eyes up
+//! they are the same, `EYE`, `BROW` and `EAR` never move, and a beard hangs from the `chin` of its shape.
+//!
+//! - few, large and calm shapes, warm and not young. Nobody has skin like in a photo
+//! - the lower lip, the chin and what hangs from it are the `jaw`, a piece of its own. It turns around `HINGE` when somebody
+//!   talks, as that of a puppet does, and below it there is a hollow in the head
+//! - hair is a sheet that follows the head, with a few large locks
+
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+use bevy::prelude::*;
+
+use super::{
+    fine::{puff, tress, tress_by},
+    parts::{Kit, WHITE, dim, mix, v},
+};
+use crate::art::{Rgb, Shape, scatter};
+
+const INK: Rgb = 0x241D3A;
+const MOUTH: Rgb = 0x4A2430;
+
+/// How far an eye is from the middle, and how high.
+const EYE: (f32, f32) = (0.050, 0.223);
+const BROW: f32 = 0.263;
+/// How high the middle of an ear is, and how far back.
+const EAR: (f32, f32) = (0.203, 0.006);
+
+/// What a jaw turns around, and how far when a mouth is wide open.
+const HINGE: Vec3 = Vec3::new(0.0, 0.150, 0.030);
+const WIDE: f32 = 0.21;
+
+/// Where the jaw is in its head, for a mouth that is this far open: 0 is shut, and 1 is wide open.
+pub fn talking(open: f32) -> Transform {
+    let turn = Quat::from_rotation_x(-open.clamp(0.0, 1.0) * WIDE);
+    Transform::from_translation(HINGE - turn * HINGE).with_rotation(turn)
+}
+
+/// How far a mouth is open that says nothing in particular: a few syllables, and a short stop after them.
+pub fn chatter(time: f32) -> f32 {
+    let beat = time * 4.6;
+    let (word, within) = ((beat / 7.0).floor(), beat % 7.0);
+    if within > 5.4 + scatter(word as i32, 3) {
+        return 0.0;
+    }
+    let (syllable, t) = (beat.floor(), beat.fract());
+    let loud = 0.35 + 0.65 * scatter(syllable as i32, 11);
+    loud * (t * PI).sin().max(0.0).powf(0.8)
+}
+
+fn soft(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Between the numbers of a list that goes up.
+fn along(list: &[(f32, f32)], x: f32) -> f32 {
+    let i = list.iter().position(|p| p.0 >= x).unwrap_or(list.len() - 1).max(1);
+    let (a, b) = (list[i - 1], list[i]);
+    a.1 + (b.1 - a.1) * soft(a.0, b.0, x)
+}
+
+// ------------------------------------------------------------------- Shapes
+
+/// Height, half width, and how far it reaches forward and back.
+type Level = (f32, f32, f32, f32);
+
+/// From the chin to the cheeks. What is above is the same for everybody.
+pub struct Build {
+    low: [Level; 4],
+    /// 2 is round, and more is square.
+    edge: f32,
+    /// How high the mouth is, and half its width.
+    mouth: (f32, f32),
+    /// How long, how wide and how far out a nose is, compared to the usual one.
+    nose: (f32, f32, f32),
+    /// How full the cheeks are.
+    cheeks: f32,
+    /// How deep the lines are that a life leaves.
+    lines: f32,
+    /// How full the lips are: 0 is hardly any upper one.
+    lips: f32,
+}
+
+pub static ROUND: Build = Build {
+    low: [(0.036, 0.046, 0.074, 0.000), (0.056, 0.084, 0.104, 0.050), (0.098, 0.114, 0.126, 0.100), (0.150, 0.129, 0.136, 0.130)],
+    edge: 2.0, mouth: (0.126, 0.040), nose: (0.90, 1.12, 0.95), cheeks: 1.0, lines: 0.0, lips: 0.0,
+};
+pub static SQUARE: Build = Build {
+    low: [(0.034, 0.064, 0.086, 0.000), (0.050, 0.096, 0.112, 0.050), (0.098, 0.116, 0.130, 0.100), (0.150, 0.124, 0.137, 0.130)],
+    edge: 2.7, mouth: (0.122, 0.040), nose: (1.0, 1.08, 1.0), cheeks: 0.25, lines: 0.35, lips: 0.0,
+};
+pub static LONG: Build = Build {
+    low: [(0.006, 0.036, 0.074, 0.000), (0.028, 0.066, 0.102, 0.040), (0.088, 0.094, 0.126, 0.100), (0.150, 0.114, 0.136, 0.130)],
+    edge: 2.1, mouth: (0.108, 0.036), nose: (1.28, 0.92, 1.12), cheeks: 0.0, lines: 0.35, lips: 0.0,
+};
+pub static HEART: Build = Build {
+    low: [(0.028, 0.032, 0.076, 0.000), (0.046, 0.060, 0.102, 0.040), (0.096, 0.094, 0.126, 0.100), (0.150, 0.127, 0.136, 0.130)],
+    edge: 2.0, mouth: (0.120, 0.034), nose: (0.92, 0.84, 0.84), cheeks: 0.75, lines: 0.0, lips: 0.0,
+};
+pub static JAW: Build = Build {
+    low: [(0.020, 0.070, 0.098, 0.000), (0.040, 0.108, 0.126, 0.050), (0.094, 0.128, 0.138, 0.104), (0.150, 0.127, 0.137, 0.130)],
+    edge: 2.4, mouth: (0.122, 0.044), nose: (1.05, 1.18, 1.05), cheeks: 0.0, lines: 0.3, lips: 0.0,
+};
+pub static WEATHERED: Build = Build {
+    low: [(0.026, 0.044, 0.082, 0.000), (0.046, 0.078, 0.110, 0.046), (0.096, 0.102, 0.127, 0.100), (0.150, 0.123, 0.135, 0.130)],
+    edge: 2.2, mouth: (0.122, 0.040), nose: (1.16, 1.22, 1.12), cheeks: 0.35, lines: 1.0, lips: 0.0,
+};
+pub static SOFT: Build = Build {
+    low: [(0.024, 0.036, 0.074, 0.000), (0.042, 0.068, 0.102, 0.044), (0.096, 0.104, 0.127, 0.100), (0.150, 0.125, 0.136, 0.130)],
+    edge: 2.0, mouth: (0.117, 0.034), nose: (0.84, 0.80, 0.78), cheeks: 0.55, lines: 0.0, lips: 1.0,
+};
+
+/// What eyes look like, whoever has them.
+pub struct Eyes {
+    size: f32,
+    /// How high the edge of the upper lid is and that of the lower one, as angles on the ball.
+    lids: (f32, f32),
+    /// How much further down the lids are on the outside.
+    falls: f32,
+    pupil: f32,
+    lashes: bool,
+}
+
+pub static EASY: Eyes = Eyes { size: 1.0, lids: (0.50, -0.66), falls: 0.05, pupil: 1.0, lashes: false };
+pub static AWAKE: Eyes = Eyes { size: 1.08, lids: (0.80, -0.84), falls: 0.0, pupil: 0.86, lashes: false };
+pub static SLEEPY: Eyes = Eyes { size: 1.04, lids: (0.14, -0.62), falls: 0.16, pupil: 1.0, lashes: false };
+pub static SQUINT: Eyes = Eyes { size: 0.94, lids: (0.30, -0.24), falls: -0.12, pupil: 0.92, lashes: false };
+pub static SMILING: Eyes = Eyes { size: 1.0, lids: (0.66, -0.10), falls: 0.10, pupil: 1.06, lashes: false };
+pub static LASHES: Eyes = Eyes { size: 1.04, lids: (0.62, -0.72), falls: 0.05, pupil: 1.06, lashes: true };
+
+const HIGH: [Level; 5] = [
+    (0.215, 0.127, 0.136, 0.137),
+    (0.275, 0.128, 0.141, 0.142),
+    (0.325, 0.110, 0.122, 0.123),
+    (0.357, 0.074, 0.083, 0.084),
+    (0.374, 0.028, 0.032, 0.032),
+];
+
+/// The head of one person.
+pub struct Face {
+    levels: [Level; 9],
+    pub build: &'static Build,
+}
+
+impl Face {
+    pub fn of(kit: &Kit) -> Self {
+        // Whoever has a belly has cheeks and a double chin, too.
+        let stout = kit.belly() / 0.075;
+        let more = [(0.030, 0.022), (0.034, 0.022), (0.028, 0.014), (0.020, 0.008), (0.012, 0.004), (0.005, 0.0)];
+        let mut levels = [(0.0, 0.0, 0.0, 0.0); 9];
+        for (i, level) in levels.iter_mut().enumerate() {
+            *level = if i < 4 { kit.shape.low[i] } else { HIGH[i - 4] };
+            let (x, z) = more.get(i).copied().unwrap_or_default();
+            (level.1, level.2) = (level.1 + x * stout, level.2 + z * stout);
+        }
+        Self { levels, build: kit.shape }
+    }
+
+    /// Half the width, how far forward and how far back it reaches at this height.
+    fn level(&self, y: f32) -> (f32, f32, f32) {
+        let l = &self.levels;
+        let i = l.windows(2).position(|p| y <= p[1].0).unwrap_or(l.len() - 2);
+        let (a, b) = (l[i], l[i + 1]);
+        let t = ((y - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
+        // Round between one and the next, instead of a corner at each.
+        let bow = |get: fn(&Level) -> f32| {
+            let (p, q) = (get(&a), get(&b));
+            let before = if i > 0 { get(&l[i - 1]) } else { p };
+            let after = if i + 2 < l.len() { get(&l[i + 2]) } else { q };
+            let (h0, h1) = (a.0 - if i > 0 { l[i - 1].0 } else { a.0 - 0.02 }, if i + 2 < l.len() { l[i + 2].0 } else { b.0 + 0.02 } - b.0);
+            let h = b.0 - a.0;
+            // Never past the numbers themselves.
+            let slope = |m: f32, n: f32| if m * n <= 0.0 { 0.0 } else { 2.0 * m * n / (m + n) };
+            let (m0, m, m1) = ((p - before) / h0, (q - p) / h, (after - q) / h1);
+            let (s0, s1) = (if i == 0 { m } else { slope(m0, m) }, if i + 2 < l.len() { slope(m, m1) } else { m });
+            let (t2, t3) = (t * t, t * t * t);
+            p * (2.0 * t3 - 3.0 * t2 + 1.0) + s0 * h * (t3 - 2.0 * t2 + t) + q * (3.0 * t2 - 2.0 * t3) + s1 * h * (t3 - t2)
+        };
+        (bow(|l| l.1), bow(|l| l.2), bow(|l| l.3))
+    }
+
+    /// As square as the jaw is, and round again where hats begin.
+    fn edge(&self, y: f32) -> f32 {
+        2.0 + (self.build.edge - 2.0) * (1.0 - soft(0.17, 0.27, y))
+    }
+
+    /// How much fuller the cheeks are there. They are a part of the skin and have no edge.
+    fn cheek(&self, x: f32, y: f32) -> f32 {
+        let far = vec2((x.abs() - 0.070) / 0.040, (y - 0.163) / 0.036).length_squared();
+        0.0075 * self.build.cheeks * (-far * 1.4).exp()
+    }
+
+    /// A point on the skin, or that far above it: 0 is in front, a quarter to the right is at the right ear.
+    fn on(&self, a: f32, y: f32, out: f32) -> Vec3 {
+        let (w, front, back) = self.level(y);
+        let (s, c) = a.sin_cos();
+        let k = 2.0 / self.edge(y);
+        let deep = if c > 0.0 { front } else { back };
+        let out = if c > 0.0 { out + self.cheek(s * w, y) } else { out };
+        v(s.signum() * s.abs().powf(k) * w + s * out, y, -c.signum() * c.abs().powf(k) * deep - c * out)
+    }
+
+    /// Where the front is at this height, this far from the middle, and which way it looks there.
+    fn at(&self, x: f32, y: f32) -> (Vec3, Vec3) {
+        let deep = |x: f32| {
+            let (w, front, _) = self.level(y);
+            let n = self.edge(y);
+            -front * (1.0 - (x.abs() / w).min(0.995).powf(n)).powf(1.0 / n) - self.cheek(x, y)
+        };
+        let slope = (deep(x + 0.002) - deep(x - 0.002)) / 0.004;
+        (v(x, y, deep(x)), v(slope, 0.0, -1.0).normalize())
+    }
+
+    /// How high the line between the lips is, this far from the middle. Whoever is content has it up at the ends.
+    fn lips(&self, x: f32, mood: f32) -> f32 {
+        let (y, half) = self.build.mouth;
+        y + (x / half).powi(2).min(1.6) * 0.0085 * mood
+    }
+}
+
+/// Puts what was made for a plain head on this one, after the first `from` corners. In front, where glasses are, it
+/// stays as it was drawn.
+pub fn fit(kit: &mut Kit, from: usize) {
+    let (face, stout) = (Face::of(kit), kit.belly() > 0.0);
+    if !stout {
+        return;
+    }
+    let plain = |y: f32| {
+        let i = HIGH.windows(2).position(|p| y <= p[1].0).unwrap_or(HIGH.len() - 2);
+        let t = ((y - HIGH[i].0) / (HIGH[i + 1].0 - HIGH[i].0)).clamp(0.0, 1.0);
+        HIGH[i].1.lerp(HIGH[i + 1].1, t)
+    };
+    kit.head().shift(from, |p| {
+        let y = p.y.clamp(0.215, 0.374);
+        let behind = ((p.z + 0.145) / 0.05).clamp(0.0, 1.0);
+        v(p.x * 1.0.lerp(face.level(y).0 / plain(y), behind).max(1.0), p.y, p.z)
+    });
+}
+
+// --------------------------------------------------------------------- Face
+
+/// A warmer tone of the same skin, for noses, ears and lips.
+pub fn flushed(skin: Rgb) -> Rgb {
+    mix(skin, 0xC4553F, 0.22)
+}
+
+/// Everybody's head: a skull with ears, a nose, eyes and a mouth, with the jaw apart.
+pub fn head(kit: &mut Kit, bearded: bool) {
+    let (skin, face, neck, mood) = (kit.skin, Face::of(kit), super::fine::neck(kit), kit.mood);
+    let (eyes, iris) = kit.eyes;
+    let m = kit.head();
+    super::fine::sleek(m, &[(-0.05, neck * 1.04, neck, 0.004), (0.0, neck, neck * 0.96, 0.002), (0.09, neck, neck * 0.96, 0.0)], 14, |_, _| skin);
+    skull(m, &face, skin, mood);
+    nose(m, &face, skin);
+    for side in [-1.0, 1.0] {
+        ear(m, &face, side, skin);
+        eye(m, &face, side, (skin, iris), eyes);
+    }
+    lines(m, &face, skin);
+    // The dark line between the lips, and the lower one.
+    let lip = |x: f32, down: f32, out: f32| {
+        let (at, way) = face.at(x, face.lips(x, mood) - down);
+        at + way * out
+    };
+    let half = face.build.mouth.1;
+    let line = [-1.0, -0.86, -0.45, 0.0, 0.45, 0.86, 1.0].map(|t: f32| (lip(t * half, 0.0, 0.0015), if t.abs() == 1.0 { 0.0022 } else { 0.0042 }, 0.0040));
+    tress(m, &line, Vec3::NEG_Z, 6, MOUTH);
+    // Teeth, that only show when it is open.
+    let teeth = [-0.72, -0.60, 0.0, 0.60, 0.72].map(|t: f32| (lip(t * half, 0.0062, -0.0085), 0.0052, 0.0035));
+    tress(m, &teeth, Vec3::NEG_Z, 6, WHITE);
+    let full = if bearded { 0.0 } else { face.build.lips };
+    let red = mix(skin, 0xC4553F, if bearded { 0.30 } else { 0.24 + 0.16 * full });
+    if full > 0.0 {
+        // With a dip in the middle.
+        let upper = [-0.90, -0.62, -0.24, 0.0, 0.24, 0.62, 0.90].map(|t: f32| {
+            let high = if t.abs() > 0.8 { 0.0022 } else if t == 0.0 { 0.0050 } else { 0.0062 } * full;
+            (lip(t * half, -0.0026 - high, 0.0002), high, 0.0050)
+        });
+        tress(m, &upper, Vec3::NEG_Z, 7, dim(red, 0.93));
+    }
+    let jaw = &mut kit.jaw;
+    chin(jaw, &face, skin, mood);
+    let lower = [-0.80, -0.60, -0.25, 0.25, 0.60, 0.80].map(|t: f32| (lip(t * half, 0.0085 + 0.0010 * full, 0.0005), if t.abs() > 0.7 { 0.0040 } else { 0.0078 + 0.0022 * full }, 0.0062 + 0.0018 * full));
+    tress(jaw, &lower, Vec3::NEG_Z, 7, red);
+}
+
+const SIDES: usize = 38;
+
+/// 0 below the mouth, and 1 a little to the side of it.
+fn beside(face: &Face, x: f32) -> f32 {
+    let half = face.build.mouth.1;
+    soft(half - 0.004, half + 0.026, x.abs())
+}
+
+/// How much of the hollow behind the jaw there is: 1 in the middle of the chin, and 0 where head and jaw meet.
+fn hollow(face: &Face, a: f32, y: f32, mood: f32) -> f32 {
+    let x = a.sin() * face.level(y).0;
+    // Beside the mouth the cheek goes on further down.
+    let below = face.lips(x, mood) - y;
+    // And the opening is narrower there, so that its corners are round.
+    let half = face.build.mouth.1;
+    let below = below - 0.060 * soft(half - 0.012, half + 0.002, x.abs() + 0.30 * below.clamp(0.0, 0.030));
+    soft(0.0, 0.008, below) * (1.0 - soft(0.60, 1.05, a.abs()))
+}
+
+fn skull(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
+    let mouth = face.build.mouth.0;
+    let chin = face.levels[0].0;
+    // Close together at the mouth, where they follow its line.
+    let heights = [chin, chin + 0.008, chin + 0.020, chin.lerp(mouth - 0.034, 0.55), mouth - 0.034, mouth - 0.009, mouth - 0.001, mouth + 0.004, mouth.lerp(0.156, 0.6), 0.156, 0.172, 0.188, 0.205, 0.235, 0.275, 0.305, 0.330, 0.350, 0.365, 0.374];
+    // Closer together in front, where there is more to see.
+    let angle = |i: usize| {
+        let t = 1.0 - (i % SIDES) as f32 / SIDES as f32 * 2.0;
+        t.signum() * t.abs().powf(1.4) * PI
+    };
+    let rows: Vec<Vec<Vec3>> = heights.iter().map(|&y| {
+        (0..=SIDES).map(|i| {
+            let a = angle(i);
+            let bend = face.lips(a.sin() * face.level(y).0, mood) - mouth;
+            let y = y + bend * (1.0 - soft(0.004, 0.030, (y - mouth).abs())) * (1.0 - soft(0.7, 1.1, a.abs()));
+            face.on(a, y, -0.024 * hollow(face, a, y, mood))
+        }).collect()
+    }).collect();
+    let within = |i: usize| angle(i).abs().max(angle(i + 1).abs()).sin() * face.level(mouth).0 < face.build.mouth.1 * 1.05 && i > SIDES / 4 && i < SIDES * 3 / 4;
+    // Everything in the hollow is dark.
+    let inside = |row: usize, i: usize| {
+        let (p, q) = (rows[row][i], rows[row + 1][i + 1]);
+        let a = (angle(i) + angle(i + 1)) / 2.0;
+        i > 0 && i + 1 < SIDES && (a.sin() * face.level(mouth).0).abs() < face.build.mouth.1 + 0.004 && hollow(face, a, (p.y + q.y) / 2.0, mood) > 0.08
+    };
+    m.skin(&rows, |row, i| Some(if (4..6).contains(&row) && within(i) || inside(row, i) { MOUTH } else { skin }));
+    let (low, high) = (&rows[0], &rows[rows.len() - 1]);
+    for i in 0..SIDES {
+        m.tri(low[i + 1], low[i], v(0.0, chin, -0.02), skin);
+        m.tri(high[i], high[i + 1], v(0.0, 0.378, 0.0), skin);
+    }
+}
+
+/// What is below the lower lip. At its edges it goes into the head, so that nobody sees where it ends.
+fn chin(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
+    const STEPS: usize = 18;
+    let mouth = face.build.mouth.0;
+    let low = face.levels[0].0;
+    let heights = [low - 0.002, low, low + 0.006, low + 0.016, low.lerp(mouth, 0.42), low.lerp(mouth, 0.70), mouth - 0.012, mouth - 0.002, mouth - 0.006];
+    let last = heights.len() - 1;
+    let rows: Vec<Vec<Vec3>> = heights.iter().enumerate().map(|(r, &y)| {
+        (0..=STEPS).map(|i| {
+            let a = (1.0 - i as f32 / STEPS as f32 * 2.0) * 1.12;
+            let x = a.sin() * face.level(y).0;
+            let bend = face.lips(x, mood) - mouth;
+            let y = y + bend * soft(0.45, 1.0, (y - low) / (mouth - low));
+            // Beside the mouth its upper edge is in the cheek.
+            let side = beside(face, x) * soft(0.052, 0.012, face.lips(x, mood) - y);
+            let sunk = -0.0045 * side.max(soft(0.62, 1.05, a.abs()));
+            match r {
+                0 => v(face.on(a, low, 0.0).x * 0.45, low - 0.0005, -0.035),
+                r if r == last => face.on(a, y, -0.020),
+                _ => face.on(a, y, 0.0006 + sunk),
+            }
+        }).collect()
+    }).collect();
+    m.skin(&rows, |r, i| Some(if r + 1 == last && (5..STEPS - 5).contains(&i) { MOUTH } else { skin }));
+}
+
+/// They are all a little too large, as those of puppets are.
+const NOSE: f32 = 1.16;
+
+/// A long soft pear, and a wing on each side of its tip.
+fn nose(m: &mut Shape, face: &Face, skin: Rgb) {
+    let (long, wide, out) = face.build.nose;
+    let wide = wide * NOSE;
+    let warm = mix(skin, 0xD9694A, 0.13);
+    let tip = 0.238 - 0.058 * long;
+    let base = -face.level(0.190).1;
+    let path = [(0.0, 0.004, 0.0085), (0.26, -0.004, 0.0105), (0.56, -0.012, 0.0135), (0.84, -0.022, 0.0180), (1.0, -0.027, 0.0185), (1.14, -0.022, 0.0140)]
+        .map(|(t, z, r): (f32, f32, f32)| (v(0.0, 0.238.lerp(tip, t), base + z * out + 0.002), r * wide, r * 0.94 * wide.min(1.1)));
+    tress(m, &path, Vec3::NEG_Z, 12, warm);
+    for side in [-1.0, 1.0] {
+        puff(m, v(side * 0.0185 * wide, tip - 0.002, base - 0.007 * out), v(0.0105 * wide, 0.0105, 0.0135), (6, 9), warm);
+    }
+}
+
+/// A white ball in the head, dark in the middle, with a lid over it and a softer one below.
+fn eye(m: &mut Shape, face: &Face, side: f32, (skin, iris): (Rgb, Rgb), eyes: &Eyes) {
+    let ball = v(0.0262, 0.0262, 0.0200) * eyes.size;
+    let (skin_at, _) = face.at(side * EYE.0, EYE.1);
+    let at = skin_at + v(0.0, 0.0, ball.z - 0.0095);
+    // Out to the side as the head is round there.
+    let turned = Quat::from_rotation_y(-side * 0.14);
+    let place = |p: Vec3| at + turned * p;
+    let mut white = Shape::new();
+    puff(&mut white, Vec3::ZERO, ball, (9, 14), WHITE);
+    m.add(&white, Transform::from_translation(at).with_rotation(turned));
+    // They look ahead, whichever way the ball is turned.
+    let mut disc = |inner: Vec2, r: Vec2, out: f32, off: Vec2, color: Rgb| {
+        let on = |p: Vec2| {
+            let z = -(1.0 - (p / ball.xy()).length_squared()).max(0.0).sqrt() * ball.z - out;
+            place(p.extend(z))
+        };
+        let middle = off - vec2(side * 0.0026, 0.0);
+        for i in 0..14 {
+            let [a, b] = [i, i + 1].map(|i| Vec2::from_angle(i as f32 / 14.0 * TAU));
+            if inner == Vec2::ZERO {
+                m.tri(on(middle), on(middle + r * b), on(middle + r * a), color);
+            } else {
+                m.quad(on(middle + inner * a), on(middle + inner * b), on(middle + r * b), on(middle + r * a), color);
+            }
+        }
+    };
+    let k = eyes.pupil;
+    // One around the other and not on top of it, or they would flicker from a little further away.
+    let [rim, middle, pupil] = [vec2(0.0148, 0.0158), vec2(0.0122, 0.0132), vec2(0.0080, 0.0092)].map(|r| r * k);
+    disc(middle, rim, 0.0012, Vec2::ZERO, dim(iris, 0.58));
+    disc(pupil, middle, 0.0012, Vec2::ZERO, iris);
+    disc(Vec2::ZERO, pupil, 0.0012, Vec2::ZERO, INK);
+    disc(Vec2::ZERO, vec2(0.0032, 0.0032), 0.0026, vec2(-0.0044, 0.0050), WHITE);
+    let tilt = Quat::from_rotation_z(-side * eyes.falls);
+    let mut lid = |edge: [(f32, f32); 4], color: Rgb| {
+        let rows: Vec<Vec<Vec3>> = edge.iter().map(|&(up, big)| {
+            let (s, c) = up.sin_cos();
+            let mut row: Vec<Vec3> = (0..=10).map(|i| {
+                let a = PI * 1.12 * (i as f32 / 10.0) - PI * 0.06;
+                place(ball * big * (tilt * v(-a.cos() * c, s, -a.sin() * c)))
+            }).collect();
+            if edge[3].0 > 0.0 {
+                row.reverse();
+            }
+            row
+        }).collect();
+        m.skin(&rows, |_, _| Some(color));
+    };
+    let (up, low) = eyes.lids;
+    lid([(up, 1.09), (up + 0.05, 1.15), (up.lerp(1.45, 0.5), 1.16), (1.45, 1.05)], dim(skin, 0.94));
+    lid([(low, 1.09), (low - 0.05, 1.13), (low.lerp(-1.45, 0.5), 1.14), (-1.45, 1.03)], mix(skin, 0xC4553F, 0.10));
+    if eyes.lashes {
+        // One dark line along the edge of the lid, that goes on a little at the outside.
+        let line = [-0.62, -0.30, 0.0, 0.32, 0.64, 0.90, 1.16].map(|a: f32| {
+            let (s, c) = (up + 0.02 + 0.10 * soft(0.7, 1.16, a)).sin_cos();
+            let p = place(ball * (1.12 + 0.26 * soft(0.75, 1.16, a)) * (tilt * v(side * a.sin() * c, s, -a.cos() * c)));
+            (p, if a > 1.0 || a < -0.5 { 0.0012 } else { 0.0034 }, 0.0034)
+        });
+        tress(m, &line, Vec3::Y, 6, INK);
+    }
+}
+
+/// A bowl with a rim, turned a little to the front.
+fn ear(m: &mut Shape, face: &Face, side: f32, skin: Rgb) {
+    const AROUND: usize = 12;
+    let turn = Quat::from_rotation_y(side * 0.38);
+    let row = |out: f32, share: f32| -> Vec<Vec3> {
+        (0..=AROUND).map(|i| {
+            let (s, c) = ((i % AROUND) as f32 / AROUND as f32 * TAU).sin_cos();
+            // Wider at the top than at the lobe.
+            let wide = 0.025 + 0.006 * s;
+            v(side * (face.level(EAR.0).0 - 0.006), EAR.0, EAR.1) + turn * v(side * out, s * 0.037 * share, -side * c * wide * share)
+        }).collect()
+    };
+    let rows = [row(0.0, 0.80), row(0.020, 1.0), row(0.028, 0.86), row(0.018, 0.58), row(0.015, 0.0)];
+    let inside = dim(flushed(skin), 0.80);
+    m.skin(&rows, |i, _| Some(if i < 2 { flushed(skin) } else { inside }));
+}
+
+/// Beside the nose, below the eyes and on the forehead: folds, that stand out a little.
+fn lines(m: &mut Shape, face: &Face, skin: Rgb) {
+    let much = face.build.lines;
+    if much == 0.0 {
+        return;
+    }
+    let shade = dim(skin, 1.0 - 0.12 * much);
+    let mouth = face.build.mouth;
+    let mut fold = |points: &[(f32, f32, f32)]| {
+        let path: Vec<_> = points.iter().map(|&(x, y, r)| {
+            let (at, way) = face.at(x, y);
+            (at - way * 0.0008, r, r * 0.8)
+        }).collect();
+        tress(m, &path, Vec3::NEG_Z, 6, shade);
+    };
+    let r = 0.0022 + 0.0016 * much;
+    for side in [-1.0, 1.0] {
+        fold(&[(side * 0.034, 0.182, r * 0.5), (side * 0.047, 0.168, r), (side * (mouth.1 + 0.014), mouth.0 + 0.018, r), (side * (mouth.1 + 0.017), mouth.0 - 0.004, r * 0.4)]);
+    }
+    if much > 0.8 {
+        for (y, half) in [(0.283, 0.044), (0.297, 0.034)] {
+            fold(&[-1.0, -0.5, 0.0, 0.5, 1.0].map(|t: f32| (t * half, y + 0.003 * (1.0 - t * t), if t.abs() == 1.0 { 0.0008 } else { 0.0026 })));
+        }
+    }
+}
+
+/// A mark on the skin, this large.
+pub fn mark(kit: &mut Kit, (x, y): (f32, f32), size: (f32, f32), color: Rgb) {
+    let face = Face::of(kit);
+    const AROUND: usize = 10;
+    let on = |p: Vec2| {
+        let (at, way) = face.at(x + p.x, y + p.y);
+        at + way * 0.0022
+    };
+    let edge = |i: usize| {
+        let (s, c) = (i as f32 / AROUND as f32 * TAU).sin_cos();
+        on(vec2(c.signum() * c.abs().powf(0.8) * size.0, s.signum() * s.abs().powf(0.8) * size.1) / 2.0)
+    };
+    for i in 0..AROUND {
+        kit.head().tri(on(Vec2::ZERO), edge(i + 1), edge(i), color);
+    }
+}
+
+/// Cheeks that have been in the sun, as flat as the skin there.
+pub fn rosy(kit: &mut Kit, color: Rgb) {
+    let face = Face::of(kit);
+    for side in [-1.0, 1.0] {
+        // In rings, as it goes around the face.
+        let rows: Vec<Vec<Vec3>> = [0.001, 0.4, 0.75, 1.0].iter().map(|k| {
+            (0..=16).map(|i| {
+                let (s, c) = ((i % 16) as f32 / 16.0 * TAU).sin_cos();
+                let (at, way) = face.at(side * 0.070 + c * 0.022 * k, 0.166 + s * 0.017 * k);
+                at + way * 0.0016
+            }).collect()
+        }).collect();
+        kit.head().skin(&rows, |_, _| Some(color));
+    }
+}
+
+/// Cream on the nose and the cheeks.
+pub fn cream(kit: &mut Kit, color: Rgb) {
+    let face = Face::of(kit);
+    let (long, wide, out) = face.build.nose;
+    let wide = wide * NOSE;
+    let tip = 0.238 - 0.058 * long;
+    let base = -face.level(0.190).1;
+    let path = [(0.62, -0.012, 0.0165), (0.78, -0.019, 0.0190), (0.92, -0.024, 0.0200)].map(|(t, z, r): (f32, f32, f32)| (v(0.0, 0.238.lerp(tip, t), base + z * out + 0.001), r * wide, r * wide * 0.96));
+    tress(kit.head(), &path, Vec3::NEG_Z, 12, color);
+    for side in [-1.0, 1.0] {
+        let path = [0.046, 0.062, 0.080].map(|x: f32| {
+            let (at, way) = face.at(side * x, 0.172 + (x - 0.046) * 0.18);
+            (at + way * 0.0008, if x > 0.05 && x < 0.07 { 0.0075 } else { 0.0055 }, 0.0036)
+        });
+        tress(kit.head(), &path, Vec3::NEG_Z, 7, color);
+    }
+}
+
+// ------------------------------------------------------------- Hair on faces
+
+/// One of three tones, by the number of a lock.
+fn strand(color: Rgb, lock: i32, seed: i32) -> Rgb {
+    match scatter(lock, seed) {
+        r if r < 0.32 => dim(color, 0.86),
+        r if r < 0.68 => color,
+        _ => mix(color, WHITE, 0.07),
+    }
+}
+
+/// Something of hair on the face, the same on both sides: points with how wide it is there, and how far all of it stands out.
+pub fn tuft(kit: &mut Kit, path: &[(f32, f32, f32)], out: f32, color: Rgb) {
+    let face = Face::of(kit);
+    for side in [-1.0, 1.0] {
+        let path: Vec<_> = path.iter().map(|&(x, y, wide)| {
+            let (at, way) = face.at(side * x, y);
+            (at + way * out, wide, wide * 0.85)
+        }).collect();
+        tress_by(kit.head(), &path, Vec3::NEG_Z, 8, |i| strand(color, i as i32, 3));
+    }
+}
+
+/// What is on the upper lip, from the middle out: how far above the mouth, and how wide.
+fn whiskers(kit: &mut Kit, path: &[(f32, f32, f32)], out: f32, color: Rgb) {
+    let mouth = kit.shape.mouth.0;
+    let path: Vec<_> = path.iter().map(|&(x, up, wide)| (x, mouth + up, wide)).collect();
+    tuft(kit, &path, out, color);
+}
+
+pub fn moustache(kit: &mut Kit, color: Rgb) {
+    whiskers(kit, &[(0.0, 0.027, 0.0100), (0.016, 0.027, 0.0140), (0.036, 0.021, 0.0135), (0.054, 0.010, 0.0100), (0.064, 0.0, 0.0050)], 0.006, color);
+}
+
+pub fn handlebar(kit: &mut Kit, color: Rgb) {
+    whiskers(kit, &[(0.0, 0.024, 0.0110), (0.018, 0.025, 0.0145), (0.044, 0.018, 0.0130), (0.070, 0.014, 0.0095), (0.088, 0.026, 0.0070), (0.092, 0.044, 0.0050), (0.082, 0.052, 0.0030)], 0.008, color);
+}
+
+/// Thick, and flat over the eyes unless somebody is in a mood.
+pub fn brows(kit: &mut Kit, color: Rgb) {
+    let up = kit.mood.clamp(-0.6, 1.0) * 0.006;
+    tuft(kit, &[(0.024, BROW + up * 0.4, 0.0062), (0.038, BROW + 0.002 + up, 0.0088), (0.058, BROW + 0.002 + up, 0.0085), (0.076, BROW - 0.004, 0.0050)], 0.004, color);
+}
+
+pub fn scowl(kit: &mut Kit, color: Rgb) {
+    tuft(kit, &[(0.015, 0.252, 0.0085), (0.036, 0.261, 0.0110), (0.060, 0.274, 0.0105), (0.082, 0.280, 0.0060)], 0.005, color);
+}
+
+/// One soft mass from ear to ear that hangs from the jaw, and a moustache that doesn't.
+pub fn beard(kit: &mut Kit, color: Rgb) {
+    const STEPS: usize = 34;
+    let face = Face::of(kit);
+    let (mouth, low) = (face.build.mouth.0, face.levels[0].0);
+    // How far it stands out, and how high each row is: at the chin, below the cheeks and before the ears.
+    let shape = [
+        ([low - 0.006, low + 0.004, 0.085], -0.020),
+        ([low - 0.034, low - 0.022, 0.066], 0.005),
+        ([low - 0.018, low - 0.002, 0.090], 0.019),
+        ([low + 0.030, low + 0.046, 0.145], 0.023),
+        ([mouth - 0.022, 0.138, 0.235], 0.014),
+        ([mouth - 0.015, 0.156, 0.262], -0.002),
+    ];
+    let rows: Vec<Vec<Vec3>> = shape.iter().map(|&(high, out)| {
+        (0..=STEPS).map(|i| {
+            let a = (1.0 - i as f32 / STEPS as f32 * 2.0) * (FRAC_PI_2 + 0.30);
+            // 0 at the chin and 1 before the ears.
+            let far = (a.abs() / FRAC_PI_2).min(1.0);
+            let y = if far < 0.5 { high[0].lerp(high[1], soft(0.0, 0.5, far)) } else { high[1].lerp(high[2], far * 2.0 - 1.0) };
+            // It hangs down from the jaw and doesn't follow the neck.
+            // Every lock is a little thicker than the gap beside it, and ends where it likes.
+            let gap = if i % 2 == 0 { 0.0 } else { 0.0042 * soft(0.0, 0.012, out) };
+            let mut p = face.on(a, y.max(low + 0.034), out - gap);
+            p.y = y + if y < low + 0.01 { gap * 1.6 + 0.006 * scatter(i as i32 / 2, 21) } else { 0.0 };
+            p
+        }).collect()
+    }).collect();
+    kit.jaw.skin(&rows, |i, k| Some(if i == 0 { dim(color, 0.75) } else { mix(color, strand(color, (k as i32 + 1) / 2 + i as i32 / 2 * 40, 9), 0.75) }));
+    whiskers(kit, &[(0.0, 0.021, 0.0135), (0.022, 0.022, 0.0160), (0.046, 0.016, 0.0150), (0.066, 0.003, 0.0125), (0.078, -0.014, 0.0070)], 0.010, dim(color, 0.90));
+}
+
+// --------------------------------------------------------------------- Hair
+
+/// How much of a head hair may cover: there is nothing in the way, a hat is on top, or one that comes down over the neck.
+#[derive(Clone, Copy, PartialEq)]
+enum Under {
+    Nothing,
+    Hat,
+    Beanie,
+}
+
+fn under(kit: &Kit) -> Under {
+    match (kit.tucked, kit.low) {
+        (_, true) => Under::Beanie,
+        (true, _) => Under::Hat,
+        _ => Under::Nothing,
+    }
+}
+
+/// The edge of hair that leaves the face and the ears free, from the middle of the front to that of the back: `front` is how
+/// high it is over the brows, `burns` how far down it goes before the ears, and `nape` how far in the neck.
+fn hairline(front: f32, burns: f32, nape: f32) -> impl Fn(f32) -> f32 {
+    move |a: f32| along(&[(0.0, front), (0.62, front + 0.004), (0.98, front - 0.020), (1.18, burns), (1.30, burns), (1.40, 0.248), (1.80, 0.246), (2.02, nape + 0.05), (2.35, nape), (PI, nape - 0.004)], a.abs())
+}
+
+/// One sheet of hair over the whole head. For each angle `low` says where it begins. `thick` is by the angle and by how far
+/// up it is, 0 at the edge and 1 on top. Locks are what `lock` makes thicker or thinner, by the same.
+fn sheet(kit: &mut Kit, columns: usize, locks: bool, low: impl Fn(f32) -> f32, thick: impl Fn(f32, f32) -> f32, color: impl Fn(f32, f32) -> Rgb) {
+    sheet_to(kit, columns, locks, 0.016, low, thick, color);
+}
+
+/// The same, which comes out this far below a hat.
+fn sheet_to(kit: &mut Kit, columns: usize, locks: bool, most: f32, low: impl Fn(f32) -> f32, thick: impl Fn(f32, f32) -> f32, color: impl Fn(f32, f32) -> Rgb) {
+    const UP: [f32; 9] = [0.0, 0.0, 0.10, 0.26, 0.44, 0.62, 0.78, 0.90, 1.0];
+    let (face, under) = (Face::of(kit), under(kit));
+    let end = match under {
+        Under::Nothing => 0.366,
+        Under::Hat => 0.284,
+        Under::Beanie => 0.232,
+    };
+    let row = |r: usize| -> Vec<Vec3> {
+        (0..=columns).map(|i| {
+            let a = PI - (i % columns) as f32 / columns as f32 * TAU;
+            let from = low(a).min(end);
+            let y = from.lerp(end, UP[r]);
+            // By where it would be on a head without a hat.
+            let share = ((y - from) / (0.366 - from).max(0.01)).clamp(0.0, 1.0);
+            let gap = if locks && i % 2 == 1 { 0.0026 * soft(1.0, 0.7, share) } else { 0.0 };
+            let mut out = if r == 0 { -0.012 } else { (thick(a, share) - gap) * [0.0, 0.62, 0.92, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0][r] };
+            if under != Under::Nothing {
+                out = out.min(0.0.lerp(most, soft(end, end - 0.05, y)) + 0.002);
+            }
+            let mut p = face.on(a, y.max(face.levels[0].0 + 0.05), out);
+            p.y = y + if under == Under::Nothing { out * soft(0.45, 1.0, share) } else { 0.0 };
+            p
+        }).collect()
+    };
+    let rows: Vec<_> = (0..UP.len()).map(row).collect();
+    let tone = |r: usize, i: usize| {
+        let lock = (i as i32 + 1) / 2 % (columns as i32 / 2);
+        let color = color(PI - ((i as f32 + 0.5) / columns as f32) * TAU, UP[r]);
+        if locks { strand(color, lock, 15) } else { color }
+    };
+    let m = kit.head();
+    m.skin(&rows, |r, i| Some(if r == 0 { dim(tone(r, i), 0.75) } else { tone(r, i) }));
+    if under == Under::Nothing {
+        let high = &rows[rows.len() - 1];
+        let middle = high[..columns].iter().sum::<Vec3>() / columns as f32 + Vec3::Y * 0.005;
+        for i in 0..columns {
+            m.tri(high[i], high[i + 1], middle, tone(8, i));
+        }
+    }
+}
+
+pub fn short(kit: &mut Kit, color: Rgb) {
+    let line = hairline(0.292, 0.196, 0.105);
+    // A few locks end lower than the ones beside them.
+    let low = |a: f32| line(a) - 0.0075 * (a * 5.6 + 0.6).sin().max(0.0) * soft(0.95, 0.75, a.abs());
+    sheet(kit, 56, true, low, |a, up| 0.009 + 0.010 * up + 0.006 * soft(1.2, 0.2, a.abs()) * soft(0.0, 0.3, up), |_, _| color);
+}
+
+/// What is left of it. A little of it stands out over the ears.
+pub fn horseshoe(kit: &mut Kit, color: Rgb) {
+    let (face, under) = (Face::of(kit), under(kit));
+    const STEPS: usize = 36;
+    let top = if under == Under::Beanie { 0.226 } else { 0.272 };
+    let rows = [(0.0, -0.012), (0.0, 0.004), (0.35, 0.015), (0.72, 0.016), (1.0, 0.006), (1.0, -0.012)].map(|(up, out)| {
+        (0..=STEPS).map(|i| {
+            let a = TAU - 1.16 - (TAU - 2.32) * i as f32 / STEPS as f32;
+            let b = if a > PI { TAU - a } else { a };
+            let low = along(&[(1.10, 0.222), (1.28, 0.200), (1.40, 0.240), (1.80, 0.240), (2.02, 0.150), (2.40, 0.104), (PI, 0.100)], b);
+            let high = along(&[(1.10, 0.236), (1.40, top), (PI, top + 0.006)], b);
+            let out = out - if i % 2 == 1 && out > 0.0 { 0.003 } else { 0.0 };
+            face.on(a, low.lerp(high, up), if under == Under::Beanie { out * 0.6 } else { out })
+        }).collect::<Vec<_>>()
+    });
+    kit.head().skin(&rows, |i, k| Some(if i == 0 { dim(color, 0.75) } else { strand(color, (k as i32 + 1) / 2, 19) }));
+}
+
+/// Balls of hair on the head, by angle, height and size.
+fn balls(kit: &mut Kit, all: impl IntoIterator<Item = (f32, f32, f32)>, out: f32, color: Rgb) {
+    let (face, under) = (Face::of(kit), under(kit));
+    for (i, (a, y, r)) in all.into_iter().enumerate() {
+        let end = match under { Under::Nothing => 1.0, Under::Hat => 0.215, Under::Beanie => 0.150 };
+        if y > end {
+            continue;
+        }
+        let at = face.on(a, y.min(0.370), out + r * 0.25) + Vec3::Y * (y - 0.370).max(0.0);
+        let tone = strand(color, i as i32, 77);
+        puff(kit.head(), at, Vec3::splat(r) * v(1.0, 0.94, 1.0), (6, 9), tone);
+    }
+}
+
+pub fn curls(kit: &mut Kit, color: Rgb) {
+    sheet(kit, 24, false, hairline(0.300, 0.200, 0.095), |_, up| 0.018 + 0.016 * up, |_, _| dim(color, 0.86));
+    let ring = |n: usize, y: f32, r: f32, from: f32| (0..n).map(move |i| {
+        let a = from + (TAU - 2.0 * from) * i as f32 / (n - 1) as f32;
+        (a, y + 0.012 * (scatter(i as i32, n as i32) - 0.5), r * (0.92 + 0.16 * scatter(i as i32, 9 + n as i32)))
+    });
+    let all = ring(8, 0.112, 0.043, 1.75).chain(ring(10, 0.180, 0.047, 1.45)).chain(ring(12, 0.248, 0.048, 1.16)).chain(ring(14, 0.318, 0.047, 0.10)).chain(ring(8, 0.378, 0.046, 0.35)).chain([(0.0, 0.390, 0.060)]);
+    balls(kit, all.collect::<Vec<_>>(), 0.014, color);
+}
+
+/// Combed back and tied: what a ponytail and a bun have in common.
+fn combed(kit: &mut Kit, color: Rgb) {
+    sheet(kit, 56, true, hairline(0.296, 0.214, 0.112), |_, up| 0.010 + 0.006 * up, |_, _| color);
+}
+
+pub fn ponytail(kit: &mut Kit, color: Rgb) {
+    combed(kit, color);
+    let (down, back) = if kit.low { (-0.095, 0.0) } else if kit.tucked { (-0.045, 0.0) } else { (0.0, 0.004) };
+    let tail = [(0.274, 0.138, 0.018, 0.018), (0.262, 0.176, 0.034, 0.030), (0.200, 0.212, 0.047, 0.038), (0.090, 0.216, 0.049, 0.038), (-0.010, 0.196, 0.036, 0.028), (-0.062, 0.184, 0.008, 0.008)];
+    let m = kit.head();
+    tress(m, &tail.map(|(y, z, wide, thick)| (v(0.0, y + down, z + back), wide * 0.92, thick * 0.92)), Vec3::Z, 10, dim(color, 0.80));
+    for (i, x) in [-0.62, 0.0, 0.62].into_iter().enumerate() {
+        let lock = tail.map(|(y, z, wide, thick)| (v(x * wide, y + down - 0.004 * i as f32, z + back + 0.30 * thick), wide * 0.44, thick * 0.78));
+        tress(m, &lock, Vec3::Z, 8, if i == 1 { mix(color, WHITE, 0.09) } else { color });
+    }
+    tress(m, &[(v(0.0, 0.272 + down, 0.146 + back), 0.024, 0.024), (v(0.0, 0.268 + down, 0.163 + back), 0.024, 0.024)], Vec3::Y, 10, dim(color, 0.55));
+}
+
+pub fn bun(kit: &mut Kit, color: Rgb) {
+    combed(kit, color);
+    // On top, or in the neck if there is a hat.
+    let at = if kit.low { v(0.0, 0.140, 0.158) } else if kit.tucked { v(0.0, 0.190, 0.168) } else { v(0.0, 0.392, 0.062) };
+    let way = (at - v(0.0, 0.24, 0.0)).normalize();
+    let m = kit.head();
+    puff(m, at + way * 0.022, v(0.062, 0.056, 0.062), (8, 12), color);
+    let turn = Quat::from_rotation_arc(Vec3::Y, way);
+    let mut band = Shape::new();
+    super::fine::sleek(&mut band, &[(-0.016, 0.040, 0.040, 0.0), (-0.004, 0.046, 0.046, 0.0), (0.006, 0.040, 0.040, 0.0)], 14, |_, _| dim(color, 0.55));
+    m.add(&band, Transform::from_translation(at - way * 0.012).with_rotation(turn));
+}
+
+/// Short in front, and down to the shoulders in the back, where the locks turn outward.
+pub fn mullet(kit: &mut Kit, color: Rgb) {
+    const STEPS: usize = 18;
+    if !kit.tucked {
+        sheet(kit, 52, true, hairline(0.294, 0.200, 0.140), |a, up| 0.009 + 0.011 * up + 0.006 * soft(1.2, 0.2, a.abs()) * soft(0.0, 0.3, up), |_, _| color);
+    }
+    let face = Face::of(kit);
+    let more = face.level(0.12).0 - 0.120;
+    let top = if kit.low { 0.206 } else { 0.292 };
+    let rows: Vec<Vec<Vec3>> = [
+        (-0.035, 0.100, 0.010, 0.040, 0.0, 0.0),
+        (-0.058, 0.140, 0.122, 0.040, 1.0, 0.0),
+        (-0.010, 0.124, 0.110, 0.038, 0.9, 0.0),
+        (0.055, 0.146, 0.128, 0.036, 0.8, 0.0),
+        (0.125, 0.153, 0.134, 0.030, 0.6, 0.0),
+        (0.200, 0.149, 0.130, 0.024, 0.3, 0.02),
+        (0.255, 0.142, 0.129, 0.018, 0.1, 0.30),
+        (0.290, 0.137, 0.131, 0.012, 0.0, 0.40),
+        (0.300, 0.118, 0.112, 0.010, 0.0, 0.40),
+    ].iter().filter(|r| r.0 <= top + 0.01).map(|&(y, rx, rz, z, furrows, ahead): &(f32, f32, f32, f32, f32, f32)| {
+        (0..=STEPS).map(|i| {
+            let a = PI - ahead + (PI + ahead * 2.0) * i as f32 / STEPS as f32;
+            let furrow = if i % 2 == 0 { 0.0 } else { furrows };
+            let k = 1.0 - furrow * 0.060;
+            v(a.cos() * (rx + more) * k, y + if y < 0.0 { furrow * 0.020 } else { 0.0 }, z - a.sin() * rz * k)
+        }).collect()
+    }).collect();
+    let m = kit.head();
+    m.skin(&rows, |i, k| Some(if i == 0 { dim(color, 0.75) } else { strand(color, (k as i32 + 1) / 2, 17) }));
+    for pair in rows.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        if b[0].y < 0.15 {
+            m.quad(a[STEPS], a[0], b[0], b[STEPS], color);
+        } else {
+            let inward = |p: Vec3| p * v(0.6, 1.0, 0.6);
+            m.quad(inward(a[0]), a[0], b[0], inward(b[0]), color);
+            m.quad(a[STEPS], inward(a[STEPS]), inward(b[STEPS]), b[STEPS], color);
+        }
+    }
+}
+
+/// Shaved at the sides, and level on top.
+pub fn flat_top(kit: &mut Kit, color: Rgb) {
+    sheet(kit, 28, false, hairline(0.292, 0.205, 0.130), |_, up| 0.007 + 0.004 * up, |_, _| color);
+    if kit.tucked {
+        return;
+    }
+    const STEPS: usize = 24;
+    let row = |y: f32, k: f32, lift: f32| -> Vec<Vec3> {
+        (0..=STEPS).map(|i| {
+            let (s, c) = ((i % STEPS) as f32 / STEPS as f32 * TAU).sin_cos();
+            let square = |t: f32| t.signum() * t.abs().powf(0.80);
+            // Higher in front.
+            v(square(c) * 0.128 * k, y + lift * (0.5 + s * 0.5), -square(s) * 0.142 * k)
+        }).collect()
+    };
+    let rows = [row(0.252, 0.95, 0.046), row(0.276, 1.0, 0.030), row(0.330, 1.025, 0.008), row(0.392, 1.035, 0.010), row(0.403, 0.99, 0.012)];
+    let m = kit.head();
+    m.skin(&rows, |_, _| Some(color));
+    let high = &rows[4];
+    for i in 0..STEPS {
+        m.tri(high[i], high[i + 1], v(0.0, 0.412, 0.0), mix(color, WHITE, 0.07));
+    }
+}
+
+pub fn afro(kit: &mut Kit, color: Rgb) {
+    let under = under(kit);
+    // Knobs that are there from one picture to the next.
+    let rough = |i: usize, r: usize| 0.006 * (scatter(i as i32, r as i32 * 7) - 0.5);
+    const COLUMNS: usize = 26;
+    const ROWS: usize = 12;
+    // Under a hat it is lower, and comes out at the sides.
+    let (middle, high, wide) = match under { Under::Nothing => (0.262, 0.190, 0.205), Under::Hat => (0.186, 0.108, 0.182), Under::Beanie => (0.140, 0.086, 0.178) };
+    let rows: Vec<Vec<Vec3>> = (0..=ROWS).map(|r| {
+        let up = r as f32 / ROWS as f32 * PI;
+        (0..=COLUMNS).map(|i| {
+            let i = i % COLUMNS;
+            let a = PI - i as f32 / COLUMNS as f32 * TAU;
+            let k = 1.0 + rough(i, r) * 8.0;
+            let mut p = v(0.0, middle, 0.030) + v(a.sin() * up.sin() * wide, -up.cos() * high, -a.cos() * up.sin() * wide * 0.95) * k;
+            // The face looks out of it.
+            let open = soft(1.10, 0.74, a.abs()) * soft(0.330, 0.290, p.y);
+            if open > 0.0 {
+                p.z = p.z.lerp(p.z.max(-0.096), open);
+                p.x *= 1.0 - 0.10 * open;
+            }
+            p
+        }).collect()
+    }).collect();
+    kit.head().skin(&rows, |r, i| Some(mix(color, strand(color, (r * 40 + i) as i32, 23), 0.45)));
+}
+
+/// Braided close to the head, and down to the shoulders.
+pub fn braids(kit: &mut Kit, color: Rgb) {
+    sheet(kit, 72, false, hairline(0.298, 0.222, 0.118), |a, up| {
+        let ridge = ((a * 9.0).cos() * 0.5 + 0.5).powf(0.6);
+        0.004 + 0.012 * ridge * soft(1.02, 0.85, up)
+    }, |a, _| if (a * 9.0).cos() > -0.3 { mix(color, WHITE, 0.05) } else { dim(color, 0.70) });
+    let m = kit.head();
+    for side in [-1.0, 1.0] {
+        for (from, to, long) in [(v(0.118, 0.150, 0.070), v(0.150, -0.080, 0.020), 8), (v(0.070, 0.135, 0.125), v(0.100, -0.110, 0.120), 9), (v(0.020, 0.130, 0.145), v(0.034, -0.120, 0.150), 9)] {
+            for i in 0..long {
+                let t = i as f32 / (long - 1) as f32;
+                // Out over the shoulders first, and then down.
+                let p = from.lerp(to, t) + v(0.0, 0.0, 0.012 * (t * PI).sin());
+                let r = 0.0195 * (1.0 - 0.30 * t);
+                puff(m, v(p.x * side, p.y, p.z), v(r, r * 1.02, r * 0.9), (5, 7), if i == long - 1 { 0xF5B82E } else { dim(color, if i % 2 == 0 { 1.0 } else { 0.90 }) });
+            }
+        }
+    }
+}
+
+/// Combed over from a clean line on one side.
+pub fn side_part(kit: &mut Kit, color: Rgb) {
+    const PART: f32 = -0.62;
+    sheet(kit, 60, true, hairline(0.292, 0.186, 0.104), |a, up| {
+        let a = -a;
+        let from = a - PART;
+        let line = 1.0 - soft(0.16, 0.0, from.abs()) * soft(1.0, 0.75, up) * soft(1.6, 0.9, a.abs());
+        // High where it leaves the line, and lower towards the other ear.
+        let wave = soft(0.0, 0.25, from) * soft(1.9, 0.5, from) * 0.024 * soft(0.0, 0.35, up);
+        (0.010 + 0.010 * up + wave) * (0.25 + 0.75 * line)
+    }, |_, _| color);
+}
+
+/// Long, sunny, and never combed. It falls to both sides from the middle, and turns outward at the ends.
+pub fn shaggy(kit: &mut Kit, color: Rgb) {
+    let (face, under) = (Face::of(kit), under(kit));
+    let line = |a: f32| along(&[(0.0, 0.312), (0.45, 0.292), (0.85, 0.258), (1.12, 0.215), (1.45, 0.190), (PI, 0.120)], a.abs());
+    sheet(kit, 48, true, line, |_, up| 0.013 + 0.014 * up, |_, _| dim(color, 0.88));
+    let top = match under { Under::Nothing => 0.364, Under::Hat => 0.270, Under::Beanie => 0.216 };
+    // For each lock on one side: where it begins and ends, how far down it hangs, and how wide it is.
+    let locks = [
+        (0.10, 0.74, 0.246, 0.024), (0.40, 1.06, 0.168, 0.027), (0.85, 1.30, 0.062, 0.029), (1.35, 1.66, 0.006, 0.031),
+        (1.80, 1.98, -0.030, 0.032), (2.25, 2.34, -0.022, 0.032), (2.72, 2.76, -0.044, 0.033),
+    ];
+    for (i, &(from, to, end, wide)) in locks.iter().enumerate() {
+        for side in [-1.0, 1.0] {
+            // Never quite the same on both sides.
+            let r = scatter(i as i32, side as i32 + 5);
+            let end = end + 0.022 * (r - 0.5);
+            // Those of the forehead are under the hat.
+            if under != Under::Nothing && i < 2 {
+                continue;
+            }
+            let steps = [0.0, 0.25, 0.55, 0.82, 1.0].map(|t: f32| {
+                let y = top.lerp(end, t);
+                let flick = if end < 0.1 { 0.020 * soft(0.70, 1.0, t) } else { 0.017 * soft(0.5, 1.0, t) };
+                let out = if under == Under::Nothing { 0.021 } else { -0.008 + 0.024 * soft(0.0, 0.3, t) } + 0.007 * (t * PI).sin() + flick;
+                let a = side * from.lerp(to, soft(0.0, 0.85, t));
+                let thin = [0.62, 1.0, 0.98, 0.66, 0.12][(t * 4.0).round() as usize];
+                (face.on(a, y.max(0.110), out).with_y(y), wide * thin, 0.013 * (1.0 - 0.6 * t))
+            });
+            tress(kit.head(), &steps, v(side * to.sin(), 0.25, -to.cos()), 8, strand(color, i as i32, side as i32 + 9));
+        }
+    }
+}
+
+/// Smooth, with a fringe, down to the jaw, where it turns in.
+pub fn bob(kit: &mut Kit, color: Rgb) {
+    let line = |a: f32| along(&[(0.0, 0.276), (0.62, 0.270), (0.78, 0.236), (0.96, 0.070), (1.40, 0.056), (PI, 0.066)], a.abs());
+    sheet_to(kit, 64, true, 0.034, line, |a, up| {
+        let side = soft(0.70, 1.05, a.abs());
+        // It hangs straight down where the head gets narrower.
+        let hangs = side * (0.030 * soft(0.62, 0.12, up) + 0.012) - 0.010 * side * soft(0.10, 0.0, up);
+        0.013 + 0.007 * up + hangs
+    }, |_, _| color);
+}
+
+/// Parted in the middle, and in large waves down to the shoulders.
+pub fn waves(kit: &mut Kit, color: Rgb) {
+    let (face, under) = (Face::of(kit), under(kit));
+    let line = |a: f32| along(&[(0.0, 0.322), (0.40, 0.306), (0.80, 0.270), (1.05, 0.210), (1.40, 0.130), (PI, 0.100)], a.abs());
+    sheet_to(kit, 56, true, 0.022, line, |a, up| 0.014 + 0.010 * up - 0.008 * soft(0.16, 0.0, a.abs()) * soft(0.0, 0.5, up), |_, _| dim(color, 0.90));
+    let top = match under { Under::Nothing => 0.352, Under::Hat => 0.268, Under::Beanie => 0.214 };
+    // For each lock on one side: where it begins and ends, how far down it hangs, and how wide it is.
+    let locks = [
+        (0.16, 1.02, -0.020, 0.030), (0.55, 1.24, -0.060, 0.034), (1.05, 1.52, -0.078, 0.036),
+        (1.55, 1.86, -0.092, 0.038), (2.05, 2.24, -0.100, 0.038), (2.55, 2.62, -0.106, 0.038), (2.95, 2.98, -0.110, 0.036),
+    ];
+    const STEPS: usize = 10;
+    for (i, &(from, to, end, wide)) in locks.iter().enumerate() {
+        for side in [-1.0, 1.0] {
+            let r = scatter(i as i32, side as i32 + 21);
+            let end = end + 0.016 * (r - 0.5);
+            // Those of the forehead are under the hat.
+            if under != Under::Nothing && i < 2 {
+                continue;
+            }
+            // Those in front are out of the eyes before they get that far down.
+            let aside = if i < 2 { 0.36 } else { 0.62 };
+            let steps: Vec<_> = (0..=STEPS).map(|k| {
+                let t = k as f32 / STEPS as f32;
+                let y = top.lerp(end, t);
+                // Neighbors go the same way, or there would be gaps between them.
+                let bend = ((0.27 - y) * 21.0 + 0.25 * i as f32).sin() * soft(0.25, 0.13, y);
+                let near = if under == Under::Nothing { 0.018 } else { -0.008 + 0.026 * soft(0.0, 0.25, t) };
+                let out = near + 0.012 * soft(0.20, 0.05, y) + 0.015 * bend;
+                let a = side * (from.lerp(to, soft(0.0, aside, t)) + 0.085 * bend);
+                let thin = [0.60, 0.90, 1.0][k.min(2)] * soft(1.10, 0.86, t).max(0.14_f32);
+                (face.on(a, y.max(0.105), out).with_y(y), wide * thin, 0.0165 * thin.max(0.4))
+            }).collect();
+            tress(kit.head(), &steps, v(side * to.sin(), 0.10, -to.cos()), 8, strand(color, i as i32, side as i32 + 23));
+        }
+    }
+}
+
+/// Up and back over the forehead in one large roll.
+pub fn pompadour(kit: &mut Kit, color: Rgb) {
+    sheet(kit, 56, true, hairline(0.294, 0.180, 0.104), |a, up| {
+        let front = soft(1.25, 0.15, a.abs());
+        0.009 + 0.010 * up + front * 0.034 * soft(0.0, 0.30, up)
+    }, |_, _| color);
+    if kit.tucked {
+        return;
+    }
+    let roll = |x: f32| {
+        let t = x / 0.105;
+        let k = (1.0 - t * t).max(0.0).sqrt();
+        (v(x, 0.352 + 0.020 * k, -0.104 + 0.030 * t * t), 0.030 + 0.026 * k, 0.034 + 0.020 * k)
+    };
+    let path = [-0.098, -0.084, -0.066, -0.044, -0.020, 0.006, 0.030, 0.052, 0.072, 0.088, 0.098].map(roll);
+    tress_by(kit.head(), &path, Vec3::NEG_Z, 12, |i| strand(color, i as i32, 29));
+}

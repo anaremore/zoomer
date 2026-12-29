@@ -896,6 +896,12 @@ impl Shape {
         self
     }
 
+    /// Whether every corner of it is somewhere.
+    #[cfg(test)]
+    pub fn is_sound(&self) -> bool {
+        self.positions.iter().chain(&self.normals).all(|p| p.is_finite())
+    }
+
     pub fn triangles(&self) -> usize {
         self.positions.len() / 3
     }

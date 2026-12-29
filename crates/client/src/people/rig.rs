@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use bevy::{camera::visibility::RenderLayers, prelude::*};
 
-use super::{Character, Slot, glasses::Living, parts};
+use super::{Character, Slot, glasses::Living, heads, parts};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Joint {
@@ -464,17 +464,23 @@ pub struct Person {
     pub pose: Pose,
     /// How exciting it is at the moment, 0..1, for glasses that care.
     pub thrill: f32,
+    /// How far their mouth is open while they talk, 0..1. Only those who were made for a look from close by can.
+    pub says: f32,
 }
 
 /// A piece of glasses that never keep still.
 #[derive(Component)]
 struct Lively(Entity, &'static Living, usize);
 
+/// The lower lip, the chin and the beard of somebody.
+#[derive(Component)]
+struct Jaw(Entity);
+
 #[derive(Component)]
 pub struct Limb(pub Entity, pub Joint);
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(PostUpdate, (move_limbs, liven).before(TransformSystems::Propagate));
+    app.add_systems(PostUpdate, (move_limbs, liven, talk).before(TransformSystems::Propagate));
 }
 
 fn move_limbs(people: Query<&Person>, mut limbs: Query<(&Limb, &mut Transform)>) {
@@ -492,7 +498,19 @@ fn liven(time: Res<Time<Real>>, groove: Res<crate::epic::Groove>, people: Query<
     }
 }
 
-/// Puts somebody together under `parent`, limb by limb. Only some of them have `fingers`, see `parts::handy`.
+/// Everybody says something, for pictures of it.
+pub static CHATTER: AtomicBool = AtomicBool::new(false);
+
+fn talk(time: Res<Time>, people: Query<&Person>, mut jaws: Query<(&Jaw, &mut Transform)>) {
+    let chatter = CHATTER.load(Relaxed).then(|| heads::chatter(time.elapsed_secs_wrapped()));
+    for (jaw, mut at) in &mut jaws {
+        let says = chatter.unwrap_or_else(|| people.get(jaw.0).map_or(0.0, |p| p.says));
+        at.set_if_neq(heads::talking(says));
+    }
+}
+
+/// Puts somebody together under `parent`, limb by limb. Those who are looked at from close by are made with more care, and
+/// can open their mouth, see `parts::speaking`.
 pub fn spawn<M: Material>(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -502,13 +520,18 @@ pub fn spawn<M: Material>(
     layer: usize,
     pose: Option<Pose>,
     indoors: bool,
-    fingers: bool,
+    near: bool,
 ) -> Entity {
-    let (frame, mut limbs) = if fingers { parts::handy(it) } else { parts::build(it) };
+    let (frame, mut limbs, mut jaw) = if near {
+        parts::speaking(it)
+    } else {
+        let (frame, limbs) = parts::build(it);
+        (frame, limbs, crate::art::Shape::new())
+    };
     let pose = pose.unwrap_or_default();
     let person = commands
         .spawn((
-            Person { frame, pose, thrill: 0.0 },
+            Person { frame, pose, thrill: 0.0, says: 0.0 },
             Transform::default(),
             Visibility::default(),
             ChildOf(parent),
@@ -518,6 +541,7 @@ pub fn spawn<M: Material>(
         for limb in &mut limbs {
             limb.brighten();
         }
+        jaw.brighten();
         let head = &mut limbs[Head as usize];
         let (top, skull) = (head.bounds().1.y, 0.37);
         if top > HEADROOM {
@@ -536,6 +560,16 @@ pub fn spawn<M: Material>(
                 ChildOf(joint.parent().map_or(person, |p| joints[p as usize])),
             ))
             .id();
+    }
+    if jaw.count() > 0 {
+        commands.spawn((
+            Jaw(person),
+            Mesh3d(meshes.add(jaw.build())),
+            MeshMaterial3d(ink.clone()),
+            heads::talking(0.0),
+            RenderLayers::layer(layer),
+            ChildOf(joints[Head as usize]),
+        ));
     }
     if let Some(living) = it.part(Slot::Glasses).living {
         for i in 0..living.count {
