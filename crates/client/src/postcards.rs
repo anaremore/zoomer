@@ -6,6 +6,7 @@
 //! - `race`, `rain`, `hud` (everything on the glass), `calm` (less motion blur), `metric`,
 //!   `talk` (with what people say) and `brutal` (the damage of that name)
 //! - `road=1 seed=7 traffic=1 car=0 driver=0 wear=gold,flames view=2`: as in the switches of the game
+//!   Everybody's car stands as `wear=tune_slammed,tune_leans_lots` says
 //! - `dressed=hat=cone;top=robe`: what the driver wears instead of their own things, as in the settings file
 //! - `talks`: everybody moves their mouth as if they said something
 //! - `poised`: who stands there doesn't breathe or look around, to compare two pictures of them
@@ -553,7 +554,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
         car: CarKind::Coupe,
         driver: cast::look(driver as usize),
         plate: default(),
-        wear: default(),
+        wear: shop::Wear::default().tuned(shop::Wear::from_text(&card.wear).tune()),
         cuts: 0,
         rival: None,
         bot: true,

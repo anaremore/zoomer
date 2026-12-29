@@ -743,6 +743,8 @@ fn solo() -> Vec<Step> {
         Check("and Esc leads back", |w| page(w) == Some(Page::Setup) && focus(w) == Some(Id::Events)),
         UP,
         UP,
+        Check("over it is the way to tuning", |w| focus(w) == Some(Id::OpenTuning)),
+        UP,
         Check("the gearbox is automatic until one asks", |w| focus(w) == Some(Id::Manual) && !settings(w).manual),
         RIGHT,
         Check("and can be a manual", |w| settings(w).manual),
@@ -3309,19 +3311,7 @@ fn tuning() -> Vec<Step> {
         Check("and back to the shop", |w| page(w) == Some(Page::Shop)),
         ESC,
     ]
-    .into_iter().chain(tour()).collect() //TEMP
 }
-fn tour() -> Vec<Step> { //TEMP
-    let mut all = vec![Click(Id::Solo, 0.5), Release, Click(Id::OpenTuning, 0.5), Release];
-    for i in 0..sim::CarKind::GARAGE.len() {
-        all.push(Do(|w| { let mut s = w.resource_mut::<Settings>(); let c = s.car; let l = s.looks.of(c).tuned(protocol::Tune { height: 2, camber: 2 }); s.looks.put(c, l); w.resource_mut::<Menu>().focus = Some(Id::Height); }));
-        all.push(Wait(0.4)); all.push(Shot(Box::leak(format!("t{i:02}-h").into_boxed_str())));
-        all.push(Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Camber)));
-        all.push(Wait(0.4)); all.push(Shot(Box::leak(format!("t{i:02}-c").into_boxed_str())));
-        all.push(Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Car))); all.push(Key(KeyCode::ArrowRight));
-    }
-    all
-} //TEMP
 
 fn cut_up() -> Vec<Step> {
     const ENTER: Step = Key(KeyCode::Enter);

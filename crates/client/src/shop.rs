@@ -8,6 +8,8 @@
 //!
 //! A new shelf goes at the end of `Shelf::WORN`. What is on those after the first `BYTES` is sent
 //! behind everything else, so versions of the game that don't know them never notice.
+//!
+//! How a car stands is in a `Wear` too, but it is free and on no shelf. See `tuning`.
 
 use protocol::Tune;
 use sim::CarKind;
