@@ -219,7 +219,13 @@ Whatever goes wrong, you can try again as often as you like.
 
 Walk up to the stage beside the doors and ask for one of ten songs. Everybody at the mall hears the same one at the same time.
 
-- He never cuts a song off. Yours comes after those that others have asked for before you.
+- Asking is free, and cuts no song off. Yours comes after those that others have asked for before you.
+- **Tip him 250 style points** and your song plays right away, for everybody. The others in the line keep their places. It
+  works for one that waits in the line too, whoever asked for it.
+- **Tip him 1,000** at the end of the list and he stops: two minutes of quiet, for everybody. Then the line goes on. Another
+  tip for a song gets him playing sooner.
+- He takes one tip in 20 seconds, whoever it is from. You only pay for one that he took: if somebody was faster, or the
+  connection was gone, you keep your points.
 - Everybody has one wish at a time. Ask for another one before it is on, and it takes the same place in line.
 - When nobody asks, he picks. It works alone too.
 

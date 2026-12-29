@@ -53,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 53;
+pub const VERSION: u16 = 54;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -272,6 +272,8 @@ pub enum ToServer {
     Slots(slots::Wish),
     /// To hear this one of `dj::SONGS` at the mall.
     Song(u8),
+    /// The same with a tip, so that he does it at once. Whoever gives it pays once `Room::dj` says that he took it.
+    Tip(dj::Favor),
     /// `Pong::server`, sent back at once. So the server measures by its own clock how good a connection is. Made-up
     /// ones don't count, and whoever sends none has a poor one.
     Echo(u64),
@@ -445,6 +447,8 @@ pub enum Notice {
     TooChatty,
     /// Whoever runs the server doesn't want it.
     NotHere,
+    /// DJ Mulligan didn't take a tip.
+    NoTip,
     /// There are more people in the lobby than can play it.
     TooMany,
     /// Not turned down: what was said about this player is written down.
@@ -460,6 +464,7 @@ impl Notice {
             Notice::ColorTaken => "Someone else has that color.",
             Notice::NotNow => "You can't do that right now.",
             Notice::NotHere => "That is not possible on this server.",
+            Notice::NoTip => "He didn't take the tip. You keep your points.",
             Notice::TooMany => "Up to four can play that together.",
             Notice::Reported(_) => "Reported.",
             Notice::TooChatty => "That was a lot at once. Wait a moment.",
@@ -1449,7 +1454,7 @@ mod tests {
             hole: Some([cards::Card(51); 2]),
             settled: vec![cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }; cards::SETTLED],
             slots: vec![slots::Play { player: u8::MAX, machine: sim::casino::DOLLAH as u8, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }), last: Some((u32::MAX, 36)), roll: Some(slots::Roll { hits: 2, at: 9, from: 8, hard: true, until: u32::MAX }) }; MAX_PLAYERS],
-            dj: Some(dj::Show { now: dj::Wish { song: 9, player: u8::MAX }, since: u32::MAX, next: vec![dj::Wish { song: 9, player: u8::MAX }; MAX_PLAYERS] }),
+            dj: Some(dj::Show { now: dj::Wish { song: 9, player: u8::MAX }, quiet: true, since: u32::MAX, tip: Some(dj::Tip { player: u8::MAX, favor: dj::Favor::Play(9), at: u32::MAX }), next: vec![dj::Wish { song: 9, player: u8::MAX }; MAX_PLAYERS] }),
             closes: true,
             poker: Some(poker::Table {
                 last: vec![(u8::MAX, cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }); 3 * MAX_PLAYERS],

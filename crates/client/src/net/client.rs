@@ -392,6 +392,7 @@ impl Client {
             Request::Poker(wish) => return self.send(ToServer::Poker(*wish)),
             Request::Slots(wish) => return self.send(ToServer::Slots(*wish)),
             Request::Song(song) => return self.send(ToServer::Song(*song)),
+            Request::Tip(favor) => return self.send(ToServer::Tip(*favor)),
             Request::GoOn(hole) => return self.send(ToServer::GoOn(*hole)),
             Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
             Request::Alone(..) => Enter::Create { name: String::new(), password: Password::default() },
@@ -603,6 +604,7 @@ impl Client {
                         }
                     }
                     ToClient::Notice(Notice::Reported(about)) => session.reported.push(about),
+                    ToClient::Notice(Notice::NoTip) => session.no_tip = true,
                     ToClient::Notice(notice) => {
                         session.error = Some(notice.text().into());
                         // It may have been one of these that can't be.

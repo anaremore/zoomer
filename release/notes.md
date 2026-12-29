@@ -12,6 +12,7 @@
 - A bobblehead on a motorcycle stands on the speedometer, where nothing gets in its way.
 - The car no longer blinks off for a moment when you get in.
 - The school bus has a wide mirror above the driver, and no more sky along the edge of its roof.
+- Tip DJ Mulligan 250 style points and your song plays right away. For 1,000 he stops for two minutes.
 
 ## Downloads
 

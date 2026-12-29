@@ -84,7 +84,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   says under `[phil]` in `people/lines.txt`. Nothing of it is sent. To see one: `job=2,1` in a list of postcards.
 - DJ Mulligan's songs are `SONGS` in `crates/protocol/src/dj.rs`, with their lengths, and `music/mall/mall1.ogg` is the first one. Another one goes
   at the end of both, and a test compares the lengths. The server keeps the line (`crates/server/src/rooms/dj.rs`), and the list to pick from is
-  `crates/client/src/lot/dj.rs`. To see it: `dj=2` in a list of postcards.
+  `crates/client/src/lot/dj.rs`. The prices of a tip and the waits are in the first file too. The server only says which tip he took, and
+  the game of whoever gave it pays then. To see it: `dj=2 points=500` in a list of postcards, and `dj=1` to `dj=7` for the rest.
 - The Lucky Lie, the casino: `crates/sim/src/casino.rs` says what is solid, `crates/client/src/lot/casino` what it looks like. The rules of
   the games are in `crates/protocol/src/{cards,poker,slots}.rs`, the server deals in the files of the same names in `crates/server/src/rooms`, and
   `crates/client/src/lot/casino/table.rs` is the buttons and the money for all of them: `cargo run -- --net-alone --road 11 --race`.
