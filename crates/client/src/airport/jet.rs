@@ -203,6 +203,36 @@ pub fn parked(line: Airline) -> Shape {
     m
 }
 
+/// Four wheels on a short, thick leg under the right side. The belly has to be as high as it is, as cars go through below it,
+/// so the leg comes out of a housing that reaches down to meet it. All of it stays within what `sim` says is solid there.
+fn main_gear(m: &mut Shape, belly: Rgb, trim: Rgb) {
+    const AXLE: f32 = 0.78;
+    for z in [-0.82, 0.82] {
+        for x in [-0.215, 0.215] {
+            m.wheel(v(TRACK + x, AXLE, z), 0.78, 0.33, YELLOW);
+        }
+        m.rod(v(TRACK - 0.2, AXLE, z), v(TRACK + 0.2, AXLE, z), 0.16, 6, DARK);
+    }
+    m.bar(v(TRACK, AXLE + 0.02, -0.95), v(TRACK, AXLE + 0.02, 0.95), 0.17, 6, STEEL);
+    m.rod(v(TRACK, AXLE, 0.0), v(TRACK, 2.3, 0.0), 0.2, 8, STEEL);
+    m.bar(v(TRACK, 1.62, 0.0), v(TRACK, BELLY, 0.0), 0.33, 8, CREAM);
+    // A strut to the back.
+    m.rod(v(TRACK, 1.85, 0.1), v(TRACK, 3.4, 1.35), 0.13, 6, STEEL);
+    // The housing: wide where it leaves the body, and as narrow as the wheels below.
+    let ring = |y: f32, (x0, x1): (f32, f32), (z0, z1): (f32, f32)| -> Vec<Vec3> {
+        let (cx, cz) = (0.22 * (x1 - x0), 0.28 * (z1 - z0));
+        [(x0 + cx, z1), (x1 - cx, z1), (x1, z1 - cz), (x1, z0 + cz), (x1 - cx, z0), (x0 + cx, z0), (x0, z0 + cz), (x0, z1 - cz), (x0 + cx, z1)].map(|(x, z)| v(x, y, z)).to_vec()
+    };
+    let rows = [ring(2.75, (1.62, 2.38), (-0.75, 1.35)), ring(3.45, (1.56, 2.50), (-1.35, 2.0)), ring(BELLY + 0.75, (1.0, 2.75), (-2.6, 3.4))];
+    m.skin(&rows, |_, _| Some(belly));
+    let low = &rows[0];
+    for i in 1..low.len() - 2 {
+        m.tri(low[0], low[i + 1], low[i], DARK);
+    }
+    // Its door hangs on the outside.
+    slab(m, [v(2.42, 1.75, 0.62), v(2.42, 1.75, -0.62), v(2.52, 3.3, -0.95), v(2.52, 3.3, 0.95)], Vec3::X * 0.09, trim);
+}
+
 fn plane(line: Airline, says: &str) -> Shape {
     let [belly, trim, band] = line.colors();
     let middle = BELLY + THICK;
@@ -282,18 +312,19 @@ fn plane(line: Airline, says: &str) -> Shape {
     half.cube(v(ENGINE.0, 8.72, -2.4), v(0.42, 0.7, 4.2), CREAM);
     // The small wing on top of the fin.
     slab(&mut half, [v(0.0, 15.4, 11.6), v(0.0, 15.4, 15.8), v(6.6, 15.2, 16.0), v(6.6, 15.2, 14.0)], Vec3::NEG_Y * 0.34, trim);
-    // Two wheels one behind the other on each side, and two beside each other at the nose.
-    for z in [-0.82, 0.82] {
-        half.wheel(v(TRACK, 0.78, z), 0.78, 0.8, YELLOW);
-    }
-    half.rod(v(TRACK, 0.78, -0.82), v(TRACK, 0.78, 0.82), 0.14, 5, DARK);
-    half.rod(v(TRACK, 0.78, 0.0), v(1.5, BELLY + 0.8, 0.0), 0.2, 6, CREAM);
-    half.wheel(v(0.27, 0.72, -NOSE), 0.72, 0.42, YELLOW);
+    main_gear(&mut half, belly, trim);
+    half.wheel(v(0.27, 0.72, -NOSE), 0.72, 0.36, YELLOW);
+    // The doors of the nose wheel, one on each side.
+    slab(&mut half, [v(0.40, 2.35, -NOSE - 0.55), v(0.40, 2.35, -NOSE + 0.45), v(0.62, BELLY + 0.75, -NOSE + 0.85), v(0.62, BELLY + 0.75, -NOSE - 0.95)], Vec3::X * 0.09, belly);
     // Where the legs go once it flies.
     round(&mut half, v(1.75, BELLY + 1.12, 4.6), &[(0.0, 0.0), (0.6, 1.0), (1.05, 2.8), (1.05, 6.2), (0.6, 8.2), (0.0, 9.2)], 10, |_| belly);
     half.mirrored();
     m.add(&half, Transform::IDENTITY);
-    m.rod(v(0.0, 0.72, -NOSE), v(0.0, BELLY + 0.6, -NOSE), 0.18, 6, CREAM);
+    // It leans on a strut that goes up to the back.
+    m.rod(v(-0.3, 0.72, -NOSE), v(0.3, 0.72, -NOSE), 0.13, 6, DARK);
+    m.rod(v(0.0, 0.72, -NOSE), v(0.0, 2.2, -NOSE), 0.15, 8, STEEL);
+    m.bar(v(0.0, 1.75, -NOSE), v(0.0, BELLY + 0.9, -NOSE), 0.27, 8, CREAM);
+    m.rod(v(0.0, 2.1, -NOSE), v(0.0, BELLY + 0.4, -NOSE + 2.1), 0.12, 6, STEEL);
 
     let (low, high) = (8.6, 15.1);
     slab(&mut m, [v(0.27, low, 15.0), v(0.27, low, 5.2), v(0.27, high, 11.3), v(0.27, high, 15.9)], Vec3::NEG_X * 0.54, trim);
