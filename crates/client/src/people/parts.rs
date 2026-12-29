@@ -8,7 +8,7 @@
 use bevy::prelude::*;
 
 use super::{
-    Character, Slot, glasses::{self, Living}, moves,
+    Character, Slot, cast, fine, glasses::{self, Living}, moves,
     rig::{
         ARMS, Frame, JOINTS, Joint, LEGS, Pose, aeroplane, bow, chicken, fist_pump, guitar, moonwalk, robot,
         slow_clap, sprinkler,
@@ -232,6 +232,9 @@ static HAIR: [Part; 6] = [
         loft(kit.head(), &tail, 7, |_, _| color);
     }),
     part("mullet", "Mullet", ["blond", ""], |kit, color, _| {
+        if kit.fine {
+            return fine::mullet(kit, color);
+        }
         kit.hair_cap(color);
         kit.hair_back(0.13, color);
         let back = [(-0.06, 0.09, 0.025, 0.115), (0.05, 0.115, 0.05, 0.1), (0.17, 0.125, 0.07, 0.075)];
@@ -242,6 +245,9 @@ static HAIR: [Part; 6] = [
 static FACES: [Part; 5] = [
     part("clean", "Clean shaven", ["", ""], |_, _, _| {}),
     part("moustache", "Moustache", ["brown", ""], |kit, color, _| {
+        if kit.fine {
+            return fine::tuft(kit, &[(0.0, 0.157, 0.014), (0.030, 0.153, 0.015), (0.054, 0.141, 0.013), (0.068, 0.131, 0.007)], 0.006, color);
+        }
         for side in [-1.0, 1.0] {
             let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
             let m = kit.head();
@@ -249,6 +255,9 @@ static FACES: [Part; 5] = [
         }
     }),
     part("handlebar", "Handlebar", ["brown", ""], |kit, color, _| {
+        if kit.fine {
+            return fine::tuft(kit, &[(0.0, 0.154, 0.015), (0.036, 0.149, 0.014), (0.072, 0.141, 0.011), (0.096, 0.152, 0.008), (0.107, 0.178, 0.004)], 0.007, color);
+        }
         for side in [-1.0, 1.0] {
             let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
             let m = kit.head();
@@ -257,6 +266,9 @@ static FACES: [Part; 5] = [
         }
     }),
     part("beard", "Full beard", ["brown", ""], |kit, color, _| {
+        if kit.fine {
+            return fine::beard(kit, color);
+        }
         let m = kit.head();
         let rings = [(0.01, 0.045, 0.045, -0.05), (0.05, 0.095, 0.105, -0.03), (0.11, 0.13, 0.133, -0.02), (0.165, 0.132, 0.128, -0.018)];
         loft(m, &rings, 10, |_, _| color);
@@ -265,6 +277,9 @@ static FACES: [Part; 5] = [
         m.cube(v(0.0, 0.132, -0.15), v(0.05, 0.012, 0.012), 0x4A2430);
     }),
     part("scowl", "Scowl", ["brown", ""], |kit, color, _| {
+        if kit.fine {
+            return fine::tuft(kit, &[(0.016, 0.256, 0.010), (0.050, 0.270, 0.012), (0.086, 0.284, 0.010)], 0.004, color);
+        }
         for side in [-1.0, 1.0] {
             let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
             slab(kit.head(), side, [p(0.012, 0.243, -0.153), p(0.088, 0.272, -0.133), p(0.086, 0.297, -0.133), p(0.012, 0.268, -0.153)], color);
@@ -298,6 +313,9 @@ static HATS: [Part; 11] = [
     })
     .covers(Cover::All),
     part("crown", "Crown", ["amber", "teal"], |kit, color, jewel| {
+        if kit.fine {
+            return fine::crown(kit, color, jewel);
+        }
         let m = kit.head();
         loft(m, &[(0.315, 0.142, 0.15, 0.0), (0.375, 0.152, 0.16, 0.0)], 14, |_, _| color);
         for i in 0..7 {
@@ -420,6 +438,9 @@ static GLASSES: [Part; 17] = [
 
 static TOPS: [Part; 8] = [
     part("polo", "Polo shirt", ["teal", "cream"], |kit, color, trim| {
+        if kit.fine {
+            return fine::polo(kit, color, trim);
+        }
         kit.shirt(|_, _| color);
         kit.sleeves(0.72, color);
         for (arm, .., side) in ARMS {
@@ -499,6 +520,10 @@ static TOPS: [Part; 8] = [
         kit.collar(shirt);
         let frame = kit.frame;
         for t in [0.2, 0.42] {
+            if kit.fine {
+                fine::hoop(kit, (t, t + 0.08), 0.007, SHINE);
+                continue;
+            }
             let (a, b) = (girth(&frame, t), girth(&frame, t + 0.08));
             let y = |t: f32| frame.torso * t;
             let rings = [(y(t), a.0 + 0.02, a.1 + 0.02, 0.0), (y(t + 0.08), b.0 + 0.02, b.1 + 0.02, 0.0)];
@@ -598,6 +623,9 @@ static BOTTOMS: [Part; 5] = [
         }
     }),
     part("shorts", "Shorts", ["olive", "tan"], |kit, color, belt| {
+        if kit.fine {
+            return fine::shorts(kit, color, belt);
+        }
         kit.seat(color, belt);
         let (len, r) = (kit.frame.thigh, kit.frame.leg_radius);
         for (leg, _, _, side) in LEGS {
@@ -682,6 +710,9 @@ static SHOES: [Part; 6] = [
         }
     }),
     part("flippers", "Flippers", ["amber", "ink"], |kit, color, strap| {
+        if kit.fine {
+            return fine::flippers(kit, color, strap);
+        }
         for (_, _, foot, side) in LEGS {
             let m = kit.limb(foot);
             shoe(m, color, color);
@@ -716,6 +747,10 @@ static GLOVES: [Part; 5] = [
     part("driving", "Driving gloves", ["brown", ""], |kit, color, _| {
         let skin = kit.skin;
         for (_, _, hand, side) in ARMS {
+            if kit.fine {
+                fine::glove(kit, side, color, skin);
+                continue;
+            }
             kit.glove(side, color);
             let m = kit.limb(hand);
             // Bare fingertips and an opening on the back.
@@ -779,6 +814,12 @@ pub struct Kit {
     pub skin: Rgb,
     /// There is a hat over the top of the hair.
     pub tucked: bool,
+    /// Which hands have gloves on.
+    pub gloved: Cover,
+    /// Made the way of `fine`. Only King Doug is, until the others are.
+    pub fine: bool,
+    /// With hands that hold on to something.
+    pub shut: bool,
 }
 
 /// How they are built.
@@ -791,29 +832,65 @@ pub fn frame(it: &Character) -> Frame {
 
 /// That, and a shape for every joint.
 pub fn build(it: &Character) -> (Frame, [Shape; JOINTS]) {
-    let frame = frame(it);
+    made(it, cast::CAST[it.voice as usize].key == "doug", false)
+}
+
+/// Whether somebody has fingers, and not only mittens.
+pub fn has_fingers(it: &Character) -> bool {
+    cast::CAST[it.voice as usize].key == "doug" && it.part(Slot::Gloves).key != "boxing"
+}
+
+/// Hands that are shut around something, left and right, of whoever has fingers.
+pub fn fists(it: &Character) -> Option<[Shape; 2]> {
+    has_fingers(it).then(|| {
+        let (_, mut limbs) = made(it, true, true);
+        ARMS.map(|(_, _, hand, _)| std::mem::take(&mut limbs[hand as usize]))
+    })
+}
+
+fn made(it: &Character, fine: bool, shut: bool) -> (Frame, [Shape; JOINTS]) {
     let mut kit = Kit {
-        frame,
+        frame: frame(it),
         limbs: std::array::from_fn(|_| Shape::new()),
         skin: it.paint(Slot::Skin, 0),
         tucked: it.part(Slot::Hat).cover == Cover::All,
+        gloved: it.part(Slot::Gloves).cover,
+        fine,
+        shut,
     };
-    kit.bare();
+    if fine {
+        fine::head(&mut kit, it.part(Slot::Face).key == "beard");
+        fine::limbs(&mut kit);
+    } else {
+        kit.bare();
+    }
     if it.part(Slot::Face).key != "scowl" {
-        for side in [-1.0, 1.0] {
-            kit.on_face(side * 0.05, 0.266, (0.046, 0.013), dim(it.paint(Slot::Hair, 0), 0.8));
+        let color = dim(it.paint(Slot::Hair, 0), 0.8);
+        if fine {
+            fine::brows(&mut kit, color);
+        } else {
+            for side in [-1.0, 1.0] {
+                kit.on_face(side * 0.05, 0.266, (0.046, 0.013), color);
+            }
         }
     }
     for slot in Slot::ALL {
         if let Make::Draw(draw) = it.part(slot).make {
+            let from = kit.head().count();
             draw(&mut kit, it.paint(slot, 0), it.paint(slot, 1));
+            if fine && matches!(slot, Slot::Hat | Slot::Glasses) {
+                fine::fit(&mut kit, from);
+            }
         }
+    }
+    if fine {
+        kit.limbs.iter_mut().for_each(Shape::soften);
     }
     (kit.frame, kit.limbs)
 }
 
 /// Height, half width, half depth, and how far back its middle is.
-type Ring = (f32, f32, f32, f32);
+pub(super) type Ring = (f32, f32, f32, f32);
 
 pub(super) fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
@@ -880,7 +957,7 @@ fn shoe(m: &mut Shape, color: Rgb, sole: Rgb) {
 }
 
 /// Half width and half depth of the torso, from the waist (0) to the shoulders (1).
-fn girth(frame: &Frame, t: f32) -> (f32, f32) {
+pub(super) fn girth(frame: &Frame, t: f32) -> (f32, f32) {
     let (w, c) = (frame.waist, frame.chest);
     let steps = [(0.0, w), (0.35, (w.0 * 1.02, w.1 * 1.03)), (0.75, c), (1.0, (c.0 * 0.9, c.1 * 0.7))];
     for pair in steps.windows(2) {
@@ -894,6 +971,11 @@ fn girth(frame: &Frame, t: f32) -> (f32, f32) {
 }
 
 impl Kit {
+    /// How far a belly stands out over the chest, in meters.
+    pub(super) fn belly(&self) -> f32 {
+        (self.frame.waist.1 - self.frame.chest.1).max(0.0)
+    }
+
     pub fn limb(&mut self, joint: Joint) -> &mut Shape {
         &mut self.limbs[joint as usize]
     }
@@ -951,12 +1033,18 @@ impl Kit {
 
     /// A flat mark on the front of the head.
     fn on_face(&mut self, x: f32, y: f32, size: (f32, f32), color: Rgb) {
+        if self.fine {
+            return fine::mark(self, (x, y), size, color);
+        }
         let z = -0.139 * (1.0 - (x / 0.128).powi(2)).max(0.0).sqrt();
         self.head().cube(v(x, y, z), v(size.0, size.1, 0.012), color);
     }
 
     /// Hair on top of the head, or the edge of it under a hat.
     fn hair_cap(&mut self, color: Rgb) {
+        if self.fine {
+            return fine::cap(self, color);
+        }
         let tucked = self.tucked;
         let full = [(0.285, 0.134, 0.147, 0.004), (0.35, 0.128, 0.14, 0.004), (0.392, 0.07, 0.08, 0.004)];
         let rings = if tucked { &full[..1] } else { &full[..] };
@@ -967,6 +1055,9 @@ impl Kit {
 
     /// Hair round the back and sides, down to this height.
     fn hair_back(&mut self, low: f32, color: Rgb) {
+        if self.fine {
+            return fine::back(self, low, color);
+        }
         let rings = [(low, 0.108, 0.095, 0.045), (low + 0.06, 0.134, 0.115, 0.035), (0.295, 0.137, 0.12, 0.034)];
         loft(self.head(), &rings, 12, |_, _| color);
     }
@@ -983,6 +1074,9 @@ impl Kit {
 
     /// The torso in 8 rows and 14 sides, and round shoulders.
     fn shirt(&mut self, color: impl Fn(usize, usize) -> Rgb) {
+        if self.fine {
+            return fine::shirt(self, 14, color);
+        }
         let f = self.frame;
         // Tucked in, and not just as wide as the trousers there: both would shine through each other.
         let mut rings: Vec<Ring> = vec![(-0.05, f.waist.0 - 0.012, f.waist.1 - 0.012, 0.0)];
@@ -997,6 +1091,9 @@ impl Kit {
 
     /// Sleeves this far down the upper arm.
     fn sleeves(&mut self, share: f32, color: Rgb) {
+        if self.fine {
+            return fine::sleeves(self, share, color);
+        }
         let (len, r) = (self.frame.arm, self.frame.arm_radius);
         for (arm, ..) in ARMS {
             let m = self.limb(arm);
@@ -1006,6 +1103,9 @@ impl Kit {
     }
 
     fn long_sleeves(&mut self, color: Rgb) {
+        if self.fine {
+            return fine::long_sleeves(self, color);
+        }
         let (len, r) = (self.frame.forearm, self.frame.arm_radius);
         for (_, forearm, ..) in ARMS {
             let m = self.limb(forearm);
@@ -1015,6 +1115,9 @@ impl Kit {
     }
 
     fn collar(&mut self, color: Rgb) {
+        if self.fine {
+            return fine::collar(self, color);
+        }
         let y = self.frame.torso;
         let rings = [(y - 0.01, 0.098, 0.092, 0.0), (y + 0.05, 0.076, 0.074, 0.0)];
         loft(self.limb(Joint::Torso), &rings, 12, |_, _| color);
@@ -1022,6 +1125,9 @@ impl Kit {
 
     /// Something flat on the chest: how far to the side, and how far up from the waist.
     fn badge(&mut self, x: f32, t: f32, size: (f32, f32), color: Rgb) {
+        if self.fine {
+            return fine::badge(self, x, t, size, color);
+        }
         let (rx, rz) = girth(&self.frame, t);
         let z = -(rz + 0.008) * (1.0 - (x / rx).powi(2)).max(0.0).sqrt();
         let y = self.frame.torso * t;
@@ -1029,12 +1135,18 @@ impl Kit {
     }
 
     fn button(&mut self, x: f32, t: f32, size: f32, color: Rgb) {
+        if self.fine {
+            return fine::button(self, x, t, size, color);
+        }
         let (_, rz) = girth(&self.frame, t);
         let y = self.frame.torso * t;
         self.limb(Joint::Torso).cube(v(x, y, -rz - 0.014), v(size, size, 0.02), color);
     }
 
     fn bow_tie(&mut self, color: Rgb) {
+        if self.fine {
+            return fine::bow_tie(self, color);
+        }
         let at = v(0.0, self.frame.torso + 0.005, -0.112);
         let m = self.limb(Joint::Torso);
         m.cube(at, v(0.026, 0.028, 0.03), color);
@@ -1045,6 +1157,9 @@ impl Kit {
 
     /// The hips and a belt.
     fn seat(&mut self, color: Rgb, belt: Rgb) {
+        if self.fine {
+            return fine::seat(self, color, belt);
+        }
         let w = self.frame.waist;
         let r = self.frame.leg_radius;
         let m = self.limb(Joint::Hips);
@@ -1059,6 +1174,9 @@ impl Kit {
     }
 
     fn trousers(&mut self, color: impl Fn(usize, usize) -> Rgb) {
+        if self.fine {
+            return fine::trousers(self, color);
+        }
         const ROWS: usize = 4;
         let (thigh, shin, r) = (self.frame.thigh, self.frame.shin, self.frame.leg_radius);
         for (leg, calf, ..) in LEGS {
@@ -1080,11 +1198,29 @@ impl Kit {
 
     /// Covers one hand.
     fn glove(&mut self, side: f32, color: Rgb) {
+        if self.fine {
+            return fine::glove(self, side, color, color);
+        }
         let r = self.frame.arm_radius;
         let (.., hand, _) = ARMS[usize::from(side > 0.0)];
         let m = self.limb(hand);
         m.sphere(v(0.0, -0.06, 0.0), v(0.037, 0.074, 0.051), (6, 8), |_, _| color);
         m.sphere(v(-side * 0.008, -0.045, -0.047), v(0.02, 0.039, 0.022), (4, 6), |_, _| color);
         tube(m, (-0.02, 0.03), (r * 0.8, r * 0.86), color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many triangles everybody has, limb by limb.
+    #[test]
+    #[ignore]
+    fn what_people_cost() {
+        for (who, it) in cast::CAST.iter().enumerate() {
+            let all = [false, true].map(|fine| made(&cast::look(who), fine, false).1.map(|limb| limb.triangles()));
+            println!("{}: {:?}, {:?}", it.name, all.map(|all| all.iter().sum::<usize>()), all[1]);
+        }
     }
 }

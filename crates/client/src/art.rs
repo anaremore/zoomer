@@ -637,6 +637,30 @@ impl Shape {
         }
     }
 
+    /// Moves all corners after the first `from`, and leaves the way their faces look as it is.
+    pub fn shift(&mut self, from: usize, to: impl Fn(Vec3) -> Vec3) {
+        self.positions.iter_mut().skip(from).for_each(|p| *p = to(*p));
+    }
+
+    /// Shades flat faces as one round thing wherever they meet at less than about 42 degrees. Real edges stay.
+    pub fn soften(&mut self) {
+        let spot = |p: Vec3| (p * 5000.0).round().as_ivec3();
+        let flat: Vec<Option<Vec3>> = self.faces().map(|f| (f.normals[0] == f.normals[1] && f.normals[1] == f.normals[2]).then(|| (f.at[1] - f.at[0]).cross(f.at[2] - f.at[0]))).collect();
+        let mut near: HashMap<IVec3, Vec<Vec3>> = HashMap::new();
+        for (i, p) in self.positions.iter().enumerate() {
+            if let Some(way) = flat[i / 3] {
+                near.entry(spot(*p)).or_default().push(way);
+            }
+        }
+        for (i, (p, normal)) in self.positions.iter().zip(&mut self.normals).enumerate() {
+            if flat[i / 3].is_some() {
+                let own = *normal;
+                let all: Vec3 = near[&spot(*p)].iter().filter(|way| way.normalize_or_zero().dot(own) > 0.74).sum();
+                *normal = all.normalize_or(own);
+            }
+        }
+    }
+
     /// Colors all corners after the first `from` by where they are, so that one color runs into the next.
     pub fn shaded(&mut self, from: usize, by: impl Fn(Vec3) -> Rgb) {
         for (color, at) in self.colors.iter_mut().zip(&self.positions).skip(from) {

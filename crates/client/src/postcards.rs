@@ -6,6 +6,8 @@
 //! - `race`, `rain`, `hud` (everything on the glass), `calm` (less motion blur), `metric`,
 //!   `talk` (with what people say) and `brutal` (the damage of that name)
 //! - `road=1 seed=7 traffic=1 car=0 driver=0 wear=gold,flames view=2`: as in the switches of the game
+//! - `dressed=hat=cone;top=robe`: what the driver wears instead of their own things, as in the settings file
+//! - `poised`: who stands there doesn't breathe or look around, to compare two pictures of them
 //! - `any`: on the putting course, any car instead of the golf cart
 //! - `at=900`: where on the road it begins, in meters. Without it the car stands on the grid.
 //! - `after=6`: seconds to drive before the picture, and `clip=3`: seconds of film instead of one picture
@@ -89,7 +91,7 @@ use crate::{
     net::{Player, Remote, Request, Room, Session, Status},
     offscreen::Canvas,
     lot::{dj::Dj, jobs::Jobs},
-    people::{Slot, barks::{Barks, Who}, cast},
+    people::{Character, Slot, barks::{Barks, Who}, cast},
     scene::Still,
     settings::{Settings, View},
     shop,
@@ -115,11 +117,13 @@ struct Card {
     empty: bool,
     talk: bool,
     brutal: bool,
+    poised: bool,
     road: u8,
     seed: u64,
     traffic: usize,
     car: u8,
     driver: usize,
+    dressed: String,
     wear: String,
     view: i32,
     taken: Option<(String, u32)>,
@@ -231,11 +235,13 @@ impl Card {
                 "bass" => c.bass = value.split(',').map(number).collect::<Result<_, _>>()?,
                 "does" => c.does = value.into(),
                 "brutal" => c.brutal = true,
+                "poised" => c.poised = true,
                 "road" => c.road = number(value)?,
                 "seed" => c.seed = number(value)?,
                 "traffic" => c.traffic = number(value)?,
                 "car" => c.car = number(value)?,
                 "driver" => c.driver = number(value)?,
+                "dressed" => c.dressed = value.into(),
                 "wear" => c.wear = value.replace(',', " "),
                 "view" => c.view = number(value)?,
                 "taken" => {
@@ -786,8 +792,9 @@ fn take(
         return;
     };
     if frame == 0 {
+        crate::people::rig::POISED.store(card.poised, std::sync::atomic::Ordering::Relaxed);
         settings.car = CarKind::from_index(card.car);
-        settings.driver = cast::look(card.driver);
+        settings.driver = Character::from_text(&format!("{};{}", cast::look(card.driver).to_text(), card.dressed));
         settings.looks = default();
         settings.view = View::Chase.step(card.view);
         settings.units = if card.metric { crate::settings::Units::Metric } else { crate::settings::Units::Standard };

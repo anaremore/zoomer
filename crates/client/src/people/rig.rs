@@ -4,6 +4,8 @@
 //! People stand at the origin with their feet on y = 0 and face -z, like the cars.
 //! Every limb is drawn hanging down from its own joint.
 
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
 use bevy::{camera::visibility::RenderLayers, prelude::*};
 
 use super::{Character, Slot, glasses::Living, parts};
@@ -245,7 +247,11 @@ impl Pose {
 
 // ------------------------------------------------------------------- Poses
 
+/// Nobody breathes or looks around, so that pictures of the same card can be compared. See `poised` in `postcards.rs`.
+pub static POISED: AtomicBool = AtomicBool::new(false);
+
 pub fn idle(t: f32) -> Pose {
+    let t = if POISED.load(Relaxed) { 0.0 } else { t };
     let mut pose = Pose::default();
     let breath = (t * 1.9).sin();
     pose.hips.x = (t * 0.7).sin() * 0.012;
