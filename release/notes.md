@@ -1,25 +1,18 @@
 ## What is new
 
-- Every vehicle you can take from the road has an inside of its own: cars, wagons, campers, trucks, lowriders and all
-  that drives at the Movie Studio. Their colors go with the paint.
-- A new driver: Gus Woolly. He is handmade.
-- King Doug is the same king, only better made, and he holds on to the wheel.
-- The clock of the Woodie and the switches of the lowriders are built into the dashboard.
-- On a motorcycle your own chest no longer hides the handlebars. King Doug can see where he is going.
-- The Dashboard view shows your hands: on the handlebars of a motorcycle, and in a car when you look down.
-- Every motorcycle has mirrors of its own shape: round, teardrop, blade and six-sided.
-- The inside mirror of the cars is properly attached to the windshield.
-- A bobblehead on a motorcycle stands on the speedometer, where nothing gets in its way.
-- The car no longer blinks off for a moment when you get in.
-- The school bus has a wide mirror above the driver, and no more sky along the edge of its roof.
-- Tip DJ Mulligan 250 style points and your song plays right away. For 1,000 he stops for two minutes.
-- Look into a car from outside and you see its real inside, with the steering wheel on its column.
-- At a car meet the mouse wheel moves the camera closer or further away.
-- Friends can punch each other at a car meet too, if the lobby allows contact.
-- All drivers have new faces, and their mouths move while they talk.
+- All drivers have new faces, and their mouths move when they talk in voice chat.
 - Make a driver of your own from seven shapes of face, six kinds of eyes and 16 hairstyles.
 - The clothes have a real cut, and most of them come in three or four prints.
+- Everybody sees where the others look. Hands take hold of the steering wheel as it turns, and feet press the pedals.
+- Look into a car from outside and you see its real inside, with the steering wheel on its column.
 - New flames when you boost.
+- Tip DJ Mulligan 250 style points and your song plays right away. For 1,000 he stops for two minutes.
+- At a car meet the mouse wheel moves the camera closer or further away.
+- Friends can punch each other at a car meet too, if the lobby allows contact.
+- The casino no longer stops you after 2,000 lost points in an evening.
+- Gold gleams with small sharp stars.
+- A streak of paint fills up while the game gets ready.
+- A crashed motorcycle no longer shows a second speedometer.
 - Gus Sprinkles goes by Sunny Sprinkles now.
 
 ## Downloads
