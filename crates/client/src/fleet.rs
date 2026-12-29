@@ -248,6 +248,9 @@ const POLICE: Hull = Hull {
     bed: None,
 };
 
+/// By the window of the driver.
+pub const SEARCHLIGHT: Vec3 = Vec3::new(-0.86, 1.00, -0.66);
+
 /// Black and white saloon with a light bar, a push bar and a searchlight.
 pub fn police(paint: Rgb) -> Shape {
     let hull = &POLICE;
@@ -309,7 +312,7 @@ pub fn police(paint: Rgb) -> Shape {
     }
     m.cube(at, v(0.10, 0.10, 0.22), CHROME);
     // Searchlight by the driver's window, and aerials.
-    let light = v(-0.86, 1.00, -0.66);
+    let light = SEARCHLIGHT;
     m.bar(light - Vec3::Y * 0.14, light, 0.014, 5, CHROME);
     lamp(&mut m, light + Vec3::Z * -0.02, 0.065, true, 0xFFF6E4);
     m.rod(v(0.55, 0.86, 1.78), v(0.58, 1.75, 2.0), 0.007, 4, SEAL);
@@ -334,6 +337,9 @@ const PICKUP: Hull = Hull {
     hole: Some((0.87, -0.92, 0.70)),
     bed: Some((0.88, 2.48)),
 };
+
+/// Next to the windshield, from its foot to its tip.
+pub const AERIAL: (Vec3, Vec3) = (Vec3::new(0.86, 1.1, -1.0), Vec3::new(0.88, 2.0, -0.72));
 
 /// Tall farm truck with a real bed, a roll bar and lamps on top.
 pub fn pickup(paint: Rgb) -> Shape {
@@ -406,7 +412,7 @@ pub fn pickup(paint: Rgb) -> Shape {
     for x in [-0.46, 0.12] {
         m.rod(v(x, 1.16, -0.99), v(x + 0.38, 1.22, -0.88), 0.01, 4, RUBBER);
     }
-    m.rod(v(0.86, 1.1, -1.0), v(0.88, 2.0, -0.72), 0.007, 4, CHROME);
+    m.rod(AERIAL.0, AERIAL.1, 0.007, 4, CHROME);
     m
 }
 
@@ -701,8 +707,8 @@ pub fn bus(paint: Rgb) -> Shape {
     m.bar(v(0.0, 3.12, 3.4), v(0.98, 3.12, 3.4), 0.025, 6, CHROME);
     // Mirrors on arms, high up.
     housing(&mut m, v(1.41, 1.95, -4.89), BUS_MIRROR, 0.10, SEAL);
-    m.bar(v(1.14, 2.40, -4.74), v(1.41, 2.18, -4.89), 0.018, 5, SEAL);
-    m.bar(v(1.14, 1.55, -4.80), v(1.41, 1.73, -4.89), 0.018, 5, SEAL);
+    m.bar(v(1.08, 2.40, -4.67), v(1.41, 2.18, -4.89), 0.018, 5, SEAL);
+    m.bar(v(1.08, 1.55, -4.77), v(1.41, 1.73, -4.89), 0.018, 5, SEAL);
     // Lamps.
     lamp(&mut m, v(0.92, 0.95, -4.91), 0.14, true, LAMP);
     lamp(&mut m, v(0.92, 1.15, 4.90), 0.12, false, TAIL);

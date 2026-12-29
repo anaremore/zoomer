@@ -248,10 +248,25 @@ pub fn driven(kind: Kind, color: u32) -> Shape {
     if dark { it.opened(room(kind.car()).1, Cabin::of(kind, color, None).lining()) } else { it }
 }
 
+/// How far a point is from a line between two others.
+fn off(p: Vec3, (a, b): (Vec3, Vec3)) -> f32 {
+    p.distance(a.lerp(b, ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0)))
+}
+
 /// Takes the posts beside the windshield off a body. They are as wide as looks right from outside, and right in
 /// front of the driver, who has slim ones in the cabin instead. What is on the roof of a wagon goes with them, or its
-/// end would hang in the air over the windshield.
+/// end would hang in the air over the windshield. The searchlight of the police and the aerial of the pickup go right through
+/// the slim ones.
 pub fn front_posts(cabin: Cabin, body: &Shape) -> Option<(Shape, Shape)> {
+    if !has_front_posts(cabin) {
+        return None;
+    }
+    let light = crate::fleet::SEARCHLIGHT;
+    match cabin.kind {
+        CarKind::Police => return Some(body.split(|p| p.distance(light) < 0.11 || off(p, (light - Vec3::Y * 0.14, light)) < 0.016)),
+        CarKind::Pickup => return Some(body.split(|p| off(p, crate::fleet::AERIAL) < 0.010)),
+        _ => {}
+    }
     let (low, high, out) = windshield(cabin)?;
     // Those of a lowrider have the arms of its mirrors right behind them.
     let (deep, low, high) = match cabin.make {
@@ -263,6 +278,11 @@ pub fn front_posts(cabin: Cabin, body: &Shape) -> Option<(Shape, Shape)> {
         let z = p.z - (low.1 + (high.1 - low.1) * t);
         cabin.make == Make::Wagon && p.y > high.0 + 0.03 || p.y > low.0 - 0.025 && p.y < high.0 - 0.045 && (-0.06..deep).contains(&z) && p.x.abs() > 0.45 && p.x.abs() < out
     }))
+}
+
+/// Whether there is anything to take off. The carts of the film studio have nothing else in front.
+pub fn has_front_posts(cabin: Cabin) -> bool {
+    cabin.make != Make::Cart && (matches!(cabin.kind, CarKind::Police | CarKind::Pickup) || windshield(cabin).is_some())
 }
 
 /// Where the windshield begins and ends: how high, and how far ahead. Then how far out the posts are: the mirrors
@@ -556,7 +576,7 @@ fn woodie() -> Shape {
     coachwork(&mut m);
     m.cube(hull.on_side(0.08, 0.80) + Vec3::X * 0.03, Vec3::new(0.03, 0.03, 0.15), CHROME);
     hull.band(&mut m, (0.33, 0.47), 0.08, |z| z.abs() > 2.12, CHROME);
-    bodywork::mirror_from(&mut m, Vec3::new(0.76, 1.01, -0.55), Vec3::new(0.86, 1.16, -0.55), SEAFOAM);
+    bodywork::mirror_from(&mut m, Vec3::new(0.84, 1.025, -0.55), Vec3::new(0.86, 1.16, -0.55), SEAFOAM);
     // Big round eyes, and small round lights at the back.
     m.surface(Surface::Lit);
     bodywork::lamp(&mut m, Vec3::new(0.62, 0.70, -2.43), 0.15, true, LAMP);

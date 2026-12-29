@@ -267,7 +267,11 @@ pub fn body(kind: CarKind, paint: Rgb) -> Shape {
         CarKind::Dogleg => dogleg::body(paint),
         CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => rides::body(kind).unwrap_or_default(),
     };
-    if let Some(top) = fleet::windows(kind) {
+    // On the coupe all of it would be under the metal but for a speck in front of the posts, and on the other flat one most.
+    if let Some(mut top) = fleet::windows(kind).filter(|_| kind != CarKind::Coupe) {
+        if kind == CarKind::Muscle {
+            top.y.0 += 0.012;
+        }
         let mut half = Shape::new();
         top.seal(&mut half);
         half.mirrored();
@@ -523,22 +527,23 @@ fn panes(cabin: Cabin, w: f32) -> Panes {
         Some((a + (eye.y - y0) * lean, lean))
     };
     // Into the posts, but not out of them, and behind the glass.
-    const GLASS: f32 = 0.015;
+    const GLASS: f32 = 0.006;
     const POST: f32 = 0.022;
     if let Some(top) = cabin.top().or_else(|| fleet::windows(kind)) {
-        let (y, low, high) = (top.y, top.low, top.high);
+        let (y, low, high) = (bodywork::Top::ends(top.y), top.low, top.high);
         return Panes {
             glass: line((y.0, low.1 + GLASS - eye.z), (y.1, high.1 + GLASS - eye.z)),
             ends: line((y.0, low.0 - POST), (y.1, high.0 - POST)),
             bent: 0.0,
             round: 0.094,
-            belt: y.0 - eye.y,
+            belt: top.y.0 - eye.y,
         };
     }
     if let (Some(((y0, z0), (y1, z1), out)), Some(((high, _, _), _))) = (rides::windshield(cabin), roof(cabin)) {
+        let y = bodywork::Top::ends((y0, y1));
         return Panes {
-            glass: line((y0, z0 + GLASS - eye.z), (y1, z1 + GLASS - eye.z)),
-            ends: line((y0, out - 2.0 * POST), (y1, high - POST)),
+            glass: line((y.0, z0 + GLASS - eye.z), (y.1, z1 + GLASS - eye.z)),
+            ends: line((y.0, out - 2.0 * POST), (y.1, high - POST)),
             bent: 0.0,
             round: 0.08,
             belt: y0 - eye.y,
@@ -571,7 +576,7 @@ fn door_cards(cabin: Cabin, paint: Rgb, within: bool) -> Shape {
     m.indoors();
     // A golf cart has none.
     if kind != CarKind::GolfCart && !kind.is_bike() {
-        panels::doors(&mut m, cabin, paint, (-eye.x, kind.spec().half_width * 0.9), corner.map(|c| c - v(0.0, eye.y, eye.z)));
+        panels::doors(&mut m, cabin, paint, (-eye.x, kind.spec().half_width * 0.9), within, corner.map(|c| c - v(0.0, eye.y, eye.z)));
     }
     m
 }
@@ -591,6 +596,12 @@ fn built(cabin: Cabin, paint: Rgb, within: bool, driver: &seat::Weight) -> (Shap
     let front = hollow(cabin).filter(|_| open).map_or(-1.08, |h| (h.1 - eye.z).max(-1.08));
     if within {
         panels::build(&mut m, cabin, paint, (middle, w, front));
+        let wide = panels::reach(cabin, spec.half_width * 0.9);
+        let mut all: Vec<_> = m.take(|_| true);
+        for side in [-1.0, 1.0] {
+            all = kept(all, Vec3::X * -side, -wide - side * middle);
+        }
+        all.iter().for_each(|f| m.put(f));
     } else {
         // From outside it has to fill the room between the windshield and the posts, and not more.
         let panes = panes(cabin, w);
@@ -617,6 +628,8 @@ fn built(cabin: Cabin, paint: Rgb, within: bool, driver: &seat::Weight) -> (Shap
     }
     if !open && within && let Some(hole) = hollow(cabin) {
         let metal = if cabin.make == Make::Usual { body(kind, paint) } else { cabin.metal() };
+        // Without the posts of the body, which are not there for them.
+        let metal = rides::front_posts(cabin, &metal).map_or(metal, |parts| parts.1);
         panels::cowl(&mut m, cabin, &metal, hole, (eye, front));
     }
     m.add(&crate::people::rear::build(cabin, paint, within, driver), Transform::from_translation(-eye));

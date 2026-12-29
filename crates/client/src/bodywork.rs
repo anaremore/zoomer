@@ -415,11 +415,17 @@ impl Top {
             || (0..4).contains(&(side - SIDE_STEPS as i32))
     }
 
+    /// How high the posts begin and end, between a shoulder and a roof that high: they reach a little into both.
+    pub fn ends(y: (f32, f32)) -> (f32, f32) {
+        (y.0 - 0.02, y.1 - 0.05)
+    }
+
     /// All around the windows, from the body (0) to the roof (1).
     fn around(&self, t: f32, bow: f32) -> Vec<Vec3> {
         let l = |a: f32, b: f32| a + (b - a) * t;
         let ring = (l(self.low.0, self.high.0) + bow, l(self.low.1, self.high.1) - bow, l(self.low.2, self.high.2) + bow);
-        Self::ring(ring, l(self.y.0 - 0.02, self.y.1 - 0.05), 0.13)
+        let y = Self::ends(self.y);
+        Self::ring(ring, l(y.0, y.1), 0.13)
     }
 
     fn rows(&self) -> [Vec<Vec3>; 4] {
@@ -461,7 +467,12 @@ impl Top {
 
     /// A rubber line under the glass. It belongs to the body, or it would stay where it is when a door opens.
     pub fn seal(&self, m: &mut Shape) {
-        let seal = [self.around(0.0, 0.012), self.around(0.045, 0.012)];
+        self.line(m, 0.012);
+    }
+
+    /// The same for a body with a belt of its own there, which it only just looks out of.
+    fn line(&self, m: &mut Shape, out: f32) {
+        let seal = [self.around(0.0, out), self.around(0.045, out)];
         m.surface(Surface::Lit).skin(&seal, |_, _| Some(SEAL));
     }
 
@@ -661,7 +672,8 @@ pub fn coupe(paint: Rgb) -> Shape {
     hull.band(&mut m, (0.19, 0.30), 0.075, |z| z < -1.86, RUBBER);
     hull.band(&mut m, (0.20, 0.33), 0.05, |z| z > 1.86, RUBBER);
     hull.band(&mut m, (0.345, 0.375), 0.065, |z| z.abs() > 1.86, CHROME);
-    mirror(&mut m, v(0.88, 0.86, -0.34), paint);
+    // On the metal, which is higher than the door in here.
+    mirror_from(&mut m, v(0.825, 0.775, -0.34), v(0.88, 0.86, -0.34), paint);
     // Lamps, and slim indicators at the corners.
     lamp(&mut m, v(0.66, 0.60, -2.125), 0.085, true, LAMP);
     lamp(&mut m, v(0.44, 0.60, -2.165), 0.085, true, LAMP);
@@ -815,7 +827,7 @@ pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
     hull.band(&mut m, (0.53, 0.575), 0.012, |z| z.abs() < 0.92, if style % 2 == 0 { CHROME } else { SEAL });
     let bumper = if style % 3 == 0 { CHROME } else { SEAL };
     hull.band(&mut m, (0.34, 0.50), 0.07, |z| z.abs() > 1.86, bumper);
-    mirror(&mut m, v(0.84, 0.95, -0.66), paint);
+    mirror_from(&mut m, v(0.81, 0.87, -0.66), v(0.84, 0.95, -0.66), paint);
     // Lamps.
     m.cube(v(0.62, 0.65, -2.13), v(0.40, 0.17, 0.08), SEAL);
     m.glowing();
@@ -879,11 +891,12 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
         posts: &[0.03, 0.27, 0.51, 0.74],
         open: false,
     };
-    top.sides(&mut m, PAINT);
+    top.above(&mut m, PAINT);
+    top.line(&mut m, 0.004);
     top.roof(&mut m, PAINT);
     m.surface(Surface::Lit);
     // The wall between the tops of the windows and the roof.
-    hull.band(&mut m, (1.10, 1.185), 0.02, |_| true, PAINT);
+    hull.band(&mut m, (1.10, 1.185), 0.07, |_| true, PAINT);
     hull.seam(&mut m, -1.0, (0.05, 1.0));
     hull.seam(&mut m, 0.2, (0.05, 1.0));
     hull.band(&mut m, (0.38, 0.56), 0.07, |z| z.abs() > 2.3, CHROME);
@@ -895,7 +908,7 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     for z in [-1.18, 0.02] {
         m.cube(hull.on_side(z, 0.80) + Vec3::X * 0.012, v(0.035, 0.035, 0.17), CHROME);
     }
-    mirror_from(&mut m, v(0.83, 1.27, -2.08), v(0.93, 1.41, -2.08), SEAL);
+    mirror_from(&mut m, v(0.945, 1.18, -2.08), v(0.93, 1.41, -2.08), SEAL);
     lamp(&mut m, v(0.62, 0.84, -2.65), 0.13, true, LAMP);
     // Lamps at the back, three in a frame.
     m.cube(v(0.80, 0.90, 2.64), v(0.21, 0.42, 0.06), SEAL);
@@ -976,6 +989,8 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     let posts = &[0.02, 0.06, 0.10, 0.15, 0.19, 0.23, 0.27, 0.31, 0.35, 0.40, 0.44, 0.48];
     let top = Top { y: (1.73, 3.0), low: (1.14, -1.08, 1.16), high: (1.02, -0.66, 1.1), posts, open: false };
     top.sides(&mut cab, paint);
+    // It is wider than the shoulder there, so the line has an underside.
+    cab.skin(&[top.around(0.0, -0.07), top.around(0.0, 0.012)], |_, _| Some(SEAL));
     top.roof(&mut cab, paint);
     cab.surface(Surface::Lit);
     CAB.seam(&mut cab, -0.72, (0.1, 1.0));
