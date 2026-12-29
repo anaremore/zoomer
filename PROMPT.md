@@ -978,6 +978,8 @@ In this order, after the first release:
   driver and the letters on the plate are the player's, and the same in all of them.
 - Decided: next to the ready-made colors there is one wheel to mix any plain color, bought once for all cars and clothes. The
   red of tail lights and the pink of the ball aren't on it, and the server sees to that too.
+- Decided: tuning is Height and Camber, for looks only. It is free, each car has its own, and friends see it. Every car goes as
+  low as it can without a tire going through the metal. No engine parts.
 - Some things are earned and not sold, such as the gold paint for the best ten on a leaderboard of the week.
   The shop says what to do for them and how far it is. They are for good, and only for looks,
   so only the game itself counts. Bots are nobody to beat, and what the computer drives counts for nothing.

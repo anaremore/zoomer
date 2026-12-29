@@ -17,7 +17,7 @@ Until a server is chosen there is nobody to meet.
 | To | What | When |
 | --- | --- | --- |
 | GitHub | A question for the newest version. It has nothing in it about you, though GitHub sees your IP address as any website does. | Soon after the start and every 6 hours, never during a round. Settings, Player, "Look for newer versions" turns it off. |
-| The server you chose | Your name, car, looks with the colors you mixed, and plate, where you drive and which way your view is turned, results, your bets in the casino, chat, and your voice if you turned it on | While you play with others |
+| The server you chose | Your name, car and how it is tuned, looks with the colors you mixed, and plate, where you drive and which way your view is turned, results, your bets in the casino, chat, and your voice if you turned it on | While you play with others |
 | The same server | Rounds you play alone, signed by your game, with your name | When such a round starts or ends. Settings, Player, "You on the leaderboards" hides your name or keeps you off them. |
 | The same server | A question for this week's traffic and for the best results on a course, with your player ID so that it finds your row | When you open the leaderboards |
 | The same server | Whom you report, and why | When you choose "Report" and a reason |

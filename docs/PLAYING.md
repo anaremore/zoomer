@@ -89,6 +89,16 @@ The last 800 m of this course are a runway, and a jet lands on it every 24 secon
 Before that, the belt in the baggage hall carries cars and balls along the middle, and the suitcases on it are in the way. On the
 apron a jet engine blows across the road from the left every 12 seconds. It moves a ball in the air a lot more than a car.
 
+## Tuning
+
+"Tuning" is right under the car, where you choose it and in the shop. It is free, and each car remembers its own:
+
+- **Height:** Stock, Low or Slammed, which is as low as that car goes without a tire touching the metal.
+- **Camber:** how far the wheels lean in at the top: Stock, Some or Lots.
+
+It is only for looks. The car drives the same, and the others see it. The Shot Caller already sits as low as it goes, so it has
+only camber, and there is nothing to tune on a motorcycle.
+
 ## Style points
 
 They buy things in the shop, and nothing in there makes you faster, except that a bike rides like a bike. What you buy fits

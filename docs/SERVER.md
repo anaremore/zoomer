@@ -316,7 +316,8 @@ platform and is never sent.
 - A driver's look is a few bytes that only the game understands. It goes out on joining
   and after a change of clothes, along with the rest of the room. Colors that somebody mixed are apart from those bytes
   (`Dyes` in `protocol/src/dye.rs`), and the server looks at them: one that nobody may have, such as the red of tail
-  lights, becomes the nearest that is allowed before anybody sees it.
+  lights, becomes the nearest that is allowed before anybody sees it. How the car stands (`Tune`) goes with it, as two
+  small numbers that the server brings back into their range.
 - How good a connection is, for the icon in the lobby, is measured by the server alone: the game sends the time in every
   pong straight back (`Echo`), and the server looks at its own clock. Everybody hears of it only when a step changes.
   Nothing else goes by it. Contact between cars has a measure of its own (`server/src/contact.rs`).
