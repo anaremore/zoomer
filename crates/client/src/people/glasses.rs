@@ -205,8 +205,6 @@ pub fn monocle(kit: &mut Kit, gold: Rgb, _: Rgb) {
         m.rod(last, at, 0.0042, 5, if i % 2 == 0 { gold } else { dim(gold, 0.75) });
         last = at;
     }
-    // One brow is always up.
-    kit.head().cube(v(EYE.0, 0.284, -0.140), v(0.056, 0.013, 0.014), 0x3A2A33);
 }
 
 /// Nobody will ever know who it is.

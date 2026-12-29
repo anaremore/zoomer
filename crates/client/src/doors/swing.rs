@@ -35,7 +35,7 @@ pub struct Swung;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Doors>()
-        .add_systems(Update, (follow, hang).chain().in_set(Swung).in_set(Cast).after(Draw).after(view::Remotes).before(crate::foot::Figures));
+        .add_systems(Update, (follow, hang, take_along).chain().in_set(Swung).in_set(Cast).after(Draw).after(view::Remotes).before(crate::foot::Figures));
 }
 
 /// Seconds in which a door shuts that nobody holds.
@@ -427,9 +427,19 @@ impl Recipe {
         let lost = self.damage.step(part) >= 2;
         let whole = self.damage.is_whole();
         let size = kind.size();
+        let cabin = Cabin::of(kind, color, self.club);
+        let usual = if on_the_road { cabin.paint } else { paint };
+        let (vacant, cards) = seat::vacant_by_doors(cabin, usual, if on_the_road { Wear::default() } else { wear });
+        let in_the_car = |m: &Shape| {
+            let mut it = Shape::new();
+            it.add(m, cabin.frame());
+            it
+        };
+        let [left, right] = &cards;
+        let (card, other) = if self.want.left { (in_the_car(left), in_the_car(right)) } else { (in_the_car(right), in_the_car(left)) };
         let open = |shape: Shape, tires: bool| {
             let bent = if whole { shape.clone() } else { wear::bent(&shape, kind, &self.damage, tires) };
-            let mut it = cut(&bent, &self.door, side);
+            let mut it = cut(&bent, &self.door, side, &card);
             if !whole {
                 wear::hang_all(&mut it.rest, &shape, size, &self.damage);
             }
@@ -441,10 +451,11 @@ impl Recipe {
         let low = if self.club.is_some() { crew::LOWER } else { 0.0 };
         footwell(&mut frame, &self.door, side, floors.0 - low, floors.1 - low);
         let inside = (!kind.is_legend()).then(|| {
-            let cabin = Cabin::of(kind, color, self.club);
-            let usual = if on_the_road { cabin.paint } else { paint };
-            let mut inside = Shape::new();
-            inside.add(&seat::vacant_close(cabin, usual, if on_the_road { Wear::default() } else { wear }), cabin.frame());
+            let mut inside = in_the_car(&vacant);
+            inside.add(&other, default());
+            if lost {
+                inside.add(&card, default());
+            }
             inside
         });
         Made {
@@ -643,6 +654,21 @@ fn hang(
     }
 }
 
+/// The inner side of a door that is open is drawn on that door, and not in the car.
+fn take_along(doors: Res<Doors>, mut cards: Query<(&seat::Card, &ChildOf, &mut Visibility)>, parents: Query<&ChildOf>, mut any: Local<bool>) {
+    let open: Vec<(Entity, f32)> = doors.swings.values().filter_map(|s| s.rig.as_ref().filter(|r| !r.leaves.is_empty()).map(|r| (r.on, s.side))).collect();
+    if open.is_empty() && !*any {
+        return;
+    }
+    *any = !open.is_empty();
+    for (card, on, mut seen) in &mut cards {
+        // It is in the car, or in the room that is in there.
+        let car = [Some(on.parent()), parents.get(on.parent()).ok().map(ChildOf::parent)];
+        let gone = open.iter().any(|(it, side)| *side == card.0 && car.contains(&Some(*it)));
+        seen.set_if_neq(if gone { Visibility::Hidden } else { Visibility::Inherited });
+    }
+}
+
 /// The catch when it opens, and the thump when it falls shut.
 fn sound(game: &Game, vehicle: u32, from: f32, to: f32, play: &mut MessageWriter<Play>) {
     let w = &game.world;
@@ -731,6 +757,26 @@ fn take_down(commands: &mut Commands, cars: &mut Cars, rig: Option<Rig>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The panel that one sees from inside goes along with its door, armrest and all.
+    #[test]
+    fn no_door_leaves_its_inner_side_behind() {
+        for kind in CarKind::ALL {
+            let Some(door) = super::super::door(kind) else { continue };
+            let (_, cards) = seat::vacant_by_doors(kind, crate::garage::paint(kind), Wear::default());
+            for (side, card) in [-1.0, 1.0].into_iter().zip(cards) {
+                assert!(!card.is_empty(), "{kind:?} has no panel on {side}");
+                let want = Want { vehicle: 0, left: side < 0.0, remote: false, looks: 0, wear: Wear::default(), color: 0, kind: Kind::Own(kind) };
+                let made = Recipe { want, door, club: None, damage: Damage::default() }.make();
+                let middle = (door.z.0 + door.z.1) / 2.0;
+                let stays = made.inside.iter().flat_map(Shape::faces).find(|f| {
+                    let at = f.at.map(|p| Vec3::new(p.x * side, p.y, p.z));
+                    at.iter().all(|p| p.x > door.inner - 0.09 && p.y > door.y.0 + 0.1 && p.y < door.y.1) && at.iter().any(|p| p.z < middle) && at.iter().any(|p| p.z > middle)
+                });
+                assert!(stays.is_none(), "{kind:?}, {side}: {:?}", stays.map(|f| f.at));
+            }
+        }
+    }
 
     /// Nothing but the frame and the door itself is where one gets in.
     #[test]

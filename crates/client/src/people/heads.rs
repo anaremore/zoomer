@@ -16,7 +16,7 @@ use super::{
     fine::{puff, tress, tress_by},
     parts::{Kit, WHITE, dim, mix, v},
 };
-use crate::art::{Rgb, Shape, scatter};
+use crate::art::{Facet, Rgb, Shape, scatter};
 
 const INK: Rgb = 0x241D3A;
 const MOUTH: Rgb = 0x4A2430;
@@ -224,20 +224,102 @@ impl Face {
 /// Puts what was made for a plain head on this one, after the first `from` corners. In front, where glasses are, it
 /// stays as it was drawn.
 pub fn fit(kit: &mut Kit, from: usize) {
-    let (face, stout) = (Face::of(kit), kit.belly() > 0.0);
-    if !stout {
-        return;
+    let face = Face::of(kit);
+    if kit.belly() > 0.0 {
+        kit.head().shift(from, |p| v(p.x * wider(&face, p), p.y, p.z));
     }
-    let plain = |y: f32| {
-        let i = HIGH.windows(2).position(|p| y <= p[1].0).unwrap_or(HIGH.len() - 2);
-        let t = ((y - HIGH[i].0) / (HIGH[i + 1].0 - HIGH[i].0)).clamp(0.0, 1.0);
-        HIGH[i].1.lerp(HIGH[i + 1].1, t)
+}
+
+/// How much wider that makes it.
+fn wider(face: &Face, p: Vec3) -> f32 {
+    let y = p.y.clamp(0.215, 0.374);
+    let i = HIGH.windows(2).position(|p| y <= p[1].0).unwrap_or(HIGH.len() - 2);
+    let t = ((y - HIGH[i].0) / (HIGH[i + 1].0 - HIGH[i].0)).clamp(0.0, 1.0);
+    let plain = HIGH[i].1.lerp(HIGH[i + 1].1, t);
+    let behind = ((p.z + 0.145) / 0.05).clamp(0.0, 1.0);
+    1.0.lerp(face.level(y).0 / plain * (1.0 + 0.02 * (face.edge(p.y) - 2.0)), behind).max(1.0)
+}
+
+/// What goes around the hair and has no top: from the bottom up, how high it is and how wide and deep on the inside.
+pub struct Band {
+    pub rings: &'static [(f32, f32, f32)],
+    /// How it sits.
+    pub tilt: Quat,
+}
+
+impl Band {
+    /// How far below or above it hair has swollen out again.
+    const SWELLS: f32 = 0.030;
+
+    /// How wide and deep hair may be at that height.
+    fn room(&self, y: f32) -> (f32, f32) {
+        let (first, last) = (self.rings[0], self.rings[self.rings.len() - 1]);
+        let over = (first.0 - y).max(y - last.0).max(0.0);
+        let more = 0.045 * soft(0.0, Self::SWELLS, over) + (over - Self::SWELLS).max(0.0) * 4.0;
+        let (x, z) = if y <= first.0 { (first.1, first.2) } else {
+            self.rings.windows(2).find(|r| y <= r[1].0).map_or((last.1, last.2), |r| {
+                let t = (y - r[0].0) / (r[1].0 - r[0].0);
+                (r[0].1.lerp(r[1].1, t), r[0].2.lerp(r[1].2, t))
+            })
+        };
+        (x + more, z + more)
+    }
+
+    /// Where something is as the band sees it.
+    fn from(&self, p: Vec3) -> Vec3 {
+        PIVOT + self.tilt.inverse() * (p - PIVOT)
+    }
+
+    /// Whether a corner of the hair of somebody without a belly comes through it.
+    #[cfg(test)]
+    pub fn lets_out(&self, p: Vec3) -> bool {
+        let p = self.from(p);
+        let (x, z) = self.room(p.y);
+        Vec2::new(p.x / x, p.z / z).length() > 1.002
+    }
+}
+
+/// The height around which a crown is tilted.
+pub const PIVOT: Vec3 = Vec3::new(0.0, 0.31, 0.0);
+
+/// Presses all hair after the first `from` corners into a band. Below and above it, it swells out again.
+pub fn press(kit: &mut Kit, from: usize, band: &Band) {
+    let (face, stout, rings) = (Face::of(kit), kit.belly() > 0.0, band.rings);
+    let (first, last) = (rings[0].0, rings[rings.len() - 1].0);
+    let far = |p: Vec3| {
+        let (x, z) = band.room(p.y);
+        Vec2::new(p.x / (x * if stout { wider(&face, p) } else { 1.0 }), p.z / z).length()
     };
-    kit.head().shift(from, |p| {
-        let y = p.y.clamp(0.215, 0.374);
-        let behind = ((p.z + 0.145) / 0.05).clamp(0.0, 1.0);
-        v(p.x * 1.0.lerp(face.level(y).0 / plain(y) * (1.0 + 0.02 * (face.edge(p.y) - 2.0)), behind).max(1.0), p.y, p.z)
-    });
+    // It has corners wherever the way in or out has some.
+    let mut cuts: Vec<f32> = rings.iter().map(|r| r.0).collect();
+    cuts.extend([0.45, 1.0].into_iter().flat_map(|k| [first - Band::SWELLS * k, last + Band::SWELLS * k]));
+    let old = std::mem::take(kit.head());
+    let m = kit.head();
+    for (i, it) in old.faces().enumerate() {
+        if i * 3 < from {
+            m.put(&it);
+            continue;
+        }
+        let mut parts = vec![Facet { at: it.at.map(|p| band.from(p)), ..it }];
+        for &y in &cuts {
+            let (mut above, mut below) = (Vec::new(), Vec::new());
+            parts.iter().for_each(|f| f.cut(Vec3::Y, y, &mut above, &mut below));
+            above.append(&mut below);
+            parts = above;
+        }
+        // What has room as it is stays in one piece.
+        if parts.iter().flat_map(|f| f.at).all(|p| far(p) <= 1.0) {
+            m.put(&it);
+            continue;
+        }
+        for mut f in parts {
+            f.at = f.at.map(|p| {
+                let far = far(p);
+                PIVOT + band.tilt * (p * if far > 1.0 { v(1.0 / far, 1.0, 1.0 / far) } else { Vec3::ONE } - PIVOT)
+            });
+            m.put(&f);
+        }
+    }
 }
 
 /// The same for hair that was made for one round head, down to the neck: it grows with those that are wider.
@@ -612,14 +694,18 @@ fn strand(color: Rgb, lock: i32, seed: i32) -> Rgb {
 
 /// Something of hair on the face, the same on both sides: points with how wide it is there, and how far all of it stands out.
 pub fn tuft(kit: &mut Kit, path: &[(f32, f32, f32)], out: f32, color: Rgb) {
-    let face = Face::of(kit);
     for side in [-1.0, 1.0] {
-        let path: Vec<_> = path.iter().map(|&(x, y, wide)| {
-            let (at, way) = face.at(side * x, y);
-            (at + way * out, wide, wide * 0.85)
-        }).collect();
-        tress_by(kit.head(), &path, Vec3::NEG_Z, 8, |i| strand(color, i as i32, 3));
+        tuft_on(kit, side, path, out, color);
     }
+}
+
+fn tuft_on(kit: &mut Kit, side: f32, path: &[(f32, f32, f32)], out: f32, color: Rgb) {
+    let face = Face::of(kit);
+    let path: Vec<_> = path.iter().map(|&(x, y, wide)| {
+        let (at, way) = face.at(side * x, y);
+        (at + way * out, wide, wide * 0.85)
+    }).collect();
+    tress_by(kit.head(), &path, Vec3::NEG_Z, 8, |i| strand(color, i as i32, 3));
 }
 
 /// What is on the upper lip, from the middle out: how far above the mouth, and how wide.
@@ -642,7 +728,10 @@ pub fn brows(kit: &mut Kit, color: Rgb) {
     let up = kit.mood.clamp(-0.6, 1.0) * 0.006;
     // Most hats reach down to them. If only their inner ends were left, everybody would look angry.
     let y = if kit.tucked && !kit.low { BROW - 0.008 } else { BROW };
-    tuft(kit, &[(0.024, y + up * 0.4, 0.0062), (0.038, y + 0.002 + up, 0.0088), (0.058, y + 0.002 + up, 0.0085), (0.076, y - 0.004, 0.0050)], 0.004, color);
+    for side in [-1.0, 1.0] {
+        let y = y + kit.cocked(side);
+        tuft_on(kit, side, &[(0.024, y + up * 0.4, 0.0062), (0.038, y + 0.002 + up, 0.0088), (0.058, y + 0.002 + up, 0.0085), (0.076, y - 0.004, 0.0050)], 0.004, color);
+    }
 }
 
 pub fn scowl(kit: &mut Kit, color: Rgb) {
@@ -719,7 +808,7 @@ fn sheet(kit: &mut Kit, columns: usize, locks: bool, low: impl Fn(f32) -> f32, t
 /// The same, which comes out this far below a hat.
 fn sheet_to(kit: &mut Kit, columns: usize, locks: bool, most: f32, low: impl Fn(f32) -> f32, thick: impl Fn(f32, f32) -> f32, color: impl Fn(f32, f32) -> Rgb) {
     const UP: [f32; 9] = [0.0, 0.0, 0.10, 0.26, 0.44, 0.62, 0.78, 0.90, 1.0];
-    let (face, under, band) = (Face::of(kit), under(kit), kit.band);
+    let (face, under) = (Face::of(kit), under(kit));
     let row = |r: usize| -> Vec<Vec3> {
         (0..=columns).map(|i| {
             let a = PI - (i % columns) as f32 / columns as f32 * TAU;
@@ -740,10 +829,6 @@ fn sheet_to(kit: &mut Kit, columns: usize, locks: bool, most: f32, low: impl Fn(
                 if from > end - 0.004 {
                     out = -0.012;
                 }
-            }
-            if band {
-                // It comes out again over it.
-                out = out.min(0.0075 + 0.035 * soft(0.0, 0.05, y - 0.332).max(soft(0.264, 0.244, y)));
             }
             let mut p = face.on(a, y.max(face.levels[0].0 + 0.05), out);
             p.y = y + if under == Under::Nothing { out * soft(0.45, 1.0, share) } else { 0.0 };

@@ -129,6 +129,7 @@ fn locks(m: &mut Shape, (from, to): (f32, f32), columns: usize, seed: i32, edge:
 
 /// The person under the clothes, sewn out of felt. Who doesn't smile has a seam for a mouth.
 pub fn bare(kit: &mut Kit, brows: Option<Rgb>, smiles: bool) {
+    let cocked = [-1.0, 1.0].map(|side| kit.cocked(side));
     let (skin, f) = (kit.skin, kit.frame);
     let m = kit.head();
     soft(m, &[(-0.06, 0.064, 0.060, 0.012, 0.0), (0.12, 0.066, 0.066, 0.008, 0.0)], 12, 0.0, |_, _| skin);
@@ -152,7 +153,8 @@ pub fn bare(kit: &mut Kit, brows: Option<Rgb>, smiles: bool) {
         m.add(&ear, Transform::from_xyz(side * 0.136, 0.180, 0.018).with_rotation(Quat::from_rotation_y(side * 0.40)));
         eye(m, side, skin);
         if let Some(color) = brows {
-            let p = |x: f32, y: f32| v(side * x, y, -0.141 * (1.0 - (x / 0.128).powi(2)).sqrt() - 0.001);
+            let up = cocked[usize::from(side > 0.0)];
+            let p = |x: f32, y: f32| v(side * x, y + up, -0.141 * (1.0 - (x / 0.128).powi(2)).sqrt() - 0.001);
             roll(m, &[(p(0.026, 0.263), 0.0035), (p(0.045, 0.268), 0.0055), (p(0.066, 0.266), 0.0035)], 5, mix(color, skin, 0.30));
         }
     }

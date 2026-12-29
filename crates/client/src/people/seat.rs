@@ -534,10 +534,21 @@ pub fn vacant(cabin: impl Into<Cabin>, usual: Rgb, wear: Wear) -> Shape {
 }
 
 /// The same with everything in there, for those who stand close to it.
+#[cfg(test)]
 pub fn vacant_close(cabin: impl Into<Cabin>, usual: Rgb, wear: Wear) -> Shape {
     let cabin = cabin.into();
     detailed(cabin, usual, wear, &sitting(cabin.kind, &Character::default(), false), &Weight::usual(cabin.kind))
 }
+
+/// The same without the inner sides of its doors, and those: the left one, and the right one. See `doors::cards`.
+pub fn vacant_by_doors(cabin: impl Into<Cabin>, usual: Rgb, wear: Wear) -> (Shape, [Shape; 2]) {
+    let cabin = cabin.into();
+    detailed_by_doors(cabin, usual, wear, &sitting(cabin.kind, &Character::default(), false), &Weight::usual(cabin.kind))
+}
+
+/// The inner side of a door that can open, -1 for the left.
+#[derive(Component)]
+pub struct Card(pub f32);
 
 /// From where to where one sees `vacant_close`, and from where on `vacant` is enough.
 pub fn ranges() -> [VisibilityRange; 2] {
@@ -1492,10 +1503,18 @@ pub(super) fn in_the_back(kind: CarKind) -> [Weight; 2] {
 }
 
 /// All of the inside, as those see it who are close to the car.
+#[cfg(test)]
 fn detailed(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, driver: &Weight) -> Shape {
+    let (mut m, cards) = detailed_by_doors(cabin, usual, wear, seat, driver);
+    cards.iter().for_each(|card| _ = m.add(card, Transform::IDENTITY));
+    m
+}
+
+/// That without the inner sides of its doors, and those.
+fn detailed_by_doors(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, driver: &Weight) -> (Shape, [Shape; 2]) {
     let kind = cabin.kind;
     if kind.is_bike() {
-        return Shape::new();
+        return default();
     }
     let mut m = Shape::new();
     if kind == CarKind::GolfCart {
@@ -1504,12 +1523,15 @@ fn detailed(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, driver: &Weight) 
     }
     garage::pillars(&mut m, kind, trim::paint(wear, usual));
     trim::finish(&mut m, kind, usual, wear);
-    m.add(&garage::looked_into(cabin, trim::paint(wear, cabin.paint), driver), Transform::IDENTITY);
+    let (inside, doors) = garage::looked_into_by_doors(cabin, trim::paint(wear, cabin.paint), driver);
+    m.add(&inside, Transform::IDENTITY);
+    let (stays, cards) = crate::doors::cards(cabin, &doors);
+    m.add(&stays, Transform::IDENTITY);
     if seat.rim.is_none() {
         m.add(&wheels::bare(cabin), seat.stands());
     }
     m.add(&seat.shaft(seat.column(kind)), Transform::IDENTITY);
-    m
+    (m, cards)
 }
 
 /// Where the steering column of the simple dashboard ends, a little way into it.
@@ -1800,8 +1822,11 @@ fn spawn_inside<M: Material>(
     let inside = commands.spawn((cabin.frame(), Visibility::default(), RenderLayers::layer(layer), ChildOf(car))).id();
     let furniture = interior(cabin, paint, wear, seat, who);
     if furniture.triangles() > 0 {
-        let all = [detailed(cabin, paint, wear, seat, &Weight::of(seat, &parts::frame(who))), furniture];
-        for (it, range) in all.into_iter().zip(ranges()) {
+        let (close, cards) = detailed_by_doors(cabin, paint, wear, seat, &Weight::of(seat, &parts::frame(who)));
+        for (card, side) in cards.into_iter().zip([-1.0, 1.0]).filter(|(card, _)| !card.is_empty()) {
+            commands.spawn((Card(side), Mesh3d(meshes.add(card.build())), MeshMaterial3d(ink.clone()), Transform::default(), ranges()[0].clone(), RenderLayers::layer(layer), ChildOf(inside)));
+        }
+        for (it, range) in [close, furniture].into_iter().zip(ranges()) {
             commands.spawn((Mesh3d(meshes.add(it.build())), MeshMaterial3d(ink.clone()), Transform::default(), range, RenderLayers::layer(layer), ChildOf(inside)));
         }
     }

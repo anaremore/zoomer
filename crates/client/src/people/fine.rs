@@ -173,9 +173,13 @@ pub fn crown(kit: &mut Kit, gold: Rgb, jewel: Rgb) {
         }
         m.add(&stone, Transform::from_translation(from).with_rotation(turn).with_scale(Vec3::splat(big)));
     }
-    let tilt = Quat::from_rotation_z(-0.075) * Quat::from_rotation_x(0.03);
-    let pivot = v(0.0, 0.31, 0.0);
+    let (tilt, pivot) = (askew(), super::heads::PIVOT);
     kit.head().add(&m, Transform::from_translation(pivot - tilt * pivot).with_rotation(tilt));
+}
+
+/// How a crown sits.
+pub fn askew() -> Quat {
+    Quat::from_rotation_z(-0.075) * Quat::from_rotation_x(0.03)
 }
 
 // ------------------------------------------------------------------- Limbs

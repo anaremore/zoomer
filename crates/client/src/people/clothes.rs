@@ -927,7 +927,7 @@ fn robe(kit: &mut Kit, cloth: Cloth) {
 
     // The belt, tied on one side.
     let around = |y: f32, out: f32| hoop(y, w.0 + out, w.1 + out - flat).back(-flat);
-    let mut m = wrap(&[around(-0.100, 0.030), around(-0.030, 0.034), around(0.018, 0.030)], 20, [dim(color, INSIDE), color], |_, _| color);
+    let mut m = wrap(&[around(-0.132, 0.034), around(-0.030, 0.034), around(0.018, 0.030)], 20, [dim(color, INSIDE), color], |_, _| color);
     let belt = [around(-0.012, 0.028), around(-0.010, 0.042), around(0.036, 0.042), around(0.038, 0.028)];
     m.add(&wrap(&belt, 20, [trim; 2], |_, _| trim), Transform::IDENTITY);
     let z = -w.1 - 0.046;
@@ -946,7 +946,7 @@ fn robe(kit: &mut Kit, cloth: Cloth) {
             let deep = (w.1 - flat).max(f.leg_radius + flat) + out;
             hoop(y, (w.0 + out + over) / 2.0, deep).aside(side * ((w.0 + out - over) / 2.0 - hip)).back(-flat - side * 0.006)
         };
-        let rows = [ring(low, 0.052, 0.040), ring(low, 0.062, 0.050), ring(low + 0.026, 0.062, 0.050), ring(low + 0.028, 0.057, 0.045), ring(-0.10, 0.036, 0.028), ring(-0.02, 0.012, 0.012), ring(0.02, -0.04, -0.03)];
+        let rows = [ring(low, 0.052, 0.040), ring(low, 0.062, 0.050), ring(low + 0.026, 0.062, 0.050), ring(low + 0.028, 0.057, 0.045), ring(-0.10, 0.036, 0.048), ring(-0.02, 0.012, 0.012), ring(0.02, -0.04, -0.03)];
         put(kit, thigh, &cloth.around(&rows, 16, (4, dim(color, 0.88)), [dim(color, INSIDE), color], side));
     }
 }

@@ -1012,6 +1012,8 @@ pub struct Kit {
     pub eyes: (&'static Eyes, Rgb),
     /// How the corners of the mouth and the brows are: 1 is a smile, and below 0 is a bad mood.
     pub mood: f32,
+    /// They have a monocle, and with one of those a brow is always up.
+    pub monocle: bool,
     /// What moves when they talk, in the place of the head. See `heads::talking`.
     pub jaw: Shape,
     /// With fingers, and not only mittens.
@@ -1048,6 +1050,19 @@ pub fn speaking(it: &Character) -> (Frame, [Shape; JOINTS], Shape) {
 fn whole((frame, mut limbs, jaw): (Frame, [Shape; JOINTS], Shape)) -> (Frame, [Shape; JOINTS]) {
     limbs[Joint::Head as usize].add(&jaw, Transform::IDENTITY);
     (frame, limbs)
+}
+
+/// What presses their hair in, if they wear something like that.
+fn band(fine: bool, it: &Character) -> Option<heads::Band> {
+    const VISOR: [(f32, f32, f32); 2] = [(0.268, 0.1405, 0.1505), (0.327, 0.1355, 0.1455)];
+    const CROWN: [(f32, f32, f32); 4] = [(0.298, 0.1310, 0.1430), (0.322, 0.1340, 0.1460), (0.384, 0.1430, 0.1550), (0.450, 0.1500, 0.1620)];
+    const PLAIN: [(f32, f32, f32); 2] = [(0.313, 0.1370, 0.1450), (0.377, 0.1460, 0.1540)];
+    match it.part(Slot::Hat).key {
+        "visor" => Some(heads::Band { rings: &VISOR, tilt: Quat::IDENTITY }),
+        "crown" if fine => Some(heads::Band { rings: &CROWN, tilt: fine::askew() }),
+        "crown" => Some(heads::Band { rings: &PLAIN, tilt: Quat::IDENTITY }),
+        _ => None,
+    }
 }
 
 fn is_felt(it: &Character) -> bool {
@@ -1104,6 +1119,7 @@ fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (
         shape,
         eyes: (eyes, it.paint(Slot::Eyes, 0)),
         mood: MOODS[usize::from(it.voice).min(MOODS.len() - 1)],
+        monocle: it.part(Slot::Glasses).key == "monocle",
         jaw: Shape::new(),
         fingers,
         shows,
@@ -1124,7 +1140,8 @@ fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (
             heads::brows(&mut kit, color);
         } else {
             for side in [-1.0, 1.0] {
-                kit.on_face(side * 0.05, 0.266, (0.046, 0.013), color);
+                let up = kit.cocked(side);
+                kit.on_face(side * 0.05, 0.266 + up, (0.046, 0.013), color);
             }
         }
     }
@@ -1133,6 +1150,9 @@ fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (
             let from = kit.head().count();
             if !(near && clothes::wear(&mut kit, it, slot)) {
                 draw(&mut kit, it.paint(slot, 0), it.paint(slot, 1));
+            }
+            if let Some(band) = (slot == Slot::Hair).then(|| band(fine, it)).flatten() {
+                heads::press(&mut kit, from, &band);
             }
             if fine && matches!(slot, Slot::Hat | Slot::Glasses) {
                 heads::fit(&mut kit, from);
@@ -1239,6 +1259,11 @@ impl Kit {
     /// Whether hair and the like are made for a look from close by.
     fn near(&self) -> bool {
         self.fine || self.felt
+    }
+
+    /// How much higher the brow on this side is.
+    pub fn cocked(&self, side: f32) -> f32 {
+        if !self.monocle || side < 0.0 { 0.0 } else if self.tucked { 0.008 } else { 0.016 }
     }
 
     /// How wide a strap around the head is. Below the band of a visor there is more hair in its way.
@@ -1507,6 +1532,32 @@ mod tests {
         each(all, |it| for (_, limbs) in [handy(&it), build(&it)] {
             limbs.iter().for_each(|limb| assert!(limb.is_sound(), "{it:?}"));
         });
+    }
+
+    /// Hair stays inside of a crown and of a visor, whatever it is and whoever wears it.
+    #[test]
+    fn no_hair_comes_through_a_band() {
+        let key = |slot: Slot, key: &str| slot.parts().iter().position(|p| p.key == key).unwrap() as u8;
+        for hat in ["visor", "crown"] {
+            let wears = |hair: u8| {
+                let mut it = cast::look(0);
+                for (slot, part) in [(Slot::Hat, key(Slot::Hat, hat)), (Slot::Body, 0), (Slot::Hair, hair)] {
+                    it.wear_part(slot, part);
+                }
+                it
+            };
+            let faces = |it: &Character| {
+                let limbs = handy(it).1;
+                assert!(limbs[Joint::Head as usize].is_sound());
+                limbs[Joint::Head as usize].faces().map(|f| f.at).collect::<Vec<_>>()
+            };
+            let known: std::collections::HashSet<_> = faces(&wears(key(Slot::Hair, "bald"))).iter().map(|at| at.map(|p| p.to_array().map(f32::to_bits))).collect();
+            let band = band(true, &wears(0)).unwrap();
+            for (hair, part) in Slot::Hair.parts().iter().enumerate() {
+                let out = faces(&wears(hair as u8)).iter().filter(|at| !known.contains(&at.map(|p| p.to_array().map(f32::to_bits)))).flatten().filter(|p| band.lets_out(**p)).count();
+                assert_eq!(out, 0, "{} with a {hat}", part.key);
+            }
+        }
     }
 
     /// How many triangles everybody has, from afar and from close by, and every piece of clothing.

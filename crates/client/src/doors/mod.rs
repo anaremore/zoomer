@@ -56,7 +56,7 @@ pub fn door(cabin: impl Into<Cabin>) -> Option<Door> {
     let hinged = |z, y, inner, mirror, grip| Door { way: Way::Hinged, z, y, inner, mirror, grip, arch: None };
     Some(match kind {
         _ if matches!(make, Make::Lowrider(_)) => hinged((-0.62, 0.62), (0.232, 0.81), 0.74, 0.81, (0.42, 0.72)),
-        CarKind::Coupe => hinged((-0.52, 0.66), (0.285, 0.83), 0.80, 0.855, (0.5, 0.67)),
+        CarKind::Coupe => hinged((-0.52, 0.66), (0.2795, 0.83), 0.80, 0.855, (0.5, 0.67)),
         CarKind::Muscle => hinged((-0.36, 0.92), (0.30, 0.86), 0.84, 0.90, (0.74, 0.72)),
         CarKind::Police => hinged((-0.72, 0.18), (0.29, 0.92), 0.84, 0.90, (0.04, 0.77)),
         CarKind::Pickup => hinged((-0.94, 0.74), (0.50, 1.16), 0.87, 0.95, (0.58, 1.0)),
@@ -133,8 +133,53 @@ pub struct Cut {
     pub frame: Shape,
 }
 
-/// Cuts the door on one side out of a car.
-pub fn cut(whole: &Shape, it: &Door, side: f32) -> Cut {
+/// Parts the inner sides of the doors of a cabin where the doors end: what stays in the car, and what goes along with the
+/// left and the right one.
+pub fn cards(cabin: Cabin, all: &Shape) -> (Shape, [Shape; 2]) {
+    let Some(it) = door(cabin) else { return (all.clone(), default()) };
+    let (mut stays, mut cards) = (Shape::new(), [Shape::new(), Shape::new()]);
+    stays.indoors();
+    // Doors are measured in the car.
+    let (there, back) = (cabin.frame(), Transform::from_matrix(cabin.frame().to_matrix().inverse()));
+    let mut whole = Shape::new();
+    whole.add(all, there);
+    let mut left: Vec<Facet> = whole.take(|_| true);
+    for (side, card) in [-1.0, 1.0].into_iter().zip(&mut cards) {
+        let mut mine: Vec<Facet> = Vec::new();
+        let mut rest = Vec::new();
+        left.iter().for_each(|f| f.cut(Vec3::X * side, 0.0, &mut mine, &mut rest));
+        for (normal, far) in [(Vec3::Y, it.y.0), (Vec3::Z, it.z.0), (Vec3::NEG_Z, -it.z.1)] {
+            let mut within = Vec::new();
+            mine.iter().for_each(|f| f.cut(normal, far, &mut within, &mut rest));
+            mine = within;
+        }
+        left = rest;
+        card.indoors();
+        for f in &mine {
+            card.put(f);
+            // Both are closed where they part.
+            for k in 0..3 {
+                let (a, b) = (f.at[k], f.at[(k + 1) % 3]);
+                let on = |z: f32| (a.z - z).abs() < 2e-4 && (b.z - z).abs() < 2e-4;
+                if on(it.z.0) || on(it.z.1) {
+                    let deep = |p: Vec3| p.with_x(side * it.inner.max(p.x * side));
+                    card.quad(b, a, deep(a), deep(b), SEAL);
+                    stays.quad(a, b, deep(b), deep(a), FLOOR);
+                }
+            }
+        }
+    }
+    left.iter().for_each(|f| stays.put(f));
+    let home = |m: Shape| {
+        let mut it = Shape::new();
+        it.add(&m, back);
+        it
+    };
+    (home(stays), cards.map(home))
+}
+
+/// Cuts the door on one side out of a car. `card` is its inner side, in the car's own space.
+pub fn cut(whole: &Shape, it: &Door, side: f32, card: &Shape) -> Cut {
     let mut rest = whole.clone();
     let (low, high) = (Vec3::new(it.inner - 0.004, it.y.0, it.z.0), Vec3::new(9.0, it.y.1, it.z.1));
     let out = Vec3::new(side, 1.0, 1.0);
@@ -195,7 +240,18 @@ pub fn cut(whole: &Shape, it: &Door, side: f32) -> Cut {
         facets.iter().for_each(|f| leaf.put(f));
         leaf.indoors();
         rims(&mut leaf, &facets, it, side, z, false);
-        lining(&mut leaf, &facets, it, side, z);
+        lining(&mut leaf, &facets, it, side, z, card.is_empty());
+        // What slides along the car has less room for an armrest.
+        let flat = if it.way == Way::Sliding { 0.3 } else { 1.0 };
+        for f in card.faces() {
+            let (mut within, mut inside) = (Vec::new(), Vec::new());
+            f.cut(Vec3::Z, z.0 - 1e-4, &mut within, &mut Vec::new());
+            within.iter().for_each(|f| f.cut(Vec3::NEG_Z, -z.1 - 1e-4, &mut inside, &mut Vec::new()));
+            for mut f in inside {
+                f.at = f.at.map(|p| p.with_x(side * (it.inner - 0.002 - (it.inner - 0.002 - p.x * side).max(0.0) * flat)));
+                leaf.put(&f);
+            }
+        }
         let mut local = Shape::new();
         // The second half hangs on the first one.
         local.add(&leaf, Transform::from_xyz(-side * hinge, 0.0, -z.0));
@@ -224,7 +280,7 @@ fn rims(m: &mut Shape, skin: &[Facet], it: &Door, side: f32, z: (f32, f32), fram
 }
 
 /// The side of a door that its driver sees.
-fn lining(m: &mut Shape, skin: &[Facet], it: &Door, side: f32, z: (f32, f32)) {
+fn lining(m: &mut Shape, skin: &[Facet], it: &Door, side: f32, z: (f32, f32), bare: bool) {
     const STEPS: usize = 6;
     let x = side * it.inner;
     let long = z.1 - z.0;
@@ -243,6 +299,9 @@ fn lining(m: &mut Shape, skin: &[Facet], it: &Door, side: f32, z: (f32, f32)) {
         }
     };
     wall(0.0, 1.0, x, LINING);
+    if !bare {
+        return;
+    }
     wall(0.38, 0.66, x - side * 0.012, LEATHER);
     let (low, high) = ends[STEPS * 2 / 3];
     let pull = Vec3::new(x - side * 0.035, low + (high - low) * 0.72, z.0 + long * 0.66);

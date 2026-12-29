@@ -268,7 +268,7 @@ impl Order {
             damage.set(part, 0);
         }
         let open = |m: Shape| match self.door.and_then(|(side, _)| Some((doors::door(self.stand.cabin())?, side))) {
-            Some((door, side)) => doors::cut(&m, &door, side).rest,
+            Some((door, side)) => doors::cut(&m, &door, side, &Shape::new()).rest,
             None => m,
         };
         let loose = !kind.is_bike() && self.damage.step(part) >= 2;
