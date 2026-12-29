@@ -1018,10 +1018,10 @@ impl Client {
         world.cars.iter_mut().for_each(|b| b.s -= base);
         world.heavers.clear();
         world.heavers.extend(self.busy.iter().map(|w| sim::Walker { s: w.s - base, ..*w }));
-        // Nobody is punched where cars don't touch either.
-        let touch = self.room.as_ref().is_some_and(|r| r.setup.contact);
+        // Nobody is punched where cars don't touch either, or while they play in the casino.
+        let touch = |id: u8| self.room.as_ref().is_some_and(|r| r.setup.contact && !r.is_seated(id));
         world.people.clear();
-        world.people.extend(self.people.iter().filter(|_| touch).map(|(id, w)| (*id, sim::Walker { s: w.s - base, ..*w })));
+        world.people.extend(self.people.iter().filter(|(id, _)| touch(*id)).map(|(id, w)| (*id, sim::Walker { s: w.s - base, ..*w })));
         world.driven.clone_from(&self.driven);
         world.driven.iter_mut().for_each(|d| d.body.s -= base);
         let mut rivals = self.rivals.clone();

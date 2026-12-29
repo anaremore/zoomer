@@ -2328,6 +2328,9 @@ fn camera(
         View::Far => (fit.camera.0 * 1.35 + 1.2, fit.camera.1 * 1.5 + 2.5),
         _ => fit.camera,
     };
+    // By the mouse wheel at a meet: along the line from the car to the camera, and closer than usual not into it.
+    let zoom = controls.zoom.max(0.6);
+    let (height, back) = (0.9 + (height - 0.9) * zoom, back * zoom);
     let target = 1.45 + (fit.camera.0 - 2.25) * 0.35;
     // Look where the car is going, a little into a slide, and into the next bend.
     let into_bend = wrap(heading(road, car.s + 14.0 * car.yaw.cos()) - heading(road, car.s));
@@ -2359,6 +2362,7 @@ fn camera(
         eye = middle + turned * Vec3::new(0.0, rise.sin(), rise.cos()) * reach;
         aim = aim.lerp(middle, (glance_at.length() / 0.6).min(1.0));
     }
+    eye = foot.out(&game.world, at(road, *x, up + 0.9, car.s), eye, zoom, dt);
     // Over the ground, and under whatever hangs over the road.
     if road == Road::PuttPalace {
         (eye, aim) = caddie.behind(&game.world, (eye, aim), dt);
@@ -2420,7 +2424,7 @@ fn camera(
         let orbit = foot.over(&game.world, &session, &emotes, controls.orbit, dt);
         let beside = crate::foot::beside(&game.world, &session, orbit).filter(|_| settings.view.on_board());
         foot.sits = beside.is_some();
-        **transform = beside.unwrap_or_else(|| foot.behind(&game.world, &walker, controls.orbit, dt));
+        **transform = beside.unwrap_or_else(|| foot.behind(&game.world, &walker, controls.orbit, controls.zoom, dt));
         transform.translation += jitter * if foot.sits { 0.1 } else { 0.4 };
     } else {
         foot.sits = false;
@@ -2430,7 +2434,8 @@ fn camera(
     if let Some(there) = table::eyes(&playing, **transform, controls.glance) {
         **transform = there;
     }
-    let mut fov = *fov;
+    // From a seat it brings closer what one looks at.
+    let mut fov = *fov * if view.on_board() && (game.world.foot.is_none() || foot.sits) { controls.zoom.min(1.0) } else { 1.0 };
     if let Some(left) = game.intro() {
         let (eye, aim, wide) = if road == Road::PuttPalace {
             palace::intro(left / sim::INTRO, (eye, aim))
