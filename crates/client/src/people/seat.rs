@@ -277,20 +277,28 @@ impl Seat {
     }
 
     /// Both hands on it. If an arm is too short for that, they lean forward, and look ahead all the same.
-    /// On a bike they already do.
     fn hold(&mut self, frame: &rig::Frame) {
-        for _ in 0..8 {
+        let mut best: Option<(f32, Pose)> = None;
+        for _ in 0..12 {
             for (.., side) in ARMS {
                 self.grab(frame, side);
             }
             let [left, right] = [-1.0, 1.0].map(|side| self.misses(frame, &self.pose, side));
             let missing = left.max(right);
-            if !self.fingers || self.seen.is_some() || self.bike.is_some() || missing < 0.002 {
+            if !self.fingers || self.seen.is_some() || missing < 0.002 {
+                return;
+            }
+            // Bars that come close on one side only get further away on the other.
+            if best.is_some_and(|(before, _)| missing >= before) {
                 break;
             }
+            best = Some((missing, self.pose));
             let [torso, head] = [Joint::Torso, Joint::Head].map(|joint| self.pose.joints[joint as usize]);
             let lean = Quat::from_rotation_x(-missing / frame.torso);
             self.pose.turn(Joint::Torso, lean * torso).turn(Joint::Head, lean.inverse() * head);
+        }
+        if let Some((_, pose)) = best {
+            self.pose = pose;
         }
     }
 
