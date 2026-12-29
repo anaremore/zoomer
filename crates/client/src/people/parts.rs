@@ -1300,6 +1300,12 @@ mod tests {
                     count(kit)
                 });
                 println!("  {slot:?} {}: {} {}", slot.parts()[part as usize].key, all[0], all[1]);
+                for _ in 1..it.styles(slot).len() {
+                    it.step_style(slot, 1);
+                    let mut kit = drawn(&it, true, false, has_fingers(&it), (Shows::Open, 1.0));
+                    kit.1[Joint::Head as usize] = Shape::new();
+                    println!("    {}: {}", it.style(slot).map_or("", |s| s.0), count(kit));
+                }
             }
         }
     }

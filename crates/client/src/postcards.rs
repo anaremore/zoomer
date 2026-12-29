@@ -924,7 +924,9 @@ fn take(
             _ => None,
         };
         if let Some([x, s, .., shoes]) = card.walks {
-            settings.driver.wear_part(Slot::Shoes, shoes as u8);
+            if settings.driver.pick(Slot::Shoes).part != shoes as u8 {
+                settings.driver.wear_part(Slot::Shoes, shoes as u8);
+            }
             game.world.phase = sim::Phase::Playing;
             game.world.car.speed = 0.0;
             let s = game.world.car.s + s;

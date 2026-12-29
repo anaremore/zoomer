@@ -223,11 +223,12 @@ fn diamonds(rows: &[Vec<Vec3>], ends: [Rgb; 2], color: impl Fn(usize, usize) -> 
     m
 }
 
-/// Printed cloth: `bloom` says which color the blossom at a corner has, if there is one.
-fn printed(rows: &[Vec<Vec3>], ends: [Rgb; 2], color: Rgb, dots: bool, bloom: impl Fn(usize, usize) -> Option<Rgb>) -> Shape {
+/// Printed cloth, with a color for each row. `bloom` says which color the blossom at a corner has, if there is one.
+fn printed(rows: &[Vec<Vec3>], ends: [Rgb; 2], cloth: impl Fn(usize) -> Rgb, dots: bool, bloom: impl Fn(usize, usize) -> Option<Rgb>) -> Shape {
     let mut m = Shape::new();
     let n = rows[0].len();
     for i in 0..rows.len() - 1 {
+        let color = cloth(i);
         for k in 0..n {
             let j = (k + 1) % n;
             let p = [rows[i][k], rows[i][j], rows[i + 1][j], rows[i + 1][k]];
@@ -249,12 +250,21 @@ fn printed(rows: &[Vec<Vec3>], ends: [Rgb; 2], color: Rgb, dots: bool, bloom: im
                     edge.push(p[q]);
                     continue;
                 };
-                let leaf: &[(f32, f32)] = if dots { &[(0.0, 0.34), (0.24, 0.24), (0.34, 0.0)] } else { &[(0.0, 0.22), (0.16, 0.44), (0.40, 0.40), (0.44, 0.16), (0.22, 0.0)] };
+                let leaf: &[(f32, f32)] = if dots { &[(0.0, 0.29), (0.205, 0.205), (0.29, 0.0)] } else { &[(0.0, 0.22), (0.16, 0.44), (0.40, 0.40), (0.44, 0.16), (0.22, 0.0)] };
                 let leaf: Vec<_> = leaf.iter().map(|&(x, y)| at(q, x, y)).collect();
+                // The tips of a blossom hide a corner of the cloth from its middle, so that gets a piece of its own.
+                let (before, after) = (at(q, 0.0, 0.5), at(q, 0.5, 0.0));
+                if !dots {
+                    m.tri(before, leaf[0], leaf[1], color).tri(leaf[3], leaf[4], after, color);
+                }
                 for pair in leaf.windows(2) {
                     m.tri(p[q], pair[1], pair[0], own);
                 }
-                edge.extend(leaf);
+                if dots {
+                    edge.extend(leaf);
+                } else {
+                    edge.extend([before, leaf[1], leaf[2], leaf[3], after]);
+                }
             }
             for i in 0..edge.len() {
                 m.tri(middle, edge[i], edge[(i + 1) % edge.len()], color);
@@ -297,6 +307,17 @@ impl Cloth {
 
     fn plain(self) -> Self {
         Self { print: Print::Plain, ..self }
+    }
+
+    /// Dots or blossoms, but none at the ends and on the hem.
+    fn printed_on(self, rows: &[Vec<Vec3>], ends: [Rgb; 2], (start, hem): Hem, side: f32) -> Shape {
+        let (last, dots) = (rows.len() - 1, self.print == Print::Dots);
+        let bloom = blossoms(self.a, self.b, if side < 0.0 { 20 } else { 41 });
+        printed(rows, ends, |i| if i < start { hem } else { self.a }, dots, |i, k| match i {
+            _ if i <= start || i == last => None,
+            _ if dots => ((i + k) % 2 == 0).then_some(self.b),
+            _ => bloom(i, k),
+        })
     }
 
     /// For sleeves, which don't have what is only on the chest.
@@ -346,15 +367,10 @@ impl Cloth {
                     bend(at(s).point(*a, 0.0))
                 }).collect()
             }));
-            let last = rows.len() - 1;
             return match print {
                 Print::Zigzag => sew(&rows, ends, |i, _| if i < start { hem } else if (i - start) % 2 == 1 { b } else { a }),
                 Print::Diamonds => diamonds(&rows, ends, |i, _| if i < start { hem } else if (i - start) % 2 == 1 { b } else { a }),
-                Print::Dots => printed(&rows, ends, a, true, |i, k| (i > start && i < last && (i + k) % 2 == 0).then_some(b)),
-                _ => {
-                    let bloom = blossoms(a, b, if side < 0.0 { 20 } else { 41 });
-                    printed(&rows, ends, a, false, |i, k| if i > start && i < last { bloom(i, k) } else { None })
-                }
+                _ => self.printed_on(&rows, ends, (start, hem), side),
             };
         }
 
@@ -452,7 +468,12 @@ impl Shell {
         let h = self.ring(y);
         let c = ((x - h.at.x) / h.x).clamp(-0.985, 0.985);
         let s = (1.0 - c * c).sqrt();
-        (v(h.at.x + c * h.x, y, h.at.y + face * s * h.z), v(c / h.x, 0.0, face * s / h.z).normalize())
+        let out = v(c / h.x, 0.0, face * s / h.z).normalize();
+        // On shoulders that is up more than out.
+        let (low, high) = (self.ring(y - 0.012), self.ring(y + 0.012));
+        let steep = |a: f32, b: f32| (a - b) / (high.y - low.y).max(1e-4);
+        let up = c * c * steep(low.x, high.x) + s * s * steep(low.z, high.z);
+        (v(h.at.x + c * h.x, y, h.at.y + face * s * h.z), (out + Vec3::Y * up.clamp(-0.5, 2.5)).normalize())
     }
 
     /// A piece of cloth on it, from the bottom up: how high, and from where to where. It is this thick.
@@ -591,7 +612,7 @@ fn short_sleeves(kit: &mut Kit, share: f32, wide: f32, cloth: Cloth, hem: Rgb) {
 fn short(kit: &Kit, share: f32, wide: f32, loose: f32) -> Vec<Hoop> {
     let (len, r) = (kit.frame.arm, kit.frame.arm_radius + loose);
     let low = -len * share;
-    let mut rows = vec![round(low, r + 0.020), round(low, r + 0.029), round(low + wide, r + 0.028), round(low + wide + 0.002, r + 0.023), round(-len * 0.30, r + 0.020), round(-len * 0.10, r + 0.013)];
+    let mut rows = vec![round(low, r + 0.013), round(low, r + 0.021), round(low + wide, r + 0.021), round(low + wide + 0.002, r + 0.016), round(-len * 0.30, r + 0.017), round(-len * 0.10, r + 0.013)];
     cap(&mut rows, kit.frame.arm_radius + CAP);
     rows
 }
@@ -666,6 +687,12 @@ fn collar(kit: &mut Kit, on: &Shell, (gap, down): (f32, f32), color: Rgb) {
     put(kit, Joint::Torso, &m);
 }
 
+/// In front of whatever is widest there: the neck of slim people, and the chest of others.
+fn bow_tie(kit: &mut Kit, on: &Shell, color: Rgb) {
+    let chest = on.on(0.0, kit.frame.torso - 0.014, -1.0).0.z - 0.016;
+    fine::bow_at(kit, chest.min(-(fine::neck(kit) + 0.066)), color);
+}
+
 /// With a placket down to the chest.
 fn polo(kit: &mut Kit, cloth: Cloth) {
     let (color, trim) = (cloth.a, cloth.b);
@@ -687,12 +714,12 @@ fn hawaiian(kit: &mut Kit, cloth: Cloth) {
     let body = cut(kit, Cut { hangs: true, loose: 0.008, neck: 0.026 });
     let mut rows: Vec<_> = body.0[..2].to_vec();
     rows.extend(body.between((-0.070, y - 0.036), 8));
-    rows.extend(&body.0[body.0.len() - 4..]);
+    rows.extend(body.0.iter().filter(|h| h.y > y - 0.030));
     let points: Vec<_> = rows.iter().map(|h| h.points(16)).collect();
     let n = points.len();
     let bloom = blossoms(color, flower, 0);
     let mut m = if cloth.print == Print::Own {
-        printed(&points, [dim(color, INSIDE); 2], color, false, |i, k| if i < 2 || i + 1 == n { None } else { bloom(i, k) })
+        printed(&points, [dim(color, INSIDE); 2], |_| color, false, |i, k| if i < 2 || i + 1 == n { None } else { bloom(i, k) })
     } else {
         cloth.around(&body.0, 20, (2, dim(color, 0.80)), [dim(color, INSIDE); 2], 0.0)
     };
@@ -725,7 +752,7 @@ fn hawaiian(kit: &mut Kit, cloth: Cloth) {
     for (arm, .., side) in ARMS {
         let seed = if side < 0.0 { 20 } else { 41 };
         let bloom = blossoms(color, flower, seed);
-        let it = printed(&points, [dim(color, INSIDE), color], color, false, |i, k| if (3..7).contains(&i) { bloom(i, k) } else { None });
+        let it = printed(&points, [dim(color, INSIDE), color], |_| color, false, |i, k| if (3..7).contains(&i) { bloom(i, k) } else { None });
         put(kit, arm, &it);
     }
 }
@@ -764,7 +791,7 @@ fn tuxedo(kit: &mut Kit, cloth: Cloth) {
         put(kit, forearm, &cuff);
     }
     collar(kit, &body, (0.16, 0.046), front);
-    fine::bow_tie(kit, satin);
+    bow_tie(kit, &body, satin);
 }
 
 /// Knitted, over a shirt with a tie.
@@ -780,7 +807,7 @@ fn argyle(kit: &mut Kit, cloth: Cloth) {
     put(kit, Joint::Torso, &wrap(&low, SIDES, [rib; 2], |_, _| rib));
     let mut rows = vec![body.ring(0.078).more(-0.006)];
     rows.extend(body.between((0.080, y * 0.80), 6));
-    rows.extend(&body.0[body.0.len() - 6..]);
+    rows.extend(body.0.iter().filter(|h| h.y > y * 0.80 + 0.008));
     let points: Vec<_> = rows.iter().map(|h| h.points(SIDES)).collect();
     let mut m = if cloth.print == Print::Own {
         // Corner 5 and 6 are to both sides of the middle.
@@ -792,7 +819,7 @@ fn argyle(kit: &mut Kit, cloth: Cloth) {
     body.patch(&mut m, &[(y * 0.765, 0.004, -0.004), (y * 0.86, 0.017, -0.017), (y * 0.985, 0.010, -0.010)], 0.011, diamond);
     body.patch(&mut m, &[(y * 0.975, 0.015, -0.015), (y + 0.022, 0.018, -0.018)], 0.017, diamond);
     for side in [-1.0, 1.0] {
-        body.patch(&mut m, &[(y * 0.715, 0.0, side * 0.004), (y * 0.745, 0.0, side * 0.018), (y + 0.030, side * 0.058, side * 0.076)], 0.009, rib);
+        body.patch(&mut m, &[(y * 0.715, 0.0, side * 0.004), (y * 0.745, 0.0, side * 0.018), (y + 0.024, side * 0.058, side * 0.076)], 0.0070, rib);
     }
     put(kit, Joint::Torso, &m);
     long_sleeves(kit, 0.0, (WHITE, 0.004, 0.82, 0.95), Cloth { print: Print::Plain, a: WHITE, b: WHITE });
@@ -820,10 +847,10 @@ fn hi_vis(kit: &mut Kit, color: Rgb, shirt: Rgb) {
         }
     }
     // The shirt is under it at the neck.
-    body.patch(&mut m, &[(y * 0.89, 0.003, -0.003), (y + 0.038, 0.056, -0.056)], 0.005, shirt);
+    body.patch(&mut m, &[(y * 0.88, 0.003, -0.003), (y * 0.94, 0.056, -0.056), (y + 0.038, 0.092, -0.092)], 0.005, shirt);
     body.patch(&mut m, &[(-0.084, 0.006, -0.006), (y * 0.90, 0.006, -0.006)], 0.010, dim(color, 0.66));
     put(kit, Joint::Torso, &m);
-    short_sleeves(kit, 0.76, 0.024, Cloth { print: Print::Plain, a: shirt, b: shirt }, dim(shirt, 0.82));
+    short_sleeves(kit, 0.72, 0.024, Cloth { print: Print::Plain, a: shirt, b: shirt }, dim(shirt, 0.82));
     collar(kit, &body, (0.16, 0.056), shirt);
 }
 
@@ -840,7 +867,7 @@ fn scoop(kit: &mut Kit, cloth: Cloth) {
     put(kit, Joint::Torso, &m);
     short_sleeves(kit, 0.74, 0.042, sleeve, stripe);
     collar(kit, &body, (0.16, 0.052), color);
-    fine::bow_tie(kit, stripe);
+    bow_tie(kit, &body, stripe);
 }
 
 /// One piece, with a collar that stands up and a stripe along the arms.
@@ -982,8 +1009,8 @@ fn long_legs(kit: &Kit, hem: f32, booted: bool) -> [Vec<Hoop>; 2] {
     dome(&mut upper, top);
     // One fold where it stands on the shoe.
     let mut lower = vec![
-        round(-shin * 0.985, r * hem - 0.006),
-        round(-shin * 0.985, r * hem + 0.002),
+        round(0.009 - shin, r * hem - 0.006),
+        round(0.009 - shin, r * hem + 0.004),
         round(-shin * 0.90, r * hem + 0.001),
         round(-shin * 0.84, r * hem + 0.007).back(-0.004),
         round(-shin * 0.75, r * hem),
@@ -1069,7 +1096,7 @@ fn tracksuit(kit: &mut Kit, cloth: Cloth, booted: bool) {
     let [upper, mut lower] = long_legs(kit, 0.98, booted);
     let shin = kit.frame.shin;
     if !booted {
-        lower.splice(..3, [round(-shin * 0.985, r * 0.74), round(-shin * 0.985, r * 0.80), round(-shin * 0.905, r * 0.80), round(-shin * 0.90, r * 0.84)]);
+        lower.splice(..3, [round(0.009 - shin, r * 0.76), round(0.009 - shin, r * 0.80 + 0.007), round(-shin * 0.905, r * 0.80 + 0.007), round(-shin * 0.90, r * 0.84)]);
     }
     for (thigh, calf, _, side) in LEGS {
         let outer = if side > 0.0 { 0 } else { 6 };
@@ -1100,7 +1127,9 @@ fn plus_fours(kit: &mut Kit, cloth: Cloth) {
     let mut pouf = vec![round(-0.118, r * 0.94), round(-0.128, r + 0.014), round(-0.120, r + 0.030), round(-0.085, r + 0.040), round(-0.030, r + 0.036)];
     dome(&mut pouf, knee);
     let band = [round(-0.156, r * 0.88), round(-0.156, r + 0.004), round(-0.112, r + 0.006)];
-    let calf = Shell(vec![round(-shin + 0.002, r * 0.62), round(-shin * 0.82, r * 0.61), round(-shin * 0.60, r * 0.76).back(0.004), round(-shin * 0.48, r * 0.89).back(0.007), round(-0.120, r * 0.93).back(0.004)]);
+    // Not just as wide as a shoe is at the top.
+    let ankle = if (0.0415..0.0505).contains(&(r * 0.62)) { 0.0505 } else { r * 0.62 };
+    let calf = Shell(vec![round(-shin + 0.002, ankle), round(-shin * 0.82, (r * 0.61).max(ankle - 0.002)), round(-shin * 0.60, r * 0.76).back(0.004), round(-shin * 0.48, r * 0.89).back(0.007), round(-0.120, r * 0.93).back(0.004)]);
     let rows: Vec<_> = calf.between((-shin + 0.002, -0.120), 6).iter().map(|h| h.points(10)).collect();
     let dark = dim(socks, 0.74);
     for (leg, calf, _, side) in LEGS {
@@ -1145,9 +1174,9 @@ const LOW: [(f32, f32, f32, f32); 6] = [
     (-0.064, 0.050, 0.069, -0.200),
     (-0.044, 0.050, 0.069, -0.196),
     (-0.024, 0.049, 0.067, -0.172),
-    (-0.006, 0.047, 0.066, -0.128),
-    (0.012, 0.046, 0.065, -0.086),
-    (0.032, 0.047, 0.066, -0.060),
+    (-0.006, 0.047, 0.064, -0.128),
+    (0.012, 0.046, 0.060, -0.086),
+    (0.032, 0.047, 0.058, -0.060),
 ];
 const LACED: [(f32, f32); 3] = [(-0.006, -0.128), (0.007, -0.103), (0.019, -0.080)];
 
@@ -1355,7 +1384,9 @@ fn boxing_gloves(kit: &mut Kit, color: Rgb, cuff: Rgb) {
         let mut m = wrap(&rows, 14, [color; 2], |_, _| color);
         let p = |inward: f32, y: f32, z: f32| v(-side * inward, y, z);
         fine::tress(&mut m, &[(p(0.030, -0.030, -0.040), 0.018, 0.018), (p(0.046, -0.062, -0.066), 0.027, 0.026), (p(0.048, -0.104, -0.076), 0.027, 0.025), (p(0.040, -0.134, -0.074), 0.019, 0.018)], Vec3::NEG_Z, 9, color);
-        let wrist = [round(-0.018, 0.050), round(-0.016, 0.058), round(0.040, 0.057), round(0.050, 0.051), round(0.047, 0.043)];
+        // Over any sleeve but the widest.
+        let wide = (kit.frame.arm_radius * 0.88 + 0.018).max(0.057);
+        let wrist = [round(-0.018, wide - 0.007), round(-0.016, wide + 0.001), round(0.040, wide), round(0.050, wide - 0.006), round(0.047, wide - 0.014)];
         m.add(&wrap(&wrist, 14, [cuff, dim(cuff, 0.45)], |_, _| cuff), Transform::IDENTITY);
         put(kit, hand, &m);
     }

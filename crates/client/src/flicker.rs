@@ -595,8 +595,33 @@ fn nothing_flickers_on_people() {
 #[test]
 #[ignore = "by hand, after changes to what things look like"]
 fn nothing_flickers_on_clothes() {
+    fn near(name: &str, who: &Character) -> usize {
+        let (frame, limbs) = parts::handy(who);
+        let mut all = Shape::new();
+        for (limb, place) in limbs.iter().zip(rig::Pose::default().places(&frame)) {
+            all.add(limb, place);
+        }
+        // Trousers may brush past each other at the knee.
+        look(name, &all, &Eyes::Around, 0.25)
+    }
     let mut jobs: Vec<Job> = Vec::new();
     let worn = [Slot::Top, Slot::Bottoms, Slot::Shoes, Slot::Gloves];
+    // Everything that is printed.
+    for body in 0..Slot::Body.parts().len() as u8 {
+        for slot in worn {
+            for part in 0..slot.parts().len() as u8 {
+                jobs.push(Box::new(move || {
+                    let mut who = Character::from_text("");
+                    who.wear_part(Slot::Body, body);
+                    who.wear_part(slot, part);
+                    (1..who.styles(slot).len()).map(|_| {
+                        who.step_style(slot, 1);
+                        near(&format!("{} {}", Slot::Body.parts()[body as usize].key, who.to_text()), &who)
+                    }).sum()
+                }));
+            }
+        }
+    }
     for body in 0..Slot::Body.parts().len() as u8 {
         for (n, a) in worn.into_iter().enumerate() {
             for b in worn.into_iter().skip(n + 1) {
@@ -608,12 +633,7 @@ fn nothing_flickers_on_clothes() {
                                 who.wear_part(slot, part);
                             }
                             let name = [(Slot::Body, body), (a, i), (b, k)].map(|(slot, part)| slot.parts()[part as usize].key).join(" ");
-                            let (frame, limbs) = parts::handy(&who);
-                            let mut all = Shape::new();
-                            for (limb, place) in limbs.iter().zip(rig::Pose::default().places(&frame)) {
-                                all.add(limb, place);
-                            }
-                            look(&name, &all, &Eyes::Around, 0.06)
+                            near(&name, &who)
                         }).sum()
                     }));
                 }

@@ -627,7 +627,12 @@ pub fn long_sleeves(kit: &mut Kit, color: Rgb) {
 }
 
 pub fn bow_tie(kit: &mut Kit, color: Rgb) {
-    let at = v(0.0, kit.frame.torso + 0.004, -(neck(kit) + 0.066));
+    bow_at(kit, -(neck(kit) + 0.066), color);
+}
+
+/// The same that far in front, for shirts that say themselves how deep they are.
+pub fn bow_at(kit: &mut Kit, z: f32, color: Rgb) {
+    let at = v(0.0, kit.frame.torso + 0.004, z);
     let m = kit.limb(Joint::Torso);
     for side in [-1.0, 1.0] {
         tress(m, &[(at + v(side * 0.004, 0.0, 0.0), 0.009, 0.008), (at + v(side * 0.030, 0.0, 0.003), 0.021, 0.010), (at + v(side * 0.048, 0.0, 0.008), 0.024, 0.008)], Vec3::NEG_Z, 6, color);
@@ -780,6 +785,6 @@ pub fn flippers(kit: &mut Kit, color: Rgb, strap: Rgb) {
             tress(m, &path, Vec3::Y, 5, dim(color, 0.80));
         }
         // Around the heel.
-        sleek(m, &[(-0.040, 0.055, 0.060, 0.012), (-0.036, 0.059, 0.064, 0.012), (-0.018, 0.058, 0.063, 0.012), (-0.014, 0.053, 0.058, 0.012)], 10, |_, _| strap);
+        sleek(m, &[(-0.040, 0.055, 0.062, 0.012), (-0.036, 0.059, 0.067, 0.012), (-0.018, 0.058, 0.066, 0.012), (-0.014, 0.053, 0.060, 0.012)], 10, |_, _| strap);
     }
 }
