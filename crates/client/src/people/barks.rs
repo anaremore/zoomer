@@ -86,12 +86,14 @@ pub enum Moment {
     Scratched,
     Paid,
     Tomorrow,
-    /// Somebody has asked for one. For the DJ.
+    /// Somebody has asked for one, has tipped him for one, or for some quiet. For the DJ.
     Song,
+    Tip,
+    Hush,
 }
 
 impl Moment {
-    const ALL: [Moment; 42] = [
+    const ALL: [Moment; 44] = [
         Moment::Start,
         Moment::Whiff,
         Moment::Hit,
@@ -134,6 +136,8 @@ impl Moment {
         Moment::Paid,
         Moment::Tomorrow,
         Moment::Song,
+        Moment::Tip,
+        Moment::Hush,
     ];
 
     /// As written in `lines.txt`.
@@ -181,6 +185,8 @@ impl Moment {
             Moment::Paid => "paid",
             Moment::Tomorrow => "tomorrow",
             Moment::Song => "song",
+            Moment::Tip => "tip",
+            Moment::Hush => "hush",
         }
     }
 

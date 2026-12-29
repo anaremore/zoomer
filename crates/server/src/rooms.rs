@@ -913,7 +913,7 @@ impl Rooms {
         }
         // One can turn these back and forth as fast as one likes, and everybody gets the whole room each time.
         let often = matches!(message, ToServer::Ready(_) | ToServer::Color(_) | ToServer::Car(_) | ToServer::Look(_) | ToServer::Setup(_) | ToServer::Bots(_) | ToServer::Hear(_) | ToServer::Back | ToServer::Countdown(false)
-            | ToServer::Table(_) | ToServer::Poker(_) | ToServer::Slots(_) | ToServer::Song(_));
+            | ToServer::Table(_) | ToServer::Poker(_) | ToServer::Slots(_) | ToServer::Song(_) | ToServer::Tip(_));
         let asks = matches!(message, ToServer::Suggest(_) | ToServer::Countdown(true) | ToServer::Remove(_) | ToServer::MakeHost(_) | ToServer::Watch(_) | ToServer::Shun(_) | ToServer::PickRule(_) | ToServer::Complain { .. });
         let refused = match message {
             _ if asks && seat.asks_too_much(now) => Some(Notice::TooChatty),
@@ -1034,6 +1034,7 @@ impl Rooms {
             ToServer::Poker(wish) => party.at_poker(key.player, wish),
             ToServer::Slots(wish) => party.at_the_slots(key.player, wish),
             ToServer::Song(song) => party.ask_dj(key.player, song),
+            ToServer::Tip(favor) => party.tip_dj(key.player, favor),
             ToServer::Countdown(on) => {
                 if !is_host {
                     Some(Notice::HostOnly)
@@ -2073,7 +2074,10 @@ impl Party {
             // With a fist. Whoever sits in a car feels nothing of it.
             let near = (me.x - them.x).hypot(me.s - them.s) < sim::PUNCH_REACH;
             let on_time = bump.tick <= now + EARLY_TICKS && bump.tick + TOO_LATE >= now;
-            let fists = near && on_time && on_foot(bump.with) && !self.is_putt();
+            let plays = self.pit.as_ref().is_some_and(|p| p.table.chair_of(bump.with).is_some())
+                || self.parlor.as_ref().is_some_and(|p| p.table.seat_of(bump.with).is_some())
+                || self.bunker.plays.iter().any(|p| p.player == bump.with);
+            let fists = near && on_time && on_foot(bump.with) && !plays && !self.is_putt();
             let Some(seat) = self.seat(id).filter(|s| fists && bump.tick >= s.punched + sim::PUNCH_EVERY) else { return Ok(()) };
             seat.punched = bump.tick;
             if let Some(seat) = self.seat(bump.with) {
@@ -5342,6 +5346,16 @@ mod tests {
         t.say(2, ToServer::Song(song(2))).unwrap();
         t.say(3, ToServer::Song(song(2))).unwrap();
         assert_eq!(t.room().dj.unwrap().next.iter().map(|w| w.song).collect::<Vec<_>>(), [song(1), song(2)]);
+        // He takes one tip at a time, and everybody hears who gave it. The other one is told that it wasn't taken.
+        assert_eq!(t.notice(3), Some(Notice::NotNow));
+        t.say(3, ToServer::Tip(protocol::dj::Favor::Stop)).unwrap();
+        t.say(0, ToServer::Tip(protocol::dj::Favor::Play(song(3)))).unwrap();
+        assert_eq!((t.notice(0), t.notice(3)), (Some(Notice::NoTip), None));
+        let dj = t.room().dj.unwrap();
+        assert!(dj.quiet && dj.tip.is_some_and(|tip| tip.player == t.seats[3].0.player) && dj.next.len() == 2);
+        // It ends by itself, and the line goes on.
+        t.wait(f64::from(protocol::dj::QUIET / TICK_RATE + 1));
+        assert!(t.room().dj.is_some_and(|dj| !dj.quiet && dj.now.song == song(1) && dj.next.len() == 1));
         // Everybody can have another car there, in the middle of it.
         let car = if t.seat(2).car == CarKind::Bus { CarKind::Taxi } else { CarKind::Bus };
         t.say(2, ToServer::Car(car.index())).unwrap();

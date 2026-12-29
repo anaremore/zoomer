@@ -94,9 +94,9 @@ impl Walker {
 }
 
 impl World {
-    /// Whether fists do anything here. The putting course is for putting, and a meet for talking.
+    /// Whether fists do anything here. The putting course is for putting.
     pub fn has_fists(&self) -> bool {
-        self.putt.is_none() && !self.is_downhill() && !self.is_cut_up() && !self.is_meet()
+        self.putt.is_none() && !self.is_downhill() && !self.is_cut_up()
     }
 
     /// Carries on with a punch, `t` seconds after it began.
@@ -117,7 +117,7 @@ impl World {
             }
         }
         for (id, them) in &self.people {
-            let stands = !matches!(them.act, Act::Tumbling(_) | Act::Rising(_));
+            let stands = !matches!(them.act, Act::Tumbling(_) | Act::Rising(_) | Act::Riding(_));
             if !landed && stands && w.hits(them.x, them.y, them.s, 0.3) {
                 let (dx, ds) = (them.x - w.x, them.s - w.s);
                 let far = dx.long_side(ds).max(0.1);
@@ -144,7 +144,8 @@ impl World {
     /// The player on foot gets one from somebody at `(x, s)`.
     pub(crate) fn take_punch(&mut self, x: f32, s: f32, events: &mut Vec<Event>) {
         let Some(mut w) = self.foot.filter(|w| self.life == Life::Alive && w.safe <= 0.0) else { return };
-        if matches!(w.act, Act::Tumbling(_) | Act::Rising(_)) || !self.has_fists() {
+        // Nobody reaches into a car for whoever rides along.
+        if matches!(w.act, Act::Tumbling(_) | Act::Rising(_) | Act::Riding(_)) || !self.has_fists() {
             return;
         }
         if let Act::Entering(vehicle, _) = w.act {
@@ -305,5 +306,20 @@ mod tests {
         }
         assert_eq!(w.strokes, before + 1);
         assert!((w.ball.pos.s - from).abs() > 5.0);
+    }
+
+    #[test]
+    fn friends_can_hit_each_other_at_a_meet_but_not_in_a_car() {
+        let mut w = walker(Mode::Race);
+        (w.road, w.phase) = (Road::CarMeet, Phase::Playing);
+        assert!(w.has_fists());
+        let me = Walker { act: Act::Free, safe: 0.0, ..w.foot.unwrap() };
+        let mut events = Vec::new();
+        w.foot = Some(Walker { act: Act::Riding(0), ..me });
+        w.take_punch(me.x, me.s - 1.0, &mut events);
+        assert_eq!(w.foot.unwrap().act, Act::Riding(0));
+        w.foot = Some(me);
+        w.take_punch(me.x, me.s - 1.0, &mut events);
+        assert!(events.contains(&Event::Floored));
     }
 }

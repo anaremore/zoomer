@@ -490,8 +490,17 @@ pub fn closed(m: &mut Shape, cabin: Cabin, middle: f32, panes: &Panes) {
     }
     let color = crate::art::linear(shade(it.shell, 0.72), 0.85);
     let all: Vec<_> = m.faces().collect();
-    fronts(m, &all, middle, panes, shade(it.shell, 0.72));
+    let walls = fronts(m, &all, middle, panes, shade(it.shell, 0.72));
+    // Where the windshield is so steep that it cuts off a vent or a button, the rest of that would stick out of the wall.
+    for f in m.take(|_| true) {
+        let ([a, b, c], small) = (f.at, |a: Vec3, b: Vec3, c: Vec3| (b - a).cross(c - a).length() < 0.0012);
+        let out = |p: Vec3| walls.iter().any(|(low, high)| (low.x..high.x).contains(&p.x) && (low.y..high.y).contains(&p.y) && (-0.03..0.001).contains(&(p.z - high.z)));
+        if !(small(a, b, c) && out((a + b + c) / 3.0)) {
+            m.put(&f);
+        }
+    }
     let seen: Vec<_> = m.faces().collect();
+    let mut backs: Vec<Facet> = Vec::new();
     for mut it in all {
         let [a, b, c] = it.at;
         // Not behind every letter.
@@ -509,17 +518,30 @@ pub fn closed(m: &mut Shape, cabin: Cabin, middle: f32, panes: &Panes) {
         if seen.iter().any(covered) {
             continue;
         }
-        it.at = it.at.map(|p| p + way * 0.0014);
+        // Those of small parts end up behind those of big ones, not in one plane with them.
+        let into = if (b - a).cross(c - a).length() < 0.0012 { 0.0032 } else { 0.0024 };
+        it.at = it.at.map(|p| p + way * into);
         it.at.swap(1, 2);
         it.normals = [-way; 3];
         it.colors = [color; 3];
-        m.put(&it);
+        backs.push(it);
     }
+    // What is glued to the driver's side has a back of its own, right behind these. Nobody sees that, but it would shimmer through.
+    let within = |f: &Facet, p: Vec3| (0..3).all(|k| (f.at[(k + 1) % 3] - f.at[k]).cross(p - f.at[k]).dot(f.normals[0]) >= -1e-7);
+    for f in m.take(|_| true) {
+        let [a, b, c] = f.at;
+        let (way, small) = (f.way(), (b - a).cross(c - a).length() < 0.004);
+        let hides = |p: Vec3| backs.iter().any(|b| b.normals[0].dot(way) > 0.99 && (0.0..0.003).contains(&(b.at[0] - p).dot(way)) && within(b, p));
+        if !(small && [a, b, c].into_iter().all(hides)) {
+            m.put(&f);
+        }
+    }
+    backs.iter().for_each(|f| m.put(f));
 }
 
 /// Walls wherever the dashboard gets higher on the way from the windshield to the driver, and at its ends, or one would
-/// look in behind the gauges and under the shelf. It is looked at from above in squares for that.
-fn fronts(m: &mut Shape, all: &[Facet], middle: f32, panes: &Panes, color: Rgb) {
+/// look in behind the gauges and under the shelf. It is looked at from above in squares for that. Where those in front are.
+fn fronts(m: &mut Shape, all: &[Facet], middle: f32, panes: &Panes, color: Rgb) -> Vec<(Vec3, Vec3)> {
     const STEP: f32 = 0.02;
     // Finer across, for the round shoulders of a hood.
     const FINE: f32 = 0.01;
@@ -544,6 +566,7 @@ fn fronts(m: &mut Shape, all: &[Facet], middle: f32, panes: &Panes, color: Rgb) 
             }
         }
     }
+    let mut walls = Vec::new();
     // Behind the glass at every height, and down to the metal in one piece with what is above it.
     let foot = panes.belt.min(DECK) - 0.03;
     for z in 0..along {
@@ -564,7 +587,8 @@ fn fronts(m: &mut Shape, all: &[Facet], middle: f32, panes: &Panes, color: Rgb) 
                 x += 1;
             }
             let (left, right) = (low.x + first as f32 * FINE, low.x + x as f32 * FINE);
-            let at = |y: f32| (low.z + (z as f32 + 0.5) * STEP).max(panes.ahead(y) + 0.0005);
+            let at = |y: f32| (low.z + (z as f32 + 0.5) * STEP).max(panes.ahead(y) + 0.002);
+            walls.push((v(left, from, 0.0), v(right, to, at(to))));
             let mut wall = |a: f32, b: f32, (za, zb): (f32, f32)| {
                 m.quad(v(right, a, za), v(left, a, za), v(left, b, zb), v(right, b, zb), color);
             };
@@ -577,7 +601,7 @@ fn fronts(m: &mut Shape, all: &[Facet], middle: f32, panes: &Panes, color: Rgb) 
         }
     }
     if !panes.has_ends() {
-        return;
+        return walls;
     }
     // The ends, and the corners between them and the front.
     let bottom = foot - 0.25;
@@ -606,6 +630,7 @@ fn fronts(m: &mut Shape, all: &[Facet], middle: f32, panes: &Panes, color: Rgb) 
             }
         }
     }
+    walls
 }
 
 /// What hangs from the edge of the hood and of the shoulders down to the dashboard, or one could look under the metal and see
@@ -761,7 +786,8 @@ fn keepsake(m: &mut Shape, cabin: Cabin, paint: Rgb) {
             let rows: Vec<Vec<Vec3>> = [(-0.054, 0.016), (-0.046, 0.007), (-0.032, 0.002), (0.054, 0.0)].map(|(y, z)| vec![v(-0.026, y, z), v(0.026, y, z)]).to_vec();
             it.skin(&rows, |i, _| Some(shade(slip, [1.08, 1.04, 1.0][i])));
             for (y, long) in [(0.040, 0.030), (0.022, 0.020), (0.010, 0.034), (-0.002, 0.026), (-0.014, 0.034)] {
-                it.cube(v((long - 0.036) / 2.0, y, 0.0036), v(long, 0.0042, 0.0014), if y == 0.022 { RUST } else { 0x8A86A0 });
+                let (l, r) = (-0.018, long - 0.018);
+                it.quad(v(l, y - 0.0021, 0.0032), v(r, y - 0.0021, 0.0032), v(r, y + 0.0021, 0.0032), v(l, y + 0.0021, 0.0032), if y == 0.022 { RUST } else { 0x8A86A0 });
             }
             (v(0.434, -0.202, -0.69), 0.10)
         }
