@@ -25,7 +25,7 @@ use crate::{
     flame::{self, Fire},
     bass::Bass,
     bikes::{self, Stance},
-    cabins::{Cabin, Make},
+    cabins::Cabin,
     art::{Ink, LAMPS, Lamp, Lamps, Print, Rgb, Shape, Sky, Surface, build_all, calmly, lamplight, lit_by, scatter},
     courses::{self, Less, Stage},
     airport, cliffs, cup, palace, quarry, ragdoll::Falls, rides, studio,
@@ -1487,7 +1487,7 @@ fn spawn_player(
     } else {
         (trim::body(kind, paint, wear), trim::turning(kind, wear))
     };
-    let (posts, body) = match rides::front_posts(cabin, &body).filter(|_| cabin.make != Make::Cart) {
+    let (posts, body) = match rides::front_posts(cabin, &body) {
         Some((posts, rest)) => (Some(posts), rest),
         None => (None, body),
     };

@@ -218,28 +218,55 @@ pub fn covers(cabin: impl Into<Cabin>, paint: Rgb) -> (Rgb, Rgb, Rgb) {
     (it.shell, cover, seam)
 }
 
-/// The doors from inside, and the posts of the windshield. `roof` is its front corner, if there is one: how far from
-/// the middle of the car, and how high and how far ahead of the eyes.
-pub fn doors(m: &mut Shape, cabin: Cabin, paint: Rgb, (middle, w): (f32, f32), roof: Option<Vec3>) {
+/// Half as wide as a car is from door to door. `w` is that of its body.
+fn between(cabin: Cabin, w: f32) -> f32 {
+    // Inside the edge of the body, which would show through.
+    crate::garage::hollow(cabin).map_or(w, |h| w.min(h.0 + 0.045))
+}
+
+/// Whether the edge of its doors goes on over the dashboard, up to the windshield, for those who sit `within`. The hood of a
+/// small one is there instead.
+fn has_rails(cabin: Cabin) -> bool {
+    !matches!(cabin.kind, CarKind::GolfCart) && look(cabin).family != Family::Cowl
+}
+
+/// How far to the side there is a dashboard for those who sit in there: up to the middle of those edges, which lie on it.
+/// Any further and its corner would come out on the other side of them.
+pub fn reach(cabin: Cabin, w: f32) -> f32 {
+    if has_rails(cabin) { between(cabin, w) - 0.038 } else { f32::MAX }
+}
+
+/// The doors from inside, and the posts of the windshield for those who sit `within`. `roof` is its front corner, if there
+/// is one: how far from the middle of the car, and how high and how far ahead of the eyes.
+pub fn doors(m: &mut Shape, cabin: Cabin, paint: Rgb, (middle, w): (f32, f32), within: bool, roof: Option<Vec3>) {
     let kind = cabin.kind;
     let it = look(cabin);
     let (shell, cover, seam) = covers(cabin, paint);
     let cover = it.door.unwrap_or(cover);
     let (low, top) = (shade(shell, 0.72), shade(shell, EDGE));
-    // Inside the edge of the body, which would show through.
-    let w = crate::garage::hollow(cabin).map_or(w, |h| w.min(h.0 + 0.045));
+    let w = between(cabin, w);
     // No further ahead than the dashboard goes.
     let ahead = crate::garage::hollow(cabin).filter(|_| roof.is_none()).map_or(-1.05, |h| (h.1 - crate::garage::fit(kind).eye.z).clamp(-1.05, -0.72));
+    // Where the posts stand. Those of a lowrider are further back.
+    let foot: f32 = if matches!(cabin.make, Make::Lowrider(_)) { -0.82 } else { -1.0 };
+    let rails = within && has_rails(cabin);
     m.indoors();
     for side in [-1.0f32, 1.0] {
         let x = middle + side * w;
         let face = x - side * 0.05;
         m.block_at(x, (-0.95, -0.258), (0.05, ahead, 0.80), (0.05, ahead, 0.80), shell);
         // The edge that arms rest on is as soft as that of the dashboard, and runs into it. It ends where the metal begins.
+        // From inside it goes on along the corner of the dashboard to the post, as wide as that is there, and ends behind it.
         let line = [(0.0, -0.284), (0.022, -0.280), (0.022, -0.280), (0.030, -0.266), (0.030, -0.250), (0.022, -0.238), (0.022, -0.238), (0.004, SILL), (-0.005, SILL), (-0.005, SILL), (-0.005, -0.256)];
         let row = |(out, y): (f32, f32)| {
-            let ends = [v(face - side * out, y, -0.645), v(face - side * out, y, 0.79)];
-            if side < 0.0 { vec![ends[1], ends[0]] } else { ends.to_vec() }
+            let at = |z: f32, share: f32| v(face - side * if out > 0.0 { out * share } else { out }, y, z);
+            let slim = (foot + 0.05).max(ahead + 0.08);
+            let mut ends = if rails { vec![at(ahead, 0.0).with_y(y.min(-0.257)), at(slim, 0.0), at(-0.645, 1.0)] } else { vec![at(-0.645, 1.0)] };
+            ends.push(at(0.79, 1.0));
+            if side < 0.0 {
+                ends.reverse();
+            }
+            ends
         };
         m.skin(&line.map(row), |i, _| match i {
             0 => Some(low),
@@ -296,9 +323,9 @@ pub fn doors(m: &mut Shape, cabin: Cabin, paint: Rgb, (middle, w): (f32, f32), r
         // what looks across.
         let Some(roof) = roof else { continue };
         let head = v(middle + side * (roof.x - 0.085), roof.y - 0.018, roof.z + 0.095);
-        // That of a lowrider stands further back.
-        let foot = if matches!(cabin.make, Make::Lowrider(_)) { -0.82 } else { -1.0 };
-        let ends = [(v(x * 0.99, -0.25, foot), 0.045, 0.05), (head, 0.04, 0.045)];
+        // They go down into the edge of the door, and end below it.
+        let stands = v(x * 0.99, DECK, foot);
+        let ends = [(stands + (stands - head) * (0.05 / (head.y - DECK)), 0.045, 0.05), (head, 0.04, 0.045)];
         let p = |right: f32, end: usize, back: f32| {
             let (at, wide, deep) = ends[end];
             at + v(right * wide, 0.0, back * deep)

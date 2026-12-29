@@ -495,6 +495,7 @@ fn cars(
     (mut yard, mut lows): (ResMut<wear::Yard>, ResMut<Lows>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut opened: Local<std::collections::HashMap<(sim::Kind, u32), Handle<Mesh>>>,
+    settings: Res<Settings>,
 ) {
     for (car, mut mesh, material, mut t, mut visible) in &mut cars {
         // On foot they are drawn elsewhere, and so is the car they left.
@@ -552,22 +553,27 @@ fn cars(
         let dressed = dressed.car(car.0, &game.world, r);
         let Some(want) = dressed.map(|d| &d.body).or(taken).or(own) else { continue };
         let theirs = rides::from_the_road(r.kind);
-        let want = if wear::looks(&r.damage, false) == 0 {
+        // Whoever sits in there has slim posts in front of them, like the driver of their own.
+        let cabin = Cabin::at(&game.world, r.ride, r.kind);
+        let within = settings.view.on_board() && lift(&game.world) == Some(r.ride) && rides::has_front_posts(cabin);
+        let seen = |body: Shape| if within { rides::front_posts(cabin, &body).map_or(body, |parts| parts.1) } else { body };
+        let which = u32::MAX - if within { 3 } else { 1 };
+        let want = if wear::looks(&r.damage, false) == 0 && !within {
             want.clone()
         } else if let Some((kind, paint, on)) = dressed.and_then(|d| d.car) {
-            let what = (sim::Kind::Own(kind), color as u32, u32::MAX - 1, on);
-            yard.get(&mut meshes, what, &r.damage, false, || trim::loaded(kind, paint, on))
+            let what = (sim::Kind::Own(kind), color as u32, which, on);
+            yard.get(&mut meshes, what, &r.damage, false, || seen(trim::loaded(kind, paint, on)))
         } else {
             // Theirs, or whatever they took, but broken.
             // The number of it comes from the server, and needn't be one that is here.
             let v = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| theirs);
             let (kind, tint) = v.map_or((sim::Kind::Own(r.kind), color as u32), |v| (v.kind, v.color));
             // Not to be mixed up with those that nobody sits in, which have their wheels on.
-            let which = u32::MAX - 1 - u32::from(theirs && club.has(r.ride as usize));
-            yard.get(&mut meshes, (kind, tint, which, default()), &r.damage, false, || match kind {
+            let which = which - u32::from(theirs && club.has(r.ride as usize));
+            yard.get(&mut meshes, (kind, tint, which, default()), &r.damage, false, || seen(match kind {
                 sim::Kind::Own(_) if !theirs => garage::loaded(r.kind, COLORS[color]),
                 _ => crate::rough::crew::ride(&game.world, r.ride).unwrap_or_else(|| rides::driven(kind, tint)),
-            })
+            }))
         };
         if mesh.0 != want {
             mesh.0 = want;
