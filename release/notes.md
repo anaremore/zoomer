@@ -1,6 +1,7 @@
 ## What is new
 
 - On a motorcycle your own chest no longer hides the handlebars. King Doug can see where he is going.
+- The Dashboard view shows your hands: on the handlebars of a motorcycle, and in a car when you look down.
 - Every motorcycle has mirrors of its own shape: round, teardrop, blade and six-sided.
 - The inside mirror of the cars is properly attached to the windshield.
 - The school bus has a wide mirror above the driver, and no more sky along the edge of its roof.

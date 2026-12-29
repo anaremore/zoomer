@@ -1736,13 +1736,13 @@ fn inside(
         let (at, way) = seat::own(says.act, says.t, side, seat::inner(car.kind), holds(side) - eye, car.kind == CarKind::Bogetta).filter(|_| gone > 0.0)?;
         Some((from.lerp(eye + at, gone), way))
     };
+    let within = matches!(view, View::Cockpit | View::Dash);
     for (part, mut t, mut visible) in &mut parts {
         let on = match part {
-            Inside::Steering | Inside::Arm(_) | Inside::Lap => view == View::Cockpit,
-            Inside::Hold(side) => view == View::Cockpit && frees(*side).is_none(),
-            Inside::Free(side, shows) => view == View::Cockpit && *shows == seat::hand_of(says.act) && frees(*side).is_some(),
+            Inside::Hold(side) => within && frees(*side).is_none(),
+            Inside::Free(side, shows) => within && *shows == seat::hand_of(says.act) && frees(*side).is_some(),
             Inside::Driver | Inside::Posts => !view.on_board(),
-            _ => matches!(view, View::Cockpit | View::Dash),
+            _ => within,
         };
         visible.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
         match *part {
@@ -2345,7 +2345,14 @@ fn camera(
     let seat = match view {
         View::Chase | View::Far => None,
         View::Cockpit => Some((fit.eye, -0.06)),
-        View::Dash => Some((fit.eye + Vec3::new(0.0, 0.0, -0.24), -0.08)),
+        // Not as close on a bike, and as far down as it takes to have the hands in the picture.
+        View::Dash if car.kind.is_bike() => {
+            let eye = fit.eye - Vec3::Z * 0.07;
+            let hand = eye - bikes::grip(car.kind, 1.0);
+            Some((eye, -(hand.y.atan2(hand.z) - 0.57).clamp(0.10, 0.26)))
+        }
+        // Just over the steering wheel.
+        View::Dash => Some((fit.eye + Vec3::new(0.0, 0.0, -0.24), -0.05)),
         View::Hood => Some((fit.hood, -0.05)),
     };
     if let Some((seat, down)) = seat {
