@@ -15,7 +15,6 @@ use sim::CarKind;
 
 use crate::{
     Game, garage,
-    bodywork::{Frame, outline},
     clips::Cast,
     scene::{self, Bars, Draw, PlayerCar},
     settings::{Settings, View},
@@ -76,15 +75,15 @@ fn setup(
 
 /// A flat pane facing back, showing the picture from `from` to `to` across, swapped left
 /// for right like any mirror.
-fn pane(frame: Frame, from: f32, to: f32) -> Mesh {
-    let (h, size) = (frame.0, frame.0 * 2.0);
+fn pane(edge: &[Vec2], from: f32, to: f32) -> Mesh {
+    let low = edge.iter().copied().reduce(Vec2::min).unwrap_or_default();
+    let size = edge.iter().copied().reduce(Vec2::max).unwrap_or(Vec2::ONE) - low;
     // As much of the height as keeps things in proportion.
     let tall = (size.y / size.x * (to - from) * SIZE.0 as f32 / SIZE.1 as f32).min(1.0) / 2.0;
     let (top, bottom) = (0.5 - tall, 0.5 + tall);
     // The camera looks back, so its left is the driver's right.
     let (left, right) = (1.0 - from, 1.0 - to);
-    let edge = outline(frame);
-    let share = |p: &Vec2| (*p + h) / size;
+    let share = |p: &Vec2| (*p - low) / size;
     let seen: Vec<_> = edge.iter().map(share).map(|p| [left + (right - left) * p.x, bottom + (top - bottom) * p.y]).collect();
     // A fan around the first corner will do, as it bulges everywhere.
     let faces = (2..edge.len() as u32).flat_map(|i| [0, i - 1, i]).collect();
@@ -107,11 +106,11 @@ fn hang(
 ) {
     for car in &cars {
         let on = bars.iter().find(|b| b.1.parent() == car).map_or(car, |b| b.0);
-        for (at, frame, (from, to)) in garage::mirrors(game.world.car.kind) {
+        for (at, edge, (from, to)) in garage::mirrors(game.world.car.kind) {
             commands.spawn((
                 Glass,
                 ChildOf(on),
-                Mesh3d(meshes.add(pane(frame, from, to))),
+                Mesh3d(meshes.add(pane(&edge, from, to))),
                 MeshMaterial3d(behind.1.clone()),
                 Transform::from_translation(at),
                 NotShadowCaster,

@@ -254,9 +254,9 @@ fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
         m.add(&crate::cluster::all_on(), Transform::from_translation(fit.eye));
     }
     // The glass of the mirrors, in a color of its own.
-    for (at, frame, _) in garage::mirrors(kind) {
+    for (at, edge, _) in garage::mirrors(kind) {
         let mut pane = Shape::new();
-        for two in crate::bodywork::outline(frame).windows(2) {
+        for two in edge.windows(2) {
             pane.tri(Vec3::ZERO, two[0].extend(0.0), two[1].extend(0.0), 0x00FF00);
         }
         m.add(&pane, Transform::from_translation(at));

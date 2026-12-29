@@ -5,7 +5,7 @@ use sim::CarKind;
 
 use crate::{
     bikes, cargo, fleet, legends, panels,
-    bodywork::{self, CAB_MIRROR, DOOR_MIRROR, Frame, glass_of},
+    bodywork::{self, CAB_MIRROR, DOOR_MIRROR, Frame, glass_of, outline},
     art::{Rgb, Shape},
     people::seat,
     rides,
@@ -403,21 +403,23 @@ fn inside_mirror(m: &mut Shape, kind: CarKind) {
 const WIDE_MIRROR: Frame = (Vec2::new(0.19, 0.055), 0.026);
 const PAD: Rgb = 0x3A3158;
 
-/// The glass of each mirror, in the car's own space: its middle, its shape, and which part
+/// The glass of each mirror, in the car's own space: its middle, the outline around that, and which part
 /// of the view behind it shows, from left (0) to right (1).
-pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Frame, (f32, f32))> {
+pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Vec<Vec2>, (f32, f32))> {
     if kind == CarKind::GolfCart {
         return Vec::new();
     }
     if let Some(make) = bikes::make(kind) {
-        let glass = |side: f32, part| (make.mirror * v(side, 1.0, 1.0), (Vec2::new(0.065, 0.041), 0.002), part);
-        return vec![glass(-1.0, (0.0, 0.5)), glass(1.0, (0.5, 1.0))];
+        return [(-1.0, (0.0, 0.5)), (1.0, (0.5, 1.0))].map(|(side, part)| {
+            let (at, edge) = bikes::mirrors::glass(kind, make.mirror, side);
+            (at, edge, part)
+        }).into();
     }
     let eye = fit(kind).eye;
     let mut all = Vec::new();
     if !roofless(kind) {
         let frame = if kind == CarKind::Bus { WIDE_MIRROR } else { INSIDE_MIRROR };
-        all.push((eye + mirror_at(kind) + Vec3::Z * 0.017, glass_of(frame), (0.0, 1.0)));
+        all.push((eye + mirror_at(kind) + Vec3::Z * 0.017, outline(glass_of(frame)), (0.0, 1.0)));
     }
     // The ones on the doors: their middle and size.
     let door = match kind {
@@ -438,7 +440,7 @@ pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Frame, (f32, f32))> {
         },
     };
     for (side, part) in [(-1.0, (0.0, 0.38)), (1.0, (0.62, 1.0))] {
-        all.push((door.0 * v(side, 1.0, 1.0), glass_of(door.1), part));
+        all.push((door.0 * v(side, 1.0, 1.0), outline(glass_of(door.1)), part));
     }
     all
 }

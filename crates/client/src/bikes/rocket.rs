@@ -46,7 +46,7 @@ pub fn make() -> Make {
             ahead: -1.16,
         },
         plate: PLATE,
-        mirror: MIRROR + Vec3::Z * 0.0205,
+        mirror: MIRROR,
         body,
         bars,
     }
@@ -160,9 +160,7 @@ fn bars(paint: Rgb) -> Shape {
     half.bar(GRIP - v(0.062, -0.006, 0.020), GRIP + v(0.055, -0.006, 0.018), 0.0215, 10, SEAL);
     half.bar(GRIP + v(0.053, -0.0055, 0.0175), GRIP + v(0.070, -0.007, 0.022), 0.0245, 10, ACCENT);
     pipe(&mut half, &[v(0.170, 0.915, -0.392), v(0.200, 0.905, -0.425), GRIP + v(0.052, -0.012, -0.050)], 0.007, CHROME);
-    half.rod(v(0.165, 0.918, -0.395), MIRROR + v(-0.035, -0.040, -0.006), 0.009, 6, DARK);
-    half.block_at(MIRROR.x, (MIRROR.y - 0.050, MIRROR.y + 0.050), (0.074, MIRROR.z - 0.030, MIRROR.z + 0.012), (0.074, MIRROR.z - 0.012, MIRROR.z + 0.012), DARK);
-    half.cube(MIRROR + Vec3::Z * 0.0125, v(0.134, 0.086, 0.004), 0x8FA7C4);
+    mirrors::mirror(&mut half, CarKind::Rocket, v(0.165, 0.918, -0.395), MIRROR, [DARK, paint, DARK]);
     half.mirrored();
     m.add(&half, Transform::IDENTITY);
     m.cube(v(0.0, 0.905, -0.430), v(0.250, 0.028, 0.075), DARK);

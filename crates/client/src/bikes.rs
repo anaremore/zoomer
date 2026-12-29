@@ -3,6 +3,7 @@
 
 mod cruiser;
 mod dirt;
+pub mod mirrors;
 mod rocket;
 mod saddle;
 
@@ -69,7 +70,7 @@ pub struct Make {
     drags: Option<(f32, f32)>,
     pub bench: Bench,
     pub plate: Vec3,
-    /// The glass of the right mirror.
+    /// The right mirror. Its shape is in `mirrors.rs`.
     pub mirror: Vec3,
     pub body: fn(Rgb) -> Shape,
     /// Everything that turns with the front wheel but doesn't roll.
@@ -375,7 +376,7 @@ fn scooter() -> Make {
             ahead: -1.02,
         },
         plate: PLATE,
-        mirror: MIRROR + Vec3::Z * 0.0205,
+        mirror: MIRROR,
         body: scooter_body,
         bars: scooter_bars,
     }
@@ -493,20 +494,7 @@ fn scooter_bars(paint: Rgb) -> Shape {
     half.bar(GRIP + v(0.056, 0.0, 0.004), GRIP + v(0.074, 0.0, 0.0045), 0.0245, 10, ACCENT);
     pipe(&mut half, &[v(0.165, 1.04, -0.392), v(0.215, 1.035, -0.405), GRIP + v(0.055, -0.012, -0.065)], 0.007, CHROME);
     // Mirrors on stalks.
-    half.rod(v(0.185, 1.05, -0.369), MIRROR + v(-0.03, -0.045, -0.006), 0.008, 6, CHROME);
-    let (deep, mut housing) = ((0.076, MIRROR.z - 0.018, MIRROR.z + 0.012), Shape::new());
-    housing.block_at(MIRROR.x, (MIRROR.y - 0.052, MIRROR.y + 0.052), deep, deep, DARK);
-    // Only a rim around the glass. Dark behind it would come through when the nose is dented.
-    housing.take(|f| f.way().z > 0.9);
-    for side in [-1.0, 1.0] {
-        housing.cube(MIRROR + v(0.0, side * 0.0475, 0.010), v(0.152, 0.009, 0.004), DARK);
-        housing.cube(MIRROR + v(side * 0.0715, 0.0, 0.010), v(0.009, 0.086, 0.004), DARK);
-    }
-    half.add(&housing, Transform::IDENTITY);
-    let mut glass = Shape::new();
-    glass.cube(MIRROR + Vec3::Z * 0.0125, v(0.134, 0.086, 0.004), 0x8FA7C4);
-    glass.take(|f| f.way().z < 0.9);
-    half.add(&glass, Transform::IDENTITY);
+    mirrors::mirror(&mut half, CarKind::Scooter, v(0.185, 1.05, -0.369), MIRROR, [CHROME; 3]);
     // Indicators.
     half.glowing().sphere(v(0.128, 1.0, -0.445), v(0.024, 0.022, 0.03), (6, 8), |_, _| ACCENT);
     half.mirrored();
