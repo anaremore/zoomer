@@ -75,13 +75,13 @@ pub struct Build {
     /// How high the mouth is, and half its width.
     mouth: (f32, f32),
     /// How long, how wide and how far out a nose is, compared to the usual one.
-    nose: (f32, f32, f32),
+    pub nose: (f32, f32, f32),
     /// How full the cheeks are.
     cheeks: f32,
     /// How deep the lines are that a life leaves.
-    lines: f32,
+    pub lines: f32,
     /// How full the lips are: 0 is hardly any upper one.
-    lips: f32,
+    pub lips: f32,
 }
 
 pub static ROUND: Build = Build {
@@ -113,15 +113,21 @@ pub static SOFT: Build = Build {
     edge: 2.0, mouth: (0.117, 0.034), nose: (0.84, 0.80, 0.78), cheeks: 0.55, lines: 0.0, lips: 1.0,
 };
 
+/// What the head of Gus Woolly is like, for beards that are drawn on it. See `woolly::grown`.
+pub static FELT: Build = Build {
+    low: [(0.036, 0.050, 0.077, 0.033), (0.048, 0.082, 0.106, 0.070), (0.084, 0.109, 0.128, 0.109), (0.140, 0.1265, 0.135, 0.129)],
+    edge: 2.0, mouth: (0.1355, 0.060), nose: (0.90, 1.12, 0.95), cheeks: 0.0, lines: 0.0, lips: 0.0,
+};
+
 /// What eyes look like, whoever has them.
 pub struct Eyes {
-    size: f32,
+    pub size: f32,
     /// How high the edge of the upper lid is and that of the lower one, as angles on the ball.
-    lids: (f32, f32),
+    pub lids: (f32, f32),
     /// How much further down the lids are on the outside.
-    falls: f32,
-    pupil: f32,
-    lashes: bool,
+    pub falls: f32,
+    pub pupil: f32,
+    pub lashes: bool,
 }
 
 pub static EASY: Eyes = Eyes { size: 1.0, lids: (0.50, -0.66), falls: 0.05, pupil: 1.0, lashes: false };
@@ -148,15 +154,18 @@ pub struct Face {
 impl Face {
     pub fn of(kit: &Kit) -> Self {
         // Whoever has a belly has cheeks and a double chin, too.
-        let stout = kit.belly() / 0.075;
+        Self::new(kit.shape, kit.belly() / 0.075)
+    }
+
+    fn new(build: &'static Build, stout: f32) -> Self {
         let more = [(0.030, 0.022), (0.034, 0.022), (0.028, 0.014), (0.020, 0.008), (0.012, 0.004), (0.005, 0.0)];
         let mut levels = [(0.0, 0.0, 0.0, 0.0); 9];
         for (i, level) in levels.iter_mut().enumerate() {
-            *level = if i < 4 { kit.shape.low[i] } else { HIGH[i - 4] };
+            *level = if i < 4 { build.low[i] } else { HIGH[i - 4] };
             let (x, z) = more.get(i).copied().unwrap_or_default();
             (level.1, level.2) = (level.1 + x * stout, level.2 + z * stout);
         }
-        Self { levels, build: kit.shape }
+        Self { levels, build }
     }
 
     /// Half the width, how far forward and how far back it reaches at this height.
@@ -218,6 +227,45 @@ impl Face {
     fn lips(&self, x: f32, mood: f32) -> f32 {
         let (y, half) = self.build.mouth;
         y + (x / half).powi(2).min(1.6) * 0.0085 * mood
+    }
+}
+
+/// What makes a head of one shape out of a round one: all that is sewn for Gus Woolly goes through it, his skull and his
+/// beard alike, so that they fit each other whatever shape they get.
+pub struct Mold {
+    face: Face,
+    round: Face,
+}
+
+impl Mold {
+    pub fn of(kit: &Kit) -> Self {
+        Self { face: Face::of(kit), round: Face::new(&ROUND, 0.0) }
+    }
+
+    /// How much wider it is at this height, and how much further it reaches forward.
+    pub fn more(&self, y: f32) -> (f32, f32) {
+        let (a, b) = (self.face.level(y), self.round.level(y));
+        (a.0 - b.0, a.1 - b.1)
+    }
+
+    /// Chin and mouth go where this shape has them. From the eyes up everybody is the same.
+    fn height(&self, y: f32) -> f32 {
+        let chin = self.round.levels[0].0;
+        let moved = [(chin, self.face.levels[0].0 - chin), (FELT.mouth.0, self.face.build.mouth.0 - ROUND.mouth.0), (HIGH[0].0, 0.0)];
+        let [a, b, c] = moved;
+        let (from, to) = if y < b.0 { (a, b) } else { (b, c) };
+        y + from.1.lerp(to.1, ((y - from.0) / (to.0 - from.0)).clamp(0.0, 1.0))
+    }
+
+    pub fn press(&self, p: Vec3) -> Vec3 {
+        let y = self.height(p.y);
+        let (a, b) = (self.face.level(y), self.round.level(p.y));
+        // Under the chin nobody reaches back at all, so there is something of a neck in it.
+        let (deep, was) = if p.z < 0.0 { (a.1, b.1) } else { (a.2 + 0.04, b.2 + 0.04) };
+        // Out into the corners of whoever is square.
+        let (way, edge) = (vec2(p.x / b.0, p.z / was).normalize_or(Vec2::Y).abs(), self.face.edge(y));
+        let corner = (way.x.powf(edge) + way.y.powf(edge)).powf(-1.0 / edge);
+        v(p.x * a.0 / b.0 * corner, y, p.z * deep / was * corner)
     }
 }
 
@@ -720,6 +768,13 @@ pub fn moustache(kit: &mut Kit, color: Rgb) {
 }
 
 pub fn handlebar(kit: &mut Kit, color: Rgb) {
+    if kit.felt {
+        // Felt has no corners, so its ends go around in more steps.
+        return whiskers(kit, &[
+            (0.0, 0.024, 0.0110), (0.018, 0.025, 0.0145), (0.044, 0.018, 0.0130), (0.064, 0.0135, 0.0102), (0.079, 0.0155, 0.0084), (0.089, 0.023, 0.0072),
+            (0.0935, 0.033, 0.0062), (0.0925, 0.043, 0.0052), (0.087, 0.050, 0.0042), (0.079, 0.0525, 0.0032), (0.073, 0.051, 0.0018),
+        ], 0.008, color);
+    }
     whiskers(kit, &[(0.0, 0.024, 0.0110), (0.018, 0.025, 0.0145), (0.044, 0.018, 0.0130), (0.070, 0.014, 0.0095), (0.088, 0.026, 0.0070), (0.092, 0.044, 0.0050), (0.082, 0.052, 0.0030)], 0.008, color);
 }
 
@@ -950,6 +1005,8 @@ pub fn mullet(kit: &mut Kit, color: Rgb) {
     }
     let face = Face::of(kit);
     let more = face.level(0.12).0 - 0.1145;
+    // Ears of felt stand out further.
+    let behind = |y: f32| if kit.felt && y < 0.15 { 0.008 } else { 0.0 };
     let top = if kit.low { 0.206 } else { 0.292 };
     let rows: Vec<Vec<Vec3>> = [
         (-0.035, 0.100, 0.010, 0.040, 0.0, 0.0),
@@ -967,7 +1024,7 @@ pub fn mullet(kit: &mut Kit, color: Rgb) {
             let furrow = if i % 2 == 0 { 0.0 } else { furrows };
             // Closer to the neck where a beanie goes over it.
             let k = (1.0 - furrow * 0.060) * if kit.low { 1.0 - 0.09 * soft(0.05, 0.15, y) } else { 1.0 };
-            v(a.cos() * (rx + more) * k, y + if y < 0.0 { furrow * 0.020 } else { 0.0 }, z - a.sin() * rz * k)
+            v(a.cos() * (rx + more) * k, y + if y < 0.0 { furrow * 0.020 } else { 0.0 }, z + behind(y) - a.sin() * rz * k)
         }).collect()
     }).collect();
     let m = kit.head();
@@ -1078,6 +1135,8 @@ pub fn shaggy(kit: &mut Kit, color: Rgb) {
     let line = |a: f32| along(&[(0.0, 0.312), (0.45, 0.292), (0.85, 0.258), (1.12, 0.215), (1.45, 0.190), (PI, 0.120)], a.abs());
     sheet(kit, 48, true, line, |_, up| 0.013 + 0.014 * up, |_, _| dim(color, 0.88));
     let top = |a: f32| match under { Under::Nothing => 0.364, Under::Hat => 0.270, Under::Beanie => rim(a) + 0.006 };
+    // Ears of felt stand out further.
+    let clear = if kit.felt { 0.004 } else { 0.0 };
     // For each lock on one side: where it begins and ends, how far down it hangs, and how wide it is.
     let locks = [
         (0.10, 0.74, 0.246, 0.024), (0.40, 1.06, 0.168, 0.027), (0.85, 1.30, 0.062, 0.029), (1.35, 1.66, 0.006, 0.031),
@@ -1095,7 +1154,7 @@ pub fn shaggy(kit: &mut Kit, color: Rgb) {
             let steps = [0.0, 0.25, 0.55, 0.82, 1.0].map(|t: f32| {
                 let y = top(from).lerp(end, t);
                 let flick = if end < 0.1 { 0.020 * soft(0.70, 1.0, t) } else { 0.017 * soft(0.5, 1.0, t) };
-                let out = if under == Under::Nothing { 0.021 } else { -0.008 + 0.024 * soft(0.0, 0.3, t) } + 0.007 * (t * PI).sin() + flick + 0.0035 * (i % 2) as f32;
+                let out = if under == Under::Nothing { 0.021 } else { -0.008 + 0.024 * soft(0.0, 0.3, t) + clear * soft(0.15, 0.4, t) } + 0.007 * (t * PI).sin() + flick + 0.0035 * (i % 2) as f32;
                 let a = side * from.lerp(to, soft(0.0, 0.85, t));
                 let thin = [0.62, 1.0, 0.98, 0.66, 0.12][(t * 4.0).round() as usize];
                 (face.on(a, y.max(0.110), out).with_y(y), wide * thin, 0.013 * (1.0 - 0.6 * t))
@@ -1147,6 +1206,8 @@ pub fn waves(kit: &mut Kit, color: Rgb) {
                 // Every second one lies over its neighbors, and not in them.
                 let out = near + 0.012 * soft(0.20, 0.05, y) + 0.015 * bend + 0.0035 * (i % 2) as f32;
                 let a = side * (from.lerp(to, soft(0.0, aside, t)) + 0.085 * bend);
+                // Around a square head they are further apart.
+                let wide = wide * (1.0 + 0.5 * (face.edge(y) - 2.0));
                 let thin = [0.60, 0.90, 1.0][k.min(2)] * soft(1.10, 0.86, t).max(0.14_f32);
                 (face.on(a, y.max(0.105), out).with_y(y), wide * thin, 0.0165 * thin.max(0.4))
             }).collect();

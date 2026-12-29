@@ -603,18 +603,22 @@ fn nothing_flickers_on_heads() {
     let mut jobs: Vec<Job> = Vec::new();
     let worn = [Slot::Shape, Slot::Eyes, Slot::Hair, Slot::Face, Slot::Hat, Slot::Glasses];
     // Whoever has a belly has a rounder head, too.
-    for body in [cast::look(0), cast::look(6)].map(|it| it.pick(Slot::Body).part) {
+    let bodies = [0, 6].map(|who| cast::look(who).pick(Slot::Body).part);
+    // On felt all of it is made in another way.
+    let felt = cast::look(6).pick(Slot::Skin).part;
+    // The pupils of Gus Woolly are close on his eyes, and he stays as he is.
+    for (body, skin, least) in bodies.into_iter().flat_map(|body| [(body, 0, 0.06), (body, felt, 0.08)]) {
         for (n, a) in worn.into_iter().enumerate() {
             for b in worn.into_iter().skip(n + 1) {
                 for i in 0..a.parts().len() as u8 {
                     jobs.push(Box::new(move || {
                         (0..b.parts().len() as u8).map(|k| {
                             let mut who = Character::from_text("");
-                            for (slot, part) in [(Slot::Body, body), (a, i), (b, k)] {
+                            for (slot, part) in [(Slot::Body, body), (Slot::Skin, skin), (a, i), (b, k)] {
                                 who.wear_part(slot, part);
                             }
-                            let name = [(Slot::Body, body), (a, i), (b, k)].map(|(slot, part)| slot.parts()[part as usize].key).join(" ");
-                            look(&name, &parts::handy(&who).1[rig::Joint::Head as usize], &Eyes::Around, 0.06)
+                            let name = [(Slot::Body, body), (Slot::Skin, skin), (a, i), (b, k)].map(|(slot, part)| slot.parts()[part as usize].key).join(" ");
+                            look(&name, &parts::handy(&who).1[rig::Joint::Head as usize], &Eyes::Around, least)
                         }).sum()
                     }));
                 }
