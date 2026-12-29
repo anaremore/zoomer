@@ -707,7 +707,7 @@ fn keepsake(m: &mut Shape, cabin: Cabin, paint: Rgb) {
         }
         CarKind::Truck => {
             // Pull to stay.
-            barrel(&mut it, v(0.0, -0.004, -0.018), 0.036, 0.014, CHROME);
+            it.rod(v(0.0, -0.004, -0.018), v(0.0, -0.004, 0.002), 0.017, 18, CHROME);
             it.rod(v(0.0, -0.004, 0.0), v(0.0, -0.004, 0.024), 0.008, 7, CHROME);
             let edge: Vec<Vec3> = (0..8).map(|i| {
                 let a = (i as f32 + 0.5) * TAU / 8.0;
@@ -718,7 +718,7 @@ fn keepsake(m: &mut Shape, cabin: Cabin, paint: Rgb) {
                 it.tri(v(0.0, -0.004, 0.034), a, b, AMBER).quad(a - Vec3::Z * 0.012, b - Vec3::Z * 0.012, b, a, shade(AMBER, 0.8));
             }
             raised(&mut it, Face::Road, "PULL", v(0.0, -0.004, 0.034), (0.026, 0.044), AMBER);
-            (v(0.365, -0.196, -0.72), 0.0)
+            (v(0.365, -0.208, -0.72), 0.0)
         }
         CarKind::GolfCart => {
             // Two balls more than one should need.
