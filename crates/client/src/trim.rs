@@ -29,6 +29,7 @@ pub fn mix(a: Rgb, b: Rgb, share: f32) -> Rgb {
 /// The paint of a car: what was bought, or else `usual`.
 pub fn paint(wear: Wear, usual: Rgb) -> Rgb {
     match wear.on(Shelf::Paint).map(|i| i.make) {
+        _ if let Some(color) = wear.mixed() => color,
         Some(Make::Paint(color) | Make::Living(color, _)) => color,
         _ => usual,
     }

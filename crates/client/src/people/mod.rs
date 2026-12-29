@@ -255,6 +255,9 @@ impl Character {
     }
 
     pub fn paint(&self, slot: Slot, which: usize) -> Rgb {
+        if self.pick(slot).colors[which] == crate::mixer::OWN {
+            return crate::mixer::cloth();
+        }
         let palette = slot.palette();
         palette.get(self.pick(slot).colors[which] as usize).unwrap_or(&palette[0]).1
     }

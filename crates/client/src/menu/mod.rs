@@ -14,6 +14,7 @@ pub use party::number as part_number;
 pub mod reel;
 mod shots;
 pub mod ui;
+mod dial;
 
 use bevy::{
     app::AppExit,
@@ -168,6 +169,15 @@ pub enum Id {
     Aisle(Aisle),
     Filter(Filter),
     Goods(usize),
+    /// Paint of their own, and what the page to mix it on has.
+    Own,
+    Rim,
+    Strength,
+    Bright,
+    HexCode,
+    PaintIt,
+    /// Which color of a thing with two.
+    Which,
     /// One of `shop::BIKES`.
     Bike(CarKind),
     /// A round with it on, for free.
@@ -645,6 +655,9 @@ pub struct Menu {
     looked: Option<usize>,
     /// The bike that the shop shows, on the tab for them.
     ride: Option<CarKind>,
+    /// Whether the shop has the wheel for colors of their own, and what is being mixed on it.
+    wheels: bool,
+    mixing: Option<dial::Mixing>,
     /// Chosen once in the shop. The second time buys it.
     asking: Option<usize>,
     /// Seconds for which the horn that is looked at still sounds.
@@ -740,6 +753,8 @@ impl Menu {
             shelf: Shelf::Paint,
             looked: None,
             ride: None,
+            wheels: false,
+            mixing: None,
             asking: None,
             ringing: 0.0,
             outfit: None,
@@ -849,6 +864,11 @@ impl Menu {
         let mut outfit = settings.outfit_in(self.car(settings).0);
         if let Some(item) = self.tried() {
             outfit.put_on(item);
+        }
+        match self.mixing {
+            Some(dial::Mixing { of: dial::Of::Car, mix, .. }) => outfit.wear.mix(mix.rgb()),
+            Some(dial::Mixing { of: dial::Of::Cloth(slot, which), .. }) => outfit.driver.picks[slot as usize].colors[which] = crate::mixer::OWN,
+            None => {}
         }
         outfit
     }
@@ -1016,6 +1036,7 @@ fn setup(
         driver: portrait.0.clone(),
         podium: podium.0.clone(),
         won: images.add(drawn::won()),
+        wheels: [(dial::INNER, 1), (0.0, dial::RINGS)].map(|(inner, rings)| images.add(drawn::wheel(348, inner, rings, 0.5))),
         // By number, and two of those belong to no course any more: see `Road::FinalApproach`.
         courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "casino", "casino", "final-approach"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),

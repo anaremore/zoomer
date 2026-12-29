@@ -100,6 +100,7 @@ mod log_file;
 mod mend;
 mod menu;
 mod mirror;
+mod mixer;
 mod net;
 mod offscreen;
 mod palace;

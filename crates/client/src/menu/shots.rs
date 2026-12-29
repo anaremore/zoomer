@@ -92,10 +92,10 @@ pub fn add(app: &mut App, folder: String) {
     // In parts, which can run at the same time. "rest" is all of them but mini golf.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
     let wished = |name| match &part {
-        None => !matches!(name, "courses" | "logo"),
-        Some(some) => some.split(',').any(|p| p == name || p == "rest" && !matches!(name, "courses" | "logo" | "putt")),
+        None => !matches!(name, "courses" | "logo" | "wheel"),
+        Some(some) => some.split(',').any(|p| p == name || p == "rest" && !matches!(name, "courses" | "logo" | "putt" | "wheel")),
     };
-    const PARTS: [(&str, fn() -> Vec<Step>); 13] = [
+    const PARTS: [(&str, fn() -> Vec<Step>); 14] = [
         ("solo", solo),
         ("pages", pages),
         ("ends", ends),
@@ -109,6 +109,7 @@ pub fn add(app: &mut App, folder: String) {
         ("downhill", downhill),
         ("signal", signals),
         ("six", six),
+        ("wheel", color_wheel),
     ];
     let mut steps: Vec<Step> = PARTS.iter().filter(|(name, _)| wished(name)).flat_map(|(_, steps)| steps()).collect();
     assert!(!steps.is_empty(), "the menus have no such part");
@@ -164,6 +165,52 @@ fn logo() -> Vec<Step> {
         Shot("with-notices"),
     ]);
     steps
+}
+
+/// The mock of the wheel to mix colors on: both designs, for a car and for clothes.
+fn color_wheel() -> Vec<Step> {
+    use super::dial::{Mixing, Of};
+    use crate::mixer::Mix;
+    const TEAL: Mix = Mix { hue: 205.0, strength: 0.86, bright: 0.36 };
+    const PLUM: Mix = Mix { hue: 322.0, strength: 0.74, bright: 0.5 };
+    fn car(w: &mut World, mix: Mix, disc: bool, focus: Id) {
+        w.resource_mut::<Menu>().show_wheel(Some(Mixing { of: Of::Car, mix, was: 0x17A398, disc }), focus);
+    }
+    fn coat(w: &mut World, disc: bool, focus: Id) {
+        let was = settings(w).driver.paint(Slot::Top, 0);
+        w.resource_mut::<Menu>().show_wheel(Some(Mixing { of: Of::Cloth(Slot::Top, 0), mix: PLUM, was, disc }), focus);
+    }
+    vec![
+        Do(|w| w.resource_mut::<Settings>().style_points = 8_250),
+        Do(|w| w.resource_mut::<Menu>().wheels = true),
+        Click(Id::Shop, 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Own)),
+        Wait(1.0),
+        Shot("wheel-list"),
+        Do(|w| car(w, TEAL, false, Id::Rim)),
+        Wait(1.0),
+        Shot("wheel-car-rim"),
+        Do(|w| car(w, Mix::near(0xA3182A), false, Id::Bright)),
+        Wait(1.0),
+        Shot("wheel-car-rim-brightness"),
+        Do(|w| car(w, Mix { bright: 0.5, ..TEAL }, true, Id::Rim)),
+        Wait(1.0),
+        Shot("wheel-car-disc"),
+        Do(|w| w.resource_mut::<Menu>().show_wheel(None, Id::Back)),
+        Key(KeyCode::Escape),
+        Do(|w| w.resource_mut::<Settings>().driver = cast::look(1)),
+        Click(Id::OpenDriver, 0.5),
+        Release,
+        Do(|w| coat(w, false, Id::Rim)),
+        Wait(1.0),
+        Shot("wheel-driver-rim"),
+        Do(|w| coat(w, true, Id::Rim)),
+        Wait(1.0),
+        Shot("wheel-driver-disc"),
+        Do(|w| w.resource_mut::<Menu>().show_wheel(None, Id::Back)),
+        Key(KeyCode::Escape),
+    ]
 }
 
 /// As if the server had said so of the round that just ended.

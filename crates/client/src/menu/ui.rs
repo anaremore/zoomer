@@ -76,6 +76,8 @@ pub struct El {
     pub logo: bool,
     /// Shows a small car in this color: one that somebody has won.
     pub won: Option<Color>,
+    /// Shows the wheel to mix a color on: all of the disc, or only its rim.
+    pub wheel: Option<bool>,
     /// Turned by so many degrees.
     pub turn: f32,
     pub kids: Vec<El>,
@@ -83,7 +85,7 @@ pub struct El {
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, rule: None, podium: false, logo: false, won: None, turn: 0.0, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, rule: None, podium: false, logo: false, won: None, wheel: None, turn: 0.0, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -144,7 +146,7 @@ impl El {
     pub fn is_like(&self, other: &El) -> bool {
         let bare = |el: &El| {
             let words = el.words.as_ref().map(|w| (w.size, w.heavy, w.color, w.shadow, w.wrap));
-            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course, el.rule, el.podium, el.logo, el.won, el.turn))
+            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course, el.rule, el.podium, el.logo, el.won, el.wheel, el.turn))
         };
         let marked = |el: &El| el.words.as_ref().is_some_and(|w| prompts::has_marks(&w.text));
         bare(self) == bare(other)
@@ -215,6 +217,9 @@ impl El {
         if let Some(color) = self.won {
             e.insert(ImageNode { color, ..ImageNode::new(fonts.won.clone()) });
         }
+        if let Some(disc) = self.wheel {
+            e.insert(ImageNode::new(fonts.wheels[usize::from(disc)].clone()));
+        }
         if self.podium {
             e.insert(ImageNode::new(fonts.podium.clone()));
         }
@@ -268,6 +273,8 @@ pub struct Fonts {
     pub podium: Handle<Image>,
     /// See `drawn::won`.
     pub won: Handle<Image>,
+    /// The rim and the disc, see `dial`.
+    pub wheels: [Handle<Image>; 2],
     /// By `Road::index`.
     pub courses: [Handle<Image>; sim::Road::EVERY.len() + 6],
     pub rules: [Handle<Image>; protocol::Rule::EVERY.len()],

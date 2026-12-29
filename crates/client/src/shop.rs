@@ -433,9 +433,9 @@ pub const BYTES: usize = 12;
 pub const LATER: usize = WORN - BYTES;
 
 /// What a car, a ball and a horn have on: for each shelf 0 for the usual, or the place of
-/// the item there plus one.
+/// the item there plus one. And the paint that somebody mixed, which goes over any other.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Wear([u8; WORN]);
+pub struct Wear([u8; WORN], Option<Rgb>);
 
 impl Wear {
     /// From another player, so it may be anything. Whatever this version of the game
@@ -458,6 +458,16 @@ impl Wear {
     pub fn on(&self, shelf: Shelf) -> Option<&'static Item> {
         let at = Shelf::WORN.iter().position(|s| *s == shelf)?;
         shelf.items().nth((self.0[at] as usize).checked_sub(1)?)
+    }
+
+    /// The paint that they mixed.
+    pub fn mixed(&self) -> Option<Rgb> {
+        self.1
+    }
+
+    pub fn mix(&mut self, color: Rgb) {
+        self.put(Shelf::Paint, None);
+        self.1 = Some(color);
     }
 
     /// Something else on a shelf, or the usual again.
@@ -497,6 +507,7 @@ impl Wear {
                 *it = 0;
             }
         }
+        self.1 = self.1.filter(|_| takes(Aisle::Car));
         self
     }
 

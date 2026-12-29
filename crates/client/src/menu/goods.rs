@@ -9,6 +9,7 @@ use super::{
     Ctx, Id, Menu, Screen, random_seed,
     pages::{View, heading, padlock, print, tag},
     ui::{El, INK, Rows, Spot, bold, column, line, medium, panel, space, spring},
+    dial,
 };
 use crate::{
     audio::UiSound,
@@ -70,6 +71,8 @@ pub enum Line {
     Group(Shelf),
     Thing(usize),
     Bike(CarKind),
+    /// Paint that they mix themselves.
+    Own,
 }
 
 impl Line {
@@ -78,6 +81,7 @@ impl Line {
             Line::Group(_) => None,
             Line::Thing(i) => Some(Id::Goods(i)),
             Line::Bike(bike) => Some(Id::Bike(bike)),
+            Line::Own => Some(Id::Own),
         }
     }
 }
@@ -96,6 +100,10 @@ impl Menu {
             let mut things: Vec<_> = things.map(|(i, _)| Line::Thing(i)).collect();
             if shelf == Shelf::Bikes {
                 things.extend(shop::BIKES.into_iter().filter(|b| self.filter.takes_bike(*b, settings)).map(Line::Bike));
+            }
+            if shelf == Shelf::Paint && self.wheels {
+                let plain = things.iter().take_while(|l| matches!(l, Line::Thing(i) if matches!(ITEMS[*i].make, Make::Paint(_)))).count();
+                things.insert(plain, Line::Own);
             }
             if !things.is_empty() {
                 self.stock.push(Line::Group(shelf));
@@ -336,6 +344,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         Line::Group(shelf) => group(s, *shelf),
         Line::Thing(i) => thing(v, rows, *i, fresh(&ITEMS[*i])),
         Line::Bike(b) => bike(v, rows, *b),
+        Line::Own => dial::row(rows, HIGH),
     });
     let mut goods = column(0.0);
     goods.node.flex_grow = 1.0;
@@ -365,6 +374,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::Back, "Back", 30.0),
     ]);
 
+    let list = menu.mixing.as_ref().map_or(list, |it| dial::paint(rows, it));
     let mut both = line(22.0).kids([list, picture(v, rows, open)]);
     both.node.align_items = AlignItems::Stretch;
     let points = format!("{} style points", thousands(s.style_points));
@@ -457,11 +467,15 @@ fn picture(v: &View, rows: Rows, open: Shelf) -> El {
     });
     (picture.driver, picture.goods) = (on_driver, !on_driver);
     let tried = v.menu.tried();
+    let mixes = menu.focus == Some(Id::Own) || menu.mixing.is_some();
     let (name, blurb) = match v.menu.ride {
+        _ if mixes => ("Your own color", "Any plain color you like, for all of your cars"),
         Some(bike) => (bike.spec().name, bike.spec().blurb),
         None => tried.map_or((open.name(), about(open)), |i| (i.name, i.blurb)),
     };
     let hint = match (tried, s.car) {
+        _ if menu.mixing.is_some() => "What you paid for plain paints comes off the price".into(),
+        _ if mixes => "Choose it to open the wheel. Mixing and looking is free".into(),
         _ if let Some(bike) = v.menu.ride => match shop::price(bike) {
             _ if s.owns(bike) && s.car == bike => "You are riding it".into(),
             _ if s.owns(bike) => "Yours. Choose it to ride it".into(),

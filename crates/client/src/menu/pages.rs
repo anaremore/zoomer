@@ -7,7 +7,7 @@ use sim::{CarKind, CarSpec, Help, Mode};
 use wheel::Telemetry;
 
 use super::{
-    BOARD_ROWS, FRIEND_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, events, goods, lobby_id, party,
+    BOARD_ROWS, FRIEND_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, events, goods, lobby_id, party, dial,
     ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, signal_icon, space, spring, talking, typed},
 };
 use crate::{
@@ -82,6 +82,7 @@ pub fn build(v: &View) -> El {
         Page::Main => main_menu(v, rows),
         Page::Setup => setup(v, rows),
         Page::Today => today(v, rows),
+        Page::Driver if let Some(it) = &v.menu.mixing && let dial::Of::Cloth(slot, which) = it.of => dial::cloth(v, rows, it, (slot, which)),
         Page::Driver => driver(v.settings, v.menu.before, rows, &v.names.confirm()),
         Page::Emotes => emotes(v, rows),
         Page::Shop => goods::page(v, rows),
@@ -1004,7 +1005,7 @@ fn hello(v: &View, rows: Rows) -> Vec<El> {
 }
 
 /// The driver, and what they are like.
-fn portrait(settings: &Settings) -> El {
+pub fn portrait(settings: &Settings) -> El {
     let who = &settings.driver;
     let person = &cast::CAST[who.voice as usize];
     let own = cast::ready_made(who).is_none();
