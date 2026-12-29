@@ -70,7 +70,8 @@
 //!   `pedals=0,1,0;...` how far the gas and the brake are pressed
 //! - `looks=0,0,0;1,1.2,-0.2;...`: how far to the right and up everybody looks at which second of the clip
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
-//!   the flames on
+//!   the flames on. `boost=1,2.5`: only from one second of the clip to another, and the tank runs dry over it
+//! - `fire=1`: another flame than the usual, 1 to 3. See `flame::Cut`
 //! - `lift=X,Y,S`: the ball stays there, as seen from the car
 //! - `meets=truck,X,S,SPEED,TURNED;...`: as the clip begins these are there, as seen from the car, and drive on by
 //!   themselves. `evict` has the drivers of all cars among them thrown out
@@ -185,6 +186,8 @@ struct Card {
     pedals: Vec<[f32; 3]>,
     looks: Vec<[f32; 3]>,
     boost: bool,
+    boosts: Option<[f32; 2]>,
+    fire: u8,
     lift: Option<[f32; 3]>,
     sparks: Vec<[f32; 3]>,
     meets: Vec<(Kind, [f32; 4])>,
@@ -298,7 +301,9 @@ impl Card {
                 "wheel" => c.wheel = list(value)?,
                 "pedals" => c.pedals = list(value)?,
                 "looks" => c.looks = list(value)?,
-                "boost" => c.boost = true,
+                "boost" if value.is_empty() => c.boost = true,
+                "boost" => c.boosts = numbers(value)?,
+                "fire" => c.fire = number(value)?,
                 "lift" => c.lift = numbers(value)?,
                 "sparks" => c.sparks = list(value)?,
                 "meets" => c.meets = value.split(';').map(near).collect::<Result<_, _>>()?,
@@ -853,6 +858,7 @@ fn take(
         return;
     };
     if frame == 0 {
+        crate::flame::Cut::pick(card.fire);
         crate::people::rig::POISED.store(card.poised, std::sync::atomic::Ordering::Relaxed);
         settings.car = CarKind::from_index(card.car);
         settings.driver = Character::from_text(&format!("{};{}", cast::look(card.driver).to_text(), card.dressed));
@@ -1017,6 +1023,11 @@ fn take(
         car.x += (x - car.x) * if frame == 0 { 1.0 } else { 0.08 };
     }
     arrange(card, &mut game.world);
+    if let Some([from, to]) = card.boosts {
+        // The bot boosts as long as there is some.
+        let part = (t - card.after - from) / (to - from);
+        game.world.boost = if (0.0..1.0).contains(&part) { 1.0 - 0.94 * part } else { 0.0 };
+    }
     if frame == begins && !(card.meets.is_empty() && card.flung.is_none()) {
         (game.bot, game.adrift) = (false, true);
         game.world.car.speed = 0.0;

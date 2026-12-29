@@ -260,6 +260,10 @@ fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<
         if faces < 0.02 {
             continue;
         }
+        // One that hardly reaches is a boost flame, see `flame::Warmth`. It is for the car, not for the street.
+        if reach < 3.0 && normal.y > 0.6 {
+            continue;
+        }
         if place.w > 1.5 {
             let near = 1.0 - sqrt(share);
             sum += tint.rgb * (0.30 * step(0.08, near) + 0.35 * step(0.40, near) + 0.45 * step(0.62, near));
