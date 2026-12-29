@@ -243,8 +243,7 @@ All of it works alone too.
   back. Three car keys, and Dollah rolls up in his own driveway. Hit him twice: a putt moves him one place, a drive two, up or
   down with even chances. Where he stops is what you get, 100 to 2,000 points. Whoever pulls nothing for a minute and
   a half gives up the seat.
-- **It never costs more than you want:** nobody can lose more than 2,000 points in twelve hours. Whoever can't pay for a hand
-  any more gets 300 from the house, once in 20 hours.
+- **Nobody stays broke:** whoever can't pay for a hand any more gets 300 points from the house, once in 20 hours.
 - **It is only ever style points.** They can't be bought, sold or turned into anything but paint and hats. If you would rather
   have no gambling at all, turn off "Cards and slots in the casino" in the settings.
 - Whoever stands up in the middle of a hand of blackjack stands on what they have. At poker they fold, for which the game wants

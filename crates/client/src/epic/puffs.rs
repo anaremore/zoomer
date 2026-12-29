@@ -24,6 +24,9 @@ use crate::{
 /// As many as there ever are at once, whoever makes them.
 const MOST: usize = 420;
 
+/// As large as a gleam ever looks, from its middle to the tip of a ray, for each meter that it is away.
+const NARROW: f32 = 0.07;
+
 pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Paper>::default())
         .init_resource::<Puffs>()
@@ -40,6 +43,8 @@ pub enum Kind {
     Smoke,
     Glint,
     Spark,
+    /// Light on gold: a slim star with hard edges that jumps up and turns as it goes.
+    Gleam,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -198,6 +203,11 @@ fn sheet(puffs: &[(Puff, f32)], eye: Vec3) -> Mesh {
             Kind::Smoke => p.size.0 + (p.size.1 - p.size.0) * (1.0 - (1.0 - t).powi(3)),
             Kind::Glint => (t * std::f32::consts::PI).sin() * p.size.1,
             Kind::Spark => p.size.0 + (p.size.1 - p.size.0) * t,
+            Kind::Gleam => {
+                let open = if t < 0.2 { 1.0 - (1.0 - t / 0.2).powi(2) } else { ((1.0 - t) / 0.8).powf(1.4) };
+                // Next to the eyes, as on a bike of gold, it would cover half of the road.
+                open * if p.shop { p.size.1 } else { p.size.1.min((p.at.distance(eye) - 0.5).max(0.0) * NARROW) }
+            }
         }
         .max(1e-4);
         // Nobody drives through a wall of paper: it thins out before it gets to the camera.
@@ -207,7 +217,7 @@ fn sheet(puffs: &[(Puff, f32)], eye: Vec3) -> Mesh {
         let first = places.len() as u32;
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             places.push(p.at);
-            numbers.push([p.kind as u8 as f32 * 2.0 + t.min(0.999), p.turn]);
+            numbers.push([p.kind as u8 as f32 * 2.0 + t.min(0.999), p.turn + if p.kind == Kind::Gleam { t * 0.6 } else { 0.0 }]);
             uvs.push([x * size, y * size]);
             colors.push(color);
         }
