@@ -187,6 +187,28 @@ pub fn perch(cabin: impl Into<Cabin>) -> (Vec3, f32) {
     }
 }
 
+/// The same for those who look in from outside. For them the dashboard ends at the windshield, so it stands closer to the
+/// driver, and the flatter the glass over it is, the smaller it has to be.
+pub fn shown(cabin: Cabin) -> (Vec3, f32) {
+    let x = perch(cabin).0.x;
+    match cabin.kind {
+        _ if matches!(cabin.make, Make::Lowrider(_)) => (v(x, DECK, -0.690), 0.55),
+        CarKind::Coupe | CarKind::Police => (v(x, DECK, -0.705), 0.92),
+        CarKind::Muscle | CarKind::Taxi | CarKind::Sedan => (v(x, DECK, -0.700), 0.80),
+        CarKind::Woodie => (v(x, DECK, -0.710), 0.92),
+        CarKind::Dogleg => (v(x, DECK, -0.715), 1.03),
+        CarKind::ShotCaller => (v(x, DECK, -0.730), 1.0),
+        CarKind::Pickup => (v(x, DECK, -0.685), 0.60),
+        CarKind::IceCream => (v(x, DECK, -0.672), 0.45),
+        CarKind::Bus => (v(x - 0.03, DECK, -0.715), 1.15),
+        CarKind::Van => (v(x, DECK, -0.850), 1.15),
+        CarKind::Truck => (v(x, DECK, -0.800), 1.15),
+        CarKind::Albatross => (v(0.33, -0.226, -0.735), 0.62),
+        CarKind::Bogetta => (v(0.222, -0.226, -0.735), 0.55),
+        _ => (v(x, DECK, -0.720), 1.15),
+    }
+}
+
 /// Darker or lighter than a color.
 pub fn shade(color: Rgb, by: f32) -> Rgb {
     let part = |shift: u32| ((((color >> shift) & 255) as f32 * by).min(255.0) as u32) << shift;

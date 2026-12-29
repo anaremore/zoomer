@@ -14,7 +14,7 @@ use crate::{
     Game,
     binds::{AXES, Action, DEVICES, Press},
     chat::Chat,
-    settings::{Settings, WHEEL_RANGE},
+    settings::{Settings, View, WHEEL_RANGE},
 };
 
 /// Goes on after a round, as it does in the menus. What the rest does is in `binds`.
@@ -145,7 +145,7 @@ pub struct Controls {
     /// They sit at a table, where the mouse is for its buttons.
     pub sits: bool,
     was_on_foot: bool,
-    /// How far away the camera is at a meet, as a share of the usual, and how far the mouse wheel wants it.
+    /// How far away the camera is, as a share of the usual, and how far the mouse wheel wants it.
     pub zoom: f32,
     zooms_to: f32,
     /// The wheel of emotes is open: numbers, the D-pad, the mouse and the stick that looks around
@@ -393,6 +393,8 @@ const RETURNS: f32 = 0.1;
 const MOUSE_LEANS: f32 = 160.0;
 /// How near and how far the camera gets with the mouse wheel, as shares of the usual.
 const ZOOMS: (f32, f32) = (0.45, 2.2);
+/// The same while driving for points or time: nobody loses sight of the road, or sees much more of it than the others.
+const CLOSER: (f32, f32) = (0.7, 1.6);
 
 pub fn read(
     keys: Res<ButtonInput<KeyCode>>,
@@ -578,15 +580,17 @@ pub fn look_around(
     settings: Res<Settings>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     mut c: ResMut<Controls>,
-    mut driven: Local<Option<f32>>,
+    (mut driven, mut viewed): (Local<Option<f32>>, Local<Option<View>>),
 ) {
     let dt = time.delta_secs().min(0.05);
-    // There is all the time in the world at a meet. Elsewhere the wheel is for the chat, and so it is here while that is open.
-    if !game.world.is_meet() {
-        (c.zoom, c.zooms_to) = (1.0, 1.0);
+    let (near, far) = if game.world.is_meet() { ZOOMS } else { CLOSER };
+    c.zooms_to = c.zooms_to.clamp(near, far);
+    // Another view begins as it always does. While the chat is open the mouse wheel is for that.
+    if viewed.replace(settings.view).is_some_and(|before| before != settings.view) {
+        c.zooms_to = 1.0;
     } else if !(menu.open || chat.open || game.hands_off || c.picking || c.sits || c.away) {
         let lines = if scrolled.unit == MouseScrollUnit::Line { scrolled.delta.y } else { scrolled.delta.y / 30.0 };
-        c.zooms_to = (c.zooms_to * 0.88f32.powf(lines)).clamp(ZOOMS.0, ZOOMS.1);
+        c.zooms_to = (c.zooms_to * 0.88f32.powf(lines)).clamp(near, far);
     }
     let zoom = c.zoom;
     c.zoom += (c.zooms_to - zoom) * (dt * 10.0).min(1.0);

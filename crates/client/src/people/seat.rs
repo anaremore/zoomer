@@ -65,14 +65,6 @@ pub(super) fn room(kind: CarKind) -> Room {
     Room { floor, belt, roof, scale }
 }
 
-/// A free place on top of the dashboard, next to the driver, as seen from outside.
-pub fn dash(kind: CarKind) -> Vec3 {
-    let eye = garage::fit(kind).eye;
-    let Some((w, front, _)) = garage::hollow(kind) else { return eye + Vec3::new(0.40, -0.25, -0.80) };
-    let edge = (seat(kind, &Character::default()).wheel.z - 0.1).min(front + 0.55);
-    Vec3::new((eye.x + 0.58).min(w - 0.16), room(kind).belt + 0.03, edge - 0.13)
-}
-
 /// Where one character sits in one car.
 #[derive(Clone, Copy)]
 struct Seat {
@@ -2034,6 +2026,56 @@ mod tests {
                                     bad.push(format!("{kind:?} {n} {what} {where_to} {turned}: {joint:?} at {p:.2}"));
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// No shoe looks out from under a car.
+    #[test]
+    fn feet_stay_in_the_car() {
+        const FINE: f32 = 0.02;
+        let mut bad = Vec::new();
+        for kind in (0..20).map(CarKind::from_index).filter(|k| !k.is_bike() && !matches!(k, CarKind::GolfCart | CarKind::Bus)) {
+            let eye = garage::fit(kind).eye;
+            let cell = |x: f32, z: f32| [((x - eye.x + 0.6) / FINE).round() as i32, ((z - eye.z + 1.4) / FINE).round() as i32];
+            // How low the body is, wherever feet may be.
+            let mut under = [[f32::MAX; 70]; 60];
+            for [a, b, c] in garage::loaded(kind, garage::paint(kind)).faces().map(|f| f.at) {
+                let (b, c) = (b - a, c - a);
+                let area = b.x * c.z - b.z * c.x;
+                let (low, high) = [a + b, a + c].iter().fold((a, a), |(l, h), p| (l.min(*p), h.max(*p)));
+                let ([x0, z0], [x1, z1]) = (cell(low.x, low.z), cell(high.x, high.z));
+                for i in x0.max(0)..=x1.min(59) {
+                    for k in z0.max(0)..=z1.min(69) {
+                        let (px, pz) = (i as f32 * FINE - 0.6 + eye.x - a.x, k as f32 * FINE - 1.4 + eye.z - a.z);
+                        let (u, w) = ((px * c.z - pz * c.x) / area, (b.x * pz - b.z * px) / area);
+                        if area.abs() > 1e-7 && u >= -1e-4 && w >= -1e-4 && u + w <= 1.0001 {
+                            let it = &mut under[i as usize][k as usize];
+                            *it = it.min(a.y + b.y * u + c.y * w);
+                        }
+                    }
+                }
+            }
+            for n in 0..cast::CAST.len() {
+                let who = cast::look(n);
+                let (frame, limbs) = parts::handy(&who);
+                let mut seat = out_there(kind.into(), &who);
+                for down in [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]] {
+                    (seat.feet.down, seat.feet.right) = (down, down[1]);
+                    seat.tread(&frame);
+                    let places = seat.pose.places(&frame);
+                    for joint in [Joint::FootL, Joint::FootR, Joint::ShinL, Joint::ShinR] {
+                        let place = seat.place * places[joint as usize];
+                        let deep = limbs[joint as usize].points().map(|p| place.transform_point(*p)).filter_map(|p| {
+                            let [i, k] = cell(p.x, p.z);
+                            Some(under.get(i as usize)?.get(k as usize)? - p.y).filter(|d| *d < 9.0)
+                        }).fold(0.0, f32::max);
+                        if deep > 0.0 {
+                            bad.push(format!("{kind:?} {n} {down:?} {joint:?}: {deep:.3} too low"));
                         }
                     }
                 }

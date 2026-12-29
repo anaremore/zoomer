@@ -452,6 +452,11 @@ impl Panes {
     }
 }
 
+/// The same as others see it from outside.
+pub fn glass(cabin: Cabin) -> Panes {
+    panes(cabin, cabin.kind.spec().half_width)
+}
+
 /// `w` is half as wide as the dashboard of an open one with doors.
 fn panes(cabin: Cabin, w: f32) -> Panes {
     let kind = cabin.kind;

@@ -52,16 +52,16 @@ fn pair(at: [f32; 3], size: [f32; 3]) -> Vec<Cabinet> {
 fn cabinets(car: CarKind) -> Vec<Cabinet> {
     let l = car.spec().half_length;
     match car {
-        // On the shelf behind the seats.
-        CarKind::Coupe => vec![cabinet([0.0, 0.98, 1.42], [1.10, 0.24, 0.30])],
-        CarKind::Muscle => vec![cabinet([0.0, 1.05, 1.55], [1.14, 0.25, 0.30])],
-        CarKind::Dogleg => vec![cabinet([0.0, 0.98, 1.36], [1.06, 0.23, 0.30])],
-        CarKind::Police => vec![cabinet([0.0, 1.08, 1.35], [1.14, 0.25, 0.30])],
+        // Behind the seats, under the rear window.
+        CarKind::Coupe => vec![cabinet([0.0, 0.90, 1.29], [1.10, 0.23, 0.29])],
+        CarKind::Muscle => vec![cabinet([0.0, 0.985, 1.40], [1.14, 0.22, 0.30])],
+        CarKind::Dogleg => vec![cabinet([0.0, 0.90, 1.28], [1.06, 0.23, 0.30])],
+        CarKind::Police => vec![cabinet([0.0, 1.02, 1.18], [1.14, 0.25, 0.28])],
         // Luggage, or an advertisement, is in the way of any other place.
-        CarKind::Sedan | CarKind::Taxi => vec![cabinet([-0.22, 1.60, 0.95], [0.86, 0.24, 0.34])],
+        CarKind::Sedan | CarKind::Taxi => vec![cabinet([-0.22, 1.555, 0.93], [0.86, 0.24, 0.34])],
         // In the corners of the bed, looking over the tailgate: its name stays free.
         CarKind::Pickup => pair([0.62, 1.20, 2.46], [0.30, 0.38, 0.20]),
-        CarKind::GolfCart => vec![cabinet([0.0, 1.99, 1.10], [0.92, 0.24, 0.30])],
+        CarKind::GolfCart => vec![cabinet([0.0, 1.96, 1.04], [0.92, 0.24, 0.30])],
         CarKind::IceCream => pair([0.67, 1.80, l + 0.12], [0.40, 0.40, 0.14]),
         CarKind::Bus => vec![cabinet([0.0, 1.62, l - 0.30], [1.55, 0.44, 0.45])],
         CarKind::Van => vec![cabinet([0.0, 1.24, l - 0.22], [1.45, 0.36, 0.35])],
@@ -83,6 +83,22 @@ fn cabinets(car: CarKind) -> Vec<Cabinet> {
             pair([x, p.y - 0.17, p.z + 0.20], [0.20, 0.24, 0.30])
         }
     }
+}
+
+/// How low what carries the box is, where that is not a rail or a door: the wheel arches, the bench, the floor or the roof.
+fn footing(car: CarKind) -> Option<f32> {
+    Some(match car {
+        CarKind::Coupe | CarKind::Dogleg => 0.765,
+        CarKind::Muscle => 0.865,
+        CarKind::Police => 0.50,
+        CarKind::Sedan | CarKind::Taxi => 1.40,
+        CarKind::GolfCart => 1.80,
+        CarKind::Bus => 1.02,
+        CarKind::Van => 0.80,
+        CarKind::Woodie => 0.60,
+        CarKind::Albatross => 0.85,
+        _ => return None,
+    })
 }
 
 impl Cabinet {
@@ -114,6 +130,11 @@ pub fn boxes(car: CarKind, sound: Sound) -> Shape {
                 m.rod(at + Vec3::new(x, -size.y / 2.0, -0.05), at + Vec3::new(x, -size.y / 2.0 - 0.16, -0.26), 0.011, 6, CHROME);
                 m.rod(at + Vec3::new(x, -size.y / 2.0 - 0.008, -0.03), at + Vec3::new(x, -size.y / 2.0 - 0.008, 0.02 - size.z), 0.011, 6, CHROME);
             }
+        }
+        if let Some(low) = footing(car) {
+            // So that it stands on something, and not in the air.
+            let high = at.y - size.y / 2.0;
+            m.cube(Vec3::new(at.x, (low + high) / 2.0, at.z - size.z / 2.0 - 0.012), Vec3::new(size.x * 0.92, high - low + 0.01, size.z - 0.07), DARK);
         }
         if car == CarKind::Bogetta {
             // It hangs from two rails behind the rack: the basket can come off.
@@ -216,4 +237,39 @@ pub fn cones(car: CarKind, sound: Sound) -> Shape {
         m.add(&one, upright(place + Vec3::Z * (r * 0.06)));
     }
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{garage, people::seat, shop::Wear};
+
+    /// Under every box is something that carries it, and none goes through the rear window.
+    #[test]
+    fn boxes_stand_on_something() {
+        let mut bad = Vec::new();
+        for car in (0..20).map(CarKind::from_index).filter(|k| !k.is_bike()) {
+            let Some(low) = footing(car) else { continue };
+            let mut all = seat::vacant_close(car, garage::paint(car), Wear::default());
+            all.add(&garage::loaded(car, garage::paint(car)), Transform::IDENTITY);
+            let points: Vec<Vec3> = all.points().copied().collect();
+            for Cabinet { at, size } in cabinets(car) {
+                let under = (0..20).map(|i| (i % 5, i / 5)).map(|(i, k)| {
+                    let (x, z) = ((i as f32 / 4.0 - 0.5) * size.x * 0.9, (0.1 + 0.8 * k as f32 / 3.0) * size.z);
+                    epic::top(&points, at.x + x, at.z - z, low + 0.05)
+                }).fold(0.0, f32::max);
+                if (low - under).abs() > 0.05 {
+                    bad.push(format!("{car:?} stands at {low:.2} over {under:.2}"));
+                }
+                if let Some(top) = crate::fleet::windows(car) {
+                    let high = at.y + size.y / 2.0;
+                    let glass = top.low.2 + (top.high.2 - top.low.2) * (high - top.y.0) / (top.y.1 - top.y.0);
+                    if at.z > glass {
+                        bad.push(format!("{car:?} goes {:.2} through the window", at.z - glass));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
 }

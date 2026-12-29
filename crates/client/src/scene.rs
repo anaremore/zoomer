@@ -2326,7 +2326,7 @@ fn camera(
         View::Far => (fit.camera.0 * 1.35 + 1.2, fit.camera.1 * 1.5 + 2.5),
         _ => fit.camera,
     };
-    // By the mouse wheel at a meet: along the line from the car to the camera, and closer than usual not into it.
+    // By the mouse wheel: along the line from the car to the camera, and closer than usual not into it.
     let zoom = controls.zoom.max(0.6);
     let (height, back) = (0.9 + (height - 0.9) * zoom, back * zoom);
     let target = 1.45 + (fit.camera.0 - 2.25) * 0.35;

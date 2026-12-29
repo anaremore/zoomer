@@ -369,7 +369,8 @@ They choose "Paste" under Multiplayer, or where the game asks for a server, and 
 ## Voices
 
 In a lobby and at the results the mouse wheel, Page Up and Page Down or the right stick of a gamepad go back in the chat. On the
-road the mouse wheel does, and a few seconds later the newest lines are back.
+road the mouse wheel does while you write, and a few seconds later the newest lines are back. The rest of the time it brings
+the camera closer or further away. Changing the camera puts it back to normal.
 
 Voice chat is off until a player turns it on under Settings > Voice, and the microphone
 stays closed until then. Hold V, press in the right stick of a gamepad or hold R3 or L3 on

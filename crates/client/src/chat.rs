@@ -253,14 +253,14 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         });
 }
 
-/// The mouse wheel goes back in what was said, on the road and on the pages. So do Page Up and Page Down where nothing else
+/// The mouse wheel goes back in what was said, on the pages and, while one writes, on the road. So do Page Up and Page Down where nothing else
 /// has the keyboard, and on the pages the right stick of a gamepad.
 fn turn(
     mut wheeled: MessageReader<MouseWheel>,
     mut typed: MessageReader<KeyboardInput>,
     session: Res<Session>,
     (menu, screen): (Res<Menu>, Res<State<crate::Screen>>),
-    (controls, game): (Res<Controls>, Res<Game>),
+    controls: Res<Controls>,
     time: Res<Time<Real>>,
     mut chat: ResMut<Chat>,
     mut rest: Local<f32>,
@@ -275,8 +275,8 @@ fn turn(
         typed.clear();
         return;
     }
-    // At a meet it moves the camera, unless they are writing.
-    if road && game.world.is_meet() && !chat.open {
+    // On the road it moves the camera, unless they are writing.
+    if road && !chat.open {
         wheeled.clear();
     }
     // Upwards is back. A touchpad counts in pixels.

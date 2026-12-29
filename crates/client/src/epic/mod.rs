@@ -36,7 +36,6 @@ use crate::{
     clips,
     courses, feats, garage,
     net::{MAX_PLAYERS, Session, Status, view},
-    people::seat,
     scene::{Draw, Eye, Look, PlayerCar},
     settings::{Screen, Settings, View},
     track::{at, on_road},
@@ -309,6 +308,20 @@ impl Mood {
 
 // ------------------------------------------------------------------ Places
 
+/// How high all these triangles are at that place, leaving out what is higher than `under`.
+pub fn top(points: &[Vec3], x: f32, z: f32, under: f32) -> f32 {
+    points.chunks_exact(3).filter_map(|f| {
+        let (a, b, c) = (f[0], f[1] - f[0], f[2] - f[0]);
+        let area = b.x * c.z - b.z * c.x;
+        if area.abs() < 1e-7 {
+            return None;
+        }
+        let (px, pz) = (x - a.x, z - a.z);
+        let (u, w) = ((px * c.z - pz * c.x) / area, (b.x * pz - b.z * px) / area);
+        (u >= -1e-4 && w >= -1e-4 && u + w <= 1.0001).then(|| a.y + b.y * u + c.y * w)
+    }).filter(|y| *y < under).fold(0.0, f32::max)
+}
+
 /// Where a buddy stands in the space of its car: on a flat piece of the roof near the
 /// driver, or behind the seats of a car without one.
 pub fn stand(kind: CarKind) -> Vec3 {
@@ -324,18 +337,7 @@ pub fn stand(kind: CarKind) -> Vec3 {
     let mut body = garage::loaded(kind, garage::paint(kind));
     garage::pillars(&mut body, kind, garage::paint(kind));
     let points: Vec<Vec3> = body.points().copied().collect();
-    let top = |x: f32, z: f32| {
-        points.chunks_exact(3).filter_map(|f| {
-            let (a, b, c) = (f[0], f[1] - f[0], f[2] - f[0]);
-            let area = b.x * c.z - b.z * c.x;
-            if area.abs() < 1e-7 {
-                return None;
-            }
-            let (px, pz) = (x - a.x, z - a.z);
-            let (u, w) = ((px * c.z - pz * c.x) / area, (b.x * pz - b.z * px) / area);
-            (u >= -1e-4 && w >= -1e-4 && u + w <= 1.0001).then(|| a.y + b.y * u + c.y * w)
-        }).fold(0.0, f32::max)
-    };
+    let top = |x: f32, z: f32| top(&points, x, z, f32::MAX);
     let (eye, open) = (garage::fit(kind).eye, garage::roofless(kind));
     // A golf cart has a roof, only no windows.
     let open = open && kind != CarKind::GolfCart;
@@ -388,9 +390,8 @@ pub fn dash(cabin: impl Into<Cabin>, inside: bool) -> Transform {
         let (at, size) = crate::panels::perch(cabin);
         (garage::fit(kind).eye + at, size, -0.42)
     } else {
-        // A golf cart has its dashboard much lower than its windscreen.
-        let low = if kind == CarKind::GolfCart { Vec3::new(0.0, -0.24, 0.20) } else { Vec3::ZERO };
-        (seat::dash(kind) + low, 1.35, -0.30)
+        let (at, size) = crate::panels::shown(cabin);
+        (garage::fit(kind).eye + at, size, -0.42)
     };
     let place = Transform::from_translation(at)
         .with_rotation(Quat::from_rotation_y(std::f32::consts::PI + turn))
@@ -687,4 +688,41 @@ pub fn sheer(world: &sim::World) -> f32 {
     }
     let left = sim::COURSE_LENGTH - world.car.s;
     if left < -HOLE_HALF_SIZE * 3.0 { 1.0 } else { 0.30 + 0.45 * ((left - 60.0) / 240.0).clamp(0.0, 1.0) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{people::seat, shop::Wear};
+
+    /// Whoever looks in from outside sees a small figure stand on the dashboard, with its head behind the glass.
+    #[test]
+    fn figures_stand_on_the_dashboard() {
+        let mut cabins: Vec<Cabin> = (0..20).map(CarKind::from_index).filter(|k| !k.is_bike()).map(Cabin::from).collect();
+        for (kind, make) in [
+            (CarKind::Sedan, Make::Saloon), (CarKind::Sedan, Make::Hatchback), (CarKind::Sedan, Make::Wagon), (CarKind::Sedan, Make::Limousine), (CarKind::Sedan, Make::Stunt),
+            (CarKind::Sedan, Make::Crew), (CarKind::Sedan, Make::Lowrider(0)), (CarKind::GolfCart, Make::Cart), (CarKind::Van, Make::Camper), (CarKind::Van, Make::Cases), (CarKind::Truck, Make::Hauler),
+        ] {
+            cabins.push(Cabin { kind, make, paint: garage::paint(kind) });
+        }
+        let mut bad = Vec::new();
+        for cabin in cabins {
+            let eye = garage::fit(cabin.kind).eye;
+            let (at, size) = crate::panels::shown(cabin);
+            let glass = garage::glass(cabin);
+            let points: Vec<Vec3> = seat::vacant_close(cabin, cabin.paint, Wear::default()).points().copied().collect();
+            let (wide, tall) = (0.05 * size, 0.21 * size);
+            for (x, z) in [(0.0, 0.0), (wide, 0.0), (-wide, 0.0), (0.0, wide), (0.0, -wide)] {
+                let off = at.y - (top(&points, eye.x + at.x + x, eye.z + at.z + z, eye.y + 0.2) - eye.y);
+                if off.abs() > 0.03 {
+                    bad.push(format!("{:?} {:?} is {off:.3} over it at {x:.2} {z:.2}", cabin.kind, cabin.make));
+                }
+            }
+            let out = glass.ahead(at.y + tall) - (at.z - wide);
+            if out > 0.05 {
+                bad.push(format!("{:?} {:?} goes {out:.3} through the glass", cabin.kind, cabin.make));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
 }
