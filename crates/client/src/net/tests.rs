@@ -297,10 +297,12 @@ impl Bot {
         let mut events = Vec::new();
         self.online.settle(world, &mut events);
         self.slowest_catch_up = self.slowest_catch_up.max(due.steps);
-        let drive = self.drive(world);
+        let mut drive = self.drive(world);
         for i in 0..due.steps {
             let before = events.len();
             world.step(if i < due.steered { drive } else { Default::default() }, &mut events);
+            // Pressed once, as in the game. Held, it would get them in and out again.
+            drive = drive.spent();
             self.online.stepped(world, &events[before..]);
             if world.tick.is_multiple_of(sim::TICK_RATE) {
                 let all = 0..world.traffic.vehicles.len();
