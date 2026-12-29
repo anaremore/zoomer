@@ -8,7 +8,7 @@ pub mod craft;
 pub mod digital;
 mod leisure;
 mod office;
-mod racers;
+pub mod racers;
 mod sports;
 pub mod wheels;
 mod work;
@@ -482,12 +482,15 @@ pub fn build(m: &mut Shape, cabin: Cabin, paint: Rgb, (middle, w, front): (f32, 
 
 /// The other side of the dashboard, in one dark color, for those who look at it through the windshield. The driver never
 /// sees that, so it isn't there for them.
-pub fn closed(m: &mut Shape, cabin: Cabin, paint: Rgb, middle: f32, panes: &Panes) {
+pub fn closed(m: &mut Shape, cabin: Cabin, middle: f32, panes: &Panes) {
     let it = look(cabin);
+    // The body itself goes around a cowl.
+    if it.family == Family::Cowl {
+        return;
+    }
     let color = crate::art::linear(shade(it.shell, 0.72), 0.85);
     let all: Vec<_> = m.faces().collect();
-    // Around a cowl that is the body itself.
-    fronts(m, &all, middle, panes, if it.family == Family::Cowl { shade(paint, 0.90) } else { shade(it.shell, 0.72) });
+    fronts(m, &all, middle, panes, shade(it.shell, 0.72));
     let seen: Vec<_> = m.faces().collect();
     for mut it in all {
         let [a, b, c] = it.at;

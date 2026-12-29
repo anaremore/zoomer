@@ -123,6 +123,7 @@ fn body(paint: Rgb) -> Shape {
         let on = |(x, z): (f32, f32)| v(x, curve(HULL.high, z) - 0.02 - x * x * 0.35, z);
         m.bar(on(pair[0]), on(pair[1]), 0.026, 6, DARK);
     }
+    rise(&mut m, &HULL, v(0.0, 1.13, 0.30), hollow.0, 0.55, |_| paint);
     shield(&mut m);
     mirror(&mut m, v(0.60, 1.03, -0.44), paint);
     m.bar(v(0.40, 0.84, -0.42), v(0.58, 1.03, -0.44), 0.012, 4, CHROME);
@@ -193,7 +194,10 @@ fn shield(m: &mut Shape) {
     // `round` goes from -1 to 1 along it, and `up` from its foot to its top.
     let point = |round: f32, up: f32| {
         let a = round * 1.2;
-        v(a.sin() * 0.37 * (1.0 - up * 0.14), 0.84 + up * 0.46 * (1.0 - 0.10 * round * round), -0.52 + (1.0 - a.cos()) * 0.16 + up * 0.17)
+        let foot = on_the_arch(v(0.0, 1.13, 0.30), 0.40, a.sin() * 0.37, (1.0 - a.cos()) * 0.16);
+        // Its top is as high as if it stood on the metal.
+        let high = 1.30 - 0.046 * round * round;
+        v(foot.x * (1.0 - up * 0.14), foot.y + (high - foot.y) * up, foot.z + up * 0.15)
     };
     m.surface(Surface::Lit);
     const PARTS: i32 = 16;
@@ -207,7 +211,7 @@ fn shield(m: &mut Shape) {
     for (from, wide) in [(-0.62, 0.16), (-0.36, 0.06)] {
         let lean = 0.30;
         for i in 0..4 {
-            let (low, high) = (0.30 + i as f32 * 0.15, 0.45 + i as f32 * 0.15);
+            let (low, high) = (0.08 + i as f32 * 0.20, 0.28 + i as f32 * 0.20);
             let (l, h) = (from + low * lean, from + high * lean);
             m.quad(point(l + wide, low), point(l, low), point(h, high), point(h + wide, high), 0xFFFFFF);
         }
