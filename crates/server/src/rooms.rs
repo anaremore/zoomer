@@ -2074,7 +2074,10 @@ impl Party {
             // With a fist. Whoever sits in a car feels nothing of it.
             let near = (me.x - them.x).hypot(me.s - them.s) < sim::PUNCH_REACH;
             let on_time = bump.tick <= now + EARLY_TICKS && bump.tick + TOO_LATE >= now;
-            let fists = near && on_time && on_foot(bump.with) && !self.is_putt();
+            let plays = self.pit.as_ref().is_some_and(|p| p.table.chair_of(bump.with).is_some())
+                || self.parlor.as_ref().is_some_and(|p| p.table.seat_of(bump.with).is_some())
+                || self.bunker.plays.iter().any(|p| p.player == bump.with);
+            let fists = near && on_time && on_foot(bump.with) && !plays && !self.is_putt();
             let Some(seat) = self.seat(id).filter(|s| fists && bump.tick >= s.punched + sim::PUNCH_EVERY) else { return Ok(()) };
             seat.punched = bump.tick;
             if let Some(seat) = self.seat(bump.with) {

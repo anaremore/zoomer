@@ -1219,6 +1219,11 @@ pub fn decode_to_client(bytes: &[u8]) -> Result<ToClient, Error> {
 }
 
 impl Room {
+    /// Whether they are at a table or a machine in the casino.
+    pub fn is_seated(&self, id: u8) -> bool {
+        self.table.as_ref().is_some_and(|t| t.chair_of(id).is_some()) || self.poker.as_ref().is_some_and(|t| t.seat_of(id).is_some()) || self.slots.iter().any(|p| p.player == id)
+    }
+
     /// Safe to use as indexes and to put on the screen. A game leaves a server that sends anything else.
     pub fn is_sane(&self) -> bool {
         self.setup.is_valid()

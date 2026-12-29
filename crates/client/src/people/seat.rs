@@ -3,7 +3,7 @@
 //!
 //! `spawn_car` makes a whole car of any kind with any character in it.
 
-use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, prelude::*};
+use bevy::{camera::visibility::{RenderLayers, VisibilityRange}, light::NotShadowCaster, prelude::*};
 use sim::CarKind;
 
 use super::{
@@ -404,6 +404,19 @@ pub fn vacant(cabin: impl Into<Cabin>, usual: Rgb, wear: Wear) -> Shape {
     let seat = sitting(cabin.kind, &Character::default(), false);
     furnished(cabin, usual, wear, &seat, room(cabin.kind).floor)
 }
+
+/// The same with everything in there, for those who stand close to it.
+pub fn vacant_close(cabin: impl Into<Cabin>, usual: Rgb, wear: Wear) -> Shape {
+    let cabin = cabin.into();
+    detailed(cabin, usual, wear, &sitting(cabin.kind, &Character::default(), false))
+}
+
+/// From where to where one sees `vacant_close`, and from where on `vacant` is enough.
+pub fn ranges() -> [VisibilityRange; 2] {
+    [VisibilityRange::abrupt(0.0, CLOSE), VisibilityRange::abrupt(CLOSE, f32::INFINITY)]
+}
+
+const CLOSE: f32 = 22.0;
 
 /// How a wheel stands that never turns.
 fn stands() -> Quat {
@@ -1294,6 +1307,26 @@ fn interior(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat) -> Shape {
     furnished(cabin, usual, wear, seat, floor)
 }
 
+/// All of the inside, as those see it who are close to the car.
+fn detailed(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat) -> Shape {
+    let kind = cabin.kind;
+    if kind.is_bike() {
+        return Shape::new();
+    }
+    let mut m = Shape::new();
+    if kind == CarKind::GolfCart {
+        // Its seats belong to what is outside.
+        furnish(&mut m, cabin);
+    }
+    garage::pillars(&mut m, kind, trim::paint(wear, usual));
+    trim::finish(&mut m, kind, usual, wear);
+    m.add(&garage::looked_into(cabin, trim::paint(wear, cabin.paint)), Transform::IDENTITY);
+    if seat.rim.is_none() {
+        m.add(&wheels::bare(cabin), Transform::from_translation(seat.hub()).with_rotation(stands()));
+    }
+    m
+}
+
 fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> Shape {
     let kind = cabin.kind;
     // As much of what is in there as one makes out from outside.
@@ -1498,7 +1531,7 @@ fn cases(m: &mut Shape, floor: f32) {
 pub fn occupied(cabin: impl Into<Cabin>, usual: Rgb, who: &Character, wear: Wear) -> Shape {
     let cabin = cabin.into();
     let seat = out_there(cabin, who);
-    let mut m = interior(cabin, usual, wear, &seat);
+    let mut m = detailed(cabin, usual, wear, &seat);
     if let Some(rim) = seat.rim {
         m.add(&wheels::bare(cabin), Transform::from_translation(seat.hub()).with_rotation(rim.turned(0.0)));
     }
@@ -1520,7 +1553,8 @@ pub fn occupied(cabin: impl Into<Cabin>, usual: Rgb, who: &Character, wear: Wear
 /// Whoever others see at the wheel of their own car, with their feet if there is no roof over them.
 fn out_there(cabin: Cabin, who: &Character) -> Seat {
     let mut seat = seat(cabin.kind, who);
-    if garage::roofless(cabin.kind) && !cabin.kind.is_bike() {
+    // There is no room for feet to be seen in the slim ones.
+    if garage::roofless(cabin.kind) && !cabin.kind.is_bike() && !matches!(cabin.kind, CarKind::Albatross | CarKind::Bogetta) {
         seat.pedals = Some(cabin);
         let frame = parts::frame(who);
         seat.pose = seat.rest;
@@ -1567,7 +1601,10 @@ fn spawn_inside<M: Material>(
     let inside = commands.spawn((cabin.frame(), Visibility::default(), RenderLayers::layer(layer), ChildOf(car))).id();
     let furniture = interior(cabin, paint, wear, seat);
     if furniture.triangles() > 0 {
-        commands.entity(inside).insert((Mesh3d(meshes.add(furniture.build())), MeshMaterial3d(ink.clone())));
+        let all = [detailed(cabin, paint, wear, seat), furniture];
+        for (it, range) in all.into_iter().zip(ranges()) {
+            commands.spawn((Mesh3d(meshes.add(it.build())), MeshMaterial3d(ink.clone()), Transform::default(), range, RenderLayers::layer(layer), ChildOf(inside)));
+        }
     }
     commands.spawn((
         Mesh3d(meshes.add(plate.shape(cabin.kind, wear).build())),

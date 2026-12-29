@@ -138,7 +138,7 @@ How fast the view turns is under **Look around speed** in the settings, for the 
 - **Sprinting** uses boost, and what is left of it goes along into your next car. When you stop, a third of it comes back.
   In Putt Palace it is free.
 - **Punching** knocks people down. Other players too, where cars can touch. In golf a punch moves your ball, and counts as
-  a stroke. There are no fists in Putt Palace and at a Car Meet.
+  a stroke. There are no fists in Putt Palace. At a Car Meet nobody can be hit in a car, or while they play in the casino.
 - **Drivers** whose car you take may want it back. Some run away, and others come after you, pull you out and hit you.
   Two punches are enough for anybody.
 - **After a crash** that breaks the car, it stays broken until you get out and repair it, or take another one. In Cut Up
@@ -197,7 +197,9 @@ Lie, a casino in the desert.
   to them. A sedan, a taxi, the surf wagon and the bus take three, the Bogetta and the Albatross nobody, and all others one.
   Look around as you like, from inside too, wave, talk, and press it again to get out once the car is slow.
   When whoever drives makes a gesture, your view goes over to them, unless you look somewhere else.
-- Cars of others only touch yours if contact is on. You can get out and walk, but there are no fists.
+- Cars of others only touch yours if contact is on, and so do fists.
+- The mouse wheel brings the camera closer or further away, on foot and in the car. From the driver's seat it brings closer
+  what you look at. While you write in the chat it goes back in that.
 - **Back to the lobby** in the menu ends it for everybody, and only the host has it. Anybody can leave.
 - Whoever does nothing at a meet with others for half an hour is let go.
 - Driving around there earns no style points, and nothing of it is on a leaderboard. Phil pays, though: see below.

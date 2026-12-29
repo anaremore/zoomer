@@ -33,7 +33,7 @@ use crate::{
     scene::{Draw, Look},
     settings::Settings,
     skids,
-    track::{at, facing, lying},
+    track::{at, facing, lying, on_road},
     wear,
 };
 
@@ -824,6 +824,8 @@ pub struct View {
     sat: bool,
     /// How far behind them it is now.
     reach: f32,
+    /// How much further than usual it is from their car at a meet.
+    further: f32,
     /// What is left of the move from one way of looking to the other, 1..0.
     left: f32,
     /// There is next to nothing between the two.
@@ -886,12 +888,30 @@ impl View {
         self.last
     }
 
+    /// Where the camera behind a car is at a meet when it is `zoom` times as far away as usual: not behind a wall or a post.
+    pub fn out(&mut self, world: &sim::World, middle: Vec3, eye: Vec3, zoom: f32, dt: f32) -> Vec3 {
+        if zoom <= 1.0 || !world.is_meet() {
+            self.further = 0.0;
+            return eye;
+        }
+        let place = |k: f32| middle.lerp(eye, k / zoom);
+        let free = |k: &f32| {
+            let p = place(*k);
+            let (x, s) = on_road(world.road, p, world.car.s);
+            world.road.keep_in(x, s, 0.35) == x && sim::meet::is_clear(world.road, sim::Vec3 { x, y: p.y, s }, 0.25)
+        };
+        let want = (0..=24).map(|i| 1.0 + (zoom - 1.0) * i as f32 / 24.0).take_while(free).last().unwrap_or(1.0) - 1.0;
+        // In at once, and out again at leisure.
+        self.further = if want < self.further { want } else { self.further + (want - self.further) * (dt * 5.0).min(1.0) };
+        place(1.0 + self.further)
+    }
+
     /// Over the player's shoulder, looking `orbit.x` to the right of the road and
     /// `orbit.y` up. Comes closer rather than going through a wall or a truck.
-    pub fn behind(&mut self, world: &sim::World, w: &Walker, orbit: Vec2, dt: f32) -> Transform {
+    pub fn behind(&mut self, world: &sim::World, w: &Walker, orbit: Vec2, zoom: f32, dt: f32) -> Transform {
         let on = world.rides_on();
         let ridden = on.and_then(|v| world.anywhere(v));
-        let back = BACK + ridden.map_or(0.0, |b| b.half_length + 1.5);
+        let back = BACK * zoom + ridden.map_or(0.0, |b| b.half_length + 1.5);
         let near: Vec<(sim::Body, f32)> = (0..world.traffic.vehicles.len())
             .filter_map(|i| Some((world.vehicle(i)?, world.traffic.vehicles[i].kind.size().1)))
             .chain(world.cars.iter().map(|b| (*b, 1.5)))

@@ -9,6 +9,9 @@ pub mod caller;
 pub mod drivers;
 pub mod tricks;
 
+/// A place on the windshield of the Shot Caller, and which way it looks.
+pub use balls::GLASS as SCREEN;
+
 use bevy::prelude::*;
 use sim::CarKind;
 use std::f32::consts::{PI, TAU};
