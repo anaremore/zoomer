@@ -135,6 +135,13 @@ fn usual(kind: CarKind) -> Look {
     }
 }
 
+impl Gauge {
+    /// Where its needle is, from the eyes, at such a share of all it can show.
+    pub fn shows(&self, share: f32) -> Transform {
+        Transform::from_translation(self.at + Vec3::Z * 0.017).with_rotation(Quat::from_rotation_z(crate::garage::gauge_angle(share)))
+    }
+}
+
 pub fn needle(gauge: &Gauge) -> Shape {
     let mut m = Shape::new();
     let s = gauge.size;
@@ -161,51 +168,33 @@ pub fn gauges(cabin: impl Into<Cabin>) -> Vec<Gauge> {
     [a, b].map(|(x, y, size)| Gauge { at: v(x, y, FRONT), size, needle: it.needle }).to_vec()
 }
 
-/// A place for something that nods, seen from the eyes, and how large it may be there. It is on the dashboard, and may
-/// peek out from behind what lies there already.
+/// A place for something that nods, seen from the eyes, and how large it may be there. It is the same for the driver and for
+/// those who look in. For them the dashboard ends at the windshield, so it stands close to the driver, and the flatter the
+/// glass over it is, the smaller it has to be. It may peek out from behind what lies there already.
 pub fn perch(cabin: impl Into<Cabin>) -> (Vec3, f32) {
     let cabin = cabin.into();
-    let kind = cabin.kind;
-    match (kind, look(cabin).family) {
-        // The hood of a lowrider begins closer, and is higher than what is under it.
-        _ if matches!(cabin.make, Make::Lowrider(_)) => (v(0.54, -0.203, -0.80), 1.0),
-        // Beside the tree, the clipboard and the monitor, or they would hide half of it.
-        _ if matches!(cabin.make, Make::Saloon | Make::Hatchback | Make::Crew | Make::Camper) => (v(0.76, DECK, -1.00), 1.15),
-        _ if cabin.make == Make::Cart => (v(0.68, DECK, -1.00), 1.15),
-        // The same for its clock.
-        (CarKind::Woodie, _) => (v(0.70, DECK, -1.00), 1.15),
-        // To the right of its switches, out of reach of the balls on its windshield, and still under the glass.
-        (CarKind::ShotCaller, _) => (v(0.66, DECK, -0.80), 1.0),
-        // Its hood is as high as the dashboard.
-        (CarKind::Muscle, _) => (v(0.58, DECK + 0.012, -1.00), 1.15),
-        // The hood of a narrow one falls away too soon, so it stands where the edge of the door begins.
-        (_, Family::Cowl) => {
-            let w = crate::garage::hollow(kind).map_or(0.30, |h| h.0);
-            (v(w - crate::garage::fit(kind).eye.x, SILL, -0.60), 0.78)
-        }
-        _ => (v(0.58, DECK, -1.00), 1.15),
-    }
-}
-
-/// The same for those who look in from outside. For them the dashboard ends at the windshield, so it stands closer to the
-/// driver, and the flatter the glass over it is, the smaller it has to be.
-pub fn shown(cabin: Cabin) -> (Vec3, f32) {
-    let x = perch(cabin).0.x;
     match cabin.kind {
-        _ if matches!(cabin.make, Make::Lowrider(_)) => (v(x, DECK, -0.690), 0.55),
-        CarKind::Coupe | CarKind::Police => (v(x, DECK, -0.705), 0.92),
-        CarKind::Muscle | CarKind::Taxi | CarKind::Sedan => (v(x, DECK, -0.700), 0.80),
-        CarKind::Woodie => (v(x, DECK, -0.710), 0.92),
-        CarKind::Dogleg => (v(x, DECK, -0.715), 1.03),
-        CarKind::ShotCaller => (v(x, DECK, -0.730), 1.0),
-        CarKind::Pickup => (v(x, DECK, -0.685), 0.60),
-        CarKind::IceCream => (v(x, DECK, -0.667), 0.40),
-        CarKind::Bus => (v(x - 0.03, DECK, -0.715), 1.15),
-        CarKind::Van => (v(x, DECK, -0.850), 1.15),
-        CarKind::Truck => (v(x, DECK, -0.800), 1.15),
-        CarKind::Albatross => (v(0.33, -0.226, -0.735), 0.62),
-        CarKind::Bogetta => (v(0.222, -0.226, -0.735), 0.55),
-        _ => (v(x, DECK, -0.720), 1.15),
+        _ if matches!(cabin.make, Make::Lowrider(_)) => (v(0.54, DECK, -0.690), 0.75),
+        // Beside the tree, the clipboard and the monitor, or they would hide half of it.
+        _ if matches!(cabin.make, Make::Saloon | Make::Hatchback | Make::Crew) => (v(0.76, DECK, -0.700), 0.80),
+        _ if cabin.make == Make::Camper => (v(0.76, DECK, -0.850), 1.15),
+        _ if cabin.make == Make::Cart => (v(0.68, DECK, -0.720), 1.15),
+        CarKind::Coupe | CarKind::Police => (v(0.58, DECK, -0.705), 0.92),
+        CarKind::Muscle | CarKind::Taxi | CarKind::Sedan => (v(0.58, DECK, -0.700), 0.80),
+        // The same for its clock.
+        CarKind::Woodie => (v(0.70, DECK, -0.710), 0.92),
+        CarKind::Dogleg => (v(0.58, DECK, -0.715), 1.03),
+        // To the right of its switches, out of reach of the balls on its windshield.
+        CarKind::ShotCaller => (v(0.66, DECK, -0.730), 1.0),
+        CarKind::Pickup => (v(0.58, DECK, -0.697), 0.90),
+        CarKind::IceCream => (v(0.58, DECK, -0.692), 0.82),
+        CarKind::Bus => (v(0.55, DECK, -0.715), 1.15),
+        CarKind::Van => (v(0.58, DECK, -0.850), 1.15),
+        CarKind::Truck => (v(0.58, DECK, -0.800), 1.15),
+        CarKind::Albatross => (v(0.33, -0.226, -0.735), 0.80),
+        // Behind its clock, as it is no wider than that.
+        CarKind::Bogetta => (v(0.222, -0.226, -0.735), 0.68),
+        _ => (v(0.58, DECK, -0.720), 1.15),
     }
 }
 

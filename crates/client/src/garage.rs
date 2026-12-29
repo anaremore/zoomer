@@ -356,13 +356,14 @@ fn slim(kind: CarKind) -> &'static [((f32, f32), (f32, f32))] {
 /// of it inside that body.
 #[cfg(test)]
 pub fn looked_into(cabin: Cabin, paint: Rgb, driver: &seat::Weight) -> Shape {
-    let (mut m, doors) = looked_into_by_doors(cabin, paint, driver);
+    let (mut m, doors) = looked_into_by_doors(cabin, paint, driver, true);
     m.add(&doors, Transform::IDENTITY);
     m
 }
 
-/// The same with the inner sides of the doors on their own, as doors open.
-pub fn looked_into_by_doors(cabin: Cabin, paint: Rgb, driver: &seat::Weight) -> (Shape, Shape) {
+/// The same with the inner sides of the doors on their own, as doors open. Only what is `parked` has its needles in there,
+/// at rest: those of the others move, see `seat::spawn_moving`.
+pub fn looked_into_by_doors(cabin: Cabin, paint: Rgb, driver: &seat::Weight, parked: bool) -> (Shape, Shape) {
     let kind = cabin.kind;
     let (inside, dashboard) = built(cabin, paint, false, driver);
     // The slim ones end higher over the road than their floor would be.
@@ -375,9 +376,9 @@ pub fn looked_into_by_doors(cabin: Cabin, paint: Rgb, driver: &seat::Weight) -> 
     // Where a hood ends at the windshield, a needle does, too.
     let eye = fit(kind).eye;
     let planes = panes(cabin, kind.spec().half_width).planes(-eye.x);
-    for gauge in panels::gauges(cabin) {
+    for gauge in panels::gauges(cabin).into_iter().filter(|_| parked) {
         let mut it = Shape::new();
-        it.add(&panels::needle(&gauge), Transform::from_translation(gauge.at + Vec3::Z * 0.017));
+        it.add(&panels::needle(&gauge), gauge.shows(0.0));
         let mut all: Vec<_> = it.take(|_| true);
         for (way, out) in &planes {
             all = kept(all, *way, *out);

@@ -375,7 +375,7 @@ pub struct Own {
 pub fn lap(cabin: Cabin, who: &Character) -> (Own, Shape, Vec<(Joint, Shape)>) {
     let kind = cabin.kind;
     let mut seat = seat(kind, who);
-    let (frame, mut limbs) = parts::handy(who);
+    let (frame, mut limbs) = parts::below(who);
     limbs.iter_mut().for_each(|limb| _ = limb.brighten());
     if !kind.is_bike() {
         (seat.rim, seat.pedals) = (Some(Rim::within(kind)), Some(cabin));
@@ -1201,6 +1201,8 @@ pub struct Driver {
     pub gaze: (f32, f32),
     /// How fast their car goes, from which one can tell what their feet do.
     pub speed: f32,
+    /// What the two needles in front of them show, see `panels::Gauge`: the revs, and the speed.
+    pub dials: [f32; 2],
     /// How far their mouth is open, see `rig::Person`.
     pub says: f32,
     before: f32,
@@ -1221,6 +1223,8 @@ struct Hands {
 enum Moves {
     Wheel(Entity),
     Pedal(Entity, Cabin, usize),
+    /// A needle: that of the revs is the first one.
+    Needle(Entity, usize),
 }
 
 /// What the player's own hands and feet do. It is the same from everywhere.
@@ -1265,6 +1269,7 @@ fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, emotes: Res<Em
     for mut driver in &mut me {
         driver.says = says;
         driver.stance = Stance::of(&w.car);
+        driver.dials = dials(w.car.kind, w.car.revs, w.car.speed);
         if let Some(t) = game.ending().and_then(|f| f.applause()) {
             // Starts on a beat, and stays on it.
             if driver.act != Act::Taunt || t < 0.02 {
@@ -1472,14 +1477,20 @@ fn close_hands(wardrobe: Res<rig::Wardrobe>, mut drivers: Query<&mut Driver>, pe
     }
 }
 
-/// Turns the wheels and presses the pedals that others see.
+/// What the needles show then: the revs, and the speed.
+pub fn dials(kind: CarKind, revs: f32, speed: f32) -> [f32; 2] {
+    [revs / 1.12, speed.abs() / kind.spec().boost_top_speed]
+}
+
+/// Turns the wheels and the needles, and presses the pedals that others see.
 fn moves(drivers: Query<&Driver>, mut parts: Query<(&Moves, &mut Transform)>) {
     for (part, mut t) in &mut parts {
-        let (Moves::Wheel(inside) | Moves::Pedal(inside, ..)) = *part;
-        let Ok(seat) = drivers.get(inside).map(|d| &d.seat) else { continue };
+        let (Moves::Wheel(inside) | Moves::Pedal(inside, ..) | Moves::Needle(inside, _)) = *part;
+        let Ok((seat, dials)) = drivers.get(inside).map(|d| (&d.seat, d.dials)) else { continue };
         let now = match *part {
             Moves::Wheel(_) => seat.rim.map_or(t.rotation, |rim| rim.turned(seat.grip.turned)),
             Moves::Pedal(_, cabin, which) => rear::pressed(cabin, which, seat.feet.down[which]).rotation,
+            Moves::Needle(_, which) => Quat::from_rotation_z(garage::gauge_angle(dials[which])),
         };
         if t.rotation != now {
             t.rotation = now;
@@ -1524,7 +1535,7 @@ fn detailed_by_doors(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, driver: 
     }
     garage::pillars(&mut m, kind, trim::paint(wear, usual));
     trim::finish(&mut m, kind, usual, wear);
-    let (inside, doors) = garage::looked_into_by_doors(cabin, trim::paint(wear, cabin.paint), driver);
+    let (inside, doors) = garage::looked_into_by_doors(cabin, trim::paint(wear, cabin.paint), driver, seat.rim.is_none());
     m.add(&inside, Transform::IDENTITY);
     let (stays, cards) = crate::doors::cards(cabin, &doors);
     m.add(&stays, Transform::IDENTITY);
@@ -1632,13 +1643,18 @@ pub fn spawn_within<M: Material>(
     inside
 }
 
-/// The steering wheel of somebody who turns it, and the pedals, where one sees them.
+/// The steering wheel of somebody who turns it, and the pedals and the needles, where one sees them.
 fn spawn_moving<M: Material>(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<M>, cabin: Cabin, seat: &Seat, inside: Entity, layer: usize) {
     let Some(rim) = seat.rim else { return };
     let wheel = (wheels::bare(cabin), Transform::from_translation(seat.hub()).with_rotation(rim.turned(0.0)), Moves::Wheel(inside));
     let pedals = seat.pedals.iter().flat_map(|_| [0, 1]).map(|i| (rear::pedal(cabin, i), rear::pressed(cabin, i, 0.0), Moves::Pedal(inside, cabin, i)));
     for (shape, at, what) in [wheel].into_iter().chain(pedals) {
         commands.spawn((Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), at, what, RenderLayers::layer(layer), ChildOf(inside)));
+    }
+    let eye = Transform::from_translation(garage::fit(cabin.kind).eye);
+    for (i, gauge) in crate::panels::gauges(cabin).into_iter().enumerate() {
+        let mesh = Mesh3d(meshes.add(crate::panels::needle(&gauge).build()));
+        commands.spawn((mesh, MeshMaterial3d(ink.clone()), eye * gauge.shows(0.0), Moves::Needle(inside, i), NotShadowCaster, ranges()[0].clone(), RenderLayers::layer(layer), ChildOf(inside)));
     }
 }
 
@@ -1860,7 +1876,7 @@ fn spawn_person<M: Material>(
         .entity(inside)
         .insert(Driver {
             who: *who, kind, seat, stance: Stance::PARKED, person, act: Act::Drive, since: 0.0, turned: 0.0, along: false, says: 0.0, gaze: (0.0, 0.0),
-            speed: 0.0, before: 0.0, pull: 0.0, firm: [1.0; 2], hands,
+            speed: 0.0, dials: [0.0; 2], before: 0.0, pull: 0.0, firm: [1.0; 2], hands,
         });
     if fingers {
         let who = *who;

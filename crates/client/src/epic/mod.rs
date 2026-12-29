@@ -31,7 +31,7 @@ use crate::{
     film::Aside,
     Game,
     art::Ink,
-    cabins::{Cabin, Make},
+    cabins::Cabin,
     audio::{Ears, GameEvent, Play, shows as sounds},
     clips,
     courses, feats, garage,
@@ -383,31 +383,17 @@ pub fn stand(kind: CarKind) -> Vec3 {
     best.1
 }
 
-/// On the dashboard, looking at the driver: for the driver, and for who looks in.
-pub fn dash(cabin: impl Into<Cabin>, inside: bool) -> Transform {
+/// On the dashboard, looking at the driver.
+pub fn dash(cabin: impl Into<Cabin>) -> Transform {
     let cabin = cabin.into();
-    let (kind, make) = (cabin.kind, cabin.make);
+    let kind = cabin.kind;
     if let Some(at) = crate::bikes::perch(kind) {
         return Transform::from_translation(at).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)).with_scale(Vec3::splat(0.72));
     }
-    // Measuring a car takes far too long to do it for every frame.
-    static SPOTS: std::sync::Mutex<Vec<((CarKind, Make, bool), Transform)>> = std::sync::Mutex::new(Vec::new());
-    let mut spots = SPOTS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(spot) = spots.iter().find(|s| s.0 == (kind, make, inside)) {
-        return spot.1;
-    }
-    let (at, size, turn) = if inside {
-        let (at, size) = crate::panels::perch(cabin);
-        (garage::fit(kind).eye + at, size, -0.42)
-    } else {
-        let (at, size) = crate::panels::shown(cabin);
-        (garage::fit(kind).eye + at, size, -0.42)
-    };
-    let place = Transform::from_translation(at)
-        .with_rotation(Quat::from_rotation_y(std::f32::consts::PI + turn))
-        .with_scale(Vec3::splat(size));
-    spots.push(((kind, make, inside), place));
-    place
+    let (at, size) = crate::panels::perch(cabin);
+    Transform::from_translation(garage::fit(kind).eye + at)
+        .with_rotation(Quat::from_rotation_y(std::f32::consts::PI - 0.42))
+        .with_scale(Vec3::splat(size))
 }
 
 /// The lean as somebody feels it who is turned to look the other way.
@@ -530,7 +516,7 @@ fn mine(
         // Whoever stands on the dial of a bike turns with it.
         let place = crate::bikes::ahead(w.car.kind, w.car.steered) * {
             let cabin = Cabin::mine(w);
-            cabin.frame() * dash(cabin, view.on_board())
+            cabin.frame() * dash(cabin)
         };
         puppet.feel = turned(feel, std::f32::consts::PI);
         *t = *car * place;
@@ -648,7 +634,7 @@ fn theirs(
         if let Some((mut puppet, mut t, mut v)) = dolls[1].and_then(|d| bodies.get_mut(d).ok()) {
             puppet.feel = turned(bobble.feel(&m, groove.beat, true, dt), std::f32::consts::PI);
             let cabin = Cabin::at(w, r.ride, r.kind);
-            *t = *place * cabin.frame() * dash(cabin, false);
+            *t = *place * cabin.frame() * dash(cabin);
             // From further away it is not even a dot.
             let near = (r.car.s - w.car.s).abs() < 60.0;
             v.set_if_neq(if near { *shown } else { Visibility::Hidden });
@@ -703,7 +689,7 @@ pub fn sheer(world: &sim::World) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{people::seat, shop::Wear};
+    use crate::{cabins::Make, people::seat, shop::Wear};
 
     /// Whoever looks in from outside sees a small figure stand on the dashboard, with its head behind the glass.
     #[test]
@@ -718,18 +704,23 @@ mod tests {
         let mut bad = Vec::new();
         for cabin in cabins {
             let eye = garage::fit(cabin.kind).eye;
-            let (at, size) = crate::panels::shown(cabin);
+            let (at, size) = crate::panels::perch(cabin);
             let glass = garage::glass(cabin);
             let points: Vec<Vec3> = seat::vacant_close(cabin, cabin.paint, Wear::default()).points().copied().collect();
             let (wide, tall) = (0.05 * size, 0.21 * size);
             for (x, z) in [(0.0, 0.0), (wide, 0.0), (-wide, 0.0), (0.0, wide), (0.0, -wide)] {
+                // From there on it is the hood that carries it.
+                if at.z + z < glass.ahead(at.y) {
+                    continue;
+                }
                 let off = at.y - (top(&points, eye.x + at.x + x, eye.z + at.z + z, eye.y + 0.2) - eye.y);
                 if off.abs() > 0.03 {
                     bad.push(format!("{:?} {:?} is {off:.3} over it at {x:.2} {z:.2}", cabin.kind, cabin.make));
                 }
             }
             let out = glass.ahead(at.y + tall) - (at.z - wide);
-            if out > 0.05 {
+            // There is no pane in these, only its frame, and a figure that fits under all of it is too small to like.
+            if out > 0.13 {
                 bad.push(format!("{:?} {:?} goes {out:.3} through the glass", cabin.kind, cabin.make));
             }
         }

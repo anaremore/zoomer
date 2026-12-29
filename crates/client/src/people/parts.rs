@@ -1036,17 +1036,24 @@ pub fn frame(it: &Character) -> Frame {
 
 /// That, and a shape for every joint.
 pub fn build(it: &Character) -> (Frame, [Shape; JOINTS]) {
-    whole(drawn(it, false, is_king(it), always(it), (Shows::Open, 1.0)))
+    whole(drawn(it, Need::All, false, is_king(it), always(it), (Shows::Open, 1.0)))
 }
 
 /// The same for those who are looked at from close by: with fingers, and with a face that has everything.
+#[cfg(test)]
 pub fn handy(it: &Character) -> (Frame, [Shape; JOINTS]) {
     whole(speaking(it))
 }
 
 /// That with the jaw apart, for whoever may talk.
 pub fn speaking(it: &Character) -> (Frame, [Shape; JOINTS], Shape) {
-    drawn(it, true, !is_felt(it), has_fingers(it), (Shows::Open, 1.0))
+    drawn(it, Need::All, true, !is_felt(it), has_fingers(it), (Shows::Open, 1.0))
+}
+
+/// The same for whoever looks down at themselves, without the head they never see.
+pub fn below(it: &Character) -> (Frame, [Shape; JOINTS]) {
+    let (frame, limbs, _) = drawn(it, Need::Below, true, !is_felt(it), has_fingers(it), (Shows::Open, 1.0));
+    (frame, limbs)
 }
 
 fn whole((frame, mut limbs, jaw): (Frame, [Shape; JOINTS], Shape)) -> (Frame, [Shape; JOINTS]) {
@@ -1089,7 +1096,7 @@ pub fn always(it: &Character) -> bool {
 /// The left and the right hand of whoever has fingers, for all that they show.
 pub fn hands(it: &Character, snug: f32) -> Option<[[Shape; 2]; Shows::ALL.len()]> {
     has_fingers(it).then(|| Shows::ALL.map(|shows| {
-        let (_, mut limbs, _) = drawn(it, true, !is_felt(it), true, (shows, snug));
+        let (_, mut limbs, _) = drawn(it, Need::Hands, true, !is_felt(it), true, (shows, snug));
         ARMS.map(|(_, _, hand, _)| std::mem::take(&mut limbs[hand as usize]))
     }))
 }
@@ -1097,8 +1104,17 @@ pub fn hands(it: &Character, snug: f32) -> Option<[[Shape; 2]; Shows::ALL.len()]
 /// How the seven look at the world, by their voice.
 const MOODS: [f32; cast::CAST.len()] = [0.8, 1.0, 1.0, 0.5, 0.5, 0.8, 0.5];
 
+/// How much of somebody is needed. What isn't may be there or not.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Need {
+    All,
+    /// All but the head.
+    Below,
+    Hands,
+}
+
 /// `near` is for whoever one looks at from close by: their clothes are those of `clothes`.
-fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (Shows, f32)) -> (Frame, [Shape; JOINTS], Shape) {
+fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (shows, snug): (Shows, f32)) -> (Frame, [Shape; JOINTS], Shape) {
     let felt = !fine && is_felt(it);
     let shape = match it.part(Slot::Shape).make {
         Make::Shape(shape) => shape,
@@ -1131,14 +1147,16 @@ fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (
     let face = it.part(Slot::Face).key;
     let brow = (face != "scowl").then(|| it.paint(Slot::Hair, 0));
     if fine {
-        heads::head(&mut kit, matches!(face, "beard" | "curly"));
+        if need == Need::All {
+            heads::head(&mut kit, matches!(face, "beard" | "curly"));
+        }
         fine::limbs(&mut kit, near && clothes::covers_legs(it));
     } else if felt {
         woolly::bare(&mut kit, brow, face);
     } else {
         kit.bare();
     }
-    if let Some(color) = brow.filter(|_| !felt).map(|color| dim(color, 0.8)) {
+    if let Some(color) = brow.filter(|_| !felt && need == Need::All).map(|color| dim(color, 0.8)) {
         if fine {
             heads::brows(&mut kit, color);
         } else {
@@ -1148,7 +1166,11 @@ fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (
             }
         }
     }
-    for slot in Slot::ALL {
+    for slot in Slot::ALL.into_iter().filter(|&slot| match need {
+        Need::All => true,
+        Need::Below => !matches!(slot, Slot::Hair | Slot::Face | Slot::Hat | Slot::Glasses),
+        Need::Hands => slot == Slot::Gloves,
+    }) {
         if let Make::Draw(draw) = it.part(slot).make {
             let from = kit.head().count();
             if !(near && clothes::wear(&mut kit, it, slot)) {
@@ -1163,7 +1185,13 @@ fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (
         }
     }
     if fine {
-        kit.limbs.iter_mut().for_each(Shape::soften);
+        let hands = ARMS.map(|arm| arm.2 as usize);
+        let needed = |i: usize| match need {
+            Need::All => true,
+            Need::Below => i != Joint::Head as usize,
+            Need::Hands => hands.contains(&i),
+        };
+        kit.limbs.iter_mut().enumerate().filter(|(i, _)| needed(*i)).for_each(|(_, limb)| limb.soften());
         kit.jaw.soften();
     }
     (kit.frame, kit.limbs, kit.jaw)
@@ -1542,6 +1570,34 @@ mod tests {
         });
     }
 
+    /// Whoever leaves parts of somebody out gets the rest as it always is.
+    #[test]
+    fn what_is_left_out_changes_nothing_else() {
+        let mut all = Vec::new();
+        for who in (0..cast::CAST.len()).map(cast::look) {
+            for slot in Slot::ALL {
+                all.extend((0..slot.parts().len() as u8).map(|part| {
+                    let mut it = who;
+                    it.wear_part(slot, part);
+                    it
+                }));
+            }
+        }
+        let same = |a: &Shape, b: &Shape| {
+            a.count() == b.count() && a.faces().zip(b.faces()).all(|(a, b)| a.at == b.at && a.normals == b.normals && a.colors == b.colors)
+        };
+        each(all, |it| {
+            let (whole, below) = (handy(&it).1, below(&it).1);
+            for (i, (whole, below)) in whole.iter().zip(&below).enumerate().filter(|(i, _)| *i != Joint::Head as usize) {
+                assert!(same(whole, below), "limb {i} of {}", it.to_text());
+            }
+            let Some(hands) = hands(&it, 1.0) else { return };
+            for (arm, hand) in ARMS.iter().zip(&hands[Shows::Open as usize]) {
+                assert!(same(&whole[arm.2 as usize], hand), "a hand of {}", it.to_text());
+            }
+        });
+    }
+
     /// Hair stays inside of a crown and of a visor, whatever it is and whoever wears it.
     #[test]
     fn no_hair_comes_through_a_band() {
@@ -1609,14 +1665,14 @@ mod tests {
                 let mut it = cast::look(0);
                 it.wear_part(slot, part);
                 let all = [false, true].map(|near| {
-                    let mut kit = whole(drawn(&it, near, near, has_fingers(&it), (Shows::Open, 1.0)));
+                    let mut kit = whole(drawn(&it, Need::All, near, near, has_fingers(&it), (Shows::Open, 1.0)));
                     kit.1[Joint::Head as usize] = Shape::new();
                     count(kit)
                 });
                 println!("  {slot:?} {}: {} {}", slot.parts()[part as usize].key, all[0], all[1]);
                 for _ in 1..it.styles(slot).len() {
                     it.step_style(slot, 1);
-                    let mut kit = whole(drawn(&it, true, true, has_fingers(&it), (Shows::Open, 1.0)));
+                    let mut kit = whole(drawn(&it, Need::All, true, true, has_fingers(&it), (Shows::Open, 1.0)));
                     kit.1[Joint::Head as usize] = Shape::new();
                     println!("    {}: {}", it.style(slot).map_or("", |s| s.0), count(kit));
                 }

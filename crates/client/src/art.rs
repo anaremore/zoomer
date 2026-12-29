@@ -13,6 +13,7 @@ use bevy::{
     },
     ecs::{schedule::ScheduleConfigs, system::BoxedSystem},
     mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
+    platform::hash::FixedHasher,
     pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
     render::{
@@ -660,7 +661,7 @@ impl Shape {
     pub fn soften(&mut self) {
         let spot = |p: Vec3| (p * 5000.0).round().as_ivec3();
         let flat: Vec<Option<Vec3>> = self.faces().map(|f| (f.normals[0] == f.normals[1] && f.normals[1] == f.normals[2]).then(|| (f.at[1] - f.at[0]).cross(f.at[2] - f.at[0]))).collect();
-        let mut near: HashMap<IVec3, Vec<Vec3>> = HashMap::new();
+        let mut near: HashMap<IVec3, Vec<Vec3>, FixedHasher> = HashMap::default();
         for (i, p) in self.positions.iter().enumerate() {
             if let Some(way) = flat[i / 3] {
                 near.entry(spot(*p)).or_default().push(way);

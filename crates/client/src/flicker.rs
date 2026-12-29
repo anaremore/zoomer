@@ -518,7 +518,7 @@ fn nothing_flickers_on_a_dressed_car() {
                 Shelf::Bobble => Box::new(move || {
                     let small = on.wear.bobble().expect("it is one").figure(&everybody(), &Feel::default());
                     let (mut m, _) = inside(kind, Wear::default(), &Character::default());
-                    m.add(&small, epic::dash(kind, true));
+                    m.add(&small, epic::dash(kind));
                     let mut large = Shape::new();
                     large.add(&m, Transform::from_scale(Vec3::splat(LARGER)));
                     let eyes = Eyes::At(vec![garage::fit(kind).eye * LARGER]);
@@ -866,7 +866,7 @@ fn nothing_hangs_in_the_air() {
             m.add(&doll.figure(&Cast::default(), &Feel::default()), Transform::from_translation(epic::stand(kind)));
         }
         if let Some(doll) = on.wear.bobble() {
-            m.add(&doll.figure(&Cast::default(), &Feel::default()), epic::dash(kind, false));
+            m.add(&doll.figure(&Cast::default(), &Feel::default()), epic::dash(kind));
         }
         m
     }

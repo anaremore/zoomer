@@ -1583,7 +1583,7 @@ fn spawn_player(
                 part(rear::pedal(cabin, i), rear::pressed(cabin, i, 0.0).translation, Inside::Pedal(i));
             }
             for (gauge, which) in panels::gauges(cabin).into_iter().zip([Inside::Revs, Inside::Speed]).filter(|_| !bike) {
-                part(panels::needle(&gauge), eye + gauge.at + Vec3::Z * 0.017, which);
+                part(panels::needle(&gauge), eye + gauge.shows(0.0).translation, which);
             }
             if panels::digital::has(kind) {
                 crate::cluster::spawn(car, &mut meshes, &look.ink, eye);
@@ -1742,7 +1742,7 @@ fn inside(
     let kind = Cabin::mine(w).kind;
     let eye = garage::fit(kind).eye;
     let turned = Quat::from_rotation_x(-garage::TILT) * Quat::from_rotation_z(-controls.turned);
-    let top = car.kind.spec().boost_top_speed;
+    let shares = seat::dials(car.kind, car.revs, car.speed);
     let bike = car.kind.is_bike();
     let bars = bikes::steer(car.kind, car.steered);
     // Tricks of the car take both hands.
@@ -1797,9 +1797,9 @@ fn inside(
             Inside::Limb(joint) if on => *t = places[joint as usize],
             Inside::Hand(side, _) if on => *t = places[ARMS[usize::from(side > 0.0)].2 as usize],
             Inside::Pedal(i) if on => t.rotation = rear::pressed(Cabin::mine(w), i, limbs.feet.down[i]).rotation,
-            Inside::Revs => t.rotation = Quat::from_rotation_z(garage::gauge_angle(car.revs / 1.12)),
+            Inside::Revs => t.rotation = Quat::from_rotation_z(garage::gauge_angle(shares[0])),
             Inside::Speed => {
-                t.rotation = Quat::from_rotation_z(garage::gauge_angle(car.speed.abs() / top));
+                t.rotation = Quat::from_rotation_z(garage::gauge_angle(shares[1]));
             }
             _ => {}
         }
@@ -2299,6 +2299,8 @@ fn from_afar(
     eye: Single<(&Transform, &Projection), With<Eye>>,
     mut bodies: Query<(&Transform, &Visibility, &mut Mesh3d), (With<TrafficBody>, Without<Eye>)>,
 ) {
+    // Otherwise all that waits for new looks would find some with every frame.
+    let look = look.bypass_change_detection();
     let mut keep = |look: &mut Look, which, [near, far]: [Mesh; 2]| {
         let versions = [look.bodies[&which].clone(), meshes.add(near), meshes.add(far)];
         look.afar.extend(versions.each_ref().map(|it| (it.id(), versions.clone())));
@@ -2308,9 +2310,9 @@ fn from_afar(
         // Pictures that are compared have to come out the same each time.
         let all = std::mem::take(&mut look.whole);
         let made = build_all(all.iter().map(|&which| move || simple(which)));
-        all.into_iter().zip(made).for_each(|(which, it)| keep(&mut look, which, it));
+        all.into_iter().zip(made).for_each(|(which, it)| keep(look, which, it));
     } else if let Some((which, task)) = look.simpler.take_if(|(_, task)| task.is_finished()) {
-        keep(&mut look, which, block_on(task));
+        keep(look, which, block_on(task));
     } else if look.simpler.is_none() && let Some(which) = look.whole.pop() {
         // One after the other, as courses are laid by the same threads. It takes half a minute, and until then they are drawn whole.
         look.simpler = Some((which, aside(async move { simple(which) })));

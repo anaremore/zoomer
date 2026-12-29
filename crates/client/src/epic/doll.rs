@@ -181,7 +181,7 @@ pub fn spawn<M: Material>(
         limbs.push(limb.id());
     }
     if let Some(kind) = cast.rides && let Some(foot) = crate::bikes::stand(kind) {
-        let place = Transform::from_matrix(super::dash(kind, true).to_matrix().inverse()).with_translation(Vec3::ZERO);
+        let place = Transform::from_matrix(super::dash(kind).to_matrix().inverse()).with_translation(Vec3::ZERO);
         commands.spawn((Mesh3d(meshes.add(foot.build())), MeshMaterial3d(ink.clone()), place, RenderLayers::layer(layer), NotShadowCaster, ChildOf(body)));
     }
     commands.entity(body).insert(Puppet { doll, limbs, feel });

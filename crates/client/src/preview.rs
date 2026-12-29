@@ -320,7 +320,7 @@ fn show(
         let low = tuning::down(tuning::Sits::of(car, now.wear).drop);
         if let Some(bobble) = now.wear.bobble().filter(|_| (shelf.is_some() || tunes.is_some()) && !locked) {
             let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, bobble, &Cast { rides: Some(car), ..now.cast }, false, LAYER);
-            commands.entity(doll).insert((Rehearsing, low * epic::dash(car, false), ChildOf(root)));
+            commands.entity(doll).insert((Rehearsing, low * epic::dash(car), ChildOf(root)));
         }
         let at = epic::stand(car);
         if let Some(buddy) = now.wear.buddy().filter(|_| (shelf.is_some() || tunes.is_some()) && !locked) {
@@ -669,7 +669,7 @@ impl Plugin for Showroom {
                     let cast = Cast { me: who, cuts: [0, 7, 42, 1200, 15600][row.min(4)], rival: None, rides: Some(kind) };
                     let dolls = [
                         wear.buddy().map(|d| (d, Transform::from_translation(epic::stand(kind)), Cast::default())),
-                        wear.bobble().map(|d| (d, epic::dash(kind, false), cast)),
+                        wear.bobble().map(|d| (d, epic::dash(kind), cast)),
                     ];
                     for (doll, place, cast) in dolls.into_iter().flatten() {
                         let doll = doll::spawn(&mut commands, &mut meshes, &ink, doll, &cast, false, SHOW_LAYER);

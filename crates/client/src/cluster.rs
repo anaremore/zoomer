@@ -8,8 +8,7 @@ use crate::{
     art::{Ink, Shape},
     net::{Session, view::beside},
     panels::digital::{self, SERIOUS, STEPS},
-    scene,
-    settings::{Settings, Units, View},
+    settings::{Settings, Units},
 };
 
 /// Seconds between two looks at the speed. Nobody can read a digit that changes with every picture.
@@ -84,7 +83,8 @@ pub fn shows(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, ti
     let car = &game.world.car;
     // In the car of somebody else it is theirs that counts.
     let theirs = beside(&game.world, &session).filter(|_| settings.view.on_board());
-    let on_board = theirs.is_some() || matches!(scene::view(&game, &settings), View::Cockpit | View::Dash);
+    // Whoever has got out has turned theirs off.
+    let on = theirs.is_some() || game.world.foot.is_none();
     let (speed, gear, revs) = theirs.unwrap_or((car.speed, car.gear, car.revs));
     let t = time.elapsed_secs_wrapped();
     if now.speed.is_none() || (t - now.looked).abs() >= LOOKS {
@@ -103,7 +103,7 @@ pub fn shows(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, ti
             What::Revs => Some(if blinks { SERIOUS } else { steps } - 1),
             What::Unit => Some(usize::from(settings.units == Units::Metric)),
         };
-        let new = which.and_then(|i| part.all.get(i)).filter(|_| on_board);
+        let new = which.and_then(|i| part.all.get(i)).filter(|_| on);
         seen.set_if_neq(if new.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some(new) = new.filter(|new| mesh.0 != **new) {
             mesh.0 = new.clone();

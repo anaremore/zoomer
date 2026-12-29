@@ -75,8 +75,9 @@ pub fn ice_cream(m: &mut Shape, p: &Place) {
 fn window(m: &mut Shape, p: &Place, top: Rgb, crest: Option<&str>) {
     let (shell, rim, at) = (p.it.shell, p.it.rim, v(0.0, -0.178, FRONT));
     let visor = Visor { low: -0.262, wall: FRONT - 0.010, out: 0.030, front: -0.86, thick: 0.010, colors: [shade(shell, 0.72), shade(shell, 1.20), top] };
-    visor.draw(m, (-0.232, 0.232), 24, |x| -0.262 + 0.151 * (1.0 - (x / 0.232).abs().min(1.0).powi(5)).powf(1.0 / 5.0));
-    recess(m, at - Vec3::Z * 0.006, (Vec2::new(0.218, 0.0600), 0.030), (0.009, 0.013), rim, 0x1C2A2C);
+    // Its corners are no rounder than those of the frame, which would come out of them.
+    visor.draw(m, (-0.234, 0.234), 32, |x| -0.262 + 0.151 * (1.0 - (x / 0.234).abs().min(1.0).powi(8)).powf(1.0 / 8.0));
+    recess(m, at - Vec3::Z * 0.006, (Vec2::new(0.213, 0.0595), 0.040), (0.009, 0.013), rim, 0x1C2A2C);
     p.dials(m);
     let Some(crest) = crest else { return };
     let mut shield = Shape::new();
