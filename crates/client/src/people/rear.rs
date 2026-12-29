@@ -103,8 +103,9 @@ pub fn build(cabin: Cabin, paint: Rgb, within: bool, driver: &Weight) -> Shape {
             let w = hollow.0 - 0.06;
             // Two that share one, each with a dent of their own.
             let on = seat::in_the_back(kind);
+            let sit = on[0].sit(room.belt - 0.16, room.floor + 0.16);
             for x in [-0.5, 0.5] {
-                chair(&mut m, &on, (x * w, w * 0.48), (room.floor, room.belt - 0.16, room.belt + 0.09), (at - 0.42, at), (cover, seam));
+                chair(&mut m, &on, (x * w, w * 0.48), (room.floor, sit, room.belt + 0.09), (at - 0.42, at), (cover, seam));
             }
         }
     }
@@ -213,9 +214,8 @@ fn walls(m: &mut Shape, cabin: Cabin, room: &Room, eye: Vec3, (w, front, back): 
         let (high, color) = match cabin.make {
             // The boxes of a lowrider come up through the seat, so they are padded like the rest of it.
             Make::Lowrider(_) => (high + 0.10, cover),
-            // Not through the seat over it.
-            Make::Usual => (high, shell),
-            _ if bench(kind, eye.z, back).is_some() => (high.min(room.belt - 0.17), shell),
+            // Not through the seat over it, wherever that gives way.
+            _ if bench(kind, eye.z, back).is_some() => (high.min(seat::in_the_back(kind)[0].sit(room.belt - 0.16, room.floor + 0.16) - 0.07), shell),
             _ => (high, shell),
         };
         for side in [-1.0, 1.0] {

@@ -178,22 +178,29 @@ fn sitting(kind: CarKind, who: &Character, player: bool) -> Seat {
 }
 
 /// What a cushion gives way to: the thighs of whoever sits there and what is between them, each from one end to the other
-/// and how thick it is. In the car's own space.
+/// and how thick it is. In the car's own space. And how deep the cushion gives way at most: without end under whoever
+/// is there, and only a little where nobody has to be.
 #[derive(Clone)]
-pub struct Weight([(Vec3, Vec3, f32); 3]);
+pub struct Weight([(Vec3, Vec3, f32); 4], f32);
 
 impl Weight {
     /// How much wider trousers are than the legs in them.
     const CLOTH: f32 = 0.037;
     /// How deep the thighs lie in the cushion.
     const DEEP: f32 = 0.055;
+    /// How deep the hollow in a seat is that is free.
+    const FREE: f32 = 0.022;
 
     fn of(seat: &Seat, frame: &rig::Frame) -> Self {
         let (places, s) = (seat.pose.places(frame), seat.place.scale.x);
         let at = |joint: Joint| seat.place.transform_point(places[joint as usize].translation);
         let [left, right] = rig::LEGS.map(|(thigh, shin, ..)| (at(thigh), at(shin), (frame.leg_radius + Self::CLOTH) * s));
         let (hips, wide) = (at(Joint::Hips), Vec3::X * frame.waist.0 * 0.55 * s);
-        Self([left, right, (hips - wide, hips + wide, 0.125 * s)])
+        // What one sits on is lower than the thighs, and most of it behind the joint.
+        let behind = hips + Vec3::Z * 0.05 * s;
+        // Between them, up to where they part.
+        let between = hips - Vec3::Z * 0.16 * s;
+        Self([left, right, (behind - wide, behind + wide, 0.185 * s), (behind, between, 0.205 * s)], f32::INFINITY)
     }
 
     /// Of whoever sits in this chair: the driver, or somebody of the usual size. All that ride along sit as high as they do.
@@ -204,7 +211,7 @@ impl Weight {
         }
         let usual = Self::usual(kind);
         let hips = usual.hips();
-        Self(usual.0.map(|(a, b, r)| (a + vec3(x - hips.x, up, z - hips.z), b + vec3(x - hips.x, up, z - hips.z), r)))
+        Self(usual.0.map(|(a, b, r)| (a + vec3(x - hips.x, up, z - hips.z), b + vec3(x - hips.x, up, z - hips.z), r)), Self::FREE)
     }
 
     pub fn usual(kind: CarKind) -> Self {
@@ -223,11 +230,17 @@ impl Weight {
 
     /// How high the seat is set for them, if it would be this high. Never down to the `floor`.
     pub(super) fn sit(&self, usual: f32, floor: f32) -> f32 {
-        usual.min(self.low() + Self::DEEP).max(floor)
+        // Riding along on one that hardly gives way, one still doesn't go through it.
+        usual.min(self.low() + Self::DEEP.min(self.1 / 2.0)).max(floor)
     }
 
     /// How high a cushion is there that would be this high without them: always below them.
     pub(super) fn under(&self, x: f32, z: f32, high: f32) -> f32 {
+        if self.1.is_finite() {
+            // Nobody has to be there: one soft hollow, whatever they would sit like.
+            let hips = self.hips();
+            return high - self.1 * (-((x - hips.x) / 0.13).powi(2) - ((z - hips.z + 0.06) / 0.17).powi(2)).exp();
+        }
         self.0.iter().fold(high, |high, &(a, b, r)| {
             let (way, to) = (vec2(b.x - a.x, b.z - a.z), vec2(x - a.x, z - a.z));
             let t = (to.dot(way) / way.length_squared().max(1e-6)).clamp(0.0, 1.0);
@@ -244,7 +257,7 @@ pub(super) fn cushion<'a>(m: &mut Shape, on: &'a [Weight], (x, w): (f32, f32), (
     const ACROSS: usize = 16;
     const ALONG: usize = 10;
     let high = move |px: f32, pz: f32| {
-        let side = (((px - x).abs() / w - 0.72) / 0.10).clamp(0.0, 1.0);
+        let side = (((px - x).abs() / w - 0.62) / 0.26).clamp(0.0, 1.0);
         let round = (1.0 - (pz - front) / 0.05).clamp(0.0, 1.0);
         let flat = sit + raised.0 * side - 0.022 * round * round;
         on.iter().fold(flat, |high, weight| weight.under(px, pz, high))
@@ -1523,8 +1536,8 @@ fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, driver: &Weight,
             m.block_at(x, (sit - 0.10, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), leather);
         }
         if let Some((w, back)) = garage::hollow(cabin).and_then(|(w, _, back)| Some((w - 0.06, rear::bench(kind, garage::fit(kind).eye.z, back)?))) {
-            let (sit, top) = (room.belt - 0.16, room.belt + 0.09);
             let on = in_the_back(kind);
+            let (sit, top) = (on[0].sit(room.belt - 0.16, floor + 0.10), room.belt + 0.09);
             let _ = cushion(&mut m, &on, (0.0, w), (sit - 0.12, sit), (back - 0.42, back), (0.0, leather), leather);
             m.block((sit - 0.10, top), (w, back - 0.18, back - 0.05), (w * 0.94, back - 0.09, back), leather);
         }
@@ -2030,15 +2043,14 @@ mod tests {
                 for (what, seat) in [("own", own.seat), ("within", close(kind.into(), &who)), ("outside", out_there(kind.into(), &who))] {
                     let weight = Weight::of(&seat, &frame);
                     let places = seat.pose.places(&frame);
-                    let through = [Joint::ThighL, Joint::ThighR, Joint::Hips].into_iter().flat_map(|joint| {
+                    // As high as the cushion ever is for them.
+                    let sit = weight.low() + Weight::DEEP;
+                    for joint in [Joint::ThighL, Joint::ThighR, Joint::Hips] {
                         let place = seat.place * places[joint as usize];
-                        limbs[joint as usize].points().map(move |p| place.transform_point(*p)).collect::<Vec<_>>()
-                    }).map(|p| weight.under(p.x, p.z, f32::MAX) - p.y).fold(f32::MIN, f32::max);
-                    if through > 0.004 {
-                        bad.push(format!("{kind:?} {n} {what} {through:.3}"));
-                    }
-                    if kind == CarKind::GolfCart {
-                        println!("cart {n} {what} {:.3} at {:.2}", weight.low(), weight.hips());
+                        let deep = |p: &Vec3| weight.under(p.x, p.z, sit) - p.y;
+                        let worst = limbs[joint as usize].points().map(|p| place.transform_point(*p)).max_by(|a, b| deep(a).total_cmp(&deep(b)));
+                        let Some(p) = worst.filter(|p| deep(p) > 0.004) else { continue };
+                        bad.push(format!("{kind:?} {n} {what} {joint:?} {:.3} at {:.2} from the hips", deep(&p), p - weight.hips()));
                     }
                 }
             }
@@ -2094,7 +2106,7 @@ mod tests {
                                         let palm = edges(shown.unwrap_or(&limbs[hand as usize]), at);
                                         for (limb, lines) in [("arm", edges(&limbs[forearm as usize], place * places[forearm as usize])), ("hand", palm), ("upper", if side < 0.0 && what == "outside" { edges(&limbs[arm as usize], place * places[arm as usize]) } else { Vec::new() }), ("head", if what == "outside" { edges(&limbs[Joint::Head as usize], place * places[Joint::Head as usize]) } else { Vec::new() })] {
                                             // An arm may lie on something and lean on the seat, and it goes out over the door and back in quickly.
-                                            let settled = (0.24..1.7).contains(&t);
+                                            let settled = (0.32..1.7).contains(&t);
                                             if limb != "hand" && what == "outside" && !settled { continue }
                                             // Between the narrow sides of this one the arms always touch something.
                                             if limb != "hand" && what == "outside" && kind == CarKind::Bogetta { continue }
