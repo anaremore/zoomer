@@ -883,9 +883,9 @@ fn keepsake(m: &mut Shape, cabin: Cabin, paint: Rgb) {
             (v(0.418, DECK + 0.0015, -0.735), 0.0)
         }
         CarKind::Van => {
-            // Lies on the dashboard, against the windshield, where it slides about.
-            it.add(&paper(Vec2::new(0.118, 0.158), WOOD, 4), Transform::from_rotation(Quat::from_rotation_x(-1.30) * Quat::from_rotation_z(-0.10)));
-            (v(0.402, -0.2235, -0.748), 0.0)
+            // Lies on the dashboard, where it slides about.
+            it.add(&paper(Vec2::new(0.104, 0.112), WOOD, 4), Transform::from_rotation(Quat::from_rotation_x(-FRAC_PI_2) * Quat::from_rotation_z(-0.10)));
+            (v(0.402, DECK + 0.0055, -0.738), 0.0)
         }
         CarKind::Truck => {
             // Pull to stay.
