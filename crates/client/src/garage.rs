@@ -333,8 +333,8 @@ pub fn steering(kind: CarKind) -> Vec3 {
 }
 
 /// The inside of the car as the driver sees it, without anything that moves.
-/// Measured from the driver's eyes, like everything else in here.
-pub fn cabin(cabin: impl Into<Cabin>, paint: Rgb) -> Shape {
+/// Measured from the driver's eyes, like everything else in here. Their seat gives way under the `driver`.
+pub fn cabin(cabin: impl Into<Cabin>, paint: Rgb, driver: &seat::Weight) -> Shape {
     let cabin = cabin.into();
     let kind = cabin.kind;
     let eye = fit(kind).eye;
@@ -359,7 +359,7 @@ pub fn cabin(cabin: impl Into<Cabin>, paint: Rgb) -> Shape {
         let metal = if cabin.make == Make::Usual { body(kind, paint) } else { cabin.metal() };
         panels::cowl(&mut m, cabin, &metal, hole, (eye, front));
     }
-    m.add(&crate::people::rear::build(cabin, paint), Transform::from_translation(-eye));
+    m.add(&crate::people::rear::build(cabin, paint, driver), Transform::from_translation(-eye));
     m
 }
 

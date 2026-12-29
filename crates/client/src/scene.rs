@@ -1545,14 +1545,14 @@ fn spawn_player(
                 ));
             };
             let eye = fit.eye;
+            let (own, lap, limbs) = seat::lap(cabin, &who);
             if bike {
                 part(bikes::switches(kind), Vec3::ZERO, Inside::Steering);
                 part(bikes::clock(kind), Vec3::ZERO, Inside::Clock);
             } else {
-                part(garage::cabin(cabin, trim::paint(wear, cabin.paint)), eye, Inside::Cabin);
+                part(garage::cabin(cabin, trim::paint(wear, cabin.paint), &own.weight()), eye, Inside::Cabin);
                 part(panels::wheels::bare(cabin), eye + garage::steering(cabin.kind), Inside::Steering);
             }
-            let (own, lap, limbs) = seat::lap(cabin, &who);
             part(lap, Vec3::ZERO, Inside::Lap);
             for (joint, limb) in limbs {
                 part(limb, Vec3::ZERO, Inside::Limb(joint));

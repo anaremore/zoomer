@@ -1,12 +1,9 @@
-//! People made with more care: King Doug, so far. See `Kit::fine`.
+//! The bodies of people one looks at from close by, and what they wear. See `Kit::fine`, and `heads` for what is above the neck.
 //!
 //! What is worn and where it is stays as in `parts`. The difference is in how it is made:
 //! - few, large and calm shapes: better made is not more detailed
 //! - round things are smooth sheets, so that light and shade meet in one clean line instead of on every edge
-//! - what is on a face follows its `Face`, instead of being a box in front of it
 //! - a limb begins with a dome at its joint, so that it bends without a ball that shows
-//!
-//! Hats and glasses are still made for the old head. `fit` puts them on this one.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -18,12 +15,10 @@ use super::{
 };
 use crate::art::{Rgb, Shape};
 
-const INK: Rgb = 0x241D3A;
-
 // ------------------------------------------------------------------- Tools
 
 /// A smooth skin over rings from the bottom up, closed at both ends. The color is picked by row and side, as in `parts::loft`.
-fn sleek(m: &mut Shape, rings: &[Ring], sides: usize, color: impl Fn(usize, usize) -> Rgb) {
+pub fn sleek(m: &mut Shape, rings: &[Ring], sides: usize, color: impl Fn(usize, usize) -> Rgb) {
     let row = |&(y, rx, rz, z): &Ring| -> Vec<Vec3> {
         (0..=sides).map(|i| {
             let (s, c) = ((i % sides) as f32 / sides as f32 * TAU).sin_cos();
@@ -45,11 +40,12 @@ fn sleek(m: &mut Shape, rings: &[Ring], sides: usize, color: impl Fn(usize, usiz
 
 /// Something long and soft along a path, such as a finger or a lock of hair: how wide and how thick it is at each point.
 /// `front` is where its flat side looks. Both ends are round.
-fn tress(m: &mut Shape, path: &[(Vec3, f32, f32)], front: Vec3, sides: usize, color: Rgb) {
+pub fn tress(m: &mut Shape, path: &[(Vec3, f32, f32)], front: Vec3, sides: usize, color: Rgb) {
     tress_by(m, path, front, sides, |_| color);
 }
 
-fn tress_by(m: &mut Shape, path: &[(Vec3, f32, f32)], front: Vec3, sides: usize, color: impl Fn(usize) -> Rgb) {
+/// The same with a color for each piece of it.
+pub fn tress_by(m: &mut Shape, path: &[(Vec3, f32, f32)], front: Vec3, sides: usize, color: impl Fn(usize) -> Rgb) {
     let n = path.len();
     let mut rows = vec![vec![path[0].0; sides + 1]];
     for i in 0..n {
@@ -67,277 +63,61 @@ fn tress_by(m: &mut Shape, path: &[(Vec3, f32, f32)], front: Vec3, sides: usize,
 }
 
 /// A limb that hangs from its joint: a dome of this radius and height on top, and then a radius for each height.
-fn limb(m: &mut Shape, (dome, high): (f32, f32), below: &[(f32, f32)], sides: usize, color: impl Fn(usize, usize) -> Rgb) {
+pub fn limb(m: &mut Shape, (dome, high): (f32, f32), below: &[(f32, f32)], sides: usize, color: impl Fn(usize, usize) -> Rgb) {
     let mut rings: Vec<Ring> = below.iter().map(|&(y, r)| (y, r, r, 0.0)).collect();
     rings.extend([(0.0, 1.0), (0.62, 0.785), (0.95, 0.31)].map(|(up, r)| (high * up, dome * r, dome * r, 0.0)));
     sleek(m, &rings, sides, color);
 }
 
-// -------------------------------------------------------------------- Head
-
-/// The head without hair: chin, jaw, cheeks, temples and crown.
-const SKULL: [Ring; 9] = [
-    (0.034, 0.044, 0.046, -0.044),
-    (0.058, 0.080, 0.084, -0.028),
-    (0.100, 0.110, 0.118, -0.012),
-    (0.150, 0.126, 0.134, -0.002),
-    (0.215, 0.127, 0.136, 0.0),
-    (0.275, 0.127, 0.141, 0.0),
-    (0.325, 0.109, 0.122, 0.0),
-    (0.357, 0.072, 0.082, 0.0),
-    (0.374, 0.026, 0.030, 0.0),
-];
-
-/// The head of one person: the same skull with more or less on it.
-struct Face([Ring; 9]);
-
-impl Face {
-    fn of(kit: &Kit) -> Self {
-        // Whoever has a belly has cheeks and a double chin, too.
-        let round = kit.belly() / 0.075;
-        let more = [(0.034, 0.028), (0.036, 0.024), (0.030, 0.014), (0.024, 0.008), (0.015, 0.004), (0.007, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
-        let mut rings = SKULL;
-        for (ring, (x, z)) in rings.iter_mut().zip(more) {
-            (ring.1, ring.2) = (ring.1 + x * round, ring.2 + z * round);
-        }
-        Self(rings)
-    }
-
-    /// Puts what was made for the old head on this one, after the first `from` corners. In front, where glasses are, it
-    /// stays as it was drawn.
-    fn fit(&self, m: &mut Shape, from: usize) {
-        let old = Face(SKULL);
-        m.shift(from, |p| {
-            let (was, is) = (old.ring(p.y), self.ring(p.y));
-            let behind = ((p.z + 0.145) / 0.05).clamp(0.0, 1.0);
-            v(p.x * 1.0.lerp(is.0 / was.0, behind), p.y, p.z * 1.0.lerp(is.1 / was.1, behind))
-        });
-    }
-
-    /// Half the width, half the depth and the middle at this height.
-    fn ring(&self, y: f32) -> (f32, f32, f32) {
-        let i = self.0.windows(2).position(|p| y <= p[1].0).unwrap_or(self.0.len() - 2);
-        let (a, b) = (self.0[i], self.0[i + 1]);
-        let t = ((y - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
-        (a.1.lerp(b.1, t), a.2.lerp(b.2, t), a.3.lerp(b.3, t))
-    }
-
-    /// Where the skin is at this height, this far from the middle, and which way it looks there.
-    fn at(&self, x: f32, y: f32) -> (Vec3, Vec3) {
-        let (rx, rz, z) = self.ring(y);
-        let deep = (1.0 - (x / rx).powi(2)).max(0.0).sqrt();
-        (v(x, y, z - rz * deep), v(x / rx * rz, 0.0, -deep * rx).normalize_or(Vec3::NEG_Z))
-    }
-
-    /// A patch that lies on it, `out` above the skin: for each step from right to left how far that is from the middle, and
-    /// its lower and upper end.
-    fn patch(&self, m: &mut Shape, steps: &[(f32, f32, f32)], out: f32, color: Rgb) {
-        let row = |high: bool| steps.iter().map(|&(x, low, top)| {
-            let (at, way) = self.at(x, if high { top } else { low });
-            at + way * out
-        }).collect();
-        m.skin(&[row(false), row(true)], |_, _| Some(color));
+/// The peak of a cap, reaching this far forward.
+pub fn peak(m: &mut Shape, y: f32, reach: f32, color: Rgb) {
+    const STEPS: usize = 10;
+    let edge = |i: usize, out: f32, y: f32| {
+        let (s, c) = (i as f32 / STEPS as f32 * PI).sin_cos();
+        // As wide as the cap, with round corners, and lower at the sides.
+        let far = c.signum() * c.abs().powf(0.75);
+        v(far * 0.126, y - far * far * 0.008, -0.060 - (reach - 0.060) * out * s.max(0.0).powf(0.55))
+    };
+    let row = |out: f32, y: f32| -> Vec<Vec3> { (0..=STEPS).map(|i| edge(i, out, y)).collect() };
+    let (low, high) = (row(1.0, y - 0.010), row(1.0, y + 0.002));
+    m.skin(&[row(0.0, y - 0.010), low.clone()], |_, _| Some(color));
+    m.skin(&[high.clone(), row(0.0, y + 0.010)], |_, _| Some(color));
+    for i in 0..STEPS {
+        m.quad(low[i], low[i + 1], high[i + 1], high[i], color);
     }
 }
 
-/// A warmer tone of the same skin, for noses, ears and lips.
-fn flushed(skin: Rgb) -> Rgb {
-    mix(skin, 0xC4553F, 0.22)
-}
-
-/// What `Face::fit` does, for whatever is on the head after the first `from` corners.
-pub fn fit(kit: &mut Kit, from: usize) {
-    let face = Face::of(kit);
-    face.fit(kit.head(), from);
-}
-
-/// Everybody's head: a face with ears, a nose, eyes and a mouth, unless that comes with a beard.
-pub fn head(kit: &mut Kit, bearded: bool) {
-    let (skin, face, neck) = (kit.skin, Face::of(kit), neck(kit));
-    let m = kit.head();
-    sleek(m, &[(-0.05, neck * 1.04, neck, 0.004), (0.0, neck, neck * 0.96, 0.002), (0.09, neck, neck * 0.96, 0.0)], 12, |_, _| skin);
-    sleek(m, &face.0, 18, |_, _| skin);
-    // From the tip up to the root.
-    let nose = [(0.158, 0.014, 0.018, -0.145), (0.166, 0.023, 0.028, -0.150), (0.182, 0.023, 0.030, -0.150), (0.210, 0.014, 0.020, -0.142), (0.244, 0.010, 0.012, -0.133)];
-    sleek(m, &nose, 10, |_, _| dim(skin, 0.95));
-    for side in [-1.0, 1.0] {
-        ear(m, &face, side, skin);
-        eye(m, &face, side);
-    }
-    if !bearded {
-        face.patch(m, &mouth(0.031, 0.122, 0.0065), 0.0045, 0x5A2C38);
-    }
-}
-
-/// A straight mouth, as nobody here knows what to think of all this.
-fn mouth(wide: f32, y: f32, high: f32) -> [(f32, f32, f32); 6] {
-    [1.0, 0.92, 0.35, -0.35, -0.92, -1.0].map(|t: f32| {
-        let high = if t.abs() == 1.0 { high * 0.55 } else { high };
-        (t * wide, y - high, y + high)
-    })
-}
-
-/// White with a dark middle, both of them upright and round at the corners.
-fn eye(m: &mut Shape, face: &Face, side: f32) {
-    const SIDES: usize = 16;
-    for (x, wide, high, out, color) in [(0.050, 0.0205, 0.0215, 0.0040, WHITE), (0.0475, 0.0115, 0.0165, 0.0065, INK)] {
-        let on = |x: f32, y: f32| {
-            let (at, way) = face.at(x, y);
-            at + way * out
-        };
-        let edge = |i: usize| {
-            let (s, c) = (i as f32 / SIDES as f32 * TAU).sin_cos();
-            // Between a box and a circle.
-            on(side * x + c.signum() * c.abs().sqrt() * wide, 0.223 + s.signum() * s.abs().sqrt() * high)
-        };
-        for i in 0..SIDES {
-            m.tri(on(side * x, 0.223), edge(i + 1), edge(i), color);
-        }
-    }
-}
-
-/// A mark on the skin, this large.
-pub fn mark(kit: &mut Kit, (x, y): (f32, f32), size: (f32, f32), color: Rgb) {
-    let face = Face::of(kit);
-    let steps: Vec<_> = (0..=4).map(|i| 1.0 - i as f32 / 2.0).map(|t: f32| {
-        let high = size.1 / 2.0 * if t.abs() == 1.0 { 0.5 } else { 1.0 };
-        (x + t * size.0 / 2.0, y - high, y + high)
-    }).collect();
-    face.patch(kit.head(), &steps, 0.0030, color);
-}
-
-/// Something of hair on the face, the same on both sides: points with how wide it is there, and how far all of it stands out.
-pub fn tuft(kit: &mut Kit, path: &[(f32, f32, f32)], out: f32, color: Rgb) {
-    let face = Face::of(kit);
-    for side in [-1.0, 1.0] {
-        let path: Vec<_> = path.iter().map(|&(x, y, wide)| {
-            let (at, way) = face.at(side * x, y);
-            (at + way * out, wide, wide * 0.85)
-        }).collect();
-        tress(kit.head(), &path, Vec3::NEG_Z, 7, color);
+/// A plate with round corners that looks ahead, such as a lens: where the point is that is this far from its middle, and
+/// how thick it is.
+pub fn pane(m: &mut Shape, size: Vec2, thick: f32, at: impl Fn(Vec2) -> Vec3, color: Rgb) {
+    const SIDES: usize = 14;
+    let edge = |i: usize| {
+        let (s, c) = (i as f32 / SIDES as f32 * TAU).sin_cos();
+        at(vec2(c.signum() * c.abs().powf(0.6), s.signum() * s.abs().powf(0.6)) * size)
+    };
+    let (middle, back) = (at(Vec2::ZERO), Vec3::Z * thick);
+    for i in 0..SIDES {
+        let (a, b) = (edge(i), edge(i + 1));
+        m.tri(middle, b, a, color);
+        m.quad(b, b + back, a + back, a, color);
     }
 }
 
 /// Half the width of a neck. Short and stout people have more of one.
-fn neck(kit: &Kit) -> f32 {
+pub fn neck(kit: &Kit) -> f32 {
     0.062 + kit.belly() * 0.30
 }
 
-/// A bowl with a rim, turned a little to the front.
-fn ear(m: &mut Shape, face: &Face, side: f32, skin: Rgb) {
-    const SIDES: usize = 9;
-    let turn = Quat::from_rotation_y(side * 0.38);
-    let row = |out: f32, share: f32| -> Vec<Vec3> {
-        (0..=SIDES).map(|i| {
-            let (s, c) = ((i % SIDES) as f32 / SIDES as f32 * TAU).sin_cos();
-            // Wider at the top than at the lobe.
-            let wide = 0.025 + 0.006 * s;
-            v(side * (face.ring(0.203).0 - 0.006), 0.203, 0.006) + turn * v(side * out, s * 0.037 * share, -side * c * wide * share)
-        }).collect()
-    };
-    // Outward is up for this one, on both sides of the head.
-    let rows = [row(0.0, 0.80), row(0.020, 1.0), row(0.028, 0.86), row(0.018, 0.58), row(0.015, 0.0)];
-    let inside = dim(flushed(skin), 0.78);
-    m.skin(&rows, |i, _| Some(if i < 2 { flushed(skin) } else { inside }));
-}
-
-/// Straight brows.
-pub fn brows(kit: &mut Kit, color: Rgb) {
-    tuft(kit, &[(0.028, 0.264, 0.0070), (0.040, 0.265, 0.0080), (0.060, 0.265, 0.0080), (0.072, 0.264, 0.0070)], 0.004, color);
-}
-
-/// One soft mass from ear to ear, with a moustache and a closed mouth on it.
-pub fn beard(kit: &mut Kit, color: Rgb) {
-    const STEPS: usize = 16;
-    let face = Face::of(kit);
-    // How far it stands out, and how high each row is: at the chin, below the cheeks and before the ears.
-    let shape = [
-        ([0.030, 0.040, 0.085], -0.020),
-        ([0.002, 0.014, 0.066], 0.005),
-        ([0.018, 0.034, 0.090], 0.019),
-        ([0.066, 0.082, 0.145], 0.023),
-        ([0.136, 0.138, 0.235], 0.014),
-        ([0.154, 0.156, 0.262], -0.002),
-    ];
-    let rows: Vec<Vec<Vec3>> = shape.iter().map(|&(high, out)| {
-        (0..=STEPS).map(|i| {
-            let a = -0.30 + (PI + 0.60) * i as f32 / STEPS as f32;
-            // 0 at the chin and 1 before the ears.
-            let far = ((a - FRAC_PI_2).abs() / FRAC_PI_2).min(1.0);
-            let y = if far < 0.5 { high[0].lerp(high[1], (far * 2.0).powi(2)) } else { high[1].lerp(high[2], far * 2.0 - 1.0) };
-            // It hangs down from the jaw and doesn't follow the neck.
-            let (rx, rz, z) = face.ring(y.max(0.070));
-            v(a.cos() * (rx + out), y, z - a.sin() * (rz + out))
+/// A smooth ball, for hair and fur.
+pub fn puff(m: &mut Shape, center: Vec3, size: Vec3, (rows, sides): (usize, usize), color: Rgb) {
+    let rows: Vec<Vec<Vec3>> = (0..=rows).map(|i| {
+        let (y, r) = (i as f32 / rows as f32 * PI - FRAC_PI_2).sin_cos();
+        (0..=sides).map(|k| {
+            let (s, c) = ((k % sides) as f32 / sides as f32 * TAU).sin_cos();
+            center + size * v(c * r, y, -s * r)
         }).collect()
     }).collect();
-    let m = kit.head();
-    m.skin(&rows, |i, _| Some(if i == 0 { dim(color, 0.75) } else { color }));
-    face.patch(m, &mouth(0.026, 0.120, 0.0055), 0.0240, 0x4A2430);
-    tuft(kit, &[(0.0, 0.157, 0.014), (0.026, 0.157, 0.0145), (0.050, 0.154, 0.013), (0.068, 0.148, 0.009)], 0.014, dim(color, 0.92));
-}
-
-/// Hair on top of the head. There is none under a hat, only what `back` leaves at the edge.
-pub fn cap(kit: &mut Kit, color: Rgb) {
-    if !kit.tucked {
-        sleek(kit.head(), &[(0.283, 0.132, 0.145, 0.001), (0.305, 0.132, 0.144, 0.001), (0.345, 0.119, 0.131, 0.003), (0.378, 0.077, 0.085, 0.003), (0.392, 0.026, 0.030, 0.003)], 14, |_, _| color);
-    }
-}
-
-/// Hair around the back and sides, down to this height. It is as thick everywhere.
-pub fn back(kit: &mut Kit, low: f32, color: Rgb) {
-    let face = Face::of(kit);
-    let on = |y: f32, thick: f32, ahead: f32| {
-        let (rx, rz, z) = face.ring(y);
-        (y, rx + thick, rz + thick, z, 0.0, ahead)
-    };
-    if kit.low {
-        // The hat has the rest.
-        let rows = [on(low + 0.012, -0.012, 0.0), on(low, 0.004, 0.0), on(low + 0.045, 0.010, 0.05), on(0.205, 0.008, 0.10), on(0.212, -0.010, 0.10)];
-        return around(kit.head(), &rows, 14, false, color);
-    }
-    let rows = [on(low + 0.012, -0.012, 0.0), on(low, 0.004, 0.0), on(low + 0.045, 0.013, 0.05), on(0.235, 0.014, 0.12), on(0.268, 0.009, 0.42), on(0.294, 0.006, 0.55), on(0.302, -0.010, 0.55)];
-    around(kit.head(), &rows, 14, false, color);
-}
-
-/// Short in front, and down to the shoulders in the back, where the locks turn outward.
-pub fn mullet(kit: &mut Kit, color: Rgb) {
-    cap(kit, color);
-    let rows = [
-        (-0.035, 0.100, 0.010, 0.040, 0.0, 0.0),
-        (-0.058, 0.144, 0.122, 0.040, 1.0, 0.0),
-        (-0.010, 0.128, 0.110, 0.038, 0.9, 0.0),
-        (0.055, 0.152, 0.128, 0.036, 0.8, 0.0),
-        (0.125, 0.160, 0.134, 0.030, 0.6, 0.0),
-        (0.200, 0.154, 0.128, 0.024, 0.3, 0.02),
-        (0.255, 0.145, 0.127, 0.018, 0.1, 0.34),
-        (0.292, 0.138, 0.130, 0.014, 0.0, 0.62),
-        (0.302, 0.118, 0.112, 0.010, 0.0, 0.62),
-    ];
-    around(kit.head(), &rows, 16, true, color);
-}
-
-/// A sheet of hair around the back of a head, from the bottom up: height, half width, half depth, middle, how deep the
-/// furrows between the locks are, and how far it comes forward over the ears. What lies on the `neck` goes through to the other side there.
-fn around(m: &mut Shape, rows: &[(f32, f32, f32, f32, f32, f32)], steps: usize, neck: bool, color: Rgb) {
-    let rows: Vec<Vec<Vec3>> = rows.iter().map(|&(y, rx, rz, z, furrows, ahead)| {
-        (0..=steps).map(|i| {
-            let a = PI - ahead + (PI + ahead * 2.0) * i as f32 / steps as f32;
-            let furrow = if i % 2 == 0 { 0.0 } else { furrows };
-            let k = 1.0 - furrow * 0.060;
-            v(a.cos() * rx * k, y + if y < 0.0 { furrow * 0.020 } else { 0.0 }, z - a.sin() * rz * k)
-        }).collect()
-    }).collect();
-    m.skin(&rows, |i, _| Some(if i == 0 { dim(color, 0.75) } else { color }));
-    for pair in rows.windows(2) {
-        let (a, b) = (&pair[0], &pair[1]);
-        if neck && b[0].y < 0.15 {
-            m.quad(a[steps], a[0], b[0], b[steps], color);
-        } else {
-            let inward = |p: Vec3| p * v(0.6, 1.0, 0.6);
-            m.quad(inward(a[0]), a[0], b[0], inward(b[0]), color);
-            m.quad(a[steps], inward(a[steps]), inward(b[steps]), b[steps], color);
-        }
-    }
+    m.skin(&rows, |_, _| Some(color));
 }
 
 /// One band of metal with seven points, open at the top. It sits on the hair, a little to one side.
@@ -406,7 +186,9 @@ pub fn limbs(kit: &mut Kit) {
         limb(kit.limb(arm), (r, r * 0.25), &[(0.004 - f.arm, r * 0.84), (-f.arm * 0.5, r * 0.98)], 9, |_, _| skin);
         limb(kit.limb(forearm), (r * 0.88, r * 0.88), &[(-f.forearm - 0.012, r * 0.62), (-f.forearm * 0.72, r * 0.72), (-f.forearm * 0.30, r * 0.97)], 9, |_, _| skin);
     }
-    hands(kit);
+    if kit.fingers {
+        hands(kit);
+    }
     for (thigh, shin, ..) in LEGS {
         let (r, long) = (f.leg_radius, f.shin);
         limb(kit.limb(thigh), (r * 0.9, r * 0.9), &[(0.004 - f.thigh, r * 0.82), (-f.thigh * 0.4, r * 0.96)], 9, |_, _| skin);
@@ -553,9 +335,9 @@ fn front(kit: &Kit, x: f32, t: f32) -> (Vec3, Vec3) {
     (at(t), up.cross(across).normalize_or(Vec3::NEG_Z))
 }
 
-/// A ribbon of cloth on the front of a shirt, from the bottom up.
-fn strip(kit: &mut Kit, points: &[(f32, f32)], wide: f32, out: f32, color: Rgb) {
-    let rows: Vec<Vec<Vec3>> = points.iter().map(|&(x, t)| {
+/// A ribbon of cloth on the front of a shirt, from the bottom up: how far to the side, how far up, and half its width.
+pub fn strip(kit: &mut Kit, points: &[(f32, f32, f32)], out: f32, color: Rgb) {
+    let rows: Vec<Vec<Vec3>> = points.iter().map(|&(x, t, wide)| {
         [(wide, -0.004), (wide, out), (-wide, out), (-wide, -0.004)].map(|(dx, up)| {
             let (at, way) = front(kit, x + dx, t);
             at + way * up
@@ -577,8 +359,8 @@ fn strip(kit: &mut Kit, points: &[(f32, f32)], wide: f32, out: f32, color: Rgb) 
 pub fn badge(kit: &mut Kit, x: f32, t: f32, size: (f32, f32), color: Rgb) {
     let half = size.1 / 2.0 / kit.frame.torso;
     // It bends with a belly.
-    let points: Vec<_> = if size.1 > 0.12 { (0..=4).map(|i| (x, t - half + half * i as f32 / 2.0)).collect() } else { vec![(x, t - half), (x, t + half)] };
-    strip(kit, &points, size.0 / 2.0, 0.010, color);
+    let points: Vec<_> = if size.1 > 0.12 { (0..=4).map(|i| (x, t - half + half * i as f32 / 2.0, size.0 / 2.0)).collect() } else { vec![(x, t - half, size.0 / 2.0), (x, t + half, size.0 / 2.0)] };
+    strip(kit, &points, 0.010, color);
 }
 
 pub fn button(kit: &mut Kit, x: f32, t: f32, size: f32, color: Rgb) {
@@ -645,7 +427,7 @@ pub fn polo(kit: &mut Kit, color: Rgb, trim: Rgb) {
         sleek(kit.limb(arm), &rings, 11, |_, _| trim);
     }
     // Where it is buttoned.
-    strip(kit, &[(0.0, 0.66), (0.0, 0.76), (0.0, 0.86), (0.0, 0.97)], 0.021, 0.005, trim);
+    strip(kit, &[0.66, 0.76, 0.86, 0.97].map(|t| (0.0, t, 0.021)), 0.005, trim);
     for t in [0.71, 0.83] {
         button(kit, 0.0, t, 0.020, WHITE);
     }
@@ -655,7 +437,8 @@ pub fn polo(kit: &mut Kit, color: Rgb, trim: Rgb) {
 /// Folded over all around the neck, with two points in front.
 pub fn collar(kit: &mut Kit, color: Rgb) {
     const STEPS: usize = 14;
-    let (y, more) = (kit.frame.torso, neck(kit) - 0.062);
+    // Wide shoulders come up further.
+    let (y, more) = (kit.frame.torso, neck(kit) - 0.062 + (kit.frame.chest.0 - 0.23).max(0.0) * 0.5);
     let row = |wide: f32, deep: f32, high: f32, points: f32| -> Vec<Vec3> {
         let (wide, deep) = (wide + more, deep + more);
         (0..=STEPS).map(|i| {
@@ -732,6 +515,37 @@ fn last(m: &mut Shape, steps: &[(f32, f32, f32, f32)], sides: usize, color: Rgb)
     rows.insert(0, end(&steps[0]));
     rows.push(end(&steps[steps.len() - 1]));
     m.skin(&rows, |_, _| Some(color));
+}
+
+/// From the heel to the toe, how wide half of a shoe is and how high.
+const UPPER: [(f32, f32, f32); 7] = [(0.069, 0.026, -0.016), (0.056, 0.043, 0.004), (0.010, 0.046, 0.010), (-0.050, 0.047, -0.006), (-0.115, 0.050, -0.030), (-0.170, 0.043, -0.040), (-0.198, 0.022, -0.050)];
+
+/// As long and wide as those of `parts::SOLES`, for the footprints.
+pub fn shoe(m: &mut Shape, color: Rgb, sole: Rgb) {
+    last(m, &UPPER.map(|(z, wide, high)| (z, wide, -0.070, high)), 10, color);
+    // A flat one that stands out a little.
+    let around = |y: f32| -> Vec<Vec3> {
+        let half = [(0.072, 0.0), (0.071, 0.028), (0.056, 0.047), (0.0, 0.049), (-0.060, 0.050), (-0.120, 0.053), (-0.172, 0.046), (-0.200, 0.026), (-0.205, 0.0)];
+        // From the heel along the right to the toe, and back on the left.
+        half.iter().map(|&(z, x)| v(x, y, z)).chain(half.iter().rev().skip(1).map(|&(z, x)| v(-x, y, z))).collect()
+    };
+    let (low, high) = (around(-0.080), around(-0.060));
+    m.skin(&[low.clone(), high.clone()], |_, _| Some(sole));
+    for i in 0..low.len() - 1 {
+        m.tri(low[i + 1], low[i], v(0.0, -0.080, -0.060), sole);
+        m.tri(high[i], high[i + 1], v(0.0, -0.060, -0.060), sole);
+    }
+}
+
+/// A band over a shoe, between two places from the heel to the toe, this far above it.
+pub fn strap(m: &mut Shape, (back, front): (f32, f32), out: f32, color: Rgb) {
+    let at = |z: f32| {
+        let i = UPPER.windows(2).position(|p| z >= p[1].0).unwrap_or(UPPER.len() - 2);
+        let (a, b) = (UPPER[i], UPPER[i + 1]);
+        let t = (z - a.0) / (b.0 - a.0);
+        (z, a.1.lerp(b.1, t) + out, -0.066, a.2.lerp(b.2, t) + out)
+    };
+    last(m, &[at(back), at((back + front) / 2.0), at(front)], 10, color);
 }
 
 /// As long and wide as those of `parts::SOLES`, for the footprints.

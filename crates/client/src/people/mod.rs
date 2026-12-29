@@ -12,6 +12,7 @@ pub mod fine;
 pub mod gestures;
 pub mod grip;
 pub mod glasses;
+pub mod heads;
 pub mod moves;
 pub mod parts;
 pub mod rear;
@@ -45,10 +46,13 @@ pub enum Slot {
     Shoes,
     Gloves,
     Celebration,
+    /// Of the face, as `Face` is what grows on it.
+    Shape,
+    Eyes,
 }
 
 impl Slot {
-    pub const ALL: [Slot; 11] = [
+    pub const ALL: [Slot; 13] = [
         Slot::Body,
         Slot::Skin,
         Slot::Hair,
@@ -60,6 +64,8 @@ impl Slot {
         Slot::Shoes,
         Slot::Gloves,
         Slot::Celebration,
+        Slot::Shape,
+        Slot::Eyes,
     ];
 
     pub fn name(self) -> &'static str {
@@ -75,6 +81,8 @@ impl Slot {
             Slot::Shoes => "Shoes",
             Slot::Gloves => "Gloves",
             Slot::Celebration => "Celebration",
+            Slot::Shape => "Shape",
+            Slot::Eyes => "Eyes",
         }
     }
 
@@ -88,7 +96,11 @@ impl Slot {
     }
 
     pub fn palette(self) -> &'static [(&'static str, Rgb)] {
-        if self == Slot::Skin { &SKINS } else { &PAINTS }
+        match self {
+            Slot::Skin => &SKINS,
+            Slot::Eyes => &EYES,
+            _ => &PAINTS,
+        }
     }
 }
 
@@ -138,6 +150,18 @@ pub const SKINS: [(&str, Rgb); 9] = [
     ("moonlit", 0xA9A6D6),
 ];
 
+/// What color eyes have.
+pub const EYES: [(&str, Rgb); 8] = [
+    ("dark", 0x46302E),
+    ("brown", 0x7A4A32),
+    ("hazel", 0xA07A3E),
+    ("green", 0x4F8A62),
+    ("blue", 0x5F9BD1),
+    ("gray", 0x8390A6),
+    ("golden", 0xE0A83A),
+    ("violet", 0x8A6CC4),
+];
+
 /// The first so many of `SKINS` are nobody's costume.
 const HUMAN: u8 = 7;
 
@@ -170,7 +194,9 @@ pub struct Arms {
 }
 
 /// Goes up only if the layout of the bytes changes, not for new parts or colors.
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
+/// How many slots there were in the first version. Whoever was saved then has the face of their voice.
+const BEFORE: usize = 11;
 /// The size of a character on the network.
 pub const BYTES: usize = 2 + 3 * Slot::ALL.len();
 
@@ -178,6 +204,16 @@ impl Character {
     /// Every slot on its first part, which is what unknown parts turn into.
     pub(crate) fn plain() -> Self {
         Self { voice: 0, picks: Slot::ALL.map(|s| Self::first(s)) }
+    }
+
+    /// The shape of the face and the eyes of whoever has this voice, for those who were made before one could choose.
+    fn with_own_face(mut self) -> Self {
+        let own = &cast::CAST[(self.voice as usize).min(cast::CAST.len() - 1)];
+        let part = |slot: Slot, key| slot.parts().iter().position(|p| p.key == key).unwrap_or(0) as u8;
+        self.picks[Slot::Shape as usize] = Pick { part: part(Slot::Shape, own.shape), colors: [0; 2] };
+        let color = EYES.iter().position(|c| c.0 == own.eyes.1).unwrap_or(0) as u8;
+        self.picks[Slot::Eyes as usize] = Pick { part: part(Slot::Eyes, own.eyes.0), colors: [color, 0] };
+        self
     }
 
     fn first(slot: Slot) -> Pick {
@@ -229,7 +265,7 @@ impl Character {
         pick.part = part;
         // The first time a part is seen it should look the way it was drawn, but a
         // skin tone is a choice of its own.
-        if slot != Slot::Skin {
+        if !matches!(slot, Slot::Skin | Slot::Eyes) {
             pick.colors = slot.parts()[pick.part as usize].colors(slot);
         }
     }
@@ -310,8 +346,10 @@ impl Character {
     /// Never fails: whatever is missing or unknown becomes a default.
     pub fn from_bytes(bytes: &[u8]) -> Self {
         let mut it = Self::plain();
-        if let [VERSION, voice, rest @ ..] = bytes {
+        if let [version @ 1..=VERSION, voice, rest @ ..] = bytes {
             it.voice = *voice;
+            it = it.with_own_face();
+            let rest = if *version == 1 { &rest[..rest.len().min(3 * BEFORE)] } else { rest };
             for (pick, from) in it.picks.iter_mut().zip(rest.chunks_exact(3)) {
                 *pick = Pick { part: from[0], colors: [from[1], from[2]] };
             }
@@ -332,13 +370,12 @@ impl Character {
     /// Anything that can't be read keeps its default, and the rest still counts.
     pub fn from_text(text: &str) -> Self {
         let mut it = Self::plain();
-        for piece in text.split(';') {
-            let Some((name, value)) = piece.split_once('=') else { continue };
-            let (name, value) = (name.trim(), value.trim());
-            if name == "voice" {
-                it.voice = cast::CAST.iter().position(|p| p.key == value).unwrap_or(0) as u8;
-                continue;
-            }
+        let pieces = || text.split(';').filter_map(|piece| piece.split_once('=')).map(|(name, value)| (name.trim(), value.trim()));
+        if let Some((_, value)) = pieces().filter(|p| p.0 == "voice").last() {
+            it.voice = cast::CAST.iter().position(|p| p.key == value).unwrap_or(0) as u8;
+        }
+        it = it.with_own_face();
+        for (name, value) in pieces() {
             let Some(slot) = Slot::ALL.into_iter().find(|s| s.key() == name) else { continue };
             let (part, colors) = value.split_once(':').unwrap_or((value, ""));
             let Some(at) = slot.parts().iter().position(|p| p.key == part) else { continue };

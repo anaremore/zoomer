@@ -9,7 +9,10 @@ pub struct Persona {
     pub key: &'static str,
     pub name: &'static str,
     pub attitude: &'static str,
-    /// The same form as in the settings file.
+    /// The shape of their face, and their eyes with the color.
+    pub shape: &'static str,
+    pub eyes: (&'static str, &'static str),
+    /// The rest, in the same form as in the settings file.
     look: &'static str,
 }
 
@@ -19,14 +22,18 @@ pub const CAST: [Persona; 7] = [
         key: "prescott",
         name: "Prescott Vane",
         attitude: "Has never lost a round he was allowed to score.",
+        shape: "weathered",
+        eyes: ("sleepy", "gray"),
         look: "body=round; skin=rosy:porcelain; hair=horseshoe:silver; face=moustache:silver; \
                hat=visor:cream/teal; top=argyle:pine/amber; bottoms=plus_fours:tan/cream; \
                shoes=golf:cream/brown; gloves=golf:cream; celebration=slow_clap",
     },
     Persona {
         key: "gus",
-        name: "Gus Sprinkles",
+        name: "Sunny Sprinkles",
         attitude: "Loves ice cream. Hates everyone. Never stops smiling.",
+        shape: "long",
+        eyes: ("awake", "brown"),
         look: "body=regular; skin=plain:honey; hair=short:brown; face=handlebar:brown; \
                hat=paper:cream/mint; top=scoop:cream/mint; bottoms=chinos:cream/teal; \
                shoes=trainers:mint/cream; gloves=rubber:amber; celebration=sprinkler",
@@ -35,6 +42,8 @@ pub const CAST: [Persona; 7] = [
         key: "inga",
         name: "Inga Bolt",
         attitude: "Road safety inspector. Strictly off duty.",
+        shape: "jaw",
+        eyes: ("squint", "green"),
         look: "body=broad; skin=freckles:peach; hair=ponytail:rust; face=scowl:rust; \
                hat=hard_hat:amber/cream; top=hi_vis:orange/navy; bottoms=chinos:navy/ink; \
                shoes=boots:tan/ink; celebration=fist_pump",
@@ -43,6 +52,8 @@ pub const CAST: [Persona; 7] = [
         key: "roxy",
         name: "Roxy Marlow",
         attitude: "Stunt driver. Every crash was on purpose.",
+        shape: "heart",
+        eyes: ("lashes", "brown"),
         look: "body=tall; skin=plain:umber; hair=curls:ink; glasses=aviators:ink/amber; \
                top=tuxedo:plum/cream; bottoms=chinos:ink/amber; shoes=boots:black/amber; \
                gloves=driving:brown; celebration=bow",
@@ -51,6 +62,8 @@ pub const CAST: [Persona; 7] = [
         key: "doug",
         name: "King Doug",
         attitude: "Crowned himself at a gas station. Rules the fast lane.",
+        shape: "round",
+        eyes: ("easy", "brown"),
         look: "body=round; skin=plain:copper; hair=mullet:brown; face=beard:brown; \
                hat=crown:amber/teal; top=polo:plum/amber; bottoms=shorts:lilac/amber; \
                shoes=flippers:amber; celebration=aeroplane",
@@ -59,6 +72,8 @@ pub const CAST: [Persona; 7] = [
         key: "skip",
         name: "Skip Holloway",
         attitude: "Lost since Tuesday. Having a lovely time.",
+        shape: "round",
+        eyes: ("smiling", "dark"),
         look: "body=compact; skin=sun_cream:chestnut; hair=short:ink; hat=bucket:amber/teal; \
                glasses=sunglasses:ink/teal; top=hawaiian:teal/amber; bottoms=shorts:tan/cream; \
                shoes=sandals:brown/cream; celebration=sprinkler",
@@ -67,6 +82,8 @@ pub const CAST: [Persona; 7] = [
         key: "woolly",
         name: "Gus Woolly",
         attitude: "Handmade. Wears his wool hat to the beach.",
+        shape: "round",
+        eyes: ("awake", "blue"),
         look: "body=lanky; skin=felt:peach; hair=nape:brown; face=curly:brown/silver; \
                hat=beanie:moss; glasses=clear:frost; top=tee:charcoal; bottoms=turn_ups:drab; \
                shoes=runners:frost/orange; celebration=chicken",
@@ -79,7 +96,7 @@ pub fn look(who: usize) -> Character {
         let read = |(i, p): (usize, &Persona)| Character {
             voice: i as u8,
             ..Character::from_text(p.look)
-        };
+        }.with_own_face();
         CAST.iter().enumerate().map(read).collect()
     });
     LOOKS[who.min(CAST.len() - 1)]

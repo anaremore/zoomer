@@ -7,6 +7,7 @@
 //!   `talk` (with what people say) and `brutal` (the damage of that name)
 //! - `road=1 seed=7 traffic=1 car=0 driver=0 wear=gold,flames view=2`: as in the switches of the game
 //! - `dressed=hat=cone;top=robe`: what the driver wears instead of their own things, as in the settings file
+//! - `talks`: everybody moves their mouth as if they said something
 //! - `poised`: who stands there doesn't breathe or look around, to compare two pictures of them
 //! - `any`: on the putting course, any car instead of the golf cart
 //! - `at=900`: where on the road it begins, in meters. Without it the car stands on the grid.
@@ -122,6 +123,7 @@ struct Card {
     talk: bool,
     brutal: bool,
     poised: bool,
+    talks: bool,
     road: u8,
     seed: u64,
     traffic: usize,
@@ -243,6 +245,7 @@ impl Card {
                 "does" => c.does = value.into(),
                 "brutal" => c.brutal = true,
                 "poised" => c.poised = true,
+                "talks" => c.talks = true,
                 "road" => c.road = number(value)?,
                 "seed" => c.seed = number(value)?,
                 "traffic" => c.traffic = number(value)?,
@@ -854,6 +857,7 @@ fn take(
     };
     if frame == 0 {
         crate::people::rig::POISED.store(card.poised, std::sync::atomic::Ordering::Relaxed);
+        crate::people::rig::CHATTER.store(card.talks, std::sync::atomic::Ordering::Relaxed);
         settings.car = CarKind::from_index(card.car);
         settings.driver = Character::from_text(&format!("{};{}", cast::look(card.driver).to_text(), card.dressed));
         settings.looks = default();

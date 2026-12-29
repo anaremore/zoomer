@@ -177,6 +177,99 @@ fn sitting(kind: CarKind, who: &Character, player: bool) -> Seat {
     seat
 }
 
+/// What a cushion gives way to: the thighs of whoever sits there and what is between them, each from one end to the other
+/// and how thick it is. In the car's own space.
+#[derive(Clone)]
+pub struct Weight([(Vec3, Vec3, f32); 3]);
+
+impl Weight {
+    /// How much wider trousers are than the legs in them.
+    const CLOTH: f32 = 0.037;
+    /// How deep the thighs lie in the cushion.
+    const DEEP: f32 = 0.055;
+
+    fn of(seat: &Seat, frame: &rig::Frame) -> Self {
+        let (places, s) = (seat.pose.places(frame), seat.place.scale.x);
+        let at = |joint: Joint| seat.place.transform_point(places[joint as usize].translation);
+        let [left, right] = rig::LEGS.map(|(thigh, shin, ..)| (at(thigh), at(shin), (frame.leg_radius + Self::CLOTH) * s));
+        let (hips, wide) = (at(Joint::Hips), Vec3::X * frame.waist.0 * 0.55 * s);
+        Self([left, right, (hips - wide, hips + wide, 0.125 * s)])
+    }
+
+    /// Of whoever sits in this chair: the driver, or somebody of the usual size. All that ride along sit as high as they do.
+    pub(super) fn on(driver: &Self, kind: CarKind, (x, z): (f32, f32), up: f32) -> Self {
+        let hips = driver.hips();
+        if vec2(hips.x - x, hips.z - z).length() < 0.40 {
+            return driver.clone();
+        }
+        let usual = Self::usual(kind);
+        let hips = usual.hips();
+        Self(usual.0.map(|(a, b, r)| (a + vec3(x - hips.x, up, z - hips.z), b + vec3(x - hips.x, up, z - hips.z), r)))
+    }
+
+    pub fn usual(kind: CarKind) -> Self {
+        let who = Character::default();
+        Self::of(&seat(kind, &who), &parts::frame(&who))
+    }
+
+    fn hips(&self) -> Vec3 {
+        (self.0[2].0 + self.0[2].1) / 2.0
+    }
+
+    /// The lowest that their thighs are where they begin.
+    fn low(&self) -> f32 {
+        self.0[..2].iter().map(|(a, _, r)| a.y - r).fold(f32::MAX, f32::min)
+    }
+
+    /// How high the seat is set for them, if it would be this high. Never down to the `floor`.
+    pub(super) fn sit(&self, usual: f32, floor: f32) -> f32 {
+        usual.min(self.low() + Self::DEEP).max(floor)
+    }
+
+    /// How high a cushion is there that would be this high without them: always below them.
+    pub(super) fn under(&self, x: f32, z: f32, high: f32) -> f32 {
+        self.0.iter().fold(high, |high, &(a, b, r)| {
+            let (way, to) = (vec2(b.x - a.x, b.z - a.z), vec2(x - a.x, z - a.z));
+            let t = (to.dot(way) / way.length_squared().max(1e-6)).clamp(0.0, 1.0);
+            let beside = (to - way * t).length_squared();
+            high.min(a.y.lerp(b.y, t) - r - 0.005 + beside / (2.0 * r))
+        })
+    }
+}
+
+/// What one sits on, from its front to its back and as wide to both sides of `x`: soft at the front, and with a dent under
+/// whoever sits there. `raised` is how much higher it is at the sides, and what color that has. How high it is at a point is
+/// what this returns.
+pub(super) fn cushion<'a>(m: &mut Shape, on: &'a [Weight], (x, w): (f32, f32), (low, sit): (f32, f32), (front, back): (f32, f32), raised: (f32, Rgb), color: Rgb) -> impl Fn(f32, f32) -> f32 + use<'a> {
+    const ACROSS: usize = 16;
+    const ALONG: usize = 10;
+    let high = move |px: f32, pz: f32| {
+        let side = (((px - x).abs() / w - 0.72) / 0.10).clamp(0.0, 1.0);
+        let round = (1.0 - (pz - front) / 0.05).clamp(0.0, 1.0);
+        let flat = sit + raised.0 * side - 0.022 * round * round;
+        on.iter().fold(flat, |high, weight| weight.under(px, pz, high))
+    };
+    // Even the deepest dent has something below it.
+    let point = |i: usize, k: usize| {
+        let (px, pz) = (x + w * (1.0 - 2.0 * i as f32 / ACROSS as f32), front + (back - front) * (k as f32 / ALONG as f32).powf(1.3));
+        Vec3::new(px, high(px, pz), pz)
+    };
+    let mut rows: Vec<Vec<Vec3>> = (0..=ALONG).map(|k| (0..=ACROSS).map(|i| point(i, k)).collect()).collect();
+    let deep = rows.iter().flatten().map(|p| p.y).fold(low + 0.02, f32::min) - 0.02;
+    let base = |p: &Vec3| p.with_y(deep);
+    for pair in rows.windows(2) {
+        for (i, right) in [(0, true), (ACROSS, false)] {
+            let (near, far) = (pair[0][i], pair[1][i]);
+            if right { m.quad(base(&far), base(&near), near, far, color) } else { m.quad(base(&near), base(&far), far, near, color) };
+        }
+    }
+    let edge: Vec<Vec3> = rows[0].iter().map(base).collect();
+    rows.insert(0, edge);
+    let bolster = |i: usize| raised.0 > 0.0 && !(2..ACROSS - 2).contains(&i);
+    m.skin(&rows, |_, i| Some(if bolster(i) { raised.1 } else { color }));
+    high
+}
+
 /// The same for somebody who is looked at from the next seat. The wheel is where the driver has it, and not where it shows
 /// best through the windows, so they sit closer to it.
 fn close(cabin: Cabin, who: &Character) -> Seat {
@@ -294,6 +387,10 @@ pub fn lap(cabin: Cabin, who: &Character) -> (Own, Shape, Vec<(Joint, Shape)>) {
 }
 
 impl Own {
+    pub fn weight(&self) -> Weight {
+        Weight::of(&self.seat, &self.frame)
+    }
+
     /// Their hands, see `parts::hands`.
     pub fn hands(&self, who: &Character) -> Option<[[Shape; 2]; Shows::ALL.len()]> {
         parts::hands(who, self.seat.snug(&self.frame))
@@ -402,7 +499,7 @@ pub fn floors(kind: CarKind) -> (f32, f32) {
 pub fn vacant(cabin: impl Into<Cabin>, usual: Rgb, wear: Wear) -> Shape {
     let cabin = cabin.into();
     let seat = sitting(cabin.kind, &Character::default(), false);
-    furnished(cabin, usual, wear, &seat, room(cabin.kind).floor)
+    furnished(cabin, usual, wear, &seat, &Weight::usual(cabin.kind), room(cabin.kind).floor)
 }
 
 /// How a wheel stands that never turns.
@@ -608,6 +705,9 @@ impl Seat {
 /// Where hands rest that have nothing to do, from the hips.
 const LAP: Vec3 = Vec3::new(0.07, 0.31, -0.27);
 
+/// How far those on the bench in the back are from who sits in front of them.
+const BEHIND: Vec3 = Vec3::new(0.0, 0.065, 0.90);
+
 /// A place for the `n`th ghost who rides along, in the car's own space: next to the driver,
 /// in the back, and then on the roof. Nobody can look through `dark` windows, so there they
 /// sit in them.
@@ -632,13 +732,16 @@ pub fn perch(kind: CarKind, who: &Character, n: usize, dark: bool) -> (Transform
         free.push(Vec3::X * -2.0 * hips.x);
         if kind.guests() > 1 {
             // The bench in the back is a bit higher.
-            free.extend([Vec3::new(0.0, 0.065, 0.90), Vec3::new(-2.0 * hips.x, 0.065, 0.90)]);
+            free.extend([BEHIND, BEHIND - 2.0 * hips.x * Vec3::X]);
         }
     }
     let moved = free.get(n).map(|moved| {
         let x = hips.x + moved.x;
         let sill = Vec3::new(x.signum() * kind.spec().half_width, room(kind).belt + 0.12, hips.z + moved.z);
-        if dark { sill - hips } else { *moved }
+        // The seat is not set for them, so they are as high as anybody of the usual size, if there is room for their head.
+        let up = Weight::usual(kind).low() - Weight::of(&seat, &frame).low();
+        let room = room(kind).roof - 0.03 - (hips.y + moved.y + (frame.torso + 0.375 * frame.head) * s);
+        if dark { sill - hips } else { *moved + Vec3::Y * up.min(room.max(0.0)) }
     });
     let moved = moved.unwrap_or_else(|| {
         let up = n - free.len();
@@ -1288,13 +1391,19 @@ fn moves(drivers: Query<&Driver>, mut parts: Query<(&Moves, &mut Transform)>) {
 
 /// Pillars, seats, dashboard and steering wheel: what the windows of a car show, apart
 /// from the driver.
-fn interior(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat) -> Shape {
+fn interior(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, who: &Character) -> Shape {
     // The floor would only be seen through an open door, or without a roof.
     let floor = if garage::roofless(cabin.kind) && seat.rim.is_some() { rear::floor(cabin) } else { floors(cabin.kind).1 };
-    furnished(cabin, usual, wear, seat, floor)
+    furnished(cabin, usual, wear, seat, &Weight::of(seat, &parts::frame(who)), floor)
 }
 
-fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> Shape {
+/// Those on the bench behind the seats.
+pub(super) fn in_the_back(kind: CarKind) -> [Weight; 2] {
+    let hips = Weight::usual(kind).hips();
+    [-1.0, 1.0].map(|side| Weight::on(&Weight::usual(kind), kind, (side * hips.x.abs(), hips.z + BEHIND.z), BEHIND.y))
+}
+
+fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, driver: &Weight, floor: f32) -> Shape {
     let kind = cabin.kind;
     // As much of what is in there as one makes out from outside.
     let (walls, leather) = cabin.colors().map_or((INSIDE, LEATHER), |c| (c.shell, c.seats));
@@ -1329,13 +1438,16 @@ fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> S
     let sit = shoulder - 0.44 * s;
     if kind != CarKind::GolfCart {
         for (x, z) in places(kind) {
-            m.block_at(x, (sit - 0.14, sit), (0.24 * s, z - 0.3 * s, z + 0.2 * s), (0.23 * s, z - 0.3 * s, z + 0.2 * s), leather);
-            m.block_at(x, (sit, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), leather);
+            let on = [Weight::on(driver, kind, (x, z), 0.0)];
+            let sit = on[0].sit(sit, floor.min(room.floor) + 0.10);
+            let _ = cushion(&mut m, &on, (x, 0.24 * s), (sit - 0.14, sit), (z - 0.3 * s, z + 0.2 * s), (0.0, leather), leather);
+            m.block_at(x, (sit - 0.10, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), leather);
         }
         if let Some((w, back)) = garage::hollow(cabin).and_then(|(w, _, back)| Some((w - 0.06, rear::bench(kind, garage::fit(kind).eye.z, back)?))) {
             let (sit, top) = (room.belt - 0.16, room.belt + 0.09);
-            m.block((sit - 0.12, sit), (w, back - 0.42, back), (w * 0.98, back - 0.40, back), leather);
-            m.block((sit, top), (w, back - 0.18, back - 0.05), (w * 0.94, back - 0.09, back), leather);
+            let on = in_the_back(kind);
+            let _ = cushion(&mut m, &on, (0.0, w), (sit - 0.12, sit), (back - 0.42, back), (0.0, leather), leather);
+            m.block((sit - 0.10, top), (w, back - 0.18, back - 0.05), (w * 0.94, back - 0.09, back), leather);
         }
     }
     furnish(&mut m, cabin);
@@ -1369,9 +1481,9 @@ pub fn spawn_within<M: Material>(
     seat.hold(&frame);
     seat.tread(&frame);
     let mut room = Shape::new();
-    room.add(&garage::cabin(cabin, trim::paint(wear, cabin.paint)), Transform::from_translation(garage::fit(kind).eye));
+    room.add(&garage::cabin(cabin, trim::paint(wear, cabin.paint), &Weight::of(&seat, &frame)), Transform::from_translation(garage::fit(kind).eye));
     let inside = commands.spawn((cabin.frame(), Visibility::default(), Mesh3d(meshes.add(room.build())), MeshMaterial3d(ink.clone()), ChildOf(car))).id();
-    spawn_person(commands, meshes, ink, kind, who, seat, inside, 0);
+    spawn_person(commands, meshes, ink, kind, who, seat, true, inside, 0);
     spawn_moving(commands, meshes, ink, cabin, &seat, inside, 0);
     inside
 }
@@ -1498,7 +1610,7 @@ fn cases(m: &mut Shape, floor: f32) {
 pub fn occupied(cabin: impl Into<Cabin>, usual: Rgb, who: &Character, wear: Wear) -> Shape {
     let cabin = cabin.into();
     let seat = out_there(cabin, who);
-    let mut m = interior(cabin, usual, wear, &seat);
+    let mut m = interior(cabin, usual, wear, &seat, who);
     if let Some(rim) = seat.rim {
         m.add(&wheels::bare(cabin), Transform::from_translation(seat.hub()).with_rotation(rim.turned(0.0)));
     }
@@ -1548,8 +1660,8 @@ pub fn spawn_driver<M: Material>(
     layer: usize,
 ) -> Entity {
     let seat = out_there(cabin, who);
-    let inside = spawn_inside(commands, meshes, ink, (cabin, paint), &seat, (plate, wear), car, layer);
-    spawn_person(commands, meshes, ink, cabin.kind, who, seat, inside, layer);
+    let inside = spawn_inside(commands, meshes, ink, (cabin, paint), (&seat, who), (plate, wear), car, layer);
+    spawn_person(commands, meshes, ink, cabin.kind, who, seat, true, inside, layer);
     spawn_moving(commands, meshes, ink, cabin, &seat, inside, layer);
     inside
 }
@@ -1559,13 +1671,13 @@ fn spawn_inside<M: Material>(
     meshes: &mut Assets<Mesh>,
     ink: &Handle<M>,
     (cabin, paint): (Cabin, Rgb),
-    seat: &Seat,
+    (seat, who): (&Seat, &Character),
     (plate, wear): (Plate, Wear),
     car: Entity,
     layer: usize,
 ) -> Entity {
     let inside = commands.spawn((cabin.frame(), Visibility::default(), RenderLayers::layer(layer), ChildOf(car))).id();
-    let furniture = interior(cabin, paint, wear, seat);
+    let furniture = interior(cabin, paint, wear, seat, who);
     if furniture.triangles() > 0 {
         commands.entity(inside).insert((Mesh3d(meshes.add(furniture.build())), MeshMaterial3d(ink.clone())));
     }
@@ -1586,10 +1698,11 @@ fn spawn_person<M: Material>(
     kind: CarKind,
     who: &Character,
     seat: Seat,
+    near: bool,
     inside: Entity,
     layer: usize,
 ) -> Entity {
-    let person = rig::spawn(commands, meshes, ink, who, inside, layer, Some(seat.pose), true, seat.fingers);
+    let person = rig::spawn(commands, meshes, ink, who, inside, layer, Some(seat.pose), true, near);
     commands.entity(person).insert(seat.place);
     let hands = parts::hands(who, seat.snug(&parts::frame(who))).filter(|_| seat.fingers).map(|all| Hands {
         looks: all.map(|two| two.map(|mut hand| meshes.add(hand.brighten().build()))),
@@ -1615,8 +1728,8 @@ pub fn spawn_stranger<M: Material>(
     on: Entity,
 ) -> (Entity, Entity) {
     let seat = sitting(car.0, who, false);
-    let inside = spawn_inside(commands, meshes, ink, (car.0.into(), car.1), &seat, (plate, Wear::default()), on, 0);
-    let person = spawn_person(commands, meshes, ink, car.0, who, seat, inside, 0);
+    let inside = spawn_inside(commands, meshes, ink, (car.0.into(), car.1), (&seat, who), (plate, Wear::default()), on, 0);
+    let person = spawn_person(commands, meshes, ink, car.0, who, seat, false, inside, 0);
     (inside, person)
 }
 
@@ -1776,6 +1889,34 @@ mod tests {
         assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.iter().step_by((bad.len() / 60).max(1)).cloned().collect::<Vec<_>>().join("\n"));
     }
 
+    /// Nothing of a seat goes through the legs of whoever sits in it, whatever they wear and wherever they are seen from.
+    #[test]
+    fn seats_give_way() {
+        let mut bad = Vec::new();
+        for kind in (0..20).map(CarKind::from_index).filter(|k| !k.is_bike()) {
+            for n in 0..cast::CAST.len() {
+                let who = cast::look(n);
+                let (frame, limbs) = parts::handy(&who);
+                let own = lap(kind.into(), &who).0;
+                for (what, seat) in [("own", own.seat), ("within", close(kind.into(), &who)), ("outside", out_there(kind.into(), &who))] {
+                    let weight = Weight::of(&seat, &frame);
+                    let places = seat.pose.places(&frame);
+                    let through = [Joint::ThighL, Joint::ThighR, Joint::Hips].into_iter().flat_map(|joint| {
+                        let place = seat.place * places[joint as usize];
+                        limbs[joint as usize].points().map(move |p| place.transform_point(*p)).collect::<Vec<_>>()
+                    }).map(|p| weight.under(p.x, p.z, f32::MAX) - p.y).fold(f32::MIN, f32::max);
+                    if through > 0.004 {
+                        bad.push(format!("{kind:?} {n} {what} {through:.3}"));
+                    }
+                    if kind == CarKind::GolfCart {
+                        println!("cart {n} {what} {:.3} at {:.2}", weight.low(), weight.hips());
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.join("\n"));
+    }
+
     /// Whatever anybody does with their hands in a car, seen from in there, they stay out of the dashboard, the roof, the
     /// doors and the windshield.
     #[test]
@@ -1790,7 +1931,7 @@ mod tests {
                     let mut bad = std::collections::BTreeMap::<String, String>::new();
                     let eye = garage::fit(kind).eye;
                     let paint = garage::paint(kind);
-                    let mut all = walls(&garage::cabin(kind, paint), eye);
+                    let mut all = walls(&garage::cabin(kind, paint, &Weight::usual(kind)), eye);
                     // From outside nobody sees the cabin, which is only there for those in it.
                     let body = walls(&trim::loaded(kind, paint, Wear::default()), Vec3::ZERO);
                     all.extend(&body);
