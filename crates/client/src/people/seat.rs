@@ -259,9 +259,9 @@ impl Weight {
 }
 
 /// What one sits on, from its front to its back and as wide to both sides of `x`: soft at the front, and with a dent under
-/// whoever sits there. `raised` is how much higher it is at the sides, and what color that has. How high it is at a point is
+/// whoever sits there, however low that is over the `floor`. `raised` is how much higher it is at the sides, and what color that has. How high it is at a point is
 /// what this returns.
-pub(super) fn cushion<'a>(m: &mut Shape, on: &'a [Weight], (x, w): (f32, f32), (low, sit): (f32, f32), (front, back): (f32, f32), raised: (f32, Rgb), color: Rgb) -> impl Fn(f32, f32) -> f32 + use<'a> {
+pub(super) fn cushion<'a>(m: &mut Shape, on: &'a [Weight], (x, w): (f32, f32), (floor, low, sit): (f32, f32, f32), (front, back): (f32, f32), raised: (f32, Rgb), color: Rgb) -> impl Fn(f32, f32) -> f32 + use<'a> {
     const ACROSS: usize = 16;
     const ALONG: usize = 10;
     let high = move |px: f32, pz: f32| {
@@ -269,11 +269,17 @@ pub(super) fn cushion<'a>(m: &mut Shape, on: &'a [Weight], (x, w): (f32, f32), (
         let round = (1.0 - (pz - front) / 0.13).clamp(0.0, 1.0);
         let flat = sit + raised.0 * side * ((pz - front) / 0.16).clamp(0.0, 1.0) - (0.042 + 0.045 * side) * round * round;
         let under = on.iter().fold(flat, |high, weight| weight.under(px, pz, high));
+        // Its corners in front don't stand up beside somebody's legs.
+        let beside = x + (px - x).clamp(-0.7 * w, 0.7 * w);
+        let under = under.min(on.iter().fold(flat, |high, weight| weight.under(beside, pz, high)) + 0.02 + 0.35 * (pz - front));
         // Its edges are firm: whoever sinks in does it between them.
         let firm = (((px - x).abs() / w - 0.70) / 0.28).clamp(0.0, 1.0);
         // In front long legs press down the corners too.
         let front = 0.12 * (1.0 - (pz - front) / 0.24).clamp(0.0, 1.0);
-        under.max(flat - 0.015 - front - 0.25 * (1.0 - firm))
+        let under = under.max(flat - 0.015 - front - 0.25 * (1.0 - firm));
+        // The closer to the floor the harder, and never down to it: one would see the floor through the seat.
+        let last = floor + 0.02;
+        if under < last + 0.03 { last + 0.03 * ((under - last) / 0.03 - 1.0).exp() } else { under }
     };
     // Even the deepest dent has something below it.
     let point = |i: usize, k: usize| {
@@ -1549,13 +1555,13 @@ fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, driver: &Weight,
             let on = [Weight::on(driver, kind, (x, z), 0.0)];
             let sit = on[0].sit(sit, floor.min(room.floor) + 0.10);
             let z = z + on[0].moved(kind, (x, z));
-            let _ = cushion(&mut m, &on, (x, 0.24 * s), (sit - 0.14, sit), (z - 0.3 * s, z + 0.2 * s), (0.0, leather), leather);
+            let _ = cushion(&mut m, &on, (x, 0.24 * s), (floor.min(room.floor), sit - 0.14, sit), (z - 0.3 * s, z + 0.2 * s), (0.0, leather), leather);
             m.block_at(x, (sit - 0.14, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), leather);
         }
         if let Some((w, back)) = garage::hollow(cabin).and_then(|(w, _, back)| Some((w - 0.06, rear::bench(kind, garage::fit(kind).eye.z, back)?))) {
             let on = in_the_back(kind);
             let (sit, top) = (on[0].sit(room.belt - 0.16, floor + 0.10), room.belt + 0.09);
-            let _ = cushion(&mut m, &on, (0.0, w), (sit - 0.12, sit), (back - 0.42, back), (0.0, leather), leather);
+            let _ = cushion(&mut m, &on, (0.0, w), (floor, sit - 0.12, sit), (back - 0.42, back), (0.0, leather), leather);
             m.block((sit - 0.10, top), (w, back - 0.18, back - 0.05), (w * 0.94, back - 0.09, back), leather);
         }
     }
