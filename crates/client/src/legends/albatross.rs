@@ -123,7 +123,8 @@ fn body(paint: Rgb) -> Shape {
         let on = |(x, z): (f32, f32)| v(x, curve(HULL.high, z) - 0.02 - x * x * 0.35, z);
         m.bar(on(pair[0]), on(pair[1]), 0.026, 6, DARK);
     }
-    rise(&mut m, &HULL, v(0.0, 1.13, 0.30), hollow.0, 0.55, |_| paint);
+    // Up to the seam in the bonnet.
+    rise(&mut m, &HULL, v(0.0, 1.13, 0.30), hollow.0, 0.40, |_| paint);
     shield(&mut m);
     mirror(&mut m, v(0.60, 1.03, -0.44), paint);
     m.bar(v(0.40, 0.84, -0.42), v(0.58, 1.03, -0.44), 0.012, 4, CHROME);
