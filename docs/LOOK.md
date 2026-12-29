@@ -7,6 +7,7 @@ Read this before you add or change anything that is drawn in the world. Words on
 
 - **One material.** Build shapes with `art::Shape` and draw them with `Look::ink`. Light, ink lines, dots, haze and
   rain then come by themselves. A material of your own has none of them and looks like it is from another game.
+  The boost flame is the exception (`flame.rs`): it is light itself, and the graphics card bends it.
 - **Say what it is made of** with `art::Surface` (paint, glass, leaves, wet...). Don't copy an effect into a new shader.
 - **Ink lines come from depth**, not from color. Give things real edges where a line should be, and don't model outlines
   or paint them on. Many thin steps close together turn into a black smudge: keep small parts few and thick.
