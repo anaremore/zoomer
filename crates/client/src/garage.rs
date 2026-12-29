@@ -271,12 +271,6 @@ pub fn body(kind: CarKind, paint: Rgb) -> Shape {
     m
 }
 
-/// Half width, height, half length.
-fn size(kind: CarKind) -> (f32, f32, f32) {
-    let s = kind.spec();
-    (s.half_width, s.height, s.half_length)
-}
-
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
@@ -349,10 +343,7 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
         panels::doors(&mut m, kind, paint, (middle, spec.half_width * 0.9), corner.map(|c| c - v(0.0, eye.y, eye.z)));
     }
     if !open {
-        // Mirror.
-        let up = spec.height - 0.16 - eye.y;
-        bodywork::housing(&mut m, v(middle, up, -0.52), INSIDE_MIRROR, 0.05, DARK);
-        m.rod(v(middle, up + 0.02, -0.53), v(middle, up + 0.12, -0.56), 0.010, 6, DARK);
+        inside_mirror(&mut m, kind);
     }
     if !open && let Some(hole) = hollow(kind) {
         panels::cowl(&mut m, kind, &body(kind, paint), hole, (eye, front));
@@ -361,7 +352,56 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
     m
 }
 
-const INSIDE_MIRROR: Frame = (Vec2::new(0.125, 0.038), 0.026);
+const INSIDE_MIRROR: Frame = (Vec2::new(0.106, 0.032), 0.022);
+
+/// The middle of the inside mirror, as seen from the driver's eyes. It is a little on their side of the car, and far
+/// enough from the windshield for what holds it.
+fn mirror_at(kind: CarKind) -> Vec3 {
+    if kind == CarKind::Bus {
+        return v(0.35, 0.28, -0.62);
+    }
+    let eye = fit(kind).eye;
+    v(-eye.x, kind.spec().height - 0.16 - eye.y, -0.52) * 0.85
+}
+
+/// The mirror hangs on a short arm from a pad that is glued to the windshield, behind the arm and as steep as the glass.
+fn inside_mirror(m: &mut Shape, kind: CarKind) {
+    let (eye, at) = (fit(kind).eye, mirror_at(kind));
+    if kind == CarKind::Bus {
+        // As in a school bus: wide, to see every row of seats, and on two arms from the ceiling.
+        bodywork::housing(m, at, WIDE_MIRROR, 0.042, DARK);
+        for x in [-0.12, 0.12] {
+            let up = 2.465 - eye.y;
+            m.bar(at + v(x, 0.030, -0.012), v(at.x + x, up, at.z - 0.030), 0.008, 8, DARK);
+            m.cube(v(at.x + x, up - 0.005, at.z - 0.030), v(0.050, 0.010, 0.036), PAD);
+        }
+        return;
+    }
+    bodywork::housing(m, at, INSIDE_MIRROR, 0.042, DARK);
+    let glass = fleet::windows(kind).map(|t| ((t.y.0, t.low.1), (t.y.1, t.high.1))).or_else(|| rides::windshield(kind).map(|w| (w.0, w.1)));
+    let Some((low, high)) = glass else { return };
+    // How far the glass comes back with each meter up, and where that is a little above the mirror from here.
+    let lean = (high.1 - low.1) / (high.0 - low.0);
+    let ahead = high.1 - eye.z - (high.0 - eye.y) * lean;
+    let up = (at.y + INSIDE_MIRROR.0.y) / -(at.z + 0.021) + 0.055;
+    let z = ahead / (1.0 + lean * up);
+    let foot = v(at.x, -z * up, z);
+    let place = Transform::from_translation(foot).with_rotation(Quat::from_rotation_x(lean.atan()));
+    let ring = |size: f32, z: f32| {
+        let mut all: Vec<Vec3> = bodywork::outline((Vec2::new(0.030, 0.021) * size, 0.019 * size)).into_iter().map(|p| p.extend(z)).collect();
+        all.push(all[0]);
+        all
+    };
+    let mut pad = Shape::new();
+    pad.indoors();
+    pad.skin(&[ring(1.0, 0.0), ring(1.0, 0.006), ring(0.8, 0.010), ring(0.01, 0.010)], |_, _| Some(PAD));
+    m.add(&pad, place);
+    m.bar(at + v(0.0, 0.012, -0.012), place.transform_point(Vec3::Z * 0.008), 0.009, 8, DARK);
+}
+
+/// The one in the bus.
+const WIDE_MIRROR: Frame = (Vec2::new(0.19, 0.055), 0.026);
+const PAD: Rgb = 0x3A3158;
 
 /// The glass of each mirror, in the car's own space: its middle, its shape, and which part
 /// of the view behind it shows, from left (0) to right (1).
@@ -373,11 +413,11 @@ pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Frame, (f32, f32))> {
         let glass = |side: f32, part| (make.mirror * v(side, 1.0, 1.0), (Vec2::new(0.065, 0.041), 0.002), part);
         return vec![glass(-1.0, (0.0, 0.5)), glass(1.0, (0.5, 1.0))];
     }
-    let (_, h, _) = size(kind);
     let eye = fit(kind).eye;
     let mut all = Vec::new();
     if !roofless(kind) {
-        all.push((v(0.0, h - 0.16, eye.z - 0.499), glass_of(INSIDE_MIRROR), (0.0, 1.0)));
+        let frame = if kind == CarKind::Bus { WIDE_MIRROR } else { INSIDE_MIRROR };
+        all.push((eye + mirror_at(kind) + Vec3::Z * 0.017, glass_of(frame), (0.0, 1.0)));
     }
     // The ones on the doors: their middle and size.
     let door = match kind {
@@ -397,9 +437,7 @@ pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Frame, (f32, f32))> {
             None => return all,
         },
     };
-    // Up in a bus the one on the door is the only one in sight, so what is right behind it has to be in there as well.
-    let (outer, inner) = if kind == CarKind::Bus { (0.1, 0.6) } else { (0.0, 0.38) };
-    for (side, part) in [(-1.0, (outer, inner)), (1.0, (1.0 - inner, 1.0 - outer))] {
+    for (side, part) in [(-1.0, (0.0, 0.38)), (1.0, (0.62, 1.0))] {
         all.push((door.0 * v(side, 1.0, 1.0), glass_of(door.1), part));
     }
     all

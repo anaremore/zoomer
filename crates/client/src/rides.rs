@@ -237,7 +237,7 @@ pub fn front_posts(kind: CarKind, body: &Shape) -> Option<(Shape, Shape)> {
 
 /// Where the windshield begins and ends: how high, and how far ahead. Then how far out the posts are: the mirrors
 /// come right after them.
-fn windshield(kind: CarKind) -> Option<((f32, f32), (f32, f32), f32)> {
+pub fn windshield(kind: CarKind) -> Option<((f32, f32), (f32, f32), f32)> {
     Some(match kind {
         CarKind::Taxi | CarKind::Sedan => ((0.875, -0.92), (1.43, -0.22), 0.826),
         CarKind::Woodie => ((1.03, -0.78), (1.70, -0.34), 0.856),
