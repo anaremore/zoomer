@@ -175,8 +175,8 @@ pub fn perch(cabin: impl Into<Cabin>) -> (Vec3, f32) {
         _ if cabin.make == Make::Cart => (v(0.68, DECK, -1.00), 1.15),
         // The same for its clock.
         (CarKind::Woodie, _) => (v(0.70, DECK, -1.00), 1.15),
-        // Its mirror balls hang in front of the usual place.
-        (CarKind::ShotCaller, _) => (v(0.40, DECK, -1.00), 1.15),
+        // To the right of its switches, out of reach of the balls on its windshield, and still under the glass.
+        (CarKind::ShotCaller, _) => (v(0.66, DECK, -0.80), 1.0),
         // Its hood is as high as the dashboard.
         (CarKind::Muscle, _) => (v(0.58, DECK + 0.012, -1.00), 1.15),
         // The hood of a narrow one falls away too soon, so it stands where the edge of the door begins.
@@ -619,7 +619,6 @@ fn keepsake(m: &mut Shape, cabin: Cabin, paint: Rgb) {
         Make::Wagon | Make::Limousine | Make::Stunt | Make::Crew | Make::Cases | Make::Lowrider(_) => return,
         _ => cabin.kind,
     };
-    let shell = look(cabin).shell;
     let mut it = Shape::new();
     it.indoors();
     let (at, lean) = match kind {
@@ -740,25 +739,6 @@ fn keepsake(m: &mut Shape, cabin: Cabin, paint: Rgb) {
                 it.sphere(v(x, 0.044, 0.0), Vec3::splat(0.025), (7, 11), |_, _| scoop);
             }
             (v(0.360, DECK + 0.030, -0.75), 0.0)
-        }
-        CarKind::ShotCaller => {
-            // Up. Down. Up.
-            it.cube(Vec3::ZERO, v(0.140, 0.092, 0.020), shade(shell, 0.6));
-            for (x, y, w, h) in [(0.0, 0.045, 0.146, 0.006), (0.0, -0.045, 0.146, 0.006), (-0.070, 0.0, 0.006, 0.084), (0.070, 0.0, 0.006, 0.084)] {
-                it.cube(v(x, y, 0.011), v(w, h, 0.004), BRASS);
-            }
-            for i in 0..4 {
-                let foot = v(-0.045 + i as f32 * 0.030, -0.010, 0.010);
-                // Which way is up, and which way is down.
-                for side in [-1.0f32, 1.0] {
-                    let q = |x: f32, y: f32| v(foot.x + x * side, side * y, 0.0118);
-                    it.tri(q(-0.0052, 0.0290), q(0.0052, 0.0290), q(0.0, 0.0360), CREAM);
-                }
-                let tip = foot + v(0.0, if i % 2 == 0 { 0.018 } else { -0.018 }, 0.022);
-                it.rod(foot, tip, 0.0045, 6, CHROME);
-                it.sphere(tip, Vec3::splat(0.0078), (5, 7), |_, _| CHROME);
-            }
-            (v(0.320, -0.202, -0.705), 0.0)
         }
         CarKind::Albatross => {
             // Once, with the wind.

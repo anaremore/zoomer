@@ -98,6 +98,7 @@ pub fn shot_caller(m: &mut Shape, p: &Place) {
     p.body(m, &Colors { top: shade(shell, 1.16), edge: shade(shell, EDGE), band: BRASS, low: shade(shell, 0.82) });
     p.column(m, shade(shell, 0.72), CREAM);
     window(m, p, shade(shell, 1.16), Some("SC"));
+    switches(m, p, shade(shell, 1.16));
     // Buttoned like the seats, with a line of brass above and below.
     mount(m, (0.785, 0.50), |m| {
         plate(m, Vec3::ZERO, (Vec2::new(0.245, 0.062), 0.010), 0.006, 0.002, BRASS);
@@ -123,9 +124,9 @@ pub fn shot_caller(m: &mut Shape, p: &Place) {
 }
 
 /// Up. Down. Up. In a housing of their own that belongs to the dashboard, as deep as the vents of other cars.
-fn switches(m: &mut Shape, p: &Place) {
+fn switches(m: &mut Shape, p: &Place, top: Rgb) {
     let (shell, at) = (p.it.shell, v(0.324, -0.204, FRONT));
-    p.hump(m, (at.x, 0.090), -0.146, -0.80, [shade(shell, 0.72), shade(shell, 1.20), shade(shell, 1.12)]);
+    p.hump(m, (at.x, 0.090), -0.146, -0.80, [shade(shell, 0.72), shade(shell, 1.20), top]);
     recess(m, at + Vec3::Z * 0.0005, (Vec2::new(0.072, 0.0400), 0.010), (0.004, 0.010), p.it.rim, INK);
     for i in 0..4 {
         let foot = at + v(-0.045 + i as f32 * 0.030, 0.0, 0.0015);
@@ -147,7 +148,7 @@ pub fn long(m: &mut Shape, p: &Place) {
     p.column(m, shade(shell, 0.72), CREAM);
     window(m, p, shade(shell, 1.12), None);
     if let Make::Lowrider(_) = p.cabin.make {
-        switches(m, p);
+        switches(m, p, shade(shell, 1.12));
     }
     for (i, color) in [0x4FB878, AMBER].into_iter().enumerate() {
         tell(m, v(0.0, -0.162 - i as f32 * 0.032, FRONT - 0.0045), 0.0080, color);
