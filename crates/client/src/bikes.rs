@@ -55,9 +55,8 @@ pub struct Make {
     /// Where the rider sits, and where the right foot goes.
     pub seat: Vec3,
     peg: Vec3,
-    /// Where a buddy stands behind the rider, and a smaller one in front.
+    /// Where a buddy stands behind the rider. A smaller one stands on the dial, see `shelf`.
     pub pillion: Vec3,
-    pub mascot: Vec3,
     /// How far forward the rider always leans, and how much of the way down onto the tank they go
     /// at speed.
     leans: f32,
@@ -319,6 +318,24 @@ fn dial(m: &mut Shape, (at, up): (Vec3, f32), radius: f32) {
     m.add(&it, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-up)));
 }
 
+/// A place for something that nods, over the dial: level, close to its rim, and under the horizon for the rider.
+fn shelf(kind: CarKind, (at, up): (Vec3, f32)) -> Vec3 {
+    at + Quat::from_rotation_x(-up) * Vec3::Y * saddle::reach(kind) + v(0.0, 0.0, -0.018)
+}
+
+pub fn perch(kind: CarKind) -> Option<Vec3> {
+    make(kind).map(|m| shelf(kind, m.dial))
+}
+
+/// What it stands on there. A bike that carries nobody has none.
+pub fn stand(m: &mut Shape, kind: CarKind) {
+    let Some(Make { dial: (at, up), .. }) = make(kind) else { return };
+    let top = shelf(kind, (at, up));
+    m.surface(Surface::Lit);
+    m.bar(top - v(0.0, 0.006, 0.0), at + Quat::from_rotation_x(-up) * v(0.0, 0.0, -0.034), 0.013, 8, DARK);
+    m.lathe(top, &[(0.0, -0.010), (0.032, -0.010), (0.036, -0.005), (0.034, 0.0), (0.0, 0.0)], 20, |_| DARK);
+}
+
 /// A tube through several points.
 fn pipe(m: &mut Shape, points: &[Vec3], radius: f32, color: Rgb) {
     for pair in points.windows(2) {
@@ -360,7 +377,6 @@ fn scooter() -> Make {
         seat: v(0.0, 0.80, 0.23),
         peg: v(0.135, 0.325 + ANKLE * 0.86, -0.14),
         pillion: v(0.0, 0.825, 0.66),
-        mascot: v(0.0, 0.525, -0.68),
         leans: 0.0,
         tucks: 0.75,
         scale: 0.86,

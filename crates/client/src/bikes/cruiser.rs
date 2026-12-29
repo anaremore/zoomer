@@ -30,7 +30,6 @@ pub fn make() -> Make {
         seat: v(0.0, 0.635, 0.33),
         peg: v(0.235, 0.30 + ANKLE * 0.88, -0.17),
         pillion: v(0.0, 0.735, 0.80),
-        mascot: v(0.0, 0.715, -1.0),
         // Feet first and arms wide, whatever the wind says.
         leans: 0.0,
         tucks: 0.12,

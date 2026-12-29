@@ -31,7 +31,6 @@ pub fn make() -> Make {
         // High up and behind, or they would be on the road in every bend.
         peg: v(0.165, 0.385 + ANKLE * 0.86, 0.34),
         pillion: v(0.0, 0.930, 0.74),
-        mascot: v(0.0, 0.965, -0.72),
         leans: 0.42,
         tucks: 1.0,
         scale: 0.86,
@@ -72,7 +71,7 @@ const TAILS: Tube = Tube {
 /// The bubble in front of the dial: across from -1 to 1, and how far up it.
 fn bubble(across: f32, up: f32) -> Vec3 {
     let wide = 0.150 - up * 0.045;
-    v(across * wide, 0.925 + up * 0.180 - across * across * (0.05 + 0.02 * up), -0.80 + up * 0.27 + across * across * 0.075)
+    v(across * wide, 0.925 + up * 0.180 - across * across * (0.05 + 0.02 * up), -0.80 + up * 0.20 + across * across * 0.075)
 }
 
 fn body(paint: Rgb) -> Shape {

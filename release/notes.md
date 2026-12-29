@@ -4,6 +4,8 @@
 - The Dashboard view shows your hands: on the handlebars of a motorcycle, and in a car when you look down.
 - Every motorcycle has mirrors of its own shape: round, teardrop, blade and six-sided.
 - The inside mirror of the cars is properly attached to the windshield.
+- A bobblehead on a motorcycle stands on the speedometer, where nothing gets in its way.
+- The car no longer blinks off for a moment when you get in.
 - The school bus has a wide mirror above the driver, and no more sky along the edge of its roof.
 
 ## Downloads

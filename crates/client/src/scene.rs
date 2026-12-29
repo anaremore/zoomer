@@ -1428,7 +1428,7 @@ fn spawn_player(
     mut meshes: ResMut<Assets<Mesh>>,
     settings: Res<Settings>,
     old: Query<Entity, With<PlayerCar>>,
-    mut shown: Local<Option<(CarKind, Character, Plate, Option<Rgb>, u32, Wear)>>,
+    mut shown: Local<Option<(CarKind, Character, Plate, Option<Rgb>, Option<(u32, u32)>, Wear)>>,
 ) {
     let w = &game.world;
     let (kind, mine) = (w.car.kind, settings.worn(w.own_kind()));
@@ -1439,7 +1439,7 @@ fn spawn_player(
     // Whatever somebody has written on theirs, a clip is for anybody to see.
     let own = || if game.film.is_clip() { crate::plate::Plate::new("ZOOMER") } else { settings.plate };
     let plate = if taken { look.plate(w, w.ride) } else { own() };
-    let which = if taken { w.ride } else { u32::MAX };
+    let which = taken.then_some((w.ride, v.color));
     // Another player's car keeps what they put on it, and traffic has nothing on.
     let wear = if taken {
         let slot = w.ride.checked_sub(w.own(0)).unwrap_or(u32::MAX) as usize;
@@ -1771,6 +1771,26 @@ fn inside(
     }
 }
 
+/// Nobody can touch a car that is back after a crash, and it blinks to say so. The same goes for a moment when
+/// somebody gets in, but there it would look like a fault.
+#[derive(Default)]
+struct Shield {
+    quiet: bool,
+    before: (bool, f32),
+}
+
+impl Shield {
+    fn shows(&mut self, on_foot: bool, left: f32) -> bool {
+        let (walked, was) = std::mem::replace(&mut self.before, (on_foot, left));
+        if on_foot {
+            self.quiet = true;
+        } else if left <= 0.0 || left > was && !walked {
+            self.quiet = false;
+        }
+        !self.quiet && left > 0.0
+    }
+}
+
 /// How high the marks of tires lie over a road.
 pub const MARK: f32 = 0.022;
 
@@ -1794,11 +1814,13 @@ fn place(
     hop: Res<tricks::Hop>,
     // The front and back wheels, and when that was.
     mut rolled: Local<([spun::Roll; 2], f32)>,
+    mut shield: Local<Shield>,
 ) {
     let w = &game.world;
     let (transform, visible) = &mut *car;
     **transform = pose(w) * hop.now;
-    let blink = w.phase == Phase::Playing && w.invulnerable > 0.3 && (w.clock > 5.0 || w.cut.is_some_and(|run| run.number > 0))
+    let shielded = shield.shows(w.foot.is_some(), w.invulnerable);
+    let blink = w.phase == Phase::Playing && shielded && w.invulnerable > 0.3 && (w.clock > 5.0 || w.cut.is_some_and(|run| run.number > 0))
         && !view(&game, &settings).on_board();
     // Whoever watches others in Cut Up goes along with them.
     let away = w.is_cut_up() && game.spectates.is_some();
@@ -2480,6 +2502,17 @@ fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, settings:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_car_blinks_after_a_crash_and_not_because_somebody_gets_in() {
+        let mut it = Shield::default();
+        let mut see = |frames: &[(bool, f32)]| frames.iter().map(|f| it.shows(f.0, f.1)).collect::<Vec<_>>();
+        assert_eq!(see(&[(false, 0.0), (false, 2.0), (false, 1.0), (false, 0.0)]), [false, true, true, false]);
+        // In they get, and then they crash.
+        assert_eq!(see(&[(true, 0.0), (false, 0.5), (false, 0.4), (false, 2.0)]), [false, false, false, true]);
+        // Out and in again soon after that.
+        assert_eq!(see(&[(true, 1.5), (false, 1.5), (false, 1.4), (false, 0.0)]), [false; 4]);
+    }
 
     /// `Shape::build` stops at a corner that is not a number: a Mac draws nothing of a mesh that has one.
     #[test]

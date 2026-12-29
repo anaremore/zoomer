@@ -71,6 +71,9 @@ pub fn underglow(wear: Wear) -> Option<&'static [Rgb]> {
 pub fn bars(kind: CarKind, usual: Rgb, wear: Wear) -> Option<Shape> {
     let mut m = bikes::bars(kind, paint(wear, usual))?;
     finish(&mut m, kind, usual, wear);
+    if wear.bobble().is_some() && kind != CarKind::Rocket {
+        bikes::stand(&mut m, kind);
+    }
     Some(m)
 }
 
@@ -78,6 +81,10 @@ pub fn bars(kind: CarKind, usual: Rgb, wear: Wear) -> Option<Shape> {
 pub fn body(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = garage::body(kind, paint(wear, usual));
     finish(&mut m, kind, usual, wear);
+    // Its dial belongs to the nose and doesn't turn with the handlebars.
+    if wear.bobble().is_some() && kind == CarKind::Rocket {
+        bikes::stand(&mut m, kind);
+    }
     m
 }
 

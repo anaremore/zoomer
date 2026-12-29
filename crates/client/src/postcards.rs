@@ -48,6 +48,7 @@
 //! - `beside=1`: the player sits in the car of the first of these, and so do the others. That one stands `X` right of the
 //!   middle of the road and at `S`. With 0 all of them sit in the player's car
 //! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
+//! - `taken=car,8`: the player drives one from the road, `car`, `van`, `truck`, `taxi` or `club`, in that style
 //! - `packed=5`: everybody else is around the car, that many meters apart, or with `alone` nowhere to be seen
 //! - `table=1`: cards are on the table in the casino, where the player sits, and so does everybody in `with`. 1 is our
 //!   turn, 2 is the end of the round and 3 is before it. With 4 all of them play the slots, 5 has
@@ -121,6 +122,7 @@ struct Card {
     driver: usize,
     wear: String,
     view: i32,
+    taken: Option<(String, u32)>,
     at: f32,
     after: f32,
     clip: f32,
@@ -236,6 +238,10 @@ impl Card {
                 "driver" => c.driver = number(value)?,
                 "wear" => c.wear = value.replace(',', " "),
                 "view" => c.view = number(value)?,
+                "taken" => {
+                    let (kind, style) = value.split_once(',').unwrap_or((value, "0"));
+                    c.taken = Some((kind.into(), number(style)?));
+                }
                 "at" => c.at = number(value)?,
                 "after" => c.after = number(value)?,
                 "clip" => c.clip = number(value)?,
@@ -640,6 +646,26 @@ fn arrange(card: &Card, w: &mut sim::World) {
     }
 }
 
+/// Puts the player into a vehicle from the road, as if they had taken it.
+fn hand_over(w: &mut sim::World, kind: &str, style: u32) {
+    let own = w.own(0);
+    let found = (0..own).find(|&i| match (kind, w.traffic.vehicles[i as usize].kind) {
+        ("club", _) => crate::rough::crew::style(w, i).is_some(),
+        ("van", kind) => kind == Kind::Van,
+        ("truck", kind) => kind == Kind::Truck,
+        ("taxi", kind) => kind == Kind::Taxi,
+        (_, kind) => kind == Kind::Car && crate::rough::crew::style(w, i).is_none(),
+    });
+    let Some(i) = found else { return println!("there is no {kind} on this road") };
+    let v = &mut std::sync::Arc::make_mut(&mut w.traffic.vehicles)[i as usize];
+    v.color = style;
+    let (x, s, speed) = (w.car.x, w.car.s, w.car.speed);
+    w.car = sim::Car::new(v.kind.car());
+    (w.car.x, w.car.s, w.car.speed) = (x, s, speed);
+    w.drive_off(i);
+    w.ride = i;
+}
+
 /// Puts vehicles in the way, and throws the player at them. Returns the cars among those.
 fn stage(card: &Card, w: &mut sim::World) -> Vec<u32> {
     let (car, own) = (w.car.body(), w.own(0));
@@ -811,6 +837,9 @@ fn take(
                 game.bot = true;
             }
             _ => game.begin(setup, settings.car, true),
+        }
+        if let Some((kind, style)) = &card.taken {
+            hand_over(&mut game.world, kind, *style);
         }
         // Crashes behind the menus have no replay.
         game.backdrop = card.act.is_empty() && card.job.is_none() && card.dj == 0;

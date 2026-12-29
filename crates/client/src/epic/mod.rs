@@ -372,9 +372,8 @@ pub fn stand(kind: CarKind) -> Vec3 {
 
 /// On the dashboard, looking at the driver: for the driver, and for who looks in.
 pub fn dash(kind: CarKind, inside: bool) -> Transform {
-    if let Some(make) = crate::bikes::make(kind) {
-        // On the front fender, out of the way of the dial.
-        return Transform::from_translation(make.mascot).with_rotation(Quat::from_rotation_y(std::f32::consts::PI));
+    if let Some(at) = crate::bikes::perch(kind) {
+        return Transform::from_translation(at).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)).with_scale(Vec3::splat(0.72));
     }
     // Measuring a car takes far too long to do it for every frame.
     static SPOTS: std::sync::Mutex<Vec<((CarKind, bool), Transform)>> = std::sync::Mutex::new(Vec::new());
@@ -514,7 +513,7 @@ fn mine(
     {
         let before = moods.1.cry;
         let feel = moods.1.feel(&m, groove.beat, true, dt);
-        // Whoever sits on a front fender turns with it.
+        // Whoever stands on the dial of a bike turns with it.
         let place = crate::bikes::ahead(w.car.kind, w.car.steered) * dash(w.car.kind, view.on_board());
         puppet.feel = turned(feel, std::f32::consts::PI);
         *t = *car * place;
