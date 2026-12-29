@@ -14,7 +14,7 @@ use bevy::prelude::*;
 
 use super::{
     parts::{Cover, Kit, Ring, WHITE, dim, girth, mix, v},
-    rig::{ARMS, Joint, LEGS},
+    rig::{ARMS, Frame, Joint, LEGS},
 };
 use crate::art::{Rgb, Shape};
 
@@ -395,7 +395,7 @@ pub fn crown(kit: &mut Kit, gold: Rgb, jewel: Rgb) {
 
 /// Everybody's arms, legs and hands. A hand in a glove is only that.
 pub fn limbs(kit: &mut Kit) {
-    let (skin, f, size) = (kit.skin, kit.frame, palm(kit));
+    let (skin, f, size) = (kit.skin, kit.frame, palm(&kit.frame));
     for (arm, forearm, joint, side) in ARMS {
         let r = f.arm_radius;
         limb(kit.limb(arm), (r, r * 0.25), &[(0.004 - f.arm, r * 0.84), (-f.arm * 0.5, r * 0.98)], 9, |_, _| skin);
@@ -418,57 +418,62 @@ pub fn limbs(kit: &mut Kit) {
 
 /// A glove and its cuff. The tips of the fingers may have another color.
 pub fn glove(kit: &mut Kit, side: f32, color: Rgb, tips: Rgb) {
-    let (r, size, shut) = (kit.frame.arm_radius, palm(kit) * 1.08, kit.shut);
+    let (r, size, shut) = (kit.frame.arm_radius, palm(&kit.frame) * if kit.shut { 1.0 } else { 1.08 }, kit.shut);
     let (.., joint, _) = ARMS[usize::from(side > 0.0)];
     let m = kit.limb(joint);
     hand(m, side, size, shut, [color, tips]);
     sleek(m, &[(-0.016, r * 0.70, r * 0.76, 0.0), (0.004, r * 0.80, r * 0.80, 0.0), (0.030, r * 0.86, r * 0.86, 0.0)], 10, |_, _| color);
 }
 
-/// Palm in and thumb forward. The fingers are bent a little, as they are when nobody thinks of them, or `shut` around
-/// something that stands upright in the hand: `GRIP` below the wrist, and as thick as the rim of a steering wheel.
+/// Palm in and thumb forward. The fingers are bent a little, as they are when nobody thinks of them, or `shut` around a
+/// bar that runs through the hand from the thumb to the last finger, see `BAR`.
 fn hand(m: &mut Shape, side: f32, size: f32, shut: bool, [color, tips]: [Rgb; 2]) {
     let mut it = Shape::new();
     // Inward from the back of the hand.
     let p = |inward: f32, y: f32, z: f32| v(-side * inward, y, z);
+    // Around the bar: 0 is on the side of the palm that looks inward, and a quarter further it is on that of the wrist.
+    let around = |turn: f32, far: f32, z: f32| {
+        let (s, c) = turn.to_radians().sin_cos();
+        p(BAR.0 + c * far, BAR.1 + s * far, z)
+    };
     let palm = if shut {
-        [(p(0.0, 0.010, 0.0), 0.030, 0.029), (p(-0.012, -0.024, 0.0), 0.037, 0.024), (p(-0.036, -GRIP + 0.020, 0.0), 0.042, 0.018), (p(-0.043, -GRIP - 0.012, 0.0), 0.040, 0.014)]
+        [(p(0.0, 0.010, 0.0), 0.030, 0.029), (p(-0.003, -0.022, 0.0), 0.038, 0.024), (p(-0.007, -0.056, 0.0), 0.043, 0.019), (p(-0.002, -0.084, 0.0), 0.042, 0.014)]
     } else {
         [(p(0.0, 0.010, 0.0), 0.030, 0.029), (p(0.0, -0.022, 0.0), 0.037, 0.025), (p(0.001, -0.058, 0.001), 0.043, 0.022), (p(0.004, -0.076, 0.001), 0.038, 0.016)]
     };
     tress(&mut it, &palm, Vec3::X, 8, color);
     for (z, long) in [(-0.0315, 0.94), (-0.0105, 1.08), (0.0110, 1.0), (0.0310, 0.80)] {
         let fat = if z > 0.03 { 0.0102 } else { 0.0118 };
-        let z = if shut { z * 0.92 } else { z };
-        let path = if shut {
-            [(p(-0.042, -GRIP - 0.010, z), fat), (p(-0.022, -GRIP - 0.036, z), fat), (p(0.018, -GRIP - 0.030, z), fat), (p(0.034, -GRIP, z), fat * 0.95), (p(0.022, -GRIP + 0.024, z), fat * 0.8)]
+        let path: Vec<Vec3> = if shut {
+            [208.0, 250.0, 295.0, 340.0, 385.0].map(|turn| around(turn, 0.0335, z)).to_vec()
         } else {
-            [(p(0.002, -0.066, z), fat), (p(0.004, -0.066 - 0.027 * long, z * 1.04), fat), (p(0.022, -0.066 - 0.047 * long, z * 1.02), fat * 0.96), (p(0.033, -0.066 - 0.046 * long, z), fat * 0.92), (p(0.043, -0.066 - 0.040 * long, z), fat * 0.80)]
+            vec![p(0.002, -0.066, z), p(0.004, -0.066 - 0.027 * long, z * 1.04), p(0.022, -0.066 - 0.047 * long, z * 1.02), p(0.043, -0.066 - 0.040 * long, z)]
         };
-        // Relaxed ones are as good with a joint less.
-        let path: Vec<_> = path.iter().enumerate().filter(|(i, _)| shut || *i != 3).map(|(_, &(at, fat))| (at, fat, fat)).collect();
-        let first = path.len() / 2 + 1;
-        tress_by(&mut it, &path, Vec3::X, 5, |row| if row > first { tips } else { color });
+        let ends = path.len() - 1;
+        let path: Vec<_> = path.into_iter().enumerate().map(|(i, at)| (at, fat, if i == ends { fat * 0.8 } else { fat })).collect();
+        tress_by(&mut it, &path, Vec3::X, 5, |row| if row > path.len() / 2 + 1 { tips } else { color });
     }
+    // On the other side of the bar, over the first finger.
     let thumb = if shut {
-        [(p(-0.004, -0.018, -0.028), 0.015, 0.015), (p(0.014, -GRIP + 0.032, -0.047), 0.0135, 0.0135), (p(0.034, -GRIP + 0.006, -0.046), 0.0105, 0.0105)]
+        vec![(p(0.000, -0.018, -0.026), 0.015, 0.015), (around(118.0, 0.036, -0.044), 0.0135, 0.0135), (around(65.0, 0.037, -0.047), 0.0125, 0.0125), (around(15.0, 0.040, -0.043), 0.0105, 0.0105)]
     } else {
-        [(p(0.004, -0.016, -0.026), 0.015, 0.015), (p(0.014, -0.042, -0.047), 0.0135, 0.0135), (p(0.028, -0.066, -0.047), 0.0105, 0.0105)]
+        vec![(p(0.004, -0.016, -0.026), 0.015, 0.015), (p(0.014, -0.042, -0.047), 0.0135, 0.0135), (p(0.028, -0.066, -0.047), 0.0105, 0.0105)]
     };
     tress(&mut it, &thumb, Vec3::X, 6, color);
-    if shut {
-        // A wheel leans away from who holds it, and so the first finger is further out than the last.
-        it.shift(0, |p| p + Vec3::Y * p.z * 0.55 * (-p.y / GRIP).clamp(0.0, 1.0));
-    }
     m.add(&it, Transform::from_scale(Vec3::splat(size)));
 }
 
-/// How far below the wrist the thing is that a hand is shut around.
-const GRIP: f32 = 0.072;
+/// Where the middle of what a hand is shut around is: this far inward from the back of the hand, and up from the wrist.
+const BAR: (f32, f32) = (0.031, -0.066);
+
+/// The same for this person and their left (-1) or right (1) hand, from the wrist.
+pub fn bar(frame: &Frame, side: f32) -> Vec3 {
+    v(-side * BAR.0, BAR.1, 0.0) * palm(frame)
+}
 
 /// Larger people have larger hands, but not as much.
-fn palm(kit: &Kit) -> f32 {
-    1.0 + (kit.frame.arm_radius / 0.05 - 1.0) * 0.6
+fn palm(frame: &Frame) -> f32 {
+    1.0 + (frame.arm_radius / 0.05 - 1.0) * 0.6
 }
 
 // ----------------------------------------------------------------- Clothes
