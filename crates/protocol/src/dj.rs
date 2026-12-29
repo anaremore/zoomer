@@ -40,6 +40,8 @@ pub const SILENCE: u32 = 1_000;
 /// Steps that he is quiet for, and from one tip to the next, whoever gives it.
 pub const QUIET: u32 = 120 * TICK_RATE;
 pub const REST: u32 = 20 * TICK_RATE;
+/// And after a quiet he plays for at least this long, so nobody can keep the music from the others for good.
+pub const PLAYS: u32 = 120 * TICK_RATE;
 
 impl Song {
     /// How long it plays, in steps of the match.
@@ -89,13 +91,15 @@ pub struct Show {
     pub since: u32,
     /// The last one that he took.
     pub tip: Option<Tip>,
+    /// When the last quiet was over.
+    pub woke: Option<u32>,
     /// What comes after it, the next one first.
     pub next: Vec<Wish>,
 }
 
 impl Show {
     pub fn new(step: u32, dice: u32) -> Self {
-        Self { now: Wish { song: (dice % SONGS.len() as u32) as u8, player: NOBODY }, quiet: false, since: step, tip: None, next: Vec::new() }
+        Self { now: Wish { song: (dice % SONGS.len() as u32) as u8, player: NOBODY }, quiet: false, since: step, tip: None, woke: None, next: Vec::new() }
     }
 
     fn song(&self) -> &'static Song {
@@ -117,9 +121,10 @@ impl Show {
         self.tip.filter(|t| t.at == self.since)
     }
 
-    /// Steps until he takes another tip.
-    pub fn rests(&self, step: u32) -> u32 {
-        self.tip.map_or(0, |t| t.at.saturating_add(REST).saturating_sub(step))
+    /// Steps until he takes a tip for that.
+    pub fn rests(&self, step: u32, favor: Favor) -> u32 {
+        let left = |from: Option<u32>, rest: u32| from.map_or(0, |at| at.saturating_add(rest).saturating_sub(step));
+        left(self.tip.map(|t| t.at), REST).max(left(self.woke.filter(|_| favor == Favor::Stop), PLAYS))
     }
 
     /// Whether a tip could change anything: not for what is so already.
@@ -132,12 +137,13 @@ impl Show {
 
     /// Takes it and does it at once, or leaves everything as it was. The line only loses the song that is on now.
     pub fn take(&mut self, step: u32, player: u8, favor: Favor) -> bool {
-        if !self.could(favor) || self.rests(step) > 0 {
+        if !self.could(favor) || self.rests(step, favor) > 0 {
             return false;
         }
         if let Favor::Play(song) = favor {
             self.now = Wish { song, player };
             self.next.retain(|w| w.song != song);
+            self.woke = if self.quiet { Some(step) } else { self.woke };
         }
         (self.quiet, self.since) = (favor == Favor::Stop, step);
         self.tip = Some(Tip { player, favor, at: step });
@@ -175,8 +181,9 @@ impl Show {
         let other = (u32::from(self.now.song) + 1 + dice % (SONGS.len() as u32 - 1)) % SONGS.len() as u32;
         self.now = if self.next.is_empty() { Wish { song: other as u8, player: NOBODY } } else { self.next.remove(0) };
         // Without a gap, unless nobody has looked for a while.
-        self.quiet = false;
         self.since = if step - since < TICK_RATE { since } else { step };
+        self.woke = if self.quiet { Some(self.since) } else { self.woke };
+        self.quiet = false;
         true
     }
 
@@ -227,15 +234,19 @@ mod tests {
         // Two at once: the second one changes nothing, so it costs nothing.
         let before = show.clone();
         assert!(!show.take(1000, 0, Favor::Play(8)) && !show.take(1000 + REST - 1, 0, Favor::Stop) && show == before);
-        assert_eq!(show.rests(1000 + REST - 1), 1);
+        assert_eq!(show.rests(1000 + REST - 1, Favor::Stop), 1);
         let quiet = 1000 + REST;
         assert!(show.take(quiet, 0, Favor::Stop) && !show.take(quiet + REST, 1, Favor::Stop));
         // A free wish waits for the end of it, also for the song that was cut off, and then the line goes on.
         assert!(show.ask(wish(1, 1)) && show.quiet);
         assert!(!show.step(quiet + QUIET - 1, 9) && show.step(quiet + QUIET, 9));
         assert_eq!((show.quiet, show.now, show.since, show.tipped()), (false, wish(5, 0), quiet + QUIET, None));
-        // Another tip wakes him.
-        assert!(show.take(show.since + 9, 2, Favor::Stop) && show.take(show.since + REST, 1, Favor::Play(4)));
+        // Not quiet again right away, whoever pays for it. A song is fine.
+        let woke = show.since;
+        assert!(!show.take(woke + PLAYS - 1, 2, Favor::Stop) && show.rests(woke + 9, Favor::Play(4)) == 0);
+        // Another tip wakes him, and then he plays for as long.
+        assert!(show.take(woke + PLAYS, 2, Favor::Stop) && show.take(show.since + REST, 1, Favor::Play(4)));
+        assert_eq!(show.rests(show.since, Favor::Stop), PLAYS);
         assert_eq!((show.quiet, show.now, &show.next[..]), (false, wish(4, 1), &[wish(7, 2), wish(1, 1)][..]));
         assert!(show.is_sane() && show.tipped().is_some());
         show.tip = Some(Tip { player: 0, favor: Favor::Play(10), at: 0 });

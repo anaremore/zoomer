@@ -13,7 +13,7 @@ mod sports;
 pub mod wheels;
 mod work;
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::{collections::HashMap, f32::consts::{FRAC_PI_2, PI, TAU}};
 
 use bevy::prelude::*;
 use sim::CarKind;
@@ -496,7 +496,7 @@ pub fn closed(m: &mut Shape, cabin: Cabin, paint: Rgb, middle: f32, panes: &Pane
             m.put(&f);
         }
     }
-    let seen: Vec<_> = m.faces().collect();
+    let seen = Near::new(m.faces().collect());
     let mut backs: Vec<Facet> = Vec::new();
     for mut it in all {
         let [a, b, c] = it.at;
@@ -512,7 +512,7 @@ pub fn closed(m: &mut Shape, cabin: Cabin, paint: Rgb, middle: f32, panes: &Pane
             to.dot(way) < -0.99 && to.dot(f.at[0] - middle).abs() < 0.008
                 && (0..3).all(|k| (f.at[(k + 1) % 3] - f.at[k]).cross(middle - f.at[k]).dot(to) >= 0.0)
         };
-        if seen.iter().any(covered) {
+        if seen.at(middle).any(covered) {
             continue;
         }
         // Those of small parts end up behind those of big ones, not in one plane with them.
@@ -524,16 +524,45 @@ pub fn closed(m: &mut Shape, cabin: Cabin, paint: Rgb, middle: f32, panes: &Pane
         backs.push(it);
     }
     // What is glued to the driver's side has a back of its own, right behind these. Nobody sees that, but it would shimmer through.
+    let backs = Near::new(backs);
     let within = |f: &Facet, p: Vec3| (0..3).all(|k| (f.at[(k + 1) % 3] - f.at[k]).cross(p - f.at[k]).dot(f.normals[0]) >= -1e-7);
     for f in m.take(|_| true) {
         let [a, b, c] = f.at;
         let (way, small) = (f.way(), (b - a).cross(c - a).length() < 0.004);
-        let hides = |p: Vec3| backs.iter().any(|b| b.normals[0].dot(way) > 0.99 && (0.0..0.003).contains(&(b.at[0] - p).dot(way)) && within(b, p));
+        let hides = |p: Vec3| backs.at(p).any(|b| b.normals[0].dot(way) > 0.99 && (0.0..0.003).contains(&(b.at[0] - p).dot(way)) && within(b, p));
         if !(small && [a, b, c].into_iter().all(hides)) {
             m.put(&f);
         }
     }
-    backs.iter().for_each(|f| m.put(f));
+    backs.all.iter().for_each(|f| m.put(f));
+}
+
+/// Finds those within a centimeter of a place without going through all of them, which took longer than several frames.
+struct Near {
+    all: Vec<Facet>,
+    cells: HashMap<(i32, i32), Vec<usize>>,
+}
+
+impl Near {
+    fn cell(p: Vec3) -> (i32, i32) {
+        ((p.x / 0.03).floor() as i32, (p.y / 0.03).floor() as i32)
+    }
+
+    fn new(all: Vec<Facet>) -> Self {
+        let mut cells: HashMap<_, Vec<_>> = HashMap::new();
+        for (i, f) in all.iter().enumerate() {
+            let [a, b, c] = f.at;
+            let (from, to) = (Self::cell(a.min(b).min(c) - 0.01), Self::cell(a.max(b).max(c) + 0.01));
+            for x in from.0..=to.0 {
+                (from.1..=to.1).for_each(|y| cells.entry((x, y)).or_default().push(i));
+            }
+        }
+        Self { all, cells }
+    }
+
+    fn at(&self, p: Vec3) -> impl Iterator<Item = &Facet> {
+        self.cells.get(&Self::cell(p)).into_iter().flatten().map(|i| &self.all[*i])
+    }
 }
 
 /// Walls wherever the dashboard gets higher on the way from the windshield to the driver, and at its ends, or one would

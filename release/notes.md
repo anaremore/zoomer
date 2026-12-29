@@ -13,6 +13,9 @@
 - The car no longer blinks off for a moment when you get in.
 - The school bus has a wide mirror above the driver, and no more sky along the edge of its roof.
 - Tip DJ Mulligan 250 style points and your song plays right away. For 1,000 he stops for two minutes.
+- Look into a car from outside and you see its real inside, with the steering wheel on its column.
+- At a car meet the mouse wheel moves the camera closer or further away.
+- Friends can punch each other at a car meet too, if the lobby allows contact.
 
 ## Downloads
 

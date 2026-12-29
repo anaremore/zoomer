@@ -1459,7 +1459,7 @@ mod tests {
             hole: Some([cards::Card(51); 2]),
             settled: vec![cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }; cards::SETTLED],
             slots: vec![slots::Play { player: u8::MAX, machine: sim::casino::DOLLAH as u8, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }), last: Some((u32::MAX, 36)), roll: Some(slots::Roll { hits: 2, at: 9, from: 8, hard: true, until: u32::MAX }) }; MAX_PLAYERS],
-            dj: Some(dj::Show { now: dj::Wish { song: 9, player: u8::MAX }, quiet: true, since: u32::MAX, tip: Some(dj::Tip { player: u8::MAX, favor: dj::Favor::Play(9), at: u32::MAX }), next: vec![dj::Wish { song: 9, player: u8::MAX }; MAX_PLAYERS] }),
+            dj: Some(dj::Show { now: dj::Wish { song: 9, player: u8::MAX }, quiet: true, since: u32::MAX, tip: Some(dj::Tip { player: u8::MAX, favor: dj::Favor::Play(9), at: u32::MAX }), woke: Some(u32::MAX), next: vec![dj::Wish { song: 9, player: u8::MAX }; MAX_PLAYERS] }),
             closes: true,
             poker: Some(poker::Table {
                 last: vec![(u8::MAX, cards::Settled { round: u32::MAX, paid: -(poker::TOP as i32) }); 3 * MAX_PLAYERS],
