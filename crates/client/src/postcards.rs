@@ -64,7 +64,8 @@
 //!   With 10 everybody has the jackpot, to see it on several machines, and with 16 only the player, as in a real game
 //! - `job=1,2`: at the mall, the odd job of the first, second, third or fourth day, and how much of it is done.
 //!   0 is before Phil has told us. With `talk` he says what it is
-//! - `dj=1`: at the mall, the note about the song that begins, and with 2 the list of DJ Mulligan
+//! - `dj=1`: at the mall, the note about the song that begins, and with 2 the list of DJ Mulligan. More are in `Dj::pose`
+//! - `points=500`: the style points that the player has
 //! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap. Then come the
 //!   mountain, the canyon, the boulevard and the rough side. With `chase` the Getaway there has that scenery
 //! - `wheel=0,0;2,450;...`: how far the steering wheel is turned at which second of the clip, in degrees to the right, and
@@ -153,6 +154,8 @@ struct Card {
     punch: Option<f32>,
     /// Which way the driver looks: to the right and up.
     glance: Option<[f32; 2]>,
+    /// How far away the camera is at a meet, as a share of the usual.
+    zoom: Option<f32>,
     drive: Option<[f32; 4]>,
     trick: Vec<[f32; 4]>,
     roll: Option<[f32; 4]>,
@@ -163,6 +166,7 @@ struct Card {
     chase: bool,
     job: Option<[f32; 2]>,
     dj: u8,
+    points: u32,
     on: String,
     pans: bool,
     slow: Option<[f32; 3]>,
@@ -277,8 +281,10 @@ impl Card {
                 "beside" => c.beside = Some(number(value)?),
                 "punch" => c.punch = Some(number(value)?),
                 "dj" => c.dj = number(value)?,
+                "points" => c.points = number(value)?,
                 "job" => c.job = numbers(value)?,
                 "glance" => c.glance = numbers(value)?,
+                "zoom" => c.zoom = Some(number(value)?),
                 "drive" => c.drive = numbers(value)?,
                 "trick" => c.trick = list(value)?,
                 "roll" => c.roll = numbers(value)?,
@@ -773,6 +779,9 @@ fn between<const N: usize, const M: usize>(list: &[[f32; N]], t: f32) -> [f32; M
 /// Points the camera where the card says, once everything is where it is in this picture.
 fn look(rack: Res<Rack>, mut game: ResMut<Game>, session: Res<Session>, mut still: ResMut<Still>, mut controls: ResMut<crate::input::Controls>) {
     let Some(card) = rack.cards.get(rack.now) else { return };
+    if let Some(zoom) = card.zoom {
+        controls.zoom_to(zoom);
+    }
     if let Some(way) = card.glance {
         controls.glance = way.into();
         if let Some(seat) = game.world.foot.filter(|_| card.beside.is_some()) {
@@ -859,6 +868,7 @@ fn take(
         crate::people::rig::POISED.store(card.poised, std::sync::atomic::Ordering::Relaxed);
         crate::people::rig::CHATTER.store(card.talks, std::sync::atomic::Ordering::Relaxed);
         settings.car = CarKind::from_index(card.car);
+        settings.style_points = card.points;
         settings.driver = Character::from_text(&format!("{};{}", cast::look(card.driver).to_text(), card.dressed));
         settings.looks = default();
         settings.view = View::Chase.step(card.view);
@@ -953,7 +963,7 @@ fn take(
         }
     }
     if card.dj > 0 {
-        dj.pose(card.dj > 1);
+        dj.pose(card.dj);
     }
     if card.bots > 0 {
         game.bot = true;

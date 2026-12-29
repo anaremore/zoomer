@@ -1,7 +1,7 @@
 //! Keyboard and wheel input, and what the wheel feels like in return.
 
 use bevy::{
-    input::mouse::AccumulatedMouseMotion,
+    input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
     prelude::*,
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
@@ -145,6 +145,9 @@ pub struct Controls {
     /// They sit at a table, where the mouse is for its buttons.
     pub sits: bool,
     was_on_foot: bool,
+    /// How far away the camera is at a meet, as a share of the usual, and how far the mouse wheel wants it.
+    pub zoom: f32,
+    zooms_to: f32,
     /// The wheel of emotes is open: numbers, the D-pad, the mouse and the stick that looks around
     /// choose from it, and nothing else. See `emotes`.
     pub picking: bool,
@@ -173,6 +176,11 @@ pub struct Controls {
 }
 
 impl Controls {
+    /// At once, for a picture.
+    pub fn zoom_to(&mut self, zoom: f32) {
+        (self.zoom, self.zooms_to) = (zoom, zoom);
+    }
+
     /// Where the player looks: to the right and up, from straight ahead in the car, or from where they face on foot.
     pub fn gaze(&self, foot: Option<&sim::Walker>) -> (f32, f32) {
         foot.map_or((self.glance.x, self.glance.y), |w| (wrap(self.orbit.x - w.yaw), self.orbit.y))
@@ -195,6 +203,8 @@ impl Controls {
             orbit: Vec2::ZERO,
             sits: false,
             was_on_foot: false,
+            zoom: 1.0,
+            zooms_to: 1.0,
             picking: false,
             confirm: false,
             device: Device::default(),
@@ -381,6 +391,8 @@ impl Pedals {
 const RETURNS: f32 = 0.1;
 /// How far the mouse is pulled to lean all the way.
 const MOUSE_LEANS: f32 = 160.0;
+/// How near and how far the camera gets with the mouse wheel, as shares of the usual.
+const ZOOMS: (f32, f32) = (0.45, 2.2);
 
 pub fn read(
     keys: Res<ButtonInput<KeyCode>>,
@@ -559,15 +571,25 @@ pub fn read(
 /// a button to look left, right or back. The view returns by itself while driving.
 pub fn look_around(
     mouse: Res<ButtonInput<MouseButton>>,
-    moved: Res<AccumulatedMouseMotion>,
+    (moved, scrolled): (Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>),
     time: Res<Time<Real>>,
     game: Res<Game>,
+    (menu, chat): (Res<crate::menu::Menu>, Res<Chat>),
     settings: Res<Settings>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     mut c: ResMut<Controls>,
     mut driven: Local<Option<f32>>,
 ) {
     let dt = time.delta_secs().min(0.05);
+    // There is all the time in the world at a meet. Elsewhere the wheel is for the chat, and so it is here while that is open.
+    if !game.world.is_meet() {
+        (c.zoom, c.zooms_to) = (1.0, 1.0);
+    } else if !(menu.open || chat.open || game.hands_off || c.picking || c.sits || c.away) {
+        let lines = if scrolled.unit == MouseScrollUnit::Line { scrolled.delta.y } else { scrolled.delta.y / 30.0 };
+        c.zooms_to = (c.zooms_to * 0.88f32.powf(lines)).clamp(ZOOMS.0, ZOOMS.1);
+    }
+    let zoom = c.zoom;
+    c.zoom += (c.zooms_to - zoom) * (dt * 10.0).min(1.0);
     let on_foot = game.world.foot.as_ref();
     if let Some(walker) = on_foot.filter(|_| !c.was_on_foot) {
         c.orbit = Vec2::new(walker.yaw, -0.15);

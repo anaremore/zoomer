@@ -349,6 +349,8 @@ pub struct Session {
     pub signals: Vec<(u8, protocol::Signal)>,
     /// Players in this lobby that the server has a report about from us.
     pub reported: Vec<u8>,
+    /// DJ Mulligan has just turned down a tip. `lot::dj` says so.
+    pub no_tip: bool,
     /// Nothing has come from the server for a moment, though the connection isn't lost yet.
     pub silent: bool,
     /// A match is running that you joined too late for. `status` is `Lobby`.
@@ -456,6 +458,8 @@ pub enum Request {
     Slots(protocol::slots::Wish),
     /// One of `protocol::dj::SONGS`.
     Song(u8),
+    /// The same for a tip.
+    Tip(protocol::dj::Favor),
     /// Done with this hole of mini golf, and no need to wait for bots.
     GoOn(u8),
     /// One of the rules on offer for the next event of Party Night, by its place.

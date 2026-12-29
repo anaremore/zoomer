@@ -392,6 +392,7 @@ impl Client {
             Request::Poker(wish) => return self.send(ToServer::Poker(*wish)),
             Request::Slots(wish) => return self.send(ToServer::Slots(*wish)),
             Request::Song(song) => return self.send(ToServer::Song(*song)),
+            Request::Tip(favor) => return self.send(ToServer::Tip(*favor)),
             Request::GoOn(hole) => return self.send(ToServer::GoOn(*hole)),
             Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
             Request::Alone(..) => Enter::Create { name: String::new(), password: Password::default() },
@@ -603,6 +604,7 @@ impl Client {
                         }
                     }
                     ToClient::Notice(Notice::Reported(about)) => session.reported.push(about),
+                    ToClient::Notice(Notice::NoTip) => session.no_tip = true,
                     ToClient::Notice(notice) => {
                         session.error = Some(notice.text().into());
                         // It may have been one of these that can't be.
@@ -1018,10 +1020,10 @@ impl Client {
         world.cars.iter_mut().for_each(|b| b.s -= base);
         world.heavers.clear();
         world.heavers.extend(self.busy.iter().map(|w| sim::Walker { s: w.s - base, ..*w }));
-        // Nobody is punched where cars don't touch either.
-        let touch = self.room.as_ref().is_some_and(|r| r.setup.contact);
+        // Nobody is punched where cars don't touch either, or while they play in the casino.
+        let touch = |id: u8| self.room.as_ref().is_some_and(|r| r.setup.contact && !r.is_seated(id));
         world.people.clear();
-        world.people.extend(self.people.iter().filter(|_| touch).map(|(id, w)| (*id, sim::Walker { s: w.s - base, ..*w })));
+        world.people.extend(self.people.iter().filter(|(id, _)| touch(*id)).map(|(id, w)| (*id, sim::Walker { s: w.s - base, ..*w })));
         world.driven.clone_from(&self.driven);
         world.driven.iter_mut().for_each(|d| d.body.s -= base);
         let mut rivals = self.rivals.clone();

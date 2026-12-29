@@ -9,6 +9,9 @@ pub mod caller;
 pub mod drivers;
 pub mod tricks;
 
+/// A place on the windshield of the Shot Caller, and which way it looks.
+pub use balls::GLASS as SCREEN;
+
 use bevy::prelude::*;
 use sim::CarKind;
 use std::f32::consts::{PI, TAU};
@@ -21,7 +24,8 @@ use crate::{
     lettering::Face,
     livery::{self, ink},
     net::Session,
-    scene::CHROME,
+    panels::racers,
+    scene::{CHROME, DARK},
     settings::Settings,
 };
 
@@ -120,6 +124,13 @@ impl Tube {
         v(w * full(cos.max(0.0)), (low + high) / 2.0 + (high - low) / 2.0 * full(sin), z)
     }
 
+    /// How high its back is that far out of the middle.
+    fn high_at(&self, x: f32, z: f32) -> f32 {
+        let (w, low, high) = (curve(self.wide, z), curve(self.low, z), curve(self.high, z));
+        let cos = (x / w).abs().min(1.0).powf(1.0 / 0.78);
+        (low + high) / 2.0 + (high - low) / 2.0 * (1.0 - cos * cos).sqrt().powf(0.78)
+    }
+
     /// How far out it is at this height, and the same upside down: see `at`.
     fn out(&self, y: f32, z: f32) -> f32 {
         let (w, low, high) = (curve(self.wide, z), curve(self.low, z), curve(self.high, z));
@@ -150,13 +161,52 @@ impl Tube {
     }
 }
 
-/// A low windscreen that bends round the driver. `at` is the height and z of its foot in the
-/// middle. It has no frame, which would lie across the road for whoever sits behind it.
-fn screen(m: &mut Shape, half: f32, at: (f32, f32), tall: f32, glass: Rgb) {
+/// The right half of what the body rises to in front of the dials, so that nothing under their arch is open to the
+/// road. It begins that far ahead, and is as wide as the arch.
+fn rise(m: &mut Shape, hull: &Tube, eye: Vec3, hole: f32, long: f32, color: impl Fn(f32) -> Rgb) {
+    const ROWS: usize = 9;
+    let (wide, (wall, front)) = (racers::across(hole), racers::ARCH);
+    let (wall, front) = (eye.z + wall, eye.z + front);
+    let top = |x: f32| eye.y + racers::crest(x, wide) * 1.02;
+    // From the door to the corner, and from there to the middle.
+    let mut edge: Vec<(f32, f32)> = (0..3).map(|i| (wide, wall + (front - wall) * i as f32 / 3.0)).collect();
+    edge.extend((0..=16).map(|i| (wide * (i as f32 / 16.0 * PI / 2.0).cos().max(0.0), front)));
+    let rows: Vec<Vec<Vec3>> = (0..=ROWS)
+        .map(|row| {
+            let t = row as f32 / ROWS as f32;
+            let up = t * t * (3.0 - 2.0 * t);
+            edge.iter().map(|&(x, z)| {
+                let ahead = long * (1.0 - (x / wide).powi(2)).max(0.0).sqrt() * (1.0 - t);
+                let (here, there) = (hull.high_at(x, z - ahead) - 0.006 * (1.0 - t), hull.high_at(x, z));
+                v(x, here + (top(x) - there).max(0.0) * if ahead > 0.0 { up } else { t }, z - ahead)
+            }).collect()
+        })
+        .collect();
+    m.surface(Surface::Paint);
+    m.skin(&rows, |_, j| Some(color((edge[j].0 + edge[j + 1].0) / 2.0)));
+    // Nobody looks into it from behind.
+    m.surface(Surface::Lit);
+    for pair in edge[3..].windows(2) {
+        let (a, b) = (pair[0].0, pair[1].0);
+        let at = |x: f32, y: f32| v(x, y, front);
+        m.quad(at(b, hull.high_at(b, front)), at(a, hull.high_at(a, front)), at(a, top(a) - 0.004), at(b, top(b) - 0.004), DARK);
+    }
+}
+
+/// Where a windshield stands: on top of the arch and in front of the dials, that far out of the middle and that much
+/// further back than its front edge.
+fn on_the_arch(eye: Vec3, hole: f32, x: f32, back: f32) -> Vec3 {
+    eye + v(x, racers::crest(x, racers::across(hole)) * 1.02 - 0.010, racers::ARCH.1 + 0.010 + back) - Vec3::X * eye.x
+}
+
+/// A low windscreen that bends round the dials. It has no frame, which would lie across the road for whoever sits behind it.
+fn screen(m: &mut Shape, eye: Vec3, hole: f32, tall: f32, glass: Rgb) {
     const PARTS: i32 = 10;
     let point = |i: i32, up: f32| {
         let a = i as f32 / PARTS as f32 * 1.25;
-        v(a.sin() * half * (1.0 - up * 0.12) / 0.95, at.0 + up * tall, at.1 + (1.0 - a.cos()) * half * 1.3 + up * 0.17)
+        let foot = on_the_arch(eye, hole, a.sin() * racers::across(hole) * 0.96, (1.0 - a.cos()) * 0.17);
+        let up = up * tall * (1.0 - 0.45 * (a / 1.25).powi(2));
+        foot + v(-foot.x * up * 0.5, up, up * 0.62)
     };
     for i in 0..PARTS {
         let (a, b, c, d) = (point(i, 0.0), point(i + 1, 0.0), point(i + 1, 1.0), point(i, 1.0));

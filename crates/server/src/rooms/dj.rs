@@ -1,6 +1,6 @@
 //! What DJ Mulligan plays at the mall. See `protocol::dj`.
 
-use protocol::dj::{Show, Wish};
+use protocol::dj::{Favor, Show, Wish};
 
 use super::*;
 
@@ -17,6 +17,13 @@ impl Party {
         let plays = self.seats.iter().any(|s| s.id == player && s.playing);
         let taken = plays && !self.closing && self.dj.as_mut().is_some_and(|dj| dj.ask(Wish { song, player }));
         (!taken).then_some(Notice::NotNow)
+    }
+
+    /// Whoever gives it pays once they see it in `Show::tip`, so a refusal costs nothing.
+    pub(super) fn tip_dj(&mut self, player: u8, favor: Favor) -> Option<Notice> {
+        let now = self.step_now().filter(|_| !self.closing && self.seats.iter().any(|s| s.id == player && s.playing));
+        let taken = now.is_some_and(|now| self.dj.as_mut().is_some_and(|dj| dj.take(now, player, favor)));
+        (!taken).then_some(Notice::NoTip)
     }
 
     /// Begins, goes on to the next song and ends with the meet. Whether anything changed.

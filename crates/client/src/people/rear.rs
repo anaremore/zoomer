@@ -86,8 +86,8 @@ pub fn pedal(cabin: Cabin, which: usize) -> Shape {
     m
 }
 
-/// In the car's own space, without the pedals, which move.
-pub fn build(cabin: Cabin, paint: Rgb, driver: &Weight) -> Shape {
+/// In the car's own space, without the pedals, which move. Only `within` one sees the posts from their other side.
+pub fn build(cabin: Cabin, paint: Rgb, within: bool, driver: &Weight) -> Shape {
     let kind = cabin.kind;
     let mut m = Shape::new();
     if kind.is_bike() || kind == CarKind::GolfCart {
@@ -129,7 +129,7 @@ pub fn build(cabin: Cabin, paint: Rgb, driver: &Weight) -> Shape {
     if let Some(top) = cabin.top() {
         shelf(&mut m, &top, garage::hollow(cabin).map_or(0.0, |h| h.2), eye.y + EDGE + 0.031, shade(shell, 1.28));
     }
-    if let Some(top) = fleet::windows(kind) {
+    if let Some(top) = fleet::windows(kind).filter(|_| within) {
         // The posts, which are left out in front of the driver.
         top.lining(&mut m, eye.z + 0.20, shade(shell, 1.1));
     }
