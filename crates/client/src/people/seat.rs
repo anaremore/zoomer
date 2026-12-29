@@ -453,6 +453,40 @@ impl Seat {
         self.wheel + Vec3::Z * self.rim.map_or(0.0, |rim| rim.near)
     }
 
+    /// The wheel when it is straight.
+    fn stands(&self) -> Transform {
+        Transform::from_translation(self.hub()).with_rotation(self.rim.map_or(stands(), |rim| rim.turned(0.0)))
+    }
+
+    /// What it turns on, from its middle to where that goes into something else. Others see the wheel closer to the driver
+    /// than it is for them, and lying flatter, so it bends on the way.
+    fn shaft(&self, to: Vec3) -> Shape {
+        const PARTS: usize = 8;
+        const SIDES: usize = 12;
+        let from = self.stands();
+        let bend = from.transform_point(Vec3::Z * -0.55 * from.translation.distance(to));
+        let rows: Vec<Vec<Vec3>> = (0..=PARTS)
+            .map(|i| {
+                let t = i as f32 / PARTS as f32;
+                let (a, b) = (from.translation.lerp(bend, t), bend.lerp(to, t));
+                let (at, up) = (a.lerp(b, t), Vec3::X.cross(b - a).normalize());
+                (0..=SIDES).map(|k| {
+                    let (sin, cos) = (k as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+                    at + (Vec3::X * cos + up * sin) * (0.028 - 0.005 * t)
+                }).collect()
+            })
+            .collect();
+        let mut m = Shape::new();
+        m.indoors().skin(&rows, |_, _| Some(DARK));
+        m
+    }
+
+    /// Where it meets the column the driver has in front of them, and not right below the wheel of someone short.
+    fn column(&self, kind: CarKind) -> Vec3 {
+        let near = |far: &f32| garage::column(kind, *far).z < self.hub().z - 0.13;
+        garage::column(kind, [0.11, 0.14, 0.17, 0.20].into_iter().find(near).unwrap_or(0.23))
+    }
+
     /// Which way that runs there, from the last finger to the thumb.
     fn along(&self, side: f32) -> Vec3 {
         if let Some((kind, stance)) = self.bike {
@@ -1322,9 +1356,21 @@ fn detailed(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat) -> Shape {
     trim::finish(&mut m, kind, usual, wear);
     m.add(&garage::looked_into(cabin, trim::paint(wear, cabin.paint)), Transform::IDENTITY);
     if seat.rim.is_none() {
-        m.add(&wheels::bare(cabin), Transform::from_translation(seat.hub()).with_rotation(stands()));
+        m.add(&wheels::bare(cabin), seat.stands());
     }
+    m.add(&seat.shaft(seat.column(kind)), Transform::IDENTITY);
     m
+}
+
+/// Where the steering column of the simple dashboard ends, a little way into it.
+fn onto(cabin: Cabin, seat: &Seat) -> Vec3 {
+    let Vec3 { x, y, z } = seat.hub();
+    let (high, face) = match garage::hollow(cabin) {
+        Some((_, front, _)) => (room(cabin.kind).belt - 0.07, (seat.wheel.z - 0.1).min(front + 0.55) - 0.06),
+        // The cart brings its own.
+        None => (0.86, -0.53),
+    };
+    Vec3::new(x, (y - 0.06).min(high), face.min(z - 0.12))
 }
 
 fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> Shape {
@@ -1379,8 +1425,8 @@ fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> S
         wheel.ring(Vec3::ZERO, WHEEL, 0.017, 0x1D1830);
         wheel.cube(Vec3::ZERO, Vec3::new(WHEEL * 2.0, 0.035, 0.015), CHROME);
     }
-    wheel.cube(Vec3::Z * -0.12, Vec3::new(0.05, 0.05, 0.24), DARK);
-    m.add(&wheel, Transform::from_translation(seat.hub()).with_rotation(seat.rim.map_or(stands(), |rim| rim.turned(0.0))));
+    m.add(&wheel, seat.stands());
+    m.indoors().add(&seat.shaft(onto(cabin, seat)), Transform::IDENTITY);
     m
 }
 
@@ -1783,6 +1829,52 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.iter().step_by((bad.len() / 60).max(1)).cloned().collect::<Vec<_>>().join("\n"));
+    }
+
+    /// Every wheel is on a column that goes straight on from it, more or less, and nobody's legs are in its way.
+    #[test]
+    fn wheels_are_on_something() {
+        let mut bad = Vec::new();
+        for kind in (0..20).map(CarKind::from_index).filter(|k| !k.is_bike()) {
+            for (n, who) in (0..cast::CAST.len()).map(cast::look).enumerate() {
+                let (frame, limbs) = parts::handy(&who);
+                for (what, seat) in [("driver", out_there(kind.into(), &who)), ("stranger", sitting(kind, &who, false))] {
+                    let from = seat.stands();
+                    for (where_to, to) in [("column", seat.column(kind)), ("dashboard", onto(kind.into(), &seat))] {
+                        let way = to - from.translation;
+                        let bend = way.angle_between(from.rotation * Vec3::NEG_Z).to_degrees();
+                        if n == 0 {
+                            println!("{kind:?} {what} {where_to}: {:.2} m, {bend:.0} degrees", way.length());
+                        }
+                        // The large ones of a bus and a truck lie almost flat.
+                        if bend > if kind == CarKind::Bus || kind == CarKind::Truck { 55.0 } else { 40.0 } {
+                            bad.push(format!("{kind:?} {n} {what} {where_to}: bent by {bend:.0} degrees"));
+                        }
+                        let shaft = walls(&seat.shaft(to), Vec3::ZERO);
+                        let mut held = seat;
+                        for turned in [0.0f32, 7.8, -7.8] {
+                            if seat.rim.is_some() {
+                                (held.grip, held.pose) = (Grip::default(), seat.rest);
+                                for i in 1..=120 {
+                                    held.grip.step(turned * i as f32 / 120.0, [false; 2], 1.0 / 60.0);
+                                }
+                                held.hold(&frame);
+                                if held.pedals.is_some() {
+                                    held.tread(&frame);
+                                }
+                            }
+                            let places = held.pose.places(&frame);
+                            for joint in Joint::ALL {
+                                if let Some(p) = hits(&edges(&limbs[joint as usize], held.place * places[joint as usize]), &shaft) {
+                                    bad.push(format!("{kind:?} {n} {what} {where_to} {turned}: {joint:?} at {p:.2}"));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.join("\n"));
     }
 
     /// Nobody twitches: from one moment to the next nothing of an arm gets far, however fast the wheel is turned.

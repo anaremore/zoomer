@@ -72,7 +72,9 @@ fn body(paint: Rgb) -> Shape {
         let on = |(x, z): (f32, f32)| v(x, curve(HULL.high, z) - x * x * 0.9, z);
         m.bar(on(pair[0]), on(pair[1]), 0.022, 6, 0x8A5A34);
     }
-    screen(&mut m, 0.26, (0.655, -0.40), 0.17, GLASS);
+    // The stripe runs up to the dials.
+    rise(&mut m, &HULL, v(0.0, 0.94, 0.26), hollow.0, 0.34, |x| if x < 0.093 { CREAM } else { paint });
+    screen(&mut m, v(0.0, 0.94, 0.26), hollow.0, 0.115, GLASS);
     mirror(&mut m, v(0.42, 0.80, -0.32), paint);
     m.rod(v(0.27, 0.66, -0.32), v(0.40, 0.79, -0.32), 0.010, 4, CHROME);
     // Lamps for the road home, on little stalks.
@@ -116,7 +118,7 @@ fn body(paint: Rgb) -> Shape {
     HULL.wear(&mut m, &livery::roundel("6", 0.145, Face::Deco, (PAINT, PINE)), (0.46, -0.60), livery::FIELD);
     HULL.wear(&mut m, &livery::line(Face::Script, "Bogetta", 0.105, 0.70, ink(paint, PINE, CREAM)), (0.46, 0.16), livery::WORDS);
     // A cap for fuel, or for olive oil.
-    m.lathe(v(-0.17, 0.60, -0.62), &[(0.05, 0.0), (0.05, 0.03), (0.0, 0.035)], 10, |_| CHROME);
+    m.lathe(v(-0.17, HULL.high_at(0.17, -1.06) - 0.018, -1.06), &[(0.05, 0.0), (0.05, 0.03), (0.0, 0.035)], 10, |_| CHROME);
     for x in [-0.09, 0.09] {
         crate::plate::holder(&mut m, v(x, 0.50, 1.50), PLATE, 1.0);
     }

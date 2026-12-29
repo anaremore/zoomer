@@ -332,6 +332,11 @@ pub fn steering(kind: CarKind) -> Vec3 {
     v(0.0, -0.170 - r * 1.18, -0.46)
 }
 
+/// A place on the column behind it, in the car's own space.
+pub fn column(kind: CarKind, far: f32) -> Vec3 {
+    fit(kind).eye + steering(kind) + Quat::from_rotation_x(-TILT) * v(0.0, 0.0, -far)
+}
+
 /// The inside of the car as the driver sees it, without anything that moves.
 /// Measured from the driver's eyes, like everything else in here.
 pub fn cabin(cabin: impl Into<Cabin>, paint: Rgb) -> Shape {
@@ -512,12 +517,16 @@ fn built(cabin: Cabin, paint: Rgb, within: bool) -> (Shape, usize) {
         let panes = panes(cabin, w);
         let front = if open { front } else { panes.ahead(panels::DECK).max(panes.ahead(panes.belt)) };
         panels::build(&mut m, cabin, paint, (middle, if panes.has_ends() { panes.wide(panes.belt.min(panels::DECK)) } else { w }, front));
-        panels::closed(&mut m, cabin, paint, middle, &panes);
+        panels::closed(&mut m, cabin, middle, &panes);
         let mut all: Vec<_> = m.take(|_| true);
         for (way, out) in panes.planes(middle) {
             all = kept(all, way, out);
         }
         all.iter().for_each(|f| m.put(f));
+    }
+    if within && !kind.is_bike() {
+        // Others see the wheel somewhere else, see `seat`.
+        m.rod(column(kind, 0.02) - eye, column(kind, 0.09) - eye, 0.024, 12, crate::scene::DARK);
     }
     let dashboard = m.count();
     let corner = roof(cabin).filter(|_| within).map(|((w, front, _), y)| v(w, y, front));

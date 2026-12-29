@@ -4,12 +4,25 @@ use super::{BRASS, CREAM, Colors, FRONT, ICE, Place, Visor, craft::{arch, knob, 
 use crate::{art::{Rgb, Shape}, scene::CHROME, signs::{Face, bolts}};
 use bevy::prelude::*;
 
+/// The arch over the dials from the eyes: how high its edge is, that far out of the middle. Where the wall under it
+/// is, and where it ends, is what the bodies of these two rise up to.
+pub fn crest(x: f32, wide: f32) -> f32 {
+    -0.262 + 0.125 * arch(x / wide, 0.7)
+}
+
+pub const ARCH: (f32, f32) = (FRONT, -0.88);
+
+/// Half its width. It stays between the sides of the hole in the body, and what rises to it off the number on them.
+pub fn across(hole: f32) -> f32 {
+    hole - 0.010
+}
+
 fn cowl(m: &mut Shape, p: &Place, number: (Face, &str), rim: Rgb) {
     let shell = p.it.shell;
-    let wide = p.w.min(0.46);
-    let visor = Visor { low: -0.262, wall: FRONT, out: 0.008, front: -0.88, thick: 0.007, colors: [shade(p.paint, 0.90), p.paint, shade(p.paint, 1.06)] };
+    let wide = across(crate::garage::hollow(p.cabin).map_or(p.w, |h| h.0));
+    let visor = Visor { low: -0.262, wall: FRONT, out: 0.008, front: ARCH.1, thick: 0.007, colors: [shade(p.paint, 0.90), p.paint, shade(p.paint, 1.06)] };
     for (from, to) in [(-wide, 0.0), (0.0, wide)] {
-        visor.draw(m, (from, to), 14, |x| -0.262 + 0.125 * arch(x / wide, 0.7));
+        visor.draw(m, (from, to), 14, |x| crest(x, wide));
     }
     // A plate of its own for what is to be read, with its number standing on it.
     plate(m, v(0.0, -0.200, FRONT), (Vec2::new(0.200, 0.052), 0.030), 0.0035, 0.001, shell);
@@ -31,7 +44,7 @@ fn levers(m: &mut Shape, ups: &[bool], step: f32, metal: Rgb, tip: Rgb) {
     }
 }
 
-pub fn albatross(m: &mut Shape, p: &Place) {
+pub(super) fn albatross(m: &mut Shape, p: &Place) {
     let shell = p.it.shell;
     p.body(m, &Colors { top: shade(shell, 1.12), edge: shade(shell, 1.30), band: p.paint, low: shade(shell, 0.90) });
     p.column(m, shade(shell, 0.72), CHROME);
@@ -52,7 +65,7 @@ pub fn albatross(m: &mut Shape, p: &Place) {
     }
 }
 
-pub fn bogetta(m: &mut Shape, p: &Place) {
+pub(super) fn bogetta(m: &mut Shape, p: &Place) {
     let shell = p.it.shell;
     p.body(m, &Colors { top: shade(p.paint, 0.86), edge: shade(p.paint, 0.98), band: BRASS, low: shade(shell, 0.94) });
     p.column(m, shade(shell, 0.72), CHROME);
