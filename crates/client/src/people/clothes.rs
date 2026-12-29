@@ -942,7 +942,8 @@ fn robe(kit: &mut Kit, cloth: Cloth) {
     for (thigh, .., side) in LEGS {
         // As far as the outside, and over the other half in the middle.
         let ring = |y: f32, out: f32, over: f32| {
-            let deep = w.1.max(f.leg_radius) + out - flat;
+            // With a belly there is less behind than in front, but never less than a leg.
+            let deep = (w.1 - flat).max(f.leg_radius + flat) + out;
             hoop(y, (w.0 + out + over) / 2.0, deep).aside(side * ((w.0 + out - over) / 2.0 - hip)).back(-flat - side * 0.006)
         };
         let rows = [ring(low, 0.052, 0.040), ring(low, 0.062, 0.050), ring(low + 0.026, 0.062, 0.050), ring(low + 0.028, 0.057, 0.045), ring(-0.10, 0.036, 0.028), ring(-0.02, 0.012, 0.012), ring(0.02, -0.04, -0.03)];

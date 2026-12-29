@@ -502,7 +502,10 @@ pub fn shorts(kit: &mut Kit, color: Rgb, _: Rgb) {
     let (len, r, w) = (kit.frame.thigh, kit.frame.leg_radius, kit.frame.waist);
     // No buckle, as he never tucks his shirt in.
     let seat = [(-0.12, w.0 * 0.5 + r * 0.7, r), (-0.05, w.0 + 0.012, w.1 + 0.012), (0.004, w.0 + 0.016, w.1 + 0.016), (0.008, w.0 + 0.020, w.1 + 0.020), (0.034, w.0 + 0.020, w.1 + 0.020)];
-    soft(kit.limb(Joint::Hips), &seat.map(|(y, x, z)| (y, x, z, 0.0, 0.0)), 16, 0.0, |row, _| if row > 1 { dim(color, 0.80) } else { color });
+    // A belly is in front, and the back is flat.
+    let flat = super::fine::behind(kit);
+    let seat = seat.map(|(y, x, z)| if y < -0.1 { (y, x, z, 0.0, 0.0) } else { (y, x, z - flat, -flat, 0.0) });
+    soft(kit.limb(Joint::Hips), &seat, 16, 0.0, |row, _| if row > 1 { dim(color, 0.80) } else { color });
     let cuff = dim(color, 0.88);
     for (leg, _, _, side) in LEGS {
         let m = kit.limb(leg);
