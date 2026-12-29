@@ -750,3 +750,112 @@ fn nobody_looks_into_an_open_end() {
     }
     look_at_all(jobs);
 }
+
+/// Parts of something that touch none of the rest, and how far they are from it. Nearly touching counts, too.
+fn loose(shape: &Shape) -> Vec<(Vec3, Vec3, f32, usize)> {
+    const STEP: f32 = 0.012;
+    const NEAR: f32 = 0.018;
+    let all: Vec<Facet> = shape.clone().take(|_| true);
+    let mut group: Vec<usize> = (0..all.len()).collect();
+    fn top(group: &mut [usize], mut i: usize) -> usize {
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
+    let mut join = |a: usize, b: usize| {
+        let (a, b) = (top(&mut group, a), top(&mut group, b));
+        group[a.max(b)] = a.min(b);
+    };
+    let mut corners: HashMap<IVec3, usize> = HashMap::new();
+    for (i, f) in all.iter().enumerate() {
+        for p in f.at {
+            join(i, *corners.entry((p * 2000.0).round().as_ivec3()).or_insert(i));
+        }
+    }
+    let mut cells: HashMap<IVec3, Vec<(Vec3, usize)>> = HashMap::new();
+    let cell = |p: Vec3| (p / NEAR).floor().as_ivec3();
+    let around = || (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| IVec3::new(x, y, z))));
+    for (i, f) in all.iter().enumerate() {
+        let [a, b, c] = f.at;
+        let n = ((a.distance(b).max(a.distance(c)).max(b.distance(c)) / STEP).ceil() as usize).max(1);
+        for u in 0..=n {
+            for w in 0..=n - u {
+                let p = a + (b - a) * (u as f32 / n as f32) + (c - a) * (w as f32 / n as f32);
+                for by in around() {
+                    for (q, k) in cells.get(&(cell(p) + by)).into_iter().flatten() {
+                        if q.distance_squared(p) < NEAR * NEAR {
+                            join(i, *k);
+                        }
+                    }
+                }
+                let here = cells.entry(cell(p)).or_default();
+                if !here.iter().any(|(q, k)| *k == i || q.distance_squared(p) < 1e-6) {
+                    here.push((p, i));
+                }
+            }
+        }
+    }
+    let mut parts: HashMap<usize, (Vec3, Vec3, usize)> = HashMap::new();
+    for (i, f) in all.iter().enumerate() {
+        let it = parts.entry(top(&mut group, i)).or_insert((Vec3::MAX, Vec3::MIN, 0));
+        f.at.iter().for_each(|p| (it.0, it.1) = (it.0.min(*p), it.1.max(*p)));
+        it.2 += 1;
+    }
+    let most = parts.iter().max_by(|a, b| (a.1.1 - a.1.0).length().total_cmp(&(b.1.1 - b.1.0).length())).map(|(k, _)| *k);
+    let points: Vec<(Vec3, usize)> = cells.into_values().flatten().map(|(p, i)| (p, top(&mut group, i))).collect();
+    let mut list: Vec<_> = parts.into_iter().filter(|(k, _)| Some(*k) != most).map(|(k, (low, high, n))| {
+        let own: Vec<Vec3> = points.iter().filter(|p| p.1 == k).map(|p| p.0).step_by(3).collect();
+        let far = points.iter().filter(|p| p.1 != k && p.0.cmpgt(low - 0.4).all() && p.0.cmplt(high + 0.4).all()).map(|(p, _)| own.iter().map(|q| q.distance_squared(*p)).fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
+        ((low + high) / 2.0, high - low, far.sqrt().min(9.0), n)
+    }).collect();
+    list.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
+    list
+}
+
+/// Nothing of a car, or of what is bought for one, hangs in the air.
+#[test]
+#[ignore = "by hand, after changes to what things look like"]
+fn nothing_hangs_in_the_air() {
+    let mut jobs: Vec<Job> = Vec::new();
+    fn tell(name: &str, m: &Shape) -> usize {
+        let found = loose(m);
+        for (at, size, far, n) in &found {
+            println!("{name}: at {at:.3} size {size:.3} gap {:.0} mm, {n} faces", far * 1000.0);
+        }
+        found.len()
+    }
+    fn whole(kind: CarKind, on: Outfit) -> Shape {
+        let paint = garage::paint(kind);
+        let mut m = trim::whole(kind, paint, on.wear);
+        m.add(&seat::occupied(kind, paint, &on.driver, on.wear), Transform::IDENTITY);
+        m.add(&Plate::default().shape(kind, on.wear), Transform::IDENTITY);
+        if let Some(sound) = on.wear.sound() {
+            m.add(&crate::speakers::boxes(kind, sound), Transform::IDENTITY);
+        }
+        if let Some(doll) = on.wear.buddy() {
+            m.add(&doll.figure(&Cast::default(), &Feel::default()), Transform::from_translation(epic::stand(kind)));
+        }
+        if let Some(doll) = on.wear.bobble() {
+            m.add(&doll.figure(&Cast::default(), &Feel::default()), epic::dash(kind, false));
+        }
+        m
+    }
+    for kind in kinds() {
+        jobs.push(Box::new(move || tell(&format!("{kind:?}"), &whole(kind, Outfit { driver: Character::default(), wear: Wear::default() }))));
+        for item in ITEMS.iter().filter(|i| matches!(i.shelf(), Shelf::Wheels | Shelf::Plate | Shelf::Buddy | Shelf::Bobble | Shelf::Sound)) {
+            jobs.push(Box::new(move || tell(&format!("{kind:?} {}", item.key), &whole(kind, wearing(item)))));
+        }
+    }
+    for (kind, n) in [(sim::Kind::Car, rides::STYLES), (sim::Kind::Van, rides::STYLES), (sim::Kind::Truck, rides::STYLES), (sim::Kind::Taxi, 1)] {
+        for style in (0..n).chain(sim::studio::PROP..sim::studio::PROP + rides::PROPS) {
+            jobs.push(Box::new(move || tell(&format!("road {kind:?} {style}"), &rides::shape(kind, style))));
+            jobs.push(Box::new(move || tell(&format!("taken {kind:?} {style}"), &taken(kind, style, None)[0].0)));
+        }
+    }
+    for style in 0..crew::STYLES {
+        jobs.push(Box::new(move || tell(&format!("club {style}"), &taken(sim::Kind::Car, 0, Some(style))[0].0)));
+    }
+    look_at_all(jobs);
+}
