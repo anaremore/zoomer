@@ -58,11 +58,13 @@ impl std::fmt::Display for Source {
     }
 }
 
-/// One song that everybody at the mall hears at once: which of `protocol::dj::SONGS`, and when it began.
+/// What everybody at the mall hears at once: which of `protocol::dj::SONGS`, or none while he is quiet, and when it began.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cue {
-    pub song: u8,
+    pub song: Option<u8>,
     pub began: Instant,
+    /// Somebody has tipped him, so what was on ends there and then.
+    pub cut: bool,
 }
 
 /// What to play, what the course would have, and maybe exactly which song.
@@ -155,6 +157,10 @@ impl Folder {
 
 const EXTENSIONS: [&str; 4] = ["ogg", "mp3", "wav", "flac"];
 const CROSSFADE_SECONDS: f32 = 2.0;
+/// Where a song is cut off: too short to hear two at once, and long enough not to click.
+const CUT_SECONDS: f32 = 0.25;
+/// Seconds into a song from which on it doesn't begin at its beginning.
+const LATE: f32 = 0.5;
 /// How long it may be silent between two songs that are played for everybody.
 const PATIENCE: Duration = Duration::from_secs(4);
 
@@ -190,8 +196,9 @@ pub fn run(folders: Receiver<Order>, mut out: Producer<[f32; 2]>, rate: Arc<Atom
             Ok((folder, course, cue)) => {
                 jukebox.switch_to(folder, course, cue);
                 beat.set_own(cue.is_some() && jukebox.cue.is_none());
-                // A sting begins at once, with a beat of its own.
-                if folder == Folder::Finish && jukebox.folder == Some(folder) {
+                // A sting begins at once, with a beat of its own. And nobody hears one while the DJ is quiet.
+                let anew = jukebox.cue.is_some_and(|cue| cue.cut || cue.song.is_none());
+                if anew || folder == Folder::Finish && jukebox.folder == Some(folder) {
                     listener.forget();
                 }
             }
@@ -235,6 +242,8 @@ struct Deck {
     track: Track,
     fade: f32,
     leaving: bool,
+    /// Seconds that it takes to go.
+    goes: f32,
 }
 
 impl Jukebox {
@@ -282,8 +291,13 @@ impl Jukebox {
     pub fn switch_to(&mut self, mut folder: Folder, course: Folder, cue: Option<Cue>) {
         let mut files = self.scan(folder);
         // Whoever has music of their own there hears that.
-        let asked = cue.and_then(|cue| Some((cue, files.iter().find(|s| s.is_song(cue.song))?.clone())));
+        let asked = cue.and_then(|cue| Some((cue, match cue.song {
+            Some(song) => Some(files.iter().find(|s| s.is_song(song))?.clone()),
+            None => (0..protocol::dj::SONGS.len() as u8).any(|song| files.iter().any(|s| s.is_song(song))).then_some(None)?,
+        })));
         let new = asked.as_ref().is_some_and(|(cue, _)| self.cue.is_none_or(|old| old.song != cue.song));
+        // Whoever only comes in now has heard nothing of what was cut off.
+        let cut = new && self.cue.is_some() && self.folder == Some(folder) && cue.is_some_and(|cue| cue.cut);
         (self.cue, self.over) = (asked.as_ref().map(|a| a.0), None);
         while let (true, Some(other)) = (files.is_empty(), folder.instead(course)) {
             folder = other;
@@ -303,7 +317,7 @@ impl Jukebox {
             return;
         }
         for deck in &mut self.decks {
-            deck.leaving = true;
+            (deck.leaving, deck.goes) = (true, if cut { CUT_SECONDS } else { deck.goes });
         }
         // Flicking through screens quickly must not stack up tracks.
         while self.decks.len() > 2 {
@@ -313,10 +327,12 @@ impl Jukebox {
         let quiet = self.decks.is_empty() || matches!(folder, Folder::Finish | Folder::PartyWinner | Folder::Bunker | Folder::Jackpot);
         let fade = if quiet { 1.0 } else { 0.0 };
         match asked {
-            Some((cue, source)) => {
-                self.bag.clear();
-                self.open(source, fade, cue.began.elapsed().as_secs_f32());
+            Some((cue, Some(source))) => {
+                let from = cue.began.elapsed().as_secs_f32();
+                // From its very first note, if the news of it was quick.
+                self.open(source, if cut && from <= LATE { 1.0 } else { fade }, from);
             }
+            Some((_, None)) => {}
             None => self.next(fade),
         }
     }
@@ -335,7 +351,7 @@ impl Jukebox {
             Ok(track) => {
                 info!("music: {source}");
                 self.last = Some(source);
-                self.decks.push(Deck { track, fade, leaving: false });
+                self.decks.push(Deck { track, fade, leaving: false, goes: CROSSFADE_SECONDS });
                 true
             }
             Err(error) => {
@@ -372,8 +388,8 @@ impl Jukebox {
             return false;
         }
         out.fill([0.0; 2]);
-        let step = 1.0 / (CROSSFADE_SECONDS * rate);
         for deck in &mut self.decks {
+            let step = 1.0 / (if deck.leaving { deck.goes } else { CROSSFADE_SECONDS } * rate);
             for frame in out.iter_mut() {
                 let Some(sample) = deck.track.tick(rate) else { break };
                 deck.fade = (deck.fade + if deck.leaving { -step } else { step }).clamp(0.0, 1.0);
@@ -445,7 +461,7 @@ impl Track {
         let decoder = symphonia::default::get_codecs()
             .make_audio_decoder(params, &AudioDecoderOptions::default())
             .map_err(|e| e.to_string())?;
-        if from > 0.5 && let Some(time) = Time::try_from_secs_f64(from.into()) {
+        if from > LATE && let Some(time) = Time::try_from_secs_f64(from.into()) {
             // If it can't, it begins at the beginning.
             let _ = reader.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(id) });
         }

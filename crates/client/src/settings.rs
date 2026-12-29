@@ -192,6 +192,8 @@ pub struct Settings {
     pub style_points: u32,
     /// How many of them lie on a table in the casino, which the shop can't have. Never saved.
     pub on_table: u32,
+    /// And how many DJ Mulligan is offered while he hasn't said yes. Never saved either.
+    pub tipping: u32,
     /// How it goes in the casino, and whether there are cards in it at all.
     pub evening: Evening,
     pub cards: bool,
@@ -320,6 +322,7 @@ impl Default for Settings {
             unlocked: Vec::new(),
             style_points: 0,
             on_table: 0,
+            tipping: 0,
             evening: Evening::default(),
             odd_job: 0,
             cards: true,
@@ -609,7 +612,7 @@ impl Settings {
 
     /// Style points that don't lie on a table.
     pub fn spendable(&self) -> u32 {
-        self.style_points.saturating_sub(self.on_table)
+        self.style_points.saturating_sub(self.on_table).saturating_sub(self.tipping)
     }
 
     /// Pays for a car with style points. Returns false, and takes nothing, if they can't.
@@ -1261,6 +1264,7 @@ mod tests {
             unlocked: vec![CarKind::Taxi],
             style_points: 20_000_001,
             on_table: 0,
+            tipping: 0,
             evening: Evening::from_text("1798000000 1797000000 850"),
             odd_job: 20_813,
             cards: false,
