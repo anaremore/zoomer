@@ -121,8 +121,8 @@ struct Sound {
     link: Option<SyncCell<Link>>,
     rng: Noise,
     folder: Option<Folder>,
-    /// Which song everybody hears.
-    song: Option<u8>,
+    /// Which song everybody hears, if the DJ has a say in it, and none while he is quiet.
+    song: Option<Option<u8>>,
     count: Option<u32>,
     /// Seconds until each kind of contact may be heard again.
     rest: [f32; 5],
