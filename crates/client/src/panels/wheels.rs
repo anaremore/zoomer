@@ -1,4 +1,4 @@
-//! Steering wheels as their drivers see them, and the hands and arms that hold them. Each faces +z around its own middle.
+//! Steering wheels as their drivers see them. Each faces +z around its own middle.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -10,7 +10,6 @@ use crate::{
     art::{Rgb, Shape},
     cabins::{Cabin, Make},
     garage,
-    people::Arms,
     scene::CHROME,
 };
 
@@ -99,7 +98,6 @@ fn hoop(m: &mut Shape, r: f32, thick: impl Fn(f32) -> f32, (from, to): (f32, f32
     m.skin(&rows, |_, i| Some(color(from + (to - from) * (i as f32 + 0.5) / steps as f32)));
 }
 
-/// Without the hands of whoever looks at it, see `grips`.
 pub fn bare(cabin: impl Into<Cabin>) -> Shape {
     let cabin = cabin.into();
     let r = garage::wheel_radius(cabin.kind);
@@ -113,57 +111,6 @@ pub fn bare(cabin: impl Into<Cabin>) -> Shape {
     // Shows which way is up: a band around the rim and no block on it, as that is right below the dials.
     hoop(&mut m, r, |_| it.thick * 1.16, (FRAC_PI_2 - 0.085, FRAC_PI_2 + 0.085), 3, |_| it.mark);
     spokes(&mut m, r, &it);
-    m
-}
-
-/// One hand around the rim, measured from the middle of the wheel.
-pub fn grips(cabin: impl Into<Cabin>, side: f32, color: Rgb) -> Shape {
-    let cabin = cabin.into();
-    let mut m = Shape::new();
-    m.indoors();
-    hand(&mut m, garage::hand(cabin.kind, side), side, style(cabin).thick, color);
-    m
-}
-
-/// What a hand does that is not on the wheel.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Shows {
-    Open,
-    Fist,
-    Thumb,
-    Finger,
-}
-
-impl Shows {
-    pub const ALL: [Shows; 4] = [Shows::Open, Shows::Fist, Shows::Thumb, Shows::Finger];
-}
-
-/// The same hand in the air. The wrist is at the origin, the fingers go down, the thumb is in front and the palm faces in.
-pub fn free(shows: Shows, side: f32, color: Rgb) -> Shape {
-    let mut m = Shape::new();
-    m.indoors();
-    let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
-    let dark = shade(color, 0.86);
-    m.sphere(p(0.0, -0.046, 0.002), v(0.017, 0.050, 0.041), (6, 8), |_, _| color);
-    for i in 0..4 {
-        let z = -0.028 + i as f32 * 0.0192;
-        let long = [0.92, 1.0, 0.95, 0.78][i];
-        let straight = shows == Shows::Open || shows == Shows::Finger && i == 0;
-        let points = if straight {
-            // A little apart, and never quite flat.
-            let out = z * 0.35;
-            [p(0.002, -0.078, z), p(0.001, -0.078 - 0.044 * long, z + out * 0.6), p(-0.008, -0.078 - 0.078 * long, z + out)]
-        } else {
-            [p(0.006, -0.082, z), p(-0.026, -0.096, z), p(-0.034, -0.062, z)]
-        };
-        finger(&mut m, points, 0.0094, if i % 2 == 0 { color } else { dark });
-    }
-    let thumb = match shows {
-        Shows::Open => [p(-0.004, -0.024, -0.030), p(-0.008, -0.052, -0.056), p(-0.010, -0.080, -0.068)],
-        Shows::Thumb => [p(-0.004, -0.036, -0.026), p(-0.008, -0.042, -0.056), p(-0.006, -0.032, -0.084)],
-        Shows::Fist | Shows::Finger => [p(-0.010, -0.030, -0.034), p(-0.040, -0.058, -0.030), p(-0.046, -0.074, -0.004)],
-    };
-    finger(&mut m, thumb, if shows == Shows::Thumb { 0.0155 } else { 0.0106 }, color);
     m
 }
 
@@ -223,61 +170,4 @@ fn spokes(m: &mut Shape, r: f32, it: &Style) {
             turned(m, v(0.0, 0.0, 0.0145), &[(0.027, 0.0), (0.025, 0.004), (0.0, 0.006)], 22, |_| it.badge);
         }
     }
-}
-
-/// A bent finger through these points.
-fn finger(m: &mut Shape, points: [Vec3; 3], r: f32, color: Rgb) {
-    m.rod(points[0], points[1], r, 6, color).rod(points[1], points[2], r * 0.96, 6, color);
-    m.sphere(points[1], Vec3::splat(r * 1.02), (4, 6), |_, _| color).sphere(points[2], Vec3::splat(r * 0.98), (4, 6), |_, _| color);
-}
-
-/// Closed around the rim: the heel of the hand outside, fingers behind it whose ends come out inside, and the thumb along
-/// the front.
-fn hand(m: &mut Shape, at: Vec3, side: f32, thick: f32, color: Rgb) {
-    let mut it = Shape::new();
-    it.indoors();
-    let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
-    let dark = shade(color, 0.86);
-    let lump = |m: &mut Shape, at: Vec3, half: Vec3, lean: f32| {
-        let mut it = Shape::new();
-        it.indoors().sphere(Vec3::ZERO, half, (6, 8), |_, _| color);
-        it.bend(0, |p| p / (half * half));
-        m.add(&it, Transform::from_translation(at).with_rotation(Quat::from_rotation_z(side * lean)));
-    };
-    // The back of the hand, and the ball of the thumb.
-    lump(&mut it, p(0.019, -0.004, 0.010), v(0.025, 0.043, 0.028), 0.06);
-    lump(&mut it, p(0.004, -0.016, 0.022), v(0.018, 0.030, 0.016), -0.22);
-    for i in 0..4 {
-        let y = 0.027 - i as f32 * 0.0190;
-        let long = [0.92, 1.0, 0.98, 0.86][i];
-        finger(&mut it, [p(0.027, y - 0.004, -0.006), p(0.006, y, -thick - 0.009), p(-0.024 * long, y + 0.001, -0.003)], 0.0094, if i % 2 == 0 { color } else { dark });
-    }
-    finger(&mut it, [p(0.006, 0.000, 0.028), p(-0.004, 0.026, thick + 0.011), p(-0.004, 0.050, thick + 0.006)], 0.0100, color);
-    // As the rim runs where it is.
-    m.add(&it, Transform::from_translation(at).with_rotation(Quat::from_rotation_z((at.y / at.x).atan())));
-}
-
-/// Forearm and sleeve, reaching from the elbow at the origin to a hand at z = -1.
-pub fn arm(look: Arms) -> Shape {
-    let mut m = Shape::new();
-    m.indoors();
-    // From far to near, so that the rows go up as seen from outside.
-    let sleeve = |m: &mut Shape, rings: &[(f32, f32)], color: &dyn Fn(usize) -> Rgb| {
-        const SIDES: usize = 10;
-        let rows: Vec<Vec<Vec3>> = rings.iter().map(|&(z, r)| {
-            (0..=SIDES).map(|i| {
-                let a = (i % SIDES) as f32 / SIDES as f32 * TAU;
-                v(a.cos() * r, a.sin() * r * 0.88, z)
-            }).collect()
-        }).collect();
-        m.skin(&rows, |i, _| Some(color(i)));
-    };
-    sleeve(&mut m, &[(-1.02, 0.0245), (-0.90, 0.0255), (-0.70, 0.0345), (-0.50, 0.040)], &|_| look.forearm);
-    // A cuff one can look into, with a hem.
-    sleeve(&mut m, &[(-0.62, 0.038), (-0.655, 0.046), (-0.655, 0.0515), (-0.600, 0.0530), (-0.600, 0.0500), (0.10, 0.066)], &|i| match i {
-        0 | 1 => shade(look.sleeve, 0.6),
-        2 => shade(look.sleeve, 0.84),
-        _ => look.sleeve,
-    });
-    m
 }

@@ -418,35 +418,53 @@ pub fn limbs(kit: &mut Kit) {
     }
 }
 
+/// What a hand does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shows {
+    Open,
+    /// Around the rim of a wheel or a handlebar.
+    Shut,
+    Fist,
+    Thumb,
+    Finger,
+}
+
+impl Shows {
+    pub const ALL: [Shows; 5] = [Shows::Open, Shows::Shut, Shows::Fist, Shows::Thumb, Shows::Finger];
+}
+
 /// The bare ones.
 pub fn hands(kit: &mut Kit) {
-    let (skin, size, shut) = (kit.skin, palm(&kit.frame), kit.shut);
+    let (skin, size, shows, snug) = (kit.skin, palm(&kit.frame), kit.shows, kit.snug);
     for (.., joint, side) in ARMS {
         if !(kit.gloved == Cover::All || kit.gloved == Cover::Left && side < 0.0) {
-            hand(kit.limb(joint), side, size, shut, [skin; 2]);
+            hand(kit.limb(joint), side, size, (shows, snug), [skin; 2]);
         }
     }
 }
 
 /// A glove and its cuff. The tips of the fingers may have another color.
 pub fn glove(kit: &mut Kit, side: f32, color: Rgb, tips: Rgb) {
-    let (r, size, shut) = (kit.frame.arm_radius, palm(&kit.frame) * if kit.shut { 1.0 } else { 1.08 }, kit.shut);
+    let snug = kit.snug;
+    let (r, size, shows) = (kit.frame.arm_radius, palm(&kit.frame) * if kit.shows == Shows::Open { 1.08 } else { 1.0 }, kit.shows);
     let (.., joint, _) = ARMS[usize::from(side > 0.0)];
     let m = kit.limb(joint);
-    hand(m, side, size, shut, [color, tips]);
+    hand(m, side, size, (shows, snug), [color, tips]);
     sleek(m, &[(-0.016, r * 0.70, r * 0.76, 0.0), (0.004, r * 0.80, r * 0.80, 0.0), (0.030, r * 0.86, r * 0.86, 0.0)], 10, |_, _| color);
 }
 
-/// Palm in and thumb forward. The fingers are bent a little, as they are when nobody thinks of them, or `shut` around a
-/// bar that runs through the hand from the thumb to the last finger, see `BAR`.
-fn hand(m: &mut Shape, side: f32, size: f32, shut: bool, [color, tips]: [Rgb; 2]) {
+/// Palm in and thumb forward. Those of an open hand are bent a little, as they are when nobody thinks of them. Shut ones go
+/// around a bar that runs through the hand from the thumb to the last finger, see `BAR`, and those of a fist around nothing.
+fn hand(m: &mut Shape, side: f32, size: f32, (shows, snug): (Shows, f32), [color, tips]: [Rgb; 2]) {
+    let shut = shows != Shows::Open;
+    let tight = if shows == Shows::Shut { snug } else { 0.66 };
     let mut it = Shape::new();
     // Inward from the back of the hand.
     let p = |inward: f32, y: f32, z: f32| v(-side * inward, y, z);
     // Around the bar: 0 is on the side of the palm that looks inward, and a quarter further it is on that of the wrist.
     let around = |turn: f32, far: f32, z: f32| {
         let (s, c) = turn.to_radians().sin_cos();
-        p(BAR.0 + c * far, BAR.1 + s * far, z)
+        p(BAR.0 + c * far * tight, BAR.1 + s * far * tight, z)
     };
     let palm = if shut {
         [(p(0.0, 0.010, 0.0), 0.030, 0.029), (p(-0.003, -0.022, 0.0), 0.038, 0.024), (p(-0.007, -0.056, 0.0), 0.043, 0.019), (p(-0.002, -0.084, 0.0), 0.042, 0.014)]
@@ -456,7 +474,10 @@ fn hand(m: &mut Shape, side: f32, size: f32, shut: bool, [color, tips]: [Rgb; 2]
     tress(&mut it, &palm, Vec3::X, 8, color);
     for (z, long) in [(-0.0315, 0.94), (-0.0105, 1.08), (0.0110, 1.0), (0.0310, 0.80)] {
         let fat = if z > 0.03 { 0.0102 } else { 0.0118 };
-        let path: Vec<Vec3> = if shut {
+        let points = shows == Shows::Finger && z < -0.03;
+        let path: Vec<Vec3> = if points {
+            vec![p(0.002, -0.066, z), p(0.004, -0.100, z), p(0.004, -0.130, z), p(0.003, -0.152, z)]
+        } else if shut {
             [208.0, 250.0, 295.0, 340.0, 385.0].map(|turn| around(turn, 0.0335, z)).to_vec()
         } else {
             vec![p(0.002, -0.066, z), p(0.004, -0.066 - 0.027 * long, z * 1.04), p(0.022, -0.066 - 0.047 * long, z * 1.02), p(0.043, -0.066 - 0.040 * long, z)]
@@ -466,7 +487,9 @@ fn hand(m: &mut Shape, side: f32, size: f32, shut: bool, [color, tips]: [Rgb; 2]
         tress_by(&mut it, &path, Vec3::X, 5, |row| if row > path.len() / 2 + 1 { tips } else { color });
     }
     // On the other side of the bar, over the first finger.
-    let thumb = if shut {
+    let thumb = if shows == Shows::Thumb {
+        vec![(p(0.002, -0.020, -0.024), 0.017, 0.017), (p(0.010, -0.034, -0.052), 0.0145, 0.0145), (p(0.010, -0.032, -0.078), 0.0145, 0.0145), (p(0.006, -0.026, -0.098), 0.0115, 0.0115)]
+    } else if shut {
         vec![(p(0.000, -0.018, -0.026), 0.015, 0.015), (around(118.0, 0.036, -0.044), 0.0135, 0.0135), (around(65.0, 0.037, -0.047), 0.0125, 0.0125), (around(15.0, 0.040, -0.043), 0.0105, 0.0105)]
     } else {
         vec![(p(0.004, -0.016, -0.026), 0.015, 0.015), (p(0.014, -0.042, -0.047), 0.0135, 0.0135), (p(0.028, -0.066, -0.047), 0.0105, 0.0105)]
@@ -481,6 +504,11 @@ const BAR: (f32, f32) = (0.031, -0.066);
 /// The same for this person and their left (-1) or right (1) hand, from the wrist.
 pub fn bar(frame: &Frame, side: f32) -> Vec3 {
     v(-side * BAR.0, BAR.1, 0.0) * palm(frame)
+}
+
+/// How closely the fingers of somebody who is drawn that large go around the rim of a steering wheel, compared to a handlebar.
+pub fn snug(frame: &Frame, scale: f32) -> f32 {
+    ((0.0190 / (palm(frame) * scale) + 0.0118) / 0.0335).clamp(0.75, 1.0)
 }
 
 /// Larger people have larger hands, but not as much.

@@ -187,7 +187,7 @@ pub fn staff(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     for (i, look) in looks.into_iter().enumerate() {
         let (x, s) = DEALERS[i];
         let spot = commands.spawn((tag.clone(), stand(x, 0.0, s, PI), Visibility::default())).id();
-        let person = rig::spawn(commands, meshes, ink, &Character::from_text(look), spot, 0, None, false);
+        let person = rig::spawn(commands, meshes, ink, &Character::from_text(look), spot, 0, None, false, false);
         commands.entity(person).insert(Dealer { poker: i == 1, cards: 0, dealt: 60.0, over: false, since: 60.0, yaw: 0.0 });
     }
 }

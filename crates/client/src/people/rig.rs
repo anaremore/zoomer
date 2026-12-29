@@ -188,6 +188,11 @@ impl Pose {
 
     /// The same for a leg, whose knee goes up and out. `toes` is how the foot stands.
     pub fn step(&mut self, frame: &Frame, side: f32, to: Vec3, toes: Quat) -> &mut Self {
+        self.tread(frame, side, to, toes, Vec3::new(side * 0.35, 0.3, -1.0))
+    }
+
+    /// The same with the knee going that way.
+    pub fn tread(&mut self, frame: &Frame, side: f32, to: Vec3, toes: Quat, knee: Vec3) -> &mut Self {
         let (thigh, shin, foot) = pick(LEGS, side);
         let hips = self.place(frame, Hips).compute_affine().inverse();
         let hip = frame.rest(thigh);
@@ -197,7 +202,7 @@ impl Pose {
         let way = way.normalize_or(Vec3::NEG_Y);
         let along = (a * a - b * b + far * far) / (2.0 * far);
         let bend = (a * a - along * along).max(0.0).sqrt();
-        let up = Vec3::new(side * 0.35, 0.3, -1.0).reject_from(way).normalize_or(Vec3::NEG_Z);
+        let up = knee.reject_from(way).normalize_or(Vec3::NEG_Z);
         let knee = way * along + up * bend;
         let first = Quat::from_rotation_arc(Vec3::NEG_Y, knee.normalize());
         let second = Quat::from_rotation_arc(Vec3::NEG_Y, first.inverse() * (way * far - knee).normalize());
@@ -476,7 +481,7 @@ fn liven(time: Res<Time<Real>>, groove: Res<crate::epic::Groove>, people: Query<
     }
 }
 
-/// Puts somebody together under `parent`, limb by limb.
+/// Puts somebody together under `parent`, limb by limb. Only some of them have `fingers`, see `parts::handy`.
 pub fn spawn<M: Material>(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -486,8 +491,9 @@ pub fn spawn<M: Material>(
     layer: usize,
     pose: Option<Pose>,
     indoors: bool,
+    fingers: bool,
 ) -> Entity {
-    let (frame, mut limbs) = parts::build(it);
+    let (frame, mut limbs) = if fingers { parts::handy(it) } else { parts::build(it) };
     let pose = pose.unwrap_or_default();
     let person = commands
         .spawn((

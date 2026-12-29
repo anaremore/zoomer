@@ -8,7 +8,7 @@
 use bevy::prelude::*;
 
 use super::{
-    Character, Slot, cast, fine, glasses::{self, Living}, moves, woolly,
+    Character, Slot, cast, fine::{self, Shows}, glasses::{self, Living}, moves, woolly,
     rig::{
         ARMS, Frame, JOINTS, Joint, LEGS, Pose, aeroplane, bow, chicken, fist_pump, guitar, moonwalk, robot,
         slow_clap, sprinkler,
@@ -849,8 +849,10 @@ pub struct Kit {
     pub fine: bool,
     /// With fingers, and not only mittens.
     pub fingers: bool,
-    /// With hands that hold on to something.
-    pub shut: bool,
+    /// What their hands do, if they have some.
+    pub shows: Shows,
+    /// How closely they go around what they hold, see `fine::snug`.
+    pub snug: f32,
 }
 
 /// How they are built.
@@ -863,27 +865,41 @@ pub fn frame(it: &Character) -> Frame {
 
 /// That, and a shape for every joint.
 pub fn build(it: &Character) -> (Frame, [Shape; JOINTS]) {
-    made(it, is_fine(it), false)
+    made(it, always(it))
+}
+
+/// The same with fingers, for those who are looked at from close by.
+pub fn handy(it: &Character) -> (Frame, [Shape; JOINTS]) {
+    made(it, has_fingers(it))
 }
 
 fn is_fine(it: &Character) -> bool {
     cast::CAST[it.voice as usize].key == "doug"
 }
 
-/// Whether somebody has fingers, and not only mittens.
+/// Whether somebody can have fingers, and not only mittens.
 pub fn has_fingers(it: &Character) -> bool {
-    (is_fine(it) || it.part(Slot::Skin).key == "felt") && it.part(Slot::Gloves).key != "boxing"
+    it.part(Slot::Gloves).key != "boxing"
 }
 
-/// Hands that are shut around something, left and right, of whoever has fingers.
-pub fn fists(it: &Character) -> Option<[Shape; 2]> {
-    has_fingers(it).then(|| {
-        let (_, mut limbs) = made(it, is_fine(it), true);
+/// Whether they have them in a crowd and in traffic, too.
+pub fn always(it: &Character) -> bool {
+    (is_fine(it) || it.part(Slot::Skin).key == "felt") && has_fingers(it)
+}
+
+/// The left and the right hand of whoever has fingers, for all that they show.
+pub fn hands(it: &Character, snug: f32) -> Option<[[Shape; 2]; Shows::ALL.len()]> {
+    has_fingers(it).then(|| Shows::ALL.map(|shows| {
+        let (_, mut limbs) = drawn(it, is_fine(it), true, (shows, snug));
         ARMS.map(|(_, _, hand, _)| std::mem::take(&mut limbs[hand as usize]))
-    })
+    }))
 }
 
-fn made(it: &Character, fine: bool, shut: bool) -> (Frame, [Shape; JOINTS]) {
+fn made(it: &Character, fingers: bool) -> (Frame, [Shape; JOINTS]) {
+    drawn(it, is_fine(it), fingers, (Shows::Open, 1.0))
+}
+
+fn drawn(it: &Character, fine: bool, fingers: bool, (shows, snug): (Shows, f32)) -> (Frame, [Shape; JOINTS]) {
     let felt = !fine && it.part(Slot::Skin).key == "felt";
     let mut kit = Kit {
         frame: frame(it),
@@ -893,8 +909,9 @@ fn made(it: &Character, fine: bool, shut: bool) -> (Frame, [Shape; JOINTS]) {
         low: it.part(Slot::Hat).key == "beanie",
         gloved: it.part(Slot::Gloves).cover,
         fine,
-        fingers: fine || felt,
-        shut,
+        fingers,
+        shows,
+        snug,
     };
     let face = it.part(Slot::Face).key;
     let brow = (face != "scowl").then(|| it.paint(Slot::Hair, 0));
@@ -1056,10 +1073,16 @@ impl Kit {
             let m = self.limb(forearm);
             tube(m, (SHORT - f.forearm, 0.0), (r * 0.66, r * 0.88), skin);
             m.sphere(Vec3::ZERO, Vec3::splat(r * 0.9), (4, 8), |_, _| skin);
+            if self.fingers {
+                continue;
+            }
             // Palms face in and thumbs point forward.
             let m = self.limb(hand);
             m.sphere(v(0.0, -0.06, 0.0), v(0.032, 0.068, 0.046), (6, 8), |_, _| skin);
             m.sphere(v(-side * 0.008, -0.045, -0.045), v(0.016, 0.034, 0.018), (4, 6), |_, _| skin);
+        }
+        if self.fingers {
+            fine::hands(self);
         }
         for (thigh, shin, ..) in LEGS {
             let r = f.leg_radius;
@@ -1261,7 +1284,7 @@ mod tests {
     #[ignore]
     fn what_people_cost() {
         for (who, it) in cast::CAST.iter().enumerate() {
-            let all = [false, true].map(|fine| made(&cast::look(who), fine, false).1.map(|limb| limb.triangles()));
+            let all = [false, true].map(|fine| drawn(&cast::look(who), fine, true, (Shows::Open, 1.0)).1.map(|limb| limb.triangles()));
             println!("{}: {:?}, {:?}", it.name, all.map(|all| all.iter().sum::<usize>()), all[1]);
         }
     }

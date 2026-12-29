@@ -231,6 +231,8 @@ pub struct Game {
     pub prize: Option<CarKind>,
     /// A bot that gets out of its car, for pictures.
     pub actor: Option<stroll::Actor>,
+    /// How far the gas and the brake are pressed that the player's car goes by, whoever does that.
+    pub pressed: (f32, f32),
     /// What the controls do in a picture that somebody asked for: see `postcards`.
     pub script: Option<sim::Input>,
     /// Drives instead of the usual bot in mini golf.
@@ -340,6 +342,7 @@ impl Game {
             hurt: default(),
             prize: None,
             actor: None,
+            pressed: (0.0, 0.0),
             script: None,
             caddie: default(),
             finale: None,
@@ -1241,6 +1244,7 @@ fn advance(
             },
         };
         let drive = game.recorder.as_mut().map_or(drive, |r| r.take(drive));
+        game.pressed = (drive.throttle, drive.brake);
         game.world.step(drive, &mut events);
         if game.world.phase == Phase::Done && let Some(mut recorder) = game.recorder.take() {
             recorder.helped = game.helped;

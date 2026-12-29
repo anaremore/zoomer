@@ -647,7 +647,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     // The ones who move. They hang from places of their own.
     let dancer = |commands: &mut Commands, meshes: &mut Assets<Mesh>, who: &Character, place: Transform, s: f32, how: How| {
         let spot = commands.spawn((tag.clone(), place, Visibility::default())).id();
-        let person = rig::spawn(commands, meshes, ink, who, spot, 0, None, false);
+        let person = rig::spawn(commands, meshes, ink, who, spot, 0, None, false, false);
         commands.entity(person).insert(Moves { s: Some(s), how });
     };
     dancer(commands, meshes, &Character::from_text(BOSS), base, GREEN.1, How::Boss);

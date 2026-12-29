@@ -133,7 +133,7 @@ fn show(
         if let Some((_, old)) = *shown {
             commands.entity(old).despawn();
         }
-        let person = rig::spawn(&mut commands, &mut meshes, &ink.0, &who, *floor, LAYER, old, false);
+        let person = rig::spawn(&mut commands, &mut meshes, &ink.0, &who, *floor, LAYER, old, false, true);
         *shown = Some((who, person));
         return;
     }
