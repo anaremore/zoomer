@@ -38,7 +38,7 @@ download has the rest, also what to do if something goes wrong.
 
 ## The idea
 
-<img src="docs/pictures/golf.jpg" width="100%" alt="The giant pink ball rolls down the highway, with a blue muscle car behind it">
+<img src="docs/pictures/golf.jpg" width="100%" alt="The giant pink ball rolls down the highway, with an old station wagon behind it">
 
 There is a giant golf ball on the highway. Hit it with your car, chase it through traffic, and get it into the hole at
 the end of the road. Few strokes are good. So is being fast. Hitting a bus is neither.
@@ -48,11 +48,11 @@ Or leave the ball at home and do something else:
 <table>
   <tr>
     <td width="50%" valign="top"><img src="docs/pictures/cut-up.jpg" width="100%" alt="A blue muscle car boosts down a busy highway"><br><b>Race and Cut Up</b><br>First one home wins. Or never arrive at all: Cut Up has no end, only traffic, and it pays for every gap you squeeze through.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/getaway.jpg" width="100%" alt="A yellow police car has a pink muscle car stopped sideways on a beach road"><br><b>Getaway</b><br>One of you runs with the loot, the others are the police. Then somebody else is the robber.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/getaway.jpg" width="100%" alt="A police car squeezes between two trucks on a beach road, with the robber 142 yards ahead"><br><b>Getaway</b><br>One of you runs with the loot, the others are the police. Then somebody else is the robber.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/pictures/putt-palace.jpg" width="100%" alt="A pink ball on the green, in front of a windmill"><br><b>Mini Golf</b><br>Nine holes at Putt Palace, by golf cart. There is a windmill, of course, and a volcano.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/downhill.jpg" width="100%" alt="A golf cart without an engine rolls down a green mountain"><br><b>Downhill</b><br>Four rounds down a mountain without engines, in whatever is drawn for you.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/downhill.jpg" width="100%" alt="A tiny green race car rolls down a mountain without an engine"><br><b>Downhill</b><br>Four rounds down a mountain without engines, in whatever is drawn for you.</td>
   </tr>
 </table>
 
@@ -77,11 +77,11 @@ No clock and no finish line. Park, show what you drive, and walk around with you
     <td width="50%" valign="top"><img src="docs/pictures/coast-bends.jpg" width="100%" alt="A car drifting through a bend above the sea"><br><b>Coast Bends</b><br>Seven bends to drift through.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/rough-side.jpg" width="100%" alt="A police car on a street with neon signs at night"><br><b>Rough Side</b><br>City blocks by night, and steel plates to bounce the ball off.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/midnight-spiral.jpg" width="100%" alt="A muscle car slides under the ramps of the spiral at night"><br><b>Midnight Spiral</b><br>Up the spiral, sideways down the mountain.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/rough-side.jpg" width="100%" alt="A green lowrider on a street with neon signs at night"><br><b>Rough Side</b><br>City blocks by night, and steel plates to bounce the ball off.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/midnight-spiral.jpg" width="100%" alt="A low teal sports car slides under the ramps of the spiral at night"><br><b>Midnight Spiral</b><br>Up the spiral, sideways down the mountain.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/beach-boulevard.jpg" width="100%" alt="A golf cart on a beach road with palms and hotels"><br><b>Beach Boulevard</b><br>Round the cove, or straight over the boardwalk.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/beach-boulevard.jpg" width="100%" alt="A station wagon with surfboards on a beach road with palms and hotels"><br><b>Beach Boulevard</b><br>Round the cove, or straight over the boardwalk.</td>
     <td width="50%" valign="top"><img src="docs/pictures/quarry-drop.jpg" width="100%" alt="A school bus in the air above a quarry"><br><b>Quarry Drop</b><br>Ramps and ledges, all the way to the bottom. Buses fly too.</td>
   </tr>
   <tr>
@@ -98,19 +98,23 @@ No clock and no finish line. Park, show what you drive, and walk around with you
 <table>
   <tr>
     <td width="50%" valign="top"><img src="docs/pictures/bikes.jpg" width="100%" alt="A rider on a motorcycle with the front wheel in the air"><br><b>Four motorcycles.</b> They lean, fit between two cars, and throw you off. Wheelies, endos and flips earn points, if you land them.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/drift.jpg" width="100%" alt="A car sliding sideways through a bend"><br><b>Drifts, near misses and jumps</b> earn style points in every mode. In golf they take strokes off as well.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/drift.jpg" width="100%" alt="A low green sports car slides through a bend and leaves green smoke"><br><b>Drifts, near misses and jumps</b> earn style points in every mode. In golf they take strokes off as well.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/pictures/crash.jpg" width="100%" alt="A crash on the highway"><br><b>Big crashes.</b> Cars roll over, and you fly out and get to see it again in slow motion. Then you haunt the traffic for a while.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/on-foot.jpg" width="100%" alt="The driver walks along the beach, with the car parked behind them"><br><b>You can get out.</b> At any speed. Repair your car, put it back on its wheels, borrow somebody else's, or stop the traffic by standing in it. This doesn't always work.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/on-foot.jpg" width="100%" alt="The driver walks along the beach beside their station wagon"><br><b>You can get out.</b> At any speed. Repair your car, put it back on its wheels, borrow somebody else's, or stop the traffic by standing in it. This doesn't always work.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/match.jpg" width="100%" alt="A pink car and a motorcycle at the start of a race on the beach road, with green lights above them"><br><b>Matches for up to six,</b> with voice chat, friends, emotes, and bots for empty seats. Everybody may hit everybody's ball.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/match.jpg" width="100%" alt="A sports car, a small race car and a motorcycle at the start of a race on the beach road, under green lights"><br><b>Matches for up to six,</b> with voice chat, friends, emotes, and bots for empty seats. Everybody may hit everybody's ball.</td>
     <td width="50%" valign="top"><img src="docs/pictures/hole.jpg" width="100%" alt="A huge orange tentacle comes out of the hole and reaches for the pink ball"><br><b>Something lives in the hole,</b> and you get to own it once you have finished the first five courses, in golf and as a race. Fireworks are for sale.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/pictures/shop.jpg" width="100%" alt="The shop: a hot dog in sunglasses dances on the roof of a sports car"><br><b>Seven cars and a shop.</b> Style points buy paint, horns, a hot dog that dances on your roof, and a helicopter that drops you off at the start. The best things have to be earned. Nothing in the shop makes you faster, except that three of the bikes cost points too, and one of those does.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/cockpit.jpg" width="100%" alt="The view from the driver's seat, with the hands on the wheel"><br><b>Made for a steering wheel,</b> with force feedback, three pedals, and paddles that shift. A gamepad or a keyboard does it too.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/cockpit.jpg" width="100%" alt="The view from the driver's seat of a lowrider at sunset, with a pineapple dancing on the dashboard"><br><b>Made for a steering wheel,</b> with force feedback, three pedals, and paddles that shift. A gamepad or a keyboard does it too.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/pictures/tuned.jpg" width="100%" alt="A lime green sports car, very low, with its wheels leaning in"><br><b>Your car, your way.</b> Mix a color of your own, let the car down and lean the wheels in. It gets you there no faster, only better looking.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/driver.jpg" width="100%" alt="A bearded driver made of felt, with a beanie and glasses, at the wheel of a small race car"><br><b>Your driver, too.</b> Seven of them to start with, and then faces, eyes, hair and clothes to choose from. They look where you look, and talk when you talk.</td>
   </tr>
 </table>
 

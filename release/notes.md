@@ -1,19 +1,15 @@
 ## What is new
 
-- All drivers have new faces, and their mouths move when they talk in voice chat.
-- Make a driver of your own from seven shapes of face, six kinds of eyes and 16 hairstyles.
-- The clothes have a real cut, and most of them come in three or four prints.
-- Everybody sees where the others look. Hands take hold of the steering wheel as it turns, and feet press the pedals.
-- Look into a car from outside and you see its real inside, with the steering wheel on its column.
-- New flames when you boost.
-- Tip DJ Mulligan 250 style points and your song plays right away. For 1,000 he stops for two minutes.
-- At a car meet the mouse wheel moves the camera closer or further away.
-- Friends can punch each other at a car meet too, if the lobby allows contact.
-- The casino no longer stops you after 2,000 lost points in an evening.
-- Gold gleams with small sharp stars.
-- A streak of paint fills up while the game gets ready.
-- A crashed motorcycle no longer shows a second speedometer.
-- Gus Sprinkles goes by Sunny Sprinkles now.
+- Tune how your car stands: let it down as far as it goes, and lean its wheels in. It is only for looks and makes nobody faster.
+- Mix your own color for cars, motorcycles and clothes on a color wheel. It costs 5,750 style points once, and what you
+  paid for the four plain paints comes off that.
+- Drivers made of felt can have any shape of face and any eyes.
+- The mouse wheel moves the camera closer or further away in every mode.
+- An open door takes its whole inner side along.
+- Bobbleheads stand on the dashboard for everybody who looks in, and speakers stand on something.
+- The driver of the Bogetta keeps their feet inside.
+- Hair stays under hats, visors and headbands.
+- Many small gaps, loose parts and flickering spots on cars, motorcycles, drivers and clothes are gone.
 
 ## Downloads
 

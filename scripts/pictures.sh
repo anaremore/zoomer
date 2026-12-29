@@ -54,7 +54,7 @@ for picture in "$raw"/*.png; do
 done
 
 if wanted shop; then
-    "$game" --menu-shots "$raw/menus" --menu-part rest > "$raw/menus.log" || { grep FAIL "$raw/menus.log"; exit 1; }
+    "$game" --menu-shots "$raw/menus" --menu-part pages > "$raw/menus.log" || { grep FAIL "$raw/menus.log"; exit 1; }
     still "$raw/menus/shop-buddy.png" shop
 fi
 
@@ -92,7 +92,7 @@ online() {
 }
 
 if wanted match; then
-    online match 1 19 3 --race --road 4
+    online match 0 19 14 --race --road 4
     still "$raw/match/Robin/0.png" match
 fi
 
