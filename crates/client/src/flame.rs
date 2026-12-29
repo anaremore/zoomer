@@ -7,12 +7,19 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::{
     asset::RenderAssetUsages,
-    camera::visibility::NoFrustumCulling,
+    camera::visibility::{NoFrustumCulling, VisibilitySystems},
     light::NotShadowCaster,
     mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
     pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
-    render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError},
+    render::{
+        Render, RenderApp, RenderSystems,
+        extract_resource::{ExtractResource, ExtractResourcePlugin},
+        render_asset::RenderAssets,
+        render_resource::{AsBindGroup, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError},
+        renderer::RenderQueue,
+        storage::GpuShaderBuffer,
+    },
     shader::ShaderRef,
 };
 use sim::{CarKind, Twist};
@@ -36,9 +43,14 @@ const FADES: f32 = 0.28;
 const LOOP: f32 = 4.0;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<Blaze>::default())
+    app.add_plugins((MaterialPlugin::<Blaze>::default(), ExtractResourcePlugin::<Glow>::default()))
         .init_resource::<Fire>()
-        .add_systems(Update, (burn.after(Draw).in_set(Cast), relight));
+        .init_resource::<Glow>()
+        .add_systems(Update, (burn.after(Draw).in_set(Cast), relight))
+        .add_systems(PostUpdate, shine.after(TransformSystems::Propagate).after(VisibilitySystems::VisibilityPropagate));
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render.add_systems(Render, send.in_set(RenderSystems::PrepareResources));
+    }
 }
 
 /// What flames are made of.
@@ -127,9 +139,18 @@ pub struct Flame {
 #[derive(Component)]
 struct Rim;
 
-/// The light of our own fire on the back of the car. The street has none of it, see `from_balls`.
+/// The light of our own fire on the back of the car, and how strong it is. It is no lamp of the engine: every pixel of the
+/// picture looks at each of those, and that cost more than the flames. The street has none of it, see `from_fire` in `ink.wesl`.
 #[derive(Component)]
-struct Warmth;
+struct Warmth(f32);
+
+/// How far it shines, in meters.
+const REACH: f32 = 0.8;
+
+/// For each of the two its place and how far it shines, and its color, as `from_fire` reads them.
+#[derive(Resource, ExtractResource, Clone, Copy, Default, PartialEq)]
+#[extract_app(RenderApp)]
+struct Glow([Vec4; 4]);
 
 /// Both of a vehicle.
 pub fn light_up(car: &mut ChildSpawnerCommands, whose: Option<usize>, fire: &Fire) {
@@ -139,14 +160,34 @@ pub fn light_up(car: &mut ChildSpawnerCommands, whose: Option<usize>, fire: &Fir
         car.spawn((it, flame, Transform::default(), Visibility::Hidden)).with_children(|flame| {
             flame.spawn((Rim, rim, Transform::default()));
             if whose.is_none() {
-                flame.spawn((Warmth, warmth(0.0), Transform::from_xyz(0.0, 0.02, 0.22)));
+                flame.spawn((Warmth(0.0), Transform::from_xyz(0.0, 0.02, 0.22), Visibility::Inherited));
             }
         });
     }
 }
 
-fn warmth(lit: f32) -> PointLight {
-    crate::epic::balls::light(false, 0xFF8A3A, 0.42 * lit, 0.8)
+/// Once everything is where it belongs.
+fn shine(fires: Query<(&Warmth, &GlobalTransform, &InheritedVisibility)>, mut glow: ResMut<Glow>) {
+    let mut now = Glow::default();
+    let burning = fires.iter().filter(|(.., seen)| seen.get());
+    for (two, (fire, place, _)) in now.0.chunks_exact_mut(2).zip(burning) {
+        two[0] = place.translation().extend(REACH);
+        two[1] = Vec4::from_array(linear(0xFF8A3A, 1.0)) * 0.42 * fire.0;
+    }
+    glow.set_if_neq(now);
+}
+
+/// Into the first list of `art::lamplight`, behind its count. The lists may be new in any picture, so as long as there is a
+/// fire it goes there again.
+fn send(glow: Res<Glow>, lists: Res<RenderAssets<GpuShaderBuffer>>, queue: Res<RenderQueue>, mut sent: Local<Glow>) {
+    if *glow == Glow::default() && *sent == *glow {
+        return;
+    }
+    if let Some(lists) = lists.get(AssetId::default()) {
+        let bytes: Vec<u8> = glow.0.iter().flat_map(|four| four.to_array()).flat_map(f32::to_ne_bytes).collect();
+        queue.write_buffer(&lists.buffer, 16, &bytes);
+        *sent = *glow;
+    }
 }
 
 /// Corners of a flame, as `burning` in `fire.wesl` wants them.
@@ -315,7 +356,7 @@ fn burn(
     mut flames: Query<Burning, Without<Rim>>,
     cars: Query<(&Transform, Option<&MeshMaterial3d<Ghost>>), Without<Flame>>,
     mut rims: Query<&mut MeshTag, With<Rim>>,
-    mut lights: Query<&mut PointLight, With<Warmth>>,
+    mut lights: Query<&mut Warmth>,
 ) {
     let (w, dt) = (&game.world, time.delta_secs());
     for (mut flame, mut t, mut seen, mut tag, on, parts) in &mut flames {
@@ -357,7 +398,7 @@ fn burn(
             if let Ok(mut rim) = rims.get_mut(part) {
                 *rim = MeshTag::new(new);
             } else if let Ok(mut light) = lights.get_mut(part) {
-                light.intensity = warmth(flame.lit * smooth(flame.burned / 0.08 + 0.3)).intensity;
+                light.0 = flame.lit * smooth(flame.burned / 0.08 + 0.3);
             }
         }
     }

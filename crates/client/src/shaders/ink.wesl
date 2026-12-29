@@ -11,7 +11,7 @@ import bevy_pbr::render::{
     shadows::fetch_directional_shadow,
 };
 import bevy_pbr::prepass::utils::prepass_depth;
-import zoomer::shaders::living::{Living, dots, from_balls, headlights, living, mirror};
+import zoomer::shaders::living::{Living, dots, from_balls, headlights, living, mirror, pool};
 import zoomer::shaders::look::{look, haze_color};
 import zoomer::shaders::ground::drawn;
 import zoomer::shaders::leaves::bunches;
@@ -87,6 +87,21 @@ fn wet_ground(mine: u32, base: vec3<f32>, world: vec3<f32>, pixel: vec2<f32>) ->
         }
     }
     return color;
+}
+
+// The light of our own boost flames on the back of the car, see `flame::Warmth`. It is in the list that nothing else has.
+@if(!GHOST)
+fn from_fire(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    for (var i = 0u; i < 2u; i++) {
+        let place = all_lamps[0].list[i * 2u];
+        let to = world - place.xyz;
+        let share = dot(to, to) / max(place.w * place.w, 1e-6);
+        if share < 1.0 && -dot(normalize(to), normal) >= 0.02 {
+            sum += all_lamps[0].list[i * 2u + 1u].rgb * pool(share);
+        }
+    }
+    return (base * 1.9 + 0.045) * sum;
 }
 
 // Warm pools under the lamps on felt, with a hard edge like those on wet ground. By day there are none.
@@ -345,6 +360,12 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 }
         color = mix(color, alive.glow, alive.share);
         color += from_balls(paint.rgb, world.xyz, normal, in.position.xy, view_z, indoors);
+@if(!GHOST) {
+        // For the car and not for the street, and nobody sees it from further away.
+        if normal.y <= 0.6 && distance < 60.0 {
+            color += from_fire(paint.rgb, world.xyz, normal);
+        }
+}
         if look.rain.y > 0.0 && distance < 34.0 && normal.y > 0.95 && (paint.a > 4.5 || abs(paint.a - 1.0) < 0.05) {
             // A drop lands: a ring that opens and is gone.
             let cell = world.xz * 1.35;

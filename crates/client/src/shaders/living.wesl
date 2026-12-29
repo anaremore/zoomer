@@ -227,6 +227,12 @@ fn from_below(code: f32, steep: f32, to: vec3<f32>, normal: vec3<f32>, pixel: ve
     return near * (0.42 * step(out, 0.95) + 0.55 * step(out, 0.55) + 0.85 * step(out, 0.22) + edge);
 }
 
+// A pool of light with soft steps, where `share` is 1 at its edge.
+fn pool(share: f32) -> f32 {
+    let near = 1.0 - sqrt(share);
+    return 0.30 * step(0.08, near) + 0.35 * step(0.40, near) + 0.45 * step(0.62, near);
+}
+
 // What the balls that shine add to something of this color. Their lights are ordinary ones of
 // the engine, which knows the few there are. The radius of a light says what kind it is:
 // 1 and a bit throws spots that wander, 2 and a bit is a pool with soft steps, 3 and a bit is under a car, and 10 and more are
@@ -260,13 +266,8 @@ fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<
         if faces < 0.02 {
             continue;
         }
-        // One that hardly reaches is a boost flame, see `flame::Warmth`. It is for the car, not for the street.
-        if reach < 3.0 && normal.y > 0.6 {
-            continue;
-        }
         if place.w > 1.5 {
-            let near = 1.0 - sqrt(share);
-            sum += tint.rgb * (0.30 * step(0.08, near) + 0.35 * step(0.40, near) + 0.45 * step(0.62, near));
+            sum += tint.rgb * pool(share);
             continue;
         }
         // Rows of mirrors around the ball. Each throws one spot, and they all turn with it.
