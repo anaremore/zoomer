@@ -1484,10 +1484,12 @@ impl Kit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::people::each;
 
     /// Every part on everybody, with and without a hat, from close by and from far away: `Shape::build` looks at the corners.
     #[test]
     fn everything_can_be_worn() {
+        let mut all = std::collections::HashSet::new();
         for who in (0..cast::CAST.len()).map(cast::look) {
             for hat in [0, 2, 11] {
                 for slot in Slot::ALL {
@@ -1495,13 +1497,16 @@ mod tests {
                         let mut it = who;
                         it.picks[Slot::Hat as usize].part = hat;
                         it.picks[slot as usize].part = part;
-                        for (_, limbs) in [handy(&it), build(&it)] {
-                            limbs.iter().for_each(|limb| assert!(limb.is_sound(), "{} {:?} {part}", cast::CAST[it.voice as usize].key, slot));
-                        }
+                        // How somebody celebrates changes nothing about them.
+                        it.picks[Slot::Celebration as usize] = who.picks[Slot::Celebration as usize];
+                        all.insert(it);
                     }
                 }
             }
         }
+        each(all, |it| for (_, limbs) in [handy(&it), build(&it)] {
+            limbs.iter().for_each(|limb| assert!(limb.is_sound(), "{it:?}"));
+        });
     }
 
     /// How many triangles everybody has, from afar and from close by, and every piece of clothing.

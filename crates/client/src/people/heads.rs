@@ -302,42 +302,67 @@ const SIDES: usize = 38;
 /// 0 below the mouth, and 1 a little to the side of it.
 fn beside(face: &Face, x: f32) -> f32 {
     let half = face.build.mouth.1;
-    soft(half - 0.004, half + 0.026, x.abs())
+    soft(half * RIM, half + 0.026, x.abs())
 }
 
 /// How far to the side the opening goes, and where the cheek is back at the front, as shares of half the mouth. The chin
 /// covers both, so that nothing of it shows while the mouth is shut.
 const OPENING: (f32, f32) = (0.86, 0.92);
+/// Up to here the chin is in front of the cheek: just past the opening, or its edge would show as a thin line.
+const RIM: f32 = 0.935;
+
+/// How far from the middle a head is at this angle, at the height of the mouth. The squarer it is, the further.
+fn across(face: &Face, a: f32) -> f32 {
+    face.on(a, face.build.mouth.0, 0.0).x
+}
+
+/// The angle for a place at the mouth, as a share of half of it.
+fn toward(face: &Face, share: f32) -> f32 {
+    let (mouth, half) = face.build.mouth;
+    (share * half / face.level(mouth).0).powf(face.edge(mouth) / 2.0).asin()
+}
 
 /// How much of the hollow behind the jaw there is: 1 in the middle of the chin, and 0 where head and jaw meet.
 fn hollow(face: &Face, a: f32, y: f32, mood: f32) -> f32 {
-    let (mouth, half) = face.build.mouth;
-    let x = a.sin() * face.level(mouth).0;
+    let half = face.build.mouth.1;
+    let x = across(face, a);
     let below = face.lips(x, mood) - y;
-    soft(0.0, 0.008, below) * (1.0 - soft(half * OPENING.0, half * OPENING.1, x.abs())) * f32::from(a.abs() < 1.05)
+    // Further down than the lip ever gets it only has to let the jaw back a little, and no wall of it may show beside the chin.
+    let deep = 1.0 - 0.8 * soft(0.036, 0.048, below);
+    deep * soft(0.0, 0.008, below) * (1.0 - soft(half * OPENING.0, half * OPENING.1, x.abs())) * f32::from(a.abs() < 1.05)
+}
+
+/// The angle of the `n`th column from the middle. Head and chin have the same ones, and `low_rows` in common, so that they lie
+/// flat on each other where one goes into the other.
+fn column(face: &Face, n: usize) -> f32 {
+    match n {
+        // Closer together in front, where there is more to see. The first ones are where the opening of the mouth is.
+        1 => toward(face, 0.45),
+        2 => toward(face, OPENING.0),
+        3 => toward(face, OPENING.1),
+        _ => (n as f32 / (SIDES / 2) as f32).powf(1.4) * PI,
+    }
+}
+
+fn low_rows(face: &Face) -> [f32; 5] {
+    let (chin, mouth) = (face.levels[0].0, face.build.mouth.0);
+    [chin, chin + 0.008, chin + 0.020, chin.lerp(mouth - 0.034, 0.55), mouth - 0.034]
 }
 
 fn skull(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
     let mouth = face.build.mouth.0;
     let chin = face.levels[0].0;
     // Close together at the mouth, where they follow its line.
-    let heights = [chin, chin + 0.008, chin + 0.020, chin.lerp(mouth - 0.034, 0.55), mouth - 0.034, mouth - 0.009, mouth - 0.001, mouth + 0.004, mouth.lerp(0.156, 0.6), 0.156, 0.172, 0.188, 0.205, 0.235, 0.275, 0.305, 0.330, 0.350, 0.365, 0.374];
-    // Closer together in front, where there is more to see.
+    let [a, b, c, d, e] = low_rows(face);
+    let heights = [a, b, c, d, e, mouth - 0.009, mouth - 0.001, mouth + 0.004, mouth.lerp(0.156, 0.6), 0.156, 0.172, 0.188, 0.205, 0.235, 0.275, 0.305, 0.330, 0.350, 0.365, 0.374];
     let angle = |i: usize| {
-        let t = 1.0 - (i % SIDES) as f32 / SIDES as f32 * 2.0;
-        // The first ones to both sides are where the opening of the mouth is.
-        let own = match (i % SIDES).abs_diff(SIDES / 2) {
-            1 => Some(0.45),
-            2 => Some(OPENING.0),
-            3 => Some(OPENING.1),
-            _ => None,
-        };
-        t.signum() * own.map_or(t.abs().powf(1.4) * PI, |share| (share * face.build.mouth.1 / face.level(mouth).0).asin())
+        let a = column(face, (i % SIDES).abs_diff(SIDES / 2));
+        if i % SIDES < SIDES / 2 { a } else { -a }
     };
     let rows: Vec<Vec<Vec3>> = heights.iter().map(|&y| {
         (0..=SIDES).map(|i| {
             let a = angle(i);
-            let bend = face.lips(a.sin() * face.level(y).0, mood) - mouth;
+            let bend = face.lips(face.on(a, y, 0.0).x, mood) - mouth;
             let y = y + bend * (1.0 - soft(0.004, 0.030, (y - mouth).abs())) * (1.0 - soft(0.7, 1.1, a.abs()));
             face.on(a, y, -0.030 * hollow(face, a, y, mood))
         }).collect()
@@ -347,7 +372,8 @@ fn skull(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
         let deep: f32 = [(row, i), (row, i + 1), (row + 1, i), (row + 1, i + 1)].map(|(r, k)| hollow(face, angle(k), rows[r][k].y, mood)).iter().sum();
         row >= 4 && deep > 1.0
     };
-    m.skin(&rows, |row, i| Some(if inside(row, i) { MOUTH } else { skin }));
+    let plain: Vec<Vec<Vec3>> = rows.iter().map(|row| row.iter().enumerate().map(|(i, p)| face.on(angle(i), p.y, 0.0)).collect()).collect();
+    m.skin_as(&rows, &plain, |row, i| Some(if inside(row, i) { MOUTH } else { skin }));
     let (low, high) = (&rows[0], &rows[rows.len() - 1]);
     for i in 0..SIDES {
         m.tri(low[i + 1], low[i], v(0.0, chin, -0.02), skin);
@@ -360,27 +386,41 @@ fn chin(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
     const STEPS: usize = 18;
     let mouth = face.build.mouth.0;
     let low = face.levels[0].0;
-    let heights = [low - 0.002, low, low + 0.006, low + 0.016, low.lerp(mouth, 0.42), low.lerp(mouth, 0.70), mouth - 0.012, mouth - 0.002, mouth - 0.006];
+    let [a, b, c, d, e] = low_rows(face);
+    let heights = [low - 0.002, a, b, c, d, e, mouth - 0.012, mouth - 0.002, mouth - 0.006];
     let last = heights.len() - 1;
+    let angle = |i: usize| {
+        let n = i.abs_diff(STEPS / 2);
+        // The third one is at the corner of the mouth.
+        let a = if n == 3 { toward(face, RIM) } else { column(face, n) };
+        if i < STEPS / 2 { a } else { -a }
+    };
     let rows: Vec<Vec<Vec3>> = heights.iter().enumerate().map(|(r, &y)| {
         (0..=STEPS).map(|i| {
-            let a = (1.0 - i as f32 / STEPS as f32 * 2.0) * 1.12;
-            let x = a.sin() * face.level(y).0;
+            let a = angle(i);
+            let x = face.on(a, y, 0.0).x;
             let bend = face.lips(x, mood) - mouth;
             let y = y + bend * soft(0.45, 1.0, (y - low) / (mouth - low));
-            // Beside the mouth its upper edge is in the cheek.
-            let side = beside(face, x) * soft(0.052, 0.012, face.lips(x, mood) - y);
-            let sunk = -0.0070 * side.max(soft(0.62, 1.05, a.abs()));
+            // Beside the mouth it is well inside the cheek, which is narrower where its upper edge goes when it opens.
+            let side = beside(face, x) * soft(0.070, 0.024, face.lips(x, mood) - y);
+            let sunk = -0.0220 * side.max(soft(0.63, 0.78, a.abs()));
             match r {
                 0 => v(face.on(a, low, 0.0).x * 0.45, low - 0.0005, -0.035),
                 r if r == last => face.on(a, y, -0.020),
-                _ => face.on(a, y, 0.0006 + sunk),
+                // Thicker right below the lip, as it goes back a little when it opens.
+                _ => face.on(a, y, if r == 5 || r == 6 { 0.0017 } else { 0.0006 } + sunk),
             }
         }).collect()
     }).collect();
     // Only between the corners it is dark, or that would show beside them when it opens.
-    let within = |i: usize| rows[last - 1][i].x.abs().max(rows[last - 1][i + 1].x.abs()) < face.build.mouth.1 * 0.92;
-    m.skin(&rows, |r, i| Some(if r + 1 == last && within(i) { MOUTH } else { skin }));
+    let within = STEPS / 2 - 3..STEPS / 2 + 3;
+    // The first row is below the head, and the last one goes back down behind the lip.
+    let plain: Vec<Vec<Vec3>> = rows.iter().enumerate().map(|(r, row)| row.iter().enumerate().map(|(i, p)| match r {
+        0 => *p,
+        r if r == last => face.on(angle(i), rows[last - 1][i].y + 0.004, 0.0),
+        _ => face.on(angle(i), p.y, 0.0),
+    }).collect()).collect();
+    m.skin_as(&rows, &plain, |r, i| Some(if r + 1 == last && within.contains(&i) { MOUTH } else { skin }));
 }
 
 /// They are all a little too large, as those of puppets are.

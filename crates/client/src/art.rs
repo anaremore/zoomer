@@ -744,18 +744,28 @@ impl Shape {
         rows: &[Vec<Vec3>],
         color: impl Fn(usize, usize) -> Option<Rgb>,
     ) -> &mut Self {
+        self.skin_as(rows, rows, color)
+    }
+
+    /// The same, but it takes light as if its points were where those of `plain` are. So nobody sees where it goes into something.
+    pub fn skin_as(
+        &mut self,
+        rows: &[Vec<Vec3>],
+        plain: &[Vec<Vec3>],
+        color: impl Fn(usize, usize) -> Option<Rgb>,
+    ) -> &mut Self {
         let (n, k) = (rows.len(), rows[0].len());
         let mut normals = vec![vec![Vec3::ZERO; k]; n];
         for i in 0..n - 1 {
             for j in 0..k - 1 {
-                let (a, b, c, d) = (rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]);
+                let (a, b, c, d) = (plain[i][j], plain[i][j + 1], plain[i + 1][j + 1], plain[i + 1][j]);
                 let face = (c - a).cross(d - b);
                 for (p, q) in [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)] {
                     normals[p][q] += face;
                 }
             }
         }
-        for (row, normals) in rows.iter().zip(&mut normals) {
+        for (row, normals) in plain.iter().zip(&mut normals) {
             if row[0].distance(row[k - 1]) < 1e-4 {
                 let both = normals[0] + normals[k - 1];
                 (normals[0], normals[k - 1]) = (both, both);

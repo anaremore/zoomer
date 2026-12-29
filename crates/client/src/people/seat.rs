@@ -28,9 +28,11 @@ use crate::{
     input::Controls,
     panels::{self, wheels},
     scene::{CHROME, DARK},
+    settings::Settings,
     shade,
     shop::Wear,
     trim,
+    voice::Voice,
 };
 
 const INSIDE: Rgb = 0x3B3156;
@@ -1247,9 +1249,12 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Limbs>().add_systems(Update, (follow_game, show_off, act, (close_hands, moves)).chain().in_set(Cast));
 }
 
-fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, emotes: Res<Emotes>, doors: Res<Doors>, mut me: Query<&mut Driver, With<Me>>, mut start: Local<f32>) {
+fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, emotes: Res<Emotes>, doors: Res<Doors>, (voice, settings): (Option<Res<Voice>>, Res<Settings>), mut me: Query<&mut Driver, With<Me>>, mut start: Local<f32>) {
     let w = &game.world;
+    // From outside one's own mouth moves just as others see it.
+    let says = voice.map_or(0.0, |v| v.own_mouth(&settings));
     for mut driver in &mut me {
+        driver.says = says;
         driver.stance = Stance::of(&w.car);
         if let Some(t) = game.ending().and_then(|f| f.applause()) {
             // Starts on a beat, and stays on it.
@@ -1898,7 +1903,7 @@ pub fn spawn_car<M: Material>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::people::cast;
+    use crate::people::{cast, each};
 
     /// The first place where an edge of one goes through a face of the other.
     fn hits(edges: &[[Vec3; 2]], walls: &[Wall]) -> Option<Vec3> {
@@ -2099,79 +2104,81 @@ mod tests {
         let acts = Gesture::ALL.map(|g| (Some(g), Act::Gesture(g))).into_iter().chain([(None, Act::Groove)]).collect::<Vec<_>>();
         let only = std::env::var("ONLY").unwrap_or_default();
         let cars = (0..20).map(CarKind::from_index).filter(|k| !k.is_bike() && (only.is_empty() || only.contains(&format!("{k:?}"))));
-        let bad: Vec<String> = std::thread::scope(|scope| {
-            let runs: Vec<_> = cars.map(|kind| {
-                let acts = &acts;
-                scope.spawn(move || {
-                    let mut bad = std::collections::BTreeMap::<String, String>::new();
-                    let eye = garage::fit(kind).eye;
-                    let paint = garage::paint(kind);
-                    let mut all = walls(&garage::cabin(kind, paint, &Weight::usual(kind)), eye);
-                    // From outside nobody sees the cabin, which is only there for those in it.
-                    let body = walls(&trim::loaded(kind, paint, Wear::default()), Vec3::ZERO);
-                    all.extend(&body);
-                    // No arm gets any further than this from where somebody sits.
-                    let far = |w: &Wall| (w.low - eye).cmplt(Vec3::new(2.0, 1.5, 2.2)).all() && (w.high - eye).cmpgt(Vec3::new(-2.0, -1.5, -1.6)).all();
-                    all.retain(far);
-                    let body: Vec<_> = body.into_iter().filter(far).collect();
-                    let times = |act: Act| (0..24).map(move |i| i as f32 * if let Act::Gesture(g) = act { g.length() } else { 3.0 } / 24.0);
-                    for &(which, act) in acts {
-                        for t in times(act) {
-                            for look in 0..cast::CAST.len() {
-                                let who = cast::look(look);
-                                let (frame, limbs) = parts::handy(&who);
-                                let hands = parts::hands(&who, 1.0);
-                                let s = room(kind).scale;
-                                let mine = lap(kind.into(), &who).0;
-                                for side in [-1.0, 1.0] {
-                                    let Some((at, way)) = own(act, t, side, inner(kind), mine.holds(side).0 - eye, kind == CarKind::Bogetta) else { continue };
-                                    let Some(hands) = &hands else { continue };
-                                    let hand = &hands[hand_of(act) as usize][usize::from(side > 0.0)];
-                                    if let Some(p) = hits(&edges(hand, Transform::from_translation(eye + at).with_rotation(way).with_scale(Vec3::splat(s))), &all) {
-                                        bad.entry(format!("{kind:?} own {act:?}")).or_insert(format!("{look} {t:.2} {:.2}", p - eye));
-                                    }
-                                }
-                                let mut check = |what: &str, place: Transform, pose: Pose, seat: Option<&Seat>| {
-                                    let places = pose.places(&frame);
-                                    for (arm, forearm, hand, side) in ARMS {
-                                        let at = place * places[hand as usize];
-                                        let on = |seat: &&Seat| if seat.misses(&frame, &pose, side) < 0.03 { Shows::Shut } else { hand_of(act) };
-                                        let shown = hands.as_ref().zip(seat.as_ref()).map(|(all, seat)| &all[on(seat) as usize][usize::from(side > 0.0)]);
-                                        let palm = edges(shown.unwrap_or(&limbs[hand as usize]), at);
-                                        for (limb, lines) in [("arm", edges(&limbs[forearm as usize], place * places[forearm as usize])), ("hand", palm), ("upper", if side < 0.0 && what == "outside" { edges(&limbs[arm as usize], place * places[arm as usize]) } else { Vec::new() }), ("head", if what == "outside" { edges(&limbs[Joint::Head as usize], place * places[Joint::Head as usize]) } else { Vec::new() })] {
-                                            // An arm may lie on something and lean on the seat, and it goes out over the door and back in quickly.
-                                            let settled = (0.24..1.7).contains(&t);
-                                            if limb != "hand" && what == "outside" && !settled { continue }
-                                            // Between the narrow sides of this one the arms always touch something.
-                                            if limb != "hand" && what == "outside" && kind == CarKind::Bogetta { continue }
-                                            let soft = if limb == "hand" { 0.0 } else { 0.04 };
-                                            let lines: Vec<_> = lines.iter().map(|l| l.map(|p| p + Vec3::Y * if limb == "head" { -soft } else { soft })).collect();
-                                            if let Some(p) = hits(&lines, if what == "outside" { &body } else { &all }).filter(|p| match limb { "head" => p.y > eye.y + 0.05, "hand" => true, _ => !(p.y < eye.y - 0.42 && p.z > eye.z - 0.1 || p.y < eye.y - 0.25 && p.z > eye.z + 0.9) }) {
-                                                bad.entry(format!("{kind:?} {what} {act:?} {limb} {side} {}", if t == 0.0 { "rest" } else { "" })).or_insert(format!("{look} {t:.2} {:.2}", p - eye));
-                                            }
-                                        }
-                                    }
-                                };
-                                let sat = out_there(kind.into(), &who);
-                                check("outside", sat.place, perform(&sat, &frame, &who, act, t, false), Some(&sat));
-                                if kind.guests() > 0 {
-                                    let seat = close(kind.into(), &who);
-                                    check("driver", seat.place, perform(&seat, &frame, &who, act, t, true), Some(&seat));
-                                }
-                                for n in 0..kind.guests() {
-                                    let there = perch(kind, &who, n, false);
-                                    if let Some(pose) = shows(kind, there, &frame, n, which, t) {
-                                        check(&format!("guest {n}"), there.0, pose, None);
-                                    }
+        // People and cars are made once: it takes much longer than looking at them.
+        let people = each((0..cast::CAST.len()).map(cast::look), |who| (who, parts::handy(&who), parts::hands(&who, 1.0)));
+        let cars = each(cars, |kind| {
+            let eye = garage::fit(kind).eye;
+            let paint = garage::paint(kind);
+            let mut all = walls(&garage::cabin(kind, paint, &Weight::usual(kind)), eye);
+            // From outside nobody sees the cabin, which is only there for those in it.
+            let body = walls(&trim::loaded(kind, paint, Wear::default()), Vec3::ZERO);
+            all.extend(&body);
+            // No arm gets any further than this from where somebody sits.
+            let far = |w: &Wall| (w.low - eye).cmplt(Vec3::new(2.0, 1.5, 2.2)).all() && (w.high - eye).cmpgt(Vec3::new(-2.0, -1.5, -1.6)).all();
+            all.retain(far);
+            (kind, eye, all, body.into_iter().filter(far).collect::<Vec<_>>())
+        });
+        let times = |act: Act| (0..24).map(move |i| i as f32 * if let Act::Gesture(g) = act { g.length() } else { 3.0 } / 24.0);
+        let pairs = cars.iter().flat_map(|car| people.iter().enumerate().map(move |who| (car, who)));
+        let bad = each(pairs, |((kind, eye, all, body), (look, (who, (frame, limbs), hands)))| {
+            let (kind, eye) = (*kind, *eye);
+            let mut bad = std::collections::BTreeMap::<String, String>::new();
+            let s = room(kind).scale;
+            let mine = lap(kind.into(), who).0;
+            let sat = out_there(kind.into(), who);
+            let beside = (kind.guests() > 0).then(|| close(kind.into(), who));
+            let guests: Vec<_> = (0..kind.guests()).map(|n| perch(kind, who, n, false)).collect();
+            for &(which, act) in &acts {
+                for t in times(act) {
+                    for side in [-1.0, 1.0] {
+                        let Some((at, way)) = own(act, t, side, inner(kind), mine.holds(side).0 - eye, kind == CarKind::Bogetta) else { continue };
+                        let Some(hands) = hands else { continue };
+                        let hand = &hands[hand_of(act) as usize][usize::from(side > 0.0)];
+                        if let Some(p) = hits(&edges(hand, Transform::from_translation(eye + at).with_rotation(way).with_scale(Vec3::splat(s))), all) {
+                            bad.entry(format!("{kind:?} own {act:?}")).or_insert(format!("{look} {t:.2} {:.2}", p - eye));
+                        }
+                    }
+                    let mut check = |what: &str, place: Transform, pose: Pose, seat: Option<&Seat>| {
+                        let places = pose.places(frame);
+                        for (arm, forearm, hand, side) in ARMS {
+                            let at = place * places[hand as usize];
+                            let on = |seat: &&Seat| if seat.misses(frame, &pose, side) < 0.03 { Shows::Shut } else { hand_of(act) };
+                            let shown = hands.as_ref().zip(seat.as_ref()).map(|(all, seat)| &all[on(seat) as usize][usize::from(side > 0.0)]);
+                            let palm = shown.unwrap_or(&limbs[hand as usize]);
+                            let part = |joint: Joint| (&limbs[joint as usize], place * places[joint as usize]);
+                            let upper = (side < 0.0 && what == "outside").then(|| part(arm));
+                            let head = (side < 0.0 && what == "outside").then(|| part(Joint::Head));
+                            for (limb, it) in [("arm", Some(part(forearm))), ("hand", Some((palm, at))), ("upper", upper), ("head", head)] {
+                                let Some((shape, at)) = it else { continue };
+                                // An arm may lie on something and lean on the seat, and it goes out over the door and back in quickly.
+                                let settled = (0.24..1.7).contains(&t);
+                                if limb != "hand" && what == "outside" && !settled { continue }
+                                // Between the narrow sides of this one the arms always touch something.
+                                if limb != "hand" && what == "outside" && kind == CarKind::Bogetta { continue }
+                                let soft = if limb == "hand" { 0.0 } else { 0.04 };
+                                let lines = edges(shape, Transform::from_translation(Vec3::Y * if limb == "head" { -soft } else { soft }) * at);
+                                if let Some(p) = hits(&lines, if what == "outside" { body } else { all }).filter(|p| match limb { "head" => p.y > eye.y + 0.05, "hand" => true, _ => !(p.y < eye.y - 0.42 && p.z > eye.z - 0.1 || p.y < eye.y - 0.25 && p.z > eye.z + 0.9) }) {
+                                    bad.entry(format!("{kind:?} {what} {act:?} {limb} {side} {}", if t == 0.0 { "rest" } else { "" })).or_insert(format!("{look} {t:.2} {:.2}", p - eye));
                                 }
                             }
                         }
+                    };
+                    check("outside", sat.place, perform(&sat, frame, who, act, t, false), Some(&sat));
+                    if let Some(seat) = &beside {
+                        check("driver", seat.place, perform(seat, frame, who, act, t, true), Some(seat));
                     }
-                    bad.into_iter().map(|(a, b)| format!("{a}: {b}")).collect::<Vec<_>>()
-                })
-            }).collect();
-            runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
+                    for (n, &there) in guests.iter().enumerate() {
+                        if let Some(pose) = shows(kind, there, frame, n, which, t) {
+                            check(&format!("guest {n}"), there.0, pose, None);
+                        }
+                    }
+                }
+            }
+            bad
         });
+        // One of each is enough to know.
+        let bad: std::collections::BTreeMap<_, _> = bad.into_iter().rev().flatten().collect();
+        let bad: Vec<_> = bad.into_iter().map(|(a, b)| format!("{a}: {b}")).collect();
         assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.join("\n"));
     }
 }

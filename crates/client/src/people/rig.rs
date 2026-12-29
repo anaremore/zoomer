@@ -565,7 +565,8 @@ pub fn made(world: &mut World, it: &Character, order: Order) -> Vec<Handle<Mesh>
     let meshes = world.resource::<Assets<Mesh>>();
     let handles: Vec<_> = (0..order.count(it)).map(|_| meshes.reserve_handle()).collect();
     let (who, to) = (*it, handles.clone());
-    let task = crate::exact::aside(async move { to.into_iter().zip(order.make(&who).iter().map(Shape::build)).collect() });
+    // Not everybody has everything: in a crowd nobody has a jaw of their own.
+    let task = crate::exact::aside(async move { to.into_iter().zip(order.make(&who)).filter(|(_, it)| !it.is_empty()).map(|(to, it)| (to, it.build())).collect() });
     let mut wardrobe = world.resource_mut::<Wardrobe>();
     wardrobe.work.push(task);
     wardrobe.kept.push_front((*it, order, handles.clone()));

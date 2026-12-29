@@ -484,6 +484,20 @@ impl Dice {
     }
 }
 
+/// Does this with every one of them, on half the cores, for tests with a lot to look at. What comes out is in order.
+#[cfg(test)]
+fn each<J: Send, T: Send>(jobs: impl IntoIterator<Item = J>, work: impl Fn(J) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 2).max(1);
+    let queue = std::sync::Mutex::new(jobs.into_iter().collect::<Vec<_>>().into_iter().enumerate());
+    let next = || queue.lock().unwrap().next();
+    let mut done: Vec<(usize, T)> = std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..threads).map(|_| scope.spawn(|| std::iter::from_fn(next).map(|(i, job)| (i, work(job))).collect::<Vec<_>>())).collect();
+        runs.into_iter().flat_map(|run| run.join().unwrap()).collect()
+    });
+    done.sort_by_key(|d| d.0);
+    done.into_iter().map(|d| d.1).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
