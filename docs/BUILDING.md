@@ -195,6 +195,16 @@ entry with its shape to the end of its table in `parts.rs`. What people say is i
 `lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 6`
 picks one of those from the command line.
 
+There are two of everybody. From close by (in a car, on foot, those one walks up to) they come from `parts::speaking`: heads and
+hair from `heads.rs`, bodies and hands from `fine.rs`, clothes from `clothes.rs`, Gus Woolly from `woolly.rs`. In a crowd and in
+traffic it is `parts::build`, with simple heads. A new part is drawn for both, asks `kit.near()` which one it is for, and
+under a hat (`kit.tucked`, `kit.low`, `kit.band`) hair is only what comes out below it. `rig::spawn` has them made on another
+thread and keeps those made lately, so they are there a picture or two later. After changes: `flicker heads`, `people` and `clothes`.
+
+Mouths open as loudly as the voice chat that arrives (`Voice::mouth`). Nothing more is sent for it. The page
+of a driver has its rows in the order of `Slot::ROWS`; `Slot::ALL` is the order on the network and in the settings, where new
+ones go to the end. In the settings file the beard is still called `face`, and the face `shape`.
+
 ## A new course
 
 1. The road, its number, name, par and bends are in `crates/sim/src/road.rs`. The number goes at the end and never changes.
