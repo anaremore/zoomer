@@ -3,8 +3,10 @@
 use std::f32::consts::{PI, TAU};
 
 use bevy::{
+    asset::RenderAssetUsages,
     camera::{RenderTarget, visibility::RenderLayers},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
+    mesh::VertexAttributeValues,
     prelude::*,
     render::{
         render_resource::TextureFormat,
@@ -14,7 +16,7 @@ use bevy::{
 use sim::{CarKind, HOLE_HALF_SIZE};
 
 use crate::{
-    art::{Ink, Shape},
+    art::{Ink, Rgb, Shape, linear},
     epic::{self, balls, blasts::Stage, doll::{self, Cast, Puppet}, entrance, puffs, shows, smoke},
     feats, garage,
     people::{Character, seat},
@@ -65,7 +67,8 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(Preview(car, shop))
         .init_resource::<OnTable>()
         .add_systems(Startup, setup)
-        .add_systems(Update, (show, perform).chain().before(puffs::Drawn));
+        .add_systems(Update, (show, perform).chain().before(puffs::Drawn))
+        .add_systems(PostUpdate, keep_paint);
 }
 
 fn setup(mut commands: Commands, preview: Res<Preview>) {
@@ -127,6 +130,7 @@ fn show(
     mut table: Query<(Entity, &mut Transform, &mut Visibility), (With<Turntable>, Without<Booth>)>,
     mut balls: Query<&mut Transform, (With<Rolling>, Without<Booth>, Without<Turntable>)>,
     (mut shown, mut on_table): (Local<Option<Shown>>, ResMut<OnTable>),
+    (kids, bodies, mouse, mut stale): (Query<&Children>, Query<&Mesh3d>, Res<ButtonInput<MouseButton>>, Local<f32>),
 ) {
     let shelf = match screen.get() {
         Screen::Setup | Screen::Lobby if menu.shows.car => None,
@@ -166,7 +170,24 @@ fn show(
     };
     let ball = matches!(shelf, Some(Shelf::Ball | Shelf::Trail));
     on_table.0 = Some(now);
-    if *shown != Some(now) {
+    // Shades inside, finish and stripes are worked out from the paint, so they follow once a color stays.
+    let waits = *stale > 0.0;
+    if waits && !mouse.pressed(MouseButton::Left) {
+        *stale -= time.delta_secs();
+    }
+    let rested = waits && *stale <= 0.0;
+    // A car takes far too long to build to do that for every color on the way.
+    if let Some(old) = *shown
+        && old != now
+        && let Some((from, to)) = old.wear.mixed().zip(now.wear.mixed())
+        && (Shown { wear: { let mut wear = old.wear; wear.keep(to); wear }, ..old }) == now
+        && table.iter().next().is_some_and(|(root, ..)| repaint(kids.iter_descendants(root).filter_map(|e| bodies.get(e).ok()), &mut meshes, from, to))
+    {
+        *shown = Some(now);
+        *stale = 0.6;
+    }
+    if *shown != Some(now) || rested && *stale <= 0.0 {
+        *stale = 0.0;
         // The next thing on a shelf is seen from where the last one was.
         let same_place = shown.is_some_and(|s| s.shelf == shelf);
         let turned = table.iter().next().filter(|_| same_place).map(|(_, t, _)| t.rotation);
@@ -340,6 +361,44 @@ fn show(
     for mut t in &mut balls {
         if shelf == Some(Shelf::Trail) {
             t.rotation = (Quat::from_rotation_x(-time.delta_secs() * 0.9) * t.rotation).normalize();
+        }
+    }
+}
+
+/// Gives whatever is in this paint another. False if there is nothing to be changed.
+fn repaint<'a>(all: impl Iterator<Item = &'a Mesh3d>, meshes: &mut Assets<Mesh>, from: Rgb, to: Rgb) -> bool {
+    let [from, to] = [from, to].map(|c| linear(trim::plain(c), 0.0));
+    let mut any = false;
+    for body in all {
+        let has = |m: &Mesh| match m.try_attribute(Mesh::ATTRIBUTE_COLOR) {
+            Ok(VertexAttributeValues::Float32x4(colors)) => colors.iter().any(|c| c[..3] == from[..3]),
+            _ => false,
+        };
+        if !meshes.get(body).is_some_and(has) {
+            continue;
+        }
+        if let Some(mut mesh) = meshes.get_mut(body)
+            && let Ok(VertexAttributeValues::Float32x4(colors)) = mesh.try_attribute_mut(Mesh::ATTRIBUTE_COLOR)
+        {
+            colors.iter_mut().filter(|c| c[..3] == from[..3]).for_each(|c| *c = [to[0], to[1], to[2], c[3]]);
+            any = true;
+        }
+    }
+    any
+}
+
+/// The car on the turntable of the shop can be repainted, so its shape is not given away to the graphics card.
+fn keep_paint(menu: Res<crate::menu::Menu>, new: Query<(Entity, &Mesh3d), Added<Mesh3d>>, above: Query<&ChildOf>, table: Query<(), With<Turntable>>, mut meshes: ResMut<Assets<Mesh>>) {
+    if menu.shelf() != Shelf::Paint {
+        return;
+    }
+    for (it, body) in &new {
+        if above.iter_ancestors(it).any(|e| table.contains(e))
+            // Drivers are shared, and gone already.
+            && meshes.get(body).is_some_and(|m| m.try_attribute(Mesh::ATTRIBUTE_COLOR).is_ok())
+            && let Some(mut mesh) = meshes.get_mut(body)
+        {
+            mesh.asset_usage = RenderAssetUsages::all();
         }
     }
 }

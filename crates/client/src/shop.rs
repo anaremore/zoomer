@@ -9,6 +9,7 @@
 //! A new shelf goes at the end of `Shelf::WORN`. What is on those after the first `BYTES` is sent
 //! behind everything else, so versions of the game that don't know them never notice.
 
+use protocol::{Dyes, dye};
 use sim::CarKind;
 
 use crate::{
@@ -171,6 +172,8 @@ pub enum Make {
     Paint(Rgb),
     /// Paint that moves by itself, drawn by `ink.wesl`, and the plain color that comes closest to it.
     Living(Rgb, Surface),
+    /// Plain paint that they mix themselves, see `menu::dial`.
+    Own,
     /// Both of these work on the painted parts of a finished car.
     Finish(fn(&mut Painter)),
     Stripes(fn(&mut Painter)),
@@ -231,7 +234,7 @@ pub struct Item {
 impl Item {
     pub fn shelf(&self) -> Shelf {
         match self.make {
-            Make::Paint(_) | Make::Living(..) => Shelf::Paint,
+            Make::Paint(_) | Make::Living(..) | Make::Own => Shelf::Paint,
             Make::Finish(_) => Shelf::Finish,
             Make::Stripes(_) => Shelf::Stripes,
             Make::Wheels(_) => Shelf::Wheels,
@@ -275,7 +278,7 @@ const fn earned(key: &'static str, name: &'static str, make: Make, blurb: &'stat
 
 /// Red is only for tail lights and hot pink only for the ball, so neither is for sale.
 /// Only add new ones after the last of their shelf: their place there is what is sent.
-pub static ITEMS: [Item; 122] = [
+pub static ITEMS: [Item; 123] = [
     item("midnight", "Midnight", 1_000, Make::Paint(0x2A2F63), "The color of the last hole of the day"),
     item("mint", "Peppermint", 1_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
     item("lilac", "Lilac", 1_500, Make::Paint(0xB99AE0), "Not pink. We checked"),
@@ -285,6 +288,7 @@ pub static ITEMS: [Item; 122] = [
     item("paint_lava", "Lava", 70_000, Make::Living(0x55303B, Surface::Lava), "The cracks glow. Do not lean on it"),
     item("paint_chrome", "Liquid chrome", 80_000, Make::Living(0xB4BFD3, Surface::Chrome), "Never quite sets, and never needs a wash"),
     earned("paint_midas", "The Midas car", Make::Living(0xE9AE2F, Surface::Gold), "Solid gold. Whatever it nearly touches turns to gold too"),
+    item(WHEEL, "Your own color", 5_750, Make::Own, "Any plain color, for every car and all of your clothes"),
 
     item("matte", "Matte", 1_250, Make::Finish(trim::matte), "No shine at all, like a chalkboard"),
     item("two_tone", "Two-tone", 1_750, Make::Finish(trim::two_tone), "Two colors for the price of one"),
@@ -416,6 +420,23 @@ pub static ITEMS: [Item; 122] = [
     item("move_worm", "The worm", 50_000, Make::Part(Slot::Celebration, "worm"), "All the way down, on a dance floor of its own"),
 ];
 
+/// The wheel to mix colors on. It costs as much as all plain paints together, and comes with them.
+const WHEEL: &str = "color_wheel";
+
+pub fn wheel() -> &'static Item {
+    find(WHEEL).expect("it is in the list")
+}
+
+/// `409AA4`.
+pub fn read_color(hex: &str) -> Option<Rgb> {
+    Rgb::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 6)
+}
+
+/// The paint that somebody mixed, in the list of what a car has on: `mix_409AA4`.
+pub fn read_mix(word: &str) -> Option<Rgb> {
+    word.strip_prefix("mix_").and_then(read_color).map(dye::allowed)
+}
+
 pub fn find(key: &str) -> Option<&'static Item> {
     ITEMS.iter().find(|i| i.key == key)
 }
@@ -433,9 +454,9 @@ pub const BYTES: usize = 12;
 pub const LATER: usize = WORN - BYTES;
 
 /// What a car, a ball and a horn have on: for each shelf 0 for the usual, or the place of
-/// the item there plus one.
+/// the item there plus one. And the paint that they mixed last, which stays there while they have on another.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Wear([u8; WORN]);
+pub struct Wear([u8; WORN], Option<Rgb>);
 
 impl Wear {
     /// From another player, so it may be anything. Whatever this version of the game
@@ -458,6 +479,38 @@ impl Wear {
     pub fn on(&self, shelf: Shelf) -> Option<&'static Item> {
         let at = Shelf::WORN.iter().position(|s| *s == shelf)?;
         shelf.items().nth((self.0[at] as usize).checked_sub(1)?)
+    }
+
+    /// The paint that they mixed, if that is what is on.
+    pub fn mixed(&self) -> Option<Rgb> {
+        // A soft blue until they have mixed one.
+        self.on(Shelf::Paint).filter(|i| i.key == WHEEL).map(|_| self.1.unwrap_or(0x4A8FA8))
+    }
+
+    /// The last one, on or not.
+    pub fn own(&self) -> Option<Rgb> {
+        self.1
+    }
+
+    pub fn keep(&mut self, color: Rgb) {
+        self.1 = Some(color);
+    }
+
+    pub fn mix(&mut self, color: Rgb) {
+        self.keep(color);
+        self.put(Shelf::Paint, Some(wheel()));
+    }
+
+    /// For others: the paint that they mixed. Nobody hears of one that isn't on.
+    pub fn dyes(&self) -> Dyes {
+        let mut dyes = Dyes::default();
+        self.mixed().into_iter().for_each(|c| dyes.put(0, c));
+        dyes
+    }
+
+    pub fn with_dyes(mut self, dyes: &Dyes) -> Self {
+        self.1 = dyes.get(0).map(dye::allowed);
+        self
     }
 
     /// Something else on a shelf, or the usual again.
@@ -497,6 +550,7 @@ impl Wear {
                 *it = 0;
             }
         }
+        self.1 = self.1.filter(|_| takes(Aisle::Car));
         self
     }
 
@@ -557,8 +611,8 @@ impl Wear {
 
     /// For the settings file.
     pub fn to_text(self) -> String {
-        let keys: Vec<_> = Shelf::WORN.iter().filter_map(|s| self.on(*s)).map(|i| i.key).collect();
-        keys.join(" ")
+        let keys = Shelf::WORN.iter().filter_map(|s| self.on(*s)).map(|i| i.key.to_string());
+        keys.chain(self.1.map(|c| format!("mix_{c:06X}"))).collect::<Vec<_>>().join(" ")
     }
 
     /// Unknown names are left out.
@@ -567,6 +621,7 @@ impl Wear {
         for item in text.split_whitespace().filter_map(find) {
             it.put(item.shelf(), Some(item));
         }
+        it.1 = text.split_whitespace().find_map(read_mix);
         it
     }
 }
@@ -644,6 +699,9 @@ impl Outfit {
     pub fn only(&mut self, owns: impl Fn(&Item) -> bool) {
         for item in ITEMS.iter().filter(|i| !owns(i)) {
             self.take_off(item);
+        }
+        if !owns(wheel()) {
+            self.driver = self.driver.without_own_colors();
         }
     }
 }
@@ -724,5 +782,42 @@ mod tests {
         s.unlock(CarKind::ShotCaller);
         assert!(ITEMS.iter().filter(|i| i.price > 0).all(|i| s.buy(i)));
         assert_eq!(read_bought(&s.bought.join(" ")), s.bought);
+    }
+
+    /// It is paid once, and what somebody has paid for a plain paint isn't paid again.
+    #[test]
+    fn the_color_wheel_is_paid_once_and_comes_with_the_plain_paints() {
+        let plain = ["midnight", "mint", "lilac", "lime"].map(|key| find(key).unwrap());
+        assert_eq!(plain.iter().map(|i| i.price).sum::<u32>(), wheel().price);
+        let mut s = Settings { style_points: 10_000, ..default() };
+        assert!(s.buy(plain[1]) && s.buy(wheel()) && !s.buy(wheel()));
+        assert_eq!(s.style_points, 10_000 - wheel().price);
+        assert!(plain.iter().all(|i| s.has(i) && !s.buy(i)) && !s.has(find("gold").unwrap()));
+        let mut s = Settings { style_points: wheel().price - 1, ..default() };
+        assert!(!s.buy(wheel()) && s.style_points == wheel().price - 1, "one point short");
+    }
+
+    /// Whoever types colors into the file gets neither one that is taken nor any without the wheel.
+    #[test]
+    fn own_colors_are_kept_and_need_the_wheel() {
+        const COLOR: Rgb = 0x409AA4;
+        let mut s = Settings { bought: vec![WHEEL.into()], ..default() };
+        let mut outfit = s.outfit();
+        outfit.wear.mix(COLOR);
+        outfit.driver.dye(Slot::Top, 1, COLOR);
+        s.set_outfit(outfit);
+        let saved = |wear: Wear, driver: &Character| (Wear::from_text(&wear.to_text()), Character::from_text(&driver.to_text()));
+        assert_eq!(saved(outfit.wear, &outfit.driver), (outfit.wear, outfit.driver));
+        s.clamp();
+        assert!(s.outfit() == outfit && outfit.wear.mixed() == Some(COLOR) && outfit.driver.paint(Slot::Top, 1) == COLOR);
+        s.bought.clear();
+        s.clamp();
+        assert!(s.outfit().wear.mixed().is_none() && s.driver.pick(Slot::Top).own == [None; 2]);
+        // It is still there for the day they buy it.
+        assert_eq!(s.outfit().wear.own(), Some(COLOR));
+        let red = Wear::from_text("color_wheel mix_F0202A").mixed().unwrap();
+        assert!(dye::is_allowed(red) && !dye::is_allowed(0xF0202A));
+        let red = Character::from_text("voice=gus; top=polo:#F0202A/cream").paint(Slot::Top, 0);
+        assert!(dye::is_allowed(red));
     }
 }

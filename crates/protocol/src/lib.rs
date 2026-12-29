@@ -13,6 +13,7 @@ pub mod poker;
 pub mod slots;
 mod chase;
 mod damage;
+pub mod dye;
 mod foot;
 mod friends;
 
@@ -37,6 +38,7 @@ mod share;
 mod social;
 mod tilt;
 mod voice;
+pub use dye::{Dyes, MAX_DYES};
 pub use lobby::{
     Gate, House, WELCOME_LENGTH, clean_welcome, decode_knock, encode_knock,
     Lobbies, Lobby, MAX_LIST, MAX_LISTED, NOBODY, PASSWORD_LENGTH, Password, clean_lobby_name,
@@ -53,7 +55,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 55;
+pub const VERSION: u16 = 56;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -87,7 +89,7 @@ pub const MOVES_AT_ONCE: usize = 20;
 
 /// Largest message either side accepts, in bytes.
 pub const MAX_TO_SERVER: usize = 768;
-pub const MAX_TO_CLIENT: usize = 4900;
+pub const MAX_TO_CLIENT: usize = 5600;
 
 const MAGIC: &[u8; 3] = b"ZMR";
 const HEADER: usize = MAGIC.len() + 2;
@@ -107,15 +109,21 @@ pub struct Hello {
 }
 
 /// What a player's driver looks like. Only the game knows what the bytes mean,
-/// and it accepts any. The server just passes them on.
+/// and it accepts any. The server just passes them on. It only looks after the colors that somebody mixed.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Look(pub Vec<u8>);
+pub struct Look(pub Vec<u8>, pub Dyes);
 
 pub const MAX_LOOK: usize = 112;
 
 impl Look {
     pub fn is_valid(&self) -> bool {
-        self.0.len() <= MAX_LOOK
+        self.0.len() <= MAX_LOOK && self.1.0.len() <= MAX_DYES
+    }
+
+    /// Without colors that nobody may have.
+    pub fn tidy(mut self) -> Self {
+        self.1.tidy();
+        self
     }
 }
 
@@ -1427,7 +1435,7 @@ mod tests {
                     name: "ÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅ".into(),
                     color: id % COLORS,
                     car: id % 4 + 2,
-                    look: Look(vec![255; MAX_LOOK]),
+                    look: Look(vec![255; MAX_LOOK], Dyes(vec![(255, [255; 3]); MAX_DYES])),
                     ready: true,
                     connected: true,
                     away: true,
@@ -1648,7 +1656,7 @@ mod tests {
         let hello = Hello {
             name: "Å".repeat(16),
             car: 5,
-            look: Look(vec![255; MAX_LOOK]),
+            look: Look(vec![255; MAX_LOOK], Dyes(vec![(255, [255; 3]); MAX_DYES])),
             password: Password("🙂".repeat(PASSWORD_LENGTH)),
             enter: Enter::Resume { code: "ACDE3".into(), token: [255; 16] },
         };
@@ -1675,10 +1683,12 @@ mod tests {
 
         let wild = ToServer::Suggest(Some(Event { mode: Mode::Race, road: 200 }));
         assert_eq!(decode_to_server(&encode(&wild)), Err(Error::Malformed));
-        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Echo(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK])), ToServer::Say(line().say)] {
+        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Echo(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK], Dyes(vec![(1, [9; 3]); MAX_DYES]))), ToServer::Say(line().say)] {
             assert_eq!(decode_to_server(&encode(&m)), Ok(m));
         }
-        let much = Look(vec![9; MAX_LOOK + 1]);
+        let many = Look(vec![], Dyes(vec![(1, [9; 3]); MAX_DYES + 1]));
+        assert_eq!(decode_to_server(&encode(&ToServer::Look(many))), Err(Error::Malformed));
+        let much = Look(vec![9; MAX_LOOK + 1], Dyes::default());
         assert_eq!(decode_to_server(&encode(&ToServer::Look(much.clone()))), Err(Error::Malformed));
         let hello = Hello { name: "A".into(), car: 0, look: much, password: Password::default(), enter: Enter::Join { code: String::new(), password: Password::default() } };
         assert_eq!(decode_hello(&encode_hello(&hello)), Err(Error::Malformed));
@@ -1740,7 +1750,7 @@ mod tests {
             seed
         };
         let samples = [
-            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35]), password: Password("abc".into()), enter: Enter::Join { code: "ACDE3".into(), password: Password("abc".into()) } }),
+            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35], Dyes(vec![(0, [7; 3])])), password: Password("abc".into()), enter: Enter::Join { code: "ACDE3".into(), password: Password("abc".into()) } }),
             encode_greeting(&Greeting::Welcome { you: 1, token: [1; 16], room: room(), house: house() }),
             encode_knock(&Password("abc".into())),
             encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, bots: 1, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),

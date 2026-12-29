@@ -2,6 +2,8 @@
 
 use bevy::{asset::RenderAssetUsages, prelude::*, render::render_resource::{Extent3d, TextureDimension, TextureFormat}};
 
+use protocol::dye::Mix;
+
 /// How many pixels there are for one of the drawing, and points that are looked at in each, both ways.
 const FINE: u32 = 2;
 const LOOKS: u32 = 4;
@@ -47,4 +49,21 @@ pub fn won() -> Image {
         let glint = (p - Vec2::new(37.6, 4.2)).abs();
         glint.x.sqrt() + glint.y.sqrt() < 2.05 || inside(p, &BODY) && !inside(p, &REAR) && !inside(p, &FRONT)
     })
+}
+
+/// Flat wedges in all hues, from `inner` of the way out to the edge, with the first in the middle at the top.
+pub fn wheel(size: u32, inner: f32) -> Image {
+    const WEDGES: usize = 36;
+    let chips: Vec<_> = (0..WEDGES).map(|i| Mix { hue: i as f32 * 360.0 / WEDGES as f32, strength: 1.0, bright: 0.5 }.rgb()).collect();
+    let (whole, half) = (size * FINE, (size * FINE) as f32 / 2.0);
+    let mut data = Vec::with_capacity((whole * whole * 4) as usize);
+    for i in 0..whole * whole {
+        let p = Vec2::new((i % whole) as f32, (i / whole) as f32) + 0.5 - half;
+        let out = p.length();
+        let c = chips[(p.x.atan2(-p.y) / std::f32::consts::TAU * WEDGES as f32).round().rem_euclid(WEDGES as f32) as usize % WEDGES];
+        let there = (half - out).min(out - inner * half).clamp(0.0, 1.0);
+        data.extend([(c >> 16) as u8, (c >> 8) as u8, c as u8, (there * 255.0) as u8]);
+    }
+    let size = Extent3d { width: whole, height: whole, depth_or_array_layers: 1 };
+    Image::new(size, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)
 }

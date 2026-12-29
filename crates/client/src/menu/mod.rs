@@ -14,6 +14,7 @@ pub use party::number as part_number;
 pub mod reel;
 mod shots;
 pub mod ui;
+mod dial;
 
 use bevy::{
     app::AppExit,
@@ -168,6 +169,15 @@ pub enum Id {
     Aisle(Aisle),
     Filter(Filter),
     Goods(usize),
+    /// What there is to mix a color with, see `dial`, and a ready-made one by its place in the palette.
+    Rim,
+    Strength,
+    Bright,
+    HexCode,
+    PaintIt,
+    Chip(u8),
+    /// Which color of a thing with two.
+    Which,
     /// One of `shop::BIKES`.
     Bike(CarKind),
     /// A round with it on, for free.
@@ -645,6 +655,8 @@ pub struct Menu {
     looked: Option<usize>,
     /// The bike that the shop shows, on the tab for them.
     ride: Option<CarKind>,
+    /// A color on the wheel, in the shop or on the page of the driver.
+    mixing: Option<dial::Mixing>,
     /// Chosen once in the shop. The second time buys it.
     asking: Option<usize>,
     /// Seconds for which the horn that is looked at still sounds.
@@ -740,6 +752,7 @@ impl Menu {
             shelf: Shelf::Paint,
             looked: None,
             ride: None,
+            mixing: None,
             asking: None,
             ringing: 0.0,
             outfit: None,
@@ -849,6 +862,9 @@ impl Menu {
         let mut outfit = settings.outfit_in(self.car(settings).0);
         if let Some(item) = self.tried() {
             outfit.put_on(item);
+        }
+        if let Some(it) = &self.mixing {
+            it.show(&mut outfit);
         }
         outfit
     }
@@ -1016,6 +1032,7 @@ fn setup(
         driver: portrait.0.clone(),
         podium: podium.0.clone(),
         won: images.add(drawn::won()),
+        wheel: images.add(drawn::wheel(348, dial::INNER)),
         // By number, and two of those belong to no course any more: see `Road::FinalApproach`.
         courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "casino", "casino", "final-approach"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
@@ -1155,7 +1172,7 @@ impl Ctx<'_> {
         self.menu.focus = None;
         self.menu.scroll = 0;
         (self.menu.locked, self.menu.ride) = (None, None);
-        self.menu.asking = None;
+        (self.menu.asking, self.menu.mixing) = (None, None);
         self.menu.board = None;
         self.menu.layers.clear();
         // Or it is drawn once more, and takes the focus with it.
@@ -1459,6 +1476,8 @@ impl Ctx<'_> {
             return self.step_board(id, by);
         }
         match id {
+            Id::Rim | Id::Strength | Id::Bright => self.turn_color(id, by),
+            Id::Which => self.other_color(),
             Id::Knob(knob) => {
                 let value = knob.get(&self.settings) + knob.range().2 * by as f32;
                 if knob.get(&self.settings) != value {
@@ -1725,6 +1744,12 @@ impl Ctx<'_> {
     }
 
     fn confirm(&mut self, id: Id) {
+        // All of the colors, the ready-made ones and those of the wheel.
+        if let Id::Tint(slot, which) = id
+            && slot.takes_dye()
+        {
+            return self.open_wheel(dial::Of::Cloth(slot, which));
+        }
         // Goes through the style and the colors of a part and back to it.
         if let Id::Part(slot) | Id::Style(slot) | Id::Tint(slot, _) = id {
             if matches!(id, Id::Part(_)) && !self.settings.driver.styles(slot).is_empty() {
@@ -1736,6 +1761,12 @@ impl Ctx<'_> {
         }
         if let Id::Goods(which) = id {
             return self.choose(which);
+        }
+        if let Id::Chip(color) = id {
+            return self.take_ready_made(color);
+        }
+        if id == Id::PaintIt {
+            return self.take_color();
         }
         if let Id::Bike(bike) = id {
             return if self.settings.owns(bike) { self.take(bike) } else { self.buy_car(bike) };
@@ -1754,7 +1785,7 @@ impl Ctx<'_> {
             self.sounds.write(UiSound::Move);
             return;
         }
-        if matches!(id, Id::Knob(_)) || self.step(id, 1) {
+        if matches!(id, Id::Knob(_) | Id::Rim | Id::Strength | Id::Bright) || self.step(id, 1) {
             return;
         }
         if matches!(id, Id::Back) {
@@ -2331,6 +2362,7 @@ impl Ctx<'_> {
         let Some(text) = self.read_clipboard() else { return };
         match self.menu.typing() {
             Some(Id::FriendCode) => self.menu.friend_code.clear(),
+            Some(Id::HexCode) => self.menu.mixing.iter_mut().for_each(|it| it.typed.clear()),
             Some(Id::Host) => self.menu.host.clear(),
             Some(Id::Code) => {
                 if let Some((server, code)) = parse_invite(&text) {
@@ -2357,6 +2389,9 @@ impl Ctx<'_> {
             return;
         };
         self.sounds.write(UiSound::Back);
+        if self.menu.mixing.is_some() && matches!(page, Page::Shop | Page::Driver) {
+            return self.close_wheel();
+        }
         if page == Page::Settings {
             crate::boards::left_settings(&mut self.boards);
         }
@@ -2435,6 +2470,7 @@ impl Ctx<'_> {
             Id::LobbyName => (&mut self.menu.lobby_name, protocol::LOBBY_NAME_LENGTH, printable),
             Id::Password => (&mut self.menu.password, protocol::PASSWORD_LENGTH, printable),
             Id::Plate => (&mut self.menu.plate, plate::LENGTH, plate::fits),
+            Id::HexCode => (&mut self.menu.mixing.as_mut()?.typed, dial::CODE, |c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase())),
             Id::Host => (&mut self.menu.host, SERVER_LENGTH + 1 + protocol::CODE_LENGTH, |c| c.is_ascii_graphic().then_some(c)),
             Id::Server => (&mut self.settings.server, SERVER_LENGTH, |c| {
                 (c.is_ascii_graphic()).then_some(c)
@@ -2447,6 +2483,12 @@ impl Ctx<'_> {
     fn enter(&mut self, c: char) {
         let c = if self.menu.board.is_some_and(|b| b.capitals) { c.to_ascii_uppercase() } else { c };
         let after = self.menu.after();
+        // A whole code is there to begin with, and makes room for the next one.
+        if self.menu.typing() == Some(Id::HexCode)
+            && let Some(it) = self.menu.mixing.as_mut().filter(|it| it.typed.len() == dial::CODE && c.is_ascii_hexdigit())
+        {
+            it.typed.clear();
+        }
         if let Some((text, length, fits)) = self.field()
             && let Some(c) = fits(c)
             && text.chars().count() < length
@@ -2530,7 +2572,7 @@ pub(super) fn parse_invite(text: &str) -> Option<(String, String)> {
 fn is_field(id: Id) -> bool {
     matches!(
         id,
-        Id::Code | Id::Name | Id::Plate | Id::Server | Id::Host | Id::Say | Id::LobbyName | Id::Password | Id::FriendCode
+        Id::Code | Id::Name | Id::Plate | Id::Server | Id::Host | Id::Say | Id::LobbyName | Id::Password | Id::FriendCode | Id::HexCode
     )
 }
 
@@ -2545,7 +2587,7 @@ struct Item {
 /// part with its colors. Left and right go to the nearest item beside this one.
 fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
     let at = items.iter().position(|i| i.id == from)?;
-    if matches!(from, Id::Key(_) | Id::Shift | Id::Erase | Id::Done | Id::Eye | Id::Bind(..) | Id::ResetBind(_) | Id::Event(_) | Id::Recent(_)) && matches!(direction, Move::Up | Move::Down) {
+    if matches!(from, Id::Key(_) | Id::Shift | Id::Erase | Id::Done | Id::Eye | Id::Bind(..) | Id::ResetBind(_) | Id::Event(_) | Id::Recent(_) | Id::Chip(_)) && matches!(direction, Move::Up | Move::Down) {
         // From key to key by place: the nearest row, and there the nearest key.
         let here = items[at].area.center();
         let down = if direction == Move::Down { 1.0 } else { -1.0 };
@@ -2815,7 +2857,7 @@ pub fn drive(
                 ctx.try_out();
                 break;
             }
-            if let Some(by) = goods::turns(button).filter(|_| page == Some(Page::Shop)) {
+            if let Some(by) = goods::turns(button, ctx.menu.mixing.is_some()).filter(|_| page == Some(Page::Shop)) {
                 ctx.turn(by);
                 continue;
             }
@@ -2862,6 +2904,7 @@ pub fn drive(
         }
     }
 
+    ctx.keep_wheel(time.delta_secs());
     // A plate shows on the car while it is being typed.
     if ctx.menu.typing() == Some(Id::Plate) {
         let new = Plate::new(&ctx.menu.plate);
@@ -2932,6 +2975,12 @@ fn point(
         ctx.menu.pressed = over;
     }
     let Some(id) = ctx.menu.pressed else { return };
+    if let Id::Rim | Id::Strength | Id::Bright = id {
+        let track = spots.iter().find(|(spot, ..)| **spot == Spot::Track(id)).map(|(_, node, t)| area(node, t));
+        if let Some(track) = track.filter(|t| (clicked || moved) && t.width() > 0.0) {
+            ctx.drag_color(id, track, at, clicked);
+        }
+    }
     if let Id::Knob(knob) = id {
         let track = spots.iter().find(|(spot, ..)| **spot == Spot::Track(id));
         if let Some(track) = track.map(|(_, node, t)| area(node, t)).filter(|t| t.width() > 0.0) {

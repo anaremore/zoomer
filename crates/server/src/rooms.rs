@@ -974,7 +974,7 @@ impl Rooms {
                 }
             }
             ToServer::Look(look) => {
-                seat.look = look;
+                seat.look = look.tidy();
                 None
             }
             ToServer::Setup(setup) => {
@@ -1368,7 +1368,7 @@ impl Party {
             name,
             color,
             car,
-            look,
+            look: look.tidy(),
             ready: false,
             playing: false,
             watching: false,
@@ -4452,6 +4452,23 @@ mod tests {
         let password = Password("open sesame".into());
         let hello = Hello { name: "X".into(), car: 0, look: Look::default(), password, enter: create("", "") };
         assert_eq!(t.rooms.enter(t.now, HOME, hello, false, Arc::default()), Err(Refusal::TooManyGuesses));
+    }
+
+    /// A changed game may send any color. Nobody gets to see one that is taken.
+    #[test]
+    fn nobody_wears_the_red_of_tail_lights() {
+        let red = || Look(vec![], protocol::Dyes(vec![(0, [0xF0, 0x20, 0x2A]), (13, [0x40, 0x9A, 0xA4])]));
+        let is_fine = |room: Room| {
+            let dyes = &room.players.last().unwrap().look.1;
+            protocol::dye::is_allowed(dyes.get(0).unwrap()) && dyes.get(13) == Some(0x409AA4)
+        };
+        let mut t = Table::new(1);
+        t.say(0, ToServer::Look(red())).unwrap();
+        assert!(is_fine(t.room()));
+        let enter = join(&t.room().code, "");
+        let hello = Hello { name: "Bob".into(), car: 0, look: red(), password: t.password.clone(), enter };
+        t.rooms.enter(t.now, HOME, hello, true, Arc::default()).unwrap();
+        assert!(t.room().players.len() == 2 && is_fine(t.room()));
     }
 
     #[test]

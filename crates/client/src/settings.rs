@@ -28,7 +28,7 @@ use crate::{
     feats::{self, Beaten, Counts},
     people::Character,
     plate::Plate,
-    shop::{self, Item, Looks, Outfit, Wear},
+    shop::{self, Item, Looks, Make, Outfit, Wear},
 };
 
 /// Which screen is up. The world keeps rendering behind the menus.
@@ -590,6 +590,11 @@ pub fn car_key(car: CarKind) -> &'static str {
     }
 }
 
+/// Paint of one color that is for sale.
+fn is_plain(item: &Item) -> bool {
+    matches!(item.make, Make::Paint(_)) && item.price > 0
+}
+
 impl Settings {
     /// Whether this car can be picked: most always can, special ones have to be won.
     /// Down the hill with nobody else: one run in their own car, for the leaderboards.
@@ -624,7 +629,17 @@ impl Settings {
 
     /// Whether something from the shop is theirs.
     pub fn has(&self, item: &Item) -> bool {
-        self.bought.iter().any(|b| b == item.key)
+        let bought = |item: &Item| self.bought.iter().any(|b| b == item.key);
+        // Any plain paint that is for sale can be mixed on the wheel.
+        bought(item) || is_plain(item) && bought(shop::wheel())
+    }
+
+    /// What they would pay for it now. What they have paid for plain paints comes off the price of the wheel.
+    pub fn price(&self, item: &Item) -> u32 {
+        if !matches!(item.make, Make::Own) {
+            return item.price;
+        }
+        item.price.saturating_sub(shop::ITEMS.iter().filter(|i| is_plain(i) && self.has(i)).map(|i| i.price).sum())
     }
 
     /// The car that has to be won before this can be bought.
@@ -634,10 +649,11 @@ impl Settings {
 
     /// Returns false, and takes nothing, if they have it already, can't pay for it or have to earn it.
     pub fn buy(&mut self, item: &Item) -> bool {
-        if self.has(item) || item.price == 0 || self.spendable() < item.price || self.waits_for(item).is_some() {
+        let price = self.price(item);
+        if self.has(item) || item.price == 0 || self.spendable() < price || self.waits_for(item).is_some() {
             return false;
         }
-        self.style_points -= item.price;
+        self.style_points -= price;
         self.bought.push(item.key.into());
         true
     }

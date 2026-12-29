@@ -95,7 +95,7 @@ pub fn add(app: &mut App, folder: String) {
         None => !matches!(name, "courses" | "logo"),
         Some(some) => some.split(',').any(|p| p == name || p == "rest" && !matches!(name, "courses" | "logo" | "putt")),
     };
-    const PARTS: [(&str, fn() -> Vec<Step>); 13] = [
+    const PARTS: [(&str, fn() -> Vec<Step>); 14] = [
         ("solo", solo),
         ("pages", pages),
         ("ends", ends),
@@ -109,6 +109,7 @@ pub fn add(app: &mut App, folder: String) {
         ("downhill", downhill),
         ("signal", signals),
         ("six", six),
+        ("wheel", color_wheel),
     ];
     let mut steps: Vec<Step> = PARTS.iter().filter(|(name, _)| wished(name)).flat_map(|(_, steps)| steps()).collect();
     assert!(!steps.is_empty(), "the menus have no such part");
@@ -164,6 +165,136 @@ fn logo() -> Vec<Step> {
         Shot("with-notices"),
     ]);
     steps
+}
+
+/// What to press is written for a gamepad, or for the keyboard again.
+fn gamepad(w: &mut World, there: bool) {
+    let mut controls = w.resource_mut::<Controls>();
+    controls.pad.name = there.then(|| "Gamepad".into());
+    controls.device = if there { Device::Gamepad } else { Device::Keyboard };
+}
+
+/// The wheel to mix colors on: for a car, bought once, and for clothes, with the keyboard, the mouse and a gamepad.
+fn color_wheel() -> Vec<Step> {
+    use super::dial::Of;
+    fn color(w: &World) -> u32 {
+        w.resource::<Menu>().mixing.as_ref().map_or(0, |it| it.color)
+    }
+    fn hue(w: &World) -> f32 {
+        w.resource::<Menu>().mixing.as_ref().map_or(-1.0, |it| it.mix.hue)
+    }
+    fn own(w: &World) -> bool {
+        settings(w).has(shop::wheel())
+    }
+    const TAIL_LIGHTS: u32 = 0xF0202A;
+    vec![
+        // One of the plain paints is theirs already.
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            (s.style_points, s.bought, s.driver) = (5_000, vec!["mint".into()], cast::look(1));
+        }),
+        Click(Id::Shop, 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Menu>().focus = Some(goods("color_wheel"))),
+        Wait(1.0),
+        Shot("wheel-list"),
+        Key(KeyCode::Enter),
+        Check("the wheel opens in place of the list", |w| w.resource::<Menu>().mixing.as_ref().is_some_and(|it| it.of == Of::Car) && focus(w) == Some(Id::Rim)),
+        Click(Id::Rim, 0.92),
+        Release,
+        Check("a click on the rim takes that color", |w| (hue(w) - 90.0).abs() < 3.0),
+        Click(Id::Rim, 0.6),
+        Release,
+        Check("one in the middle takes none", |w| (hue(w) - 90.0).abs() < 3.0),
+        Key(KeyCode::ArrowRight),
+        Key(KeyCode::ArrowRight),
+        Check("the arrows go on from there", |w| (hue(w) - 100.0).abs() < 3.0),
+        Pad(20),
+        Check("and so do the paddles, which turn no page here", |w| (hue(w) - 95.0).abs() < 3.0 && page(w) == Some(Page::Shop)),
+        Click(Id::Rim, 0.05),
+        Release,
+        Key(KeyCode::ArrowDown),
+        Key(KeyCode::ArrowDown),
+        Key(KeyCode::ArrowLeft),
+        Key(KeyCode::ArrowLeft),
+        Key(KeyCode::ArrowLeft),
+        Check("down leads to how bright it is", |w| focus(w) == Some(Id::Bright)),
+        Wait(1.0),
+        Shot("wheel-car"),
+        Key(KeyCode::ArrowDown),
+        Type("F0202A"),
+        Wait(1.0),
+        Check("a red like tail lights becomes the nearest there is", |w| color(w) != TAIL_LIGHTS && protocol::dye::is_allowed(color(w))),
+        Shot("wheel-taken"),
+        Type("409AA4"),
+        Wait(0.5),
+        Check("any other code is what it says", |w| color(w) == 0x409AA4),
+        Key(KeyCode::Enter),
+        Key(KeyCode::Enter),
+        Wait(1.0),
+        Check("it asks before it takes points", |w| !own(w) && settings(w).style_points == 5_000 && focus(w) == Some(Id::PaintIt)),
+        Shot("wheel-buy"),
+        Key(KeyCode::Enter),
+        Check("then it is theirs, for less what the mint has cost", |w| own(w) && settings(w).style_points == 250),
+        Check("the car is painted, and the list is back", |w| settings(w).outfit().wear.mixed() == Some(0x409AA4) && focus(w) == Some(goods("color_wheel"))),
+        Wait(1.0),
+        Shot("wheel-yours"),
+        Key(KeyCode::Enter),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::PaintIt)),
+        Key(KeyCode::Enter),
+        Check("it comes off again", |w| settings(w).outfit().wear.mixed().is_none() && settings(w).style_points == 250),
+        Key(KeyCode::Escape),
+        Click(Id::OpenDriver, 0.5),
+        Release,
+        Click(Id::Tint(Slot::Top, 0), 0.5),
+        Release,
+        Check("clothes have the same wheel", |w| w.resource::<Menu>().mixing.as_ref().is_some_and(|it| it.of == Of::Cloth(Slot::Top, 0))),
+        Click(Id::Chip(13), 0.5),
+        Release,
+        Check("a ready-made color is on at once", |w| settings(w).driver.pick(Slot::Top).colors[0] == 13),
+        Wait(1.0),
+        Shot("wheel-ready-made"),
+        // From here on with a gamepad.
+        Do(|w| gamepad(w, true)),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Rim)),
+        Pad(pad::RIGHT),
+        Pad(pad::RIGHT),
+        Pad(pad::RIGHT),
+        Pad(pad::RIGHT),
+        Pad(pad::DOWN),
+        Pad(pad::RIGHT),
+        Pad(pad::RIGHT),
+        Wait(1.0),
+        Shot("wheel-driver"),
+        Pad(pad::DOWN),
+        Pad(pad::DOWN),
+        Pad(pad::A),
+        Check("a gamepad gets letters for the code", |w| page(w) == Some(Page::Board)),
+        Pad(pad::B),
+        Check("and comes back to the wheel", |w| page(w) == Some(Page::Driver) && focus(w) == Some(Id::HexCode)),
+        Pad(pad::DOWN),
+        Pad(pad::A),
+        Check("the shirt is dyed, and nothing is paid twice", |w| {
+            let top = settings(w).driver.pick(Slot::Top);
+            top.own[0].is_some_and(protocol::dye::is_allowed) && focus(w) == Some(Id::Tint(Slot::Top, 0)) && settings(w).style_points == 250
+        }),
+        Wait(1.0),
+        Shot("wheel-dyed"),
+        Pad(pad::RIGHT),
+        Check("left and right still take ready-made ones", |w| settings(w).driver.pick(Slot::Top).own == [None; 2]),
+        Pad(pad::B),
+        Click(Id::Shop, 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Menu>().focus = Some(goods("color_wheel"))),
+        Pad(pad::A),
+        Pad(pad::LEFT),
+        Pad(pad::LEFT),
+        Wait(1.0),
+        Shot("wheel-car-gamepad"),
+        Pad(pad::B),
+        Pad(pad::B),
+        Do(|w| gamepad(w, false)),
+    ]
 }
 
 /// As if the server had said so of the round that just ended.
@@ -1242,10 +1373,10 @@ fn pages() -> Vec<Step> {
         Check("down leaves the colors", |w| focus(w) == Some(Id::Part(Slot::Shape))),
         Click(Id::Tint(Slot::Top, 1), 0.5),
         Release,
-        Check("clicking a color changes it", |w| {
-            let top = |c: &crate::people::Character| c.pick(Slot::Top).colors[1];
-            top(&settings(w).driver) == top(&cast::look(0)) + 1
-        }),
+        Click(Id::Chip(7), 0.5),
+        Release,
+        ESC,
+        Check("clicking a color shows all of them", |w| settings(w).driver.pick(Slot::Top).colors[1] == 7 && focus(w) == Some(Id::Tint(Slot::Top, 1))),
         UP,
         UP,
         UP,

@@ -26,7 +26,7 @@ data, broken updates, or games that no longer agree. Nothing that anybody sees o
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
 `--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up, `--menu-part getaway` through Getaway,
 `--menu-part party` through an evening of Party Night, `--menu-part downhill` through Downhill, `--menu-part today` through today's drive,
-`--menu-part signal` through the signs of a bad connection, `--menu-part six` through a lobby of six, `--menu-part solo` through the first start and playing alone, `--menu-part pages` through everything without a part of its own,
+`--menu-part signal` through the signs of a bad connection, `--menu-part six` through a lobby of six, `--menu-part wheel` through mixing colors, `--menu-part solo` through the first start and playing alone, `--menu-part pages` through everything without a part of its own,
 and `--menu-part rest` through all but mini golf. `--menu-part ends` shows only the ends of rounds,
 best with `--size 3440x1440` and the like. Several go together with commas: `--menu-part ends,today`. Text that runs over the edge of its box or of the screen is a failure.
 A walk has a clock of its own and waits for other threads (`crates/client/src/exact.rs`), so its pictures are the same each time.
@@ -136,6 +136,9 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   `Shelf::aisle` says which tab of the page its kind is on, and with it whether it stays on the car (Car and Extras) or goes
   along from car to car. `Settings::outfit_in` says what shows in a car. The page, saving, and showing it to the other players
   follow from there. `cargo run -- --showroom FILE --car 0 --wear "gold flames donut"` takes a picture.
+- Colors that players mix: `menu/dial.rs` has the wheel, in the shop and on the page of the driver, and
+  `protocol/src/dye.rs` which colors there are. A car keeps the last one behind what it has on, as `mix_409AA4` in the settings file, and clothes
+  have `#409AA4` in place of a name. In a list for postcards `wear=mix_409AA4` puts one on.
 - What is earned and not sold: `FEATS` in `crates/client/src/feats.rs` has a line for each, with the name of its
   counter in the settings file, the item, what to do, how often, and what counts. The item itself is an
   `earned` one in `ITEMS`. Never change what a counter is called or means.
