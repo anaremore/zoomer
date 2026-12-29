@@ -27,6 +27,7 @@ pub mod woolly;
 use bevy::prelude::*;
 
 use crate::art::Rgb;
+use protocol::{Dyes, dye};
 use parts::{Cover, Part};
 
 pub fn plugin(app: &mut App) {
@@ -117,6 +118,11 @@ impl Slot {
         parts::table(self)
     }
 
+    /// What can be dyed in a color of their own. Nobody mixes skin or eyes.
+    pub fn takes_dye(self) -> bool {
+        matches!(self, Slot::Hair | Slot::Face | Slot::Hat | Slot::Glasses | Slot::Top | Slot::Bottoms | Slot::Shoes | Slot::Gloves)
+    }
+
     pub fn palette(self) -> &'static [(&'static str, Rgb)] {
         match self {
             Slot::Skin => &SKINS,
@@ -194,6 +200,8 @@ pub struct Pick {
     pub colors: [u8; 2],
     /// Which of `clothes::styles`.
     pub style: u8,
+    /// Mixed on the wheel, in place of those above, which are then the nearest there are: for whoever doesn't get to know.
+    pub own: [Option<Rgb>; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -238,7 +246,7 @@ impl Character {
         let part = |slot: Slot, key| slot.parts().iter().position(|p| p.key == key).unwrap_or(0) as u8;
         self.picks[Slot::Shape as usize] = Pick { part: part(Slot::Shape, own.shape), ..default() };
         let color = EYES.iter().position(|c| c.0 == own.eyes.1).unwrap_or(0) as u8;
-        self.picks[Slot::Eyes as usize] = Pick { part: part(Slot::Eyes, own.eyes.0), colors: [color, 0], style: 0 };
+        self.picks[Slot::Eyes as usize] = Pick { part: part(Slot::Eyes, own.eyes.0), colors: [color, 0], ..default() };
         self
     }
 
@@ -255,11 +263,53 @@ impl Character {
     }
 
     pub fn paint(&self, slot: Slot, which: usize) -> Rgb {
-        if self.pick(slot).colors[which] == crate::mixer::OWN {
-            return crate::mixer::cloth();
+        let (pick, palette) = (self.pick(slot), slot.palette());
+        pick.own[which].unwrap_or_else(|| palette.get(pick.colors[which] as usize).unwrap_or(&palette[0]).1)
+    }
+
+    /// In a color from the wheel, or in one of the ready-made ones.
+    pub fn dye(&mut self, slot: Slot, which: usize, color: Rgb) {
+        if !slot.takes_dye() {
+            return;
         }
-        let palette = slot.palette();
-        palette.get(self.pick(slot).colors[which] as usize).unwrap_or(&palette[0]).1
+        let away = |c: Rgb| [16, 8, 0].map(|at| (c >> at & 255) as i32 - (color >> at & 255) as i32).iter().map(|d| d * d).sum::<i32>();
+        let near = (0..slot.palette().len()).min_by_key(|i| away(slot.palette()[*i].1)).unwrap_or(0);
+        let pick = &mut self.picks[slot as usize];
+        (pick.colors[which], pick.own[which]) = (near as u8, Some(color));
+    }
+
+    pub fn dye_ready_made(&mut self, slot: Slot, which: usize, color: u8) {
+        let pick = &mut self.picks[slot as usize];
+        (pick.colors[which], pick.own[which]) = (color, None);
+    }
+
+    /// For those who don't have the wheel.
+    pub fn without_own_colors(mut self) -> Self {
+        self.picks.iter_mut().for_each(|p| p.own = [None; 2]);
+        self
+    }
+
+    /// For others: the colors that are their own, and `with_dyes` puts them back.
+    pub fn add_dyes(&self, dyes: &mut Dyes) {
+        for slot in Slot::ALL {
+            for (which, color) in self.pick(slot).own.into_iter().enumerate() {
+                color.into_iter().for_each(|c| dyes.put(Self::place(slot, which), c));
+            }
+        }
+    }
+
+    pub fn with_dyes(mut self, dyes: &Dyes) -> Self {
+        for (slot, which) in Slot::ALL.into_iter().flat_map(|s| [(s, 0), (s, 1)]) {
+            if let Some(color) = dyes.get(Self::place(slot, which)) {
+                self.dye(slot, which, dye::allowed(color));
+            }
+        }
+        self
+    }
+
+    /// 0 is the paint of the car.
+    fn place(slot: Slot, which: usize) -> u8 {
+        (1 + slot as usize * 2 + which) as u8
     }
 
     /// What there is to choose for what they wear there. Nothing for most things.
@@ -319,14 +369,14 @@ impl Character {
         // The first time a part is seen it should look the way it was drawn, but a
         // skin tone is a choice of its own.
         if !matches!(slot, Slot::Skin | Slot::Eyes) {
-            pick.colors = slot.parts()[pick.part as usize].colors(slot);
+            (pick.colors, pick.own) = (slot.parts()[pick.part as usize].colors(slot), [None; 2]);
         }
     }
 
     pub fn step_color(&mut self, slot: Slot, which: usize, by: i32) {
         let count = slot.palette().len() as i32;
-        let color = &mut self.picks[slot as usize].colors[which];
-        *color = (*color as i32 + by).rem_euclid(count) as u8;
+        let now = self.pick(slot).colors[which] as i32;
+        self.dye_ready_made(slot, which, (now + by).rem_euclid(count) as u8);
     }
 
     /// Somebody made up of what is free.
@@ -411,17 +461,17 @@ impl Character {
             it = it.with_own_face();
             let rest = if *version == 1 { &rest[..rest.len().min(3 * BEFORE)] } else { rest };
             for (pick, from) in it.picks.iter_mut().zip(rest.chunks_exact(3)) {
-                *pick = Pick { part: from[0], colors: [from[1], from[2] & ((1 << COLOR_BITS) - 1)], style: from[2] >> COLOR_BITS };
+                *pick = Pick { part: from[0], colors: [from[1], from[2] & ((1 << COLOR_BITS) - 1)], style: from[2] >> COLOR_BITS, ..default() };
             }
         }
         it.tidy()
     }
 
-    /// For the settings file: `voice=gus; hat=paper:cream/mint; top=polo:teal/cream/stripes; ...`
+    /// For the settings file: `voice=gus; hat=paper:cream/mint; top=polo:#AF6BBA/cream/stripes; ...`
     pub fn to_text(self) -> String {
         let mut text = format!("voice={}", cast::CAST[self.voice as usize].key);
         for (slot, pick) in Slot::ALL.into_iter().zip(self.picks) {
-            let color = |i: usize| slot.palette()[pick.colors[i] as usize].0;
+            let color = |i: usize| pick.own[i].map_or(slot.palette()[pick.colors[i] as usize].0.into(), |c| format!("#{c:06X}"));
             text += &format!("; {}={}:{}/{}", slot.key(), self.part(slot).key, color(0), color(1));
             if let Some((name, _)) = self.style(slot).filter(|_| pick.style > 0) {
                 text += &format!("/{}", written(name));
@@ -442,7 +492,7 @@ impl Character {
             let Some(slot) = Slot::ALL.into_iter().find(|s| s.key() == name) else { continue };
             let (part, colors) = value.split_once(':').unwrap_or((value, ""));
             let Some(at) = slot.parts().iter().position(|p| p.key == part) else { continue };
-            let mut pick = Pick { part: at as u8, colors: slot.parts()[at].colors(slot), style: 0 };
+            let mut pick = Pick { part: at as u8, colors: slot.parts()[at].colors(slot), ..default() };
             for (to, name) in pick.colors.iter_mut().zip(colors.split('/')) {
                 if let Some(at) = slot.palette().iter().position(|c| c.0 == name) {
                     *to = at as u8;
@@ -452,6 +502,11 @@ impl Character {
                 pick.style = clothes::styles(slot, part).iter().position(|s| written(s.0) == name).unwrap_or(0) as u8;
             }
             it.picks[slot as usize] = pick;
+            for (which, color) in colors.split('/').take(2).enumerate() {
+                if let Some(color) = color.strip_prefix('#').and_then(crate::shop::read_color) {
+                    it.dye(slot, which, dye::allowed(color));
+                }
+            }
         }
         it
     }

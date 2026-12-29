@@ -109,6 +109,17 @@ them. You earn points in every mode, for driving close and for doing well at wha
 - **On a motorcycle:** near misses and cuts on one wheel count one and a half times.
 - **Downhill:** seconds in a slipstream, giant balls that only just missed you, and a run without touching anything.
 
+### A color of your own
+
+The last of the plain paints in the shop, "Your own color", opens a wheel: which color, how strong and how bright. With the
+mouse you drag, everything else steps with left and right, and a code such as `409AA4` can be typed. Your car shows it at once.
+Mixing and looking is free. The wheel costs 5,750 points once, for every car, bike and all of your clothes. What you
+have paid for Midnight, Peppermint, Lilac and Radioactive lime comes off that, and with the wheel all four are yours.
+
+On the Driver page, choose the color of a hat, a shirt, hair or anything else but skin and eyes. The ready-made colors come
+first and stay free, and the wheel is below them. The red of tail lights and the pink of the ball can't be had, and
+nothing glows or is as dark as the outlines: you get the nearest there is. Glow, smoke, plates and the ball keep their ready-made colors.
+
 ## Leaderboards
 
 In the main menu, and at the end of a round that counts. The page opens on what you play and on the kind of vehicle you

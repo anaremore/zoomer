@@ -29,10 +29,15 @@ pub fn mix(a: Rgb, b: Rgb, share: f32) -> Rgb {
 /// The paint of a car: what was bought, or else `usual`.
 pub fn paint(wear: Wear, usual: Rgb) -> Rgb {
     match wear.on(Shelf::Paint).map(|i| i.make) {
-        _ if let Some(color) = wear.mixed() => color,
+        _ if let Some(color) = wear.mixed() => plain(color),
         Some(Make::Paint(color) | Make::Living(color, _)) => color,
         _ => usual,
     }
+}
+
+/// A mixed color as it is on a car: never to the last step like something else there, or finish and stripes would go over that too.
+pub fn plain(color: Rgb) -> Rgb {
+    if [PAINT, CHROME, ACCENT, DARK, RUBBER].contains(&color) { color ^ 1 } else { color }
 }
 
 /// Finish and stripes, on everything of a car that has its paint. `usual` is the paint

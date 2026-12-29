@@ -82,7 +82,7 @@ pub fn build(v: &View) -> El {
         Page::Main => main_menu(v, rows),
         Page::Setup => setup(v, rows),
         Page::Today => today(v, rows),
-        Page::Driver if let Some(it) = &v.menu.mixing && let dial::Of::Cloth(slot, which) = it.of => dial::cloth(v, rows, it, (slot, which)),
+        Page::Driver if let Some(it) = &v.menu.mixing && let dial::Of::Cloth(slot, which) = it.of => dial::cloth(v, rows, it, slot, which),
         Page::Driver => driver(v.settings, v.menu.before, rows, &v.names.confirm()),
         Page::Emotes => emotes(v, rows),
         Page::Shop => goods::page(v, rows),
@@ -711,8 +711,9 @@ fn driver(settings: &Settings, before: Option<crate::people::Character>, rows: R
             });
             if i < part.color_count() {
                 let color = El::new(Node { width: percent(100), height: percent(100), ..default() })
-                    .fill(print(who.paint(slot, i)))
-                    .spot(Spot::Arrow(id, 1));
+                    .fill(print(who.paint(slot, i)));
+                // The others open the page with all colors.
+                let color = if slot.takes_dye() { color } else { color.spot(Spot::Arrow(id, 1)) };
                 el = el
                     .fill(if rows.focused(id) { ACCENT } else { Color::NONE })
                     .spot(Spot::Item(id))
@@ -1415,6 +1416,7 @@ fn board(v: &View, rows: Rows) -> Vec<El> {
         Id::FriendCode => ("FRIEND CODE", v.menu.friend_code.clone()),
         Id::LobbyName => ("LOBBY NAME", v.menu.lobby_name.clone()),
         Id::Password => ("PASSWORD", hidden(v, &v.menu.password)),
+        Id::HexCode => ("CODE OF A COLOR", v.menu.mixing.as_ref().map_or(String::new(), |m| m.typed.clone())),
         _ => ("SAY", v.draft.into()),
     };
     let key = |id: Id, text: String, width: f32| {

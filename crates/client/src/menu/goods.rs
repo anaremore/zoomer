@@ -52,7 +52,7 @@ impl Filter {
         match self {
             Filter::All => true,
             Filter::Mine => settings.has(item),
-            Filter::Afford => !settings.has(item) && item.price > 0 && item.price <= settings.spendable() && settings.waits_for(item).is_none(),
+            Filter::Afford => !settings.has(item) && item.price > 0 && settings.price(item) <= settings.spendable() && settings.waits_for(item).is_none(),
         }
     }
 
@@ -71,8 +71,6 @@ pub enum Line {
     Group(Shelf),
     Thing(usize),
     Bike(CarKind),
-    /// Paint that they mix themselves.
-    Own,
 }
 
 impl Line {
@@ -81,7 +79,6 @@ impl Line {
             Line::Group(_) => None,
             Line::Thing(i) => Some(Id::Goods(i)),
             Line::Bike(bike) => Some(Id::Bike(bike)),
-            Line::Own => Some(Id::Own),
         }
     }
 }
@@ -95,16 +92,16 @@ impl Menu {
     /// away under the hand of somebody who just bought it.
     pub(super) fn restock(&mut self, settings: &Settings) {
         self.stock.clear();
+        self.mixing = None;
         for shelf in self.aisle.shelves() {
             let things = ITEMS.iter().enumerate().filter(|(_, i)| i.shelf() == shelf && self.filter.takes(i, settings));
             let mut things: Vec<_> = things.map(|(i, _)| Line::Thing(i)).collect();
             if shelf == Shelf::Bikes {
                 things.extend(shop::BIKES.into_iter().filter(|b| self.filter.takes_bike(*b, settings)).map(Line::Bike));
             }
-            if shelf == Shelf::Paint && self.wheels {
-                let plain = things.iter().take_while(|l| matches!(l, Line::Thing(i) if matches!(ITEMS[*i].make, Make::Paint(_)))).count();
-                things.insert(plain, Line::Own);
-            }
+            // What they mix themselves is a plain color too, though it came later than those that move.
+            let make = |l: &Line| if let Line::Thing(i) = l { Some(ITEMS[*i].make) } else { None };
+            things.sort_by_key(|l| matches!(make(l), Some(Make::Living(..))));
             if !things.is_empty() {
                 self.stock.push(Line::Group(shelf));
                 self.stock.extend(things);
@@ -141,9 +138,10 @@ impl Menu {
 }
 
 /// The buttons that turn to another tab from anywhere on the page.
-pub fn turns(button: usize) -> Option<i32> {
+pub fn turns(button: usize, mixes: bool) -> Option<i32> {
     match button {
-        // The paddles behind a wheel.
+        // The paddles behind a wheel. They turn colors too.
+        5 | 4 if mixes => None,
         5 | pad::LB => Some(-1),
         4 | pad::RB => Some(1),
         _ => None,
@@ -166,10 +164,12 @@ impl Ctx<'_> {
     }
 
     pub(super) fn open_aisle(&mut self, aisle: Aisle) {
+        self.leave_wheel();
         self.menu.open_aisle(aisle, &self.settings);
     }
 
     pub(super) fn set_filter(&mut self, filter: Filter) {
+        self.leave_wheel();
         self.menu.filter = filter;
         self.menu.restock(&self.settings);
     }
@@ -211,7 +211,7 @@ impl Ctx<'_> {
     /// Drives a round with it on. What only shows at the end starts right before it.
     pub(super) fn try_out(&mut self) {
         // The meet goes on, and is no place for a round.
-        if self.menu.pauses() {
+        if self.menu.pauses() || self.menu.mixing.is_some() {
             return;
         }
         if let Some(bike) = self.menu.ride {
@@ -283,6 +283,9 @@ impl Ctx<'_> {
     /// Buys a thing, puts it on or takes it off, whichever comes next.
     pub(super) fn choose(&mut self, which: usize) {
         let Some(item) = ITEMS.get(which) else { return };
+        if matches!(item.make, Make::Own) {
+            return self.open_wheel(dial::Of::Car);
+        }
         let mut outfit = self.settings.outfit();
         if self.settings.has(item) && outfit.has_on(item) {
             outfit.take_off(item);
@@ -344,7 +347,6 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         Line::Group(shelf) => group(s, *shelf),
         Line::Thing(i) => thing(v, rows, *i, fresh(&ITEMS[*i])),
         Line::Bike(b) => bike(v, rows, *b),
-        Line::Own => dial::row(rows, HIGH),
     });
     let mut goods = column(0.0);
     goods.node.flex_grow = 1.0;
@@ -374,7 +376,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::Back, "Back", 30.0),
     ]);
 
-    let list = menu.mixing.as_ref().map_or(list, |it| dial::paint(rows, it));
+    let list = menu.mixing.as_ref().map_or(list, |it| dial::paint(v, rows, it));
     let mut both = line(22.0).kids([list, picture(v, rows, open)]);
     both.node.align_items = AlignItems::Stretch;
     let points = format!("{} style points", thousands(s.style_points));
@@ -416,12 +418,12 @@ fn thing(v: &View, rows: Rows, i: usize, fresh: bool) -> El {
         let far = if feat.goal > 1 { progress(feat, s) } else { "Earn it".into() };
         row.kids([bold(far, 24.0, ink(DIM)), padlock(ink(DIM))])
     } else if s.waits_for(item).is_some() {
-        row.kids([bold(thousands(item.price), 24.0, ink(DIM)), padlock(ink(DIM))])
+        row.kids([bold(thousands(s.price(item)), 24.0, ink(DIM)), padlock(ink(DIM))])
     } else if v.menu.asking == Some(i) {
-        row.kids([bold(format!("Buy for {}?", thousands(item.price)), 24.0, ink(CREAM))])
+        row.kids([bold(format!("Buy for {}?", thousands(s.price(item))), 24.0, ink(CREAM))])
     } else {
-        let enough = s.spendable() >= item.price;
-        row.kids([bold(thousands(item.price), 24.0, ink(if enough { CREAM } else { DIM }))])
+        let enough = s.spendable() >= s.price(item);
+        row.kids([bold(thousands(s.price(item)), 24.0, ink(if enough { CREAM } else { DIM }))])
     }
 }
 
@@ -466,16 +468,13 @@ fn picture(v: &View, rows: Rows, open: Shelf) -> El {
         ..default()
     });
     (picture.driver, picture.goods) = (on_driver, !on_driver);
-    let tried = v.menu.tried();
-    let mixes = menu.focus == Some(Id::Own) || menu.mixing.is_some();
+    let tried = v.menu.tried().or(menu.mixing.as_ref().map(|_| shop::wheel()));
     let (name, blurb) = match v.menu.ride {
-        _ if mixes => ("Your own color", "Any plain color you like, for all of your cars"),
         Some(bike) => (bike.spec().name, bike.spec().blurb),
         None => tried.map_or((open.name(), about(open)), |i| (i.name, i.blurb)),
     };
     let hint = match (tried, s.car) {
-        _ if menu.mixing.is_some() => "What you paid for plain paints comes off the price".into(),
-        _ if mixes => "Choose it to open the wheel. Mixing and looking is free".into(),
+        _ if menu.mixing.is_some() => dial::terms(s, menu.asking.is_some()),
         _ if let Some(bike) = v.menu.ride => match shop::price(bike) {
             _ if s.owns(bike) && s.car == bike => "You are riding it".into(),
             _ if s.owns(bike) => "Yours. Choose it to ride it".into(),
@@ -518,6 +517,9 @@ fn picture(v: &View, rows: Rows, open: Shelf) -> El {
 
 /// What choosing this does now, or what to do for it.
 fn offer(s: &Settings, asked: bool, item: &'static Item) -> String {
+    if matches!(item.make, Make::Own) {
+        return if s.has(item) { "Yours. Choose it to mix a color" } else { "Choose it to mix a color. Looking is free" }.into();
+    }
     if s.has(item) {
         let on = s.outfit().has_on(item);
         return if on { "You have it on. Choose it to take it off" } else { "Yours. Choose it to put it on" }.into();
@@ -576,6 +578,7 @@ fn about(shelf: Shelf) -> &'static str {
 fn swatch(item: &Item) -> El {
     let colors = match item.make {
         Make::Paint(color) | Make::Living(color, _) => vec![color],
+        Make::Own => dial::sample(),
         Make::Smoke(crate::epic::smoke::Smoke { color: Some(color), .. }) => vec![color],
         Make::Glow(colors) => colors.to_vec(),
         Make::Plate(look) => vec![look.base, look.ink],

@@ -261,7 +261,7 @@ fn later(look: &Look) -> &[u8] {
 fn wear_in(look: &Look) -> Wear {
     let first = part(look, people::BYTES + plate::LENGTH, shop::BYTES);
     // Whoever sends less has nothing after it either.
-    Wear::from_bytes(&[first, later(look)].concat())
+    Wear::from_bytes(&[first, later(look)].concat()).with_dyes(&look.1)
 }
 
 fn look(me: &Settings, car: CarKind) -> Look {
@@ -277,7 +277,9 @@ fn look(me: &Settings, car: CarKind) -> Look {
         look.extend(rival.to_bytes());
     }
     look.extend(wear.bytes().1);
-    Look(look)
+    let mut dyes = wear.dyes();
+    me.driver.add_dyes(&mut dyes);
+    Look(look, dyes)
 }
 
 impl Default for Client {
@@ -506,7 +508,7 @@ impl Client {
         // The number on the dashboard goes up all the time in a match. Others see it after it.
         let playing = matches!(room.phase, Phase::Playing { .. });
         let same = |from: usize, to: usize| part(&look, from, to - from) == part(&self.look, from, to - from);
-        if look != self.look && !(playing && same(0, EXTRA) && later(&look) == later(&self.look) && look.0.len() == self.look.0.len()) {
+        if look != self.look && !(playing && same(0, EXTRA) && later(&look) == later(&self.look) && look.1 == self.look.1 && look.0.len() == self.look.0.len()) {
             self.look = look.clone();
             self.send(ToServer::Look(look));
         }
@@ -844,7 +846,7 @@ impl Client {
                     name: p.name.clone(),
                     color: p.color,
                     car: CarKind::from_index(p.car),
-                    driver: Character::from_bytes(&p.look.0),
+                    driver: Character::from_bytes(&p.look.0).with_dyes(&p.look.1),
                     plate: Plate::from_bytes(part(&p.look, people::BYTES, plate::LENGTH)),
                     wear: wear_in(&p.look),
                     cuts: part(&p.look, EXTRA, 1).first().map_or(0, |n| feats::unsqueeze(*n)),
@@ -1116,6 +1118,22 @@ mod tests {
             assert_eq!(&Plate::from_bytes(part(&look, people::BYTES, plate::LENGTH)).bytes()[..], part(&look, people::BYTES, plate::LENGTH));
             assert_eq!(wear_in(&look).bytes().0, part(&look, EXTRA - shop::BYTES, shop::BYTES));
         }
+    }
+
+    /// A mixed color goes to the others, and one that isn't on or isn't theirs stays at home.
+    #[test]
+    fn others_see_mixed_colors() {
+        let mut me = Settings { bought: vec!["color_wheel".into()], ..default() };
+        let mut outfit = me.outfit();
+        outfit.wear.mix(0x409AA4);
+        outfit.driver.dye(people::Slot::Gloves, 0, 0xAF6BBA);
+        me.set_outfit(outfit);
+        let sent = look(&me, me.car);
+        assert_eq!(sent.clone().tidy(), sent, "the server changes what is allowed");
+        assert!(sent.is_valid() && wear_in(&sent) == outfit.wear && Character::from_bytes(&sent.0).with_dyes(&sent.1) == outfit.driver);
+        outfit.take_off(shop::find("color_wheel").unwrap());
+        me.set_outfit(outfit);
+        assert_eq!(look(&me, me.car).1.0.len(), 1);
     }
 
     /// What was earned in an event counts, even if we were away when it ended and come back into the next one.

@@ -26,6 +26,9 @@ Read this before you add or change anything that is drawn in the world. Words on
 - **Hot pink `0xFF1E8C` is the ball's, pure red `0xF0202A` is for tail lights.** Scenery and things for sale have neither.
   Pink is also a player's color and the tip of a boost flame. The softer rose `0xFF4F78` is for
   Top Dollah alone, also in the casino.
+- **Colors that players mix keep to the same rules**, in `protocol/src/dye.rs`, which the server goes by too: none darker than a night blue or
+  lighter than cream, none stronger than the ready-made paints, and around the red and the pink there is cherry and raspberry
+  instead. They are plain paint. Whatever shines, moves or was earned, such as the trophy gold, stays an item of its own.
 - **A place has one hour and one family of colors.** New colors are steps of those it has. Bright ones are for cars, danger
   and the one star. Light changes only where the course is a journey (Final Approach, Movie Studio, Cut Up), and then out of
   sight: in a tunnel, hall or hangar. At Putt Palace it goes slowly, from hole to hole.

@@ -2,7 +2,7 @@
 
 use bevy::{asset::RenderAssetUsages, prelude::*, render::render_resource::{Extent3d, TextureDimension, TextureFormat}};
 
-use crate::mixer::Mix;
+use protocol::dye::Mix;
 
 /// How many pixels there are for one of the drawing, and points that are looked at in each, both ways.
 const FINE: u32 = 2;
@@ -51,25 +51,17 @@ pub fn won() -> Image {
     })
 }
 
-/// Flat wedges in all hues, from `inner` of the way out to the edge, with the first in the middle at the top. `rings` steps
-/// from gray to the strongest, or only that.
-pub fn wheel(size: u32, inner: f32, rings: usize, bright: f32) -> Image {
+/// Flat wedges in all hues, from `inner` of the way out to the edge, with the first in the middle at the top.
+pub fn wheel(size: u32, inner: f32) -> Image {
     const WEDGES: usize = 36;
-    let chip = |wedge: usize, ring: usize| {
-        let strength = if rings > 1 { ring as f32 / (rings - 1) as f32 } else { 1.0 };
-        Mix { hue: wedge as f32 * 360.0 / WEDGES as f32, strength, bright }.rgb()
-    };
-    let chips: Vec<_> = (0..WEDGES * rings).map(|i| chip(i / rings, i % rings)).collect();
+    let chips: Vec<_> = (0..WEDGES).map(|i| Mix { hue: i as f32 * 360.0 / WEDGES as f32, strength: 1.0, bright: 0.5 }.rgb()).collect();
     let (whole, half) = (size * FINE, (size * FINE) as f32 / 2.0);
     let mut data = Vec::with_capacity((whole * whole * 4) as usize);
     for i in 0..whole * whole {
         let p = Vec2::new((i % whole) as f32, (i / whole) as f32) + 0.5 - half;
         let out = p.length();
-        let wedge = (p.x.atan2(-p.y) / std::f32::consts::TAU * WEDGES as f32).round().rem_euclid(WEDGES as f32) as usize % WEDGES;
-        // The one in the middle is a dot, and the last ring is as wide as the others.
-        let ring = ((out / half * (rings as f32 - 0.5) + 0.5) as usize).min(rings - 1);
-        let c = chips[wedge * rings + if rings > 1 { ring } else { 0 }];
-        let there = (half - out).min(out - inner * half + if inner == 0.0 { 1.0 } else { 0.0 }).clamp(0.0, 1.0);
+        let c = chips[(p.x.atan2(-p.y) / std::f32::consts::TAU * WEDGES as f32).round().rem_euclid(WEDGES as f32) as usize % WEDGES];
+        let there = (half - out).min(out - inner * half).clamp(0.0, 1.0);
         data.extend([(c >> 16) as u8, (c >> 8) as u8, c as u8, (there * 255.0) as u8]);
     }
     let size = Extent3d { width: whole, height: whole, depth_or_array_layers: 1 };
