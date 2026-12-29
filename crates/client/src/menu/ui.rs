@@ -76,12 +76,14 @@ pub struct El {
     pub logo: bool,
     /// Shows a small car in this color: one that somebody has won.
     pub won: Option<Color>,
+    /// Turned by so many degrees.
+    pub turn: f32,
     pub kids: Vec<El>,
 }
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, rule: None, podium: false, logo: false, won: None, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, rule: None, podium: false, logo: false, won: None, turn: 0.0, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -142,7 +144,7 @@ impl El {
     pub fn is_like(&self, other: &El) -> bool {
         let bare = |el: &El| {
             let words = el.words.as_ref().map(|w| (w.size, w.heavy, w.color, w.shadow, w.wrap));
-            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course, el.rule, el.podium, el.logo, el.won))
+            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course, el.rule, el.podium, el.logo, el.won, el.turn))
         };
         let marked = |el: &El| el.words.as_ref().is_some_and(|w| prompts::has_marks(&w.text));
         bare(self) == bare(other)
@@ -194,6 +196,9 @@ impl El {
         if let Some(act) = self.act {
             // Out of sight until `results` has put it in its place.
             e.insert((act, UiTransform::default(), Visibility::Hidden));
+        }
+        if self.turn != 0.0 {
+            e.insert(UiTransform { rotation: Rot2::degrees(self.turn), ..default() });
         }
         if self.car {
             e.insert(ImageNode::new(fonts.car.clone()));

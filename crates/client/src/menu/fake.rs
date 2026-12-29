@@ -560,6 +560,7 @@ fn serve(
             if permanent {
                 players.push(bot(3, "Miss Fortune"));
             }
+            session.password = Some(protocol::Password(plan.password.clone())).filter(|p| !p.0.is_empty());
             session.house = protocol::House { reports: true, ..session.listing.house.clone() };
             let setup = session.house.setup(4821);
             session.room = Some(Room {

@@ -116,6 +116,8 @@ pub enum Id {
     NewLobby,
     LobbyName,
     Password,
+    /// Shows and hides what is in there.
+    Eye,
     Create,
     Join,
     /// Join with the password.
@@ -665,6 +667,8 @@ pub struct Menu {
     /// Name and password being typed.
     lobby_name: String,
     password: String,
+    /// The password can be read on the page.
+    reveal: bool,
     /// Address of a server being typed.
     host: String,
     board: Option<Board>,
@@ -750,6 +754,7 @@ impl Menu {
             wanted: String::new(),
             lobby_name: String::new(),
             password: String::new(),
+            reveal: false,
             host: String::new(),
             board: None,
             caret: (None, 0),
@@ -1172,6 +1177,7 @@ impl Ctx<'_> {
         let nowhere = door == Door::List && self.settings.server.is_empty();
         self.menu.door = if nowhere { Door::Welcome } else { door };
         self.menu.password.clear();
+        self.menu.reveal = false;
     }
 
     fn overlay(&mut self, overlay: Option<Overlay>, focus: Option<Id>) {
@@ -1905,6 +1911,13 @@ impl Ctx<'_> {
                 self.door(Door::New);
                 self.menu.focus = None;
             }
+            Id::Eye => {
+                self.menu.reveal ^= true;
+                // Whoever was typing goes on with it.
+                if matches!(self.page(), Some(Page::Door | Page::NewLobby | Page::Locked)) {
+                    self.menu.focus = Some(Id::Password);
+                }
+            }
             Id::Create => {
                 let password = protocol::Password(self.menu.password.clone());
                 self.requests.write(Request::Open { name: self.menu.lobby_name.clone(), password });
@@ -2526,7 +2539,7 @@ struct Item {
 /// part with its colors. Left and right go to the nearest item beside this one.
 fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
     let at = items.iter().position(|i| i.id == from)?;
-    if matches!(from, Id::Key(_) | Id::Shift | Id::Erase | Id::Done | Id::Bind(..) | Id::ResetBind(_) | Id::Event(_) | Id::Recent(_)) && matches!(direction, Move::Up | Move::Down) {
+    if matches!(from, Id::Key(_) | Id::Shift | Id::Erase | Id::Done | Id::Eye | Id::Bind(..) | Id::ResetBind(_) | Id::Event(_) | Id::Recent(_)) && matches!(direction, Move::Up | Move::Down) {
         // From key to key by place: the nearest row, and there the nearest key.
         let here = items[at].area.center();
         let down = if direction == Move::Down { 1.0 } else { -1.0 };
@@ -2540,6 +2553,8 @@ fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
         let costs = items.iter().filter_map(|i| Some((cost(i)?, i.id)));
         return costs.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id);
     }
+    // It is beside the field, and not on the way to the next one.
+    let types = items.iter().any(|i| i.id == Id::Password);
     let is_tab = |id: Id| matches!(id, Id::Tab(_) | Id::Aisle(_) | Id::Filter(_));
     let count = items.len();
     let step = match direction {
@@ -2565,7 +2580,7 @@ fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
     };
     (1..count)
         .map(|n| items[(at + n * step) % count].id)
-        .find(|id| !(is_tab(from) && is_tab(*id)) && !matches!(id, Id::Tint(..)))
+        .find(|id| !(is_tab(from) && is_tab(*id)) && !matches!(id, Id::Tint(..)) && !(types && *id == Id::Eye))
 }
 
 /// How long somebody has to stay with a course before it is laid out behind the menus.

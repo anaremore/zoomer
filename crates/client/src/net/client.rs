@@ -394,6 +394,9 @@ impl Client {
             Request::Alone(..) => Enter::Create { name: String::new(), password: Password::default() },
         };
         self.reset(session);
+        if let Enter::Create { password, .. } | Enter::Join { password, .. } = &enter {
+            session.password = Some(password.clone()).filter(|p| !p.0.is_empty());
+        }
         self.asked = if let Enter::Join { code, .. } = &enter { Some(code.clone()) } else { None };
         let hello = Hello {
             name: protocol::clean_name(&me.player_name),

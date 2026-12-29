@@ -369,6 +369,8 @@ pub struct Session {
     pub listing: Listing,
     /// Code of the lobby that wants a password, or didn't like the last one.
     pub locked: Option<String>,
+    /// What we said to get into this lobby, or gave it when we opened it.
+    pub password: Option<protocol::Password>,
     /// Seconds until the next match starts, in a lobby without a host or after the host has said so.
     pub starts_in: Option<f32>,
     /// Seconds until Party Night goes on by itself.

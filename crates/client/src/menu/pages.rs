@@ -1104,6 +1104,44 @@ pub fn padlock(color: Color) -> El {
         .kids([El::new(shackle).edge(color), El::new(part(0.0, 11.0, 20.0, 13.0)).fill(color)])
 }
 
+/// Open, or crossed out as long as something is hidden.
+fn eye(color: Color, open: bool) -> El {
+    let middle = |width: f32, height: f32| Node {
+        position_type: PositionType::Absolute,
+        left: px((30.0 - width) / 2.0),
+        top: px((24.0 - height) / 2.0),
+        width: px(width),
+        height: px(height),
+        ..default()
+    };
+    // A square that stands on its corner, with the upper and the lower one round.
+    let lids = Node {
+        border: UiRect::all(px(2.5)),
+        border_radius: BorderRadius::top_left(px(16)).with_bottom_right(px(16)),
+        ..middle(20.0, 20.0)
+    };
+    let pupil = Node { border_radius: BorderRadius::MAX, ..middle(8.0, 8.0) };
+    let turned = |el: El| El { turn: 45.0, ..el };
+    El::new(Node { width: px(30), height: px(24), flex_shrink: 0.0, ..default() })
+        .kids([turned(El::new(lids).edge(color)), El::new(pupil).fill(color)])
+        .kids((!open).then(|| turned(El::new(middle(3.0, 30.0)).fill(color))))
+}
+
+fn eye_button(v: &View, rows: Rows, width: f32, height: f32) -> El {
+    let mut button = rows.row(Id::Eye, height).kids([eye(rows.ink(Id::Eye, CREAM), v.menu.reveal)]);
+    button.node.width = px(width);
+    button.node.padding = UiRect::ZERO;
+    button.node.justify_content = JustifyContent::Center;
+    button
+}
+
+/// The field for a password, and the eye that shows it.
+fn password(v: &View, rows: Rows, hint: &str) -> El {
+    let mut field = rows.field(Id::Password, "Password", &hidden(v, &v.menu.password), hint, 420.0);
+    (field.node.width, field.node.flex_grow, field.node.flex_shrink) = (Val::Auto, 1.0, 1.0);
+    line(4.0).kids([field, eye_button(v, rows, 56.0, 54.0)])
+}
+
 /// Of a server whose address begins with `ws://`.
 const READABLE: &str = "Not encrypted: others on the way there can read passwords and chat, and hear voices.";
 
@@ -1241,7 +1279,7 @@ fn lobbies(v: &View, rows: Rows) -> El {
             rows.button(Id::Elsewhere, "Another server", 36.0),
         ]),
         Find::Online if listing.gate != Gate::Open => {
-            let password = &v.menu.password;
+            let empty = v.menu.password.is_empty();
             let (word, ink) = match listing.gate {
                 _ if listing.checking => ("Checking...", DIM),
                 Gate::Wrong => (protocol::Refusal::WrongPassword.text(), PINK),
@@ -1254,10 +1292,10 @@ fn lobbies(v: &View, rows: Rows) -> El {
                 space(14.0),
                 lead,
                 space(8.0),
-                rows.field(Id::Password, "Password", &hidden(password), "", 480.0),
+                password(v, rows, ""),
                 medium(word, 20.0, ink).inset(),
                 space(8.0),
-                if password.is_empty() || listing.checking {
+                if empty || listing.checking {
                     rows.waiting("Go in", 46.0)
                 } else {
                     rows.button(Id::Unlock, "Go in", 46.0)
@@ -1301,7 +1339,7 @@ fn new_lobby(v: &View, rows: Rows) -> Vec<El> {
     let usual = protocol::default_lobby_name(&v.settings.player_name);
     let mut fields = vec![rows.field(Id::LobbyName, "Name", &v.menu.lobby_name, &usual, 480.0)];
     if v.session.listing.house.passwords {
-        fields.push(rows.field(Id::Password, "Password", &hidden(&v.menu.password), "none, so anyone can join", 480.0));
+        fields.push(password(v, rows, "none, so anyone can join"));
     }
     let mut all = vec![
         heading("NEW LOBBY"),
@@ -1326,7 +1364,7 @@ fn locked(v: &View, rows: Rows) -> Vec<El> {
         panel(760.0).kids([
             title,
             space(6.0),
-            rows.field(Id::Password, "Password", &hidden(&v.menu.password), "", 480.0),
+            password(v, rows, ""),
             space(10.0),
             if v.menu.password.is_empty() {
                 rows.waiting("Join", 46.0)
@@ -1341,8 +1379,8 @@ fn locked(v: &View, rows: Rows) -> Vec<El> {
 }
 
 /// Somebody may be looking over the player's shoulder.
-fn hidden(password: &str) -> String {
-    "*".repeat(password.chars().count())
+fn hidden(v: &View, password: &str) -> String {
+    if v.menu.reveal { password.into() } else { "*".repeat(password.chars().count()) }
 }
 
 const KEYS: [&str; 5] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.?", "-_!@:/&()+"];
@@ -1358,7 +1396,7 @@ fn board(v: &View, rows: Rows) -> Vec<El> {
         Id::Code => ("LOBBY CODE", v.menu.code.clone()),
         Id::FriendCode => ("FRIEND CODE", v.menu.friend_code.clone()),
         Id::LobbyName => ("LOBBY NAME", v.menu.lobby_name.clone()),
-        Id::Password => ("PASSWORD", hidden(&v.menu.password)),
+        Id::Password => ("PASSWORD", hidden(v, &v.menu.password)),
         _ => ("SAY", v.draft.into()),
     };
     let key = |id: Id, text: String, width: f32| {
@@ -1375,8 +1413,9 @@ fn board(v: &View, rows: Rows) -> Vec<El> {
         }))
     });
     let (side, shown) = typed(board.field, &text, 0, 32.0, 34);
+    let secret = board.field == Id::Password;
     let typed = El::new(Node {
-        width: px(794),
+        width: px(if secret { 726 } else { 794 }),
         height: px(58),
         padding: UiRect::axes(px(14), px(0)),
         align_items: AlignItems::Center,
@@ -1392,7 +1431,7 @@ fn board(v: &View, rows: Rows) -> Vec<El> {
         key(Id::Erase, "Erase".into(), 154.0),
         key(Id::Done, "Done".into(), 154.0),
     ]);
-    let mut keys = column(6.0).kids([typed, space(4.0)]).kids(letters).kids([last]);
+    let mut keys = column(6.0).kids([line(6.0).kids([typed]).kids(secret.then(|| eye_button(v, rows, 62.0, 58.0))), space(4.0)]).kids(letters).kids([last]);
     keys.node.padding = UiRect::left(px(6));
     vec![heading(title), panel(846.0).kids([keys])]
 }
@@ -1696,6 +1735,14 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             spring(),
             bold(room.code.to_uppercase(), if seats > 4 { 72.0 } else { 100.0 }, ACCENT),
         ]),
+    ])
+    // Only for those who have typed it: the server tells nobody.
+    .kids(v.session.password.as_ref().filter(|_| room.locked).map(|p| {
+        // The widest there can be has to fit too.
+        let size = if p.0.chars().count() > 18 { 14.0 } else { 24.0 };
+        line(12.0).kids([medium("Password", 22.0, DIM), bold(hidden(v, &p.0), size, CREAM), eye_button(v, rows, 44.0, 32.0)])
+    }))
+    .kids([
         column(if seats > 4 { 4.0 } else { 6.0 }).kids((0..seats).map(|i| seat(v, players.get(i).copied(), room, rows, if seats > 4 { 0.76 } else { 1.0 }))),
         line(16.0).kids([
             medium(
@@ -2823,5 +2870,7 @@ mod tests {
             let all = text(page, &menu, &Settings::default(), &Session::default());
             assert!(all.contains("********|") && !all.contains("secret"), "{all}");
         }
+        menu.reveal = true;
+        assert!(text(Page::Locked, &menu, &Settings::default(), &Session::default()).contains("ü secret|"));
     }
 }

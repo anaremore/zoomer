@@ -2204,8 +2204,20 @@ fn pages() -> Vec<Step> {
                 && focus(w) == Some(Id::Password)
                 && w.resource::<Menu>().lobby_name == "gt"
         }),
-        Type("beer"),
+        Type("be"),
         Shot("new-lobby"),
+        Click(Id::Eye, 0.5),
+        Release,
+        Type("er"),
+        Check("the eye shows the password, and one goes on typing", |w| {
+            let menu = w.resource::<Menu>();
+            menu.reveal && menu.password == "beer" && focus(w) == Some(Id::Password)
+        }),
+        Shot("new-lobby-shown"),
+        Key(ArrowRight),
+        Check("the arrow leads to the eye as well", |w| focus(w) == Some(Id::Eye)),
+        ENTER,
+        Check("which hides it again", |w| !w.resource::<Menu>().reveal && focus(w) == Some(Id::Password)),
         ENTER,
         ENTER,
         Wait(1.2),
@@ -2213,6 +2225,13 @@ fn pages() -> Vec<Step> {
             let room = w.resource::<Session>().room.as_ref();
             room.is_some_and(|r| r.name == "gt" && r.locked && r.host == r.you)
         }),
+        Shot("room-locked"),
+        Click(Id::Eye, 0.5),
+        Release,
+        Check("whoever opened it can read the password there", |w| {
+            w.resource::<Menu>().reveal && w.resource::<Session>().password.as_ref().is_some_and(|p| p.0 == "beer")
+        }),
+        Shot("room-password"),
         ESC,
         ESC,
         // One that needs a password.

@@ -357,7 +357,7 @@ Friends is in the main menu, in the lobby, at the results and in the pause menu.
 ## Inviting somebody
 
 "Copy invite" in the lobby copies the server and the lobby code in one, like `golf.example.com#ACDE3`. Send it to a friend.
-They choose "Paste" under Multiplayer, or where the game asks for a server, and are in your lobby. If the lobby has a password, they need that too.
+They choose "Paste" under Multiplayer, or where the game asks for a server, and are in your lobby. If the lobby has a password, they need that too. It stands in the lobby for whoever has typed it, and the eye beside it shows it. Capital letters count.
 
 ## Voices
 
