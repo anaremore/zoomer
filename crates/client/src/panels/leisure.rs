@@ -72,12 +72,13 @@ pub fn ice_cream(m: &mut Shape, p: &Place) {
 }
 
 /// Long and low: one wide window with both dials in it, and a crest between them.
-fn window(m: &mut Shape, p: &Place, top: Rgb, crest: &str) {
+fn window(m: &mut Shape, p: &Place, top: Rgb, crest: Option<&str>) {
     let (shell, rim, at) = (p.it.shell, p.it.rim, v(0.0, -0.178, FRONT));
     let visor = Visor { low: -0.262, wall: FRONT - 0.010, out: 0.030, front: -0.86, thick: 0.010, colors: [shade(shell, 0.72), shade(shell, 1.20), top] };
     visor.draw(m, (-0.232, 0.232), 24, |x| -0.262 + 0.151 * (1.0 - (x / 0.232).abs().min(1.0).powi(5)).powf(1.0 / 5.0));
     recess(m, at - Vec3::Z * 0.006, (Vec2::new(0.218, 0.0600), 0.030), (0.009, 0.013), rim, 0x1C2A2C);
     p.dials(m);
+    let Some(crest) = crest else { return };
     let mut shield = Shape::new();
     shield.glowing();
     let b = 0.022;
@@ -96,7 +97,7 @@ pub fn shot_caller(m: &mut Shape, p: &Place) {
     let shell = p.it.shell;
     p.body(m, &Colors { top: shade(shell, 1.16), edge: shade(shell, EDGE), band: BRASS, low: shade(shell, 0.82) });
     p.column(m, shade(shell, 0.72), CREAM);
-    window(m, p, shade(shell, 1.16), "SC");
+    window(m, p, shade(shell, 1.16), Some("SC"));
     // Buttoned like the seats, with a line of brass above and below.
     mount(m, (0.785, 0.50), |m| {
         plate(m, Vec3::ZERO, (Vec2::new(0.245, 0.062), 0.010), 0.006, 0.002, BRASS);
@@ -121,12 +122,37 @@ pub fn shot_caller(m: &mut Shape, p: &Place) {
     mount(m, (-0.330, 0.42), |m| vent(m, Vec3::ZERO, (Vec2::new(0.054, 0.030), 0.014), 3, BRASS, shade(shell, 1.5)));
 }
 
+/// The limousines of the film studio and the lowriders of the club: the same, with nothing on it that shouts.
+pub fn long(m: &mut Shape, p: &Place) {
+    let (shell, metal) = (p.it.shell, p.it.rim);
+    p.body(m, &Colors { top: shade(shell, 1.12), edge: shade(shell, EDGE), band: p.it.band.unwrap_or(metal), low: shade(shell, 0.84) });
+    p.column(m, shade(shell, 0.72), CREAM);
+    window(m, p, shade(shell, 1.12), None);
+    for (i, color) in [0x4FB878, AMBER].into_iter().enumerate() {
+        tell(m, v(0.0, -0.162 - i as f32 * 0.032, FRONT - 0.0045), 0.0080, color);
+    }
+    mount(m, (0.388, 0.34), |m| {
+        plate(m, Vec3::ZERO, (Vec2::new(0.120, 0.031), 0.014), 0.007, 0.002, shade(shell, 0.62));
+        tuner(m, v(0.0, 0.0, 0.0072), Vec2::new(0.060, 0.0200), metal, CREAM, 0.42);
+        for (x, share) in [(-0.089, 0.6), (0.089, 0.3)] {
+            knob(m, v(x, 0.0, 0.007), 0.0175, 0.017, (CREAM, shell), share);
+        }
+    });
+    mount(m, (0.388, 0.80), |m| {
+        for i in 0..5 {
+            key(m, v(-0.076 + i as f32 * 0.038, 0.0, 0.0), (0.030, 0.018), shade(shell, 1.5), None);
+        }
+    });
+    mount(m, (0.755, 0.50), |m| lid(m, Vec3::ZERO, (Vec2::new(0.205, 0.054), 0.014), shade(shell, 1.06), metal));
+    mount(m, (-0.330, 0.42), |m| vent(m, Vec3::ZERO, (Vec2::new(0.054, 0.030), 0.014), 3, metal, shade(shell, 1.5)));
+}
+
 pub fn woodie(m: &mut Shape, p: &Place) {
     let pale = 0xEBC68C;
     // Painted above, planks below, as on the outside.
     p.body(m, &Colors { top: shade(p.paint, 0.80), edge: shade(p.paint, 0.98), band: pale, low: shade(WOOD, 0.72) });
     p.column(m, shade(WOOD, 0.62), CREAM);
-    window(m, p, shade(p.paint, 0.80), "SW");
+    window(m, p, shade(p.paint, 0.80), Some("SW"));
     let reach = p.w * 0.97;
     for (i, by) in [1.02, 0.90, 1.08].into_iter().enumerate() {
         mount(m, (p.middle, 0.195 + i as f32 * 0.318), |m| {

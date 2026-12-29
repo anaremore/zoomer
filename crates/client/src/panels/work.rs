@@ -42,15 +42,15 @@ pub fn pickup(m: &mut Shape, p: &Place) {
 }
 
 pub fn van(m: &mut Shape, p: &Place) {
-    let shell = p.it.shell;
-    p.body(m, &Colors { top: shade(shell, 1.10), edge: shade(shell, EDGE), band: p.paint, low: shade(shell, 0.88) });
+    let (shell, band) = (p.it.shell, p.it.band.unwrap_or(p.paint));
+    p.body(m, &Colors { top: shade(shell, 1.10), edge: shade(shell, EDGE), band, low: shade(shell, 0.88) });
     p.column(m, shade(shell, 0.80), CREAM);
     hood(m, (-0.246, 0.293), -0.098, [shade(shell, 0.72), shade(shell, 1.32), shade(shell, 1.10)]);
     p.dials(m);
     for (i, (x, y)) in [(0.125, -0.150), (0.195, -0.150), (0.160, -0.214)].into_iter().enumerate() {
         small_dial(m, v(x, y, FRONT), 0.031, &p.it, [0.7, 0.45, 0.25][i]);
     }
-    for (i, color) in [AMBER, CREAM, p.paint, CREAM].into_iter().enumerate() {
+    for (i, color) in [AMBER, CREAM, band, CREAM].into_iter().enumerate() {
         key(m, v(0.258, -0.142 - i as f32 * 0.028, FRONT), (0.036, 0.022), color, None);
     }
     mount(m, (0.375, 0.48), |m| {
@@ -77,7 +77,7 @@ pub fn van(m: &mut Shape, p: &Place) {
 
 pub fn truck(m: &mut Shape, p: &Place) {
     let shell = p.it.shell;
-    p.body(m, &Colors { top: shade(shell, 1.08), edge: shade(shell, EDGE), band: CHROME, low: shade(shell, 0.86) });
+    p.body(m, &Colors { top: shade(shell, 1.08), edge: shade(shell, EDGE), band: p.it.band.unwrap_or(CHROME), low: shade(shell, 0.86) });
     p.column(m, shade(shell, 0.80), CHROME);
     hood(m, (-0.246, 0.293), -0.098, [shade(shell, 0.62), shade(shell, 1.36), shade(shell, 1.08)]);
     p.dials(m);

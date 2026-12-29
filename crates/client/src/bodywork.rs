@@ -771,16 +771,21 @@ pub const SALOON: Hull = Hull {
     bed: None,
 };
 
-/// Saloon, hatchback or estate. Like all of them, without its wheels: see `rides::wheels`.
-pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
-    let hull = &SALOON;
-    let mut m = hull.build(paint);
+/// The windows of a saloon, a hatchback or an estate.
+pub fn saloon_top(body: u32) -> Top {
     let (low, high, posts): (_, _, &'static [f32]) = match body {
         0 => ((0.80, -0.92, 1.42), (0.64, -0.22, 0.86), &[0.5]),
         1 => ((0.80, -0.92, 2.02), (0.65, -0.22, 1.42), &[0.34, 0.62]),
         _ => ((0.80, -0.92, 2.10), (0.67, -0.22, 1.92), &[0.32, 0.64]),
     };
-    let top = Top { y: (0.875, 1.43), low, high, posts, open: false };
+    Top { y: (0.875, 1.43), low, high, posts, open: false }
+}
+
+/// Saloon, hatchback or estate. Like all of them, without its wheels: see `rides::wheels`.
+pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
+    let hull = &SALOON;
+    let mut m = hull.build(paint);
+    let top = saloon_top(body);
     top.sides(&mut m, paint);
     top.roof(&mut m, if style % 5 == 3 { PAINT } else { paint });
     m.surface(Surface::Lit);

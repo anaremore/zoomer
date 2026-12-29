@@ -15,6 +15,7 @@ use sim::CarKind;
 
 use crate::{
     Game, garage,
+    cabins::Cabin,
     clips::Cast,
     scene::{self, Bars, Draw, PlayerCar},
     settings::{Settings, View},
@@ -104,15 +105,16 @@ fn hang(
     // Those of a bike turn with the handlebars.
     bars: Query<(Entity, &ChildOf), With<Bars>>,
 ) {
+    let cabin = Cabin::mine(&game.world);
     for car in &cars {
         let on = bars.iter().find(|b| b.1.parent() == car).map_or(car, |b| b.0);
-        for (at, edge, (from, to)) in garage::mirrors(game.world.car.kind) {
+        for (at, edge, (from, to)) in garage::mirrors(cabin) {
             commands.spawn((
                 Glass,
                 ChildOf(on),
                 Mesh3d(meshes.add(pane(&edge, from, to))),
                 MeshMaterial3d(behind.1.clone()),
-                Transform::from_translation(at),
+                cabin.frame() * Transform::from_translation(at),
                 NotShadowCaster,
                 Visibility::Hidden,
             ));
@@ -130,7 +132,7 @@ fn look(
 ) {
     let kind = game.world.car.kind;
     let on = matches!(scene::view(&game, &settings), View::Cockpit | View::Dash)
-        && kind != CarKind::GolfCart;
+        && Cabin::mine(&game.world).kind != CarKind::GolfCart;
     let (camera, place) = &mut *camera;
     // It shows the whole world once more. Slow computers do that for every other picture.
     *odd = !*odd && settings.lighter;

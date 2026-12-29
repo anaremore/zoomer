@@ -17,6 +17,7 @@ use crate::{
     emotes::Emotes,
     epic::floor::Dancers,
     binds::{Action, Names},
+    cabins::Cabin,
     doors::{entry, swing::{self, Doors}},
     legends, palace, ragdoll::{self, Falls},
     net::{Session, Status, view::{Haze, lift}},
@@ -482,7 +483,7 @@ struct Seen {
 /// What a ghost rides on, and how many others got there first.
 #[derive(Clone, Copy)]
 struct Ride {
-    kind: CarKind,
+    cabin: Cabin,
     body: Body,
     place: usize,
     /// Traffic has dark windows.
@@ -496,7 +497,7 @@ struct Figure {
     who: Character,
     ghost: bool,
     /// Where they sit on what they ride, which takes a while to work out.
-    perch: Option<((CarKind, usize, bool), (Transform, Pose))>,
+    perch: Option<((Cabin, usize, bool), (Transform, Pose))>,
     phase: f32,
     clock: f32,
     /// For how long somebody who is free stands still.
@@ -520,10 +521,11 @@ struct Figure {
 pub fn beside(w: &sim::World, session: &Session, orbit: Vec2) -> Option<Transform> {
     let Act::Riding(vehicle) = w.foot?.act else { return None };
     let (b, kind) = (w.anywhere(vehicle)?, w.traffic.vehicles.get(vehicle as usize)?.kind.car());
+    let cabin = Cabin::at(w, vehicle, kind);
     let first = session.remotes.iter().filter(|r| r.slot < w.me && r.foot.is_some_and(|f| f.act == Act::Riding(vehicle))).count();
     let car = Transform::from_translation(at(w.road, b.x, b.y, b.s)).with_rotation(lying(w.road, b.s, b.yaw));
     let look = facing(w.road, b.s, orbit.x) * Quat::from_rotation_x(orbit.y);
-    Some(Transform::from_translation(car.transform_point(seat::beside(kind, first))).with_rotation(look))
+    Some(Transform::from_translation((car * cabin.frame()).transform_point(seat::beside(cabin.kind, first))).with_rotation(look))
 }
 
 fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbed, doors: &Doors, repairs: &Repairs) -> Vec<Seen> {
@@ -545,7 +547,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         let kind = w.traffic.vehicles.get(vehicle as usize)?.kind.car();
         let place = riders.iter().filter(|(v, other)| *v == vehicle && *other < slot).count();
         let driven = own.is_some() || w.driven.iter().any(|d| d.vehicle == vehicle);
-        Some(Ride { kind, body, place, dark: !driven })
+        Some(Ride { cabin: Cabin::at(w, vehicle, kind), body, place, dark: !driven })
     };
     let staged = |key: Key| doors.pose(key).map(|p| (p, false)).or_else(|| Some((repairs.pose(key)?, true)));
     let mut all = Vec::new();
@@ -662,12 +664,12 @@ fn figures(
             want = crate::tumbling::heave(share, figure.clock);
         }
         if let Some(ride) = seen.ride {
-            let spot = (ride.kind, ride.place, ride.dark);
+            let spot = (ride.cabin, ride.place, ride.dark);
             if figure.perch.is_none_or(|(at, _)| at != spot) {
-                figure.perch = Some((spot, seat::perch(ride.kind, &seen.who, ride.place, ride.dark)));
+                figure.perch = Some((spot, seat::perch(ride.cabin.kind, &seen.who, ride.place, ride.dark)));
             }
             if let Some((_, (there, sitting))) = figure.perch {
-                (place, want) = (there, sitting);
+                (place, want) = (ride.cabin.frame() * there, sitting);
             }
         }
         let shown = match seen.key {
@@ -688,7 +690,7 @@ fn figures(
         if let Some(shown) = shown {
             let (t, busy) = (shown.time(), seen.ride.is_some() || stool.is_some() || pace > 0.3);
             let sits = seen.ride.filter(|r| !r.dark).zip(figure.perch).and_then(|(r, (_, there))| {
-                seat::shows(r.kind, there, &person.frame, r.place, shown.gesture(), t)
+                seat::shows(r.cabin.kind, there, &person.frame, r.place, shown.gesture(), t)
             });
             match (shown.gesture(), shown.emote) {
                 _ if sits.is_some() => want = sits.unwrap_or(want),
@@ -823,7 +825,7 @@ impl View {
         let shows = host.and_then(|r| emotes.other(r.id)).is_some_and(|s| s.trick().is_none());
         let mut want = 0.0;
         if let (Some(r), Some(foot)) = (host.filter(|_| shows), w.foot) {
-            let side = if crate::garage::fit(r.kind).eye.x > 0.05 { 1.0 } else { -1.0 };
+            let side = if crate::garage::fit(Cabin::at(w, r.ride, r.kind).kind).eye.x > 0.05 { 1.0 } else { -1.0 };
             let now = sim::wrap(orbit.x - foot.yaw);
             if now * side > -0.4 {
                 want = side * (0.88 - now * side).max(0.0);

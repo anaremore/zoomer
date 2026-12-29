@@ -13,7 +13,7 @@ fn cowl(m: &mut Shape, p: &Place, number: (Face, &str), rim: Rgb) {
     }
     // A plate of its own for what is to be read, with its number standing on it.
     plate(m, v(0.0, -0.200, FRONT), (Vec2::new(0.200, 0.052), 0.030), 0.0035, 0.001, shell);
-    for gauge in gauges(p.kind) {
+    for gauge in gauges(p.cabin) {
         turned(m, gauge.at - Vec3::Z * 0.10, &[(0.060, 0.0), (0.0685, 0.03), (0.0705, 0.10)], 28, |_| rim);
     }
     p.dials(m);

@@ -9,6 +9,7 @@ use crate::{
     film::Aside,
     Burst, Game,
     art::{Rgb, Shape, scatter},
+    cabins::{Cabin, Make},
     clips::Cast,
     garage::{TAN, bag},
     palace,
@@ -272,6 +273,17 @@ pub fn load(m: &mut Shape, kind: CarKind) {
     }
 }
 
+/// What is in the back of a wagon that is on its way to the sea: behind the last seats and up to the window, but no higher
+/// than one can look over.
+pub fn holidays(m: &mut Shape) {
+    // On the cover of the boot, see `people::rear`.
+    const LOW: f32 = 0.948;
+    let mut case = |x: f32, y: f32, z: f32, size: Vec3, color: Rgb, trim: Rgb| suitcase(m, Vec3::new(x, LOW + y + size.y / 2.0, z), size / 2.0, color, trim);
+    case(-0.10, 0.0, 1.66, Vec3::new(0.88, 0.16, 0.46), 0x9C5A3A, 0xE8C48A);
+    case(-0.24, 0.165, 1.65, Vec3::new(0.54, 0.13, 0.36), 0x2F7F86, scene::PAINT);
+    beach_ball(m, Vec3::new(0.50, LOW + 0.115, 1.72), 0.115);
+}
+
 /// A solid box tumbling through the world.
 #[derive(Clone, Copy)]
 struct Tumble {
@@ -457,7 +469,8 @@ fn carry(
     let game = &mut *game;
     let (w, hold) = (&game.world, &mut *hold);
     let kind = w.car.kind;
-    let what = (kind, crate::rough::crew::style(w, w.ride).is_some());
+    // Whatever is in those from the road is part of them, see `cabins`.
+    let what = (kind, Cabin::mine(w).make != Make::Usual);
     // Somebody picks everything up between two holes, and when the car is put back on the felt.
     let hole = w.putt.as_ref().map(|round| round.hole);
     let tough = if hole.is_some() { ON_FELT } else { 1.0 };

@@ -115,14 +115,14 @@ pub fn picked_up(t: f32) -> f32 {
 }
 
 impl Path {
-    pub fn new(kind: CarKind, who: &Character, door: Option<Door>, hinge: f32, side: f32, lower: f32) -> Self {
-        let (mut seat, sitting, frame) = seat::seated(kind, who);
-        seat.translation.y -= lower;
+    pub fn new(kind: CarKind, who: &Character, door: Option<Door>, hinge: f32, side: f32, within: Transform) -> Self {
+        let (seat, sitting, frame) = seat::seated(kind, who);
+        let (seat, lower) = (within * seat, -within.translation.y);
         let places = sitting.places(&frame);
         let at = |j: Joint| seat.transform_point(places[j as usize].translation);
         let hips = at(Joint::Hips);
         let spec = kind.spec();
-        let wide = if door.is_some() { hinge + 0.02 } else { spec.half_width };
+        let wide = if door.is_some() { hinge + 0.02 } else { spec.half_width * within.scale.x };
         let (sill, through, z) = match &door {
             Some(d) => {
                 let sill = d.arch.map_or(d.y.0, |a| a.1);
@@ -134,7 +134,7 @@ impl Path {
                 };
                 (sill, through, z)
             }
-            None => (seat::over_the_side(kind), hips.z - 0.05, hips.z + 0.1),
+            None => (seat::over_the_side(kind) * within.scale.x, hips.z - 0.05, hips.z + 0.1),
         };
         Self {
             side,

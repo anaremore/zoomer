@@ -1,7 +1,7 @@
 //! Those that were made to be driven: two domes, and nothing in the way.
 
 use super::{AMBER, CREAM, Colors, EDGE, FRONT, INK, Place, craft::{eyeball, key, knob, lid, plate, recess, screen, tuner, vent}, digital, mount, shade, v};
-use crate::{art::Shape, scene::CHROME, signs::Face};
+use crate::{art::{Rgb, Shape}, scene::CHROME, signs::Face};
 use bevy::prelude::*;
 
 /// Lamps between the dials that say when to shift, lowest first.
@@ -67,15 +67,7 @@ pub fn muscle(m: &mut Shape, p: &Place) {
             knob(m, v(x, 0.0, 0.007), 0.0165, 0.017, (CHROME, INK), share);
         }
     });
-    // Switches, all of them down but one.
-    mount(m, (0.388, 0.74), |m| {
-        for i in 0..4 {
-            let x = -0.084 + i as f32 * 0.056;
-            plate(m, v(x, 0.0, 0.0), (Vec2::new(0.013, 0.018), 0.005), 0.004, 0.001, shade(shell, 1.30));
-            let up = if i == 1 { 0.016 } else { -0.016 };
-            m.rod(v(x, 0.0, 0.004), v(x, up, 0.024), 0.0048, 7, CHROME).sphere(v(x, up, 0.024), Vec3::splat(0.0056), (5, 8), |_, _| CHROME);
-        }
-    });
+    switches(m, 0.74, shade(shell, 1.30));
     mount(m, (0.755, 0.50), |m| {
         lid(m, Vec3::ZERO, (Vec2::new(0.215, 0.054), 0.010), shade(shell, 1.04), CHROME);
         m.cube(v(0.0, -0.020, 0.0100), v(0.36, 0.010, 0.0016), p.paint);
@@ -88,6 +80,36 @@ pub fn muscle(m: &mut Shape, p: &Place) {
         }
     });
     mount(m, (-0.340, 0.42), |m| eyeball(m, Vec3::ZERO, 0.036, CHROME, shade(shell, 1.9)));
+}
+
+/// The car for the stunts: the same without all that could come loose.
+pub fn stunt(m: &mut Shape, p: &Place) {
+    let shell = p.it.shell;
+    p.body(m, &Colors { top: shade(shell, 1.10), edge: shade(shell, EDGE), band: p.it.band.unwrap_or(p.paint), low: shade(shell, 0.84) });
+    p.column(m, shade(shell, 0.80), CHROME);
+    let sides = [shade(shell, 0.74), shade(shell, 1.42), shade(shell, 1.10)];
+    p.domes(m, 0.098, 2.1, sides);
+    p.dials(m);
+    ladder(m, [CREAM, CREAM, AMBER, 0xE0533A]);
+    p.hump(m, (0.312, 0.086), -0.150, -0.80, sides);
+    for x in [0.2725, 0.3515] {
+        eyeball(m, v(x, -0.196, FRONT + 0.0005), 0.0335, shade(shell, 1.6), shade(shell, 1.9));
+    }
+    switches(m, 0.50, shade(shell, 1.30));
+    mount(m, (0.755, 0.50), |m| lid(m, Vec3::ZERO, (Vec2::new(0.215, 0.054), 0.010), shade(shell, 1.04), CHROME));
+    mount(m, (-0.340, 0.42), |m| eyeball(m, Vec3::ZERO, 0.036, shade(shell, 1.6), shade(shell, 1.9)));
+}
+
+/// Four in a row, all of them down but one.
+fn switches(m: &mut Shape, down: f32, plates: Rgb) {
+    mount(m, (0.388, down), |m| {
+        for i in 0..4 {
+            let x = -0.084 + i as f32 * 0.056;
+            plate(m, v(x, 0.0, 0.0), (Vec2::new(0.013, 0.018), 0.005), 0.004, 0.001, plates);
+            let up = if i == 1 { 0.016 } else { -0.016 };
+            m.rod(v(x, 0.0, 0.004), v(x, up, 0.024), 0.0048, 7, CHROME).sphere(v(x, up, 0.024), Vec3::splat(0.0056), (5, 8), |_, _| CHROME);
+        }
+    });
 }
 
 /// The only one without a needle. Whoever ordered it could not wait for the future.

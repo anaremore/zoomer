@@ -8,8 +8,10 @@ use super::seat::{self, Room};
 use crate::{
     art::{Rgb, Shape},
     bodywork::Top,
+    cabins::{Cabin, Make},
     fleet, garage,
     panels::{self, shade},
+    rough::crew,
     scene::CHROME,
 };
 
@@ -19,10 +21,12 @@ const DOORS: f32 = 0.79;
 const EDGE: f32 = -0.255;
 
 /// Where the feet are, for the one who looks down at them: as far down as the doors go, and never out of reach.
-pub(super) fn floor(kind: CarKind) -> f32 {
+pub(super) fn floor(cabin: Cabin) -> f32 {
+    let kind = cabin.kind;
     let eye = garage::fit(kind).eye.y;
     // Above the underside of the body, which would show instead of it.
     let least = match kind {
+        _ if matches!(cabin.make, Make::Lowrider(_)) => crew::BOAT.sill + crew::LOWER + 0.03,
         // One sits on top of the front wheels.
         CarKind::Van | CarKind::IceCream => 0.80,
         CarKind::Albatross | CarKind::Bogetta => 0.08,
@@ -32,23 +36,24 @@ pub(super) fn floor(kind: CarKind) -> f32 {
 }
 
 /// The middle of the gas and of the brake, in the car's own space.
-pub(super) fn pedals(kind: CarKind) -> [Vec3; 2] {
-    let (eye, low) = (garage::fit(kind).eye, floor(kind));
+pub(super) fn pedals(cabin: Cabin) -> [Vec3; 2] {
+    let (eye, low) = (garage::fit(cabin.kind).eye, floor(cabin));
     [Vec3::new(eye.x + 0.13, low + 0.12, eye.z - 0.47), Vec3::new(eye.x - 0.02, low + 0.15, eye.z - 0.44)]
 }
 
 /// In the car's own space.
-pub fn build(kind: CarKind, paint: Rgb) -> Shape {
+pub fn build(cabin: Cabin, paint: Rgb) -> Shape {
+    let kind = cabin.kind;
     let mut m = Shape::new();
     if kind.is_bike() || kind == CarKind::GolfCart {
         return m;
     }
     let (mut room, eye) = (seat::room(kind), garage::fit(kind).eye);
-    room.floor = floor(kind);
-    let (shell, cover, seam) = panels::covers(kind, paint);
+    room.floor = floor(cabin);
+    let (shell, cover, seam) = panels::covers(cabin, paint);
     m.indoors();
-    if let Some(hollow) = garage::hollow(kind) {
-        walls(&mut m, kind, &room, eye, hollow, (shell, cover));
+    if let Some(hollow) = garage::hollow(cabin) {
+        walls(&mut m, cabin, &room, eye, hollow, (shell, cover));
         if let Some(at) = bench(kind, eye.z, hollow.2) {
             let w = hollow.0 - 0.06;
             // Two that share one, each with a dent of their own.
@@ -70,16 +75,19 @@ pub fn build(kind: CarKind, paint: Rgb) -> Shape {
             m.block_at(x, (shoulder + 0.045, shoulder + 0.17), (0.11 * s, back - 0.05, back + 0.04), (0.09 * s, back - 0.03, back + 0.04), cover);
         }
     }
-    if let Some(hollow) = garage::hollow(kind) {
-        footwell(&mut m, kind, room.floor, eye, hollow, shell);
+    if let Some(hollow) = garage::hollow(cabin) {
+        footwell(&mut m, cabin, room.floor, eye, hollow, shell);
     }
-    seat::furnish(&mut m, kind);
+    seat::furnish(&mut m, cabin);
+    if let Some(top) = cabin.top() {
+        shelf(&mut m, &top, garage::hollow(cabin).map_or(0.0, |h| h.2), eye.y + EDGE + 0.031, shade(shell, 1.28));
+    }
     if let Some(top) = fleet::windows(kind) {
         // The posts, which are left out in front of the driver.
         top.lining(&mut m, eye.z + 0.20, shade(shell, 1.1));
     }
     // What is over their head. The posts in front end above it.
-    if let Some(((mut w, mut front, back), high)) = garage::roof(kind) {
+    if let Some(((mut w, mut front, back), high)) = garage::roof(cabin) {
         // The cab of the ice cream van has no roof of its own but a lip, which reaches a little further.
         if kind == CarKind::IceCream {
             (w, front) = (w + 0.025, front - 0.032);
@@ -96,7 +104,7 @@ pub fn build(kind: CarKind, paint: Rgb) -> Shape {
 }
 
 /// Under the dashboard: where the floor goes up, mats, and what the feet do.
-fn footwell(m: &mut Shape, kind: CarKind, low: f32, eye: Vec3, (w, front, _): (f32, f32, f32), shell: Rgb) {
+fn footwell(m: &mut Shape, cabin: Cabin, low: f32, eye: Vec3, (w, front, _): (f32, f32, f32), shell: Rgb) {
     let v = Vec3::new;
     let (near, far) = ((eye.z - 0.62).max(front + 0.03), (eye.z - 0.86).max(front + 0.01));
     m.quad(v(-w, low, near), v(w, low, near), v(w, eye.y - 0.36, far), v(-w, eye.y - 0.36, far), shade(shell, 0.62));
@@ -108,7 +116,7 @@ fn footwell(m: &mut Shape, kind: CarKind, low: f32, eye: Vec3, (w, front, _): (f
             m.block_at(side * eye.x, (low, low + up), (half + grow, near + 0.03 - grow, eye.z - 0.08 + grow), (half + grow, near + 0.03 - grow, eye.z - 0.08 + grow), shade(shell, by));
         }
     }
-    for (at, half, high) in pedals(kind).into_iter().zip([(0.030, 0.075), (0.045, 0.036)]).map(|(at, (half, high))| (at, half, high)) {
+    for (at, half, high) in pedals(cabin).into_iter().zip([(0.030, 0.075), (0.045, 0.036)]).map(|(at, (half, high))| (at, half, high)) {
         let mut one = Shape::new();
         one.indoors();
         one.cube(Vec3::ZERO, v(half * 2.0, high * 2.0, 0.016), CHROME);
@@ -126,8 +134,24 @@ pub fn bench(kind: CarKind, eye: f32, back: f32) -> Option<f32> {
     (has && back - eye > 0.95).then(|| (back - 0.03).min(eye + 1.50))
 }
 
-fn walls(m: &mut Shape, kind: CarKind, room: &Room, eye: Vec3, (w, front, back): (f32, f32, f32), (shell, cover): (Rgb, Rgb)) {
+/// Over the metal behind the last seats, up to the rear window, or one would look at paint from inside.
+fn shelf(m: &mut Shape, top: &Top, from: f32, high: f32, color: Rgb) {
+    let t = (high - top.y.0) / (top.y.1 - top.y.0);
+    let (w, back) = (top.low.0 + (top.high.0 - top.low.0) * t, top.low.2 + (top.high.2 - top.low.2) * t);
+    if back - from < 0.12 {
+        return;
+    }
+    // Only the round end of the ring is of use here: what is in front of it lies under the edge that is there already.
+    let half = Top::ring((w * 0.985, from, back * 0.985), high, 0.13);
+    for two in half.windows(2) {
+        let across = |p: Vec3| Vec3::new(-p.x, p.y, p.z);
+        m.quad(across(two[0]), two[0], two[1], across(two[1]), color);
+    }
+}
+
+fn walls(m: &mut Shape, cabin: Cabin, room: &Room, eye: Vec3, (w, front, back): (f32, f32, f32), (shell, cover): (Rgb, Rgb)) {
     let v = Vec3::new;
+    let kind = cabin.kind;
     let (low, top) = (room.floor, eye.y + EDGE);
     let (dark, light) = (shade(shell, 0.72), shade(shell, 1.28));
     let wide = w.max(kind.spec().half_width * 0.9);
@@ -149,10 +173,19 @@ fn walls(m: &mut Shape, kind: CarKind, room: &Room, eye: Vec3, (w, front, back):
     // Over the back wheels.
     let (x, z, radius, wide) = garage::rear(kind);
     if z - radius * 1.25 < back && kind != CarKind::Van && kind != CarKind::Bus {
+        let high = radius * 2.0 + if garage::roofless(kind) { 0.02 } else { 0.09 };
+        let (high, color) = match cabin.make {
+            // The boxes of a lowrider come up through the seat, so they are padded like the rest of it.
+            Make::Lowrider(_) => (high + 0.10, cover),
+            // Not through the seat over it.
+            Make::Usual => (high, shell),
+            _ if bench(kind, eye.z, back).is_some() => (high.min(room.belt - 0.17), shell),
+            _ => (high, shell),
+        };
         for side in [-1.0, 1.0] {
             let (inner, outer) = ((x - wide).min(w * 0.40), w);
             let size = ((outer - inner) / 2.0, z - radius * 1.25, back);
-            m.block_at(side * (inner + outer) / 2.0, (low, radius * 2.0 + if garage::roofless(kind) { 0.02 } else { 0.09 }), size, size, shell);
+            m.block_at(side * (inner + outer) / 2.0, (low, high), size, size, color);
         }
     }
     // The wall behind everything, up to the windows. Where nothing can be seen through it, up to the roof.

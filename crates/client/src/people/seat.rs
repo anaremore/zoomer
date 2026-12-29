@@ -15,13 +15,15 @@ use super::{
 use crate::{
     clips::Cast,
     bikes::{self, Stance},
+    cabins::{self, Cabin, Make},
+    cargo,
     plate::Plate,
     Game,
     art::{Rgb, Shape},
     doors::swing::Doors,
     emotes::Emotes,
     garage,
-    panels::wheels::{self, Shows},
+    panels::{self, wheels::{self, Shows}},
     scene::{CHROME, DARK},
     shade,
     shop::Wear,
@@ -173,12 +175,13 @@ const CHEST_BELOW: (f32, f32) = (0.10, 0.95);
 
 /// What the driver sees of themselves when they look down, in the car's own space: everything but the head, and the arms
 /// only as far as `panels::arm` goes on from the elbows.
-pub fn lap(kind: CarKind, who: &Character) -> Shape {
+pub fn lap(cabin: Cabin, who: &Character) -> Shape {
+    let kind = cabin.kind;
     let mut seat = seat(kind, who);
     let (frame, limbs) = rig::limbs(who);
     if !kind.is_bike() {
-        let low = if kind == CarKind::GolfCart { room(kind).floor } else { rear::floor(kind) };
-        let [gas, brake] = rear::pedals(kind);
+        let low = if kind == CarKind::GolfCart { room(kind).floor } else { rear::floor(cabin) };
+        let [gas, brake] = rear::pedals(cabin);
         let up = rig::ANKLE * seat.place.scale.x;
         let own = seat.place.compute_affine().inverse();
         let rest = Vec3::new(brake.x - 0.14, low + up + 0.05, brake.z + 0.10);
@@ -230,9 +233,10 @@ pub fn floors(kind: CarKind) -> (f32, f32) {
 }
 
 /// What is behind the windows of a car that nobody sits in, down to where the feet go.
-pub fn vacant(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
-    let seat = seat(kind, &Character::default());
-    furnished(kind, usual, wear, &seat, room(kind).floor)
+pub fn vacant(cabin: impl Into<Cabin>, usual: Rgb, wear: Wear) -> Shape {
+    let cabin = cabin.into();
+    let seat = seat(cabin.kind, &Character::default());
+    furnished(cabin, usual, wear, &seat, room(cabin.kind).floor)
 }
 
 /// How a wheel stands that is turned that far to the right, seen from the driver.
@@ -384,6 +388,10 @@ pub fn beside(kind: CarKind, n: usize) -> Vec3 {
     if kind.is_bike() {
         // Past the one in front of them, with all of their hair.
         return eye + Vec3::new(0.36, 0.22, 0.42 + n as f32 * 0.3);
+    }
+    if kind == CarKind::GolfCart && n > 0 {
+        // Their bags are in the back, so the others are on the roof.
+        return Vec3::new(if n % 2 == 1 { -0.35 } else { 0.35 }, kind.spec().height + 0.85, 0.3);
     }
     // Those in the back look out between the seats.
     match n {
@@ -877,12 +885,15 @@ fn holds(
 
 /// Pillars, seats, dashboard and steering wheel: what the windows of a car show, apart
 /// from the driver.
-fn interior(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat) -> Shape {
+fn interior(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat) -> Shape {
     // The floor would only be seen through an open door.
-    furnished(kind, usual, wear, seat, floors(kind).1)
+    furnished(cabin, usual, wear, seat, floors(cabin.kind).1)
 }
 
-fn furnished(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> Shape {
+fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> Shape {
+    let kind = cabin.kind;
+    // As much of what is in there as one makes out from outside.
+    let (walls, leather) = cabin.colors().map_or((INSIDE, LEATHER), |c| (c.shell, c.seats));
     let room = room(kind);
     let mut m = Shape::new();
     if kind.is_bike() {
@@ -892,20 +903,20 @@ fn furnished(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> 
     garage::pillars(&mut m, kind, trim::paint(wear, usual));
     trim::finish(&mut m, kind, usual, wear);
     m.indoors();
-    if let Some((w, front, back)) = garage::hollow(kind) {
+    if let Some((w, front, back)) = garage::hollow(cabin) {
         // Walls facing in, because the doors can only be seen from outside.
         let (low, high) = (floor, room.belt);
         let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
         m.floor((-w, w), (front, back), low, DARK);
-        m.quad(p(-w, low, back), p(-w, low, front), p(-w, high, front), p(-w, high, back), INSIDE);
-        m.quad(p(w, low, front), p(w, low, back), p(w, high, back), p(w, high, front), INSIDE);
-        m.quad(p(-w, low, front), p(w, low, front), p(w, high, front), p(-w, high, front), INSIDE);
+        m.quad(p(-w, low, back), p(-w, low, front), p(-w, high, front), p(-w, high, back), walls);
+        m.quad(p(w, low, front), p(w, low, back), p(w, high, back), p(w, high, front), walls);
+        m.quad(p(-w, low, front), p(w, low, front), p(w, high, front), p(-w, high, front), walls);
         // A little higher at the back, where the lid behind the windows bulges.
         let top = high + 0.045;
-        m.quad(p(w, low, back), p(-w, low, back), p(-w, top, back), p(w, top, back), INSIDE);
+        m.quad(p(w, low, back), p(-w, low, back), p(-w, top, back), p(w, top, back), walls);
         // Dashboard, up to the steering column.
         let dash = (seat.wheel.z - 0.1).min(front + 0.55);
-        let shell = crate::panels::covers(kind, usual).0;
+        let shell = crate::panels::covers(cabin, usual).0;
         m.block((high - 0.18, high + 0.03), (w, front, dash), (w, front, dash - 0.06), crate::panels::shade(shell, 1.12));
     }
     // Seats up to the shoulders, so the driver's head stands out from behind too.
@@ -914,16 +925,16 @@ fn furnished(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> 
     let sit = shoulder - 0.44 * s;
     if kind != CarKind::GolfCart {
         for (x, z) in places(kind) {
-            m.block_at(x, (sit - 0.14, sit), (0.24 * s, z - 0.3 * s, z + 0.2 * s), (0.23 * s, z - 0.3 * s, z + 0.2 * s), LEATHER);
-            m.block_at(x, (sit, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), LEATHER);
+            m.block_at(x, (sit - 0.14, sit), (0.24 * s, z - 0.3 * s, z + 0.2 * s), (0.23 * s, z - 0.3 * s, z + 0.2 * s), leather);
+            m.block_at(x, (sit, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), leather);
         }
-        if let Some((w, back)) = garage::hollow(kind).and_then(|(w, _, back)| Some((w - 0.06, rear::bench(kind, garage::fit(kind).eye.z, back)?))) {
+        if let Some((w, back)) = garage::hollow(cabin).and_then(|(w, _, back)| Some((w - 0.06, rear::bench(kind, garage::fit(kind).eye.z, back)?))) {
             let (sit, top) = (room.belt - 0.16, room.belt + 0.09);
-            m.block((sit - 0.12, sit), (w, back - 0.42, back), (w * 0.98, back - 0.40, back), LEATHER);
-            m.block((sit, top), (w, back - 0.18, back - 0.05), (w * 0.94, back - 0.09, back), LEATHER);
+            m.block((sit - 0.12, sit), (w, back - 0.42, back), (w * 0.98, back - 0.40, back), leather);
+            m.block((sit, top), (w, back - 0.18, back - 0.05), (w * 0.94, back - 0.09, back), leather);
         }
     }
-    furnish(&mut m, kind);
+    furnish(&mut m, cabin);
     // The steering wheel, tilted towards the driver.
     let mut wheel = Shape::new();
     wheel.indoors();
@@ -940,22 +951,23 @@ pub fn spawn_within<M: Material>(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     ink: &Handle<M>,
-    kind: CarKind,
+    cabin: Cabin,
     who: &Character,
     wear: Wear,
     car: Entity,
 ) -> Entity {
+    let kind = cabin.kind;
     let seat = close(kind, who);
-    let mut cabin = Shape::new();
-    cabin.add(&garage::cabin(kind, trim::paint(wear, garage::paint(kind))), Transform::from_translation(garage::fit(kind).eye));
-    let inside = commands.spawn((Transform::default(), Visibility::default(), Mesh3d(meshes.add(cabin.build())), MeshMaterial3d(ink.clone()), ChildOf(car))).id();
+    let mut room = Shape::new();
+    room.add(&garage::cabin(cabin, trim::paint(wear, cabin.paint)), Transform::from_translation(garage::fit(kind).eye));
+    let inside = commands.spawn((cabin.frame(), Visibility::default(), Mesh3d(meshes.add(room.build())), MeshMaterial3d(ink.clone()), ChildOf(car))).id();
     spawn_person(commands, meshes, ink, who, seat, inside, 0);
     let at = Transform::from_translation(seat.wheel).with_rotation(tilted(0.0));
-    commands.spawn((Holds::Wheel(inside), Mesh3d(meshes.add(wheels::bare(kind).build())), MeshMaterial3d(ink.clone()), at, Visibility::default(), ChildOf(inside)));
+    commands.spawn((Holds::Wheel(inside), Mesh3d(meshes.add(wheels::bare(cabin).build())), MeshMaterial3d(ink.clone()), at, Visibility::default(), ChildOf(inside)));
     // Boxing gloves are too thick for that.
     if who.part(super::Slot::Gloves).key != "boxing" {
         for (.., side) in ARMS {
-            let hand = wheels::grips(kind, side, who.arms().hands[usize::from(side > 0.0)]);
+            let hand = wheels::grips(cabin, side, who.arms().hands[usize::from(side > 0.0)]);
             for shows in Shows::ALL {
                 let free = wheels::free(shows, side, who.arms().hands[usize::from(side > 0.0)]);
                 commands.spawn((Holds::Free(inside, side, shows), Mesh3d(meshes.add(free.build())), MeshMaterial3d(ink.clone()), at, Visibility::Hidden, ChildOf(inside)));
@@ -985,14 +997,38 @@ pub(super) fn chair(kind: CarKind) -> (f32, f32, f32) {
 }
 
 /// What people keep in the back of a camper and in a sleeper cab.
-pub(super) fn furnish(m: &mut Shape, kind: CarKind) {
+pub(super) fn furnish(m: &mut Shape, cabin: Cabin) {
+    let kind = cabin.kind;
     let room = room(kind);
     let v = Vec3::new;
+    let (walls, leather) = cabin.colors().map_or((INSIDE, LEATHER), |c| (c.shell, c.seats));
     match kind {
+        _ if cabin.make == Make::Wagon => cargo::holidays(m),
+        _ if cabin.make == Make::Limousine => {
+            // What the driver doesn't hear is on the other side of this. Low enough to look over.
+            m.block((room.floor, 0.95), (0.70, 0.60, 0.65), (0.70, 0.60, 0.65), panels::shade(walls, 1.18));
+            m.block((0.95, 0.962), (0.70, 0.597, 0.612), (0.70, 0.597, 0.612), cabins::BRASS);
+        }
+        _ if cabin.make == Make::Stunt => {
+            // One hoop behind the seats, on the floor and right under the roof.
+            let bar = |m: &mut Shape, a: Vec3, b: Vec3| {
+                m.rod(a, b, 0.022, 10, CHROME);
+            };
+            let (z, foot, bend, top) = (0.66, 0.655, v(0.585, 1.25, 0.66), 1.318);
+            for side in [-1.0, 1.0] {
+                let p = |x: f32, y: f32| v(side * x, y, z);
+                let points = [p(foot, room.floor), p(foot, 0.90), p(bend.x, bend.y), p(0.50, top), p(0.0, top)];
+                points.windows(2).for_each(|two| bar(m, two[0], two[1]));
+                points[1..4].iter().for_each(|at| {
+                    m.sphere(*at, Vec3::splat(0.022), (6, 10), |_, _| CHROME);
+                });
+            }
+        }
+        _ if cabin.make == Make::Cases => cases(m, room.floor),
         CarKind::Van => {
             // A sofa across the back, a kitchen along one side, and the clubs.
-            m.block((room.floor, 1.12), (0.78, 1.55, 2.3), (0.76, 1.55, 2.3), LEATHER);
-            m.block((1.12, 1.58), (0.76, 2.08, 2.3), (0.72, 2.16, 2.3), LEATHER);
+            m.block((room.floor, 1.12), (0.78, 1.55, 2.3), (0.76, 1.55, 2.3), leather);
+            m.block((1.12, 1.58), (0.76, 2.08, 2.3), (0.72, 2.16, 2.3), leather);
             for (x, color) in [(-0.5, 0x17A398), (0.44, 0xF5B82E)] {
                 m.block_at(x, (1.13, 1.42), (0.17, 1.86, 2.04), (0.15, 1.96, 2.08), color);
             }
@@ -1010,12 +1046,12 @@ pub(super) fn furnish(m: &mut Shape, kind: CarKind) {
             // The wall to the trailer, and a bunk under it.
             let back = -kind.spec().half_length + 2.2;
             let w = 1.08;
-            m.quad(v(w, room.floor, back), v(-w, room.floor, back), v(-w, room.roof, back), v(w, room.roof, back), INSIDE);
+            m.quad(v(w, room.floor, back), v(-w, room.floor, back), v(-w, room.roof, back), v(w, room.roof, back), walls);
             m.block((room.floor, 1.86), (1.0, back - 0.5, back), (1.0, back - 0.5, back), DARK);
             m.block((1.86, 2.0), (0.98, back - 0.5, back), (0.96, back - 0.47, back), 0x5C8FB8);
             m.block_at(-0.7, (2.0, 2.12), (0.22, back - 0.44, back - 0.06), (0.17, back - 0.38, back - 0.1), 0xFBEBCF);
             // Somebody's trophy shelf.
-            m.cube(v(0.45, 2.5, back - 0.1), v(0.7, 0.03, 0.18), LEATHER);
+            m.cube(v(0.45, 2.5, back - 0.1), v(0.7, 0.03, 0.18), leather);
             for x in [0.25, 0.45, 0.65] {
                 m.cube(v(x, 2.58, back - 0.1), v(0.07, 0.13, 0.07), 0xF5B82E);
             }
@@ -1024,11 +1060,37 @@ pub(super) fn furnish(m: &mut Shape, kind: CarKind) {
     }
 }
 
+/// What a film crew has in its vans: black cases with metal corners, strapped to the wall. The way through stays free, and
+/// so does the rear window.
+fn cases(m: &mut Shape, floor: f32) {
+    let v = Vec3::new;
+    const SKIN: Rgb = 0x3D4152;
+    const EDGE: Rgb = 0xA3A8B8;
+    for (x, z, half, low, high) in [(0.50, 0.42, 0.50, floor, 0.98), (0.52, 0.42, 0.44, 0.98, 1.34), (0.48, 1.62, 0.56, floor, 1.12), (-0.50, 1.70, 0.48, floor, 1.04)] {
+        let w = 0.27;
+        m.block_at(x, (low, high), (w, z - half, z + half), (w, z - half, z + half), SKIN);
+        // A rail along its upper edge, and a handle.
+        for side in [-1.0f32, 1.0] {
+            m.cube(v(x + side * w, high - 0.02, z), v(0.026, 0.052, half * 2.0 + 0.026), EDGE);
+            m.cube(v(x, high - 0.02, z + side * half), v(w * 2.0 - 0.026, 0.052, 0.026), EDGE);
+        }
+        let inner = x - x.signum() * (w + 0.012);
+        m.cube(v(inner, (low.max(0.80) + high) / 2.0 - 0.01, z), v(0.024, 0.036, 0.20), EDGE);
+    }
+    // One strap over each stack, down to the floor and up to the wall.
+    for (side, z, x, high) in [(1.0, 0.30, 0.52, 1.34), (1.0, 1.50, 0.48, 1.12), (-1.0, 1.62, 0.50, 1.04)] {
+        let (inner, outer) = (side * (x - 0.27 - 0.020), side * 0.80);
+        m.cube(v((inner + outer) / 2.0, high + 0.012, z), v((outer - inner).abs(), 0.010, 0.060), 0xF5B82E);
+        m.cube(v(inner, (floor + high) / 2.0 + 0.006, z), v(0.010, high - floor + 0.022, 0.060), 0xF5B82E);
+    }
+}
+
 /// All of what `spawn_driver` makes but the plate, as one shape.
 #[cfg(test)]
-pub fn occupied(kind: CarKind, usual: Rgb, who: &Character, wear: Wear) -> Shape {
-    let seat = seat(kind, who);
-    let mut m = interior(kind, usual, wear, &seat);
+pub fn occupied(cabin: impl Into<Cabin>, usual: Rgb, who: &Character, wear: Wear) -> Shape {
+    let cabin = cabin.into();
+    let seat = seat(cabin.kind, who);
+    let mut m = interior(cabin, usual, wear, &seat);
     m.add(rig::figure(who, &seat.pose).brighten(), seat.place);
     m
 }
@@ -1040,14 +1102,14 @@ pub fn spawn_driver<M: Material>(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     ink: &Handle<M>,
-    (kind, paint): (CarKind, Rgb),
+    (cabin, paint): (Cabin, Rgb),
     who: &Character,
     (plate, wear): (Plate, Wear),
     car: Entity,
     layer: usize,
 ) -> Entity {
-    let seat = seat(kind, who);
-    let inside = spawn_inside(commands, meshes, ink, (kind, paint), &seat, (plate, wear), car, layer);
+    let seat = seat(cabin.kind, who);
+    let inside = spawn_inside(commands, meshes, ink, (cabin, paint), &seat, (plate, wear), car, layer);
     spawn_person(commands, meshes, ink, who, seat, inside, layer);
     inside
 }
@@ -1056,19 +1118,19 @@ fn spawn_inside<M: Material>(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     ink: &Handle<M>,
-    (kind, paint): (CarKind, Rgb),
+    (cabin, paint): (Cabin, Rgb),
     seat: &Seat,
     (plate, wear): (Plate, Wear),
     car: Entity,
     layer: usize,
 ) -> Entity {
-    let inside = commands.spawn((Transform::default(), Visibility::default(), RenderLayers::layer(layer), ChildOf(car))).id();
-    let furniture = interior(kind, paint, wear, seat);
+    let inside = commands.spawn((cabin.frame(), Visibility::default(), RenderLayers::layer(layer), ChildOf(car))).id();
+    let furniture = interior(cabin, paint, wear, seat);
     if furniture.triangles() > 0 {
         commands.entity(inside).insert((Mesh3d(meshes.add(furniture.build())), MeshMaterial3d(ink.clone())));
     }
     commands.spawn((
-        Mesh3d(meshes.add(plate.shape(kind, wear).build())),
+        Mesh3d(meshes.add(plate.shape(cabin.kind, wear).build())),
         MeshMaterial3d(ink.clone()),
         Transform::default(),
         RenderLayers::layer(layer),
@@ -1105,7 +1167,7 @@ pub fn spawn_stranger<M: Material>(
     on: Entity,
 ) -> (Entity, Entity) {
     let seat = seat(car.0, who);
-    let inside = spawn_inside(commands, meshes, ink, car, &seat, (plate, Wear::default()), on, 0);
+    let inside = spawn_inside(commands, meshes, ink, (car.0.into(), car.1), &seat, (plate, Wear::default()), on, 0);
     let person = spawn_person(commands, meshes, ink, who, seat, inside, 0);
     (inside, person)
 }
@@ -1138,7 +1200,7 @@ pub fn spawn_car<M: Material>(
         NotShadowCaster,
         ChildOf(car),
     ));
-    let driver = spawn_driver(commands, meshes, ink, (kind, paint), who, (plate, wear), car, layer);
+    let driver = spawn_driver(commands, meshes, ink, (kind.into(), paint), who, (plate, wear), car, layer);
     (car, driver)
 }
 

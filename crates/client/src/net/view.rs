@@ -20,6 +20,7 @@ use crate::{
     Game,
     clips::{self, Cast, Told},
     bikes::Stance,
+    cabins::Cabin,
     people::{Character, seat},
     art::{Palette, Rgb, Shape},
     emotes::{self, Emotes},
@@ -598,10 +599,10 @@ fn drivers(
     dressed: Res<Dressed>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
-    (look, club, emotes, doors): (Res<Look>, Res<crate::rough::crew::Club>, Res<Emotes>, Res<crate::doors::swing::Doors>),
+    (look, emotes, doors): (Res<Look>, Res<Emotes>, Res<crate::doors::swing::Doors>),
     settings: Res<Settings>,
     mut drivers: Query<&mut seat::Driver>,
-    mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate, Wear, bool))>; OTHERS]>,
+    mut shown: Local<[Option<(Entity, (Cabin, Rgb, Character, Plate, Wear, bool))>; OTHERS]>,
 ) {
     let w = &game.world;
     for (car, &Car(i), skin) in &cars {
@@ -616,7 +617,8 @@ fn drivers(
         let plate = if own { theirs() } else { look.plate(w, r.ride) };
         let wear = dressed.car(i, w, r).and_then(|d| d.car).map_or(default(), |c| c.2);
         let within = settings.view.on_board() && !r.kind.is_bike() && lift(w) == Some(r.ride);
-        let want = (r.kind, paint, player.driver, plate, wear, within);
+        let cabin = Cabin::at(w, r.ride, r.kind);
+        let want = (cabin, paint, player.driver, plate, wear, within);
         if let Some((driver, had)) = shown[i] {
             if had == want {
                 if let Ok(mut driver) = drivers.get_mut(driver) {
@@ -637,18 +639,14 @@ fn drivers(
             commands.entity(driver).despawn();
         }
         let driver = if within {
-            seat::spawn_within(&mut commands, &mut meshes, &skin.0, r.kind, &player.driver, wear, car)
+            seat::spawn_within(&mut commands, &mut meshes, &skin.0, cabin, &player.driver, wear, car)
         } else {
-            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, (plate, wear), car, 0)
+            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (cabin, paint), &player.driver, (plate, wear), car, 0)
         };
-        let v = w.traffic.vehicles.get(r.ride as usize);
-        if v.is_some_and(|v| club.taken(r.ride as usize, v.color).is_some()) {
-            commands.entity(driver).insert(Transform::from_xyz(0.0, -crate::rough::crew::LOWER, 0.0));
-        }
         if within {
             commands.entity(driver).with_children(|inside| {
-                let eye = garage::fit(r.kind).eye;
-                for (gauge, revs) in panels::gauges(r.kind).into_iter().zip([true, false]) {
+                let eye = garage::fit(cabin.kind).eye;
+                for (gauge, revs) in panels::gauges(cabin).into_iter().zip([true, false]) {
                     let place = Transform::from_translation(eye + gauge.at + Vec3::Z * 0.017);
                     inside.spawn((Mesh3d(meshes.add(panels::needle(&gauge).build())), MeshMaterial3d(look.ink.clone()), place, Dial(i, revs)));
                 }

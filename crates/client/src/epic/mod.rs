@@ -31,6 +31,7 @@ use crate::{
     film::Aside,
     Game,
     art::Ink,
+    cabins::{Cabin, Make},
     audio::{Ears, GameEvent, Play, shows as sounds},
     clips,
     courses, feats, garage,
@@ -371,18 +372,20 @@ pub fn stand(kind: CarKind) -> Vec3 {
 }
 
 /// On the dashboard, looking at the driver: for the driver, and for who looks in.
-pub fn dash(kind: CarKind, inside: bool) -> Transform {
+pub fn dash(cabin: impl Into<Cabin>, inside: bool) -> Transform {
+    let cabin = cabin.into();
+    let (kind, make) = (cabin.kind, cabin.make);
     if let Some(at) = crate::bikes::perch(kind) {
         return Transform::from_translation(at).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)).with_scale(Vec3::splat(0.72));
     }
     // Measuring a car takes far too long to do it for every frame.
-    static SPOTS: std::sync::Mutex<Vec<((CarKind, bool), Transform)>> = std::sync::Mutex::new(Vec::new());
+    static SPOTS: std::sync::Mutex<Vec<((CarKind, Make, bool), Transform)>> = std::sync::Mutex::new(Vec::new());
     let mut spots = SPOTS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(spot) = spots.iter().find(|s| s.0 == (kind, inside)) {
+    if let Some(spot) = spots.iter().find(|s| s.0 == (kind, make, inside)) {
         return spot.1;
     }
     let (at, size, turn) = if inside {
-        let (at, size) = crate::panels::perch(kind);
+        let (at, size) = crate::panels::perch(cabin);
         (garage::fit(kind).eye + at, size, -0.42)
     } else {
         // A golf cart has its dashboard much lower than its windscreen.
@@ -392,7 +395,7 @@ pub fn dash(kind: CarKind, inside: bool) -> Transform {
     let place = Transform::from_translation(at)
         .with_rotation(Quat::from_rotation_y(std::f32::consts::PI + turn))
         .with_scale(Vec3::splat(size));
-    spots.push(((kind, inside), place));
+    spots.push(((kind, make, inside), place));
     place
 }
 
@@ -514,7 +517,10 @@ fn mine(
         let before = moods.1.cry;
         let feel = moods.1.feel(&m, groove.beat, true, dt);
         // Whoever stands on the dial of a bike turns with it.
-        let place = crate::bikes::ahead(w.car.kind, w.car.steered) * dash(w.car.kind, view.on_board());
+        let place = crate::bikes::ahead(w.car.kind, w.car.steered) * {
+            let cabin = Cabin::mine(w);
+            cabin.frame() * dash(cabin, view.on_board())
+        };
         puppet.feel = turned(feel, std::f32::consts::PI);
         *t = *car * place;
         v.set_if_neq(there(view != View::Hood));
@@ -630,7 +636,8 @@ fn theirs(
         }
         if let Some((mut puppet, mut t, mut v)) = dolls[1].and_then(|d| bodies.get_mut(d).ok()) {
             puppet.feel = turned(bobble.feel(&m, groove.beat, true, dt), std::f32::consts::PI);
-            *t = *place * dash(r.kind, false);
+            let cabin = Cabin::at(w, r.ride, r.kind);
+            *t = *place * cabin.frame() * dash(cabin, false);
             // From further away it is not even a dot.
             let near = (r.car.s - w.car.s).abs() < 60.0;
             v.set_if_neq(if near { *shown } else { Visibility::Hidden });

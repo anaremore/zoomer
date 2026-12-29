@@ -13,6 +13,7 @@ use super::{Door, cut, entry::{self, Path, What}, footwell};
 use crate::{
     Game,
     bikes,
+    cabins::Cabin,
     art::Shape,
     audio::{GameEvent, Play, hushed, shots},
     clips::Cast,
@@ -195,9 +196,8 @@ pub fn upright(kind: CarKind, bike: Transform) -> Transform {
 /// The way through a car's door for one person.
 pub fn path(w: &World, vehicle: u32, who: &Character, side: f32, hinge: Option<f32>) -> Option<Path> {
     let kind = w.traffic.vehicles.get(vehicle as usize)?.kind.car();
-    let club = crew::style(w, vehicle).is_some();
-    let lower = if club { crew::LOWER } else { 0.0 };
-    let mut path = Path::new(kind, who, super::door(kind, club), hinge.unwrap_or(kind.spec().half_width - 0.05), side, lower);
+    let cabin = Cabin::at(w, vehicle, kind);
+    let mut path = Path::new(cabin.kind, who, super::door(cabin), hinge.unwrap_or(kind.spec().half_width - 0.05), side, cabin.frame());
     let lies = w.loose_at(vehicle as usize).filter(|_| kind.is_bike()).map_or(0.0, |l| l.roll);
     path.lies = if lies.abs() > 0.3 { lies } else { 0.0 };
     Some(path)
@@ -357,7 +357,7 @@ struct Recipe {
 fn recipe(w: &World, look: &Look, vehicle: u32, side: f32, remote: bool) -> Option<Recipe> {
     let v = *w.traffic.vehicles.get(vehicle as usize)?;
     let club = crew::style(w, vehicle);
-    let door = super::door(v.kind.car(), club.is_some())?;
+    let door = super::door(Cabin::at(w, vehicle, v.kind.car()))?;
     let slot = vehicle.checked_sub(w.own(0)).unwrap_or(u32::MAX) as usize;
     let wear = look.wears.get(slot).map_or(Wear::default(), |on| on.of_car());
     let damage = w.loose_at(vehicle as usize).and_then(|l| l.empty).map(|e| e.damage);
@@ -392,6 +392,10 @@ impl Stand {
             _ if open => rides::rolling(rides::driven(kind, color), self.wheels()),
             _ => rides::shape(kind, color),
         }
+    }
+
+    pub fn cabin(&self) -> Cabin {
+        Cabin::of(self.kind, self.color, self.club)
     }
 
     /// The wheels in it, each around its own middle.
@@ -437,9 +441,10 @@ impl Recipe {
         let low = if self.club.is_some() { crew::LOWER } else { 0.0 };
         footwell(&mut frame, &self.door, side, floors.0 - low, floors.1 - low);
         let inside = (!kind.is_legend()).then(|| {
-            let usual = if on_the_road { crate::garage::paint(car) } else { paint };
+            let cabin = Cabin::of(kind, color, self.club);
+            let usual = if on_the_road { cabin.paint } else { paint };
             let mut inside = Shape::new();
-            inside.add(&seat::vacant(car, usual, if on_the_road { Wear::default() } else { wear }), Transform::from_xyz(0.0, -low, 0.0));
+            inside.add(&seat::vacant(cabin, usual, if on_the_road { Wear::default() } else { wear }), cabin.frame());
             inside
         });
         Made {
@@ -456,7 +461,7 @@ impl Recipe {
 /// A car with its door wide open, for the test that looks for flickering.
 #[cfg(test)]
 pub fn wide_open(kind: Kind, color: u32, side: f32) -> Option<Shape> {
-    let door = super::door(kind.car(), false)?;
+    let door = super::door(Cabin::of(kind, color, None))?;
     let want = Want { vehicle: 0, left: side < 0.0, remote: false, looks: 0, wear: Wear::default(), color, kind };
     let made = Recipe { want, door, club: None, damage: Damage::default() }.make();
     let mut m = made.standing;
@@ -646,8 +651,7 @@ fn sound(game: &Game, vehicle: u32, from: f32, to: f32, play: &mut MessageWriter
         return;
     }
     let Some(it) = w.traffic.vehicles.get(vehicle as usize) else { return };
-    let club = crew::style(w, vehicle).is_some();
-    let door = super::door(it.kind.car(), club);
+    let door = super::door(Cabin::at(w, vehicle, it.kind.car()));
     let mine = w.foot.is_none() && w.ride == vehicle;
     let b = if mine { w.car.body() } else { w.anywhere(vehicle).unwrap_or(w.car.body()) };
     let away = (b.s - w.car.s).abs();
@@ -732,7 +736,7 @@ mod tests {
     #[test]
     fn an_open_door_leaves_nothing_in_the_way() {
         for kind in CarKind::ALL {
-            let Some(door) = super::super::door(kind, false) else { continue };
+            let Some(door) = super::super::door(kind) else { continue };
             for side in [-1.0, 1.0] {
                 let want = Want { vehicle: 0, left: side < 0.0, remote: false, looks: 0, wear: Wear::default(), color: 0, kind: Kind::Own(kind) };
                 let made = Recipe { want, door, club: None, damage: Damage::default() }.make();

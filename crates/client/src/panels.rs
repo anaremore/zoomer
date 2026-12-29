@@ -25,6 +25,7 @@ use craft::{LIGHT, Visor, arc, plate, raised, recess, round, sweep, turned};
 use crate::{
     art::{Rgb, Shape},
     bodywork::outline,
+    cabins::{Cabin, Make},
     garage::gauge_angle,
     scene::{CHROME, DARK},
     signs::{Face, write},
@@ -88,12 +89,33 @@ struct Look {
     rim: Rgb,
     font: Face,
     says: [&'static str; 2],
+    /// The seats, the middle of the doors and the band along the edge, where they are not what the family has.
+    seats: Option<Rgb>,
+    door: Option<Rgb>,
+    band: Option<Rgb>,
 }
 
-fn look(kind: CarKind) -> Look {
+fn look(cabin: impl Into<Cabin>) -> Look {
+    let cabin = cabin.into();
+    let it = usual(cabin.kind);
+    let Some(colors) = cabin.colors() else { return it };
+    let it = Look { shell: colors.shell, seats: Some(colors.seats), band: Some(colors.band), ..it };
+    let long = Look { family: Family::Boulevard, face: 0xFFF1D6, rim: BRASS, font: Face::Deco, ..it };
+    match cabin.make {
+        Make::Limousine => Look { hot: BRASS, says: ["REV", "SPEED"], ..long },
+        Make::Lowrider(_) => Look { hot: shade(cabin.paint, 0.9), says: ["REV", "CRUISE"], ..long },
+        // Nobody covered the metal of its doors again.
+        Make::Stunt => Look { door: Some(0x9A9FAE), shell: colors.shell, seats: it.seats, band: it.band, ..usual(CarKind::Muscle) },
+        Make::Crew => Look { face: 0x171C24, marks: CREAM, hot: AMBER, needle: AMBER, ..it },
+        _ => it,
+    }
+}
+
+fn usual(kind: CarKind) -> Look {
     use Family::*;
-    let dark = |family, shell, face, hot, says| Look { family, shell, face, marks: CREAM, hot, needle: AMBER, rim: CHROME, font: Face::Kanit, says };
-    let light = |family, shell, face, hot, rim, font, says| Look { family, shell, face, marks: 0x3A2E50, hot, needle: 0x2A2140, rim, font, says };
+    let (seats, door, band) = (None, None, None);
+    let dark = |family, shell, face, hot, says| Look { family, shell, face, marks: CREAM, hot, needle: AMBER, rim: CHROME, font: Face::Kanit, says, seats, door, band };
+    let light = |family, shell, face, hot, rim, font, says| Look { family, shell, face, marks: 0x3A2E50, hot, needle: 0x2A2140, rim, font, says, seats, door, band };
     match kind {
         CarKind::Muscle => dark(Twin, 0x25273D, 0x181A2E, AMBER, ["REV", "SPEED"]),
         CarKind::Dogleg => dark(Twin, 0x242238, 0x161524, LIME, ["", ""]),
@@ -123,11 +145,12 @@ pub fn needle(gauge: &Gauge) -> Shape {
 }
 
 /// Revs, then speed. Not in the one that has `digital` ones.
-pub fn gauges(kind: CarKind) -> Vec<Gauge> {
-    if digital::has(kind) {
+pub fn gauges(cabin: impl Into<Cabin>) -> Vec<Gauge> {
+    let cabin = cabin.into();
+    if digital::has(cabin.kind) {
         return Vec::new();
     }
-    let it = look(kind);
+    let it = look(cabin);
     let [a, b] = match it.family {
         Family::Twin => [(-0.105, -0.182, 1.0), (0.105, -0.182, 1.0)],
         Family::Office => [(-0.102, -0.184, 0.90), (0.102, -0.184, 0.90)],
@@ -141,8 +164,12 @@ pub fn gauges(kind: CarKind) -> Vec<Gauge> {
 
 /// A place for something that nods, seen from the eyes, and how large it may be there. It is on the dashboard, and may
 /// peek out from behind what lies there already.
-pub fn perch(kind: CarKind) -> (Vec3, f32) {
-    match (kind, look(kind).family) {
+pub fn perch(cabin: impl Into<Cabin>) -> (Vec3, f32) {
+    let cabin = cabin.into();
+    let kind = cabin.kind;
+    match (kind, look(cabin).family) {
+        // The hood of a lowrider begins closer, and is higher than what is under it.
+        _ if matches!(cabin.make, Make::Lowrider(_)) => (v(0.54, DECK, -0.80), 1.0),
         // Its mirror balls hang in front of the usual place.
         (CarKind::ShotCaller, _) => (v(0.40, DECK, -1.00), 1.15),
         // Its hood is as high as the dashboard.
@@ -163,8 +190,8 @@ pub fn shade(color: Rgb, by: f32) -> Rgb {
 }
 
 /// What the inside is made of, what the middle of a door is covered with, and the seams in that.
-pub fn covers(kind: CarKind, paint: Rgb) -> (Rgb, Rgb, Rgb) {
-    let it = look(kind);
+pub fn covers(cabin: impl Into<Cabin>, paint: Rgb) -> (Rgb, Rgb, Rgb) {
+    let it = look(cabin);
     let low = shade(it.shell, 0.72);
     let (cover, seam) = match it.family {
         Family::Twin | Family::Cab => (paint, low),
@@ -172,19 +199,22 @@ pub fn covers(kind: CarKind, paint: Rgb) -> (Rgb, Rgb, Rgb) {
         Family::Counter | Family::Boulevard => (CREAM, shade(CREAM, 0.84)),
         Family::Cowl => (0xB9764A, 0x8F5836),
     };
+    let (cover, seam) = it.seats.map_or((cover, seam), |seats| (seats, shade(seats, 0.72)));
     (it.shell, cover, seam)
 }
 
 /// The doors from inside, and the posts of the windshield. `roof` is its front corner, if there is one: how far from
 /// the middle of the car, and how high and how far ahead of the eyes.
-pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), roof: Option<Vec3>) {
-    let it = look(kind);
-    let (shell, cover, seam) = covers(kind, paint);
+pub fn doors(m: &mut Shape, cabin: Cabin, paint: Rgb, (middle, w): (f32, f32), roof: Option<Vec3>) {
+    let kind = cabin.kind;
+    let it = look(cabin);
+    let (shell, cover, seam) = covers(cabin, paint);
+    let cover = it.door.unwrap_or(cover);
     let (low, top) = (shade(shell, 0.72), shade(shell, EDGE));
     // Inside the edge of the body, which would show through.
-    let w = crate::garage::hollow(kind).map_or(w, |h| w.min(h.0 + 0.045));
+    let w = crate::garage::hollow(cabin).map_or(w, |h| w.min(h.0 + 0.045));
     // No further ahead than the dashboard goes.
-    let ahead = crate::garage::hollow(kind).filter(|_| roof.is_none()).map_or(-1.05, |h| (h.1 - crate::garage::fit(kind).eye.z).clamp(-1.05, -0.72));
+    let ahead = crate::garage::hollow(cabin).filter(|_| roof.is_none()).map_or(-1.05, |h| (h.1 - crate::garage::fit(kind).eye.z).clamp(-1.05, -0.72));
     m.indoors();
     for side in [-1.0f32, 1.0] {
         let x = middle + side * w;
@@ -229,7 +259,7 @@ pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), 
             recess(m, Vec3::Z * 0.0110, (Vec2::new(0.052, 0.027), 0.010), (0.004, 0.003), shade(cover, 0.80), INK);
             plate(m, v(-side * 0.004, 0.003, 0.014), (Vec2::new(0.036, 0.0075), 0.006), 0.014, 0.004, it.rim);
         });
-        if matches!(it.family, Family::Twin | Family::Boulevard) {
+        if matches!(it.family, Family::Twin | Family::Boulevard) && it.door.is_none() {
             on(m, -0.48, -0.735, &|m| {
                 turned(m, Vec3::Z * 0.010, &[(0.088, 0.0), (0.086, 0.012), (0.076, 0.013), (0.072, 0.006)], 22, |i| if i < 2 { it.rim } else { INK });
                 round(m, Vec3::Z * 0.0165, 0.073, INK);
@@ -251,7 +281,9 @@ pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), 
         // what looks across.
         let Some(roof) = roof else { continue };
         let head = v(middle + side * (roof.x - 0.085), roof.y - 0.018, roof.z + 0.095);
-        let ends = [(v(x * 0.99, -0.25, -1.0), 0.045, 0.05), (head, 0.04, 0.045)];
+        // That of a lowrider stands further back.
+        let foot = if matches!(cabin.make, Make::Lowrider(_)) { -0.82 } else { -1.0 };
+        let ends = [(v(x * 0.99, -0.25, foot), 0.045, 0.05), (head, 0.04, 0.045)];
         let p = |right: f32, end: usize, back: f32| {
             let (at, wide, deep) = ends[end];
             at + v(right * wide, 0.0, back * deep)
@@ -264,6 +296,7 @@ pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), 
 
 /// Where a dashboard is: the middle of the car, half as wide as it is, and where it ends in front. And in what.
 struct Place {
+    cabin: Cabin,
     kind: CarKind,
     paint: Rgb,
     it: Look,
@@ -370,7 +403,7 @@ impl Place {
 
     /// A dome over each dial, both out of one piece. No higher than `CEILING`.
     fn domes(&self, m: &mut Shape, half: f32, power: f32, colors: [Rgb; 3]) {
-        let dials: Vec<f32> = gauges(self.kind).iter().map(|g| g.at.x).collect();
+        let dials: Vec<f32> = gauges(self.cabin).iter().map(|g| g.at.x).collect();
         let high = |x: f32| {
             let up = dials.iter().map(|at| (1.0 - ((x - at).abs() / half).min(1.0).powf(power)).powf(1.0 / power)).fold(0.0, f32::max);
             -0.262 + (CEILING - 0.001 + 0.262) * up
@@ -389,7 +422,7 @@ impl Place {
     }
 
     fn dials(&self, m: &mut Shape) {
-        for (gauge, says) in gauges(self.kind).into_iter().zip(self.it.says) {
+        for (gauge, says) in gauges(self.cabin).into_iter().zip(self.it.says) {
             dial(m, gauge, &self.it, says);
         }
     }
@@ -412,13 +445,15 @@ fn mount(m: &mut Shape, (x, down): (f32, f32), draw: impl FnOnce(&mut Shape)) {
 
 /// The dashboard from door to door, with everything on it. `middle` is where the middle of the car is, `w` half as
 /// wide as it is, and `front` where it ends.
-pub fn build(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w, front): (f32, f32, f32)) {
-    let it = look(kind);
+pub fn build(m: &mut Shape, cabin: Cabin, paint: Rgb, (middle, w, front): (f32, f32, f32)) {
+    let (kind, it) = (cabin.kind, look(cabin));
     // Between the doors of a small one, which are further in than its body is wide.
     let w = if it.family == Family::Cowl { crate::garage::hollow(kind).map_or(w, |h| w.min(h.0 + 0.045)) } else { w };
-    let place = Place { kind, paint, it, middle, w, front };
+    let place = Place { cabin, kind, paint, it, middle, w, front };
     m.indoors();
     match kind {
+        _ if matches!(cabin.make, Make::Limousine | Make::Lowrider(_)) => leisure::long(m, &place),
+        _ if cabin.make == Make::Stunt => sports::stunt(m, &place),
         CarKind::Coupe => sports::coupe(m, &place),
         CarKind::Muscle => sports::muscle(m, &place),
         CarKind::Dogleg => sports::dogleg(m, &place),
@@ -437,15 +472,15 @@ pub fn build(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w, front): (f32,
         CarKind::Bogetta => racers::bogetta(m, &place),
         CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => return,
     }
-    keepsake(m, kind, paint);
+    keepsake(m, cabin, paint);
     m.indoors();
 }
 
 /// What hangs from the edge of the hood and of the shoulders down to the dashboard, or one could look under the metal and see
 /// the road. The body has a hole for the cabin: half its width, its front and its back.
-pub fn cowl(m: &mut Shape, kind: CarKind, body: &Shape, (wide, ahead, behind): (f32, f32, f32), (eye, front): (Vec3, f32)) {
+pub fn cowl(m: &mut Shape, cabin: Cabin, body: &Shape, (wide, ahead, behind): (f32, f32, f32), (eye, front): (Vec3, f32)) {
     const STEPS: i32 = 16;
-    let color = shade(look(kind).shell, 0.62);
+    let color = shade(look(cabin).shell, 0.62);
     let deck = eye.y + DECK - 0.012;
     let metal: Vec<_> = body.faces().filter(|f| f.way().y > 0.6).collect();
     // The lowest there is right above the dashboard: wipers, vents and mirrors are on top of it.
@@ -462,7 +497,7 @@ pub fn cowl(m: &mut Shape, kind: CarKind, body: &Shape, (wide, ahead, behind): (
     }
     // From there back, past the doors, whose own edge is lower than the shoulder.
     let door = eye.y + SILL - 0.012;
-    let color = shade(look(kind).shell, 0.85);
+    let color = shade(look(cabin).shell, 0.85);
     for side in [-1.0, 1.0] {
         let mut along: Vec<Vec3> = (0..=2 * STEPS).map(|i| edge(side * (wide + 0.004), door, ahead + (behind - ahead) * i as f32 / (2 * STEPS) as f32)).collect();
         // The foot of a mirror isn't the shoulder, which rises only slowly.
@@ -573,7 +608,15 @@ fn paper(size: Vec2, board: Rgb, lines: i32) -> Shape {
 }
 
 /// The one thing in here that nobody ordered with the car.
-fn keepsake(m: &mut Shape, kind: CarKind, paint: Rgb) {
+fn keepsake(m: &mut Shape, cabin: Cabin, paint: Rgb) {
+    let kind = match cabin.make {
+        // The same switches as in the car that all of them would like to be.
+        Make::Lowrider(_) => CarKind::ShotCaller,
+        // Something else is what one remembers of these.
+        Make::Wagon | Make::Limousine | Make::Stunt | Make::Crew | Make::Cases => return,
+        _ => cabin.kind,
+    };
+    let shell = look(cabin).shell;
     let mut it = Shape::new();
     it.indoors();
     let (at, lean) = match kind {
@@ -697,7 +740,7 @@ fn keepsake(m: &mut Shape, kind: CarKind, paint: Rgb) {
         }
         CarKind::ShotCaller => {
             // Up. Down. Up.
-            it.cube(Vec3::ZERO, v(0.140, 0.092, 0.020), shade(0x105E4B, 0.6));
+            it.cube(Vec3::ZERO, v(0.140, 0.092, 0.020), shade(shell, 0.6));
             for (x, y, w, h) in [(0.0, 0.045, 0.146, 0.006), (0.0, -0.045, 0.146, 0.006), (-0.070, 0.0, 0.006, 0.084), (0.070, 0.0, 0.006, 0.084)] {
                 it.cube(v(x, y, 0.011), v(w, h, 0.004), BRASS);
             }
