@@ -505,7 +505,7 @@ fn nothing_flickers_on_a_dressed_car() {
                     Box::new(move || look(&format!("{kind:?} {}", item.key), &outside(kind, on.wear, &on.driver), &Eyes::Around, 1.0))
                 }
                 Shelf::Buddy => Box::new(move || {
-                    let mut m = standing(kind, garage::paint(kind), Wear::default());
+                    let mut m = standing(kind, garage::paint(kind), on.wear);
                     let doll = on.wear.buddy().expect("it is one");
                     m.add(&doll.figure(&Cast::default(), &Feel::default()), Transform::from_translation(epic::stand(kind)));
                     look(&format!("{kind:?} {}", item.key), &m, &Eyes::Around, 1.0)
