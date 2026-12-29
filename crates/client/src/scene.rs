@@ -50,6 +50,7 @@ use crate::{
     steel::{footing, hazard, lattice},
     track::{at, facing, heading, lying, on_road},
     wear,
+    tuning::{self, Lows, Sits},
 };
 
 // The whole palette. Red is only for tail lights and hot pink only for the ball.
@@ -236,6 +237,7 @@ pub const SHADE: usize = 8;
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(1.0, 0.8, 0.6)))
         .init_resource::<crew::Club>()
+        .init_resource::<Lows>()
         .init_resource::<crew::Temper>()
         .init_resource::<wear::Yard>()
         .init_resource::<Ahead>()
@@ -1585,14 +1587,14 @@ fn spawn_player(
 type Only<T> = (With<T>, Without<TrafficBody>);
 
 /// Where the player's car is. It leans out of the turn, dives under the brakes
-/// and squats when it pulls away.
+/// and squats when it pulls away. One that is low sits a little different: see `tuning::Lows`.
 pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
     if let Some(t) = car.tumble.as_ref().filter(|_| w.road.tumbles()) {
-        return crate::tumbling::place(w.road, car.kind, (car.x, car.fall.y, car.s), car.heading(), &t.tilt) * Transform::from_rotation(lean(car));
+        return crate::tumbling::place(w.road, car.kind, (car.x, car.fall.y, car.s), car.heading(), &t.tilt) * Transform::from_rotation(lean(car, 1.0));
     }
     if car.balance().flying {
-        return bikes::flying(w.road, car) * Transform::from_rotation(lean(car));
+        return bikes::flying(w.road, car) * Transform::from_rotation(lean(car, 1.0));
     }
     let (y, tilt) = if w.road == Road::PuttPalace {
         palace::riding(car.kind, sim::Vec3 { x: car.x, y: car.fall.y, s: car.s }, car.heading())
@@ -1605,7 +1607,7 @@ pub fn pose(w: &sim::World) -> Transform {
         .with_rotation(lying(w.road, car.s, car.heading()) * tilt)
         * Stance::of(car).place(car.kind)
         * car.tumble.map_or(Transform::IDENTITY, |t| crate::tumbling::leans(car.kind, &t.tilt))
-        * Transform::from_rotation(lean(car))
+        * Transform::from_rotation(lean(car, 1.0))
 }
 
 
@@ -1615,14 +1617,14 @@ pub fn dive(y: f32) -> Quat {
     Quat::from_rotation_x(-1.6 * down * (1.0 - down))
 }
 
-/// How the body sits on its springs.
-fn lean(car: &sim::Car) -> Quat {
+/// How the body sits on its springs, which are shorter with `short` below 1.
+fn lean(car: &sim::Car, short: f32) -> Quat {
     if car.kind.is_bike() {
         // Only its fork gives.
         return Quat::from_rotation_x((car.pull.0 * 0.0022).clamp(-0.035, 0.035));
     }
     // The same springs that move the weight about on the tires: soft ones give more.
-    let soft = (10.0 / car.kind.spec().springs).clamp(0.7, 1.7);
+    let soft = (10.0 / car.kind.spec().springs).clamp(0.7, 1.7) * short;
     Quat::from_rotation_z((car.pull.1 * 0.0045 * soft).clamp(-0.10, 0.10))
         * Quat::from_rotation_x((car.pull.0 * 0.003 * soft).clamp(-0.06, 0.06) + car.launch * 0.03)
         * wear::sag(&car.damage)
@@ -1817,7 +1819,7 @@ fn place(
     doors: Res<crate::doors::swing::Doors>,
     settings: Res<Settings>,
     mut car: Single<
-        (&mut Transform, &mut Visibility),
+        (&mut Transform, &mut Visibility, &shade::Of),
         (Only<PlayerCar>, Without<BallMesh>, Without<BallMarker>, Without<RoadWheel>),
     >,
     mut ball: Single<&mut Transform, (Only<BallMesh>, Without<BallMarker>)>,
@@ -1829,14 +1831,23 @@ fn place(
     mut traffic: Query<(&TrafficBody, &mut Transform, &mut Visibility)>,
     mut bars: Query<&mut Transform, (Only<Bars>, Without<Needle>, Without<BallMesh>, Without<BallMarker>, Without<PlayerCar>)>,
     mut needles: Query<&mut Transform, (Only<Needle>, Without<BallMesh>, Without<BallMarker>, Without<PlayerCar>)>,
-    hop: Res<tricks::Hop>,
+    (hop, look, mut lows): (Res<tricks::Hop>, Res<Look>, ResMut<Lows>),
     // The front and back wheels, and when that was.
     mut rolled: Local<([spun::Roll; 2], f32)>,
     mut shield: Local<Shield>,
 ) {
     let w = &game.world;
-    let (transform, visible) = &mut *car;
-    **transform = pose(w) * hop.now;
+    let (transform, visible, shade::Of(_, _, wear)) = &mut *car;
+    // The wheels stay on the road while the body moves on its springs.
+    let sits = Sits::of(w.car.kind, *wear);
+    let (long, short) = (lean(&w.car, 1.0), lean(&w.car, sits.soft()));
+    let level = short.inverse();
+    let presses = wheels.iter().map(|(_, _, wheel)| (level * wheel.home - wheel.home).y).fold(0.0, f32::max);
+    let less = Transform::from_rotation(long.inverse() * short);
+    let low = sits.settle(w.road, w.car.kind, &(pose(w) * less), w.car.s, presses);
+    lows.set(w, w.ride, low);
+    lows.own = less * tuning::down(low);
+    **transform = pose(w) * less * hop.now * tuning::down(low);
     let shielded = shield.shows(w.foot.is_some(), w.invulnerable);
     let blink = w.phase == Phase::Playing && shielded && w.invulnerable > 0.3 && (w.clock > 5.0 || w.cut.is_some_and(|run| run.number > 0))
         && !view(&game, &settings).on_board();
@@ -1847,9 +1858,7 @@ fn place(
     } else {
         Visibility::Inherited
     };
-    // The wheels stay on the road while the body moves on its springs. Locked ones
-    // don't roll, and spinning ones roll faster than the road goes by.
-    let level = lean(&w.car).inverse();
+    // Locked wheels don't roll, and spinning ones roll faster than the road goes by.
     let down = Transform::from_isometry(hop.now.to_isometry().inverse());
     let passed = (w.time - rolled.1).clamp(0.0, 0.1);
     rolled.1 = w.time;
@@ -1869,17 +1878,19 @@ fn place(
             mesh.0 = want.clone();
         }
         let steered = if wheel.steers { -w.car.steered } else { 0.0 };
-        t.translation = level * wheel.home;
+        let stands = sits.wheel(wheel.home, !wheel.steers, 0.0);
+        t.translation = level * stands.translation;
         let turn = if kind.is_bike() && wheel.steers { handlebars.rotation } else { Quat::from_rotation_y(steered) };
         t.rotation = level
             * turn
+            * stands.rotation
             * Quat::from_rotation_x(-roll.angle);
         t.scale = Vec3::ONE;
         if let Some((down, size)) = wear::flat(&w.car.damage, wheel.which) {
             t.translation -= level * Vec3::Y * wheel.home.y * down;
             t.scale = size;
         }
-        *t = down * *t;
+        *t = tuning::down(-low) * down * *t;
     }
 
     // Rolls the way it moves.
@@ -1945,6 +1956,11 @@ fn place(
             let left = l.wrecked.map_or(1.0, |s| (sim::Loose::CLEARED - s) / 0.3);
             t.scale = Vec3::splat(left.clamp(0.0, 1.0));
         }
+        let Some(wear) = body.0.checked_sub(w.own(0) as usize).and_then(|slot| look.wears.get(slot)) else { continue };
+        let kind = w.traffic.vehicles[body.0].kind.car();
+        let low = Sits::of(kind, *wear).settle(w.road, kind, &t, b.s, 0.0);
+        lows.set(w, body.0 as u32, low);
+        *t = *t * tuning::down(low);
     }
 }
 
@@ -2033,7 +2049,7 @@ fn burst(
     time: Res<Time<Real>>,
     look: Res<Look>,
     mut game: ResMut<Game>,
-    (session, repairs): (Res<crate::net::Session>, Res<crate::mend::Repairs>),
+    (session, repairs, lows): (Res<crate::net::Session>, Res<crate::mend::Repairs>, Res<Lows>),
     mut air: ResMut<Puffs>,
     mut shards: Query<(&mut Shard, &mut Transform, &mut Mesh3d, &mut Visibility)>,
     mut count: Local<i32>,
@@ -2054,7 +2070,7 @@ fn burst(
     let mut jobs = Vec::new();
     // Where, how many, color, size, spread, drift, seconds, and how it rises.
     let mut clouds = Vec::new();
-    let body = pose(w);
+    let body = pose(w) * lows.own;
     for b in &game.bursts {
         // Where, how many, mesh, size, spread, drift, seconds, gravity.
         let ahead = way * Vec3::new(0.0, 6.0, -w.car.speed * 1.05);
@@ -2284,6 +2300,7 @@ fn camera(
     settings: Res<Settings>,
     controls: Res<Controls>,
     time: Res<Time<Real>>,
+    lows: Res<Lows>,
     (bass, still, arrivals, doors, playing, falls, session, emotes): (Res<Bass>, Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<Falls>, Res<crate::net::Session>, Res<crate::emotes::Emotes>),
     mut camera: Single<
         (&mut Transform, &mut Projection, Option<&mut MotionBlur>, &mut Print),
@@ -2404,7 +2421,8 @@ fn camera(
     if let Some((seat, down)) = seat {
         let (side, up) = ((*glance + glance_at.x).clamp(-2.7, 2.7), down - glance_at.y * 0.8);
         let look = Quat::from_rotation_y(-side) * Quat::from_rotation_x(up);
-        **transform = pose(&game.world)
+        let pose = pose(&game.world) * lows.own;
+        **transform = pose
             * Transform::from_translation(cabin.frame().transform_point(seat) + jitter * 0.25).with_rotation(look);
         if car.kind.is_bike() {
             // The rider leans with the bike, but keeps the horizon nearly level.
@@ -2414,13 +2432,13 @@ fn camera(
             let flips = if stance.flying { ((stance.pitch.abs() - 0.5) / 0.9).clamp(0.0, 1.0) } else { 0.0 };
             let share = (0.2 + 0.3 * effects) * (1.0 - flips) + if effects > 0.6 { flips } else { 0.0 };
             let tilt = Quat::from_rotation_z(-stance.lean * 0.30 * effects) * Quat::from_rotation_x(stance.pitch * share - 0.13);
-            transform.rotation = (pose(&game.world) * level).rotation * tilt * look;
+            transform.rotation = (pose * level).rotation * tilt * look;
         }
     }
     if let Some(walker) = &game.world.foot {
         let walker = falls.lies(Key::Me, walker, game.world.life).unwrap_or(*walker);
         let orbit = foot.over(&game.world, &session, &emotes, controls.orbit, dt);
-        let beside = crate::foot::beside(&game.world, &session, orbit).filter(|_| settings.view.on_board());
+        let beside = crate::foot::beside(&game.world, &session, &lows, orbit).filter(|_| settings.view.on_board());
         foot.sits = beside.is_some();
         **transform = beside.unwrap_or_else(|| foot.behind(&game.world, &walker, controls.orbit, controls.zoom, dt));
         transform.translation += jitter * if foot.sits { 0.1 } else { 0.4 };

@@ -19,6 +19,7 @@ use crate::{
     clips::Cast,
     scene::{self, Bars, Draw, PlayerCar},
     settings::{Settings, View},
+    tuning::Lows,
 };
 
 const SIZE: (u32, u32) = (1024, 320);
@@ -129,6 +130,7 @@ fn look(
     mut camera: Single<(&mut Camera, &mut Transform), With<Backwards>>,
     mut panes: Query<&mut Visibility, With<Glass>>,
     mut odd: Local<bool>,
+    lows: Res<Lows>,
 ) {
     let kind = game.world.car.kind;
     let on = matches!(scene::view(&game, &settings), View::Cockpit | View::Dash)
@@ -147,5 +149,5 @@ fn look(
     // Just behind the rear window, so the car itself is not in the way.
     let seat = Vec3::new(0.0, (spec.height * 0.85).max(1.1), spec.half_length + 0.1);
     let back = Quat::from_rotation_y(std::f32::consts::PI) * Quat::from_rotation_x(-0.035);
-    **place = scene::pose(&game.world) * Transform::from_translation(seat).with_rotation(back);
+    **place = scene::pose(&game.world) * lows.own * Transform::from_translation(seat).with_rotation(back);
 }

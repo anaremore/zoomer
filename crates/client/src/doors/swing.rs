@@ -27,6 +27,7 @@ use crate::{
     settings::Settings,
     shop::Wear,
     trim, wear,
+    tuning::{self, Lows},
 };
 
 /// Doors and those who go through them are where they should be.
@@ -123,6 +124,8 @@ pub struct Doors {
     seated: Vec<Key>,
     /// Cars whose drivers have just lost them, and how long ago.
     evicted: Vec<(u32, f32)>,
+    /// And how much lower they are than others.
+    lows: HashMap<u32, f32>,
     /// How long this picture lasts.
     dt: f32,
 }
@@ -137,7 +140,10 @@ impl Doors {
     pub fn pose(&self, key: Key) -> Option<(Pose, Transform)> {
         let it = self.moves.get(&key).filter(|m| !m.sat)?;
         let (pose, place) = it.path.pose(it.what, it.t);
-        Some((pose, self.beside(it)? * place))
+        // A car may be lower than others, but the road beside it isn't.
+        let wide = it.path.kind.spec().half_width;
+        let out = ((place.translation.x.abs() - wide + 0.25) / 0.4).clamp(0.0, 1.0);
+        Some((pose, self.beside(it)? * tuning::down(-out * self.lows.get(&it.vehicle).copied().unwrap_or(0.0)) * place))
     }
 
     /// Where the player's own eyes are while they get in or out, for those who drive from the seat, and how
@@ -402,7 +408,7 @@ impl Stand {
     pub fn wheels(&self) -> Vec<(Vec3, Shape)> {
         match (self.club, self.kind) {
             (Some(_), _) => crew::wheels(),
-            (_, Kind::Own(car)) => trim::turning(car, self.wear),
+            (_, Kind::Own(car)) => trim::standing(car, self.wear),
             _ => rides::wheels(self.kind, self.color),
         }
     }
@@ -527,6 +533,7 @@ fn hang(
     mut cars: Cars,
     mut leaves: Query<&mut Transform, (Without<TrafficBody>, Without<PlayerCar>, Without<view::Car>)>,
     mut play: MessageWriter<Play>,
+    lows: Res<Lows>,
 ) {
     let w = &game.world;
     let doors = &mut *doors;
@@ -591,6 +598,7 @@ fn hang(
         if let Some(vehicle) = vehicle.filter(|v| busy.contains(v)) {
             hosts.insert(vehicle, (entity, body.is_some(), car.is_some()));
             doors.cars.insert(vehicle, *place);
+            doors.lows.insert(vehicle, lows.of(w, vehicle));
         }
     }
     let mut finished = Vec::new();

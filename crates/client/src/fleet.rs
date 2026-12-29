@@ -412,7 +412,7 @@ pub fn pickup(paint: Rgb) -> Shape {
 
 // ------------------------------------------------------------------ Golf cart
 
-const CART_NOSE: Hull = Hull {
+pub const CART_NOSE: Hull = Hull {
     half: (0.61, 0.42),
     sill: 0.27,
     belt: &[(-0.42, 0.66), (-0.2, 0.80), (0.42, 0.93)],
@@ -425,7 +425,7 @@ const CART_NOSE: Hull = Hull {
     bed: None,
 };
 
-const CART_BACK: Hull = Hull {
+pub const CART_BACK: Hull = Hull {
     half: (0.61, 0.60),
     sill: 0.27,
     belt: &[(-0.6, 0.70), (0.05, 0.70), (0.2, 0.60), (0.6, 0.58)],

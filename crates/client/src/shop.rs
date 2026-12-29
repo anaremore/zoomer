@@ -9,6 +9,7 @@
 //! A new shelf goes at the end of `Shelf::WORN`. What is on those after the first `BYTES` is sent
 //! behind everything else, so versions of the game that don't know them never notice.
 
+use protocol::Tune;
 use sim::CarKind;
 
 use crate::{
@@ -426,6 +427,10 @@ pub fn sells(slot: Slot, part: u8) -> Option<&'static Item> {
     ITEMS.iter().find(|i| matches!(i.make, Make::Part(s, k) if s == slot && k == key))
 }
 
+/// What `Tune` is called in the settings file.
+const HEIGHTS: [&str; 3] = ["", "tune_low", "tune_slammed"];
+const CAMBERS: [&str; 3] = ["", "tune_leans", "tune_leans_lots"];
+
 const WORN: usize = 15;
 /// The size of a `Wear` on the network: those shelves that every version of the game knows, and
 /// those that came later, which go behind everything else. See `net::client`.
@@ -433,9 +438,9 @@ pub const BYTES: usize = 12;
 pub const LATER: usize = WORN - BYTES;
 
 /// What a car, a ball and a horn have on: for each shelf 0 for the usual, or the place of
-/// the item there plus one.
+/// the item there plus one. And how the car stands, which costs nothing and is on no shelf.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Wear([u8; WORN]);
+pub struct Wear([u8; WORN], Tune);
 
 impl Wear {
     /// From another player, so it may be anything. Whatever this version of the game
@@ -453,6 +458,15 @@ impl Wear {
     /// The first `BYTES` of it, and the rest.
     pub fn bytes(&self) -> (&[u8], &[u8]) {
         self.0.split_at(BYTES)
+    }
+
+    pub fn tune(&self) -> Tune {
+        self.1
+    }
+
+    /// The same, but standing like that.
+    pub fn tuned(self, tune: Tune) -> Self {
+        Self(self.0, tune.clamped())
     }
 
     pub fn on(&self, shelf: Shelf) -> Option<&'static Item> {
@@ -496,6 +510,9 @@ impl Wear {
             if !takes(shelf.aisle()) {
                 *it = 0;
             }
+        }
+        if !takes(Aisle::Car) {
+            self.1 = Tune::default();
         }
         self
     }
@@ -557,7 +574,8 @@ impl Wear {
 
     /// For the settings file.
     pub fn to_text(self) -> String {
-        let keys: Vec<_> = Shelf::WORN.iter().filter_map(|s| self.on(*s)).map(|i| i.key).collect();
+        let stands = [HEIGHTS[usize::from(self.1.height)], CAMBERS[usize::from(self.1.camber)]].into_iter().filter(|key| !key.is_empty());
+        let keys: Vec<_> = Shelf::WORN.iter().filter_map(|s| self.on(*s)).map(|i| i.key).chain(stands).collect();
         keys.join(" ")
     }
 
@@ -567,7 +585,8 @@ impl Wear {
         for item in text.split_whitespace().filter_map(find) {
             it.put(item.shelf(), Some(item));
         }
-        it
+        let step = |keys: [&str; 3]| (1..keys.len()).rfind(|i| text.split_whitespace().any(|k| k == keys[*i])).unwrap_or(0) as u8;
+        it.tuned(Tune { height: step(HEIGHTS), camber: step(CAMBERS) })
     }
 }
 

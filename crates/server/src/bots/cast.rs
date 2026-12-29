@@ -1,6 +1,6 @@
 //! Who the bots are. Each has a name, a car and clothes of its own, and habits.
 
-use protocol::Look;
+use protocol::{Look, Tune};
 use sim::CarKind;
 
 pub struct Actor {
@@ -19,7 +19,7 @@ pub struct Actor {
 
 impl Actor {
     pub fn look(&self) -> Look {
-        Look([&self.look[..], &[0; 9], &self.wear].concat())
+        Look([&self.look[..], &[0; 9], &self.wear].concat(), Tune::default())
     }
 }
 

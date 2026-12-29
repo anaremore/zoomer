@@ -23,6 +23,7 @@ use crate::{
     shade,
     shop::{ITEMS, Shelf, Wear},
     trim,
+    tuning,
 };
 
 pub const LAYER: usize = 1;
@@ -283,14 +284,15 @@ fn show(
         commands.entity(root).add_child(body);
         commands.entity(body).insert(Parked);
         // Everything that is on shows at once.
+        let low = tuning::down(tuning::Sits::of(car, now.wear).drop);
         if let Some(bobble) = now.wear.bobble().filter(|_| shelf.is_some() && !locked) {
             let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, bobble, &Cast { rides: Some(car), ..now.cast }, false, LAYER);
-            commands.entity(doll).insert((Rehearsing, epic::dash(car, false), ChildOf(root)));
+            commands.entity(doll).insert((Rehearsing, low * epic::dash(car, false), ChildOf(root)));
         }
         let at = epic::stand(car);
         if let Some(buddy) = now.wear.buddy().filter(|_| shelf.is_some() && !locked) {
             let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, buddy, &Cast::default(), false, LAYER);
-            commands.entity(doll).insert((Rehearsing, Transform::from_translation(at), ChildOf(root)));
+            commands.entity(doll).insert((Rehearsing, low * Transform::from_translation(at), ChildOf(root)));
         }
         if shelf == Some(Shelf::Buddy) {
             let middle = Vec3::Y * (at.y + 0.12);
@@ -447,8 +449,9 @@ fn perform(
         let t = t % (entrance::OVER + 1.6);
         set.show(&mut places, base, t);
         it.air(&mut puffs, base, t, dt * (0.4 + 0.6 * calm), now.car, true);
+        let low = tuning::down(tuning::Sits::of(now.car, now.wear).drop);
         for mut car in &mut car {
-            *car = it.car(t, 0, spec.height);
+            *car = it.car(t, 0, spec.height) * low;
             under.iter_mut().for_each(|mut at| *at = shade::on_stage(&car));
         }
     }

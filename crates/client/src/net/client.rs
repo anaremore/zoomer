@@ -261,7 +261,7 @@ fn later(look: &Look) -> &[u8] {
 fn wear_in(look: &Look) -> Wear {
     let first = part(look, people::BYTES + plate::LENGTH, shop::BYTES);
     // Whoever sends less has nothing after it either.
-    Wear::from_bytes(&[first, later(look)].concat())
+    Wear::from_bytes(&[first, later(look)].concat()).tuned(look.1)
 }
 
 fn look(me: &Settings, car: CarKind) -> Look {
@@ -277,7 +277,7 @@ fn look(me: &Settings, car: CarKind) -> Look {
         look.extend(rival.to_bytes());
     }
     look.extend(wear.bytes().1);
-    Look(look)
+    Look(look, wear.tune())
 }
 
 impl Default for Client {
@@ -506,7 +506,7 @@ impl Client {
         // The number on the dashboard goes up all the time in a match. Others see it after it.
         let playing = matches!(room.phase, Phase::Playing { .. });
         let same = |from: usize, to: usize| part(&look, from, to - from) == part(&self.look, from, to - from);
-        if look != self.look && !(playing && same(0, EXTRA) && later(&look) == later(&self.look) && look.0.len() == self.look.0.len()) {
+        if look != self.look && !(playing && same(0, EXTRA) && later(&look) == later(&self.look) && look.1 == self.look.1 && look.0.len() == self.look.0.len()) {
             self.look = look.clone();
             self.send(ToServer::Look(look));
         }

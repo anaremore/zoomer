@@ -141,6 +141,7 @@ mod timing;
 mod track;
 mod trim;
 mod tumbling;
+mod tuning;
 mod update;
 mod voice;
 mod warm;

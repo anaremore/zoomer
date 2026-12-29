@@ -974,7 +974,7 @@ impl Rooms {
                 }
             }
             ToServer::Look(look) => {
-                seat.look = look;
+                seat.look = Look(look.0, look.1.clamped());
                 None
             }
             ToServer::Setup(setup) => {

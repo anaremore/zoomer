@@ -62,7 +62,16 @@ pub struct Hull {
     pub bed: Option<(f32, f32)>,
 }
 
+/// Where the top of the housing over a wheel begins and ends across the car, as a share of half its width, and how long it is
+/// to each side, as a share of the radius of its arch.
+pub const HOUSING: (f32, f32, f32) = (0.42, 0.90, 0.8);
+
 impl Hull {
+    /// How high the housing over a wheel is, which one sees from the cabin.
+    pub fn housing(&self, r: f32) -> f32 {
+        self.axle + r * 0.98
+    }
+
     /// The outline seen from above, from the middle of the tail round to the nose.
     fn outline(&self) -> Vec<(f32, f32)> {
         let ((w, l), (nose, tail)) = (self.half, self.corners);
@@ -216,8 +225,8 @@ impl Hull {
             let foot: Vec<Vec3> = deep.iter().map(|p| v(w * if i == 0 { 0.50 } else { 0.905 }, self.sill, p.z)).collect();
             m.skin(&[foot, deep, edge], |_, _| Some(RUBBER));
             // What is seen of it from the cabin: the same from its other side, open to the wheel.
-            let (inner, outer, low, high) = (w * 0.42, w * 0.90, self.sill, self.axle + r * 0.98);
-            let end = |x: f32, side: f32| [v(x, low, at + side * r * 0.98), v(x, high, at + side * r * 0.8)];
+            let (inner, outer, low, high) = (w * HOUSING.0, w * HOUSING.1, self.sill, self.housing(r));
+            let end = |x: f32, side: f32| [v(x, low, at + side * r * 0.98), v(x, high, at + side * r * HOUSING.2)];
             let ([a, b], [c, d]) = (end(inner, -1.0), end(inner, 1.0));
             let ([e, f], [g, h]) = (end(outer, -1.0), end(outer, 1.0));
             m.quad(a, c, d, b, RUBBER).quad(e, a, b, f, RUBBER).quad(c, g, h, d, RUBBER).quad(d, h, f, b, RUBBER);
