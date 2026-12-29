@@ -1026,6 +1026,10 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
         m.bar(v(x, 1.2, l + 0.06), v(x, 3.62, l + 0.06), 0.022, 5, CHROME);
     }
     m.cube(v(0.0, 0.66, l - 0.02), v(w * 1.92, 0.15, 0.12), CHROME);
+    // The two up at the cab are for show: behind the trailer nobody would see what comes out of them.
+    for side in [-1.0, 1.0] {
+        m.bar(v(side * 0.86, 0.42, l - 0.7), v(side * 0.86, 0.42, l + 0.06), 0.08, 8, CHROME);
+    }
     for i in 0..8 {
         m.cube(v(-1.05 + i as f32 * 0.3, 0.66, l + 0.045), v(0.15, 0.13, 0.01), if i % 2 == 0 { ACCENT } else { DARK });
     }

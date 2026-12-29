@@ -1505,9 +1505,7 @@ fn spawn_player(
                     ));
                 }
             }
-            for flame in flame::pair(None, &fire, &look.ink) {
-                car.spawn(flame);
-            }
+            flame::light_up(car, None, &fire);
             for (i, (home, wheel)) in wheels.into_iter().enumerate() {
                 let looks = [wheel.build(), spun::of(&wheel, home.x).build()].map(|mesh| meshes.add(mesh));
                 car.spawn((

@@ -20,6 +20,7 @@ use std::{
 use crate::{
     art::{Ink, Shape},
     crowd::{self, Lively},
+    flame::Fire,
     hud,
     menu::ui::Fonts,
     net::view::Ghost,
@@ -209,6 +210,7 @@ fn lay_out(
     mut ghosts: ResMut<Assets<Ghost>>,
     mut air: ResMut<Assets<StandardMaterial>>,
     mut lively: ResMut<Assets<Lively>>,
+    fire: Res<Fire>,
 ) {
     let mut speck = Shape::new();
     speck.cube(Vec3::ZERO, Vec3::splat(1e-3), 0x000000);
@@ -228,6 +230,9 @@ fn lay_out(
         Transform::default(),
         NoFrustumCulling,
     ));
+    for part in fire.parts() {
+        commands.spawn((Sample, part, Transform::from_scale(Vec3::splat(1e-3)), NoFrustumCulling, NotShadowCaster));
+    }
     // Beams of light and clear water, whose meshes have colors, and the light of the helicopter, whose has none.
     let cone = meshes.add(Cone { radius: 1e-3, height: 1e-3 });
     for (mesh, alpha_mode) in [(&speck, AlphaMode::Add), (&speck, AlphaMode::Blend), (&cone, AlphaMode::Add)] {

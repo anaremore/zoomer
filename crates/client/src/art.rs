@@ -45,6 +45,9 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "shaders/puffs.wesl");
     embedded_asset!(app, "shaders/puffs_prepass.wesl");
     embedded_asset!(app, "shaders/ghost_prepass.wesl");
+    load_shader_library!(app, "shaders/fire.wesl");
+    embedded_asset!(app, "shaders/flame.wesl");
+    embedded_asset!(app, "shaders/flame_prepass.wesl");
     embedded_asset!(app, "shaders/sky.wesl");
     embedded_asset!(app, "shaders/print.wesl");
     embedded_asset!(app, "fonts/Kanit-BoldItalic.ttf");
