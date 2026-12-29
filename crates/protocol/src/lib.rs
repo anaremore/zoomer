@@ -117,6 +117,11 @@ impl Look {
     pub fn is_valid(&self) -> bool {
         self.0.len() <= MAX_LOOK
     }
+
+    /// The same with a way to stand that there is.
+    pub fn clamped(self) -> Self {
+        Self(self.0, self.1.clamped())
+    }
 }
 
 /// How somebody's car stands, which is only for looks: in steps, and 0 is how it left the factory.

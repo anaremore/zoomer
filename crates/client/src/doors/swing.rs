@@ -400,6 +400,18 @@ impl Stand {
         }
     }
 
+    /// How a car of a player's stands.
+    pub fn sits(&self) -> tuning::Sits {
+        match (self.club, self.kind) {
+            (None, Kind::Own(car)) => tuning::Sits::of(car, self.wear),
+            _ => default(),
+        }
+    }
+
+    pub fn drop(&self) -> f32 {
+        self.sits().drop
+    }
+
     pub fn cabin(&self) -> Cabin {
         Cabin::of(self.kind, self.color, self.club)
     }

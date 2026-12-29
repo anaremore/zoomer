@@ -52,7 +52,7 @@ pub fn fit(kind: CarKind) -> Option<Fit> {
     // As low as it goes, how far in the wheels stay, the room over its housings, and its lowest part. `how_low_they_go` finds them.
     let (slam, inside, rooms, under) = match kind {
         CarKind::Coupe => (0.06, [[0.0, 0.0], [0.0, 0.0], [0.0, 0.03]], [0.005, 0.031], 0.19),
-        CarKind::Muscle => (0.045, [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]], [0.011, 0.016], 0.17),
+        CarKind::Muscle => (0.05, [[0.0, 0.0], [0.0, 0.0], [0.0, 0.04]], [0.011, 0.016], 0.17),
         CarKind::Dogleg => (0.08, [[0.0, 0.0], [0.0, 0.0], [0.02, 0.0]], [0.0, 0.0], 0.11),
         CarKind::Pickup => (0.10, [[0.0, 0.0], [0.01, 0.0], [0.04, 0.01]], [0.0, 0.0], 0.21),
         CarKind::GolfCart => (0.04, [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]], [0.2, 0.008], 0.23),
@@ -85,7 +85,7 @@ impl Sits {
     pub fn of(kind: CarKind, wear: Wear) -> Self {
         let tune = wear.tune();
         match fit(kind) {
-            Some(fit) if tune != Tune::default() => Self::with(kind, &fit, tune),
+            Some(fit) if tune.camber > 0 || tune.height > 0 && fit.slam > 0.0 => Self::with(kind, &fit, tune),
             _ => Self::default(),
         }
     }
@@ -141,7 +141,7 @@ impl Sits {
 
     /// How much higher the housings over the front and the back wheels are, so that there is room for the wheels in them.
     fn rises(&self, kind: CarKind) -> [f32; 2] {
-        let Some(fit) = fit(kind).filter(|_| self.drop > 0.0) else { return [0.0; 2] };
+        let Some(fit) = fit(kind).filter(|_| *self != Self::default()) else { return [0.0; 2] };
         risen(kind, self.drop, &fit)
     }
 
@@ -286,11 +286,37 @@ mod tests {
             (0..51).all(|i| {
                 let a = ((i / 3 * 10) as f32 - 80.0).to_radians();
                 let p = at.translation + turned * Vec3::new((i % 3 - 1) as f32 * width / 2.0, radius * a.cos(), radius * a.sin());
-                beside(metal, p, skin).is_none_or(|x| p.x + GAP < x)
-                    && above(metal, p.with_x(p.x.max(x - 0.02)), radius).is_none_or(|y| p.y + GAP + GIVE < y)
-                    && housing.is_none_or(|h| p.x > h.wide.1 || (p.z - h.z).abs() > h.long || p.y + GAP < h.high + rise)
+                let (side, over) = (beside(metal, p, skin), above(metal, p.with_x(p.x.max(x - 0.02)), radius));
+                // Nobody sees a housing that is under the bonnet.
+                side.is_none_or(|x| p.x + GAP < x) && over.is_none_or(|y| p.y + GAP + GIVE < y) && (over.is_some() || housing.is_none_or(|h| p.x > h.wide.1 || (p.z - h.z).abs() > h.long || p.y + GAP < h.high + rise))
             })
         })
+    }
+
+    #[test]
+    fn no_tire_goes_through_the_metal_however_a_car_stands() {
+        std::thread::scope(|all| CarKind::GARAGE.into_iter().filter_map(|k| Some((k, fit(k)?))).for_each(|(kind, _)| _ = all.spawn(move || {
+            let near = near(kind);
+            // The first one is how it was built.
+            for (height, camber) in (1..9).map(|i| (i / 3, i % 3)) {
+                let sits = Sits::of(kind, Wear::default().tuned(Tune { height, camber }));
+                for i in 0..2 {
+                    let fits = sits == Sits::default() || fits(&near[i], kind, &sits, i == 1, sits.rises(kind)[i]);
+                    assert!(fits, "{kind:?} at height {height} and camber {camber}, axle {i}");
+                }
+                assert!(sits.drop == 0.0 || sits.under - sits.drop >= CLEAR, "{kind:?} touches the road");
+            }
+        })));
+    }
+
+    #[test]
+    fn whatever_somebody_sends_is_a_way_to_stand() {
+        let wild = Wear::default().tuned(Tune { height: 255, camber: 77 });
+        assert_eq!(wild.tune(), Tune { height: 2, camber: 2 });
+        for kind in CarKind::GARAGE {
+            assert_eq!(Sits::of(kind, Wear::default()), Sits::default());
+            assert!(!kind.is_bike() || Sits::of(kind, wild) == Sits::default());
+        }
     }
 
     /// Finds the numbers for `fit` when a car has changed: `cargo test -p zoomer how_low -- --ignored --nocapture`.
@@ -307,7 +333,7 @@ mod tests {
                 let over = spots.filter_map(|(x, z)| {
                     above(&near[i], Vec3::new(h.wide.0 + (h.wide.1 - h.wide.0) * x, 0.0, h.z + h.long * z), garage::axles(kind)[i].2)
                 });
-                (over.fold(f32::MAX, f32::min) - 0.006 - h.high).min(0.2)
+                (over.fold(f32::MAX, f32::min) - 0.006 - h.high).clamp(0.0, 0.2)
             }));
             said += &format!("{kind:?}: under {under:.3}, edge {edge:.3}, rooms {rooms:.3?}\n");
             for slam in (0..=11).rev().map(|cm| cm as f32 / 100.0) {

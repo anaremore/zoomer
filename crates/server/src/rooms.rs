@@ -974,7 +974,7 @@ impl Rooms {
                 }
             }
             ToServer::Look(look) => {
-                seat.look = Look(look.0, look.1.clamped());
+                seat.look = look.clamped();
                 None
             }
             ToServer::Setup(setup) => {
@@ -1368,7 +1368,7 @@ impl Party {
             name,
             color,
             car,
-            look,
+            look: look.clamped(),
             ready: false,
             playing: false,
             watching: false,
@@ -5309,6 +5309,18 @@ mod tests {
             drive(&mut t, tick, b.x, s);
         }
         assert!(s > rolled + 100.0);
+    }
+
+    #[test]
+    fn nobody_sends_a_way_to_stand_that_there_is_not() {
+        let mut t = Table::new(1);
+        let wild = Look(vec![7; 9], protocol::Tune { height: 255, camber: 3 });
+        let most = protocol::Tune { height: 2, camber: 2 };
+        let code = t.seats[0].0.code.clone();
+        let hello = Hello { name: "Low".into(), car: 0, look: wild.clone(), password: t.password.clone(), enter: join(&code, "") };
+        t.rooms.enter(t.now, IpAddr::from([10, 0, 0, 9]), hello, true, Arc::new(Outbox::default())).unwrap();
+        t.say(0, ToServer::Look(wild)).unwrap();
+        assert!(t.room().players.iter().all(|p| p.look == Look(vec![7; 9], most)));
     }
 
     #[test]

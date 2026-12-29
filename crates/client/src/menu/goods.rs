@@ -7,7 +7,8 @@ use sim::CarKind;
 
 use super::{
     Ctx, Id, Menu, Screen, random_seed,
-    pages::{View, heading, padlock, print, tag},
+    pages::{View, heading, low, padlock, print, sort, tag},
+    tuning,
     ui::{El, INK, Rows, Spot, bold, column, line, medium, panel, space, spring},
 };
 use crate::{
@@ -448,9 +449,11 @@ fn picture(v: &View, rows: Rows, open: Shelf) -> El {
     let (s, menu) = (v.settings, v.menu);
     let on_driver = open.on_driver();
     let (wide, high) = if on_driver { stage::SIZE } else { preview::SHOP_SIZE };
+    // Below it is one more row about the car itself.
+    let tall = if menu.aisle == Aisle::Car { 346.0 } else { preview::SHOP_SIZE.1 };
     let mut picture = El::new(Node {
-        width: px(wide * preview::SHOP_SIZE.1 / high),
-        height: px(preview::SHOP_SIZE.1),
+        width: px(wide * tall / high),
+        height: px(tall),
         flex_shrink: 0.0,
         align_self: AlignSelf::Center,
         ..default()
@@ -480,7 +483,7 @@ fn picture(v: &View, rows: Rows, open: Shelf) -> El {
     };
     // What is on the car stays on this one, so here is the way to the others.
     let mut whose = match menu.aisle {
-        Aisle::Car | Aisle::Extras => rows.choice(Id::Car, "Car", s.car.spec().name),
+        Aisle::Car | Aisle::Extras => rows.choice(Id::Car, sort(s.car), s.car.spec().name),
         Aisle::Driver | Aisle::Ball => rows.waiting("The same in every car", 27.0),
         Aisle::Bikes => space(0.0),
     };
@@ -488,6 +491,7 @@ fn picture(v: &View, rows: Rows, open: Shelf) -> El {
     let mut show = panel(620.0).kids([
         picture,
         whose,
+    ]).kids((menu.aisle == Aisle::Car).then(|| low(tuning::way(v, rows)))).kids([
         bold(name, 28.0, CREAM).inset(),
         medium(blurb, 20.0, DIM).wrap(550.0).inset(),
         medium(hint, 20.0, ACCENT).wrap(550.0).inset(),

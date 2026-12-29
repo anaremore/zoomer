@@ -28,6 +28,7 @@ use crate::{
     net::{Session, Status, view},
     people::{parts, rig::{Frame, Pose}, walk},
     scene::{Draw, Look, TrafficBody},
+    tuning::{Lows, down},
     wear,
 };
 use acts::{Bay, Bike, Cue, LASTS, PATS, Plan, Site};
@@ -124,7 +125,8 @@ pub struct Repairs {
     benches: HashMap<u32, Bench>,
     kits: Vec<(Order, Work)>,
     tools: HashMap<Thing, Handle<Mesh>>,
-    /// Where the cars are drawn that somebody is busy with, as they stand on their wheels.
+    /// Where the cars are drawn that somebody is busy with, as they stand on their wheels, and as high as they were built:
+    /// from there the road is where one expects it.
     cars: HashMap<u32, Transform>,
     /// Bikes that lay on the road, and how far they have been picked up.
     held: HashMap<u32, f32>,
@@ -146,7 +148,7 @@ impl Repairs {
     }
 }
 
-/// The middle of a wheel, its radius and its width.
+/// The middle of a wheel in the car's own space, its radius and its width.
 fn hub(stand: &Stand, part: Part) -> (Vec3, f32, f32) {
     let (x, front) = part.place();
     let kind = stand.kind.car();
@@ -155,7 +157,7 @@ fn hub(stand: &Stand, part: Part) -> (Vec3, f32, f32) {
     let own = turning.iter().find(|(at, _)| (at.x * x > 0.0 || kind.is_bike()) && at.z * front < 0.0);
     if let Some((at, wheel)) = own {
         let (low, high) = wheel.bounds();
-        return (*at, at.y, high.x - low.x);
+        return (*at, at.y - stand.drop(), high.x - low.x);
     }
     let (wide, z, radius) = garage::fit(kind).front;
     (Vec3::new(x * wide, radius, -z.abs() * front.signum()), radius, 0.27)
@@ -200,7 +202,11 @@ fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Ve
         lip: Vec3::new(0.0, -0.08, front - back),
         wide,
     });
-    let hub = hub(stand, part);
+    // They stand on the road, and a low car is closer to it than its own space says.
+    let drop = Vec3::Y * stand.drop();
+    let bay = bay.map(|b| Bay { hinge: b.hinge - drop, ..b });
+    let (hub, radius, tread) = hub(stand, part);
+    let hub = (hub - drop, radius, tread);
     let (x, end) = (part.place().0, -part.place().1.signum());
     let bike = Bike::new(kind);
     // The nearer side first, but there may be a wall.
@@ -241,7 +247,7 @@ fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Ve
     // Nothing hangs off a bike, so it only gets the hammer.
     let step = if bike.is_some() && part.is_panel() { damage.step(part).min(1) } else { damage.step(part) };
     // Close enough, like the hood.
-    let piece = if part.is_panel() { places(wear::hanging(stand.kind.size(), part), stand.kind.size(), part, step) } else { default() };
+    let piece = if part.is_panel() { over_road(places(wear::hanging(stand.kind.size(), part), stand.kind.size(), part, step), stand) } else { default() };
     Plan { part, step, site, size, hub, bay, bike, piece, hole, room: behind.unwrap_or(0.05) }
 }
 
@@ -254,11 +260,14 @@ impl Order {
         let mut things = Vec::new();
         if part.is_tire() {
             let (at, r, width) = hub(&self.stand, part);
+            // One that leans takes up more room.
+            let lean = self.stand.sits().lean[usize::from(at.z > 0.0)];
             let side = at.x.signum();
-            // The fork is so close to the wheel of a bike that only its own faces will do.
-            let own: Vec<Facet> = garage::turning(kind).iter().filter(|(hub, _)| kind.is_bike() && *hub == at).flat_map(|(_, wheel)| wheel.faces().collect::<Vec<_>>()).collect();
+            // The fork is so close to the wheel of a bike that only its own faces will do, and so is the fender of a low car.
+            let turning = if kind.is_bike() { garage::turning(kind) } else if self.stand.sits() == default() { Vec::new() } else { self.stand.wheels() };
+            let own: Vec<Facet> = turning.iter().filter(|(hub, _)| *hub == at).flat_map(|(_, wheel)| wheel.faces().collect::<Vec<_>>()).collect();
             let is_own = |f: &Facet| own.iter().any(|g| (0..3).all(|k| (g.at[k] + at).distance_squared(f.at[k]) < 1e-7));
-            let within = |p: &Vec3| (p.y - at.y).hypot(p.z - at.z) < r * 1.02 && (p.x - at.x) * side > -width * 0.62 && (p.x - at.x) * side < width * 0.75;
+            let within = |p: &Vec3| (p.y - at.y).hypot(p.z - at.z) < r * (1.02 + lean * 0.4) && (p.x - at.x) * side > -width * 0.62 && (p.x - at.x) * side < width * 0.75;
             let mut wheel = Shape::new();
             whole.take(|f| f.at.iter().all(within) && (own.is_empty() || is_own(f))).iter().for_each(|f| wheel.put(f));
             let mut from_the_middle = Shape::new();
@@ -324,6 +333,13 @@ fn places(hangs: Transform, size: (f32, f32, f32), part: Part, step: u8) -> (Tra
             from.rotation = Quat::from_rotation_z(x * 0.20);
         }
     }
+    (from, to)
+}
+
+/// The same as seen from the road under the car. What lies there already stays there.
+fn over_road((mut from, mut to): (Transform, Transform), stand: &Stand) -> (Transform, Transform) {
+    from.translation.y = (from.translation.y - stand.drop()).max(from.translation.y.min(0.10));
+    to.translation.y -= stand.drop();
     (from, to)
 }
 
@@ -565,9 +581,9 @@ fn follow(
             (bench.stage, bench.lid_share, bench.tilt, bench.left) = (show.stage, show.lid, show.tilt, 1.0);
             // Where the hood really is, now that it is known.
             if let (Some(real), Some(guessed)) = (bench.bay, &mut job.plan.bay) {
-                *guessed = real;
+                *guessed = Bay { hinge: real.hinge - Vec3::Y * bench.order.stand.drop(), ..real };
             }
-            job.plan.piece = bench.piece.unwrap_or(job.plan.piece);
+            job.plan.piece = bench.piece.map_or(job.plan.piece, |p| over_road(p, &bench.order.stand));
         }
     }
 }
@@ -577,7 +593,7 @@ fn dress(
     mut commands: Commands,
     game: Res<Game>,
     look: Res<Look>,
-    doors: Res<Doors>,
+    (doors, lows): (Res<Doors>, Res<Lows>),
     mut repairs: ResMut<Repairs>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut puffs: ResMut<Puffs>,
@@ -626,7 +642,7 @@ fn dress(
             } else {
                 *place
             };
-            cars.insert(vehicle, car);
+            cars.insert(vehicle, car * down(-lows.of(w, vehicle)));
             on.insert(vehicle, entity);
         }
     }
@@ -676,9 +692,12 @@ fn dress(
             continue;
         }
         let left = ease(0.0, 1.0, bench.left);
+        // Tipped around a point on the road, seen from a car that may be closer to it.
+        let up = down(-lows.of(w, vehicle));
+        let tilt = Transform { translation: bench.tilt.translation * left, rotation: Quat::IDENTITY.slerp(bench.tilt.rotation, left), scale: Vec3::ONE };
+        let level = up * tilt * down(lows.of(w, vehicle));
         if let Ok((_, _, mut host)) = hosts.get_mut(bench.host) {
-            let tilt = Transform { translation: bench.tilt.translation * left, rotation: Quat::IDENTITY.slerp(bench.tilt.rotation, left), scale: Vec3::ONE };
-            *host = *host * tilt;
+            *host = *host * level;
         }
         let kit = kits.iter().find_map(|(of, work)| if let Work::Done(kit) = work { (*of == bench.order).then_some(kit) } else { None });
         if let Ok((_, mut mesh)) = parts.get_mut(bench.body) && let Some(stage) = kit.and_then(|k| k.stages.get(bench.stage)) && mesh.0 != *stage {
@@ -706,8 +725,7 @@ fn dress(
             bench.things.insert(*thing, commands.spawn((Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place, ChildOf(bench.host))).id());
         }
         // The tools are where the road is, and not where the car is tipped to.
-        let level = Transform { translation: bench.tilt.translation * left, rotation: Quat::IDENTITY.slerp(bench.tilt.rotation, left), scale: Vec3::ONE };
-        let back = Transform::from_matrix(level.to_matrix().inverse());
+        let back = Transform::from_matrix(level.to_matrix().inverse()) * up;
         for (thing, entity) in &bench.things {
             let Ok((mut place, _)) = parts.get_mut(*entity) else { continue };
             *place = match (shown.iter().find(|s| s.0 == *thing), thing) {
