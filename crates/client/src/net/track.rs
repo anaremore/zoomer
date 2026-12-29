@@ -15,6 +15,8 @@ const RATE: f64 = TICK_RATE as f64;
 const STALE: f64 = 3.0 * RATE;
 /// How fast wrong guesses fade, per second.
 const FADE: f32 = 9.0;
+/// How fast heads get to where they look, per second.
+const TURNS: f32 = 12.0;
 /// Further off than this, across and along, it was put somewhere else.
 const JUMP: (f32, f32) = (6.0, 25.0);
 /// Steps until a wreck of Cut Up is gone, and how far one slides at most, in cm.
@@ -29,6 +31,8 @@ pub struct Track {
     wreck: Option<(u32, i32)>,
     /// The step of their last bad crash.
     crash: u32,
+    /// Where they look, as it is drawn.
+    gaze: (f32, f32),
 }
 
 /// The speed and direction of travel both flip once a car has spun past sideways,
@@ -90,7 +94,7 @@ impl Track {
     }
 
     fn new(state: State) -> Self {
-        Self { state, off: Pose::default(), wreck: None, crash: 0 }
+        Self { state, off: Pose::default(), wreck: None, crash: 0, gaze: (0.0, 0.0) }
     }
 
     /// How their run of Cut Up goes: its points, and whether it is still on.
@@ -188,6 +192,11 @@ impl Track {
         for part in [&mut o.x, &mut o.s, &mut o.heading, &mut o.steered, &mut o.lean, &mut o.pitch, &mut o.y] {
             *part *= keep;
         }
+        // Never through the back of the neck: from one shoulder to the other a head goes past the front.
+        let (side, up) = self.state.gaze.angles();
+        let share = 1.0 - (-TURNS * dt).exp();
+        self.gaze.0 += (side - self.gaze.0) * share;
+        self.gaze.1 += (up - self.gaze.1) * share;
         let p = self.shown(now, road);
         let (flags, foot) = match self.state.body {
             Body::Driving(car) => (car.flags, None),
@@ -214,6 +223,7 @@ impl Track {
             siren: flags & SIREN != 0,
             crashed: flags & CRASHED != 0,
             crash: self.crash,
+            gaze: self.gaze,
             foot,
             life: match self.state.body {
                 Body::Dying(..) => Life::Dying(self.state.tick),

@@ -173,6 +173,11 @@ pub struct Controls {
 }
 
 impl Controls {
+    /// Where the player looks: to the right and up, from straight ahead in the car, or from where they face on foot.
+    pub fn gaze(&self, foot: Option<&sim::Walker>) -> (f32, f32) {
+        foot.map_or((self.glance.x, self.glance.y), |w| (wrap(self.orbit.x - w.yaw), self.orbit.y))
+    }
+
     pub fn new(use_wheel: bool) -> Self {
         Self {
             drive: Input::default(),

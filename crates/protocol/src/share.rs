@@ -283,6 +283,8 @@ pub struct Motion {
     last: Option<(f32, f32)>,
     turn: f32,
     accel: f32,
+    /// Where our player looks. Bots look ahead.
+    pub gaze: crate::Gaze,
 }
 
 impl Motion {
@@ -310,7 +312,7 @@ impl Motion {
     pub fn state(&self, w: &sim::World, signals: u8) -> State {
         let damage = Damage(w.car.damage);
         let run = w.cut.map_or(Run::default(), |run| Run { number: run.number, points: w.points() });
-        let state = |body| State { tick: w.tick, ride: w.ride as u16, damage, deaths: w.deaths, run, body };
+        let state = |body| State { tick: w.tick, ride: w.ride as u16, damage, deaths: w.deaths, run, gaze: self.gaze, body };
         if let Some(walker) = &w.foot {
             // A car that comes by may have pushed them into the barrier, which only the next step puts right.
             let foot = Foot::of(&sim::Walker { x: w.road.keep_in(walker.x, walker.s, 0.0), ..*walker });

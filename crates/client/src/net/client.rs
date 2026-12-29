@@ -60,6 +60,8 @@ pub struct Client {
     doubt: bool,
     /// Extra bits for `protocol::Car::flags`: horn and siren.
     pub signals: u8,
+    /// Where our player looks, for `protocol::State::gaze`.
+    pub gaze: (f32, f32),
     /// The computer drove for some of this match.
     pub helped: bool,
     updated: Option<Instant>,
@@ -300,6 +302,7 @@ impl Default for Client {
             mark: 0,
             doubt: false,
             signals: 0,
+            gaze: (0.0, 0.0),
             helped: false,
             updated: None,
             heard: None,
@@ -1065,6 +1068,7 @@ impl Client {
                 return;
             }
             m.share.motion.step(&world.car, world.road);
+            m.share.motion.gaze = protocol::Gaze::of(self.gaze);
         }
         let (Some(link), Some(m)) = (&self.link, &mut self.playing) else { return };
         if !counts && !Share::is_last(world, m.deadline) {

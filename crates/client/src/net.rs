@@ -273,6 +273,8 @@ pub struct Remote {
     pub crashed: bool,
     /// The step of their last bad crash, 0 before the first one.
     pub crash: u32,
+    /// Where they look: to the right and up from straight ahead, in radians.
+    pub gaze: (f32, f32),
     /// Out of the car. `car` is then where they are.
     pub foot: Option<sim::Walker>,
     /// Whether they are flying out of a crash, or a ghost and on what.
@@ -578,11 +580,13 @@ fn receive(
     mut ahead: ResMut<crate::scene::Ahead>,
     mut browser: Local<Option<Browser>>,
     mut friends: ResMut<crate::friends::Friends>,
+    controls: Option<Res<crate::input::Controls>>,
 ) {
     let session = &mut *session;
     let flag = |on: bool, bit: u8| if on { bit } else { 0 };
     online.0.signals =
         flag(signals.horn, protocol::HORN) | flag(signals.siren, protocol::SIREN);
+    online.0.gaze = controls.map_or((0.0, 0.0), |c| c.gaze(game.world.foot.as_ref()));
     for request in requests.read() {
         // Others would see them come and go otherwise.
         if matches!(request, Request::Create | Request::Open { .. } | Request::Join(_) | Request::Unlock { .. } | Request::Invited { .. })

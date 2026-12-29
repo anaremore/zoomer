@@ -53,7 +53,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 52;
+pub const VERSION: u16 = 53;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -731,7 +731,29 @@ pub struct State {
     /// How many times they have died in this match.
     pub deaths: u8,
     pub run: Run,
+    pub gaze: Gaze,
     pub body: Body,
+}
+
+/// Which way somebody turns their view, compared to their car, or to how they stand: to the right and up, in fortieths
+/// of a radian. A number of that size reaches all the way round.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gaze {
+    pub side: i8,
+    pub up: i8,
+}
+
+impl Gaze {
+    const STEPS: f32 = 40.0;
+
+    pub fn of((side, up): (f32, f32)) -> Self {
+        let step = |v: f32| (v * Self::STEPS).round() as i8;
+        Self { side: step(sim::wrap(side)), up: step(up) }
+    }
+
+    pub fn angles(self) -> (f32, f32) {
+        (f32::from(self.side) / Self::STEPS, f32::from(self.up) / Self::STEPS)
+    }
 }
 
 /// How it goes in Cut Up. Nothing anywhere else.
@@ -1484,6 +1506,10 @@ mod tests {
         Line { number: u32::MAX, from: 3, name: "Å".repeat(16), color: 3, say: Say::Text("🙂".repeat(MAX_SAY)) }
     }
 
+    fn gaze() -> Gaze {
+        Gaze { side: i8::MIN, up: i8::MIN }
+    }
+
     /// A car in the middle of a drive.
     fn state() -> State {
         static ONCE: std::sync::OnceLock<State> = std::sync::OnceLock::new();
@@ -1492,7 +1518,7 @@ mod tests {
             for _ in 0..5000 {
                 w.step(sim::bot::drive(&w), &mut Vec::new());
             }
-            State { tick: w.tick, ride: 400, damage: Damage(w.car.damage), deaths: 0, run: Run { number: 255, points: u32::MAX }, body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
+            State { tick: w.tick, ride: 400, damage: Damage(w.car.damage), deaths: 0, run: Run { number: 255, points: u32::MAX }, gaze: gaze(), body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
         })
         .clone()
     }
@@ -1515,7 +1541,7 @@ mod tests {
             act: Act::Entering(u16::MAX),
             since: 255,
         };
-        State { tick: u32::MAX, ride: u16::MAX, damage: ruin(), deaths: 255, run: Run { number: 255, points: u32::MAX }, body: Body::Ghost(Haunt { foot, since: u32::MAX, on: Some(u16::MAX) }) }
+        State { tick: u32::MAX, ride: u16::MAX, damage: ruin(), deaths: 255, run: Run { number: 255, points: u32::MAX }, gaze: gaze(), body: Body::Ghost(Haunt { foot, since: u32::MAX, on: Some(u16::MAX) }) }
     }
 
     fn report() -> Report {
@@ -1660,8 +1686,9 @@ mod tests {
         let usual = Play { state: Some(state()), ..Play::default() };
         let size = encode(&ToServer::Play(usual)).len();
         println!("usual update {size} B, ball {} B", encode(&report()).len());
-        // Two dented parts are 3 of these, and the run of Cut Up is 2, and that a car is not tilted is 1.
-        assert!(size < 38, "{size}");
+        // Two dented parts are 3 of these, the run of Cut Up and where somebody looks are 2 each, and that a car is not
+        // tilted is 1.
+        assert!(size < 40, "{size}");
         let many = Play { shoves: vec![play().shoves[0]; SHOVES_AT_ONCE + 1], ..Play::default() };
         assert!(decode_to_server(&encode(&ToServer::Play(many))).is_err());
 

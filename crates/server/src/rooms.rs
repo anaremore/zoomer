@@ -1821,6 +1821,7 @@ impl Party {
                 damage: protocol::Damage::default(),
                 deaths: 0,
                 run: protocol::Run::default(),
+                gaze: protocol::Gaze::default(),
                 body: Body::Driving(Car::of(&car, 0.0, 0.0)),
             };
             let ball = protocol::Ball::of(&sim::Ball::resting_at(car.x, 0.0));
@@ -4261,7 +4262,7 @@ mod tests {
         assert_eq!(keeper(&t, vehicle), Some(0));
         let last = t.last(0);
         let car = Body::Driving(Car { x, s, ..Car::default() });
-        t.say(0, play(State { tick: last.tick + 1, ride: vehicle, damage: broken(&[]), deaths: 0, run: protocol::Run::default(), body: car })).unwrap();
+        t.say(0, play(State { tick: last.tick + 1, ride: vehicle, damage: broken(&[]), deaths: 0, run: protocol::Run::default(), gaze: protocol::Gaze::default(), body: car })).unwrap();
         assert_eq!((t.last(0).damage, t.seat(0).ride, t.seat(0).strikes), (flat_fixed, vehicle, 1));
     }
 
