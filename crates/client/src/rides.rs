@@ -599,7 +599,7 @@ pub fn fit(kind: CarKind) -> Fit {
     match kind {
         CarKind::Truck => Fit {
             front,
-            exhaust: Vec3::new(1.02, 3.6, -l + 2.6),
+            exhaust: Vec3::new(0.86, 0.42, l + 0.1),
             camera: (6.0, back + 4.5),
             eye: Vec3::new(-0.55, 2.42, -l + 1.25),
             hood: Vec3::new(0.0, 2.1, -l - 0.15),

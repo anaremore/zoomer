@@ -48,6 +48,7 @@
 //! - `bare`: no words or signs at all, not even the one over the ball or the line where it would go. `clear`: no smoke, to see what tires leave
 //! - `rule=black-ice`: with this silly rule of Party Night
 //! - `with=CAR,X,S,TURNED,STEERS,LEANS,DRIVER;...`: up to three others, that far right of the car and ahead of it
+//! - `faint`: one can look through these, as through others who are close and can't be run into
 //! - `beside=1`: the player sits in the car of the first of these, and so do the others. That one stands `X` right of the
 //!   middle of the road and at `S`. With 0 all of them sit in the player's car
 //! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
@@ -72,7 +73,7 @@
 //!   `pedals=0,1,0;...` how far the gas and the brake are pressed
 //! - `looks=0,0,0;1,1.2,-0.2;...`: how far to the right and up everybody looks at which second of the clip
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
-//!   the flames on
+//!   the flames on. `boost=1,2.5`: only from one second of the clip to another, and the tank runs dry over it
 //! - `lift=X,Y,S`: the ball stays there, as seen from the car
 //! - `meets=truck,X,S,SPEED,TURNED;...`: as the clip begins these are there, as seen from the car, and drive on by
 //!   themselves. `evict` has the drivers of all cars among them thrown out
@@ -191,6 +192,8 @@ struct Card {
     pedals: Vec<[f32; 3]>,
     looks: Vec<[f32; 3]>,
     boost: bool,
+    faint: bool,
+    boosts: Option<[f32; 2]>,
     lift: Option<[f32; 3]>,
     sparks: Vec<[f32; 3]>,
     meets: Vec<(Kind, [f32; 4])>,
@@ -241,6 +244,7 @@ impl Card {
                 "chase" => c.chase = true,
                 "pans" => c.pans = true,
                 "bare" => c.bare = true,
+                "faint" => c.faint = true,
                 "clear" => c.clear = true,
                 "bots" => c.bots = number(value)?,
                 "on" => c.on = value.into(),
@@ -307,7 +311,8 @@ impl Card {
                 "wheel" => c.wheel = list(value)?,
                 "pedals" => c.pedals = list(value)?,
                 "looks" => c.looks = list(value)?,
-                "boost" => c.boost = true,
+                "boost" if value.is_empty() => c.boost = true,
+                "boost" => c.boosts = numbers(value)?,
                 "lift" => c.lift = numbers(value)?,
                 "sparks" => c.sparks = list(value)?,
                 "meets" => c.meets = value.split(';').map(near).collect::<Result<_, _>>()?,
@@ -498,7 +503,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             boosting: card.boost,
             ride: w.own(id.into()),
             ball: sim::Vec3 { x: 0.0, y: 0.0, s: -400.0 },
-            solid: true,
+            solid: !card.faint,
             ..default()
         }).collect();
     }
@@ -1033,6 +1038,11 @@ fn take(
         car.x += (x - car.x) * if frame == 0 { 1.0 } else { 0.08 };
     }
     arrange(card, &mut game.world);
+    if let Some([from, to]) = card.boosts {
+        // The bot boosts as long as there is some.
+        let part = (t - card.after - from) / (to - from);
+        game.world.boost = if (0.0..1.0).contains(&part) { 1.0 - 0.94 * part } else { 0.0 };
+    }
     if frame == begins && !(card.meets.is_empty() && card.flung.is_none()) {
         (game.bot, game.adrift) = (false, true);
         game.world.car.speed = 0.0;

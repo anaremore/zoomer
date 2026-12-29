@@ -67,6 +67,10 @@ impl Ghost {
     pub fn thinned(solid: f32) -> Self {
         Self { solid: Vec4::splat(solid), ..Self::default() }
     }
+
+    pub fn solid(&self) -> f32 {
+        self.solid.x
+    }
 }
 
 impl Material for Ghost {
@@ -216,7 +220,7 @@ fn setup(
     let font: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf");
     let bold: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf");
     for i in 0..OTHERS {
-        // Shared, so that lamps and flames thin out with the car.
+        // Shared, so that lamps thin out with the car.
         let skin = ghosts.add(Ghost::default());
         commands.spawn((
             Car(i),
@@ -237,9 +241,7 @@ fn setup(
                     NotShadowCaster,
                 ));
             }
-            for flame in flame::pair(Some(i), &fire, &skin) {
-                car.spawn(flame);
-            }
+            flame::light_up(car, Some(i), &fire);
             for which in 0..rides::WHEELS {
                 car.spawn((
                     Wheel(i, which),
