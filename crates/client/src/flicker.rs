@@ -491,6 +491,11 @@ fn nothing_flickers_on_a_dressed_car() {
                     m.add(&doll.figure(&Cast::default(), &Feel::default()), Transform::from_translation(epic::stand(kind)));
                     look(&format!("{kind:?} {}", item.key), &m, &Eyes::Around, 1.0)
                 }),
+                Shelf::Sound => Box::new(move || {
+                    let mut m = standing(kind, garage::paint(kind), Wear::default());
+                    m.add(&crate::speakers::boxes(kind, on.wear.sound().expect("it is one")), Transform::IDENTITY);
+                    look(&format!("{kind:?} {}", item.key), &m, &Eyes::Around, 1.0)
+                }),
                 Shelf::Bobble => Box::new(move || {
                     let small = on.wear.bobble().expect("it is one").figure(&everybody(), &Feel::default());
                     let (mut m, _) = inside(kind, Wear::default(), &Character::default());

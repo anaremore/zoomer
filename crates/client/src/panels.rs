@@ -199,7 +199,7 @@ pub fn shown(cabin: Cabin) -> (Vec3, f32) {
         CarKind::Dogleg => (v(x, DECK, -0.715), 1.03),
         CarKind::ShotCaller => (v(x, DECK, -0.730), 1.0),
         CarKind::Pickup => (v(x, DECK, -0.685), 0.60),
-        CarKind::IceCream => (v(x, DECK, -0.672), 0.45),
+        CarKind::IceCream => (v(x, DECK, -0.667), 0.40),
         CarKind::Bus => (v(x - 0.03, DECK, -0.715), 1.15),
         CarKind::Van => (v(x, DECK, -0.850), 1.15),
         CarKind::Truck => (v(x, DECK, -0.800), 1.15),
