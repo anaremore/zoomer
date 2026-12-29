@@ -154,6 +154,11 @@ fn seen(all: &[Face], fight: &Fight, eyes: &Eyes) -> bool {
     }
 }
 
+/// Nobody can tell these apart, so they can't be seen to flicker either.
+fn same(a: [u32; 4], b: [u32; 4]) -> bool {
+    a[3] == b[3] && (0..3).all(|k| a[k].abs_diff(b[k]) <= 4)
+}
+
 /// Everything in a shape that would flicker over at least this many square centimeters.
 fn fights(shape: &Shape, eyes: &Eyes, least: f32) -> Vec<Fight> {
     let all = faces(shape);
@@ -179,7 +184,7 @@ fn fights(shape: &Shape, eyes: &Eyes, least: f32) -> Vec<Fight> {
             for &k in &cell_faces[n + 1..] {
                 let b = &all[k as usize];
                 // Each pair counts in only one of the cells that both are in.
-                if a.color == b.color || a.normal.dot(b.normal) < ALIKE || a.low.cmpgt(b.high).any() || b.low.cmpgt(a.high).any() {
+                if same(a.color, b.color) || a.normal.dot(b.normal) < ALIKE || a.low.cmpgt(b.high).any() || b.low.cmpgt(a.high).any() {
                     continue;
                 }
                 let Some((area, middle, gap)) = overlap(a, b) else { continue };

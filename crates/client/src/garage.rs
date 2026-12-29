@@ -528,12 +528,13 @@ fn panes(cabin: Cabin, w: f32) -> Panes {
         Some((a + (eye.y - y0) * lean, lean))
     };
     // Into the posts, but not out of them, and behind the glass.
-    const GLASS: f32 = 0.006;
+    // That of the coupe stands behind the end of the hood, and one could look through in between from beside it.
+    let glass_at = if kind == CarKind::Coupe { -0.012 } else { 0.006 };
     const POST: f32 = 0.022;
     if let Some(top) = cabin.top().or_else(|| fleet::windows(kind)) {
         let (y, low, high) = (bodywork::Top::ends(top.y), top.low, top.high);
         return Panes {
-            glass: line((y.0, low.1 + GLASS - eye.z), (y.1, high.1 + GLASS - eye.z)),
+            glass: line((y.0, low.1 + glass_at - eye.z), (y.1, high.1 + glass_at - eye.z)),
             ends: line((y.0, low.0 - POST), (y.1, high.0 - POST)),
             bent: 0.0,
             round: 0.094,
@@ -543,7 +544,7 @@ fn panes(cabin: Cabin, w: f32) -> Panes {
     if let (Some(((y0, z0), (y1, z1), out)), Some(((high, _, _), _))) = (rides::windshield(cabin), roof(cabin)) {
         let y = bodywork::Top::ends((y0, y1));
         return Panes {
-            glass: line((y.0, z0 + GLASS - eye.z), (y.1, z1 + GLASS - eye.z)),
+            glass: line((y.0, z0 + glass_at - eye.z), (y.1, z1 + glass_at - eye.z)),
             ends: line((y.0, out - 2.0 * POST), (y.1, high - POST)),
             bent: 0.0,
             round: 0.08,
@@ -555,7 +556,7 @@ fn panes(cabin: Cabin, w: f32) -> Panes {
         CarKind::ShotCaller => {
             let (at, way) = legends::SCREEN;
             let lean = -way.y / way.z;
-            Panes { glass: Some((at.z + GLASS - eye.z + (eye.y - at.y) * lean, lean)), ends: None, bent: 0.09, round: 0.0, belt: panels::DECK }
+            Panes { glass: Some((at.z + glass_at - eye.z + (eye.y - at.y) * lean, lean)), ends: None, bent: 0.09, round: 0.0, belt: panels::DECK }
         }
         _ => Panes { glass: None, ends: hollow(cabin).map(|h| (h.0 + 0.008, 0.0)), bent: 0.0, round: 0.0, belt: panels::DECK },
     }
@@ -593,8 +594,10 @@ fn built(cabin: Cabin, paint: Rgb, within: bool, driver: &seat::Weight) -> (Shap
     m.indoors();
     // The dashboard runs from door to door, wherever the driver sits.
     let (w, middle) = (spec.half_width * if open { 0.8 } else { 0.9 }, -eye.x);
-    // Where there is no windshield frame to hide it, it ends where the hood does.
-    let front = hollow(cabin).filter(|_| open).map_or(-1.08, |h| (h.1 - eye.z).max(-1.08));
+    // Where there is no windshield frame to hide it, it ends where the hood does. So it does in the muscle car, whose
+    // hood is lower than it at the sides.
+    let flat = within && kind == CarKind::Muscle;
+    let front = hollow(cabin).filter(|_| open || flat).map_or(-1.08, |h| (h.1 - eye.z - if open { 0.0 } else { 0.004 }).max(-1.08));
     if within {
         panels::build(&mut m, cabin, paint, (middle, w, front));
         let wide = panels::reach(cabin, spec.half_width * 0.9);

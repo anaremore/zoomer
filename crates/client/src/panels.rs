@@ -187,7 +187,7 @@ pub fn perch(cabin: impl Into<Cabin>) -> (Vec3, f32) {
         // To the right of its switches, out of reach of the balls on its windshield.
         CarKind::ShotCaller => (v(0.66, DECK, -0.730), 1.0),
         CarKind::Pickup => (v(0.58, DECK, -0.697), 0.90),
-        CarKind::IceCream => (v(0.58, DECK, -0.692), 0.82),
+        CarKind::IceCream => (v(0.58, DECK, -0.687), 0.82),
         CarKind::Bus => (v(0.55, DECK, -0.715), 1.15),
         CarKind::Van => (v(0.58, DECK, -0.850), 1.15),
         CarKind::Truck => (v(0.58, DECK, -0.800), 1.15),
