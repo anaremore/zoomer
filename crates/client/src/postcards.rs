@@ -14,6 +14,7 @@
 //! - `after=6`: seconds to drive before the picture, and `clip=3`: seconds of film instead of one picture
 //! - `from=X,Y,S,X,Y,S,WIDE`: where the camera is, how far right of the car, up and ahead of it, what it
 //!   looks at, and how wide it sees. `to=` is where it is at the end of a clip.
+//!   With `rides` it is fixed to the car and turns with it
 //! - `spot=X,Y,S,X,Y,S,WIDE`: the same for a camera that stays where it is, across and along the road
 //! - `sees=drift|cut|flip|crash|holed`: people hear of that half a second after the picture or clip begins
 //! - `tells=drift,5.6,2.1,312;crash,6`: this happens to the player that many seconds after the card begins, with the
@@ -170,6 +171,7 @@ struct Card {
     points: u32,
     on: String,
     pans: bool,
+    rides: bool,
     slow: Option<[f32; 3]>,
     bass: Vec<f32>,
     does: String,
@@ -243,6 +245,7 @@ impl Card {
                 "talk" => c.talk = true,
                 "chase" => c.chase = true,
                 "pans" => c.pans = true,
+                "rides" => c.rides = true,
                 "bare" => c.bare = true,
                 "faint" => c.faint = true,
                 "clear" => c.clear = true,
@@ -824,6 +827,9 @@ fn look(rack: Res<Rack>, mut game: ResMut<Game>, session: Res<Session>, mut stil
         (_, Some(from)) => {
             let to = card.to.unwrap_or(from);
             let [x, y, s, to_x, to_y, to_s, wide]: [f32; 7] = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * part);
+            let (sin, cos) = if card.rides { (w.car.yaw + w.car.drift).sin_cos() } else { (0.0, 1.0) };
+            let turned = |x: f32, s: f32| (x * cos + s * sin, s * cos - x * sin);
+            let ((x, s), (to_x, to_s)) = (turned(x, s), turned(to_x, to_s));
             Some([what.x + x, what.y + y, what.s + s, what.x + to_x, what.y + to_y, what.s + to_s, wide])
         }
         _ => None,
