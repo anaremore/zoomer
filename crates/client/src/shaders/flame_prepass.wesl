@@ -36,6 +36,12 @@ fn fragment(in: prepass_io::VertexOutput) -> prepass_io::FragmentOutput {
     if is_gap(in.position.xy, mesh_functions::get_tag(in.instance_index)) {
         discard;
     }
+    // The rim of light has no depth and doesn't move anything.
+@if(VERTEX_COLORS) {
+    if in.color.a < 0.9 {
+        discard;
+    }
+}
     var out: prepass_io::FragmentOutput;
 @if(NORMAL_PREPASS)
     out.normal = vec4(in.world_normal * 0.5 + vec3(0.5), 1.0);
@@ -52,4 +58,10 @@ fn fragment(in: prepass_io::VertexOutput) {
     if is_gap(in.position.xy, mesh_functions::get_tag(in.instance_index)) {
         discard;
     }
+    // The rim of light has no depth and doesn't move anything.
+@if(VERTEX_COLORS) {
+    if in.color.a < 0.9 {
+        discard;
+    }
+}
 }

@@ -16,7 +16,7 @@ use bevy::{
         Render, RenderApp, RenderSystems,
         extract_resource::{ExtractResource, ExtractResourcePlugin},
         render_asset::RenderAssets,
-        render_resource::{AsBindGroup, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError},
+        render_resource::{AsBindGroup, BlendState, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError},
         renderer::RenderQueue,
         storage::GpuShaderBuffer,
     },
@@ -55,11 +55,22 @@ pub fn plugin(app: &mut App) {
 
 /// What flames are made of.
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
+#[bind_group_data(Sheer)]
 pub struct Blaze {
     #[uniform(1)]
     look: Palette,
     /// The rim of light around it is, the flame isn't.
     sheer: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Sheer(bool);
+
+impl From<&Blaze> for Sheer {
+    fn from(it: &Blaze) -> Self {
+        Self(it.sheer)
+    }
 }
 
 impl Material for Blaze {
@@ -79,8 +90,10 @@ impl Material for Blaze {
         "embedded://zoomer/shaders/flame_prepass.wesl".into()
     }
 
+    /// Not even the rim says that one can see through it: the engine draws all such things in a pass of their own, and on
+    /// a Mac that costs more than the whole flame, however small they are. `specialize` mixes the rim in instead.
     fn alpha_mode(&self) -> AlphaMode {
-        if self.sheer { AlphaMode::Blend } else { AlphaMode::Mask(0.5) }
+        AlphaMode::Mask(0.5)
     }
 
     fn enable_shadows() -> bool {
@@ -91,10 +104,19 @@ impl Material for Blaze {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         // Its sheets are inside out, see `Sheets::tube`.
         descriptor.primitive.cull_mode = Some(Face::Back);
+        if key.bind_group_data.0 {
+            for target in descriptor.fragment.iter_mut().flat_map(|f| &mut f.targets).flatten() {
+                target.blend = Some(BlendState::ALPHA_BLENDING);
+            }
+            // What is behind it still counts, and so does its other sheet.
+            if let Some(depth) = &mut descriptor.depth_stencil {
+                depth.depth_write_enabled = Some(false);
+            }
+        }
         Ok(())
     }
 }
