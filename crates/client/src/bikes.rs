@@ -318,22 +318,28 @@ fn dial(m: &mut Shape, (at, up): (Vec3, f32), radius: f32) {
     m.add(&it, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-up)));
 }
 
-/// A place for something that nods, over the dial: level, close to its rim, and under the horizon for the rider.
+/// A place for something that nods: level, on the back of the cup that holds the dial.
 fn shelf(kind: CarKind, (at, up): (Vec3, f32)) -> Vec3 {
-    at + Quat::from_rotation_x(-up) * Vec3::Y * saddle::reach(kind) + v(0.0, 0.0, -0.018)
+    // Far enough behind the glass for paws and clubs.
+    at + Quat::from_rotation_x(-up) * v(0.0, saddle::reach(kind), -0.034) + Vec3::Y * 0.006
 }
 
 pub fn perch(kind: CarKind) -> Option<Vec3> {
     make(kind).map(|m| shelf(kind, m.dial))
 }
 
-/// What it stands on there. A bike that carries nobody has none.
-pub fn stand(m: &mut Shape, kind: CarKind) {
-    let Some(Make { dial: (at, up), .. }) = make(kind) else { return };
-    let top = shelf(kind, (at, up));
-    m.surface(Surface::Lit);
-    m.bar(top - v(0.0, 0.006, 0.0), at + Quat::from_rotation_x(-up) * v(0.0, 0.0, -0.034), 0.013, 8, DARK);
-    m.lathe(top, &[(0.0, -0.010), (0.032, -0.010), (0.036, -0.005), (0.034, 0.0), (0.0, 0.0)], 20, |_| DARK);
+/// The foot that it stands on there, seen from that place: down into the cup.
+pub fn stand(kind: CarKind) -> Option<Shape> {
+    let (at, up) = make(kind)?.dial;
+    let down = at + Quat::from_rotation_x(-up) * v(0.0, 0.0, -0.026) - shelf(kind, (at, up));
+    let ring = |share: f32, r: f32| -> Vec<Vec3> {
+        let mut all: Vec<Vec3> = (0..16).map(|i| i as f32 / 16.0 * PI * 2.0).map(|a| down * share + v(a.sin() * r, 0.0, a.cos() * r)).collect();
+        all.push(all[0]);
+        all
+    };
+    let mut m = Shape::new();
+    m.skin(&[ring(0.9, 0.024), ring(0.12, 0.027), ring(0.04, 0.029), ring(0.0, 0.029)], |_, _| Some(DARK));
+    Some(m)
 }
 
 /// A tube through several points.

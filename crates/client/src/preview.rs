@@ -161,7 +161,7 @@ fn show(
     let shelf = shelf.map(|s| if s == Shelf::Horn { Shelf::Paint } else { s });
     let now = Shown { car, locked, who: outfit.driver, plate: settings.plate, wear: outfit.wear.silent(), shelf, cast: default() };
     let now = match shelf {
-        Some(_) if outfit.wear.bobble().is_some() => Shown { cast: Cast { me: outfit.driver, rival: settings.rival, cuts: feats::cuts(&settings) }, ..now },
+        Some(_) if outfit.wear.bobble().is_some() => Shown { cast: Cast { me: outfit.driver, rival: settings.rival, cuts: feats::cuts(&settings), ..default() }, ..now },
         _ => now,
     };
     let ball = matches!(shelf, Some(Shelf::Ball | Shelf::Trail));
@@ -284,7 +284,7 @@ fn show(
         commands.entity(body).insert(Parked);
         // Everything that is on shows at once.
         if let Some(bobble) = now.wear.bobble().filter(|_| shelf.is_some() && !locked) {
-            let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, bobble, &now.cast, false, LAYER);
+            let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, bobble, &Cast { rides: Some(car), ..now.cast }, false, LAYER);
             commands.entity(doll).insert((Rehearsing, epic::dash(car, false), ChildOf(root)));
         }
         let at = epic::stand(car);
@@ -500,12 +500,12 @@ impl Plugin for Showroom {
                     let colors = (kind, garage::paint(kind));
                     let (body, _) =
                         seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &who, (default(), wear), SHOW_LAYER);
-                    let cast = Cast { me: who, cuts: [0, 7, 42, 1200, 15600][row.min(4)], rival: None };
+                    let cast = Cast { me: who, cuts: [0, 7, 42, 1200, 15600][row.min(4)], rival: None, rides: Some(kind) };
                     let dolls = [
-                        wear.buddy().map(|d| (d, Transform::from_translation(epic::stand(kind)))),
-                        wear.bobble().map(|d| (d, epic::dash(kind, false))),
+                        wear.buddy().map(|d| (d, Transform::from_translation(epic::stand(kind)), Cast::default())),
+                        wear.bobble().map(|d| (d, epic::dash(kind, false), cast)),
                     ];
-                    for (doll, place) in dolls.into_iter().flatten() {
+                    for (doll, place, cast) in dolls.into_iter().flatten() {
                         let doll = doll::spawn(&mut commands, &mut meshes, &ink, doll, &cast, false, SHOW_LAYER);
                         commands.entity(doll).insert((place, ChildOf(body)));
                     }

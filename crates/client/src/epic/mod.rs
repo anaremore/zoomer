@@ -451,7 +451,7 @@ fn mine(
     aside.1.turn(clip, &mut last);
     let w = &game.world;
     let outfit = settings.worn(w.own_kind());
-    let cast = Cast { me: outfit.driver, rival: settings.rival, cuts: feats::cuts(&settings) };
+    let cast = Cast { me: outfit.driver, rival: settings.rival, cuts: feats::cuts(&settings), rides: Some(w.car.kind) };
     let ink: &Handle<Ink> = &look.ink;
     change(&mut commands, &mut meshes, &skins.buddy, &mut made.0, outfit.wear.buddy().map(|d| (d, Cast::default())), false);
     change(&mut commands, &mut meshes, ink, &mut made.1, outfit.wear.bobble().map(|d| (d, cast)), true);
@@ -576,7 +576,7 @@ fn theirs(
         let player = r.and_then(|r| session.room.as_ref()?.players.iter().find(|p| p.id == r.id));
         rest[i] -= dt;
         let want = player.map_or((None, None), |p| {
-            let cast = Cast { me: p.driver, rival: p.rival, cuts: p.cuts };
+            let cast = Cast { me: p.driver, rival: p.rival, cuts: p.cuts, rides: r.map(|r| r.kind) };
             (p.wear.buddy().map(|d| (d, Cast::default())), p.wear.bobble().map(|d| (d, cast)))
         });
         // Nobody can keep us busy by changing all the time.

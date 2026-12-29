@@ -3,6 +3,7 @@
 //! says how they are turned at a moment. Everything else follows from there.
 
 use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, prelude::*};
+use sim::CarKind;
 
 use crate::{art::Shape, people::Character};
 
@@ -14,6 +15,8 @@ pub struct Cast {
     pub rival: Option<Character>,
     /// How often they cut up traffic.
     pub cuts: u32,
+    /// The bike that it stands on, where it needs something under its feet.
+    pub rides: Option<CarKind>,
 }
 
 /// One part: what it hangs on, where, and its shape around that point.
@@ -176,6 +179,10 @@ pub fn spawn<M: Material>(
             limb.insert(NotShadowCaster);
         }
         limbs.push(limb.id());
+    }
+    if let Some(kind) = cast.rides && let Some(foot) = crate::bikes::stand(kind) {
+        let place = Transform::from_matrix(super::dash(kind, true).to_matrix().inverse()).with_translation(Vec3::ZERO);
+        commands.spawn((Mesh3d(meshes.add(foot.build())), MeshMaterial3d(ink.clone()), place, RenderLayers::layer(layer), NotShadowCaster, ChildOf(body)));
     }
     commands.entity(body).insert(Puppet { doll, limbs, feel });
     body

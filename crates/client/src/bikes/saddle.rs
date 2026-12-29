@@ -32,7 +32,7 @@ fn look(kind: CarKind) -> (f32, Rgb, Face, Vec3, Rgb) {
 
 /// How far the dial goes up from its middle, with what is around it.
 pub fn reach(kind: CarKind) -> f32 {
-    if kind == CarKind::Rocket { 0.082 } else { look(kind).0 * 1.19 }
+    if kind == CarKind::Rocket { 0.072 } else { look(kind).0 * 1.14 }
 }
 
 /// The dial, in the bike's own space.
