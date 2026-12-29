@@ -256,7 +256,7 @@ impl Character {
 
     /// Somebody who only stands there. What is loud is rare among them, or nobody would stand out.
     pub fn bystander(seed: u32) -> Self {
-        let mut it = Self::random(seed);
+        let mut it = Self::random(seed).one_of_many();
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9) | 1);
         // Of those who would have it, one in so many does, and the others have something plain.
         for (slot, loud, one_in, plain) in [
@@ -274,6 +274,11 @@ impl Character {
             *skin = dice.below(HUMAN as usize) as u8;
         }
         it
+    }
+
+    /// The same clothes on somebody without the finer body of the King, which is for those one meets and not for a crowd.
+    pub fn one_of_many(self) -> Self {
+        Self { voice: 0, ..self }
     }
 
     pub fn arms(&self) -> Arms {

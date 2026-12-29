@@ -350,7 +350,7 @@ fn crew(i: usize) -> Character {
 /// Somebody of the club, with a chain, because of course.
 fn member(i: usize, way: Way, at: Transform) -> Seat {
     let who = crew(i);
-    let frame = parts::build(&who).0;
+    let frame = parts::frame(&who);
     let mut chain = Shape::new();
     chain.ring(v(0.0, frame.torso - 0.20, -frame.chest.1 - 0.035), 0.05, 0.02, GOLD);
     Seat::new(who, at, way).wearing(Joint::Torso, chain)

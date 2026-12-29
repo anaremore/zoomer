@@ -105,7 +105,7 @@ fn lamplight(m: &mut Shape, pane: &Pane, low: f32, light: Rgb) {
 /// Somebody in there: a person like all the others, only without a life of their own.
 pub fn person(m: &mut Shape, at: Vec3, turn: f32, pose: &rig::Pose) {
     let seed = (at.x * 131.0 + at.z * 57.0 + at.y * 17.0).abs() * 10.0;
-    let figure = crate::crowd::eased(&rig::figure(&Character::random(seed as u32 * 7 + 3), pose), 0.014);
+    let figure = crate::crowd::eased(&rig::figure(&Character::random(seed as u32 * 7 + 3).one_of_many(), pose), 0.014);
     m.add(&figure, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn)));
 }
 

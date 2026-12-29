@@ -151,8 +151,9 @@ pub fn steer(kind: CarKind, steered: f32) -> Transform {
     let Some(make) = make(kind) else { return Transform::IDENTITY };
     let (at, rake) = make.head;
     let axis = Quat::from_rotation_x(rake) * Vec3::Y;
-    // Low ones stop before a hand is between them and the tank.
-    let steered = if make.nose { 0.5 * (steered / 0.5).tanh() } else { steered };
+    // Low ones stop before a hand is between them and the tank, and long ones while both hands still get there.
+    let most = if make.nose { 0.5 } else if kind == CarKind::Cruiser { 0.36 } else { f32::INFINITY };
+    let steered = if most.is_finite() { most * (steered / most).tanh() } else { steered };
     Transform::from_translation(at)
         * Transform::from_rotation(Quat::from_axis_angle(axis, -steered))
         * Transform::from_translation(-at)
@@ -173,6 +174,12 @@ pub fn needle(kind: CarKind, steered: f32, share: f32) -> Transform {
 
 pub fn grip(kind: CarKind, side: f32) -> Vec3 {
     make(kind).map_or(Vec3::ZERO, |m| m.grip * v(side, 1.0, 1.0))
+}
+
+/// Which way a grip runs, from the outer end to the inner one.
+pub fn along(kind: CarKind, side: f32) -> Vec3 {
+    // Those of the cruiser point back at the rider.
+    if kind == CarKind::Cruiser { v(-side * 0.16, 0.06, -0.99) } else { v(-side * 0.99, 0.0, -0.14) }
 }
 
 pub fn bars(kind: CarKind, paint: Rgb) -> Option<Shape> {

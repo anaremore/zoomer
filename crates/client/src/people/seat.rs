@@ -87,16 +87,16 @@ struct Seat {
     window: (f32, f32),
     /// They only ride along, with their hands in their lap. The wheel is where their hips are.
     lap: bool,
-    /// How far behind the rim of the wheel their palms are. Fingers go around it.
-    behind: f32,
+    /// They have fingers that close around what they hold.
+    fingers: bool,
 }
 
 fn seat(kind: CarKind, who: &Character) -> Seat {
     if kind.is_bike() {
-        return saddle(kind, &super::parts::build(who).0, Stance::PARKED);
+        return saddle(kind, who, Stance::PARKED);
     }
     let (room, eye) = (room(kind), garage::fit(kind).eye);
-    let frame = super::parts::build(who).0;
+    let frame = super::parts::frame(who);
     let s = room.scale;
     // Everybody looks out at the same height, so long people sit lower.
     let eyes = eye.y.min(room.roof - 0.25 * frame.head * s);
@@ -124,11 +124,8 @@ fn seat(kind: CarKind, who: &Character) -> Seat {
     let door = garage::hollow(kind).map_or(half * 0.9, |h| h.0);
     // The Dogleg's windows start higher than its belt line.
     let sill = room.belt + if kind == CarKind::Dogleg { 0.14 } else { 0.0 };
-    let mut seat = Seat { place, wheel, reach, pose, bike: None, seen: None, window: (-door, sill), lap: false, behind: if super::parts::has_fingers(who) { 0.0 } else { 0.05 } };
-    for (.., side) in ARMS {
-        let at = seat.grip(side);
-        seat.hand(&frame, side, at);
-    }
+    let mut seat = Seat { place, wheel, reach, pose, bike: None, seen: None, window: (-door, sill), lap: false, fingers: super::parts::has_fingers(who) };
+    seat.hold(&frame);
     seat
 }
 
@@ -136,7 +133,7 @@ fn seat(kind: CarKind, who: &Character) -> Seat {
 /// best through the windows, so they sit as close to it as their arms need.
 fn close(kind: CarKind, who: &Character) -> Seat {
     let mut seat = seat(kind, who);
-    let frame = super::parts::build(who).0;
+    let frame = super::parts::frame(who);
     seat.wheel = garage::fit(kind).eye + garage::steering(kind);
     seat.seen = Some((kind, 0.0));
     seat.pose.turn(Joint::Torso, Quat::from_rotation_x(-0.08));
@@ -158,17 +155,23 @@ fn close(kind: CarKind, who: &Character) -> Seat {
 }
 
 /// The same on a bike.
-fn saddle(kind: CarKind, frame: &rig::Frame, stance: Stance) -> Seat {
+fn saddle(kind: CarKind, who: &Character, stance: Stance) -> Seat {
+    let frame = &super::parts::frame(who);
     let place = bikes::sits(kind, frame);
     let wheel = (bikes::grip(kind, -1.0) + bikes::grip(kind, 1.0)) / 2.0;
     let reach = (Vec3::new(-1.3, 0.75, -1.0), Vec3::new(1.3, 2.4, 1.0));
-    Seat { place, wheel, reach, pose: bikes::rides(kind, frame, &stance), bike: Some((kind, stance)), seen: None, window: (0.0, wheel.y - 0.22), lap: false, behind: 0.05 }
+    let fingers = super::parts::has_fingers(who);
+    let mut seat = Seat { place, wheel, reach, pose: bikes::rides(kind, frame, &stance), bike: Some((kind, stance)), seen: None, window: (0.0, wheel.y - 0.22), lap: false, fingers };
+    if fingers {
+        seat.hold(frame);
+    }
+    seat
 }
 
 /// Somebody at the wheel: from their own space to the car's, their limbs, and how they are built.
 pub fn seated(kind: CarKind, who: &Character) -> (Transform, Pose, rig::Frame) {
     let seat = seat(kind, who);
-    (seat.place, seat.pose, super::parts::build(who).0)
+    (seat.place, seat.pose, super::parts::frame(who))
 }
 
 /// How far below the eyes a rider's own chest stays: this much, and that much more for each meter in front of them. It
@@ -241,6 +244,11 @@ pub fn vacant(cabin: impl Into<Cabin>, usual: Rgb, wear: Wear) -> Shape {
     furnished(cabin, usual, wear, &seat, room(cabin.kind).floor)
 }
 
+/// How the wheel stands that others see from outside. It doesn't turn.
+fn stands() -> Quat {
+    Quat::from_rotation_x(-0.35)
+}
+
 /// How a wheel stands that is turned that far to the right, seen from the driver.
 fn tilted(turned: f32) -> Quat {
     Quat::from_rotation_x(-0.38) * Quat::from_rotation_z(-turned)
@@ -263,15 +271,67 @@ impl Seat {
         if let Some((kind, turned)) = self.seen {
             return self.wheel + held(turned) * garage::hand(kind, side);
         }
-        self.wheel + Vec3::new(side * WHEEL * 0.92, WHEEL * 0.4, self.behind)
+        let at = Vec3::new(side * WHEEL * 0.917, WHEEL * 0.4, 0.0);
+        // Without fingers a hand is behind the rim.
+        self.wheel + if self.fingers { stands() * at } else { at + Vec3::Z * 0.05 }
     }
 
-    /// Both hands on it.
+    /// Both hands on it. If an arm is too short for that, they lean forward, and look ahead all the same.
+    /// On a bike they already do.
     fn hold(&mut self, frame: &rig::Frame) {
-        for (.., side) in ARMS {
-            let at = self.grip(side);
-            self.hand(frame, side, at);
+        for _ in 0..8 {
+            for (.., side) in ARMS {
+                self.grab(frame, side);
+            }
+            let [left, right] = [-1.0, 1.0].map(|side| self.misses(frame, &self.pose, side));
+            let missing = left.max(right);
+            if !self.fingers || self.seen.is_some() || self.bike.is_some() || missing < 0.002 {
+                break;
+            }
+            let [torso, head] = [Joint::Torso, Joint::Head].map(|joint| self.pose.joints[joint as usize]);
+            let lean = Quat::from_rotation_x(-missing / frame.torso);
+            self.pose.turn(Joint::Torso, lean * torso).turn(Joint::Head, lean.inverse() * head);
         }
+    }
+
+    /// How far what they hold is from where closed fingers would be around it.
+    fn misses(&self, frame: &rig::Frame, pose: &Pose, side: f32) -> f32 {
+        let hand = ARMS[usize::from(side > 0.0)].2;
+        let at = pose.places(frame)[hand as usize].transform_point(super::fine::bar(frame, side));
+        self.place.transform_point(at).distance(self.grip(side))
+    }
+
+    /// One hand on it. With fingers it turns as the rim or the handlebar runs there, which then goes right through it.
+    fn grab(&mut self, frame: &rig::Frame, side: f32) {
+        let grip = self.grip(side);
+        if !self.fingers || self.seen.is_some() {
+            return self.hand(frame, side, grip);
+        }
+        let own = self.place.compute_affine().inverse();
+        // Fingers go over a handlebar from the inside and from behind, as it may point right at the elbow. They go on from the
+        // arm around a rim.
+        let (along, over) = match self.bike {
+            Some((kind, stance)) => {
+                let bars = bikes::steer(kind, stance.steered).rotation;
+                (bars * bikes::along(kind, side), Some(bars * Vec3::new(side * 0.7, -0.25, -0.7)))
+            }
+            None => (stands() * Vec3::new(-side * 0.4, 0.917, 0.0), None),
+        };
+        let (at, along) = (own.transform_point3(grip), own.transform_vector3(along).normalize());
+        let (_, forearm, hand, _) = ARMS[usize::from(side > 0.0)];
+        let mut to = at;
+        let mut turned = Quat::IDENTITY;
+        // Where the wrist is depends on how the arm gets there.
+        for _ in 0..5 {
+            self.pose.reach(frame, side, to);
+            let arm = self.pose.places(frame)[forearm as usize].rotation;
+            let way = arm * Vec3::NEG_Y;
+            let fingers = over.unwrap_or(way).reject_from(along).normalize_or(Vec3::NEG_Z);
+            let hand = Quat::from_mat3(&Mat3::from_cols(fingers.cross(along), -fingers, -along));
+            turned = arm.inverse() * hand;
+            to = at - hand * super::fine::bar(frame, side) + way * 0.05;
+        }
+        self.pose.turn(hand, turned);
     }
 
     /// Puts the left arm out of the window: the elbow lies on the door, and the hand points somewhere from there. `up` is how
@@ -293,12 +353,14 @@ impl Seat {
         let from = shoulder(self);
         let elbow = Vec3::new(door - 0.02, (sill + 0.12).max(from.y), from.z - if from.y > sill + 0.12 { 0.34 } else { 0.21 });
         let elbow = from + (elbow - from).normalize_or(Vec3::NEG_X) * frame.arm * s;
-        let grip = self.grip(-1.0);
-        self.hand(frame, -1.0, grip);
+        self.grab(frame, -1.0);
         let own = self.place.compute_affine().inverse();
         let mut there = self.pose;
+        // It lets go of the wheel.
+        there.turn(Joint::HandL, Quat::IDENTITY);
         // Up first and then out, or it would take the way through the door.
-        let inside = Vec3::new(door + 0.08, sill + 0.24, from.z - 0.34);
+        // Whose hand is around the rim, and not behind it, needs a little more room there.
+        let inside = Vec3::new(door + if self.fingers { 0.14 } else { 0.08 }, sill + 0.24, from.z - 0.34);
         // In front of the post behind the window, too.
         let to = to.with_z(to.z.min(elbow.z - 0.03));
         let to = inside.lerp(to.with_y(to.y.max(sill + 0.14)), (up * 2.0 - 1.0).max(0.0));
@@ -321,11 +383,11 @@ const LAP: Vec3 = Vec3::new(0.07, 0.31, -0.27);
 /// sit in them.
 pub fn perch(kind: CarKind, who: &Character, n: usize, dark: bool) -> (Transform, Pose) {
     let mut seat = seat(kind, who);
-    let frame = super::parts::build(who).0;
+    let frame = super::parts::frame(who);
     if kind.is_bike() {
         // Behind the rider, holding on, and the next one behind that.
         let feet = Stance::default();
-        seat = saddle(kind, &frame, feet);
+        seat = saddle(kind, who, feet);
         let hips = seat.place.translation;
         seat.place.translation += Vec3::new(0.0, 0.03, 0.34 + n as f32 * 0.3);
         for side in [-1.0, 1.0] {
@@ -379,7 +441,7 @@ pub fn shows(kind: CarKind, (place, pose): (Transform, Pose), frame: &rig::Frame
     let s = place.scale.x;
     let hips = place.translation + Vec3::Y * (frame.thigh + frame.shin + rig::ANKLE) * s;
     let reach = (hips - Vec3::ONE, Vec3::new(hips.x + 1.0, room(kind).roof - 0.12, hips.z + 0.1));
-    let mut seat = Seat { place, wheel: hips, reach, pose, bike: None, seen: None, window: (0.0, 0.0), lap: true, behind: 0.05 };
+    let mut seat = Seat { place, wheel: hips, reach, pose, bike: None, seen: None, window: (0.0, 0.0), lap: true, fingers: false };
     across(&mut seat, frame, which, t);
     Some(seat.pose)
 }
@@ -520,7 +582,7 @@ fn perform(seat: &Seat, frame: &rig::Frame, who: &Character, act: Act, t: f32, n
             now.pose.joints[Joint::Torso as usize] = Quat::from_rotation_z(-0.14 * settle) * now.pose.joints[Joint::Torso as usize];
             let out = Vec3::new(seat.reach.0.x - 0.18, seat.reach.1.y + 0.04 + hit * 0.18, seat.wheel.z + 0.14);
             now.out(frame, out, settle);
-            now.hand(frame, 1.0, seat.grip(1.0));
+            now.grab(frame, 1.0);
         }
     }
     now.pose
@@ -559,8 +621,10 @@ fn gesture(now: &mut Seat, frame: &rig::Frame, which: Gesture, t: f32) {
         }
         Gesture::Laugh => {
             let (shake, rock) = ((t * 21.0).sin(), (t * 2.6).sin());
-            now.pose.turn(Joint::Torso, nod(0.09 + rock * 0.09 + shake * 0.03));
-            now.pose.turn(Joint::Head, nod(0.38 + rock * 0.1 + shake * 0.09) * turn(rock * 0.25));
+            // With that much hair there is no room to lean back in, so it goes forward over the wheel.
+            let (back, up) = if now.fingers { (-0.15, 0.14) } else { (0.09, 0.38) };
+            now.pose.turn(Joint::Torso, nod(back + rock * 0.09 + shake * 0.03));
+            now.pose.turn(Joint::Head, nod(up + rock * 0.1 + shake * 0.09) * turn(rock * 0.25));
             // Slaps the wheel.
             let slap = (t * 7.0).sin().max(0.0) * 0.17;
             now.hand(frame, -1.0, grip + Vec3::Y * slap);
@@ -776,7 +840,7 @@ fn act(
         if let Some((kind, was)) = driver.seat.bike
             && was != driver.stance
         {
-            driver.seat = saddle(kind, &person.frame, driver.stance);
+            driver.seat = saddle(kind, &driver.who, driver.stance);
         }
         if let Some((_, turned)) = &mut driver.seat.seen {
             let now = *turned + (steers - *turned) * (dt * 20.0).min(1.0);
@@ -860,10 +924,8 @@ fn close_hands(mut drivers: Query<&mut Driver>, people: Query<&Person>, mut limb
             continue;
         }
         let Ok(person) = people.get(driver.person) else { continue };
-        let places = person.pose.places(&person.frame);
         for (i, (_, _, hand, side)) in ARMS.into_iter().enumerate() {
-            let at = driver.seat.place.transform_point(places[hand as usize].transform_point(Vec3::NEG_Y * 0.05));
-            let on = at.distance(driver.seat.grip(side)) < 0.05;
+            let on = driver.seat.misses(&person.frame, &person.pose, side) < 0.03;
             let who = driver.person;
             let Some(fists) = driver.fists.as_mut().filter(|f| f.shut[i] != on) else { continue };
             fists.shut[i] = on;
@@ -971,7 +1033,7 @@ fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> S
     wheel.ring(Vec3::ZERO, WHEEL, 0.017, 0x1D1830);
     wheel.cube(Vec3::ZERO, Vec3::new(WHEEL * 2.0, 0.035, 0.015), CHROME);
     wheel.cube(Vec3::Z * -0.12, Vec3::new(0.05, 0.05, 0.24), DARK);
-    m.add(&wheel, Transform::from_translation(seat.wheel).with_rotation(Quat::from_rotation_x(-0.35)));
+    m.add(&wheel, Transform::from_translation(seat.wheel).with_rotation(stands()));
     m
 }
 
@@ -1246,7 +1308,7 @@ pub fn spawn_car<M: Material>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::people::cast;
+    use crate::people::{cast, parts};
 
     /// The first place where an edge of one goes through a face of the other.
     fn hits(edges: &[[Vec3; 2]], walls: &[[Vec3; 3]]) -> Option<Vec3> {
@@ -1279,6 +1341,30 @@ mod tests {
 
     fn walls(m: &Shape, at: Vec3) -> Vec<[Vec3; 3]> {
         m.faces().map(|f| f.at.map(|p| p + at)).collect()
+    }
+
+    /// However far the handlebars are turned, closed hands stay around both grips. The same for the wheel that stands still.
+    #[test]
+    fn closed_hands_hold_on() {
+        let mut bad = Vec::new();
+        for kind in (0..20).map(CarKind::from_index) {
+            for who in (0..cast::CAST.len()).map(cast::look).filter(parts::has_fingers) {
+                let frame = parts::frame(&who);
+                let steps = if kind.is_bike() { -4..=4 } else { 0..=0 };
+                for steered in steps.map(|i| i as f32 / 4.0 * sim::LOCK) {
+                    for lean in [-0.6, 0.0, 0.6] {
+                        let seat = if kind.is_bike() { saddle(kind, &who, Stance { lean, steered, foot: 0.0, ..Stance::PARKED }) } else { seat(kind, &who) };
+                        for (.., side) in ARMS {
+                            let off = seat.misses(&frame, &seat.pose, side);
+                            if off > 0.005 {
+                                bad.push(format!("{kind:?} {steered:.2} {lean} {side}: {off:.3}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.join("\n"));
     }
 
     /// Whatever anybody does with their hands in a car, seen from in there, they stay out of the dashboard, the roof, the
