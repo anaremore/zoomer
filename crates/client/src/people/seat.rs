@@ -25,6 +25,7 @@ use crate::{
     doors::swing::Doors,
     emotes::Emotes,
     garage,
+    input::Controls,
     panels::{self, wheels},
     scene::{CHROME, DARK},
     shade,
@@ -1003,6 +1004,8 @@ pub struct Driver {
     pub turned: f32,
     /// Somebody rides along with them, whom they turn to.
     pub along: bool,
+    /// Where they look: to the right and up, from straight ahead.
+    pub gaze: (f32, f32),
     /// How fast their car goes, from which one can tell what their feet do.
     pub speed: f32,
     before: f32,
@@ -1093,7 +1096,7 @@ fn act(
     time: Res<Time<Real>>,
     mut drivers: Query<(&mut Driver, Has<Me>, Has<ShowOff>)>,
     mut people: Query<&mut Person>,
-    (game, limbs): (Res<Game>, Res<Limbs>),
+    (game, limbs, controls): (Res<Game>, Res<Limbs>, Option<Res<Controls>>),
     mut close: MessageReader<crate::audio::GameEvent>,
 ) {
     let near = close.read().any(|e| matches!(e.0, sim::Event::NearMiss(..)));
@@ -1126,7 +1129,11 @@ fn act(
                 driver.seat.tread(&person.frame);
             }
         }
-        let want = perform(&driver.seat, &person.frame, &driver.who, driver.act, driver.since, along);
+        if me {
+            driver.gaze = controls.as_ref().filter(|_| !game.film.is_clip()).map_or((0.0, 0.0), |c| c.gaze(None));
+        }
+        let mut want = perform(&driver.seat, &person.frame, &driver.who, driver.act, driver.since, along);
+        driver.looks(&mut want);
         // Smooths over the change from one act to the next. A dance has to be sharper.
         let quick = if matches!(driver.act, Act::Taunt | Act::Groove | Act::Gesture(_) | Act::Shut(_)) { 20.0 } else { 14.0 };
         person.pose = person.pose.blend(&want, (dt * quick).min(1.0));
@@ -1214,6 +1221,19 @@ pub fn hand_of(act: Act) -> Shows {
 }
 
 impl Driver {
+    /// Whoever looks around has their head turned, and whoever only drives looks a little into the bend.
+    fn looks(&self, pose: &mut Pose) {
+        if !matches!(self.act, Act::Drive | Act::Idle | Act::Glance(_)) {
+            return;
+        }
+        let (side, up) = self.gaze;
+        let own = (side.hypot(up) / 0.12).min(1.0);
+        let head = Joint::Head as usize;
+        pose.joints[head] = pose.joints[head].slerp(self.seat.pose.joints[head], own);
+        let bend = if self.seat.rim.is_some() && self.act == Act::Drive { (self.seat.grip.turned * 0.13).clamp(-0.26, 0.26) } else { 0.0 };
+        pose.look((side + bend * (1.0 - own), up));
+    }
+
     /// Whoever gets faster is on the gas, and whoever gets slower quicker than the air and the engine do is on the brake.
     fn treads(&mut self, dt: f32) {
         if self.seat.pedals.is_none() || dt <= 0.0 {
@@ -1578,7 +1598,7 @@ fn spawn_person<M: Material>(
     commands
         .entity(inside)
         .insert(Driver {
-            who: *who, kind, seat, stance: Stance::PARKED, person, act: Act::Drive, since: 0.0, turned: 0.0, along: false,
+            who: *who, kind, seat, stance: Stance::PARKED, person, act: Act::Drive, since: 0.0, turned: 0.0, along: false, gaze: (0.0, 0.0),
             speed: 0.0, before: 0.0, pull: 0.0, firm: [1.0; 2], hands,
         });
     person

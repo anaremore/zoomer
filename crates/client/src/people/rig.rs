@@ -137,6 +137,14 @@ impl Pose {
         self
     }
 
+    /// Turns the head that far to the right and up, however the body leans, and no further than a neck goes.
+    pub fn look(&mut self, (side, up): (f32, f32)) -> &mut Self {
+        let body = self.joints[Hips as usize] * self.joints[Torso as usize];
+        let around = body.inverse() * Quat::from_rotation_y(-side.clamp(-NECK.0, NECK.0)) * body;
+        let head = around * self.joints[Head as usize] * Quat::from_rotation_x(up.clamp(-NECK.1, NECK.1));
+        self.turn(Head, head)
+    }
+
     /// Swings an arm forward and out from the side, with the elbow bent. In radians:
     /// half a turn forward points it at the sky.
     pub fn arm(&mut self, side: f32, forward: f32, out: f32, elbow: f32) -> &mut Self {
@@ -249,6 +257,9 @@ impl Pose {
         all
     }
 }
+
+/// How far a head turns to a side, and up or down.
+const NECK: (f32, f32) = (1.15, 0.45);
 
 // ------------------------------------------------------------------- Poses
 

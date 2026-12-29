@@ -13,7 +13,6 @@ use bevy::{
     render::{Render, RenderApp, RenderSystems, render_resource::PipelineCache},
 };
 use std::{
-    f32::consts::TAU,
     sync::{Arc, atomic::{AtomicU32, Ordering::Relaxed}},
     time::Instant,
 };
@@ -50,7 +49,7 @@ struct Missing(Arc<AtomicU32>);
 #[derive(Component)]
 struct Page {
     over: Option<Instant>,
-    /// The most that was ever missing at once, and how much of the stripe is painted.
+    /// The most that was ever missing at once, and how much of the streak is painted.
     most: u32,
     done: f32,
 }
@@ -59,19 +58,22 @@ struct Page {
 #[derive(Component)]
 struct Part(Color);
 
-/// The stripe behind the ball, and the ball that paints it.
+/// What one hair of the brush leaves behind the words: how far behind the others it begins, and how far ahead it is.
 #[derive(Component)]
-struct Stripe;
+struct Hair(f32, f32);
 
+/// Paint that runs down from the streak once the brush is past: how far along, how far it gets, and how much of that it has.
 #[derive(Component)]
-struct Ball;
+struct Drip(f32, f32, f32);
 
-/// How long the stripe gets, how thick it is and how large the ball is, in hundredths of the picture's height.
-const LONG: f32 = 38.0;
-const THICK: f32 = 0.8;
-const ROUND: f32 = 3.8;
-/// How wide a dimple is on a ball that is 1 wide.
-const DENT: f32 = 0.15;
+/// How long the streak gets and how high it is, in hundredths of the picture's height.
+const LONG: f32 = 52.0;
+const HIGH: f32 = 7.4;
+/// Where each hair begins and ends, from the top down, and whether it has less paint on it.
+const HAIRS: [(f32, f32, bool); 11] = [
+    (3.1, -4.6, false), (1.2, -1.4, false), (1.9, -2.9, true), (0.3, 0.4, false), (0.0, -0.9, false), (0.8, 1.3, false),
+    (0.2, -0.2, true), (1.1, 0.9, false), (0.6, -1.8, false), (2.3, -0.7, true), (4.0, -3.7, false),
+];
 
 impl Warming {
     /// Whoever hides something until it is needed leaves it there for now.
@@ -110,43 +112,52 @@ fn tell(pipelines: Res<PipelineCache>, missing: Res<Missing>) {
 }
 
 fn cover(mut commands: Commands, fonts: Res<Fonts>) {
-    let all = Node { width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, row_gap: vh(3.2), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() };
-    let at = |x: f32, y: f32, wide: f32, high: f32| {
-        Node { position_type: PositionType::Absolute, left: vh(x), top: vh(y), width: vh(wide), height: vh(high), border_radius: BorderRadius::MAX, ..default() }
-    };
-    let part = |color: Color| (Part(color), BackgroundColor(Color::NONE));
+    let all = Node { width: percent(100), height: percent(100), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() };
     commands.spawn((Page { over: None, most: 0, done: 0.0 }, all, BackgroundColor(PAGE), GlobalZIndex(i32::MAX))).with_children(|page| {
+        let streak = Node { position_type: PositionType::Absolute, width: vh(LONG), height: vh(HIGH), ..default() };
+        // Nobody pulls a brush exactly level.
+        page.spawn((streak, UiTransform::from_rotation(Rot2::degrees(-1.6)))).with_children(|streak| {
+            let each = HIGH / HAIRS.len() as f32;
+            for (i, (from, ahead, dry)) in HAIRS.into_iter().enumerate() {
+                // They overlap a little, or there would be lines between them.
+                let node = Node {
+                    position_type: PositionType::Absolute, left: vh(from), top: vh(i as f32 * each), width: vh(0), height: vh(each + 0.12),
+                    border_radius: BorderRadius::MAX, ..default()
+                };
+                streak.spawn((Hair(from, ahead), Part(if dry { DRY } else { PAINT }), BackgroundColor(Color::NONE), node));
+            }
+        });
+        // Straight down, however the brush was held.
+        let under = Node { position_type: PositionType::Absolute, width: vh(LONG), height: vh(HIGH), ..default() };
+        page.spawn(under).with_children(|under| {
+            for (along, far, wide) in [(33.0, 4.6, 0.85), (45.5, 2.8, 0.65)] {
+                // The streak rises a little to the right.
+                let top = HIGH - 1.4 - (along - LONG / 2.0) * 0.028;
+                let node = Node { position_type: PositionType::Absolute, left: vh(along), top: vh(top), width: vh(wide), height: vh(0), border_radius: BorderRadius::MAX, ..default() };
+                under.spawn((Drip(along, far, 0.0), Part(PAINT), BackgroundColor(Color::NONE), node));
+            }
+        });
         page.spawn((
             Part(hud::CREAM),
             Text::new("Mixing the paint"),
             TextFont { font: fonts.bold.clone().into(), font_size: FontSize::Vh(3.6), ..default() },
             TextColor(Color::NONE),
         ));
-        page.spawn(Node { width: vh(LONG), height: vh(ROUND + THICK), ..default() }).with_children(|line| {
-            line.spawn((part(hud::DIM.with_alpha(0.22)), at(0.0, ROUND, LONG, THICK)));
-            line.spawn((Stripe, part(hud::ACCENT), at(0.0, ROUND, 0.0, THICK)));
-            line.spawn((Ball, part(hud::CREAM), at(-ROUND / 2.0, 0.0, ROUND, ROUND), UiTransform::default())).with_children(|ball| {
-                // Six around one.
-                let around = (0..6).map(|i| Vec2::from_angle(i as f32 * TAU / 6.0) * 0.31);
-                for dimple in around.chain([Vec2::ZERO]) {
-                    let (at_x, at_y) = (0.5 + dimple.x - DENT / 2.0, 0.5 + dimple.y - DENT / 2.0);
-                    ball.spawn((part(DIMPLE), at(at_x * ROUND, at_y * ROUND, DENT * ROUND, DENT * ROUND)));
-                }
-            });
-        });
     });
 }
 
 const PAGE: Color = Color::srgb(0.141, 0.102, 0.220);
-const DIMPLE: Color = Color::srgb(0.78, 0.68, 0.62);
+/// The pink of the logo, and what is left of it where the brush runs dry.
+const PAINT: Color = Color::srgb(1.0, 0.180, 0.518);
+const DRY: Color = Color::srgb(0.87, 0.145, 0.455);
 
 fn uncover(
     mut commands: Commands,
     (time, warming): (Res<Time<Real>>, Res<Warming>),
     page: Option<Single<(Entity, &mut Page, &mut BackgroundColor), Without<Part>>>,
     mut parts: Query<(&Part, Option<&mut TextColor>, Option<&mut BackgroundColor>)>,
-    mut stripe: Query<&mut Node, (With<Stripe>, Without<Ball>)>,
-    mut ball: Query<(&mut Node, &mut UiTransform), With<Ball>>,
+    mut hairs: Query<(&Hair, &mut Node), Without<Drip>>,
+    mut drips: Query<(&mut Drip, &mut Node)>,
 ) {
     let Some(page) = page else { return };
     let (entity, mut page, mut back) = page.into_inner();
@@ -173,18 +184,21 @@ fn uncover(
     if shown <= 0.0 {
         return;
     }
-    // It always rolls a little, never back, and only gets to the end with the last one.
+    // It always moves a little, never back, and only gets to the end with the last one.
     let dt = time.delta_secs().min(0.05);
     let real = if warming.is_on() { 0.97 * (1.0 - missing as f32 / page.most.max(1) as f32) } else { 1.0 };
     let step = (real - page.done).max(0.0) * 5.0 + (0.97 - page.done).max(0.0) * 0.12;
     page.done = (page.done + step * dt).min(1.0);
-    let way = page.done * LONG;
-    for mut node in &mut stripe {
-        node.width = vh(way);
+    for (Hair(from, ahead), mut node) in &mut hairs {
+        node.width = vh((page.done * (LONG + 5.0) + ahead - from).clamp(0.0, LONG + ahead - from));
     }
-    for (mut node, mut turned) in &mut ball {
-        node.left = vh(way - ROUND / 2.0);
-        turned.rotation = Rot2::radians(way / (ROUND / 2.0));
+    for (mut drip, mut node) in &mut drips {
+        if page.done * (LONG + 5.0) > drip.0 + 3.0 {
+            // Quick at first, and then it dries.
+            drip.2 += (1.0 - drip.2) * dt * 1.4;
+        }
+        // The first bit is behind the streak.
+        node.height = vh(drip.2 * (drip.1 + 1.4));
     }
 }
 

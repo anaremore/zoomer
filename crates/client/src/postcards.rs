@@ -68,6 +68,7 @@
 //!   mountain, the canyon, the boulevard and the rough side. With `chase` the Getaway there has that scenery
 //! - `wheel=0,0;2,450;...`: how far the steering wheel is turned at which second of the clip, in degrees to the right, and
 //!   `pedals=0,1,0;...` how far the gas and the brake are pressed
+//! - `looks=0,0,0;1,1.2,-0.2;...`: how far to the right and up everybody looks at which second of the clip
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
 //!   the flames on
 //! - `lift=X,Y,S`: the ball stays there, as seen from the car
@@ -182,6 +183,7 @@ struct Card {
     turn: f32,
     wheel: Vec<[f32; 2]>,
     pedals: Vec<[f32; 3]>,
+    looks: Vec<[f32; 3]>,
     boost: bool,
     lift: Option<[f32; 3]>,
     sparks: Vec<[f32; 3]>,
@@ -295,6 +297,7 @@ impl Card {
                 "turn" => c.turn = number(value)?,
                 "wheel" => c.wheel = list(value)?,
                 "pedals" => c.pedals = list(value)?,
+                "looks" => c.looks = list(value)?,
                 "boost" => c.boost = true,
                 "lift" => c.lift = numbers(value)?,
                 "sparks" => c.sparks = list(value)?,
@@ -494,6 +497,9 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
     for r in &mut session.remotes {
         if !card.wheel.is_empty() {
             r.steered = (between::<2, 1>(&card.wheel, t)[0].to_radians() / 3.0).clamp(-2.7, 2.7);
+        }
+        if !card.looks.is_empty() {
+            r.gaze = between(&card.looks, t).into();
         }
         if !card.pedals.is_empty() {
             // Nothing is sent but how fast they go.
@@ -777,6 +783,11 @@ fn look(rack: Res<Rack>, mut game: ResMut<Game>, session: Res<Session>, mut stil
         let [turned] = between(&card.wheel, t - card.after);
         controls.turned = f32::to_radians(turned);
         game.world.car.steered = (controls.turned / 3.0).clamp(-sim::LOCK, sim::LOCK);
+    }
+    if !card.looks.is_empty() {
+        let way = Vec2::from(between::<3, 2>(&card.looks, t - card.after));
+        controls.glance = way;
+        controls.orbit = way + Vec2::X * game.world.foot.map_or(0.0, |f| f.yaw);
     }
     if !card.pedals.is_empty() {
         game.pressed = between(&card.pedals, t - card.after).into();

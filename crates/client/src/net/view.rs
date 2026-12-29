@@ -625,7 +625,7 @@ fn drivers(
                     driver.stance = stance(r);
                     // As far as our own wheel turns for the same curve.
                     driver.turned = r.steered * 3.0;
-                    (driver.along, driver.speed) = (lift(w) == Some(r.ride), r.car_speed);
+                    (driver.along, driver.speed, driver.gaze) = (lift(w) == Some(r.ride), r.car_speed, r.gaze);
                     (driver.act, driver.since) =
                         if w.clock > 0.0 { (seat::Act::Drive, w.clock) } else { seat::on_grid(w.time) };
                     if let Some(shown) = emotes.other(r.id) {

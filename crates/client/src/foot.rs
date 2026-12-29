@@ -15,6 +15,7 @@ use crate::{
     audio::{GameEvent, Play, hidden, hushed, shots},
     clips::Cast,
     emotes::Emotes,
+    input::Controls,
     epic::floor::Dancers,
     binds::{Action, Names},
     cabins::Cabin,
@@ -472,6 +473,8 @@ struct Seen {
     angry: Option<f32>,
     ghost: bool,
     ride: Option<Ride>,
+    /// Where they look: to the right and up, from where they face.
+    gaze: (f32, f32),
     /// Their limbs and their place, for whoever is busy with a door.
     staged: Option<(Pose, Transform)>,
     /// That is because they repair a car.
@@ -528,7 +531,23 @@ pub fn beside(w: &sim::World, session: &Session, orbit: Vec2) -> Option<Transfor
     Some(Transform::from_translation((car * cabin.frame()).transform_point(seat::beside(cabin.kind, first))).with_rotation(look))
 }
 
-fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbed, doors: &Doors, repairs: &Repairs) -> Vec<Seen> {
+impl Seen {
+    /// Where they look from how they stand, or from how they sit in there.
+    fn looks(&self, sits: Quat) -> (f32, f32) {
+        let (side, up) = self.gaze;
+        let side = match &self.ride {
+            Some(ride) => {
+                let ahead = sits * Vec3::NEG_Z;
+                sim::wrap(side + self.walker.yaw - ride.body.yaw - ahead.x.atan2(-ahead.z))
+            }
+            None => side,
+        };
+        // Whoever looks at their own face from the front doesn't turn that face away.
+        (side * ((3.0 - side.abs()) / 0.9).clamp(0.0, 1.0), up * 0.7)
+    }
+}
+
+fn everybody(game: &Game, session: &Session, settings: &Settings, controls: Option<&Controls>, robbed: &Robbed, doors: &Doors, repairs: &Repairs) -> Vec<Seen> {
     let w = &game.world;
     // Whoever has hold of a car while its driver flies out of it.
     let robbing = |walker: &Walker| match walker.act {
@@ -555,7 +574,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         let it = staged(Key::Me);
         let robbing = walker.robbing || robbing(&walker);
         let free = w.putt.is_some_and(|round| round.watching);
-        all.push(Seen { free, key: Key::Me, who: settings.worn(w.own_kind()).driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, walker, w.me), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
+        all.push(Seen { free, key: Key::Me, who: settings.worn(w.own_kind()).driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, walker, w.me), gaze: controls.map_or((0.0, 0.0), |c| c.gaze(Some(&walker))), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
     }
     for r in session.remotes.iter().filter(|_| playing) {
         let Some(walker) = r.foot else { continue };
@@ -565,7 +584,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         let free = w.putt.is_some_and(|round| player.is_some_and(|p| usize::from(p.card.holes) > round.hole));
         let robbing = robbing(&walker);
         let it = staged(Key::Player(r.id));
-        all.push(Seen { free, key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, walker, r.slot), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
+        all.push(Seen { free, key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, walker, r.slot), gaze: r.gaze, staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
     }
     for v in &robbed.0 {
         let angry = match v.led {
@@ -580,7 +599,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
             continue;
         }
         let scared = (v.runs && matches!(v.walker.act, Act::Free)).then_some(v.since - OUT);
-        all.push(Seen { free: false, key: Key::Victim(v.vehicle), who: v.who, walker: v.walker, robbing: false, angry, ghost: false, ride: None, staged, mends: false, scared });
+        all.push(Seen { free: false, key: Key::Victim(v.vehicle), who: v.who, walker: v.walker, robbing: false, angry, ghost: false, ride: None, gaze: (0.0, 0.0), staged, mends: false, scared });
     }
     all
 }
@@ -593,7 +612,7 @@ fn figures(
     (robbed, falls, emotes, doors, repairs, playing): (Res<Robbed>, Res<Falls>, Res<Emotes>, Res<Doors>, Res<Repairs>, Res<table::Playing>),
     (mut dancers, mut steps): (ResMut<Dancers>, ResMut<Steps>),
     // Missing when only the menus are tried, without a network.
-    (look, haze): (Res<Look>, Option<Res<Haze>>),
+    (look, haze, controls): (Res<Look>, Option<Res<Haze>>, Option<Res<Controls>>),
     time: Res<Time<Real>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut people: Query<&mut Person>,
@@ -602,7 +621,7 @@ fn figures(
 ) {
     let road = game.world.road;
     let dt = if game.paused { 0.0 } else { time.delta_secs().min(0.05) };
-    let all = everybody(&game, &session, &settings, &robbed, &doors, &repairs);
+    let all = everybody(&game, &session, &settings, controls.as_deref().filter(|_| !game.film.is_clip()), &robbed, &doors, &repairs);
     drawn.retain(|key, figure| {
         let stays = all.iter().any(|s| s.key == *key && s.who == figure.who && s.ghost == figure.ghost);
         if !stays {
@@ -714,6 +733,9 @@ fn figures(
         }
         if let Some(t) = seen.scared {
             walk::panic(&mut want, t, t < STUMBLES);
+        }
+        if dance.is_none() && shown.is_none() && stool.is_none() && seen.angry.is_none() && seen.scared.is_none() && matches!(w.act, Act::Free | Act::Riding(_)) {
+            want.look(seen.looks(place.rotation));
         }
         if fallen.is_some() {
             let own = if matches!(w.act, Act::Rising(_)) { rig::idle(0.0) } else { want };
