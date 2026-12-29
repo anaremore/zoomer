@@ -167,6 +167,10 @@ pub fn seated(kind: CarKind, who: &Character) -> (Transform, Pose, rig::Frame) {
     (seat.place, seat.pose, super::parts::build(who).0)
 }
 
+/// How far below the eyes a rider's own chest stays: this much, and that much more for each meter in front of them. It
+/// is just under the picture then, and there for whoever looks down.
+const CHEST_BELOW: (f32, f32) = (0.10, 0.95);
+
 /// What the driver sees of themselves when they look down, in the car's own space: everything but the head, and the arms
 /// only as far as `panels::arm` goes on from the elbows.
 pub fn lap(kind: CarKind, who: &Character) -> Shape {
@@ -182,7 +186,21 @@ pub fn lap(kind: CarKind, who: &Character) -> Shape {
             seat.pose.step(&frame, side, own.transform_point3(to), Quat::from_rotation_y(-side * 0.10) * Quat::from_rotation_x(toes));
         }
     }
-    let places = seat.pose.places(&frame);
+    let mut places = seat.pose.places(&frame);
+    let eye = garage::fit(kind).eye;
+    if kind.is_bike() {
+        // The own chest stays below the line from the eyes to the handlebars, whoever sits there and whatever they wear.
+        let eye = seat.place.compute_affine().inverse().transform_point3(eye);
+        let chest = places[Joint::Torso as usize];
+        let over = |at: &Vec3| {
+            let at = chest.transform_point(*at) - eye;
+            -at.z + (at.y + CHEST_BELOW.0) / CHEST_BELOW.1
+        };
+        let back = limbs[Joint::Torso as usize].points().map(over).fold(0.0, f32::max);
+        for joint in [Joint::Torso, Joint::ArmL, Joint::ArmR] {
+            places[joint as usize].translation.z += back;
+        }
+    }
     let mut m = Shape::new();
     for joint in [Joint::Hips, Joint::Torso].into_iter().chain(rig::LEGS.iter().flat_map(|leg| [leg.0, leg.1, leg.2])) {
         m.add(&limbs[joint as usize], places[joint as usize]);
@@ -190,7 +208,6 @@ pub fn lap(kind: CarKind, who: &Character) -> Shape {
     let mut all = Shape::new();
     all.indoors();
     all.add(m.brighten(), seat.place);
-    let eye = garage::fit(kind).eye;
     for (arm, .., side) in ARMS {
         let shoulder = seat.place.transform_point(places[arm as usize].translation);
         all.rod(shoulder, eye + garage::elbow(side) + Vec3::Z * 0.06, 0.062, 10, who.arms().sleeve);
