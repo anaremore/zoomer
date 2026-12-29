@@ -120,7 +120,7 @@ fn riding(paint: Rgb, style: u32) -> Shape {
     }
     m.cube(hull.on_side(0.42, 0.93) + Vec3::X * 0.008, v(0.03, 0.025, 0.15), CHROME);
     // Chrome wherever there is room for it.
-    hull.band(&mut m, (0.17, 0.225), 0.018, |z| z.abs() < 0.90, CHROME);
+    hull.band(&mut m, (0.175, 0.225), 0.018, |z| z.abs() < 0.90, CHROME);
     hull.band(&mut m, (0.30, 0.46), 0.075, |z| z.abs() > 1.95, CHROME);
     mirror(&mut m, MIRROR, 0xC9C2D6);
     for x in [0.47, 0.70] {

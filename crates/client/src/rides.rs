@@ -183,7 +183,7 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
             let mut m = bodywork::saloon(paint, 0, 1);
             m.lit();
             for x in [-0.22, 0.22] {
-                m.cube(Vec3::new(x, 1.44, 0.3), Vec3::new(0.16, 0.02, 1.0), PAINT);
+                m.cube(Vec3::new(x, 1.445, 0.3), Vec3::new(0.16, 0.01, 1.0), PAINT);
             }
             for side in [-1.0f32, 1.0] {
                 let turn = Quat::from_rotation_y(side * std::f32::consts::FRAC_PI_2);
@@ -215,12 +215,12 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
                 let mut sign = Shape::new();
                 sign.cube(Vec3::new(0.0, 0.0, -0.02), Vec3::new(2.9, 0.42, 0.03), PAINT);
                 crate::studio::text(&mut sign, words, Vec3::Z * 0.004, 0.34, 2.7, paint);
-                m.add(&sign, Transform::from_xyz(side * 0.985, 0.86, 0.45).with_rotation(turn));
+                m.add(&sign, Transform::from_xyz(side, 0.86, 0.45).with_rotation(turn));
             }
             let mut back = Shape::new();
             back.cube(Vec3::new(0.0, 0.0, -0.02), Vec3::new(1.5, 0.24, 0.03), PAINT);
             crate::studio::text(&mut back, line, Vec3::Z * 0.004, 0.17, 1.4, paint);
-            m.add(&back, Transform::from_xyz(0.0, 1.03, 2.70));
+            m.add(&back, Transform::from_xyz(0.0, 1.03, 2.704));
             m
         }
         (Kind::Truck, _) => bodywork::truck(
