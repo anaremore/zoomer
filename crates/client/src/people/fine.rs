@@ -290,6 +290,11 @@ pub fn back(kit: &mut Kit, low: f32, color: Rgb) {
         let (rx, rz, z) = face.ring(y);
         (y, rx + thick, rz + thick, z, 0.0, ahead)
     };
+    if kit.low {
+        // The hat has the rest.
+        let rows = [on(low + 0.012, -0.012, 0.0), on(low, 0.004, 0.0), on(low + 0.045, 0.010, 0.05), on(0.205, 0.008, 0.10), on(0.212, -0.010, 0.10)];
+        return around(kit.head(), &rows, 14, false, color);
+    }
     let rows = [on(low + 0.012, -0.012, 0.0), on(low, 0.004, 0.0), on(low + 0.045, 0.013, 0.05), on(0.235, 0.014, 0.12), on(0.268, 0.009, 0.42), on(0.294, 0.006, 0.55), on(0.302, -0.010, 0.55)];
     around(kit.head(), &rows, 14, false, color);
 }
@@ -395,16 +400,13 @@ pub fn crown(kit: &mut Kit, gold: Rgb, jewel: Rgb) {
 
 /// Everybody's arms, legs and hands. A hand in a glove is only that.
 pub fn limbs(kit: &mut Kit) {
-    let (skin, f, size) = (kit.skin, kit.frame, palm(kit));
-    for (arm, forearm, joint, side) in ARMS {
+    let (skin, f) = (kit.skin, kit.frame);
+    for (arm, forearm, ..) in ARMS {
         let r = f.arm_radius;
         limb(kit.limb(arm), (r, r * 0.25), &[(0.004 - f.arm, r * 0.84), (-f.arm * 0.5, r * 0.98)], 9, |_, _| skin);
         limb(kit.limb(forearm), (r * 0.88, r * 0.88), &[(-f.forearm - 0.012, r * 0.62), (-f.forearm * 0.72, r * 0.72), (-f.forearm * 0.30, r * 0.97)], 9, |_, _| skin);
-        if !(kit.gloved == Cover::All || kit.gloved == Cover::Left && side < 0.0) {
-            let shut = kit.shut;
-            hand(kit.limb(joint), side, size, shut, [skin; 2]);
-        }
     }
+    hands(kit);
     for (thigh, shin, ..) in LEGS {
         let (r, long) = (f.leg_radius, f.shin);
         limb(kit.limb(thigh), (r * 0.9, r * 0.9), &[(0.004 - f.thigh, r * 0.82), (-f.thigh * 0.4, r * 0.96)], 9, |_, _| skin);
@@ -413,6 +415,16 @@ pub fn limbs(kit: &mut Kit) {
         let mut rings: Vec<Ring> = calf.iter().map(|&(y, k, z)| (y, r * k, r * k, z)).collect();
         rings.extend([(r * 0.52, r * 0.65, r * 0.65, 0.0), (r * 0.79, r * 0.26, r * 0.26, 0.0)]);
         sleek(kit.limb(shin), &rings, 10, |_, _| skin);
+    }
+}
+
+/// The bare ones.
+pub fn hands(kit: &mut Kit) {
+    let (skin, size, shut) = (kit.skin, palm(kit), kit.shut);
+    for (.., joint, side) in ARMS {
+        if !(kit.gloved == Cover::All || kit.gloved == Cover::Left && side < 0.0) {
+            hand(kit.limb(joint), side, size, shut, [skin; 2]);
+        }
     }
 }
 

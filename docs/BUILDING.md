@@ -189,7 +189,7 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 
 Drivers are in `crates/client/src/people`. To add a hat, or any other part, add one
 entry with its shape to the end of its table in `parts.rs`. What people say is in
-`lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 5`
+`lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 6`
 picks one of those from the command line.
 
 ## A new course

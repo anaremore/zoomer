@@ -88,8 +88,8 @@ fn sole(shoe: i32, p: vec2<f32>) -> vec2<f32> {
             let flat = min(oval(p, vec2<f32>(0.2, 5.0), vec2<f32>(5.2, 9.2)), oval(p, vec2<f32>(0.2, -6.0), vec2<f32>(4.5, 8.2)));
             return vec2<f32>(flat, mix(0.6, 0.9, step(0.5, fract(p.y / 1.7))));
         }
-        // Trainers: zigzags.
-        case 3: {
+        // Trainers and running shoes: zigzags.
+        case 3, 7: {
             let zigzag = fract((p.y + abs(fract(p.x / 3.6) - 0.5) * 3.6) / 2.6);
             return vec2<f32>(whole, mix(0.35, 1.0, step(0.42, zigzag)));
         }

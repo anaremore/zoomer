@@ -272,6 +272,29 @@ steal: Sharing is, like, caring?
 thrown: Whoa. Free flight.
 thrown: The road came up super fast.
 
+[woolly]
+whiff: No hurry. Good knitting takes a second pass.
+whiff: Oh dear. I have dropped a stitch.
+hit: Off you go. Wear something warm.
+hit: That was firmer than I felt.
+streak: Close enough to feel the lint.
+streak: Everyone is in such a hurry. It must be the hats.
+streak*: It is boiling out. The hat stays on.
+crash: Nothing a needle and thread won't mend.
+crash: Oh. Is that my stuffing or the seat's?
+pileup: What a knot. Let us find the loose end.
+pileup: Everybody is so close together. Cozy.
+overshoot: I seem to have unraveled past the hole.
+overshoot: Too far. I shall wind it back.
+holed: Snug as a sock.
+holed: In it goes. I am quietly delighted.
+finish: There. All cast off.
+finish: Lovely drive. My ears are warm.
+steal: I will bring it back with a seat cover.
+steal: You looked cold. Go inside.
+thrown: Soft landing. I brought my own.
+thrown: Please check me for grass.
+
 [crew]
 start: Mind the paint, tourist.
 start: That's our corner. That's our green. Eyes front.

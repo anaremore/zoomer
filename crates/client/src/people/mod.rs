@@ -19,6 +19,7 @@ pub mod rise;
 pub mod seat;
 pub mod stage;
 pub mod walk;
+pub mod woolly;
 
 use bevy::prelude::*;
 
@@ -92,7 +93,7 @@ impl Slot {
 
 /// Colors for everything but skin. Red is only for tail lights and hot pink only for
 /// the ball, so neither is here. Only add new ones at the end.
-pub const PAINTS: [(&str, Rgb); 21] = [
+pub const PAINTS: [(&str, Rgb); 25] = [
     ("cream", 0xFBEBCF),
     ("teal", 0x17A398),
     ("amber", 0xF5B82E),
@@ -114,7 +115,15 @@ pub const PAINTS: [(&str, Rgb); 21] = [
     ("gray", 0x7C768E),
     ("blond", 0xE8C468),
     ("black", 0x1D1830),
+    ("charcoal", 0x43444C),
+    ("moss", 0x54573F),
+    ("drab", 0x6A6650),
+    ("frost", 0xD5D8E0),
 ];
+
+/// People who are made up have one of the first so many of `PAINTS`, or everybody beside the road would change
+/// their clothes whenever there is a new one.
+const COMMON: usize = 21;
 
 pub const SKINS: [(&str, Rgb); 9] = [
     ("porcelain", 0xF6D3B8),
@@ -236,10 +245,11 @@ impl Character {
         let mut it = Self::plain();
         it.voice = dice.below(cast::CAST.len()) as u8;
         for (slot, pick) in Slot::ALL.into_iter().zip(&mut it.picks) {
-            let free = (0..slot.parts().len() as u8).filter(|p| crate::shop::sells(slot, *p).is_none());
+            let parts = slot.parts();
+            let free = (0..parts.len() as u8).filter(|p| !parts[usize::from(*p)].own && crate::shop::sells(slot, *p).is_none());
             let free: Vec<u8> = free.collect();
             pick.part = free[dice.below(free.len())];
-            pick.colors = [(); 2].map(|_| dice.below(slot.palette().len()) as u8);
+            pick.colors = [(); 2].map(|_| dice.below(slot.palette().len().min(COMMON)) as u8);
         }
         it
     }

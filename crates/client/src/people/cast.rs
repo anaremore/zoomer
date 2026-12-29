@@ -14,7 +14,7 @@ pub struct Persona {
 }
 
 /// Only add new ones at the end: their place in the list is what is sent to others.
-pub const CAST: [Persona; 6] = [
+pub const CAST: [Persona; 7] = [
     Persona {
         key: "prescott",
         name: "Prescott Vane",
@@ -62,6 +62,14 @@ pub const CAST: [Persona; 6] = [
         look: "body=compact; skin=sun_cream:chestnut; hair=short:ink; hat=bucket:amber/teal; \
                glasses=sunglasses:ink/teal; top=hawaiian:teal/amber; bottoms=shorts:tan/cream; \
                shoes=sandals:brown/cream; celebration=sprinkler",
+    },
+    Persona {
+        key: "woolly",
+        name: "Gus Woolly",
+        attitude: "Handmade. Wears his wool hat to the beach.",
+        look: "body=lanky; skin=felt:peach; hair=nape:brown; face=curly:brown/silver; \
+               hat=beanie:moss; glasses=clear:frost; top=tee:charcoal; bottoms=turn_ups:drab; \
+               shoes=runners:frost/orange; celebration=chicken",
     },
 ];
 
