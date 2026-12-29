@@ -295,7 +295,7 @@ pub fn lit_by(list: usize) -> MeshTag {
 }
 
 /// All lamps the way `ink.wesl` reads them: how many, then two for each. The first list stays
-/// empty, for everything that isn't ground. Lamps past the first `LAMPS` are left out.
+/// empty, for everything that isn't ground, and has the light of our boost flames behind that, see `flame`. Lamps past the first `LAMPS` are left out.
 pub fn lamplight(lists: &[Vec<Lamp>]) -> ShaderBuffer {
     let mut all = vec![[0.0f32; 4]; (lists.len() + 1) * (1 + LAMPS * 2)];
     for (row, lamps) in all.chunks_exact_mut(1 + LAMPS * 2).skip(1).zip(lists) {
