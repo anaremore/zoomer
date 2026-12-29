@@ -18,7 +18,7 @@ const HOOK: Vec3 = Vec3::new(0.0, 1.225, -0.285);
 const STRINGS: [f32; 2] = [0.185, 0.225];
 const RADIUS: f32 = 0.045;
 /// A place on the glass, and which way it looks: at the driver.
-const GLASS: (Vec3, Vec3) = (Vec3::new(0.0, 1.24, -0.32), Vec3::new(0.0, -0.61, 0.793));
+pub const GLASS: (Vec3, Vec3) = (Vec3::new(0.0, 1.24, -0.32), Vec3::new(0.0, -0.61, 0.793));
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 /// How much of its speed a ball keeps after a second in the air.
 const KEEPS: f32 = 0.55;

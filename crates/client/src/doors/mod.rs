@@ -258,7 +258,7 @@ fn footwell(m: &mut Shape, it: &Door, side: f32, floor: f32, over: f32) {
         if side > 0.0 { m.quad(a, b, c, d, color) } else { m.quad(b, a, d, c, color) };
     };
     // A mat on the floor that is there anyway, not in one plane with it.
-    let floor = floor.max(it.y.0) + 0.012;
+    let floor = floor.max(it.y.0) + 0.028;
     // The step up to the floor, the floor, what is between the seats, and both ends.
     quad(v(x, it.y.0, z.1), v(x, it.y.0, z.0), v(x, floor, z.0), v(x, floor, z.1), FLOOR);
     quad(v(0.03, floor, z.1), v(x, floor, z.1), v(x, floor, z.0), v(0.03, floor, z.0), FLOOR);

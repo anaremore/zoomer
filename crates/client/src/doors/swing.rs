@@ -444,7 +444,7 @@ impl Recipe {
             let cabin = Cabin::of(kind, color, self.club);
             let usual = if on_the_road { cabin.paint } else { paint };
             let mut inside = Shape::new();
-            inside.add(&seat::vacant(cabin, usual, if on_the_road { Wear::default() } else { wear }), cabin.frame());
+            inside.add(&seat::vacant_close(cabin, usual, if on_the_road { Wear::default() } else { wear }), cabin.frame());
             inside
         });
         Made {

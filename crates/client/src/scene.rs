@@ -1337,9 +1337,10 @@ fn spawn_traffic(
             let Kind::Own(car) = v.kind else { continue };
             // As `doors::swing` has it, so nothing changes when a door opens.
             let (paint, wear) = if rides::from_the_road(car) { (garage::paint(car), Wear::default()) } else { (rides::own_paint(car, v.color), wear) };
-            let inside = seat::vacant(car, paint, wear);
-            if !inside.is_empty() {
-                commands.spawn((Seats, Mesh3d(meshes.add(inside.build())), MeshMaterial3d(look.ink.clone()), ChildOf(entity)));
+            for (inside, range) in [seat::vacant_close(car, paint, wear), seat::vacant(car, paint, wear)].into_iter().zip(seat::ranges()) {
+                if !inside.is_empty() {
+                    commands.spawn((Seats, Mesh3d(meshes.add(inside.build())), MeshMaterial3d(look.ink.clone()), range, ChildOf(entity)));
+                }
             }
         }
     }
