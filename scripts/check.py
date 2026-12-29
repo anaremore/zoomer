@@ -23,6 +23,7 @@ from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 PARTS = ["solo", "pages", "ends,today", "cut-up,getaway", "party,six", "downhill,signal,putt", "courses"]
+MATCHES = "net::tests::"
 # How far a color has to be off, of 255, and how many of the points of a picture, to count as another one.
 FAR, MANY = 24, 0.0005
 ROWS = 6
@@ -71,12 +72,18 @@ def touched(files):
 
 def test(names, out):
     log = out / "tests.log"
-    command = ["cargo", "test", "--locked", "--no-fail-fast", *(a for n in sorted(names) for a in ("-p", n))]
+    command = ["cargo", "test", "--locked", "--no-fail-fast"]
+    crates = [a for n in sorted(names) for a in ("-p", n)]
+    # Whole matches run against the clock, so they get the computer to themselves, after all the others.
+    runs = [[*command, *crates, "--", "--skip", MATCHES]]
+    if "zoomer" in names:
+        runs.append([*command, "-p", "zoomer", MATCHES])
     with open(log, "w", encoding="utf-8") as to:
-        code = gently(command, to, cwd=ROOT).wait()
+        # Each of them runs, also after one that failed.
+        codes = [gently(run, to, cwd=ROOT).wait() for run in runs]
     text = log.read_text(encoding="utf-8", errors="replace")
     passed = sum(int(n) for n in re.findall(r"^test result: .*? (\d+) passed", text, re.M))
-    if code == 0:
+    if not any(codes):
         print(f"ok    {passed} tests")
         return True
     if errors := re.findall(r"^error(?:\[\w+\])?: .*(?:\n .*){0,6}", text, re.M):
