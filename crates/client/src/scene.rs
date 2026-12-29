@@ -2542,11 +2542,14 @@ mod tests {
     /// `Shape::build` stops at a corner that is not a number: a Mac draws nothing of a mesh that has one.
     #[test]
     fn every_corner_of_every_course_is_a_number() {
+        // People are made on another thread.
+        bevy::tasks::AsyncComputeTaskPool::get_or_init(Default::default);
         for road in Road::EVERY.into_iter().chain([Road::CutUp, Road::Downhill, Road::CarMeet]) {
             println!("{road:?}");
             build_course(road, Mode::Golf, 0);
             let mut world = World::new();
             world.init_resource::<Assets<StandardMaterial>>();
+            world.init_resource::<Assets<Mesh>>();
             let mut queue = bevy::ecs::world::CommandQueue::default();
             (courses::stage(road).liven)(&mut Commands::new(&mut queue, &world), &mut Assets::default(), &Handle::default(), Ground);
             queue.apply(&mut world);

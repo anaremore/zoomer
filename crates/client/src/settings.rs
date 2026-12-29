@@ -1387,7 +1387,9 @@ mod tests {
         // All it says is said again, word for word. Only those keys are new that had to make way.
         let new = s.to_text();
         for line in old.lines().filter(|l| !l.starts_with("keys_")) {
-            assert!(new.lines().any(|l| l == line), "{line}");
+            // A driver has a face and eyes to choose since then. They come after what there was.
+            let longer = |l: &str| l.strip_prefix(line.trim_end_matches('"')).is_some_and(|more| more.starts_with("; shape="));
+            assert!(new.lines().any(|l| l == line || longer(l)), "{line}");
         }
         for (line, device) in old.lines().filter(|l| l.starts_with("keys_")).zip(crate::binds::DEVICES) {
             let keys = s.binds.to_text(device);
