@@ -152,6 +152,8 @@ struct Card {
     punch: Option<f32>,
     /// Which way the driver looks: to the right and up.
     glance: Option<[f32; 2]>,
+    /// How far away the camera is at a meet, as a share of the usual.
+    zoom: Option<f32>,
     drive: Option<[f32; 4]>,
     trick: Vec<[f32; 4]>,
     roll: Option<[f32; 4]>,
@@ -279,6 +281,7 @@ impl Card {
                 "dj" => c.dj = number(value)?,
                 "job" => c.job = numbers(value)?,
                 "glance" => c.glance = numbers(value)?,
+                "zoom" => c.zoom = Some(number(value)?),
                 "drive" => c.drive = numbers(value)?,
                 "trick" => c.trick = list(value)?,
                 "roll" => c.roll = numbers(value)?,
@@ -775,6 +778,9 @@ fn between<const N: usize, const M: usize>(list: &[[f32; N]], t: f32) -> [f32; M
 /// Points the camera where the card says, once everything is where it is in this picture.
 fn look(rack: Res<Rack>, mut game: ResMut<Game>, session: Res<Session>, mut still: ResMut<Still>, mut controls: ResMut<crate::input::Controls>) {
     let Some(card) = rack.cards.get(rack.now) else { return };
+    if let Some(zoom) = card.zoom {
+        controls.zoom_to(zoom);
+    }
     if let Some(way) = card.glance {
         controls.glance = way.into();
         if let Some(seat) = game.world.foot.filter(|_| card.beside.is_some()) {

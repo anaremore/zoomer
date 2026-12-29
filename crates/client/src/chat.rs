@@ -260,7 +260,7 @@ fn turn(
     mut typed: MessageReader<KeyboardInput>,
     session: Res<Session>,
     (menu, screen): (Res<Menu>, Res<State<crate::Screen>>),
-    controls: Res<Controls>,
+    (controls, game): (Res<Controls>, Res<Game>),
     time: Res<Time<Real>>,
     mut chat: ResMut<Chat>,
     mut rest: Local<f32>,
@@ -274,6 +274,10 @@ fn turn(
         wheeled.clear();
         typed.clear();
         return;
+    }
+    // At a meet it moves the camera, unless they are writing.
+    if road && game.world.is_meet() && !chat.open {
+        wheeled.clear();
     }
     // Upwards is back. A touchpad counts in pixels.
     for w in wheeled.read() {
