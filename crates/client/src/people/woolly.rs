@@ -128,8 +128,7 @@ fn locks(m: &mut Shape, (from, to): (f32, f32), columns: usize, seed: i32, edge:
 
 // ------------------------------------------------------------------- Felt
 
-/// Whether a head of felt has another shape than that of Gus, who stays as he is, to the last bit. The others may
-/// have no beard to hide what is below their mouth, so that is sewn more neatly.
+/// Whether a head of felt has another shape than that of Gus, who stays as he is, to the last bit.
 fn reshaped(kit: &Kit) -> bool {
     kit.felt && !(std::ptr::eq(kit.shape, &heads::ROUND) && kit.belly() == 0.0)
 }
@@ -163,18 +162,18 @@ pub fn bare(kit: &mut Kit, brows: Option<Rgb>, face: &str) {
     soft(m, &[(-0.06, 0.064, 0.060, 0.012, 0.0), (0.12, 0.066, 0.066, 0.008, 0.0)], 12, 0.0, |_, _| skin);
     pressed(kit, |kit| {
         let corners = if face == "scowl" { -0.030 } else { SMILE };
-        let neat = reshaped(kit);
-        skull(kit.head(), skin, corners, neat);
+        // Under the beard of Gus nobody sees what is below the mouth. On all others that is sewn more neatly.
+        let neat = reshaped(kit) || face != "curly";
+        // A heavy jaw that hangs open lets more of the head be seen beside it, so the dark ends higher up there.
+        let heavy = std::ptr::eq(kit.shape, &heads::JAW);
+        let ends = if !neat { (0.0, 0.0) } else if heavy { (0.095, 0.100) } else { (0.080, 0.100) };
+        skull(kit.head(), skin, corners, neat, ends);
         if face == "curly" {
             // The rest of the mouth comes with the beard.
             kit.head().cube(v(0.0, 0.137, -0.130), v(0.070, 0.008, 0.014), MOUTH);
             return;
         }
-        smile(kit, corners);
-        if face != "beard" && !neat {
-            // Without one there is a chin to see.
-            ball(&mut kit.jaw, v(0.0, 0.078, -0.106), v(0.046, 0.030, 0.026), (6, 12), |_| skin);
-        }
+        smile(kit, corners, neat);
         if kit.shape.lines > 0.5 {
             folds(kit);
         }
@@ -257,12 +256,14 @@ fn skin_at(a: f32, y: f32, out: f32) -> Vec3 {
 }
 
 /// The head without the chin. Below the lips there is a hollow in it, narrower further down, for the jaw to open.
-fn skull(m: &mut Shape, skin: Rgb, corners: f32, neat: bool) {
+/// `ends` is down to where it is dark, in the middle and at the corners.
+fn skull(m: &mut Shape, skin: Rgb, corners: f32, neat: bool, ends: (f32, f32)) {
     const SIDES: usize = 40;
     let step = |x: f32| x.clamp(0.0, 1.0);
-    // How far to the side the hollow goes, how much less for every meter further down, and from where on it is dark.
-    let (wide, less, dark) = if neat { (0.50, 4.0, 0.30) } else { (0.60, 2.2, 0.12) };
-    let deep = |a: f32, y: f32| step((lips(a, corners) - y) / 0.004) * step((wide - less * (0.130 - y).max(0.0) - a.abs()) / 0.10) * step((y - 0.050) / 0.020);
+    // How far to the side the hollow goes, below which height it gets narrower and how much for every meter, and from where
+    // on it is dark. Neatly, it is as wide as the mouth as far down as the lip ever gets.
+    let (wide, from, less, dark) = if neat { (0.50, 0.095, 8.0, 0.30) } else { (0.60, 0.130, 2.2, 0.12) };
+    let deep = |a: f32, y: f32| step((lips(a, corners) - y) / 0.004) * step((wide - less * (from - y).max(0.0) - a.abs()) / 0.10) * step((y - 0.050) / 0.020);
     let angle = |i: usize| {
         let t = 1.0 - (i % SIDES) as f32 / SIDES as f32 * 2.0;
         t.signum() * t.abs().powf(1.3) * PI
@@ -286,7 +287,7 @@ fn skull(m: &mut Shape, skin: Rgb, corners: f32, neat: bool) {
     let plain = if neat { shell(0.0) } else { rows.clone() };
     m.skin_as(&rows, &plain, |r, i| {
         let (a, y) = ((angle(i) + angle(i + 1)) / 2.0, (rows[r][i].y + rows[r + 1][i].y) / 2.0);
-        Some(if i > 0 && i < SIDES - 1 && deep(a, y) > dark { MOUTH } else { skin })
+        Some(if i > 0 && i < SIDES - 1 && deep(a, y) > dark && y > (if a.abs() < 0.4 { ends.0 } else { ends.1 }) { MOUTH } else { skin })
     });
     let (low, high) = (&rows[0], &rows[rows.len() - 1]);
     for i in 1..SIDES - 1 {
@@ -310,7 +311,7 @@ fn folds(kit: &mut Kit) {
 }
 
 /// The line between the lips and the jaw below it: the lip, the chin and a tongue.
-fn smile(kit: &mut Kit, corners: f32) {
+fn smile(kit: &mut Kit, corners: f32, neat: bool) {
     let skin = kit.skin;
     // Some have more of a lip than others.
     let full = if kit.felt { kit.shape.lips } else { 0.0 };
@@ -322,7 +323,7 @@ fn smile(kit: &mut Kit, corners: f32) {
     if full > 0.0 {
         roll(kit.head(), &line(0.1435, 0.001, 0.0056 * full), 7, mix(skin, 0xD0604A, 0.28));
     }
-    let neat = reshaped(kit);
+    let heavy = std::ptr::eq(kit.shape, &heads::JAW);
     let jaw = &mut kit.jaw;
     roll(jaw, &line(0.1255, 0.003, 0.0100 + 0.0008 * full), 7, if full > 0.0 { mix(skin, 0xD0604A, 0.34) } else { mix(skin, 0xE07A55, 0.20) });
     // As the head is there, and at its edges a little inside of it. On top it goes back into the mouth.
@@ -332,9 +333,12 @@ fn smile(kit: &mut Kit, corners: f32) {
             let a = 0.62 - i as f32 / 14.0 * 1.24;
             let y = if y > 0.1 { y + (lips(a, corners) - 0.1355) * (y - 0.1) / 0.028 } else { y };
             if neat {
-                // With a soft chin in the middle.
+                // With a soft chin in the middle, and a little fuller below the lip.
+                let out = out + along(&[(0.080, 0.0), (0.096, 0.0010), (0.116, 0.0020), (0.128, 0.0)], y);
+                // A heavy one gets wider further down, so what comes down from above has to reach out to cover it.
+                let out = if heavy { out + 0.0050 * along(&[(0.35, 0.0), (0.50, 1.0)], a.abs()) * along(&[(0.080, 0.0), (0.100, 1.0), (0.116, 1.0), (0.128, 0.0)], y) } else { out };
                 let chin = 0.0065 * (-(a / 0.27).powi(2) - ((y - 0.074) / 0.021).powi(2)).exp();
-                return skin_at(a, y, out + chin - sunk * ((a.abs() - 0.46) / 0.16).clamp(0.0, 1.0));
+                return skin_at(a, y, out + chin - sunk * ((a.abs() - 0.53) / 0.09).clamp(0.0, 1.0));
             }
             skin_at(a, y, out - 0.0030 * ((a.abs() - 0.42) / 0.20).clamp(0.0, 1.0))
         }).collect()
@@ -436,7 +440,8 @@ fn whole_beard(kit: &mut Kit, color: Rgb, streak: Rgb) {
         let gray = if r < middle / (wide + 1.0) * 0.45 { 0.0 } else { (1.05 - middle / (wide + 1.2) + 0.5 * (r - 0.5)).clamp(0.0, 0.85) };
         mix(curly(color, 40, row, i), dim(streak, 0.66 + 0.16 * scatter(i as i32, row as i32 * 5)), gray)
     });
-    smile(kit, SMILE);
+    let neat = reshaped(kit);
+    smile(kit, SMILE, neat);
     let m = kit.head();
     // The moustache is two rolls that hang down at the corners of the mouth.
     for side in [-1.0, 1.0] {
