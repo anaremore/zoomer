@@ -1,7 +1,9 @@
 ## What is new
 
-- An eye beside every password field shows what you typed, so that a slip doesn't lock your friends out.
-- The password of a lobby stands in the lobby for whoever has typed it, hidden until you press the eye.
+- On a motorcycle your own chest no longer hides the handlebars. King Doug can see where he is going.
+- Every motorcycle has mirrors of its own shape: round, teardrop, blade and six-sided.
+- The inside mirror of the cars is properly attached to the windshield.
+- The school bus has a wide mirror above the driver, and no more sky along the edge of its roof.
 
 ## Downloads
 
