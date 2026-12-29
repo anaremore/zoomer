@@ -23,7 +23,7 @@ const INK: Rgb = 0x241D3A;
 // ------------------------------------------------------------------- Tools
 
 /// A smooth skin over rings from the bottom up, closed at both ends. The color is picked by row and side, as in `parts::loft`.
-fn sleek(m: &mut Shape, rings: &[Ring], sides: usize, color: impl Fn(usize, usize) -> Rgb) {
+pub fn sleek(m: &mut Shape, rings: &[Ring], sides: usize, color: impl Fn(usize, usize) -> Rgb) {
     let row = |&(y, rx, rz, z): &Ring| -> Vec<Vec3> {
         (0..=sides).map(|i| {
             let (s, c) = ((i % sides) as f32 / sides as f32 * TAU).sin_cos();
@@ -45,7 +45,7 @@ fn sleek(m: &mut Shape, rings: &[Ring], sides: usize, color: impl Fn(usize, usiz
 
 /// Something long and soft along a path, such as a finger or a lock of hair: how wide and how thick it is at each point.
 /// `front` is where its flat side looks. Both ends are round.
-fn tress(m: &mut Shape, path: &[(Vec3, f32, f32)], front: Vec3, sides: usize, color: Rgb) {
+pub fn tress(m: &mut Shape, path: &[(Vec3, f32, f32)], front: Vec3, sides: usize, color: Rgb) {
     tress_by(m, path, front, sides, |_| color);
 }
 
@@ -67,7 +67,7 @@ fn tress_by(m: &mut Shape, path: &[(Vec3, f32, f32)], front: Vec3, sides: usize,
 }
 
 /// A limb that hangs from its joint: a dome of this radius and height on top, and then a radius for each height.
-fn limb(m: &mut Shape, (dome, high): (f32, f32), below: &[(f32, f32)], sides: usize, color: impl Fn(usize, usize) -> Rgb) {
+pub fn limb(m: &mut Shape, (dome, high): (f32, f32), below: &[(f32, f32)], sides: usize, color: impl Fn(usize, usize) -> Rgb) {
     let mut rings: Vec<Ring> = below.iter().map(|&(y, r)| (y, r, r, 0.0)).collect();
     rings.extend([(0.0, 1.0), (0.62, 0.785), (0.95, 0.31)].map(|(up, r)| (high * up, dome * r, dome * r, 0.0)));
     sleek(m, &rings, sides, color);
@@ -219,7 +219,7 @@ pub fn tuft(kit: &mut Kit, path: &[(f32, f32, f32)], out: f32, color: Rgb) {
 }
 
 /// Half the width of a neck. Short and stout people have more of one.
-fn neck(kit: &Kit) -> f32 {
+pub fn neck(kit: &Kit) -> f32 {
     0.062 + kit.belly() * 0.30
 }
 
@@ -512,14 +512,14 @@ pub fn snug(frame: &Frame, scale: f32) -> f32 {
 }
 
 /// Larger people have larger hands, but not as much.
-fn palm(frame: &Frame) -> f32 {
+pub fn palm(frame: &Frame) -> f32 {
     1.0 + (frame.arm_radius / 0.05 - 1.0) * 0.6
 }
 
 // ----------------------------------------------------------------- Clothes
 
 /// Half width, half depth and how far forward the middle is of a shirt at this height, from the belt (0) to the neck.
-fn trunk(kit: &Kit, t: f32) -> (f32, f32, f32) {
+pub fn trunk(kit: &Kit, t: f32) -> (f32, f32, f32) {
     let f = &kit.frame;
     let soft = |a: f32, b: f32| {
         let t = ((t - a) / (b - a)).clamp(0.0, 1.0);
@@ -537,7 +537,7 @@ fn trunk(kit: &Kit, t: f32) -> (f32, f32, f32) {
 }
 
 /// A belly is in front, so the back is flatter than half of the waist: by twice this.
-fn behind(kit: &Kit) -> f32 {
+pub fn behind(kit: &Kit) -> f32 {
     kit.belly() * 0.45
 }
 
@@ -703,22 +703,35 @@ pub fn trousers(kit: &mut Kit, color: impl Fn(usize, usize) -> Rgb) {
 
 /// The hips, a belt and its buckle.
 pub fn seat(kit: &mut Kit, color: Rgb, belt: Rgb) {
+    seat_by(kit, |_, _| color, belt);
+}
+
+/// The same with a color for each row and side.
+pub fn seat_by(kit: &mut Kit, color: impl Fn(usize, usize) -> Rgb, belt: Rgb) {
     let (w, r) = (kit.frame.waist, kit.frame.leg_radius);
     let (deep, z) = (w.1.max(r) - behind(kit), -behind(kit));
     let m = kit.limb(Joint::Hips);
     let hips = [(-0.165, w.0 * 0.42, deep * 0.42, 0.0), (-0.130, w.0 * 0.80, deep * 0.74, z * 0.4), (-0.065, w.0 + 0.002, deep * 0.97, z), (0.030, w.0 + 0.016, deep + 0.016, z)];
-    sleek(m, &hips, 18, |_, _| color);
+    sleek(m, &hips, 18, color);
+    belt_on(kit, belt);
+}
+
+/// Only the belt of that, and its buckle.
+pub fn belt_on(kit: &mut Kit, belt: Rgb) {
+    let (w, r) = (kit.frame.waist, kit.frame.leg_radius);
+    let (deep, z) = (w.1.max(r) - behind(kit), -behind(kit));
+    let m = kit.limb(Joint::Hips);
     let around = |y: f32, out: f32| (y, w.0 + out, deep + out, z);
     sleek(m, &[around(-0.014, 0.018), around(-0.010, 0.024), around(0.030, 0.024), around(0.034, 0.018)], 18, |_, _| belt);
-    // A frame with the belt in it.
-    let z = -w.1 - 0.028;
-    for (at, size) in [(v(0.0, 0.029, z), v(0.066, 0.010, 0.014)), (v(0.0, -0.011, z), v(0.066, 0.010, 0.014)), (v(-0.028, 0.009, z), v(0.010, 0.030, 0.014)), (v(0.028, 0.009, z), v(0.010, 0.030, 0.014)), (v(0.004, 0.009, z), v(0.040, 0.008, 0.012))] {
+    // A frame with the belt in it, flat enough for a shirt that hangs over it.
+    let z = -w.1 - 0.0245;
+    for (at, size) in [(v(0.0, 0.029, z), v(0.066, 0.010, 0.010)), (v(0.0, -0.011, z), v(0.066, 0.010, 0.010)), (v(-0.028, 0.009, z), v(0.010, 0.030, 0.010)), (v(0.028, 0.009, z), v(0.010, 0.030, 0.010)), (v(0.004, 0.009, z), v(0.040, 0.008, 0.008))] {
         m.cube(at, size, 0xDCCDBE);
     }
 }
 
 /// A shoe or the like, from the heel to the toe: for each step how far back it is, half its width, and how low and high it is.
-fn last(m: &mut Shape, steps: &[(f32, f32, f32, f32)], sides: usize, color: Rgb) {
+pub fn last(m: &mut Shape, steps: &[(f32, f32, f32, f32)], sides: usize, color: Rgb) {
     let row = |&(z, wide, low, high): &(f32, f32, f32, f32)| -> Vec<Vec3> {
         (0..=sides).map(|i| {
             let (s, c) = ((i % sides) as f32 / sides as f32 * TAU).sin_cos();

@@ -591,6 +591,38 @@ fn nothing_flickers_on_people() {
     look_at_all(jobs);
 }
 
+/// The clothes of those one looks at from close by, two things at a time.
+#[test]
+#[ignore = "by hand, after changes to what things look like"]
+fn nothing_flickers_on_clothes() {
+    let mut jobs: Vec<Job> = Vec::new();
+    let worn = [Slot::Top, Slot::Bottoms, Slot::Shoes, Slot::Gloves];
+    for body in 0..Slot::Body.parts().len() as u8 {
+        for (n, a) in worn.into_iter().enumerate() {
+            for b in worn.into_iter().skip(n + 1) {
+                for i in 0..a.parts().len() as u8 {
+                    jobs.push(Box::new(move || {
+                        (0..b.parts().len() as u8).map(|k| {
+                            let mut who = Character::from_text("");
+                            for (slot, part) in [(Slot::Body, body), (a, i), (b, k)] {
+                                who.wear_part(slot, part);
+                            }
+                            let name = [(Slot::Body, body), (a, i), (b, k)].map(|(slot, part)| slot.parts()[part as usize].key).join(" ");
+                            let (frame, limbs) = parts::handy(&who);
+                            let mut all = Shape::new();
+                            for (limb, place) in limbs.iter().zip(rig::Pose::default().places(&frame)) {
+                                all.add(limb, place);
+                            }
+                            look(&name, &all, &Eyes::Around, 0.06)
+                        }).sum()
+                    }));
+                }
+            }
+        }
+    }
+    look_at_all(jobs);
+}
+
 /// Round ends that nobody closed: how large, where, and from how many of a hundred sides one looks through them.
 /// The backs of faces are not drawn, so there one sees the world behind the car.
 fn open_ends(shape: &Shape) -> Vec<(f32, Vec3, usize, [u32; 4])> {

@@ -682,6 +682,23 @@ fn driver(settings: &Settings, before: Option<crate::people::Character>, rows: R
         row.node.height = px(41);
         row.node.width = auto();
         row.node.flex_grow = 1.0;
+        let id = Id::Style(slot);
+        let mut style = El::new(Node {
+            width: px(128),
+            height: px(41),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            flex_shrink: 0.0,
+            ..default()
+        });
+        if let Some((name, _)) = who.style(slot) {
+            style = style
+                .fill(if rows.focused(id) { ACCENT } else { Color::NONE })
+                .spot(Spot::Item(id))
+                .kids([El::new(Node { width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() })
+                    .spot(Spot::Arrow(id, 1))
+                    .kids([medium(name, 21.0, rows.ink(id, CREAM))])]);
+        }
         let swatches = (0..2).map(|i| {
             let id = Id::Tint(slot, i);
             let mut el = El::new(Node {
@@ -702,13 +719,13 @@ fn driver(settings: &Settings, before: Option<crate::people::Character>, rows: R
             }
             el
         });
-        line(4.0).kids([row]).kids(swatches)
+        line(4.0).kids([row, style]).kids(swatches)
     });
     let name = if own { "Your own" } else { person.name };
     let clothes = panel(800.0)
         .kids([rows.choice(Id::Preset, "Driver", name)])
         .kids(slots)
-        .kids([medium(format!("Left and right to change. {confirm} for the colors."), 18.0, DIM).inset()])
+        .kids([medium(format!("Left and right to change. {confirm} for prints and colors."), 18.0, DIM).inset()])
         .kids(before.map(|_| rows.button(Id::AsBefore, "Back to how I was", 30.0)));
     let mut portrait = portrait(settings);
     portrait = portrait.kids([

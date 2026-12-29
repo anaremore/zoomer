@@ -1589,7 +1589,9 @@ fn spawn_person<M: Material>(
     inside: Entity,
     layer: usize,
 ) -> Entity {
-    let person = rig::spawn(commands, meshes, ink, who, inside, layer, Some(seat.pose), true, seat.fingers);
+    // Those with boxing gloves are looked at just as closely.
+    let near = seat.fingers || !parts::has_fingers(who) && (seat.rim.is_some() || seat.bike.is_some());
+    let person = rig::spawn(commands, meshes, ink, who, inside, layer, Some(seat.pose), true, near);
     commands.entity(person).insert(seat.place);
     let hands = parts::hands(who, seat.snug(&parts::frame(who))).filter(|_| seat.fingers).map(|all| Hands {
         looks: all.map(|two| two.map(|mut hand| meshes.add(hand.brighten().build()))),
