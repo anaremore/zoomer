@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use bevy::{prelude::*, window::PrimaryWindow};
-use protocol::{NOBODY, dj::{Favor, QUIET, SONGS, Show, Tip, Wish}};
+use protocol::{NOBODY, dj::{Favor, QUIET, REST, SONGS, Show, Tip, Wish}};
 use sim::{Act, Phase, Road, TICK_RATE, meet};
 
 use crate::{
@@ -85,7 +85,7 @@ impl Dj {
             _ => None,
         };
         let next = if open { vec![Wish { song: 5, player: 1 }, Wish { song: 2, player: 0 }] } else { Vec::new() };
-        self.alone = Some(Show { now: Wish { song: 3, player: if which == 5 { 0 } else { NOBODY } }, quiet, since, tip: tip.map(|favor| Tip { player: 0, favor, at: since }), next });
+        self.alone = Some(Show { now: Wish { song: 3, player: if which == 5 { 0 } else { NOBODY } }, quiet, since, tip: tip.map(|favor| Tip { player: 0, favor, at: since }), woke: None, next });
         self.refused = (which == 7).then_some((Favor::Play(4), 1.0));
         (self.open, self.pick, self.tips, self.age) = (open, if which == 4 { STOP } else { 4 }, which == 3, 1.0);
     }
@@ -224,7 +224,7 @@ pub fn ask(
     // A click beside the button never pays.
     if clicked.map_or(dj.tips, |i| i == TIP) {
         // The list says why not. And what is in a room without a show will be the server's in a moment.
-        let may = show.could(favor) && show.rests(dj.clock) == 0 && settings.style_points >= favor.price();
+        let may = show.could(favor) && show.rests(dj.clock, favor) == 0 && settings.spendable() >= favor.price();
         if !may || dj.asked.is_some() || session.reconnecting || !server && session.room.is_some() {
             sounds.write(UiSound::Back);
             return;
@@ -264,6 +264,9 @@ fn keep((game, time): (Res<Game>, Res<Time<Real>>), mut session: ResMut<Session>
         if dj.alone.is_some() || dj.heard.is_some() || dj.asked.is_some() {
             *dj = Dj::default();
         }
+        if settings.tipping != 0 {
+            settings.tipping = 0;
+        }
         return;
     }
     let ours = (time.elapsed_secs_f64() * f64::from(TICK_RATE)) as u32;
@@ -284,6 +287,11 @@ fn keep((game, time): (Res<Game>, Res<Time<Real>>), mut session: ResMut<Session>
         }
         Some(Err(favor)) => dj.refused = Some((favor, 0.0)),
         None => {}
+    }
+    // The shop can't have what he is offered.
+    let offered = dj.asked.as_ref().map_or(0, |a| a.favor.price());
+    if settings.tipping != offered {
+        settings.tipping = offered;
     }
     let now = show.map(|s| (s.now, s.since));
     if dj.heard != now {
@@ -336,13 +344,15 @@ fn chip(which: u8, text: String, on: bool, can: bool) -> El {
 
 /// One line about what is chosen: what it does, or why it can't be had now.
 fn about(dj: &Dj, show: &Show, you: u8, points: u32) -> String {
-    let (favor, rests) = (dj.favor(), show.rests(dj.clock));
+    let favor = dj.favor();
+    let rests = show.rests(dj.clock, favor);
     if !show.could(favor) {
         return if favor == Favor::Stop { "He is quiet already" } else { "It is on already" }.into();
     }
     if dj.tips {
         return match favor.price().checked_sub(points) {
             Some(short) if short > 0 => format!("{} points to go", thousands(short)),
+            _ if rests > REST => format!("He has only just begun again. {} until he stops", crate::hurry::clock(seconds(rests))),
             _ if rests > 0 => format!("He takes the next tip in {:.0} s", seconds(rests).ceil()),
             _ if favor == Favor::Stop => "Quiet for everybody here".into(),
             _ => "Plays right away, for everybody here".into(),
@@ -359,8 +369,7 @@ fn about(dj: &Dj, show: &Show, you: u8, points: u32) -> String {
 
 /// All songs, with what is on, what comes next, and who has asked for it. And what a tip does.
 fn list(dj: &Dj, show: &Show, session: &Session, points: u32, own: bool, names: Names) -> El {
-    let ready = show.rests(dj.clock) == 0;
-    let tip = |favor: Favor| chip(TIP, format!("Tip {}", thousands(favor.price())), dj.tips, ready && points >= favor.price());
+    let tip = |favor: Favor| chip(TIP, format!("Tip {}", thousands(favor.price())), dj.tips, show.rests(dj.clock, favor) == 0 && points >= favor.price());
     let left = crate::hurry::clock(seconds(show.ends().saturating_sub(dj.clock)));
     let framed = |i: usize, mut row: El| {
         (row.node.height, row.node.padding) = (px(40), UiRect::axes(px(10), px(0)));
@@ -414,7 +423,9 @@ fn list(dj: &Dj, show: &Show, session: &Session, points: u32, own: bool, names: 
     }.map(|p| names.marked(names.device, p)).join(" ");
     let back = if names.device == Device::Keyboard { names.hint(Action::Door) } else { names.back() };
     let does = if dj.tips || dj.pick == STOP { "Tip him" } else { "Ask for it" };
-    let mut foot = line(20.0).kids([format!("{} {does}", names.confirm()), format!("{sides} Ask or tip"), format!("{back} Leave")].map(|text| medium(text, 17.0, DIM)));
+    // Nothing to tip him for while he is quiet already.
+    let does = (dj.pick < STOP || show.could(Favor::Stop)).then(|| format!("{} {does}", names.confirm()));
+    let mut foot = line(20.0).kids(does.into_iter().chain([format!("{sides} Ask or tip"), format!("{back} Leave")]).map(|text| medium(text, 17.0, DIM)));
     foot.node.margin = UiRect::top(px(4));
     let mut paper = column(2.0).fill(PANEL).edge(ACCENT).kids([head]).kids(rows).kids([stop, why, foot]);
     (paper.node.padding, paper.node.border, paper.node.width) = (UiRect::new(px(18), px(18), px(10), px(12)), UiRect::left(px(6)), px(WIDE));
@@ -508,7 +519,7 @@ mod tests {
             .add_message::<UiSound>()
             .add_systems(Update, (ask, keep).chain());
         app.world_mut().resource_mut::<Menu>().open = false;
-        app.world_mut().resource_mut::<Dj>().alone = Some(Show { now: Wish { song: 0, player: NOBODY }, quiet: false, since: 0, tip: None, next: Vec::new() });
+        app.world_mut().resource_mut::<Dj>().alone = Some(Show { now: Wish { song: 0, player: NOBODY }, quiet: false, since: 0, tip: None, woke: None, next: Vec::new() });
         let mut before = None;
         let mut press = |button: Option<usize>| {
             let mut c = Controls::new(false);
