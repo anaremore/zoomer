@@ -79,31 +79,37 @@ pub struct Build {
     cheeks: f32,
     /// How deep the lines are that a life leaves.
     lines: f32,
+    /// How full the lips are: 0 is hardly any upper one.
+    lips: f32,
 }
 
 pub static ROUND: Build = Build {
     low: [(0.036, 0.046, 0.074, 0.000), (0.056, 0.084, 0.104, 0.050), (0.098, 0.114, 0.126, 0.100), (0.150, 0.129, 0.136, 0.130)],
-    edge: 2.0, mouth: (0.126, 0.040), nose: (0.90, 1.12, 0.95), cheeks: 1.0, lines: 0.0,
+    edge: 2.0, mouth: (0.126, 0.040), nose: (0.90, 1.12, 0.95), cheeks: 1.0, lines: 0.0, lips: 0.0,
 };
 pub static SQUARE: Build = Build {
     low: [(0.034, 0.064, 0.086, 0.000), (0.050, 0.096, 0.112, 0.050), (0.098, 0.116, 0.130, 0.100), (0.150, 0.124, 0.137, 0.130)],
-    edge: 2.7, mouth: (0.122, 0.040), nose: (1.0, 1.08, 1.0), cheeks: 0.25, lines: 0.35,
+    edge: 2.7, mouth: (0.122, 0.040), nose: (1.0, 1.08, 1.0), cheeks: 0.25, lines: 0.35, lips: 0.0,
 };
 pub static LONG: Build = Build {
     low: [(0.006, 0.036, 0.074, 0.000), (0.028, 0.066, 0.102, 0.040), (0.088, 0.094, 0.126, 0.100), (0.150, 0.114, 0.136, 0.130)],
-    edge: 2.1, mouth: (0.108, 0.036), nose: (1.28, 0.92, 1.12), cheeks: 0.0, lines: 0.35,
+    edge: 2.1, mouth: (0.108, 0.036), nose: (1.28, 0.92, 1.12), cheeks: 0.0, lines: 0.35, lips: 0.0,
 };
 pub static HEART: Build = Build {
     low: [(0.028, 0.032, 0.076, 0.000), (0.046, 0.060, 0.102, 0.040), (0.096, 0.094, 0.126, 0.100), (0.150, 0.127, 0.136, 0.130)],
-    edge: 2.0, mouth: (0.120, 0.034), nose: (0.92, 0.84, 0.84), cheeks: 0.75, lines: 0.0,
+    edge: 2.0, mouth: (0.120, 0.034), nose: (0.92, 0.84, 0.84), cheeks: 0.75, lines: 0.0, lips: 0.0,
 };
 pub static JAW: Build = Build {
     low: [(0.020, 0.070, 0.098, 0.000), (0.040, 0.108, 0.126, 0.050), (0.094, 0.128, 0.138, 0.104), (0.150, 0.127, 0.137, 0.130)],
-    edge: 2.4, mouth: (0.122, 0.044), nose: (1.05, 1.18, 1.05), cheeks: 0.0, lines: 0.3,
+    edge: 2.4, mouth: (0.122, 0.044), nose: (1.05, 1.18, 1.05), cheeks: 0.0, lines: 0.3, lips: 0.0,
 };
 pub static WEATHERED: Build = Build {
     low: [(0.026, 0.044, 0.082, 0.000), (0.046, 0.078, 0.110, 0.046), (0.096, 0.102, 0.127, 0.100), (0.150, 0.123, 0.135, 0.130)],
-    edge: 2.2, mouth: (0.122, 0.040), nose: (1.16, 1.22, 1.12), cheeks: 0.35, lines: 1.0,
+    edge: 2.2, mouth: (0.122, 0.040), nose: (1.16, 1.22, 1.12), cheeks: 0.35, lines: 1.0, lips: 0.0,
+};
+pub static SOFT: Build = Build {
+    low: [(0.024, 0.036, 0.074, 0.000), (0.042, 0.068, 0.102, 0.044), (0.096, 0.104, 0.127, 0.100), (0.150, 0.125, 0.136, 0.130)],
+    edge: 2.0, mouth: (0.117, 0.034), nose: (0.84, 0.80, 0.78), cheeks: 0.55, lines: 0.0, lips: 1.0,
 };
 
 /// What eyes look like, whoever has them.
@@ -264,10 +270,20 @@ pub fn head(kit: &mut Kit, bearded: bool) {
     // Teeth, that only show when it is open.
     let teeth = [-0.72, -0.60, 0.0, 0.60, 0.72].map(|t: f32| (lip(t * half, 0.0062, -0.0085), 0.0052, 0.0035));
     tress(m, &teeth, Vec3::NEG_Z, 6, WHITE);
+    let full = if bearded { 0.0 } else { face.build.lips };
+    let red = mix(skin, 0xC4553F, if bearded { 0.30 } else { 0.24 + 0.16 * full });
+    if full > 0.0 {
+        // With a dip in the middle.
+        let upper = [-0.90, -0.62, -0.24, 0.0, 0.24, 0.62, 0.90].map(|t: f32| {
+            let high = if t.abs() > 0.8 { 0.0022 } else if t == 0.0 { 0.0050 } else { 0.0062 } * full;
+            (lip(t * half, -0.0026 - high, 0.0002), high, 0.0050)
+        });
+        tress(m, &upper, Vec3::NEG_Z, 7, dim(red, 0.93));
+    }
     let jaw = &mut kit.jaw;
     chin(jaw, &face, skin, mood);
-    let lower = [-0.80, -0.60, -0.25, 0.25, 0.60, 0.80].map(|t: f32| (lip(t * half, 0.0085, 0.0005), if t.abs() > 0.7 { 0.0040 } else { 0.0078 }, 0.0062));
-    tress(jaw, &lower, Vec3::NEG_Z, 7, mix(skin, 0xC4553F, if bearded { 0.30 } else { 0.24 }));
+    let lower = [-0.80, -0.60, -0.25, 0.25, 0.60, 0.80].map(|t: f32| (lip(t * half, 0.0085 + 0.0010 * full, 0.0005), if t.abs() > 0.7 { 0.0040 } else { 0.0078 + 0.0022 * full }, 0.0062 + 0.0018 * full));
+    tress(jaw, &lower, Vec3::NEG_Z, 7, red);
 }
 
 const SIDES: usize = 38;
@@ -624,6 +640,11 @@ fn hairline(front: f32, burns: f32, nape: f32) -> impl Fn(f32) -> f32 {
 /// One sheet of hair over the whole head. For each angle `low` says where it begins. `thick` is by the angle and by how far
 /// up it is, 0 at the edge and 1 on top. Locks are what `lock` makes thicker or thinner, by the same.
 fn sheet(kit: &mut Kit, columns: usize, locks: bool, low: impl Fn(f32) -> f32, thick: impl Fn(f32, f32) -> f32, color: impl Fn(f32, f32) -> Rgb) {
+    sheet_to(kit, columns, locks, 0.016, low, thick, color);
+}
+
+/// The same, which comes out this far below a hat.
+fn sheet_to(kit: &mut Kit, columns: usize, locks: bool, most: f32, low: impl Fn(f32) -> f32, thick: impl Fn(f32, f32) -> f32, color: impl Fn(f32, f32) -> Rgb) {
     const UP: [f32; 9] = [0.0, 0.0, 0.10, 0.26, 0.44, 0.62, 0.78, 0.90, 1.0];
     let (face, under) = (Face::of(kit), under(kit));
     let end = match under {
@@ -641,7 +662,7 @@ fn sheet(kit: &mut Kit, columns: usize, locks: bool, low: impl Fn(f32) -> f32, t
             let gap = if locks && i % 2 == 1 { 0.0026 * soft(1.0, 0.7, share) } else { 0.0 };
             let mut out = if r == 0 { -0.012 } else { (thick(a, share) - gap) * [0.0, 0.62, 0.92, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0][r] };
             if under != Under::Nothing {
-                out = out.min(0.0.lerp(0.016, soft(end, end - 0.05, y)) + 0.002);
+                out = out.min(0.0.lerp(most, soft(end, end - 0.05, y)) + 0.002);
             }
             let mut p = face.on(a, y.max(face.levels[0].0 + 0.05), out);
             p.y = y + if under == Under::Nothing { out * soft(0.45, 1.0, share) } else { 0.0 };
@@ -899,6 +920,55 @@ pub fn shaggy(kit: &mut Kit, color: Rgb) {
                 (face.on(a, y.max(0.110), out).with_y(y), wide * thin, 0.013 * (1.0 - 0.6 * t))
             });
             tress(kit.head(), &steps, v(side * to.sin(), 0.25, -to.cos()), 8, strand(color, i as i32, side as i32 + 9));
+        }
+    }
+}
+
+/// Smooth, with a fringe, down to the jaw, where it turns in.
+pub fn bob(kit: &mut Kit, color: Rgb) {
+    let line = |a: f32| along(&[(0.0, 0.276), (0.62, 0.270), (0.78, 0.236), (0.96, 0.070), (1.40, 0.056), (PI, 0.066)], a.abs());
+    sheet_to(kit, 64, true, 0.034, line, |a, up| {
+        let side = soft(0.70, 1.05, a.abs());
+        // It hangs straight down where the head gets narrower.
+        let hangs = side * (0.030 * soft(0.62, 0.12, up) + 0.012) - 0.010 * side * soft(0.10, 0.0, up);
+        0.013 + 0.007 * up + hangs
+    }, |_, _| color);
+}
+
+/// Parted in the middle, and in large waves down to the shoulders.
+pub fn waves(kit: &mut Kit, color: Rgb) {
+    let (face, under) = (Face::of(kit), under(kit));
+    let line = |a: f32| along(&[(0.0, 0.322), (0.40, 0.306), (0.80, 0.270), (1.05, 0.210), (1.40, 0.130), (PI, 0.100)], a.abs());
+    sheet_to(kit, 56, true, 0.022, line, |a, up| 0.014 + 0.010 * up - 0.008 * soft(0.16, 0.0, a.abs()) * soft(0.0, 0.5, up), |_, _| dim(color, 0.90));
+    let top = match under { Under::Nothing => 0.352, Under::Hat => 0.268, Under::Beanie => 0.214 };
+    // For each lock on one side: where it begins and ends, how far down it hangs, and how wide it is.
+    let locks = [
+        (0.16, 1.02, -0.020, 0.030), (0.55, 1.24, -0.060, 0.034), (1.05, 1.52, -0.078, 0.036),
+        (1.55, 1.86, -0.092, 0.038), (2.05, 2.24, -0.100, 0.038), (2.55, 2.62, -0.106, 0.038), (2.95, 2.98, -0.110, 0.036),
+    ];
+    const STEPS: usize = 10;
+    for (i, &(from, to, end, wide)) in locks.iter().enumerate() {
+        for side in [-1.0, 1.0] {
+            let r = scatter(i as i32, side as i32 + 21);
+            let end = end + 0.016 * (r - 0.5);
+            // Those of the forehead are under the hat.
+            if under != Under::Nothing && i < 2 {
+                continue;
+            }
+            // Those in front are out of the eyes before they get that far down.
+            let aside = if i < 2 { 0.36 } else { 0.62 };
+            let steps: Vec<_> = (0..=STEPS).map(|k| {
+                let t = k as f32 / STEPS as f32;
+                let y = top.lerp(end, t);
+                // Neighbors go the same way, or there would be gaps between them.
+                let bend = ((0.27 - y) * 21.0 + 0.25 * i as f32).sin() * soft(0.25, 0.13, y);
+                let near = if under == Under::Nothing { 0.018 } else { -0.008 + 0.026 * soft(0.0, 0.25, t) };
+                let out = near + 0.012 * soft(0.20, 0.05, y) + 0.015 * bend;
+                let a = side * (from.lerp(to, soft(0.0, aside, t)) + 0.085 * bend);
+                let thin = [0.60, 0.90, 1.0][k.min(2)] * soft(1.10, 0.86, t).max(0.14_f32);
+                (face.on(a, y.max(0.105), out).with_y(y), wide * thin, 0.0165 * thin.max(0.4))
+            }).collect();
+            tress(kit.head(), &steps, v(side * to.sin(), 0.10, -to.cos()), 8, strand(color, i as i32, side as i32 + 23));
         }
     }
 }

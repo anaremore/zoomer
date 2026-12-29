@@ -208,7 +208,7 @@ impl Character {
 
     /// The shape of the face and the eyes of whoever has this voice, for those who were made before one could choose.
     fn with_own_face(mut self) -> Self {
-        let own = &cast::CAST[(self.voice as usize).min(cast::CAST.len() - 1)];
+        let own = cast::CAST.get(self.voice as usize).unwrap_or(&cast::CAST[0]);
         let part = |slot: Slot, key| slot.parts().iter().position(|p| p.key == key).unwrap_or(0) as u8;
         self.picks[Slot::Shape as usize] = Pick { part: part(Slot::Shape, own.shape), colors: [0; 2] };
         let color = EYES.iter().position(|c| c.0 == own.eyes.1).unwrap_or(0) as u8;
@@ -423,9 +423,11 @@ mod tests {
     #[test]
     fn unknown_things_become_defaults_and_the_rest_stays() {
         let plain = Character::plain();
-        for bytes in [&[][..], &[9; BYTES], &[VERSION], &[VERSION, 200, 200]] {
+        for bytes in [&[][..], &[9; BYTES], &[VERSION]] {
             assert_eq!(Character::from_bytes(bytes), plain);
         }
+        // Nobody has this voice, so they get the face of the first one.
+        assert_eq!(Character::from_bytes(&[VERSION, 200, 200]), plain.with_own_face());
         let it = cast::look(1);
         let mut bytes = it.to_bytes();
         bytes[2 + 3 * Slot::Hat as usize] = 250;

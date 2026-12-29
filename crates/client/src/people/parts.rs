@@ -205,13 +205,14 @@ static BODIES: [Part; 6] = [
     body("lanky", "Lanky", woolly::BUILD).picked(),
 ];
 
-static SHAPES: [Part; 6] = [
+static SHAPES: [Part; 7] = [
     shape("round", "Round", &heads::ROUND),
     shape("square", "Square", &heads::SQUARE),
     shape("long", "Long", &heads::LONG),
     shape("heart", "Heart", &heads::HEART),
     shape("jaw", "Heavy jaw", &heads::JAW),
     shape("weathered", "Weathered", &heads::WEATHERED),
+    shape("soft", "Soft", &heads::SOFT).picked(),
 ];
 
 static EYES: [Part; 6] = [
@@ -252,7 +253,7 @@ static SKINS: [Part; 5] = [
     part("felt", "Felt", ["peach", ""], |_, _, _| {}).picked(),
 ];
 
-static HAIR: [Part; 14] = [
+static HAIR: [Part; 16] = [
     part("short", "Short", ["brown", ""], |kit, color, _| {
         if kit.near() {
             return heads::short(kit, color);
@@ -320,6 +321,8 @@ static HAIR: [Part; 14] = [
     part("side_part", "Side part", ["brown", ""], |kit, color, _| heads::side_part(kit, color)).picked(),
     part("shaggy", "Surfer hair", ["blond", ""], |kit, color, _| heads::shaggy(kit, color)).picked(),
     part("pompadour", "Pompadour", ["ink", ""], |kit, color, _| heads::pompadour(kit, color)).picked(),
+    part("bob", "Bob", ["ink", ""], |kit, color, _| heads::bob(kit, color)).picked(),
+    part("waves", "Long waves", ["rust", ""], |kit, color, _| heads::waves(kit, color)).picked(),
 ];
 
 static FACES: [Part; 6] = [
