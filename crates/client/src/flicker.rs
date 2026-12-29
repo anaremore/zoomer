@@ -12,6 +12,7 @@ use std::{
 };
 
 use bevy::prelude::*;
+use protocol::Tune;
 use sim::{CarKind, Damage, Part};
 
 use crate::{
@@ -24,7 +25,9 @@ use crate::{
     rides, scene,
     rough::crew,
     shop::{ITEMS, Outfit, Shelf, Wear},
-    trim, wear,
+    trim,
+    tuning::Sits,
+    wear,
 };
 
 /// In meters: too close from anywhere, and how much more it takes for each meter to the camera.
@@ -225,7 +228,8 @@ fn look_at_all(jobs: impl IntoIterator<Item = impl FnOnce() -> usize + Send> + S
 /// A car and what is on the ground under it.
 fn standing(kind: CarKind, paint: crate::art::Rgb, wear: Wear) -> Shape {
     let mut m = trim::whole(kind, paint, wear);
-    m.add(&crate::shade::shape(sim::Kind::Own(kind)), Transform::IDENTITY);
+    let road = Sits::of(kind, wear).drop;
+    m.add(&crate::shade::shape(sim::Kind::Own(kind)), Transform::from_xyz(0.0, road, 0.0));
     m
 }
 
@@ -315,6 +319,17 @@ fn nothing_flickers_on_a_car() {
             let whole = standing(kind, garage::paint(kind), Wear::default());
             look(&format!("{kind:?} inside"), &shape, &eyes, 0.2) + look(&format!("{kind:?} hood"), &whole, &Eyes::At(vec![garage::fit(kind).hood]), 0.5)
         }));
+    }
+    // As low as it goes, and with its wheels leaning.
+    for kind in kinds().filter(|kind| crate::tuning::fit(*kind).is_some()) {
+        for tune in [Tune { height: 2, camber: 2 }, Tune { height: 2, camber: 0 }, Tune { height: 0, camber: 2 }] {
+            let wear = Wear::default().tuned(tune);
+            jobs.push(Box::new(move || {
+                let (shape, eyes) = inside(kind, wear, &Character::default());
+                look(&format!("{kind:?} {tune:?}"), &outside(kind, wear, &Character::default()), &Eyes::Around, 1.0)
+                    + look(&format!("{kind:?} {tune:?} inside"), &shape, &eyes, 0.2)
+            }));
+        }
     }
     jobs.push(Box::new(|| look("dump truck", &rides::shape(sim::Kind::Dumper, 0), &Eyes::Around, 1.0)));
     for (name, it) in [("excavator", crate::quarry::digger::house()), ("tracks", crate::quarry::digger::tracks())] {
