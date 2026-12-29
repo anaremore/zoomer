@@ -179,7 +179,7 @@ pub struct Dealer {
 /// Where they stand: close enough to have both hands on the table.
 const DEALERS: [(f32, f32); 2] = [(TABLE.x, -87.92), (POKER.x, -88.32)];
 
-pub fn staff(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: &Ground) {
+pub fn staff(commands: &mut Commands, ink: &Handle<Ink>, tag: &Ground) {
     let looks = [
         "body=tall; skin=plain:umber; hair=horseshoe:silver; face=moustache:silver; hat=visor:teal/amber; glasses=monocle:amber; top=tuxedo:ink/teal; bottoms=chinos:ink/ink; shoes=boots:black/amber; gloves=driving:cream",
         "body=regular; skin=freckles:peach; hair=ponytail:rust; hat=visor:amber/teal; glasses=round:black; top=tuxedo:plum/cream; bottoms=chinos:ink/ink; shoes=boots:black/amber",
@@ -187,7 +187,7 @@ pub fn staff(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     for (i, look) in looks.into_iter().enumerate() {
         let (x, s) = DEALERS[i];
         let spot = commands.spawn((tag.clone(), stand(x, 0.0, s, PI), Visibility::default())).id();
-        let person = rig::spawn(commands, meshes, ink, &Character::from_text(look), spot, 0, None, false, true);
+        let person = rig::spawn(commands, ink, &Character::from_text(look), spot, 0, None, false, true);
         commands.entity(person).insert(Dealer { poker: i == 1, cards: 0, dealt: 60.0, over: false, since: 60.0, yaw: 0.0 });
     }
 }

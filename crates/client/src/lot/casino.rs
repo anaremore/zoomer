@@ -181,7 +181,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         let way = v((1.0 - y * y).sqrt() * a.cos(), y, (1.0 - y * y).sqrt() * a.sin());
         ball.lit().sphere(way * 0.696, Vec3::splat(0.037), (3, 6), |_, _| 0xB87A1E);
     }
-    people::staff(commands, meshes, ink, &tag);
+    people::staff(commands, ink, &tag);
     // Nothing in the room is drawn into the sun's shadows, as they can't be seen in there.
     for (shape, home, how) in room::moving() {
         let is_fan = matches!(how, How::Turn { .. });

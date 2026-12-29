@@ -375,8 +375,8 @@ static HATS: [Part; 12] = [
     part("none", "None", ["", ""], |_, _, _| {}),
     part("visor", "Golf visor", ["cream", "teal"], |kit, color, trim| {
         let m = kit.head();
-        loft(m, &[(0.27, 0.142, 0.152, 0.0), (0.325, 0.136, 0.146, 0.0)], 14, |_, _| color);
-        loft(m, &[(0.283, 0.145, 0.155, 0.0), (0.298, 0.144, 0.154, 0.0)], 14, |_, _| trim);
+        loft(m, &[(0.27, 0.146, 0.156, 0.0), (0.325, 0.141, 0.151, 0.0)], 14, |_, _| color);
+        loft(m, &[(0.283, 0.149, 0.159, 0.0), (0.298, 0.148, 0.158, 0.0)], 14, |_, _| trim);
         kit.brim(0.270, 0.27, color);
     }),
     part("bucket", "Bucket hat", ["amber", "teal"], |kit, color, trim| {
@@ -527,13 +527,15 @@ static GLASSES: [Part; 18] = [
         kit.temples(frame);
     }),
     part("eye_patch", "Eye patch", ["black", ""], |kit, color, _| {
+        let r = kit.strap(0.1352);
         let m = kit.head();
         m.cube(v(-0.05, 0.224, -0.142), v(0.066, 0.063, 0.03), color);
-        loft(m, &[(0.243, 0.133, 0.148, 0.0), (0.256, 0.133, 0.148, 0.0)], 14, |_, _| color);
+        loft(m, &[(0.243, r, r + 0.015, 0.0), (0.256, r, r + 0.015, 0.0)], 14, |_, _| color);
     }),
     part("goggles", "Goggles", ["orange", "sky"], |kit, strap, lens| {
+        let r = kit.strap(0.1370);
         let m = kit.head();
-        loft(m, &[(0.208, 0.134, 0.147, 0.0), (0.246, 0.134, 0.147, 0.0)], 14, |_, _| strap);
+        loft(m, &[(0.208, r, r + 0.013, 0.0), (0.246, r, r + 0.013, 0.0)], 14, |_, _| strap);
         m.block((0.182, 0.27), (0.112, -0.168, -0.1), (0.112, -0.168, -0.1), strap);
         m.glowing().cube(v(0.0, 0.228, -0.172), v(0.19, 0.056, 0.012), lens).lit();
     }),
@@ -998,6 +1000,8 @@ pub struct Kit {
     pub tucked: bool,
     /// And it comes down over the back of the head.
     pub low: bool,
+    /// It has no top, but a band that presses the hair down.
+    pub band: bool,
     /// Which hands have gloves on.
     pub gloved: Cover,
     /// Made the way of `fine` and `heads`, for whoever one looks at from close by.
@@ -1093,6 +1097,7 @@ fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (
         skin: it.paint(Slot::Skin, 0),
         tucked: it.part(Slot::Hat).cover == Cover::All,
         low: it.part(Slot::Hat).key == "beanie",
+        band: it.part(Slot::Hat).key == "visor",
         gloved: it.part(Slot::Gloves).cover,
         fine,
         felt,
@@ -1234,6 +1239,11 @@ impl Kit {
     /// Whether hair and the like are made for a look from close by.
     fn near(&self) -> bool {
         self.fine || self.felt
+    }
+
+    /// How wide a strap around the head is. Below the band of a visor there is more hair in its way.
+    fn strap(&self, usual: f32) -> f32 {
+        if self.band { 0.1435 } else { usual }
     }
 
     /// The peak of a cap, reaching this far forward.

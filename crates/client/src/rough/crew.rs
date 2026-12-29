@@ -645,12 +645,12 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     });
 
     // The ones who move. They hang from places of their own.
-    let dancer = |commands: &mut Commands, meshes: &mut Assets<Mesh>, who: &Character, place: Transform, s: f32, how: How| {
+    let dancer = |commands: &mut Commands, who: &Character, place: Transform, s: f32, how: How| {
         let spot = commands.spawn((tag.clone(), place, Visibility::default())).id();
-        let person = rig::spawn(commands, meshes, ink, who, spot, 0, None, false, false);
+        let person = rig::spawn(commands, ink, who, spot, 0, None, false, false);
         commands.entity(person).insert(Moves { s: Some(s), how });
     };
-    dancer(commands, meshes, &Character::from_text(BOSS), base, GREEN.1, How::Boss);
+    dancer(commands, &Character::from_text(BOSS), base, GREEN.1, How::Boss);
     let on_green = |x: f32, z: f32, turn: f32| green * Transform::from_xyz(x, 0.0, z).with_rotation(Quat::from_rotation_y(turn));
     let steps: [fn(f32) -> Pose; 4] = [rig::sprinkler, rig::fist_pump, rig::slow_clap, rig::wave];
     for (i, (place, s, step)) in [
@@ -662,7 +662,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         (stand(17.4, 0.14, 1187.0, FRAC_PI_2), 1187.0, 1),
         (stand(-17.0, 0.14, 2143.0, -FRAC_PI_2), 2143.0, 0),
     ].into_iter().enumerate() {
-        dancer(commands, meshes, &crew(i + 4), place, s, How::Dance { step: steps[step], phase: i as f32 * 0.9 });
+        dancer(commands, &crew(i + 4), place, s, How::Dance { step: steps[step], phase: i as f32 * 0.9 });
     }
 }
 

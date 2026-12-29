@@ -199,7 +199,6 @@ fn regulars(
     mut commands: Commands,
     time: Res<Time>,
     (game, session, look): (Res<Game>, Res<Session>, Option<Res<Look>>),
-    mut meshes: ResMut<Assets<Mesh>>,
     all: Query<(Entity, &Regular)>,
     mut people: Query<&mut rig::Person>,
     mut there: Local<Vec<(usize, u8, Entity)>>,
@@ -219,7 +218,7 @@ fn regulars(
         let place = Transform::from_xyz(x, 0.0, -s).with_rotation(Quat::from_rotation_y(facing_table((x, s), middle()).1));
         let spot = commands.spawn((Regular { seat, who }, place, Visibility::default())).id();
         let looks = Character::from_text(BOTS[usize::from(who) % BOTS.len()].1);
-        let person = rig::spawn(&mut commands, &mut meshes, &look.ink, &looks, spot, 0, None, false, true);
+        let person = rig::spawn(&mut commands, &look.ink, &looks, spot, 0, None, false, true);
         there.push((seat, who, person));
     }
     for (seat, _, person) in &*there {

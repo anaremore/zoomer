@@ -221,7 +221,7 @@ fn skull(m: &mut Shape, skin: Rgb) {
     }).collect()).collect();
     m.skin(&rows, |r, i| {
         let (a, y) = ((angle(i) + angle(i + 1)) / 2.0, (rows[r][i].y + rows[r + 1][i].y) / 2.0);
-        Some(if i > 0 && i < SIDES - 1 && deep(a, y) > 0.03 { MOUTH } else { skin })
+        Some(if i > 0 && i < SIDES - 1 && deep(a, y) > 0.12 { MOUTH } else { skin })
     });
     let (low, high) = (&rows[0], &rows[rows.len() - 1]);
     for i in 1..SIDES - 1 {
@@ -235,11 +235,13 @@ fn smile(kit: &mut Kit) {
     let skin = kit.skin;
     let lip = |a: f32, y: f32, out: f32| v(a.sin() * (0.121 + out), y, -a.cos() * (0.132 + out));
     let line = |y: f32, out: f32, r: f32| [-0.56, -0.36, -0.13, 0.13, 0.36, 0.56].map(|a: f32| (lip(a, y + a * a * 0.046, out), if a.abs() > 0.5 { r * 0.5 } else { r }));
-    roll(kit.head(), &line(0.1370, 0.004, 0.0048), 5, MOUTH);
+    // A chin that is drawn finely starts a little further out.
+    let out = if kit.fine { 0.0088 } else { 0.0025 };
+    roll(kit.head(), &line(0.1370, out, 0.0048), 5, MOUTH);
     let jaw = &mut kit.jaw;
     roll(jaw, &line(0.1255, 0.003, 0.0100), 7, mix(skin, 0xE07A55, 0.20));
     // As the head is there, and at its edges a little inside of it. On top it goes back into the mouth.
-    let rows: Vec<Vec<Vec3>> = [(0.052, -0.002), (0.066, 0.0008), (0.080, 0.0008), (0.096, 0.0008), (0.112, 0.0008), (0.128, 0.0), (0.124, -0.030)].iter().map(|&(y, out)| {
+    let rows: Vec<Vec<Vec3>> = [(0.052, -0.002), (0.066, 0.0012), (0.080, 0.0012), (0.096, 0.0012), (0.112, 0.0012), (0.128, 0.0), (0.124, -0.030)].iter().map(|&(y, out)| {
         (0..=14).map(|i| {
             let a = 0.62 - i as f32 / 14.0 * 1.24;
             let y = if y > 0.1 { y + (lips(a) - 0.1355) * (y - 0.1) / 0.028 } else { y };
@@ -305,7 +307,7 @@ pub fn beard(kit: &mut Kit, color: Rgb, streak: Rgb) {
         (0.90, 0.158), (1.06, 0.180), (1.16, 0.226), (1.30, 0.252), (1.60, 0.250),
     ];
     const LOW: [(f32, f32); 5] = [(0.0, -0.016), (0.4, -0.008), (0.8, 0.018), (1.2, 0.060), (1.6, 0.120)];
-    const THICK: [(f32, f32); 5] = [(0.0, 0.007), (0.7, 0.022), (1.1, 0.016), (1.3, 0.010), (1.6, 0.005)];
+    const THICK: [(f32, f32); 5] = [(0.0, 0.007), (0.7, 0.022), (1.1, 0.0175), (1.3, 0.010), (1.6, 0.005)];
     locks(&mut kit.jaw, (-1.44, 1.44), 28, 5, |a| (along(&LOW, a), along(&TOP, a), along(&THICK, a)), |row, i| {
         let middle = (i as f32 - 13.5).abs();
         // Widest halfway down, and brown again little by little to all sides.
@@ -346,18 +348,20 @@ fn tuft(m: &mut Shape, (from, r): (Vec3, f32), (to, end): (Vec3, f32), shade: f3
 /// Short on top, and a roll of curls in the neck that no hat gets hold of.
 pub fn nape(kit: &mut Kit, color: Rgb, _: Rgb) {
     if !kit.tucked {
-        super::heads::short(kit, dim(color, 0.80));
+        super::heads::short_to(kit, 0.45, dim(color, 0.80));
     }
     const LOW: [(f32, f32); 4] = [(1.70, 0.130), (2.0, 0.086), (2.4, 0.070), (PI, 0.066)];
-    const THICK: [(f32, f32); 4] = [(1.70, 0.006), (2.0, 0.012), (2.4, 0.015), (PI, 0.016)];
+    const THICK: [(f32, f32); 4] = [(1.70, 0.013), (2.0, 0.019), (2.4, 0.021), (PI, 0.021)];
     // Around the back it goes on from one side to the other.
     let top = if kit.low { 0.200 } else { 0.292 };
     let edge = |a: f32| (along(&LOW, a), top, along(&THICK, a));
+    let from = kit.head().count();
     locks(kit.head(), (1.74, TAU - 1.74), 22, 9, |a| edge(if a > PI { TAU - a } else { a }), |row, i| curly(color, 70, row, i));
+    super::heads::grow(kit, from);
     if !kit.low {
         // Without a cap that presses them down they stand out, or nobody would know them from short hair.
         let row = |n: usize, y: f32, r: f32, from: f32| (0..n).map(move |i| (from + (TAU - 2.0 * from) * i as f32 / (n - 1) as f32, y + if i % 2 == 0 { 0.006 } else { -0.006 }, r));
-        super::heads::balls(kit, row(9, 0.176, 0.028, 1.74).chain(row(9, 0.128, 0.031, 1.86)).chain(row(7, 0.080, 0.028, 2.06)), 0.006, color);
+        super::heads::balls(kit, row(9, 0.176, 0.028, 1.74).chain(row(9, 0.128, 0.0295, 1.86)).chain(row(7, 0.080, 0.028, 2.06)), 0.006, color);
     }
 }
 

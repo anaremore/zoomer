@@ -1239,13 +1239,15 @@ fn pages() -> Vec<Step> {
                 && settings(w).driver.pick(Slot::Skin).colors[0] == 8
         }),
         DOWN,
-        Check("down leaves the colors", |w| focus(w) == Some(Id::Part(Slot::Hair))),
+        Check("down leaves the colors", |w| focus(w) == Some(Id::Part(Slot::Shape))),
         Click(Id::Tint(Slot::Top, 1), 0.5),
         Release,
         Check("clicking a color changes it", |w| {
             let top = |c: &crate::people::Character| c.pick(Slot::Top).colors[1];
             top(&settings(w).driver) == top(&cast::look(0)) + 1
         }),
+        UP,
+        UP,
         UP,
         UP,
         UP,

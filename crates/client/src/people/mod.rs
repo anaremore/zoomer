@@ -69,12 +69,29 @@ impl Slot {
         Slot::Eyes,
     ];
 
+    /// As they stand below each other where one puts somebody together, from the head down.
+    pub const ROWS: [Slot; 13] = [
+        Slot::Body,
+        Slot::Skin,
+        Slot::Shape,
+        Slot::Eyes,
+        Slot::Hair,
+        Slot::Face,
+        Slot::Hat,
+        Slot::Glasses,
+        Slot::Top,
+        Slot::Bottoms,
+        Slot::Shoes,
+        Slot::Gloves,
+        Slot::Celebration,
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
             Slot::Body => "Body",
             Slot::Skin => "Skin",
             Slot::Hair => "Hair",
-            Slot::Face => "Face",
+            Slot::Face => "Beard",
             Slot::Hat => "Hat",
             Slot::Glasses => "Glasses",
             Slot::Top => "Top",
@@ -82,14 +99,18 @@ impl Slot {
             Slot::Shoes => "Shoes",
             Slot::Gloves => "Gloves",
             Slot::Celebration => "Celebration",
-            Slot::Shape => "Shape",
+            Slot::Shape => "Face",
             Slot::Eyes => "Eyes",
         }
     }
 
-    /// As written in the settings file.
+    /// As written in the settings file, where the names from before there were face shapes stay.
     fn key(self) -> String {
-        self.name().to_lowercase()
+        match self {
+            Slot::Face => "face".into(),
+            Slot::Shape => "shape".into(),
+            _ => self.name().to_lowercase(),
+        }
     }
 
     pub fn parts(self) -> &'static [Part] {

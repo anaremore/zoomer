@@ -591,6 +591,34 @@ fn nothing_flickers_on_people() {
     look_at_all(jobs);
 }
 
+/// The heads of those one looks at from close by, which are others than those in a crowd, two things at a time.
+#[test]
+#[ignore = "by hand, after changes to what things look like"]
+fn nothing_flickers_on_heads() {
+    let mut jobs: Vec<Job> = Vec::new();
+    let worn = [Slot::Shape, Slot::Eyes, Slot::Hair, Slot::Face, Slot::Hat, Slot::Glasses];
+    // Whoever has a belly has a rounder head, too.
+    for body in [cast::look(0), cast::look(6)].map(|it| it.pick(Slot::Body).part) {
+        for (n, a) in worn.into_iter().enumerate() {
+            for b in worn.into_iter().skip(n + 1) {
+                for i in 0..a.parts().len() as u8 {
+                    jobs.push(Box::new(move || {
+                        (0..b.parts().len() as u8).map(|k| {
+                            let mut who = Character::from_text("");
+                            for (slot, part) in [(Slot::Body, body), (a, i), (b, k)] {
+                                who.wear_part(slot, part);
+                            }
+                            let name = [(Slot::Body, body), (a, i), (b, k)].map(|(slot, part)| slot.parts()[part as usize].key).join(" ");
+                            look(&name, &parts::handy(&who).1[rig::Joint::Head as usize], &Eyes::Around, 0.06)
+                        }).sum()
+                    }));
+                }
+            }
+        }
+    }
+    look_at_all(jobs);
+}
+
 /// The clothes of those one looks at from close by, two things at a time.
 #[test]
 #[ignore = "by hand, after changes to what things look like"]

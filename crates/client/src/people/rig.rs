@@ -4,11 +4,16 @@
 //! People stand at the origin with their feet on y = 0 and face -z, like the cars.
 //! Every limb is drawn hanging down from its own joint.
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::{collections::VecDeque, sync::atomic::{AtomicBool, Ordering::Relaxed}};
 
-use bevy::{camera::visibility::RenderLayers, prelude::*};
+use bevy::{
+    camera::visibility::RenderLayers,
+    prelude::*,
+    tasks::{Task, block_on, poll_once},
+};
 
-use super::{Character, Slot, glasses::Living, heads, parts};
+use super::{Character, Slot, glasses::Living, fine::Shows, heads, parts};
+use crate::art::Shape;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Joint {
@@ -479,7 +484,112 @@ struct Jaw(Entity, f32);
 #[derive(Component)]
 pub struct Limb(pub Entity, pub Joint);
 
+/// What is to be made of somebody.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Order {
+    /// All their limbs, their jaw, and what moves on their glasses.
+    Whole { near: bool, indoors: bool },
+    /// Their hands with fingers, for all that they show, and how closely those go around what they hold.
+    Hands { snug: f32 },
+}
+
+impl Order {
+    fn count(self, it: &Character) -> usize {
+        match self {
+            Order::Whole { .. } => JOINTS + 1 + it.part(Slot::Glasses).living.map_or(0, |l| l.count),
+            Order::Hands { .. } => 2 * Shows::ALL.len(),
+        }
+    }
+
+    fn make(self, it: &Character) -> Vec<Shape> {
+        let (near, indoors) = match self {
+            Order::Whole { near, indoors } => (near, indoors),
+            Order::Hands { snug } => {
+                let hands = parts::hands(it, snug).into_iter().flatten().flatten();
+                return hands.map(|mut hand| std::mem::take(hand.brighten())).collect();
+            }
+        };
+        let (_, mut limbs, jaw) = if near {
+            parts::speaking(it)
+        } else {
+            let (frame, limbs) = parts::build(it);
+            (frame, limbs, Shape::new())
+        };
+        if indoors {
+            let head = &mut limbs[Head as usize];
+            let (top, skull) = (head.bounds().1.y, 0.37);
+            if top > HEADROOM {
+                head.lower(skull, (HEADROOM - skull) / (top - skull));
+            }
+        }
+        let lively = it.part(Slot::Glasses).living.into_iter().flat_map(|living| (0..living.count).map(|i| {
+            let mut piece = Shape::new();
+            (living.draw)(i, &mut piece, it.paint(Slot::Glasses, 0), it.paint(Slot::Glasses, 1));
+            piece
+        }));
+        let mut all: Vec<_> = limbs.into_iter().chain([jaw]).chain(lively).collect();
+        if indoors {
+            all.iter_mut().for_each(|shape| _ = shape.brighten());
+        }
+        all
+    }
+}
+
+/// Everybody is made on another thread, and is there a moment later: some take longer than a picture may. Whoever was made
+/// lately is kept, so that nobody vanishes for that moment when their car changes, and so that twins share what they are.
+#[derive(Resource, Default)]
+pub struct Wardrobe {
+    kept: VecDeque<(Character, Order, Vec<Handle<Mesh>>)>,
+    work: Vec<Task<Vec<(Handle<Mesh>, Mesh)>>>,
+}
+
+impl Wardrobe {
+    const MOST: usize = 24;
+
+    /// Whether somebody is still being made.
+    pub fn is_busy(&self) -> bool {
+        !self.work.is_empty()
+    }
+}
+
+/// What somebody looks like, for what is there already to wear it.
+pub fn made(world: &mut World, it: &Character, order: Order) -> Vec<Handle<Mesh>> {
+    world.init_resource::<Wardrobe>();
+    let mut wardrobe = world.resource_mut::<Wardrobe>();
+    if let Some(at) = wardrobe.kept.iter().position(|k| k.0 == *it && k.1 == order) {
+        let found = wardrobe.kept.remove(at).unwrap();
+        let handles = found.2.clone();
+        wardrobe.kept.push_front(found);
+        return handles;
+    }
+    let meshes = world.resource::<Assets<Mesh>>();
+    let handles: Vec<_> = (0..order.count(it)).map(|_| meshes.reserve_handle()).collect();
+    let (who, to) = (*it, handles.clone());
+    let task = crate::exact::aside(async move { to.into_iter().zip(order.make(&who).iter().map(Shape::build)).collect() });
+    let mut wardrobe = world.resource_mut::<Wardrobe>();
+    wardrobe.work.push(task);
+    wardrobe.kept.push_front((*it, order, handles.clone()));
+    wardrobe.kept.truncate(Wardrobe::MOST);
+    handles
+}
+
+fn hand_out(mut wardrobe: ResMut<Wardrobe>, mut meshes: ResMut<Assets<Mesh>>) {
+    if wardrobe.work.is_empty() {
+        return;
+    }
+    wardrobe.work.retain_mut(|task| {
+        let Some(done) = block_on(poll_once(task)) else { return true };
+        for (handle, mesh) in done {
+            // Whoever it was for may be gone.
+            _ = meshes.insert(&handle, mesh);
+        }
+        false
+    });
+}
+
 pub fn plugin(app: &mut App) {
+    app.init_resource::<Wardrobe>();
+    app.add_systems(PostUpdate, hand_out.before(bevy::camera::visibility::VisibilitySystems::CalculateBounds));
     app.add_systems(PostUpdate, (move_limbs, liven, talk).before(TransformSystems::Propagate));
 }
 
@@ -518,7 +628,6 @@ fn talk(time: Res<Time>, people: Query<&Person>, mut jaws: Query<(&mut Jaw, &mut
 /// can open their mouth, see `parts::speaking`.
 pub fn spawn<M: Material>(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
     ink: &Handle<M>,
     it: &Character,
     parent: Entity,
@@ -527,12 +636,7 @@ pub fn spawn<M: Material>(
     indoors: bool,
     near: bool,
 ) -> Entity {
-    let (frame, mut limbs, mut jaw) = if near {
-        parts::speaking(it)
-    } else {
-        let (frame, limbs) = parts::build(it);
-        (frame, limbs, crate::art::Shape::new())
-    };
+    let frame = parts::frame(it);
     let pose = pose.unwrap_or_default();
     let person = commands
         .spawn((
@@ -542,57 +646,52 @@ pub fn spawn<M: Material>(
             ChildOf(parent),
         ))
         .id();
-    if indoors {
-        for limb in &mut limbs {
-            limb.brighten();
-        }
-        jaw.brighten();
-        let head = &mut limbs[Head as usize];
-        let (top, skull) = (head.bounds().1.y, 0.37);
-        if top > HEADROOM {
-            head.lower(skull, (HEADROOM - skull) / (top - skull));
-        }
-    }
+    let mut worn = Vec::new();
     let mut joints = [person; JOINTS];
     for joint in Joint::ALL {
         joints[joint as usize] = commands
             .spawn((
                 Limb(person, joint),
-                Mesh3d(meshes.add(limbs[joint as usize].build())),
                 MeshMaterial3d(ink.clone()),
                 pose.place(&frame, joint),
                 RenderLayers::layer(layer),
                 ChildOf(joint.parent().map_or(person, |p| joints[p as usize])),
             ))
             .id();
+        worn.push((joint as usize, joints[joint as usize]));
     }
-    if jaw.count() > 0 {
-        commands.spawn((
+    if near {
+        let jaw = commands.spawn((
             Jaw(person, 0.0),
-            Mesh3d(meshes.add(jaw.build())),
             MeshMaterial3d(ink.clone()),
             heads::talking(0.0),
             RenderLayers::layer(layer),
             ChildOf(joints[Head as usize]),
-        ));
+        )).id();
+        worn.push((JOINTS, jaw));
     }
     if let Some(living) = it.part(Slot::Glasses).living {
         for i in 0..living.count {
-            let mut piece = crate::art::Shape::new();
-            (living.draw)(i, &mut piece, it.paint(Slot::Glasses, 0), it.paint(Slot::Glasses, 1));
-            if indoors {
-                piece.brighten();
-            }
-            commands.spawn((
+            let piece = commands.spawn((
                 Lively(person, living, i),
-                Mesh3d(meshes.add(piece.build())),
                 MeshMaterial3d(ink.clone()),
                 (living.place)(i, 0.0, 0.0, 0.0),
                 RenderLayers::layer(layer),
                 ChildOf(joints[Head as usize]),
-            ));
+            )).id();
+            worn.push((JOINTS + 1 + i, piece));
         }
     }
+    let who = *it;
+    commands.queue(move |world: &mut World| {
+        let all = made(world, &who, Order::Whole { near, indoors });
+        for (i, on) in worn {
+            // They may be gone again already.
+            if let Ok(mut on) = world.get_entity_mut(on) {
+                on.insert(Mesh3d(all[i].clone()));
+            }
+        }
+    });
     person
 }
 

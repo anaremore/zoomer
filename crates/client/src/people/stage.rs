@@ -92,11 +92,11 @@ fn show(
     settings: Res<Settings>,
     screen: Res<State<Screen>>,
     menu: Res<Menu>,
-    mut meshes: ResMut<Assets<Mesh>>,
+    wardrobe: Res<rig::Wardrobe>,
     booth: Single<(&mut Camera, &mut Transform), (With<Booth>, Without<Floor>)>,
     mut floor: Single<(Entity, &mut Transform, &MeshMaterial3d<Ink>), With<Floor>>,
     mut people: Query<&mut Person>,
-    mut shown: Local<Option<(Character, Entity)>>,
+    (mut shown, mut leaving): (Local<Option<(Character, Entity)>>, Local<Option<Entity>>),
     mut since: Local<f32>,
     groove: Res<crate::epic::Groove>,
     mut dance: Local<Option<f32>>,
@@ -130,12 +130,19 @@ fn show(
         *dance = None;
         // Carries on with what they were doing in the new clothes.
         let old = shown.and_then(|(_, old)| people.get(old).ok()).map(|p| p.pose);
+        // Whoever was there stays until the next one is ready, so that nobody blinks.
         if let Some((_, old)) = *shown {
-            commands.entity(old).despawn();
+            let gone = if wardrobe.is_busy() && leaving.is_some() { Some(old) } else { leaving.replace(old) };
+            if let Some(gone) = gone {
+                commands.entity(gone).despawn();
+            }
         }
-        let person = rig::spawn(&mut commands, &mut meshes, &ink.0, &who, *floor, LAYER, old, false, true);
+        let person = rig::spawn(&mut commands, &ink.0, &who, *floor, LAYER, old, false, true);
         *shown = Some((who, person));
         return;
+    }
+    if let Some(old) = leaving.take_if(|_| !wardrobe.is_busy()) {
+        commands.entity(old).despawn();
     }
     // Mostly from the front, where there is most to see.
     turned.rotation = Quat::from_rotation_y(3.14 + (time.elapsed_secs() * 0.45).sin() * 0.8);

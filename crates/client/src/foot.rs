@@ -614,7 +614,6 @@ fn figures(
     // Missing when only the menus are tried, without a network.
     (look, haze, controls, voice): (Res<Look>, Option<Res<Haze>>, Option<Res<Controls>>, Option<Res<crate::voice::Voice>>),
     time: Res<Time<Real>>,
-    mut meshes: ResMut<Assets<Mesh>>,
     mut people: Query<&mut Person>,
     mut places: Query<&mut Transform>,
     mut drawn: Local<HashMap<Key, Figure>>,
@@ -649,9 +648,9 @@ fn figures(
         let figure = drawn.entry(seen.key).or_insert_with(|| {
             let spot = commands.spawn((ground, Visibility::default())).id();
             let person = if let Some(haze) = haze.as_ref().filter(|_| seen.ghost) {
-                rig::spawn(&mut commands, &mut meshes, &haze.0, &seen.who, spot, 0, None, false, true)
+                rig::spawn(&mut commands, &haze.0, &seen.who, spot, 0, None, false, true)
             } else {
-                rig::spawn(&mut commands, &mut meshes, &look.ink, &seen.who, spot, 0, None, false, true)
+                rig::spawn(&mut commands, &look.ink, &seen.who, spot, 0, None, false, true)
             };
             let place = Transform::IDENTITY;
             Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true, before: None, mends: false, unseen: false, aside: false, right: false, wet: 0.0 }

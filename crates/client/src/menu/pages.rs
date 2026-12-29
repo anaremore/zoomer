@@ -676,7 +676,7 @@ fn driver(settings: &Settings, before: Option<crate::people::Character>, rows: R
     let who = &settings.driver;
     let person = &cast::CAST[who.voice as usize];
     let own = cast::ready_made(who).is_none();
-    let slots = Slot::ALL.map(|slot| {
+    let slots = Slot::ROWS.map(|slot| {
         let part = who.part(slot);
         let mut row = rows.choice(Id::Part(slot), slot.name(), part.name);
         row.node.height = px(41);

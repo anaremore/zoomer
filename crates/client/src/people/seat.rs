@@ -1598,7 +1598,7 @@ pub fn spawn_within<M: Material>(
     let mut room = Shape::new();
     room.add(&garage::cabin(cabin, trim::paint(wear, cabin.paint), &Weight::of(&seat, &frame)), Transform::from_translation(garage::fit(kind).eye));
     let inside = commands.spawn((cabin.frame(), Visibility::default(), Mesh3d(meshes.add(room.build())), MeshMaterial3d(ink.clone()), ChildOf(car))).id();
-    spawn_person(commands, meshes, ink, kind, who, seat, true, inside, 0);
+    spawn_person(commands, ink, kind, who, seat, true, inside, 0);
     spawn_moving(commands, meshes, ink, cabin, &seat, inside, 0);
     inside
 }
@@ -1776,7 +1776,7 @@ pub fn spawn_driver<M: Material>(
 ) -> Entity {
     let seat = out_there(cabin, who);
     let inside = spawn_inside(commands, meshes, ink, (cabin, paint), (&seat, who), (plate, wear), car, layer);
-    spawn_person(commands, meshes, ink, cabin.kind, who, seat, true, inside, layer);
+    spawn_person(commands, ink, cabin.kind, who, seat, true, inside, layer);
     spawn_moving(commands, meshes, ink, cabin, &seat, inside, layer);
     inside
 }
@@ -1811,7 +1811,6 @@ fn spawn_inside<M: Material>(
 
 fn spawn_person<M: Material>(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
     ink: &Handle<M>,
     kind: CarKind,
     who: &Character,
@@ -1820,12 +1819,20 @@ fn spawn_person<M: Material>(
     inside: Entity,
     layer: usize,
 ) -> Entity {
-    let person = rig::spawn(commands, meshes, ink, who, inside, layer, Some(seat.pose), true, near);
+    let person = rig::spawn(commands, ink, who, inside, layer, Some(seat.pose), true, near);
     commands.entity(person).insert(seat.place);
-    let hands = parts::hands(who, seat.snug(&parts::frame(who))).filter(|_| seat.fingers).map(|all| Hands {
-        looks: all.map(|two| two.map(|mut hand| meshes.add(hand.brighten().build()))),
-        shows: [Shows::Open; 2],
-    });
+    let snug = seat.snug(&parts::frame(who));
+    let hands = (seat.fingers && parts::has_fingers(who)).then(|| Hands { looks: default(), shows: [Shows::Open; 2] });
+    if hands.is_some() {
+        let who = *who;
+        commands.queue(move |world: &mut World| {
+            let all = rig::made(world, &who, rig::Order::Hands { snug });
+            let hands = world.get_mut::<Driver>(inside).and_then(|driver| Some(driver.into_inner().hands.as_mut()?));
+            if let Some(hands) = hands {
+                hands.looks = std::array::from_fn(|i| std::array::from_fn(|k| all[i * 2 + k].clone()));
+            }
+        });
+    }
     commands
         .entity(inside)
         .insert(Driver {
@@ -1847,7 +1854,7 @@ pub fn spawn_stranger<M: Material>(
 ) -> (Entity, Entity) {
     let seat = sitting(car.0, who, false);
     let inside = spawn_inside(commands, meshes, ink, (car.0.into(), car.1), (&seat, who), (plate, Wear::default()), on, 0);
-    let person = spawn_person(commands, meshes, ink, car.0, who, seat, false, inside, 0);
+    let person = spawn_person(commands, ink, car.0, who, seat, false, inside, 0);
     (inside, person)
 }
 

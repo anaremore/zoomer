@@ -62,7 +62,7 @@ fn plate(m: &mut Shape, outline: &[Vec2], place: Transform, thick: f32, color: R
 /// How far down glasses move, and what is left of their size, so that they reach no higher
 /// than the peak of a cap. `top` is how high they would like to be.
 fn under_a_hat(kit: &Kit, top: f32) -> (f32, f32) {
-    let over = if kit.tucked { (top - 0.268).max(0.0) } else { 0.0 };
+    let over = if kit.tucked { (top - 0.264).max(0.0) } else { 0.0 };
     let down = over.min(0.018);
     (down, 1.0 - (over - down) / (top - EYE.1))
 }
@@ -157,7 +157,7 @@ pub fn shield(kit: &mut Kit, frame: Rgb, lens: Rgb) {
     let rows = [row(0.250, 0.010, 0.0), row(0.255, 0.018, 0.0), row(0.269, 0.014, 0.0), row(0.271, 0.0, 0.0)];
     m.skin(&rows, |_, _| Some(frame));
     for side in [-1.0, 1.0] {
-        m.cube(v(side * 0.139, 0.240, -0.035), v(0.014, 0.036, 0.13), frame);
+        m.cube(v(side * 0.139, 0.243, -0.035), v(0.014, 0.036, 0.13), frame);
     }
 }
 
@@ -184,7 +184,7 @@ pub fn pixels(kit: &mut Kit, frame: Rgb, shine: Rgb) {
         }
     }
     for side in [-1.0, 1.0] {
-        m.cube(v(side * 0.136, 0.258, -0.075), v(0.014, 0.018, 0.19), frame);
+        m.cube(v(side * 0.140, 0.258, -0.075), v(0.014, 0.018, 0.19), frame);
     }
 }
 
@@ -223,7 +223,7 @@ pub fn disguise(kit: &mut Kit, frame: Rgb, hair: Rgb) {
         // And a moustache to go with them.
         for i in 0..4 {
             let t = i as f32 / 3.0;
-            m.sphere(v(side * (0.012 + t * 0.062), 0.146 - t * t * 0.022, -0.160 + t * 0.018), v(0.021, 0.018 - t * 0.007, 0.018), (4, 6), |_, _| hair);
+            m.sphere(v(side * (0.012 + t * 0.062), 0.146 - t * t * 0.022, -0.162 + t * 0.018), v(0.021, 0.018 - t * 0.007, 0.018), (4, 6), |_, _| hair);
         }
         m.sphere(v(side * 0.019, 0.176, -0.182), v(0.017, 0.015, 0.018), (4, 7), |_, _| skin);
     }
@@ -285,7 +285,7 @@ pub fn loud_frame(kit: &mut Kit, frame: Rgb, _: Rgb) {
     m.block((0.164, 0.271), (0.138, -0.190, -0.118), (0.138, -0.190, -0.118), frame);
     m.cube(v(0.0, 0.2175, -0.1905), v(0.256, 0.092, 0.004), 0x1D1830);
     for side in [-1.0, 1.0] {
-        m.cube(v(side * 0.137, 0.246, -0.055), v(0.014, 0.034, 0.15), frame);
+        m.cube(v(side * 0.141, 0.246, -0.055), v(0.014, 0.034, 0.15), frame);
     }
 }
 
