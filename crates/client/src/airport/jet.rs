@@ -33,7 +33,7 @@ pub fn clock(w: &World) -> (u32, f32) {
     (w.beat(whole as u32), steps - whole)
 }
 
-/// Seconds since each of the two jets touched down. One of them is always far away, and they take turns. Each stays
+/// Seconds since each of the two jets came down to the runway. One of them is always far away, and they take turns. Each stays
 /// the same one until it is out of sight.
 pub fn times(w: &World) -> [f32; 2] {
     let (tick, part) = clock(w);
@@ -45,12 +45,19 @@ pub fn times(w: &World) -> [f32; 2] {
     if landed.rem_euclid(2) == 0 { [t, other] } else { [other, t] }
 }
 
-/// The whole plane so many seconds after it touched down. Always on the line of the runway, also where that has not
+/// It never quite lands. For the rules its wheels roll on the runway; here they stay so far above it, those of the nose more.
+/// That is lower than any car, so whatever they touch there they touch here. A ball is sent off by the air under it.
+const SKIMS: (f32, f32) = (0.62, 0.90);
+
+/// The whole plane so many seconds after it came down to the runway. Always on the line of that, also where it has not
 /// begun yet.
 pub fn place(t: f32) -> Transform {
     let [main, _, nose] = wheels(t);
-    let up = ((nose.y - main.y) / NOSE).asin();
-    there(0.0, 0.0, LIFTS_OFF) * Transform::from_xyz(0.0, main.y, LIFTS_OFF - main.s).with_rotation(Quat::from_rotation_x(up))
+    // Comes to `least` without a jerk, and is not very steady there.
+    let over = |y: f32, least: f32| least + ((y - least) + ((y - least).powi(2) + 0.3).sqrt()) / 2.0;
+    let (low, front) = (over(main.y, SKIMS.0) + 0.05 * (t * 2.3).sin(), over(nose.y, SKIMS.1) + 0.05 * (t * 2.9).sin());
+    let turn = Quat::from_rotation_x(((front - low) / NOSE).asin()) * Quat::from_rotation_z(0.018 * (t * 1.9).sin());
+    there(0.0, 0.0, LIFTS_OFF) * Transform::from_xyz(0.0, low, LIFTS_OFF - main.s).with_rotation(turn)
 }
 
 /// How high a camera may be here without being in the belly or in an engine. It comes down before they arrive.
@@ -163,7 +170,7 @@ const BODY: [(f32, f32, f32); 17] = [
     (23.0, THICK, 0.0), (32.0, THICK, 0.05), (35.0, 2.45, 0.28), (38.0, 2.05, 0.72), (40.5, 1.5, 1.22), (42.6, 0.85, 1.62), (43.6, 0.42, 1.8), (44.0, 0.0, 1.85),
 ];
 
-/// The jet that lands, and the only one that is not sure how. Without further ado it would be taken for a real one.
+/// The jet that tries to land, and the only one that is not sure how. Without further ado it would be taken for a real one.
 pub fn jet() -> Shape {
     let mut m = plane(Airline::Mulligan, "STUDENT PILOT");
     // A sign on its roof, as on every car one learns to drive in.

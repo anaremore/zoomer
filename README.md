@@ -86,7 +86,7 @@ No clock and no finish line. Park, show what you drive, and walk around with you
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/pictures/movie-studio.jpg" width="100%" alt="The foot of a giant mole comes down on the road in front of the car"><br><b>Movie Studio</b><br>One film set after the other, and all of them are filming.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/final-approach.jpg" width="100%" alt="A jet touches down on the runway right behind a car"><br><b>Final Approach</b><br>Through an airport and onto the runway. It is in use.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/final-approach.jpg" width="100%" alt="A jet skims over the runway right behind a car"><br><b>Final Approach</b><br>Through an airport and onto the runway. It is in use.</td>
   </tr>
   <tr>
     <td colspan="2" align="center"><img src="docs/pictures/rain.jpg" width="50%" alt="Rain, gray sky and spray behind the car"><br><b>Any of them in the rain</b><br>Less grip. More to look at.</td>

@@ -38,8 +38,8 @@ pub const BELT: (f32, f32) = (520.0, 808.0);
 pub const SLATS: f32 = 12.0;
 /// Where the engine on test blows across the road.
 pub const BLAST: (f32, f32) = (1120.0, 1160.0);
-/// The step of a round at which the jet touches down. Most cars get to the runway in a race just before or after
-/// that: see `examples/bots.rs`.
+/// The step of a round at which the jet touches down. The client shows it a little above the runway all along, lower than
+/// any car is high. Most cars get to the runway in a race just before or after that: see `examples/bots.rs`.
 pub const LANDS: u32 = 14 * TICK_RATE;
 /// Where its main wheels do that, where they lift off again, and how fast it rolls (m/s).
 pub const TOUCHDOWN: f32 = 2320.0;

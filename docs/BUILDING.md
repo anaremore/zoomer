@@ -117,7 +117,7 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 - Final Approach: the belt and its suitcases, the wind of the engine, the jet and its wheels, the ramps and the roofs are the
   tables at the top of `crates/sim/src/airport.rs`. All of it depends on nothing but the steps since the
   green light (`World::beat`), in a round of 24 s, so that a ranked round alone and a match meet the same jet. `LANDS` says
-  when the jet touches down, and `cargo run --release -p sim --example bots -- 20 coupe airport race` tells how many bots see it from
+  when the jet is down (the client draws it a little above the runway, see `SKIMS`), and `cargo run --release -p sim --example bots -- 20 coupe airport race` tells how many bots see it from
   close by. Without `race` it compares their strokes with par. Traffic keeps to the outer lanes. Its look is in
   `crates/client/src/airport`: `mod.rs` has the light, from before sunrise to the morning behind the cargo plane, `hall.rs`, `apron.rs`,
   `hull.rs` and `runway.rs` the places, `jet.rs` the planes and `shows.rs` what moves and is heard.

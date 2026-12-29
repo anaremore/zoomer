@@ -113,7 +113,7 @@ fn numbers() -> Shape {
     write(&mut words, Face::Road, "18", Vec3::ZERO, 7.4, 6.4, LINE);
     // Long, as whoever reads it is low and fast.
     m.add(&words, there(0.0, PAINT, 2272.0) * Transform::from_rotation(Quat::from_rotation_x(-FRAC_PI_2)).with_scale(v(1.45, 3.6, 1.0)));
-    // It has landed here before. More than once each time.
+    // Others have landed here. More than once each time.
     for (s, long) in [(TOUCHDOWN + 4.0, 26.0), (TOUCHDOWN + 41.0, 14.0), (TOUCHDOWN + 64.0, 9.0)] {
         for x in [-1.98, -1.42, 1.42, 1.98] {
             let p = |x: f32, s: f32| at(ROAD, x, PAINT + 0.014, s);

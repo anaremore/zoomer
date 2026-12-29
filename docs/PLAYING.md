@@ -79,12 +79,13 @@ and nervous, and pays the least, because nobody takes it seriously.
 
 ## The jet on Final Approach
 
-The last 800 m of this course are a runway, and a jet lands on it every 24 seconds. It comes from behind.
+The last 800 m of this course are a runway, and every 24 seconds a jet tries to land on it. It comes from behind,
+skims over the runway without ever touching it, and climbs away again.
 
 - **Where it is:** only in the hatched middle. The outer lanes are always safe, but they have the traffic.
 - **How you know:** a call on the screen, its noise, its shadow, and pale blue lamps beside the hatching that light up ahead of it.
 - **If a wheel touches you:** it pushes you aside, and if you were slower than the jet it takes you along. It never wrecks a car. A
-  ball that it touches flies on down the runway.
+  ball that it goes over flies on down the runway.
 
 Before that, the belt in the baggage hall carries cars and balls along the middle, and the suitcases on it are in the way. On the
 apron a jet engine blows across the road from the left every 12 seconds. It moves a ball in the air a lot more than a car.
@@ -110,7 +111,7 @@ them. You earn points in every mode, for driving close and for doing well at wha
 - **Mini Golf at Putt Palace:** holes in one, strokes under par, putts that went off a wall, and sending somebody else's ball away.
 - **Getaway:** the robber for swapping cars unseen, slipping away and every bag that gets out; the police for being
   there at the arrest, for closing in from two sides and for loot that falls out.
-- **Final Approach:** passing a suitcase on the belt closely, and being between the wheels of the jet when it lifts off.
+- **Final Approach:** passing a suitcase on the belt closely, and being between the wheels of the jet when it climbs away.
 - **Cut Up:** near misses and cuts, times your combo. A touch ends the combo. The third touch of a car or wall sets your
   points back to zero, but the best stretch of the run still counts. A crash ends the run. With friends: whoever goes
   through the same gap within four seconds of each other gets extra points, both of them. Every lap of 4 km is another

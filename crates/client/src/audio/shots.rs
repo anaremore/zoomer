@@ -673,7 +673,7 @@ pub fn squeal() -> Shot {
     ])
 }
 
-/// A jet comes in low from behind, passes and climbs away. It is loudest when it touches down, four seconds in.
+/// A jet comes in low from behind, passes and climbs away. It is loudest when it is lowest, four seconds in.
 pub fn jet() -> Shot {
     Shot::new([
         noise(0.62, 80.0, 0.6, 1.0).slide(170.0, 2.6).attack(3.8),
@@ -686,15 +686,21 @@ pub fn jet() -> Shot {
     .important(0.2)
 }
 
-/// Eight tires that stood still a moment ago, all at once.
-pub fn touchdown() -> Shot {
-    let chirp = |amp, freq: f32, at| warm(amp, freq, 0.09).slide(freq * 0.72, 0.10).at(at).attack(0.012);
+/// A jet goes by a few meters above: all the air comes at once.
+pub fn skims() -> Shot {
     Shot::new([
-        chirp(0.13, 1180.0, 0.0),
-        chirp(0.10, 1420.0, 0.07),
-        noise(0.34, 2300.0, 2.6, 0.13).slide(1500.0, 0.12).attack(0.01),
-        noise(0.26, 420.0, 0.7, 0.22).at(0.03).attack(0.02),
-        tone(0.30, 78.0, 0.16).slide(42.0, 0.08).at(0.05),
+        noise(0.36, 900.0, 0.7, 0.30).slide(240.0, 0.35).attack(0.09),
+        noise(0.30, 180.0, 0.6, 0.45).slide(90.0, 0.5).attack(0.10),
+        tone(0.28, 66.0, 0.30).slide(40.0, 0.25).attack(0.06),
+    ])
+}
+
+/// Its pilot thinks better of it, and gives it all there is.
+pub fn climbs() -> Shot {
+    Shot::new([
+        noise(0.34, 150.0, 0.6, 1.0).slide(420.0, 1.2).attack(0.9),
+        noise(0.16, 700.0, 0.7, 0.8).slide(1700.0, 1.2).attack(1.0),
+        warm(0.035, 520.0, 0.8).slide(1150.0, 1.2).attack(0.8),
     ])
 }
 

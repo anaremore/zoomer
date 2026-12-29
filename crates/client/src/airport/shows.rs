@@ -257,6 +257,10 @@ const BEHIND: &str = "TRAFFIC BEHIND YOU\nIT HAS WINGS";
 const CALLED: (f32, f32) = (2050.0, 2650.0);
 const COMES: (f32, f32) = (-4.0, -3.0);
 
+/// It blows up dust every so many meters, and gives up so many seconds after it came down.
+const DUSTS: f32 = 9.0;
+const GIVES_UP: f32 = 3.3;
+
 /// Whether the jet can still catch somebody here who goes on like this, so many seconds after it touches down. It is about
 /// as high as a car when it is a hundred meters past where it lifts off.
 fn catches(t: f32, (here, fast): (f32, f32)) -> bool {
@@ -396,7 +400,7 @@ pub fn warn(
         }
     }
 
-    // The jet: heard before it is seen, and it leaves smoke where it touches down.
+    // The jet: heard before it is seen. It never touches down, but blows up dust along the runway.
     let (then, t) = (since_touch(old), since_touch(beat));
     let crosses = |at: f32| then < at && t >= at;
     let away = here - here.clamp(TOUCHDOWN - 120.0, LIFTS_OFF + 180.0);
@@ -404,13 +408,21 @@ pub fn warn(
         play.write(Play(shots::jet().placed(side(0.0, 0.0), faint(away, 130.0))));
     }
     let mut shake = 0.0;
-    if crosses(0.0) && (TOUCHDOWN - here).abs() < 400.0 {
-        let away = TOUCHDOWN - here;
-        play.write(Play(shots::touchdown().placed(side(0.0, away), faint(away, 80.0))));
-        shake = 0.4 * (1.0 - away.abs() / 90.0);
+    let main = |t: f32| TOUCHDOWN + ROLLS * t;
+    let over = main(t) > TOUCHDOWN - 40.0 && main(t) < LIFTS_OFF + 40.0;
+    if over && (main(t) - here).abs() < 160.0 && (main(then) / DUSTS).floor() != (main(t) / DUSTS).floor() {
         for x in [-TRACK, TRACK] {
-            dust(&mut air, there(x, 0.0, TOUCHDOWN), Vec2::new(0.7, 1.8), 14, 0xDADCE4);
+            dust(&mut air, there(x, 0.0, main(t) - 4.0), Vec2::new(0.9, 2.2), 3, 0xDADCE4);
         }
+    }
+    // It goes right over whoever is here.
+    if over && main(then) < here && main(t) >= here {
+        play.write(Play(shots::skims().placed(side(0.0, 0.0), 1.0)));
+        shake = 0.35;
+    }
+    if crosses(GIVES_UP) && (main(t) - here).abs() < 400.0 {
+        let away = main(t) - here;
+        play.write(Play(shots::climbs().placed(side(0.0, away), faint(away, 110.0))));
     }
 
     let fast = if w.foot.is_none() { w.car.velocity_s() } else { 0.0 };
