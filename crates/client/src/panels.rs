@@ -169,7 +169,12 @@ pub fn perch(cabin: impl Into<Cabin>) -> (Vec3, f32) {
     let kind = cabin.kind;
     match (kind, look(cabin).family) {
         // The hood of a lowrider begins closer, and is higher than what is under it.
-        _ if matches!(cabin.make, Make::Lowrider(_)) => (v(0.54, DECK, -0.80), 1.0),
+        _ if matches!(cabin.make, Make::Lowrider(_)) => (v(0.54, -0.203, -0.80), 1.0),
+        // Beside the tree, the clipboard and the monitor, or they would hide half of it.
+        _ if matches!(cabin.make, Make::Saloon | Make::Hatchback | Make::Crew | Make::Camper) => (v(0.76, DECK, -1.00), 1.15),
+        _ if cabin.make == Make::Cart => (v(0.68, DECK, -1.00), 1.15),
+        // The same for its clock.
+        (CarKind::Woodie, _) => (v(0.70, DECK, -1.00), 1.15),
         // Its mirror balls hang in front of the usual place.
         (CarKind::ShotCaller, _) => (v(0.40, DECK, -1.00), 1.15),
         // Its hood is as high as the dashboard.
@@ -610,10 +615,8 @@ fn paper(size: Vec2, board: Rgb, lines: i32) -> Shape {
 /// The one thing in here that nobody ordered with the car.
 fn keepsake(m: &mut Shape, cabin: Cabin, paint: Rgb) {
     let kind = match cabin.make {
-        // The same switches as in the car that all of them would like to be.
-        Make::Lowrider(_) => CarKind::ShotCaller,
         // Something else is what one remembers of these.
-        Make::Wagon | Make::Limousine | Make::Stunt | Make::Crew | Make::Cases => return,
+        Make::Wagon | Make::Limousine | Make::Stunt | Make::Crew | Make::Cases | Make::Lowrider(_) => return,
         _ => cabin.kind,
     };
     let shell = look(cabin).shell;
@@ -756,15 +759,6 @@ fn keepsake(m: &mut Shape, cabin: Cabin, paint: Rgb) {
                 it.sphere(tip, Vec3::splat(0.0078), (5, 7), |_, _| CHROME);
             }
             (v(0.320, -0.202, -0.705), 0.0)
-        }
-        CarKind::Woodie => {
-            // When the next wave is due, more or less.
-            it.cube(Vec3::ZERO, v(0.110, 0.092, 0.040), shade(WOOD, 0.75));
-            barrel(&mut it, v(0.0, 0.0, 0.016), 0.038, 0.010, BRASS);
-            it.glowing().disc(v(0.0, 0.0, 0.0255), 0.034, CREAM);
-            it.cube(v(0.0, 0.010, 0.027), v(0.004, 0.024, 0.001), DARK).cube(v(0.008, 0.0, 0.028), v(0.020, 0.004, 0.001), DARK);
-            it.indoors();
-            (v(0.330, -0.202, -0.72), 0.0)
         }
         CarKind::Albatross => {
             // Once, with the wind.
