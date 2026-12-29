@@ -16,11 +16,13 @@ use sim::{CarKind, Damage, Part};
 
 use crate::{
     art::{Facet, Shape},
+    cabins::Cabin,
     epic::{self, doll::{Cast, Feel}},
     garage, palace,
     people::{Character, Slot, cast, parts, rig, seat},
     plate::Plate,
     rides, scene,
+    rough::crew,
     shop::{ITEMS, Outfit, Shelf, Wear},
     trim, wear,
 };
@@ -234,10 +236,17 @@ fn outside(kind: CarKind, wear: Wear, who: &Character) -> Shape {
 
 /// The same as its driver sees it.
 fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
-    let paint = garage::paint(kind);
-    let fit = garage::fit(kind);
-    let mut m = standing(kind, paint, wear);
-    m.add(&garage::cabin(kind, trim::paint(wear, paint)), Transform::from_translation(fit.eye));
+    let mut m = standing(kind, garage::paint(kind), wear);
+    m.add(&fitted(kind.into(), wear, who), Transform::IDENTITY);
+    let eye = garage::fit(kind).eye;
+    (m, Eyes::At(vec![eye, eye - Vec3::Z * 0.24]))
+}
+
+/// All that is only there for whoever drives.
+fn fitted(cabin: Cabin, wear: Wear, who: &Character) -> Shape {
+    let (kind, fit) = (cabin.kind, garage::fit(cabin.kind));
+    let mut m = Shape::new();
+    m.add(&garage::cabin(cabin, trim::paint(wear, cabin.paint)), Transform::from_translation(fit.eye));
     if kind.is_bike() {
         m.add(&crate::bikes::clock(kind), Transform::IDENTITY).add(&crate::bikes::switches(kind), Transform::IDENTITY);
         for (side, color) in [-1.0, 1.0].into_iter().zip(who.arms().hands) {
@@ -245,23 +254,38 @@ fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
         }
     } else {
         let wheel = Transform::from_translation(fit.eye + garage::steering(kind)).with_rotation(Quat::from_rotation_x(-0.38));
-        m.add(&crate::panels::wheels::bare(kind), wheel);
+        m.add(&crate::panels::wheels::bare(cabin), wheel);
         for (side, color) in [-1.0, 1.0].into_iter().zip(who.arms().hands) {
-            m.add(&crate::panels::wheels::grips(kind, side, color), wheel);
+            m.add(&crate::panels::wheels::grips(cabin, side, color), wheel);
         }
     }
     if crate::panels::digital::has(kind) {
         m.add(&crate::cluster::all_on(), Transform::from_translation(fit.eye));
     }
     // The glass of the mirrors, in a color of its own.
-    for (at, edge, _) in garage::mirrors(kind) {
+    for (at, edge, _) in garage::mirrors(cabin) {
         let mut pane = Shape::new();
         for two in edge.windows(2) {
             pane.tri(Vec3::ZERO, two[0].extend(0.0), two[1].extend(0.0), 0x00FF00);
         }
         m.add(&pane, Transform::from_translation(at));
     }
-    (m, Eyes::At(vec![fit.eye, fit.eye - Vec3::Z * 0.24]))
+    m
+}
+
+/// Something from the road that somebody took: as others see it, and as its driver does.
+fn taken(kind: sim::Kind, style: u32, club: Option<u32>) -> [(Shape, Eyes); 2] {
+    let (cabin, who) = (Cabin::of(kind, style, club), Character::default());
+    let body = match club {
+        Some(style) => rides::rolling(crew::taken(style), crew::wheels()),
+        None => rides::rolling(rides::driven(kind, style), rides::wheels(kind, style)),
+    };
+    let (mut seen, mut own) = (body.clone(), body);
+    seen.add(&seat::occupied(cabin, cabin.paint, &who, Wear::default()), cabin.frame());
+    own.add(&fitted(cabin, Wear::default(), &who), cabin.frame());
+    let eye = garage::fit(cabin.kind).eye;
+    let eyes = [eye, eye - Vec3::Z * 0.24, seat::beside(cabin.kind, 0)].map(|at| cabin.frame().transform_point(at));
+    [(seen, Eyes::Around), (own, Eyes::At(eyes.into()))]
 }
 
 fn kinds() -> impl Iterator<Item = CarKind> {
@@ -298,6 +322,19 @@ fn nothing_flickers_on_a_car() {
         for kind in [sim::Kind::Car, sim::Kind::Van, sim::Kind::Truck] {
             jobs.push(Box::new(move || look(&format!("{kind:?} {style}"), &rides::shape(kind, style), &Eyes::Around, 1.0)));
         }
+    }
+    // One of each inside that there is in those, and of each color.
+    let road = |kind, styles: std::ops::Range<u32>| styles.map(move |style| (kind, style, None));
+    let all = road(sim::Kind::Car, 0..7)
+        .chain(road(sim::Kind::Car, sim::studio::PROP..sim::studio::PROP + rides::PROPS))
+        .chain([(sim::Kind::Van, 0, None), (sim::Kind::Van, sim::studio::PROP, None), (sim::Kind::Truck, 0, None)])
+        .chain((0..crew::STYLES).map(|style| (sim::Kind::Car, 0, Some(style))));
+    for (kind, style, club) in all.filter(|_| std::env::var("ONLY").is_err()) {
+        jobs.push(Box::new(move || {
+            let name = format!("taken {kind:?} {style} {club:?}");
+            let [(seen, around), (own, eyes)] = taken(kind, style, club);
+            look(&name, &seen, &around, 1.0) + look(&format!("{name} inside"), &own, &eyes, 0.2)
+        }));
     }
     // And with a door wide open.
     for (kind, side) in kinds().flat_map(|kind| [-1.0, 1.0].map(|side| (kind, side))) {
