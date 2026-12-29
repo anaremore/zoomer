@@ -1107,6 +1107,17 @@ mod tests {
     use super::*;
     use crate::{Game, input, net::{Online, auto::Auto, receive}, scene, settings::Screen, signals::Signals};
 
+    /// The server keeps the bots as bytes. Whenever ours get longer, theirs have to follow.
+    #[test]
+    fn the_bots_wear_what_they_were_given() {
+        for look in server::looks_of_bots() {
+            assert_eq!(look.0.len(), EXTRA);
+            assert_eq!(Character::from_bytes(&look.0).to_bytes(), look.0[..people::BYTES]);
+            assert_eq!(&Plate::from_bytes(part(&look, people::BYTES, plate::LENGTH)).bytes()[..], part(&look, people::BYTES, plate::LENGTH));
+            assert_eq!(wear_in(&look).bytes().0, part(&look, EXTRA - shop::BYTES, shop::BYTES));
+        }
+    }
+
     /// What was earned in an event counts, even if we were away when it ended and come back into the next one.
     #[test]
     fn an_event_that_ended_without_us_is_paid() {

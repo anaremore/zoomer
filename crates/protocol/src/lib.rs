@@ -111,7 +111,7 @@ pub struct Hello {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look(pub Vec<u8>);
 
-pub const MAX_LOOK: usize = 96;
+pub const MAX_LOOK: usize = 112;
 
 impl Look {
     pub fn is_valid(&self) -> bool {

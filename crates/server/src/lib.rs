@@ -22,6 +22,11 @@ mod traffic;
 mod voice;
 
 pub use boards::tend;
+/// What the bots wear, for the game to check that it still understands them.
+#[doc(hidden)]
+pub fn looks_of_bots() -> Vec<protocol::Look> {
+    bots::CAST.iter().map(|a| a.look()).collect()
+}
 pub use config::{Config, Preset};
 pub use door::Door;
 pub use home::Home;
