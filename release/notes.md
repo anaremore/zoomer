@@ -16,6 +16,11 @@
 - Look into a car from outside and you see its real inside, with the steering wheel on its column.
 - At a car meet the mouse wheel moves the camera closer or further away.
 - Friends can punch each other at a car meet too, if the lobby allows contact.
+- All drivers have new faces, and their mouths move while they talk.
+- Make a driver of your own from seven shapes of face, six kinds of eyes and 16 hairstyles.
+- The clothes have a real cut, and most of them come in three or four prints.
+- New flames when you boost.
+- Gus Sprinkles goes by Sunny Sprinkles now.
 
 ## Downloads
 
