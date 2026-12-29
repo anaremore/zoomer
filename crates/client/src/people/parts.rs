@@ -8,7 +8,7 @@
 use bevy::prelude::*;
 
 use super::{
-    Character, Slot, cast, fine::{self, Shows}, glasses::{self, Living}, heads::{self, Build, Eyes}, moves, woolly,
+    Character, Slot, cast, clothes, fine::{self, Shows}, glasses::{self, Living}, heads::{self, Build, Eyes}, moves, woolly,
     rig::{
         ARMS, Frame, JOINTS, Joint, LEGS, Pose, aeroplane, bow, chicken, fist_pump, guitar, moonwalk, robot,
         slow_clap, sprinkler,
@@ -1028,7 +1028,7 @@ pub fn frame(it: &Character) -> Frame {
 
 /// That, and a shape for every joint.
 pub fn build(it: &Character) -> (Frame, [Shape; JOINTS]) {
-    whole(drawn(it, is_king(it), always(it), (Shows::Open, 1.0)))
+    whole(drawn(it, false, is_king(it), always(it), (Shows::Open, 1.0)))
 }
 
 /// The same for those who are looked at from close by: with fingers, and with a face that has everything.
@@ -1038,7 +1038,7 @@ pub fn handy(it: &Character) -> (Frame, [Shape; JOINTS]) {
 
 /// That with the jaw apart, for whoever may talk.
 pub fn speaking(it: &Character) -> (Frame, [Shape; JOINTS], Shape) {
-    drawn(it, !is_felt(it), has_fingers(it), (Shows::Open, 1.0))
+    drawn(it, true, !is_felt(it), has_fingers(it), (Shows::Open, 1.0))
 }
 
 fn whole((frame, mut limbs, jaw): (Frame, [Shape; JOINTS], Shape)) -> (Frame, [Shape; JOINTS]) {
@@ -1068,7 +1068,7 @@ pub fn always(it: &Character) -> bool {
 /// The left and the right hand of whoever has fingers, for all that they show.
 pub fn hands(it: &Character, snug: f32) -> Option<[[Shape; 2]; Shows::ALL.len()]> {
     has_fingers(it).then(|| Shows::ALL.map(|shows| {
-        let (_, mut limbs, _) = drawn(it, !is_felt(it), true, (shows, snug));
+        let (_, mut limbs, _) = drawn(it, true, !is_felt(it), true, (shows, snug));
         ARMS.map(|(_, _, hand, _)| std::mem::take(&mut limbs[hand as usize]))
     }))
 }
@@ -1076,7 +1076,8 @@ pub fn hands(it: &Character, snug: f32) -> Option<[[Shape; 2]; Shows::ALL.len()]
 /// How the seven look at the world, by their voice.
 const MOODS: [f32; cast::CAST.len()] = [0.8, 1.0, 1.0, 0.5, 0.5, 0.8, 0.5];
 
-fn drawn(it: &Character, fine: bool, fingers: bool, (shows, snug): (Shows, f32)) -> (Frame, [Shape; JOINTS], Shape) {
+/// `near` is for whoever one looks at from close by: their clothes are those of `clothes`.
+fn drawn(it: &Character, near: bool, fine: bool, fingers: bool, (shows, snug): (Shows, f32)) -> (Frame, [Shape; JOINTS], Shape) {
     let felt = !fine && is_felt(it);
     let shape = match it.part(Slot::Shape).make {
         Make::Shape(shape) => shape,
@@ -1107,7 +1108,7 @@ fn drawn(it: &Character, fine: bool, fingers: bool, (shows, snug): (Shows, f32))
     let brow = (face != "scowl").then(|| it.paint(Slot::Hair, 0));
     if fine {
         heads::head(&mut kit, matches!(face, "beard" | "curly"));
-        fine::limbs(&mut kit);
+        fine::limbs(&mut kit, near && clothes::covers_legs(it));
     } else if felt {
         woolly::bare(&mut kit, brow, matches!(face, "clean" | "moustache" | "handlebar"));
     } else {
@@ -1125,7 +1126,9 @@ fn drawn(it: &Character, fine: bool, fingers: bool, (shows, snug): (Shows, f32))
     for slot in Slot::ALL {
         if let Make::Draw(draw) = it.part(slot).make {
             let from = kit.head().count();
-            draw(&mut kit, it.paint(slot, 0), it.paint(slot, 1));
+            if !(near && clothes::wear(&mut kit, it, slot)) {
+                draw(&mut kit, it.paint(slot, 0), it.paint(slot, 1));
+            }
             if fine && matches!(slot, Slot::Hat | Slot::Glasses) {
                 heads::fit(&mut kit, from);
             }
@@ -1491,13 +1494,31 @@ mod tests {
         }
     }
 
-    /// How many triangles everybody has, limb by limb.
+    /// How many triangles everybody has, from afar and from close by, and every piece of clothing.
     #[test]
     #[ignore]
     fn what_people_cost() {
+        let count = |(_, limbs): (Frame, [Shape; JOINTS])| limbs.iter().map(Shape::triangles).sum::<usize>();
         for (who, it) in cast::CAST.iter().enumerate() {
-            let all = [false, true].map(|fine| whole(drawn(&cast::look(who), fine, true, (Shows::Open, 1.0))).1.map(|limb| limb.triangles()));
-            println!("{}: {:?}, {:?}", it.name, all.map(|all| all.iter().sum::<usize>()), all[1]);
+            println!("{}: {} {}", it.name, count(build(&cast::look(who))), count(handy(&cast::look(who))));
+        }
+        for slot in [Slot::Top, Slot::Bottoms, Slot::Shoes, Slot::Gloves] {
+            for part in 0..slot.parts().len() as u8 {
+                let mut it = cast::look(0);
+                it.wear_part(slot, part);
+                let all = [false, true].map(|near| {
+                    let mut kit = whole(drawn(&it, near, near, has_fingers(&it), (Shows::Open, 1.0)));
+                    kit.1[Joint::Head as usize] = Shape::new();
+                    count(kit)
+                });
+                println!("  {slot:?} {}: {} {}", slot.parts()[part as usize].key, all[0], all[1]);
+                for _ in 1..it.styles(slot).len() {
+                    it.step_style(slot, 1);
+                    let mut kit = whole(drawn(&it, true, true, has_fingers(&it), (Shows::Open, 1.0)));
+                    kit.1[Joint::Head as usize] = Shape::new();
+                    println!("    {}: {}", it.style(slot).map_or("", |s| s.0), count(kit));
+                }
+            }
         }
     }
 }

@@ -196,6 +196,8 @@ pub enum Id {
     /// A ready-made driver, or the player's own.
     Preset,
     Part(Slot),
+    /// What is printed on it.
+    Style(Slot),
     /// One of the colors of a part.
     Tint(Slot, usize),
     Randomize,
@@ -1623,6 +1625,7 @@ impl Ctx<'_> {
                 self.next_group(by);
                 return true;
             }
+            Id::Style(slot) => self.settings.driver.step_style(slot, by),
             Id::Tint(slot, which) => self.settings.driver.step_color(slot, which, by),
             Id::Emote(place) => {
                 let s = &mut *self.settings;
@@ -1722,8 +1725,11 @@ impl Ctx<'_> {
     }
 
     fn confirm(&mut self, id: Id) {
-        // Goes through the colors of a part and back to it.
-        if let Id::Part(slot) | Id::Tint(slot, _) = id {
+        // Goes through the style and the colors of a part and back to it.
+        if let Id::Part(slot) | Id::Style(slot) | Id::Tint(slot, _) = id {
+            if matches!(id, Id::Part(_)) && !self.settings.driver.styles(slot).is_empty() {
+                return self.focus(Id::Style(slot));
+            }
             let next = if let Id::Tint(_, i) = id { i + 1 } else { 0 };
             let more = next < self.settings.driver.part(slot).color_count();
             return self.focus(if more { Id::Tint(slot, next) } else { Id::Part(slot) });
@@ -2580,7 +2586,7 @@ fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
     };
     (1..count)
         .map(|n| items[(at + n * step) % count].id)
-        .find(|id| !(is_tab(from) && is_tab(*id)) && !matches!(id, Id::Tint(..)) && !(types && *id == Id::Eye))
+        .find(|id| !(is_tab(from) && is_tab(*id)) && !matches!(id, Id::Style(_) | Id::Tint(..)) && !(types && *id == Id::Eye))
 }
 
 /// How long somebody has to stay with a course before it is laid out behind the menus.

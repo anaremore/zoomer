@@ -8,6 +8,7 @@
 
 pub mod barks;
 pub mod cast;
+pub mod clothes;
 pub mod fine;
 pub mod gestures;
 pub mod grip;
@@ -170,6 +171,8 @@ const HUMAN: u8 = 7;
 pub struct Pick {
     pub part: u8,
     pub colors: [u8; 2],
+    /// Which of `clothes::styles`.
+    pub style: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -197,6 +200,8 @@ pub struct Arms {
 const VERSION: u8 = 2;
 /// How many slots there were in the first version. Whoever was saved then has the face of their voice.
 const BEFORE: usize = 11;
+/// The second color shares its byte with the style, which is above it. Before there were styles, that was always 0.
+const COLOR_BITS: u32 = 6;
 /// The size of a character on the network.
 pub const BYTES: usize = 2 + 3 * Slot::ALL.len();
 
@@ -210,14 +215,14 @@ impl Character {
     fn with_own_face(mut self) -> Self {
         let own = cast::CAST.get(self.voice as usize).unwrap_or(&cast::CAST[0]);
         let part = |slot: Slot, key| slot.parts().iter().position(|p| p.key == key).unwrap_or(0) as u8;
-        self.picks[Slot::Shape as usize] = Pick { part: part(Slot::Shape, own.shape), colors: [0; 2] };
+        self.picks[Slot::Shape as usize] = Pick { part: part(Slot::Shape, own.shape), ..default() };
         let color = EYES.iter().position(|c| c.0 == own.eyes.1).unwrap_or(0) as u8;
-        self.picks[Slot::Eyes as usize] = Pick { part: part(Slot::Eyes, own.eyes.0), colors: [color, 0] };
+        self.picks[Slot::Eyes as usize] = Pick { part: part(Slot::Eyes, own.eyes.0), colors: [color, 0], style: 0 };
         self
     }
 
     fn first(slot: Slot) -> Pick {
-        Pick { part: 0, colors: slot.parts()[0].colors(slot) }
+        Pick { colors: slot.parts()[0].colors(slot), ..default() }
     }
 
     pub fn pick(&self, slot: Slot) -> Pick {
@@ -233,6 +238,27 @@ impl Character {
         palette.get(self.pick(slot).colors[which] as usize).unwrap_or(&palette[0]).1
     }
 
+    /// What there is to choose for what they wear there. Nothing for most things.
+    pub fn styles(&self, slot: Slot) -> &'static [(&'static str, clothes::Print)] {
+        clothes::styles(slot, self.part(slot).key)
+    }
+
+    /// The name of their style and what it looks like.
+    pub fn style(&self, slot: Slot) -> Option<(&'static str, clothes::Print)> {
+        let all = self.styles(slot);
+        all.get(self.pick(slot).style as usize).or(all.first()).copied()
+    }
+
+    pub fn print(&self, slot: Slot) -> clothes::Print {
+        self.style(slot).map_or(clothes::Print::Own, |s| s.1)
+    }
+
+    pub fn step_style(&mut self, slot: Slot, by: i32) {
+        let count = self.styles(slot).len().max(1) as i32;
+        let style = &mut self.picks[slot as usize].style;
+        *style = (*style as i32 + by).rem_euclid(count) as u8;
+    }
+
     /// Parts and colors that this version of the game doesn't have become defaults.
     fn tidy(mut self) -> Self {
         self.voice = if (self.voice as usize) < cast::CAST.len() { self.voice } else { 0 };
@@ -245,6 +271,9 @@ impl Character {
                 if *color as usize >= slot.palette().len() {
                     *color = usual;
                 }
+            }
+            if pick.style as usize >= clothes::styles(slot, part.key).len() {
+                pick.style = 0;
             }
         }
         self
@@ -262,7 +291,7 @@ impl Character {
 
     pub fn wear_part(&mut self, slot: Slot, part: u8) {
         let pick = &mut self.picks[slot as usize];
-        pick.part = part;
+        (pick.part, pick.style) = (part, 0);
         // The first time a part is seen it should look the way it was drawn, but a
         // skin tone is a choice of its own.
         if !matches!(slot, Slot::Skin | Slot::Eyes) {
@@ -287,6 +316,13 @@ impl Character {
             let free: Vec<u8> = free.collect();
             pick.part = free[dice.below(free.len())];
             pick.colors = [(); 2].map(|_| dice.below(slot.palette().len().min(COMMON)) as u8);
+        }
+        // Last, so that everybody else about them stays as it was before there were any.
+        for slot in Slot::ALL {
+            let count = it.styles(slot).len();
+            if count > 0 {
+                it.picks[slot as usize].style = dice.below(count) as u8;
+            }
         }
         it
     }
@@ -338,7 +374,7 @@ impl Character {
         let mut bytes = [0; BYTES];
         (bytes[0], bytes[1]) = (VERSION, self.voice);
         for (to, pick) in bytes[2..].chunks_exact_mut(3).zip(self.picks) {
-            to.copy_from_slice(&[pick.part, pick.colors[0], pick.colors[1]]);
+            to.copy_from_slice(&[pick.part, pick.colors[0], pick.colors[1] | pick.style << COLOR_BITS]);
         }
         bytes
     }
@@ -351,18 +387,21 @@ impl Character {
             it = it.with_own_face();
             let rest = if *version == 1 { &rest[..rest.len().min(3 * BEFORE)] } else { rest };
             for (pick, from) in it.picks.iter_mut().zip(rest.chunks_exact(3)) {
-                *pick = Pick { part: from[0], colors: [from[1], from[2]] };
+                *pick = Pick { part: from[0], colors: [from[1], from[2] & ((1 << COLOR_BITS) - 1)], style: from[2] >> COLOR_BITS };
             }
         }
         it.tidy()
     }
 
-    /// For the settings file: `voice=gus; hat=paper:cream/mint; ...`
+    /// For the settings file: `voice=gus; hat=paper:cream/mint; top=polo:teal/cream/stripes; ...`
     pub fn to_text(self) -> String {
         let mut text = format!("voice={}", cast::CAST[self.voice as usize].key);
         for (slot, pick) in Slot::ALL.into_iter().zip(self.picks) {
             let color = |i: usize| slot.palette()[pick.colors[i] as usize].0;
             text += &format!("; {}={}:{}/{}", slot.key(), self.part(slot).key, color(0), color(1));
+            if let Some((name, _)) = self.style(slot).filter(|_| pick.style > 0) {
+                text += &format!("/{}", written(name));
+            }
         }
         text
     }
@@ -379,16 +418,24 @@ impl Character {
             let Some(slot) = Slot::ALL.into_iter().find(|s| s.key() == name) else { continue };
             let (part, colors) = value.split_once(':').unwrap_or((value, ""));
             let Some(at) = slot.parts().iter().position(|p| p.key == part) else { continue };
-            let mut pick = Pick { part: at as u8, colors: slot.parts()[at].colors(slot) };
+            let mut pick = Pick { part: at as u8, colors: slot.parts()[at].colors(slot), style: 0 };
             for (to, name) in pick.colors.iter_mut().zip(colors.split('/')) {
                 if let Some(at) = slot.palette().iter().position(|c| c.0 == name) {
                     *to = at as u8;
                 }
             }
+            if let Some(name) = colors.split('/').nth(2) {
+                pick.style = clothes::styles(slot, part).iter().position(|s| written(s.0) == name).unwrap_or(0) as u8;
+            }
             it.picks[slot as usize] = pick;
         }
         it
     }
+}
+
+/// The name of a style in the settings file.
+fn written(name: &str) -> String {
+    name.to_lowercase().replace(' ', "_")
 }
 
 /// Small random numbers for things that never have to match between players.
@@ -441,5 +488,30 @@ mod tests {
         assert_eq!(read.pick(Slot::Hat), plain.pick(Slot::Hat));
         assert_eq!(read.part(Slot::Top).key, "tuxedo");
         assert_eq!(read.paint(Slot::Top, 1), PAINTS[1].1);
+    }
+
+    #[test]
+    fn styles_fit_beside_the_colors() {
+        assert!(Slot::ALL.iter().all(|slot| slot.palette().len() <= 1 << COLOR_BITS));
+        for slot in Slot::ALL {
+            for part in 0..slot.parts().len() as u8 {
+                let mut it = Character::plain();
+                it.wear_part(slot, part);
+                let count = it.styles(slot).len();
+                assert!(count <= clothes::MOST);
+                for style in 0..count.max(1) {
+                    assert_eq!(it.pick(slot).style as usize, style);
+                    assert_eq!(Character::from_bytes(&it.to_bytes()), it);
+                    assert_eq!(Character::from_text(&it.to_text()), it);
+                    // Whoever was there before looks the same as ever, in a file and on the network.
+                    let bytes = it.to_bytes();
+                    assert_eq!(bytes[4 + 3 * slot as usize] == it.pick(slot).colors[1], style == 0);
+                    it.step_style(slot, 1);
+                }
+                assert_eq!(it.pick(slot).style, 0);
+            }
+        }
+        let it = Character::from_text("top=polo:teal/cream/spaghetti; hat=none:teal/teal/stripes");
+        assert_eq!((it.pick(Slot::Top).style, it.pick(Slot::Hat).style), (0, 0));
     }
 }

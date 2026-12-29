@@ -180,8 +180,8 @@ pub fn crown(kit: &mut Kit, gold: Rgb, jewel: Rgb) {
 
 // ------------------------------------------------------------------- Limbs
 
-/// Everybody's arms, legs and hands. A hand in a glove is only that.
-pub fn limbs(kit: &mut Kit) {
+/// Everybody's arms, legs and hands. A hand in a glove is only that, and in long trousers a leg is only an ankle.
+pub fn limbs(kit: &mut Kit, trousers: bool) {
     let (skin, f) = (kit.skin, kit.frame);
     for (arm, forearm, ..) in ARMS {
         let r = f.arm_radius;
@@ -193,10 +193,16 @@ pub fn limbs(kit: &mut Kit) {
     }
     for (thigh, shin, ..) in LEGS {
         let (r, long) = (f.leg_radius, f.shin);
+        if trousers {
+            sleek(kit.limb(shin), &[(0.004 - long, 0.035, 0.035, 0.0), (-long * 0.72, 0.035, 0.035, 0.0)], 10, |_, _| skin);
+            continue;
+        }
         limb(kit.limb(thigh), (r * 0.9, r * 0.9), &[(0.004 - f.thigh, r * 0.82), (-f.thigh * 0.4, r * 0.96)], 9, |_, _| skin);
         // The calf is behind the bone.
         let calf = [(0.004 - long, 0.50, 0.0), (-long * 0.80, 0.54, 0.0), (-long * 0.42, 0.86, 0.013), (-long * 0.16, 0.82, 0.006), (0.0, 0.83, 0.0)];
         let mut rings: Vec<Ring> = calf.iter().map(|&(y, k, z)| (y, r * k, r * k, z)).collect();
+        // Shoes are the same for everybody.
+        (rings[0].1, rings[0].2) = (rings[0].1.min(0.043), rings[0].2.min(0.043));
         rings.extend([(r * 0.52, r * 0.65, r * 0.65, 0.0), (r * 0.79, r * 0.26, r * 0.26, 0.0)]);
         sleek(kit.limb(shin), &rings, 10, |_, _| skin);
     }
@@ -296,14 +302,14 @@ pub fn snug(frame: &Frame, scale: f32) -> f32 {
 }
 
 /// Larger people have larger hands, but not as much.
-fn palm(frame: &Frame) -> f32 {
+pub fn palm(frame: &Frame) -> f32 {
     1.0 + (frame.arm_radius / 0.05 - 1.0) * 0.6
 }
 
 // ----------------------------------------------------------------- Clothes
 
 /// Half width, half depth and how far forward the middle is of a shirt at this height, from the belt (0) to the neck.
-fn trunk(kit: &Kit, t: f32) -> (f32, f32, f32) {
+pub fn trunk(kit: &Kit, t: f32) -> (f32, f32, f32) {
     let f = &kit.frame;
     let soft = |a: f32, b: f32| {
         let t = ((t - a) / (b - a)).clamp(0.0, 1.0);
@@ -321,7 +327,7 @@ fn trunk(kit: &Kit, t: f32) -> (f32, f32, f32) {
 }
 
 /// A belly is in front, so the back is flatter than half of the waist: by twice this.
-fn behind(kit: &Kit) -> f32 {
+pub fn behind(kit: &Kit) -> f32 {
     kit.belly() * 0.45
 }
 
@@ -411,7 +417,12 @@ pub fn long_sleeves(kit: &mut Kit, color: Rgb) {
 }
 
 pub fn bow_tie(kit: &mut Kit, color: Rgb) {
-    let at = v(0.0, kit.frame.torso + 0.004, -(neck(kit) + 0.066));
+    bow_at(kit, -(neck(kit) + 0.066), color);
+}
+
+/// The same that far in front, for shirts that say themselves how deep they are.
+pub fn bow_at(kit: &mut Kit, z: f32, color: Rgb) {
+    let at = v(0.0, kit.frame.torso + 0.004, z);
     let m = kit.limb(Joint::Torso);
     for side in [-1.0, 1.0] {
         tress(m, &[(at + v(side * 0.004, 0.0, 0.0), 0.009, 0.008), (at + v(side * 0.030, 0.0, 0.003), 0.021, 0.010), (at + v(side * 0.048, 0.0, 0.008), 0.024, 0.008)], Vec3::NEG_Z, 6, color);
@@ -488,22 +499,35 @@ pub fn trousers(kit: &mut Kit, color: impl Fn(usize, usize) -> Rgb) {
 
 /// The hips, a belt and its buckle.
 pub fn seat(kit: &mut Kit, color: Rgb, belt: Rgb) {
+    seat_by(kit, |_, _| color, belt);
+}
+
+/// The same with a color for each row and side.
+pub fn seat_by(kit: &mut Kit, color: impl Fn(usize, usize) -> Rgb, belt: Rgb) {
     let (w, r) = (kit.frame.waist, kit.frame.leg_radius);
     let (deep, z) = (w.1.max(r) - behind(kit), -behind(kit));
     let m = kit.limb(Joint::Hips);
     let hips = [(-0.165, w.0 * 0.42, deep * 0.42, 0.0), (-0.130, w.0 * 0.80, deep * 0.74, z * 0.4), (-0.065, w.0 + 0.002, deep * 0.97, z), (0.030, w.0 + 0.016, deep + 0.016, z)];
-    sleek(m, &hips, 18, |_, _| color);
+    sleek(m, &hips, 18, color);
+    belt_on(kit, belt);
+}
+
+/// Only the belt of that, and its buckle.
+pub fn belt_on(kit: &mut Kit, belt: Rgb) {
+    let (w, r) = (kit.frame.waist, kit.frame.leg_radius);
+    let (deep, z) = (w.1.max(r) - behind(kit), -behind(kit));
+    let m = kit.limb(Joint::Hips);
     let around = |y: f32, out: f32| (y, w.0 + out, deep + out, z);
     sleek(m, &[around(-0.014, 0.018), around(-0.010, 0.024), around(0.030, 0.024), around(0.034, 0.018)], 18, |_, _| belt);
-    // A frame with the belt in it.
-    let z = -w.1 - 0.028;
-    for (at, size) in [(v(0.0, 0.029, z), v(0.066, 0.010, 0.014)), (v(0.0, -0.011, z), v(0.066, 0.010, 0.014)), (v(-0.028, 0.009, z), v(0.010, 0.030, 0.014)), (v(0.028, 0.009, z), v(0.010, 0.030, 0.014)), (v(0.004, 0.009, z), v(0.040, 0.008, 0.012))] {
+    // A frame with the belt in it, flat enough for a shirt that hangs over it.
+    let z = -w.1 - 0.0245;
+    for (at, size) in [(v(0.0, 0.029, z), v(0.066, 0.010, 0.010)), (v(0.0, -0.011, z), v(0.066, 0.010, 0.010)), (v(-0.028, 0.009, z), v(0.010, 0.030, 0.010)), (v(0.028, 0.009, z), v(0.010, 0.030, 0.010)), (v(0.004, 0.009, z), v(0.040, 0.008, 0.008))] {
         m.cube(at, size, 0xDCCDBE);
     }
 }
 
 /// A shoe or the like, from the heel to the toe: for each step how far back it is, half its width, and how low and high it is.
-fn last(m: &mut Shape, steps: &[(f32, f32, f32, f32)], sides: usize, color: Rgb) {
+pub fn last(m: &mut Shape, steps: &[(f32, f32, f32, f32)], sides: usize, color: Rgb) {
     let row = |&(z, wide, low, high): &(f32, f32, f32, f32)| -> Vec<Vec3> {
         (0..=sides).map(|i| {
             let (s, c) = ((i % sides) as f32 / sides as f32 * TAU).sin_cos();
@@ -583,6 +607,6 @@ pub fn flippers(kit: &mut Kit, color: Rgb, strap: Rgb) {
             tress(m, &path, Vec3::Y, 5, dim(color, 0.80));
         }
         // Around the heel.
-        sleek(m, &[(-0.040, 0.055, 0.060, 0.012), (-0.036, 0.059, 0.064, 0.012), (-0.018, 0.058, 0.063, 0.012), (-0.014, 0.053, 0.058, 0.012)], 10, |_, _| strap);
+        sleek(m, &[(-0.040, 0.055, 0.062, 0.012), (-0.036, 0.059, 0.067, 0.012), (-0.018, 0.058, 0.066, 0.012), (-0.014, 0.053, 0.060, 0.012)], 10, |_, _| strap);
     }
 }
