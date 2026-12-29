@@ -23,6 +23,9 @@ const EDGE: f32 = -0.255;
 /// Where the feet are, for the one who looks down at them: as far down as the doors go, and never out of reach.
 pub(super) fn floor(cabin: Cabin) -> f32 {
     let kind = cabin.kind;
+    if kind == CarKind::GolfCart {
+        return seat::room(kind).floor;
+    }
     let eye = garage::fit(kind).eye.y;
     // Above the underside of the body, which would show instead of it.
     let least = match kind {
@@ -41,7 +44,41 @@ pub(super) fn pedals(cabin: Cabin) -> [Vec3; 2] {
     [Vec3::new(eye.x + 0.13, low + 0.12, eye.z - 0.47), Vec3::new(eye.x - 0.02, low + 0.15, eye.z - 0.44)]
 }
 
-/// In the car's own space.
+/// Where one of them hangs from, under the dashboard.
+fn hinge(cabin: Cabin, which: usize) -> Vec3 {
+    let (at, eye) = (pedals(cabin)[which], garage::fit(cabin.kind).eye);
+    let front = garage::hollow(cabin).map_or(f32::MIN, |h| h.1);
+    Vec3::new(at.x, at.y + 0.26, (eye.z - 0.86).max(front + 0.01) + 0.05)
+}
+
+/// Where the gas (0) or the brake (1) is that somebody presses so far, 0..1.
+pub fn pressed(cabin: Cabin, which: usize, down: f32) -> Transform {
+    Transform::from_translation(hinge(cabin, which)).with_rotation(Quat::from_rotation_x(down * [0.12, 0.10][which]))
+}
+
+/// The middle of a pedal then.
+pub(super) fn pad(cabin: Cabin, which: usize, down: f32) -> Vec3 {
+    pressed(cabin, which, down).transform_point(pedals(cabin)[which] - hinge(cabin, which))
+}
+
+/// One of them, from its hinge.
+pub fn pedal(cabin: Cabin, which: usize) -> Shape {
+    let v = Vec3::new;
+    let (half, high) = [(0.030, 0.075), (0.045, 0.036)][which];
+    let at = pedals(cabin)[which] - hinge(cabin, which);
+    let (mut m, mut one) = (Shape::new(), Shape::new());
+    one.indoors();
+    one.cube(Vec3::ZERO, v(half * 2.0, high * 2.0, 0.016), CHROME);
+    for i in -1..=1 {
+        one.cube(v(0.0, i as f32 * high * 0.58, 0.010), v(half * 1.6, high * 0.20, 0.008), 0x1D1830);
+    }
+    m.indoors();
+    m.add(&one, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-0.60)));
+    m.rod(at + v(0.0, 0.0, -0.012), Vec3::ZERO, 0.010, 6, 0x1D1830);
+    m
+}
+
+/// In the car's own space, without the pedals, which move.
 pub fn build(cabin: Cabin, paint: Rgb) -> Shape {
     let kind = cabin.kind;
     let mut m = Shape::new();
@@ -76,7 +113,7 @@ pub fn build(cabin: Cabin, paint: Rgb) -> Shape {
         }
     }
     if let Some(hollow) = garage::hollow(cabin) {
-        footwell(&mut m, cabin, room.floor, eye, hollow, shell);
+        footwell(&mut m, room.floor, eye, hollow, shell);
     }
     seat::furnish(&mut m, cabin);
     if let Some(top) = cabin.top() {
@@ -103,8 +140,8 @@ pub fn build(cabin: Cabin, paint: Rgb) -> Shape {
     m
 }
 
-/// Under the dashboard: where the floor goes up, mats, and what the feet do.
-fn footwell(m: &mut Shape, cabin: Cabin, low: f32, eye: Vec3, (w, front, _): (f32, f32, f32), shell: Rgb) {
+/// Under the dashboard: where the floor goes up, and mats.
+fn footwell(m: &mut Shape, low: f32, eye: Vec3, (w, front, _): (f32, f32, f32), shell: Rgb) {
     let v = Vec3::new;
     let (near, far) = ((eye.z - 0.62).max(front + 0.03), (eye.z - 0.86).max(front + 0.01));
     m.quad(v(-w, low, near), v(w, low, near), v(w, eye.y - 0.36, far), v(-w, eye.y - 0.36, far), shade(shell, 0.62));
@@ -115,16 +152,6 @@ fn footwell(m: &mut Shape, cabin: Cabin, low: f32, eye: Vec3, (w, front, _): (f3
         for (grow, up, by) in [(0.0, 0.010, 0.95), (-0.022, 0.014, 0.74)] {
             m.block_at(side * eye.x, (low, low + up), (half + grow, near + 0.03 - grow, eye.z - 0.08 + grow), (half + grow, near + 0.03 - grow, eye.z - 0.08 + grow), shade(shell, by));
         }
-    }
-    for (at, half, high) in pedals(cabin).into_iter().zip([(0.030, 0.075), (0.045, 0.036)]).map(|(at, (half, high))| (at, half, high)) {
-        let mut one = Shape::new();
-        one.indoors();
-        one.cube(Vec3::ZERO, v(half * 2.0, high * 2.0, 0.016), CHROME);
-        for i in -1..=1 {
-            one.cube(v(0.0, i as f32 * high * 0.58, 0.010), v(half * 1.6, high * 0.20, 0.008), 0x1D1830);
-        }
-        m.add(&one, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-0.60)));
-        m.rod(at + v(0.0, 0.0, -0.012), v(at.x, at.y + 0.26, far + 0.05), 0.010, 6, 0x1D1830);
     }
 }
 

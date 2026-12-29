@@ -79,14 +79,6 @@ pub fn switches(kind: CarKind) -> Shape {
     m
 }
 
-/// One of the hands themselves.
-pub fn hold(grip: Vec3, side: f32, color: Rgb) -> Shape {
-    let mut m = Shape::new();
-    m.indoors();
-    hand(&mut m, grip * v(side, 1.0, 1.0), side, color);
-    m
-}
-
 /// Over the plain one that everybody sees: a deep rim, marks to read at a glance, and a cap on the needle.
 fn dial(m: &mut Shape, r: f32, rim: Rgb, font: Face) {
     turned(m, Vec3::ZERO, &[(r * 1.17, -0.006), (r * 1.19, 0.010), (r * 1.13, 0.017), (r * 1.04, 0.017), (r * 1.01, 0.0073)], 32, |i| match i {
@@ -115,25 +107,4 @@ fn dial(m: &mut Shape, r: f32, rim: Rgb, font: Face) {
     }
     // `scene` turns the needle under this.
     turned(m, Vec3::Z * 0.0104, &[(r * 0.17, 0.0), (r * 0.16, 0.003), (0.0, 0.0045)], 16, |_| ACCENT);
-}
-
-/// Closed around a grip that runs across: knuckles above, four fingers ahead of it, and the thumb below on the inside.
-fn hand(m: &mut Shape, at: Vec3, side: f32, color: Rgb) {
-    let p = |x: f32, y: f32, z: f32| at + v(side * x, y, z);
-    let soft = |m: &mut Shape, middle: Vec3, half: Vec3, detail: (usize, usize), color: Rgb| {
-        let mut it = Shape::new();
-        it.indoors().sphere(Vec3::ZERO, half, detail, |_, _| color);
-        it.bend(0, |p| p / (half * half));
-        m.add(&it, Transform::from_translation(middle));
-    };
-    soft(m, p(0.0, 0.013, 0.008), v(0.047, 0.031, 0.043), (7, 12), color);
-    for i in 0..4 {
-        let x = (1.5 - i as f32) * 0.0215;
-        let tone = if i % 2 == 0 { color } else { shade(color, 0.88) };
-        soft(m, p(x, 0.024, -0.026), v(0.0112, 0.0125, 0.0150), (5, 8), tone);
-        soft(m, p(x, 0.002, -0.036), v(0.0108, 0.0250, 0.0150), (5, 8), tone);
-    }
-    let (root, tip) = (p(-0.034, 0.012, 0.010), p(-0.060, -0.004, -0.010));
-    m.rod(root, tip, 0.0115, 8, color);
-    soft(m, tip, Vec3::splat(0.0118), (5, 8), color);
 }

@@ -395,7 +395,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     for (i, (x, y, s, with)) in dancers.into_iter().enumerate() {
         let turn = if x < -50.0 { -FRAC_PI_2 } else { PI };
         let spot = commands.spawn((tag.clone(), stand(x, y, s, turn), Visibility::default())).id();
-        let person = rig::spawn(commands, meshes, ink, &Character::random(i as u32 * 97 + 613), spot, 0, None, false);
+        let person = rig::spawn(commands, meshes, ink, &Character::random(i as u32 * 97 + 613), spot, 0, None, false, false);
         commands.entity(person).insert(Moves(How::Dance { with }));
     }
     for (place, r) in stage::cones() {

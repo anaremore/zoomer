@@ -322,6 +322,9 @@ pub fn roofless(kind: CarKind) -> bool {
     kind == CarKind::GolfCart || kind.is_bike() || legends::make(kind).is_some_and(|m| m.open)
 }
 
+/// How far the wheel lies down that its driver sees.
+pub const TILT: f32 = 0.38;
+
 /// The middle of the steering wheel, also from the eyes. Its rim stays below what is written on the gauges.
 pub fn steering(kind: CarKind) -> Vec3 {
     // A large one leans further away at the top.
@@ -456,11 +459,6 @@ pub fn mirrors(cabin: impl Into<Cabin>) -> Vec<(Vec3, Vec<Vec2>, (f32, f32))> {
     all
 }
 
-/// Where the driver's elbow is, from their eyes.
-pub fn elbow(side: f32) -> Vec3 {
-    v(side * 0.27, -0.50, 0.02)
-}
-
 /// Turns a gauge's needle: 0 is empty and 1 is full.
 pub fn gauge_angle(share: f32) -> f32 {
     2.2 - 4.4 * share.clamp(0.0, 1.0)
@@ -472,10 +470,4 @@ pub fn wheel_radius(kind: CarKind) -> f32 {
         CarKind::IceCream | CarKind::Pickup | CarKind::Van => 0.185,
         _ => 0.165,
     }
-}
-
-/// Where each hand holds the wheel, well above the middle.
-pub fn hand(kind: CarKind, side: f32) -> Vec3 {
-    let r = wheel_radius(kind);
-    v(side * r * 0.90, r * 0.43, 0.0)
 }

@@ -18,7 +18,6 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::prelude::*;
 use sim::CarKind;
 
-pub use wheels::arm;
 
 use craft::{LIGHT, Visor, arc, plate, raised, recess, round, sweep, turned};
 

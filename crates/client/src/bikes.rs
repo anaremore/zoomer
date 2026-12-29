@@ -204,11 +204,6 @@ pub fn switches(kind: CarKind) -> Shape {
     make(kind).map_or_else(Shape::new, |_| saddle::switches(kind))
 }
 
-/// One of those hands.
-pub fn hold(kind: CarKind, side: f32, color: Rgb) -> Shape {
-    make(kind).map_or_else(Shape::new, |m| saddle::hold(m.grip, side, color))
-}
-
 /// The dial as somebody sees it who sits right behind it.
 pub fn clock(kind: CarKind) -> Shape {
     make(kind).map_or_else(Shape::new, |m| saddle::clock(kind, m.dial))

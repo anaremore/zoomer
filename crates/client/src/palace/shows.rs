@@ -394,7 +394,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     // Three who came to watch. They go along from hole to hole.
     for k in 0..3 {
         let spot = commands.spawn((tag.clone(), Transform::default(), Visibility::default(), Fan(k))).id();
-        let person = rig::spawn(commands, meshes, ink, &Character::random(k * 13 + 3), spot, 0, None, false);
+        let person = rig::spawn(commands, meshes, ink, &Character::random(k * 13 + 3), spot, 0, None, false, false);
         commands.entity(person).insert(Fan(k));
     }
     let fire = meshes.add(flame().build());

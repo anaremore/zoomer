@@ -66,6 +66,8 @@
 //! - `dj=1`: at the mall, the note about the song that begins, and with 2 the list of DJ Mulligan
 //! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap. Then come the
 //!   mountain, the canyon, the boulevard and the rough side. With `chase` the Getaway there has that scenery
+//! - `wheel=0,0;2,450;...`: how far the steering wheel is turned at which second of the clip, in degrees to the right, and
+//!   `pedals=0,1,0;...` how far the gas and the brake are pressed
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
 //!   the flames on
 //! - `lift=X,Y,S`: the ball stays there, as seen from the car
@@ -178,6 +180,8 @@ struct Card {
     alone: bool,
     speed: f32,
     turn: f32,
+    wheel: Vec<[f32; 2]>,
+    pedals: Vec<[f32; 3]>,
     boost: bool,
     lift: Option<[f32; 3]>,
     sparks: Vec<[f32; 3]>,
@@ -289,6 +293,8 @@ impl Card {
                 "alone" => c.alone = true,
                 "speed" => c.speed = number(value)?,
                 "turn" => c.turn = number(value)?,
+                "wheel" => c.wheel = list(value)?,
+                "pedals" => c.pedals = list(value)?,
                 "boost" => c.boost = true,
                 "lift" => c.lift = numbers(value)?,
                 "sparks" => c.sparks = list(value)?,
@@ -483,6 +489,17 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             solid: true,
             ..default()
         }).collect();
+    }
+    let t = rack.frame.saturating_sub(1) as f32 / RATE as f32 - card.after;
+    for r in &mut session.remotes {
+        if !card.wheel.is_empty() {
+            r.steered = (between::<2, 1>(&card.wheel, t)[0].to_radians() / 3.0).clamp(-2.7, 2.7);
+        }
+        if !card.pedals.is_empty() {
+            // Nothing is sent but how fast they go.
+            let steps = (t.max(0.0) * 60.0) as usize;
+            r.car_speed += (0..steps).map(|i| between(&card.pedals, i as f32 / 60.0)).map(|[gas, brake]: [f32; 2]| ((gas - 0.35) * 9.0 - brake * 12.0) / 60.0).sum::<f32>();
+        }
     }
     if let Some(host) = card.beside {
         // Their own car, or one that they have from the road.
@@ -735,8 +752,17 @@ fn notes(rack: Res<Rack>, mut events: MessageReader<GameEvent>) {
     }
 }
 
+/// What a list of seconds and numbers says for some second, softly from one to the next.
+fn between<const N: usize, const M: usize>(list: &[[f32; N]], t: f32) -> [f32; M] {
+    let next = list.iter().position(|it| it[0] > t).unwrap_or(list.len());
+    let (from, to) = (&list[next.saturating_sub(1)], &list[next.min(list.len() - 1)]);
+    let part = ((t - from[0]) / (to[0] - from[0]).max(0.001)).clamp(0.0, 1.0);
+    let part = part * part * (3.0 - 2.0 * part);
+    std::array::from_fn(|i| from[i + 1] + (to[i + 1] - from[i + 1]) * part)
+}
+
 /// Points the camera where the card says, once everything is where it is in this picture.
-fn look(rack: Res<Rack>, game: Res<Game>, session: Res<Session>, mut still: ResMut<Still>, mut controls: ResMut<crate::input::Controls>) {
+fn look(rack: Res<Rack>, mut game: ResMut<Game>, session: Res<Session>, mut still: ResMut<Still>, mut controls: ResMut<crate::input::Controls>) {
     let Some(card) = rack.cards.get(rack.now) else { return };
     if let Some(way) = card.glance {
         controls.glance = way.into();
@@ -747,6 +773,14 @@ fn look(rack: Res<Rack>, game: Res<Game>, session: Res<Session>, mut still: ResM
     // What `take` counts is one ahead by now.
     let t = rack.frame.saturating_sub(1) as f32 / RATE as f32;
     let part = ((t - card.after) / card.clip.max(0.01)).clamp(0.0, 1.0);
+    if !card.wheel.is_empty() {
+        let [turned] = between(&card.wheel, t - card.after);
+        controls.turned = f32::to_radians(turned);
+        game.world.car.steered = (controls.turned / 3.0).clamp(-sim::LOCK, sim::LOCK);
+    }
+    if !card.pedals.is_empty() {
+        game.pressed = between(&card.pedals, t - card.after).into();
+    }
     let w = &game.world;
     let car = || sim::Vec3 { x: w.car.x, y: if w.road.tumbles() { w.car.fall.y } else { 0.0 }, s: w.car.s };
     let other = |id: u8| session.remotes.iter().find(|r| r.id == id).map(|r| r.car);
