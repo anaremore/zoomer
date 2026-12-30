@@ -43,6 +43,7 @@ impl Party {
             (seat.idle, seat.pushed, seat.punched) = (tick, tick, 0);
             seat.last = State { tick, ride, body: Body::Driving(Car::of(&car, 0.0, 0.0)), ..State::default() };
             let id = seat.id;
+            self.fit_tires(id, now);
             self.tell(&[news]);
             self.catch_up(id);
             changed = true;
@@ -86,6 +87,8 @@ impl Party {
         let own = traffic.own(seat.slot.into());
         traffic.set_player(seat.slot.into(), seat.car, seat.color.into());
         seat.playing_in = seat.car;
+        // Until they say what this one is on, right after it.
+        seat.tires = sim::Tires::Street;
         if seat.ride == own {
             seat.driving = seat.car;
             (seat.claimed, seat.last.damage) = Default::default();

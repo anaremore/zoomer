@@ -223,6 +223,8 @@ pub enum Unfit {
     Off,
     /// From this player or address, for now.
     TooMany,
+    /// Not on street tires.
+    Tires,
 }
 
 impl Unfit {
@@ -237,6 +239,7 @@ impl Unfit {
             Unfit::Struck => "whoever runs the server took it down",
             Unfit::Off => "you are not on the leaderboards",
             Unfit::TooMany => "too many rounds at once, it will be handed in later",
+            Unfit::Tires => "only rounds on street tires count",
         }
     }
 }

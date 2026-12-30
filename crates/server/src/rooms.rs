@@ -196,6 +196,8 @@ struct Seat {
     /// Of mini golf, and the car they have in this match, which there can be another than theirs.
     round: putt::Round,
     playing_in: CarKind,
+    /// What that is on.
+    tires: sim::Tires,
     /// What chance gave them to roll down the hill in, and whether that is what they do.
     drawn: Option<CarKind>,
     downhill: bool,
@@ -975,6 +977,8 @@ impl Rooms {
             }
             ToServer::Look(look) => {
                 seat.look = look.tidy();
+                // Each car has its own, and the game says which once it knows what they drive.
+                party.fit_tires(key.player, now);
                 None
             }
             ToServer::Setup(setup) => {
@@ -1411,6 +1415,7 @@ impl Party {
             loot: 0,
             round: putt::Round::default(),
             playing_in: car,
+            tires: sim::Tires::Street,
             drawn: None,
             downhill: false,
             heard: 0,
@@ -1450,7 +1455,7 @@ impl Party {
                 name: s.name.clone(),
                 color: s.color,
                 car: self.car_of(s).index(),
-                look: s.look.clone(),
+                look: self.look_of(s),
                 ready: s.is_ready(),
                 connected: s.lost.is_none() && !s.gone,
                 away: s.away,
@@ -1506,6 +1511,29 @@ impl Party {
             Phase::Between if let Some(car) = self.tonight.as_ref().and_then(|t| t.shows(seat)) => car,
             _ if seat.playing => seat.playing_in,
             _ => seat.car,
+        }
+    }
+
+    /// Everybody sees the tires that somebody drives on, and not what they have picked for next time.
+    fn look_of(&self, seat: &Seat) -> Look {
+        let mut look = seat.look.clone();
+        if seat.playing && self.phase != Phase::Lobby {
+            look.2.tires = seat.tires.index();
+        }
+        look
+    }
+
+    /// Puts somebody's car on the tires that they have picked for it. That has an end when play begins, except where
+    /// nothing is at stake. Cars that are handed out come with the usual ones.
+    fn fit_tires(&mut self, id: u8, now: u64) {
+        let open = match self.phase {
+            Phase::Playing { start, .. } => self.setup.is_meet() || tick_at(start, now) < GO_TICK,
+            _ => false,
+        };
+        let carts = self.setup.in_carts();
+        if let Some(seat) = self.seat(id).filter(|s| open && s.playing) {
+            let theirs = (seat.playing_in == seat.car || carts) && !seat.playing_in.is_bike();
+            seat.tires = if theirs { seat.look.2.tires() } else { sim::Tires::Street };
         }
     }
 
@@ -1835,6 +1863,9 @@ impl Party {
             (seat.delay, seat.idle, seat.pushed, seat.punched) = (Delay::default(), begins, begins, 0);
             // An evening goes from one event to the next without the lobby, and nobody takes a run of Cut Up along.
             (seat.run, seat.around) = Default::default();
+        }
+        for id in self.seats.iter().map(|s| s.id).collect::<Vec<_>>() {
+            self.fit_tires(id, now);
         }
         self.contact = Contact::default();
         self.traffic = Some(traffic);
@@ -2718,9 +2749,10 @@ impl Party {
                 car: seat.car,
                 harm: Harm::from_index(s.damage),
                 weather,
+                tires: seat.tires,
                 seed: s.seed,
             };
-            if finish.helped || card.shown == Shown::Off || !is_possible(setup, &claim, cars, false) {
+            if finish.helped || seat.tires != sim::Tires::Street || card.shown == Shown::Off || !is_possible(setup, &claim, cars, false) {
                 continue;
             }
             let board = protocol::Board {
@@ -3931,6 +3963,63 @@ mod tests {
         t.go(now + 72);
         hit(&mut t, now, known.ball.s);
         assert_eq!((t.ball(1).number, t.seat(0).strikes), (known.number + 1, 0));
+    }
+
+    /// Anybody drives on any tires, everybody sees which, and only the usual ones are on the boards.
+    #[test]
+    fn the_tires_of_a_match_are_fixed_when_it_begins() {
+        use sim::Tires;
+        let mut t = Table::new(3);
+        let tray = t.known();
+        t.setup(Mode::Race);
+        let on = |tires: Tires| ToServer::Look(Look(vec![], protocol::Dyes::default(), protocol::Tune { tires: tires.index(), ..Default::default() }));
+        let seen = |t: &Table| t.room().players.iter().map(|p| p.look.2.tires()).collect::<Vec<_>>();
+        t.say(1, on(Tires::Slick)).unwrap();
+        t.say(2, ToServer::Car(CarKind::Scooter.index())).unwrap();
+        t.say(2, on(Tires::Drift)).unwrap();
+        t.start();
+        assert_eq!(seen(&t), [Tires::Street, Tires::Slick, Tires::Street], "a bike has none");
+        // Before the green light they can still say which car it was about.
+        t.go(GO_TICK - 240);
+        t.say(1, on(Tires::OffRoad)).unwrap();
+        assert_eq!(seen(&t)[1], Tires::OffRoad);
+        let speed = CarKind::Scooter.spec().top_speed;
+        let grid = [0, 1, 2].map(|who| t.last(who).position() as f32 / 100.0);
+        let end = ((2990.0 - grid[2]) / speed) as i32;
+        for second in 1..=end {
+            let tick = GO_TICK + second as u32 * TICK_RATE;
+            t.go(tick);
+            (0..3).for_each(|who| assert!(t.tell(who, tick, (grid[who] + second as f32 * speed).min(2999.0), None)));
+            // From here on it is too late to look as if they had driven on something else.
+            t.say(1, on(Tires::Street)).unwrap();
+        }
+        assert_eq!(seen(&t)[1], Tires::OffRoad);
+        let finish = Finish { ticks: end as u32 * TICK_RATE + 100, strokes: 0, style_strokes: 0, helped: false };
+        (0..3).for_each(|who| t.say(who, ToServer::Finish(finish)).unwrap());
+        assert!(t.over().unwrap().players.iter().all(|p| p.result.is_some_and(|r| r.holed)), "it counts for the match");
+        assert_eq!(tray.take().iter().map(|k| k.player.0[0]).collect::<Vec<_>>(), [0, 2]);
+        assert_eq!(seen(&t)[1], Tires::Street, "and next time");
+    }
+
+    /// A car that is handed out comes with the usual ones, and a golf cart with those of their own.
+    #[test]
+    fn only_their_own_car_has_their_tires() {
+        use sim::Tires;
+        let on = || ToServer::Look(Look(vec![], protocol::Dyes::default(), protocol::Tune { tires: Tires::Drift.index(), ..Default::default() }));
+        for (road, carts, theirs) in [(sim::Road::Downhill, false, false), (sim::Road::PuttPalace, true, true), (sim::Road::CarMeet, false, true)] {
+            let mut t = Table::new(2);
+            t.wait(10.0);
+            t.say(0, ToServer::Setup(Setup { road: road.index(), carts, ..t.room().setup })).unwrap();
+            t.say(0, on()).unwrap();
+            t.start();
+            let party = t.rooms.rooms.values_mut().next().unwrap();
+            if road == sim::Road::Downhill {
+                let seat = &mut party.seats[0];
+                seat.playing_in = if seat.car == CarKind::Bus { CarKind::Coupe } else { CarKind::Bus };
+                t.say(0, on()).unwrap();
+            }
+            assert_eq!(t.room().players[0].look.2.tires() == Tires::Drift, theirs, "{road:?}");
+        }
     }
 
     /// The boards of matches go by what the server saw, and by what they drove.
@@ -5331,8 +5420,8 @@ mod tests {
     #[test]
     fn nobody_sends_a_way_to_stand_that_there_is_not() {
         let mut t = Table::new(1);
-        let wild = Look(vec![7; 9], protocol::Dyes::default(), protocol::Tune { height: 255, camber: 3 });
-        let most = protocol::Tune { height: 2, camber: 2 };
+        let wild = Look(vec![7; 9], protocol::Dyes::default(), protocol::Tune { height: 255, camber: 3, tires: 200 });
+        let most = protocol::Tune { height: 2, camber: 2, tires: 0 };
         let code = t.seats[0].0.code.clone();
         let hello = Hello { name: "Low".into(), car: 0, look: wild.clone(), password: t.password.clone(), enter: join(&code, "") };
         t.rooms.enter(t.now, IpAddr::from([10, 0, 0, 9]), hello, true, Arc::new(Outbox::default())).unwrap();

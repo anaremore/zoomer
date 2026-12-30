@@ -55,7 +55,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 56;
+pub const VERSION: u16 = 57;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -129,22 +129,30 @@ impl Look {
     }
 }
 
-/// How somebody's car stands, which is only for looks: in steps, and 0 is how it left the factory.
+/// How somebody's car is set up, and 0 is how it left the factory. How it stands is only for looks, in steps. What it is
+/// on is not.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Tune {
     /// Low, or as low as that car goes.
     pub height: u8,
     /// How far the wheels lean in at the top: a little, or lots.
     pub camber: u8,
+    /// `sim::Tires::index`. In a match the server sends what counts there, whatever they have picked since it began.
+    pub tires: u8,
 }
 
 impl Tune {
-    /// The last step of both.
+    /// The last step of the first two.
     pub const MOST: u8 = 2;
+
+    /// The usual ones for any that there are not.
+    pub fn tires(self) -> sim::Tires {
+        sim::Tires::from_index(self.tires)
+    }
 
     /// Anybody can send any number.
     pub fn clamped(self) -> Self {
-        Self { height: self.height.min(Self::MOST), camber: self.camber.min(Self::MOST) }
+        Self { height: self.height.min(Self::MOST), camber: self.camber.min(Self::MOST), tires: self.tires().index() }
     }
 }
 
@@ -1456,7 +1464,7 @@ mod tests {
                     name: "ÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅ".into(),
                     color: id % COLORS,
                     car: id % 4 + 2,
-                    look: Look(vec![255; MAX_LOOK], Dyes(vec![(255, [255; 3]); MAX_DYES]), Tune { height: 255, camber: 255 }),
+                    look: Look(vec![255; MAX_LOOK], Dyes(vec![(255, [255; 3]); MAX_DYES]), Tune { height: 255, camber: 255, tires: 255 }),
                     ready: true,
                     connected: true,
                     away: true,
@@ -1677,7 +1685,7 @@ mod tests {
         let hello = Hello {
             name: "Å".repeat(16),
             car: 5,
-            look: Look(vec![255; MAX_LOOK], Dyes(vec![(255, [255; 3]); MAX_DYES]), Tune { height: 255, camber: 255 }),
+            look: Look(vec![255; MAX_LOOK], Dyes(vec![(255, [255; 3]); MAX_DYES]), Tune { height: 255, camber: 255, tires: 255 }),
             password: Password("🙂".repeat(PASSWORD_LENGTH)),
             enter: Enter::Resume { code: "ACDE3".into(), token: [255; 16] },
         };
@@ -1771,7 +1779,7 @@ mod tests {
             seed
         };
         let samples = [
-            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35], Dyes(vec![(0, [7; 3])]), Tune { height: 2, camber: 1 }), password: Password("abc".into()), enter: Enter::Join { code: "ACDE3".into(), password: Password("abc".into()) } }),
+            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35], Dyes(vec![(0, [7; 3])]), Tune { height: 2, camber: 1, tires: 3 }), password: Password("abc".into()), enter: Enter::Join { code: "ACDE3".into(), password: Password("abc".into()) } }),
             encode_greeting(&Greeting::Welcome { you: 1, token: [1; 16], room: room(), house: house() }),
             encode_knock(&Password("abc".into())),
             encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, bots: 1, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),

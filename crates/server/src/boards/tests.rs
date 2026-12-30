@@ -483,11 +483,12 @@ async fn a_true_round_counts_and_nothing_else_does() {
         round
     };
     let helped = changed(&|r| r.helped = true);
+    let slicks = changed(&|r| r.setup.tires = sim::Tires::Slick);
     let elsewhere = changed(&|r| r.setup.seed = 4);
     let early = changed(&|r| r.go += 1);
     let older = changed(&|r| r.rules -= 1);
     let untrue = changed(&|r| r.claim.ticks += 1);
-    for (bad, why) in [(helped, Unfit::Computer), (elsewhere, Unfit::Layout), (early, Unfit::Layout), (older, Unfit::Rules)] {
+    for (bad, why) in [(helped, Unfit::Computer), (slicks, Unfit::Tires), (elsewhere, Unfit::Layout), (early, Unfit::Layout), (older, Unfit::Rules)] {
         assert_eq!(visit.hand_in(robin.sign_recording(&bad).unwrap(), named(&robin, "Robin")).await, no(why));
     }
     assert_eq!(visit.hand_in(good.clone(), named(&other, "Robin")).await, no(Unfit::Garbage), "somebody else's name");
