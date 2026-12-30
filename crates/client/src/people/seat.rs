@@ -599,12 +599,12 @@ impl Seat {
     }
 
     /// What it turns on, from its middle to where that goes into something else. Others see the wheel closer to the driver
-    /// than it is for them, and lying flatter, so it bends on the way.
-    fn shaft(&self, to: Vec3) -> Shape {
+    /// than it is for them, and lying flatter, so it bends a little on the way. It is part of a dashboard in this color.
+    fn shaft(&self, to: Vec3, shell: crate::art::Rgb) -> Shape {
         const PARTS: usize = 8;
         const SIDES: usize = 12;
         let from = self.stands();
-        let bend = from.transform_point(Vec3::Z * -0.55 * from.translation.distance(to));
+        let bend = from.transform_point(Vec3::Z * -0.25 * from.translation.distance(to));
         let rows: Vec<Vec<Vec3>> = (0..=PARTS)
             .map(|i| {
                 let t = i as f32 / PARTS as f32;
@@ -612,12 +612,12 @@ impl Seat {
                 let (at, up) = (a.lerp(b, t), Vec3::X.cross(b - a).normalize());
                 (0..=SIDES).map(|k| {
                     let (sin, cos) = (k as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
-                    at + (Vec3::X * cos + up * sin) * (0.028 - 0.005 * t)
+                    at + (Vec3::X * cos + up * sin) * (0.030 + 0.006 * t)
                 }).collect()
             })
             .collect();
         let mut m = Shape::new();
-        m.indoors().skin(&rows, |_, _| Some(DARK));
+        m.indoors().skin(&rows, |_, k| Some(crate::panels::shade(shell, if (1..5).contains(&k) { 0.72 } else { 0.58 })));
         m
     }
 
@@ -1542,7 +1542,7 @@ fn detailed_by_doors(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, driver: 
     if seat.rim.is_none() {
         m.add(&wheels::bare(cabin), seat.stands());
     }
-    m.add(&seat.shaft(seat.column(kind)), Transform::IDENTITY);
+    m.add(&seat.shaft(seat.column(kind), crate::panels::covers(cabin, usual).0), Transform::IDENTITY);
     (m, cards)
 }
 
@@ -1614,7 +1614,7 @@ fn furnished(cabin: Cabin, usual: Rgb, wear: Wear, seat: &Seat, driver: &Weight,
         wheel.cube(Vec3::ZERO, Vec3::new(WHEEL * 2.0, 0.035, 0.015), CHROME);
     }
     m.add(&wheel, seat.stands());
-    m.indoors().add(&seat.shaft(onto(cabin, seat)), Transform::IDENTITY);
+    m.indoors().add(&seat.shaft(onto(cabin, seat), crate::panels::covers(cabin, usual).0), Transform::IDENTITY);
     m
 }
 
@@ -2056,7 +2056,7 @@ mod tests {
                         if bend > if kind == CarKind::Bus || kind == CarKind::Truck { 55.0 } else { 40.0 } {
                             bad.push(format!("{kind:?} {n} {what} {where_to}: bent by {bend:.0} degrees"));
                         }
-                        let shaft = walls(&seat.shaft(to), Vec3::ZERO);
+                        let shaft = walls(&seat.shaft(to, DARK), Vec3::ZERO);
                         let mut held = seat;
                         for turned in [0.0f32, 7.8, -7.8] {
                             if seat.rim.is_some() {
