@@ -1,9 +1,10 @@
-//! How a car stands: closer to the road, and with wheels that lean in at the top. Only for looks: `crates/sim` knows nothing
+//! How a car stands: closer to the road or further from it, and with wheels that lean in at the top. Only for looks: `crates/sim` knows nothing
 //! of it, and everybody drives the same. What it is on is another matter, see `tires` and `sim::Tires`.
 //!
 //! The car itself comes down, with everything that is on it and in it, and its wheels go up by as much in the car's
 //! own space, so that they stay on the road. How far each car can go is in `fit`, and the test at the bottom of
-//! this page asks the metal whether that is right.
+//! this page asks the metal whether that is right. Lifted ones are the same the other way round: they come down by less
+//! than nothing. See `lift` for their wheels and for what is under them.
 
 use bevy::prelude::*;
 pub use protocol::Tune;
@@ -12,7 +13,9 @@ use sim::{CarKind, PLAYERS, Road, Tires, World};
 use crate::{
     art::Shape,
     bodywork::{self, HOUSING, Hull},
-    fleet, garage, legends, rides,
+    fleet, garage, legends,
+    lift::{self, Raise},
+    rides,
     shop::Wear,
     track::{lying, on_road},
 };
@@ -41,7 +44,7 @@ pub struct Fit {
 }
 
 impl Fit {
-    /// How much lower the car is at each of the three heights.
+    /// How much lower the car is at each of the first three heights.
     pub fn drop(&self, height: u8) -> f32 {
         [0.0, (self.slam * 50.0).round() / 100.0, self.slam][usize::from(height.min(2))]
     }
@@ -75,22 +78,31 @@ pub fn tires(kind: CarKind, wear: Wear) -> Tires {
     if kind.is_bike() { Tires::Street } else { wear.tune().tires() }
 }
 
+/// How it is lifted, if it is.
+pub fn raise(kind: CarKind, wear: Wear) -> Option<&'static Raise> {
+    lift::of(kind).filter(|_| wear.tune().on(kind).height == Tune::LIFTED)
+}
+
 /// How a car stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sits {
-    /// How much lower it is.
+    /// How much lower it is. Below zero for lifted ones.
     pub drop: f32,
     /// How far the front and the back wheels lean in, and how much further out they are.
     pub lean: [f32; 2],
     out: [f32; 2],
     under: f32,
+    /// How high the axles of a lifted one are.
+    axles: f32,
 }
 
 impl Sits {
     /// With what is chosen, whoever sent it. Nothing happens to a car that can't.
     pub fn of(kind: CarKind, wear: Wear) -> Self {
-        let tune = wear.tune();
+        let tune = wear.tune().on(kind);
         match fit(kind) {
+            // Their wheels have room as they are.
+            Some(fit) if let Some(raise) = raise(kind, wear) => Self { drop: -raise.up, lean: LEANS[usize::from(tune.camber)], out: [0.0; 2], under: fit.under, axles: raise.radius },
             Some(fit) if tune.camber > 0 || tune.height > 0 && fit.slam > 0.0 => Self::with(kind, &fit, tune),
             _ => Self::default(),
         }
@@ -109,22 +121,36 @@ impl Sits {
             let (sin, cos) = lean[i].sin_cos();
             (kind.spec().half_width - 0.015 - width / 2.0 * cos + radius * sin - fit.inside[usize::from(camber)][i] - x) * share
         });
-        Self { drop, lean, out, under: fit.under }
+        Self { drop, lean, out, under: fit.under, axles: 0.0 }
     }
 
     /// How much it gives on its springs, 0..1. Those of a low car are short.
     pub fn soft(&self) -> f32 {
-        1.0 - 0.6 * (self.drop / 0.08).min(1.0)
+        1.0 - 0.6 * (self.drop / 0.08).clamp(0.0, 1.0)
+    }
+
+    /// How high over the road it leans on its springs.
+    pub fn pivot(&self) -> f32 {
+        self.axles
+    }
+
+    /// How much lower it is than its wheels want it to be, if it is that much lower than others. A lifted one takes them
+    /// along when it rolls over.
+    pub fn rides(&self, low: f32) -> f32 {
+        if self.drop < 0.0 { self.drop } else { low }
     }
 
     /// How much lower it can be right now. `place` is where it would be as it came from the factory, `s` is about where that
     /// is along the road, and `presses` how far its springs push the body down onto a wheel.
     pub fn settle(&self, road: Road, kind: CarKind, place: &Transform, s: f32, presses: f32) -> f32 {
-        if self.drop <= 0.0 {
+        if self.drop == 0.0 {
             return 0.0;
         }
         // Wheels that hang free of the road aren't pushed up. One on its roof is as it was.
         let up = place.up().dot(lying(road, s, 0.0) * Vec3::Y);
+        if self.drop < 0.0 {
+            return self.drop * (up / 0.3).clamp(0.0, 1.0);
+        }
         let mut low = (self.drop - (presses - GIVE).max(0.0)) * ((up - 0.35) / 0.4).clamp(0.0, 1.0);
         // Over crests and up ramps no more than there is room under it.
         if road.hilly() || road == Road::PuttPalace {
@@ -185,7 +211,7 @@ pub fn down(low: f32) -> Transform {
 
 fn risen(kind: CarKind, drop: f32, fit: &Fit) -> [f32; 2] {
     let (axles, housings) = (garage::axles(kind), housings(kind));
-    std::array::from_fn(|i| housings.get(i).map_or(0.0, |h| (axles[i].2 * 2.0 + drop + GAP + GIVE - h.high).clamp(0.0, fit.rooms[i])))
+    std::array::from_fn(|i| housings.get(i).map_or(0.0, |h| (axles[i].2 * 2.0 + drop.max(0.0) + GAP + GIVE - h.high).clamp(0.0, fit.rooms[i])))
 }
 
 /// The top of the housing over a wheel, which one sees from the cabin: where it is along the car, how high, half its length,
@@ -214,13 +240,33 @@ fn housings(kind: CarKind) -> Vec<Housing> {
 }
 
 /// The car with more room around its wheels, as low ones have it: the housings go up as far as the rest comes down.
+/// Lifted ones have larger wheels, and those more room to turn.
 pub fn roomy(shape: Shape, kind: CarKind, sits: &Sits) -> Shape {
+    if let Some(raise) = lift::of(kind).filter(|_| sits.drop < 0.0) {
+        return wider(shape, kind, raise);
+    }
     let rises = sits.rises(kind);
     if rises == [0.0; 2] {
         return shape;
     }
     let all: Vec<_> = housings(kind).into_iter().zip(rises).collect();
     shape.moved(|p| all.iter().find(|(h, _)| h.has(p)).map_or(p, |(_, rise)| p + Vec3::Y * rise))
+}
+
+fn wider(shape: Shape, kind: CarKind, raise: &Raise) -> Shape {
+    let (hull, front) = if kind == CarKind::GolfCart { (&fleet::CART_NOSE, -0.86) } else { (fleet::hull(kind).expect("a pickup has one"), fleet::hull(kind).map_or(0.0, |h| h.arches[0].0)) };
+    let (r, axles) = (hull.arches[0].1, garage::axles(kind));
+    shape.moved(|p| {
+        // The wall behind a front wheel, and the edge of the floor below it, which goes on to both ends of the car.
+        let wall = (p.z - front).abs() < r * 1.14 && (hull.sill - 1e-3..hull.axle + r + 0.06).contains(&p.y) && (p.x.abs() - hull.well(p.y)).abs() < 1e-3;
+        let floor = (hull.sill - 1e-3..hull.sill + 0.021).contains(&p.y) && (p.x.abs() - hull.well(0.0)).abs() < 1e-3;
+        if wall || floor {
+            return p - Vec3::X * p.x.signum() * raise.well;
+        }
+        let far = axles.iter().map(|a| p.z - a.1).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or_default();
+        let low = ((hull.axle + r * 0.5 - p.y) / (r * 0.4)).clamp(0.0, 1.0) * ((p.x.abs() / hull.half.0 - 0.75) / 0.1).clamp(0.0, 1.0);
+        p + Vec3::Z * far.signum() * raise.arch * low * ((0.6 - (far.abs() / r - 0.92).abs()) / 0.45).clamp(0.0, 1.0)
+    })
 }
 
 impl Housing {
@@ -282,6 +328,34 @@ mod tests {
             .filter(|x| (skin - 0.07..skin + 0.06).contains(x)).reduce(f32::max)
     }
 
+    /// A lifted car keeps all that is under it, and its own metal, out of tires that are turned and lean, and what is
+    /// under it off the road. How deep the worst of it is in there, for each axle.
+    fn deepest(kind: CarKind, raise: &Raise, sits: &Sits) -> Vec<String> {
+        let (under, body) = (raise.under(kind), roomy(garage::body(kind, garage::paint(kind)), kind, sits));
+        // Between their corners as well, as many faces are longer than a tire.
+        let points: Vec<_> = under.faces().map(|f| (f.at, true)).chain(body.faces().map(|f| (f.at, false))).flat_map(|(t, below)| {
+            (0..=12).flat_map(move |a| (0..=12 - a).map(move |b| (t[0] + (t[1] - t[0]) * (a as f32 / 12.0) + (t[2] - t[0]) * (b as f32 / 12.0), below)))
+        }).collect();
+        let low = under.points().map(|p| p.y).fold(f32::MAX, f32::min);
+        assert!(low + raise.up > 0.12, "{kind:?}: {low} is close to the road");
+        // The shoulders of the coarsest tread are round, see `tires`.
+        let shoulder = |t: f32| if t < 0.80 { 1.0 } else if t < 0.97 { 1.0 - (t - 0.80) * 0.206 } else { 0.965 - (t - 0.97) * 2.17 };
+        garage::axles(kind).into_iter().enumerate().flat_map(|(i, (_, z, ..))| (-4..=4).filter(move |turn| i == 0 || *turn == 0).map(move |turn| (i, z, turn))).filter_map(|(i, z, turn)| {
+            let at = sits.wheel(Vec3::new(raise.apart, raise.radius, z), i == 1, sits.drop);
+            let wheel = at.with_rotation(Quat::from_rotation_y(turn as f32 / 4.0 * LOCK) * at.rotation).compute_affine().inverse();
+            let half = raise.width / 2.0;
+            points.iter().filter_map(|(p, below)| {
+                let q = wheel.transform_point3(*p);
+                let (across, out) = (q.x.abs() / half, q.yz().length());
+                // What is around the axle is in the wheel, as it holds that.
+                let holds = out < raise.radius * 0.6;
+                // The back wheels of the pickup come up through its floor, at any height.
+                let floor = i == 1 && p.x < raise.apart + 0.02;
+                (across < 1.0 && !holds && !floor).then(|| ((raise.radius * shoulder(across) - out).min(half - q.x.abs()), p, below))
+            }).max_by(|a, b| a.0.total_cmp(&b.0)).filter(|worst| worst.0 > 0.006).map(|(deep, p, below)| format!("{kind:?}, axle {i} turned {turn}: {deep:.3} at {p:.2?}, under it {below}"))
+        }).collect()
+    }
+
     /// Whether the front or the back wheel fits in there, however far it is turned.
     fn fits(metal: &Metal, kind: CarKind, sits: &Sits, back: bool, rise: f32) -> bool {
         let housing = housings(kind).get(usize::from(back)).copied();
@@ -312,13 +386,18 @@ mod tests {
                 }
                 assert!(sits.drop == 0.0 || sits.under - sits.drop >= CLEAR, "{kind:?} touches the road");
             }
+            for camber in (0..3).filter(|_| Tune::lifts(kind)) {
+                let wear = Wear::default().tuned(Tune { height: Tune::LIFTED, camber, tires: 0 });
+                let deep = deepest(kind, raise(kind, wear).unwrap(), &Sits::of(kind, wear));
+                assert!(deep.is_empty(), "lifted, at camber {camber}: {deep:#?}");
+            }
         })));
     }
 
     #[test]
     fn whatever_somebody_sends_is_a_way_to_stand() {
         let wild = Wear::default().tuned(Tune { height: 255, camber: 77, tires: 4 });
-        assert_eq!(wild.tune(), Tune { height: 2, camber: 2, tires: 0 });
+        assert_eq!(wild.tune(), Tune { height: 3, camber: 2, tires: 0 });
         for kind in CarKind::GARAGE {
             assert_eq!(Sits::of(kind, Wear::default()), Sits::default());
             assert!(!kind.is_bike() || Sits::of(kind, wild) == Sits::default());

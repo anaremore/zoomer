@@ -35,6 +35,7 @@ use crate::{
     garage,
     input::Controls,
     legends::{self, tricks},
+    lift,
     panels,
     people::{Character, fine::Shows, rear, rig::{ARMS, JOINTS, Joint}, seat},
     plate::Plate,
@@ -102,9 +103,9 @@ pub struct Eye;
 #[derive(Component)]
 pub struct PlayerCar;
 #[derive(Component)]
-struct RoadWheel {
+pub struct RoadWheel {
     /// Which one, in the order of `sim::Part::TIRES`.
-    which: usize,
+    pub which: usize,
     /// Where it goes when the car stands level.
     home: Vec3,
     steers: bool,
@@ -1505,12 +1506,13 @@ fn spawn_player(
     for e in &old {
         commands.entity(e).despawn();
     }
+    let lifted = lift::Lifted(tuning::raise(kind, wear).map(|_| kind));
     let under = shade::Of(if from_traffic { v.kind } else { Kind::Own(kind) }, v.color, wear);
     let fit = garage::fit(cabin.kind);
     let car = commands
         .spawn((
             PlayerCar,
-            under,
+            (under, lifted),
             Mesh3d(meshes.add(body.build())),
             wear::Whole(body),
             MeshMaterial3d(look.ink.clone()),
@@ -1868,7 +1870,10 @@ fn place(
     let (long, short) = (lean(&w.car, 1.0), lean(&w.car, sits.soft()));
     let level = short.inverse();
     let presses = wheels.iter().map(|(_, _, wheel)| (level * wheel.home - wheel.home).y).fold(0.0, f32::max);
-    let less = Transform::from_rotation(long.inverse() * short);
+    // A lifted one leans around its axles instead of the road, or they would slide about under it.
+    let axles = Transform::from_xyz(0.0, sits.pivot(), 0.0);
+    let less = Transform::from_rotation(long.inverse()) * axles * Transform::from_rotation(short) * tuning::down(sits.pivot());
+    let upright = axles * Transform::from_rotation(level) * tuning::down(sits.pivot());
     let low = sits.settle(w.road, w.car.kind, &(pose(w) * less), w.car.s, presses);
     lows.set(w, w.ride, low);
     lows.own = less * tuning::down(low);
@@ -1904,7 +1909,7 @@ fn place(
         }
         let steered = if wheel.steers { -w.car.steered } else { 0.0 };
         let stands = sits.wheel(wheel.home, !wheel.steers, 0.0);
-        t.translation = level * stands.translation;
+        t.translation = upright * stands.translation;
         let turn = if kind.is_bike() && wheel.steers { handlebars.rotation } else { Quat::from_rotation_y(steered) };
         t.rotation = level
             * turn
@@ -1915,7 +1920,7 @@ fn place(
             t.translation -= level * Vec3::Y * wheel.home.y * down;
             t.scale = size;
         }
-        *t = tuning::down(-low) * down * *t;
+        *t = tuning::down(-sits.rides(low)) * down * *t;
     }
 
     // Rolls the way it moves.

@@ -979,7 +979,8 @@ In this order, after the first release:
 - Decided: next to the ready-made colors there is one wheel to mix any plain color, bought once for all cars and clothes. The
   red of tail lights and the pink of the ball aren't on it, and the server sees to that too.
 - Decided: tuning is Tires, Height and Camber. It is free, each car has its own, and friends see it. Height and Camber are for
-  looks only, and every car goes as low as it can without a tire going through the metal. No engine parts.
+  looks only, and every car goes as low as it can without a tire going through the metal. The pickup and the golf cart can be
+  lifted too, on larger tires with the tread of those they drive on. No engine parts.
 - Decided: tires are Street, Slick, Drift and Off-road, and they change how a car drives. Drift tires are the drift setup, and
   there is no other. Everybody drives any of them with friends. Only rounds on street tires count for the leaderboards, and
   street tires drive exactly as cars did before there were others.

@@ -474,9 +474,10 @@ impl Mark {
                 _ => (spec.height, 0.5),
             };
             let end = Vec3::new(0.0, high, -spec.half_length * 0.5);
-            return (sits.drop > 0.0).then_some(Self { was: (end.with_z(spec.half_length * back), end), now: None, words: end });
+            return (sits.drop != 0.0).then_some(Self { was: (end.with_z(spec.half_length * back), end), now: None, words: end });
         }
         let [(x, z, radius, width), _] = garage::axles(car);
+        let (x, radius, width) = tuning::raise(car, wear).map_or((x, radius, width), |r| (r.apart, r.radius, r.width));
         let lean = sits.lean[0];
         let wheel = sits.wheel(Vec3::new(x, radius, -z.abs()), false, 0.0);
         // On the outer side of the tire, from the road to a little over it.

@@ -12,6 +12,7 @@
 //! - `every`: a picture of every frame
 //! - `roll`: the car isn't quite standing yet
 //! - `lies`: the bike lies on its side
+//! - `tune_lifted`, or whatever else a car wears in the settings file
 //!
 //! `--doors-of-others <dir>` is for a match, with `--net-create`: it stays behind another player and takes
 //! pictures while they use a door.
@@ -32,6 +33,7 @@ use crate::{
     rough::crew,
     scene::{Look, Still},
     settings::Settings,
+    shop::Wear,
 };
 
 const RATE: u32 = 60;
@@ -149,6 +151,7 @@ fn prepare(mut it: ResMut<Rehearsal>, mut game: ResMut<Game>, mut settings: ResM
     if it.frame == 0 {
         let own = take.split(':').next().and_then(|n| n.parse().ok()).map_or(settings.car, CarKind::from_index);
         let mine = take.starts_with(|c: char| c.is_ascii_digit());
+        settings.looks.put(own, Wear::from_text(&take.replace(':', " ")));
         let mut setup = MatchSetup { road: game.road, seed: 7, density: 1, ..default() };
         game.at = Some(900.0);
         game.begin(setup, own, false);

@@ -33,6 +33,7 @@ use crate::{
     rain,
     scene::{self, Draw, OnRoad},
     track::{at, on_road},
+    tuning,
 };
 
 /// Pieces in each mesh, and how many meshes there are. Only those with new pieces are sent to the graphics card.
@@ -488,16 +489,18 @@ fn slide(
         here[who] = true;
         let slides = slides(w, one);
         let treads = tires(one.kind);
+        let raise = tuning::raise(one.kind, one.wear);
         let askew = one.drift.sin().abs();
         // The body is stiff and the ground is not flat, so one wheel or another is always a little off it.
         let down = is_uneven(w.road) && {
-            let middle = one.car.translation;
+            let middle = one.on_road(0.0, 0.0);
             (middle.y - ground(w.road, middle, one.s).0).abs() < 0.12
         };
         let close = if one.kind.is_bike() { 0.10 } else if down { 0.5 } else { 0.2 };
         for (i, tread) in treads.iter().enumerate() {
             let front = i < treads.len() / 2;
-            let wheel = one.car * Vec3::new(tread.x, 0.0, tread.z);
+            let (half, out) = raise.map_or((tread.y, tread.x), |r| (r.tread().0, tread.x.signum() * r.tread().1));
+            let wheel = one.on_road(out, tread.z);
             let (y, x, s) = ground(w.road, wheel, one.s);
             // Also in the hole, and with the front wheel up.
             // On its side or roof a car slides on its paint.
@@ -512,7 +515,7 @@ fn slide(
                 s,
                 across: Vec3::X,
                 // Askew, a tire is as wide as the patch that touches the ground is long.
-                half: tread.y * (1.0 + 0.7 * askew),
+                half: half * (1.0 + 0.7 * askew),
                 much,
                 askew,
                 along: 0.0,

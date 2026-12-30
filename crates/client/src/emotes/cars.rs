@@ -163,7 +163,7 @@ pub fn watch(game: Res<Game>, session: Res<Session>, emotes: Res<Emotes>, cars: 
 // -------------------------------------------------------------------- Hopping
 
 /// Those of the others. The player's own is in `legends::tricks`. Their wheels stay on the road.
-fn hop(shows: Res<Shows>, mut cars: Query<(Entity, &mut Transform, &Children), With<view::Car>>, mut wheels: Query<&mut Transform, (With<view::Wheel>, Without<view::Car>)>) {
+pub fn hop(shows: Res<Shows>, mut cars: Query<(Entity, &mut Transform, &Children), With<view::Car>>, mut wheels: Query<&mut Transform, (With<view::Wheel>, Without<view::Car>)>) {
     if shows.0.is_empty() {
         return;
     }

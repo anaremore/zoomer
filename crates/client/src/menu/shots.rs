@@ -17,7 +17,7 @@ use bevy::{
     window::PrimaryWindow,
 };
 use std::time::Duration;
-use protocol::Class;
+use protocol::{Class, Tune};
 use sim::{CarKind, Mode, Phase, Tires};
 
 use super::{Id, Knob, Menu, Page, Spot, Tab, fake, goods::Filter};
@@ -3436,6 +3436,35 @@ fn tuning() -> Vec<Step> {
         RIGHT,
         Check("each car has its own", |w| settings(w).car != CarKind::Coupe && stands(w, settings(w).car) == (0, 0) && stands(w, CarKind::Coupe) == (1, 1)),
         Check("and its own tires", |w| on(w, settings(w).car) == Tires::Street && on(w, CarKind::Coupe) == Tires::Slick),
+        Do(|w| {
+            drives(w, CarKind::Coupe);
+            w.resource_mut::<Menu>().focus = Some(Id::Height);
+        }),
+        RIGHT,
+        RIGHT,
+        Check("a coupe can't be lifted", |w| stands(w, CarKind::Coupe).0 == 0),
+        RIGHT,
+        Do(|w| {
+            drives(w, CarKind::Pickup);
+            w.resource_mut::<Menu>().focus = Some(Id::Height);
+        }),
+        Key(KeyCode::ArrowLeft),
+        Wait(0.5),
+        Check("a pickup can", |w| stands(w, CarKind::Pickup).0 == Tune::LIFTED),
+        Shot("tuning-lifted"),
+        DOWN,
+        RIGHT,
+        RIGHT,
+        Wait(0.5),
+        Shot("tuning-lifted-camber"),
+        Do(|w| {
+            drives(w, CarKind::GolfCart);
+            w.resource_mut::<Menu>().focus = Some(Id::Height);
+        }),
+        Key(KeyCode::ArrowLeft),
+        Wait(0.5),
+        Check("and a golf cart", |w| stands(w, CarKind::GolfCart).0 == Tune::LIFTED),
+        Shot("tuning-lifted-cart"),
         Do(|w| drives(w, CarKind::ShotCaller)),
         Wait(0.5),
         Check("the lowest one has only its wheels", |w| !w.resource::<Menu>().order.contains(&Id::Height) && w.resource::<Menu>().order.contains(&Id::Camber)),

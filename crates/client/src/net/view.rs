@@ -26,6 +26,7 @@ use crate::{
     emotes::{self, Emotes},
     flame,
     garage,
+    lift as lifts,
     hud::ACCENT,
     lot::casino::table::Playing,
     menu::INK,
@@ -115,7 +116,7 @@ pub struct Car(pub usize);
 pub struct Remotes;
 /// A wheel of a remote car: which player, and which one of `garage::turning`.
 #[derive(Component)]
-pub struct Wheel(usize, usize);
+pub struct Wheel(usize, pub usize);
 /// The ball of another player, as an index into `World::guests`.
 #[derive(Component)]
 pub struct Ball(pub usize);
@@ -214,7 +215,7 @@ fn setup(
         // Shared, so that lamps thin out with the car.
         let skin = ghosts.add(Ghost::default());
         commands.spawn((
-            Car(i),
+            (Car(i), lifts::Lifted::default()),
             Mesh3d(cars[0][0].clone()),
             MeshMaterial3d(skin.clone()),
             Transform::default(),
@@ -480,7 +481,7 @@ fn cars(
     mut ghosts: ResMut<Assets<Ghost>>,
     camera: Single<&Transform, (With<Eye>, Without<Car>)>,
     mut cars: Query<
-        (&Car, &mut Mesh3d, &MeshMaterial3d<Ghost>, &mut Transform, &mut Visibility),
+        (&Car, &mut Mesh3d, &MeshMaterial3d<Ghost>, &mut Transform, &mut Visibility, &mut lifts::Lifted),
         Without<Eye>,
     >,
     time: Res<Time>,
@@ -490,7 +491,7 @@ fn cars(
     mut opened: Local<std::collections::HashMap<(sim::Kind, u32), Handle<Mesh>>>,
     settings: Res<Settings>,
 ) {
-    for (car, mut mesh, material, mut t, mut visible) in &mut cars {
+    for (car, mut mesh, material, mut t, mut visible, mut lifted) in &mut cars {
         // On foot they are drawn elsewhere, and so is the car they left.
         let remote = session.remotes.get(car.0).filter(|r| in_match(&session) && r.foot.is_none());
         let Some(r) = remote else {
@@ -577,6 +578,7 @@ fn cars(
         if let Some((kind, _, on)) = dressed.and_then(|d| d.car) {
             sits = Sits::of(kind, on);
         }
+        lifted.set_if_neq(lifts::Lifted(dressed.and_then(|d| d.car).and_then(|(kind, _, on)| tuning::raise(kind, on).map(|_| kind))));
         if r.flies {
             *t = crate::bikes::flying(road, &r.sits_in()) * Transform::from_rotation(wear::sag(&r.damage));
         } else if r.kind.is_bike() {
@@ -728,7 +730,7 @@ fn wheels(
         let (down, size) = wear::flat(&r.damage, if bike { wheel.1 * 2 } else { wheel.1 }).unwrap_or((0.0, Vec3::ONE));
         t.scale = size;
         let sits = dressed.and_then(|d| d.car).map_or(default(), |(kind, _, on)| Sits::of(kind, on));
-        let stands = sits.wheel(*home, wheel.1 > 1, lows.of(&game.world, r.ride));
+        let stands = sits.wheel(*home, wheel.1 > 1, sits.rides(lows.of(&game.world, r.ride)));
         t.translation = stands.translation - Vec3::Y * home.y * down;
         let steered = if wheel.1 < 2 && !bike { r.steered } else { 0.0 };
         t.rotation = Quat::from_rotation_y(-steered) * stands.rotation * Quat::from_rotation_x(-roll.angle);

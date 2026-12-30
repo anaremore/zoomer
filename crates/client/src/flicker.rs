@@ -327,7 +327,8 @@ fn nothing_flickers_on_a_car() {
     }
     // As low as it goes, and with its wheels leaning.
     for kind in kinds().filter(|kind| crate::tuning::fit(*kind).is_some()) {
-        for tune in [Tune { height: 2, camber: 2, tires: 0 }, Tune { height: 2, camber: 0, tires: 0 }, Tune { height: 0, camber: 2, tires: 0 }] {
+        let lifted = Tune::lifts(kind).then_some(Tune { height: Tune::LIFTED, camber: 0, tires: 0 });
+        for tune in [Tune { height: 2, camber: 2, tires: 0 }, Tune { height: 2, camber: 0, tires: 0 }, Tune { height: 0, camber: 2, tires: 0 }].into_iter().chain(lifted) {
             let wear = Wear::default().tuned(tune);
             jobs.push(Box::new(move || {
                 let (shape, eyes) = inside(kind, wear, &Character::default());
@@ -880,14 +881,18 @@ fn nothing_hangs_in_the_air() {
         for item in ITEMS.iter().filter(|i| matches!(i.shelf(), Shelf::Wheels | Shelf::Plate | Shelf::Buddy | Shelf::Bobble | Shelf::Sound)) {
             jobs.push(Box::new(move || tell(&format!("{kind:?} {}", item.key), &whole(kind, wearing(item)))));
         }
+        for item in ITEMS.iter().filter(|i| Tune::lifts(kind) && i.shelf() == Shelf::Wheels) {
+            let on = Outfit { driver: Character::default(), wear: wearing(item).wear.tuned(Tune { height: Tune::LIFTED, ..default() }) };
+            jobs.push(Box::new(move || tell(&format!("{kind:?} lifted {}", item.key), &whole(kind, on.clone()))));
+        }
     }
-    for (kind, n) in [(sim::Kind::Car, rides::STYLES), (sim::Kind::Van, rides::STYLES), (sim::Kind::Truck, rides::STYLES), (sim::Kind::Taxi, 1)] {
+    for (kind, n) in [(sim::Kind::Car, rides::STYLES), (sim::Kind::Van, rides::STYLES), (sim::Kind::Truck, rides::STYLES), (sim::Kind::Taxi, 1)].into_iter().filter(|_| std::env::var("ONLY").is_err()) {
         for style in (0..n).chain(sim::studio::PROP..sim::studio::PROP + rides::PROPS) {
             jobs.push(Box::new(move || tell(&format!("road {kind:?} {style}"), &rides::shape(kind, style))));
             jobs.push(Box::new(move || tell(&format!("taken {kind:?} {style}"), &taken(kind, style, None)[0].0)));
         }
     }
-    for style in 0..crew::STYLES {
+    for style in (0..crew::STYLES).filter(|_| std::env::var("ONLY").is_err()) {
         jobs.push(Box::new(move || tell(&format!("club {style}"), &taken(sim::Kind::Car, 0, Some(style))[0].0)));
     }
     look_at_all(jobs);

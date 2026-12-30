@@ -456,7 +456,7 @@ pub fn sells(slot: Slot, part: u8) -> Option<&'static Item> {
 }
 
 /// What `Tune` is called in the settings file.
-const HEIGHTS: [&str; 3] = ["", "tune_low", "tune_slammed"];
+const HEIGHTS: [&str; 4] = ["", "tune_low", "tune_slammed", "tune_lifted"];
 const CAMBERS: [&str; 3] = ["", "tune_leans", "tune_leans_lots"];
 /// In the order of `sim::Tires`.
 const TIRES: [&str; 4] = ["", "tires_slick", "tires_drift", "tires_offroad"];
@@ -670,6 +670,7 @@ impl Looks {
         for (to, from) in wear.0.iter_mut().zip(self.ball.0) {
             *to = (*to).max(from);
         }
+        wear.2 = wear.2.on(car);
         wear
     }
 
