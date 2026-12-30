@@ -82,6 +82,8 @@ pub struct Plan {
     pub size: Vec3,
     /// Half its width without wheels that stand far out.
     pub girth: f32,
+    /// How much lower it stands than others of its kind. Below zero for lifted ones.
+    pub drop: f32,
     /// The middle of the wheel, its radius and its width.
     pub hub: (Vec3, f32, f32),
     pub bay: Option<Bay>,
@@ -570,7 +572,7 @@ impl Plan {
     }
 
     fn post(&self, at: Vec3, high: f32, shown: f32) -> Transform {
-        let tall = (self.size.y * 0.21).clamp(0.2, 0.62) + high;
+        let tall = ((self.size.y * 0.21).clamp(0.2, 0.62) - self.drop).max(0.14) + high;
         Transform::from_translation(at + Vec3::Y * 0.09).with_scale(Vec3::new(1.0, tall - 0.09, 1.0) * shown.max(1e-3))
     }
 
