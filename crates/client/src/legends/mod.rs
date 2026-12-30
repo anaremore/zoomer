@@ -218,19 +218,6 @@ fn screen(m: &mut Shape, eye: Vec3, hole: f32, tall: f32, glass: Rgb) {
     }
 }
 
-/// A tire, whose axle runs along y and whose outside is up, to put a wheel into.
-fn tire(radius: f32, width: f32, wall: Rgb) -> Shape {
-    let (r, w) = (radius, width / 2.0);
-    let mut m = Shape::new();
-    m.lathe(
-        Vec3::ZERO,
-        &[(r * 0.6, -w), (r * 0.94, -w), (r, -w * 0.72), (r, w * 0.72), (r * 0.95, w * 0.98), (r * 0.76, w * 1.02), (r * 0.68, w * 0.96)],
-        24,
-        |i| if i == 4 { wall } else { RUBBER },
-    );
-    m
-}
-
 /// Stands a wheel up, with its outside to `side`.
 fn upright(it: &Shape, side: f32) -> Shape {
     let mut m = Shape::new();

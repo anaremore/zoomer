@@ -144,18 +144,11 @@ struct BubbleText(usize);
 /// Seconds a phrase stays over the car.
 const BUBBLE: f32 = 4.0;
 
-/// A wheel as it is, and turning fast.
-type Looks = [Handle<Mesh>; 2];
-
-fn looks(meshes: &mut Assets<Mesh>, home: Vec3, wheel: &Shape) -> Looks {
-    [wheel.build(), spun::of(wheel, home.x).build()].map(|mesh| meshes.add(mesh))
-}
-
 #[derive(Resource)]
 struct Models {
     /// By color and then kind of car, and the loose wheels of each kind.
     cars: Vec<Vec<Handle<Mesh>>>,
-    wheels: Vec<Vec<(Vec3, Looks)>>,
+    wheels: Vec<Vec<(Vec3, spun::Looks)>>,
     balls: Vec<Handle<Mesh>>,
 }
 
@@ -172,7 +165,7 @@ struct Dress {
     /// The car they are in: what it is, its paint without a bought one, and what it has on.
     car: Option<(CarKind, Rgb, Wear)>,
     body: Handle<Mesh>,
-    wheels: Vec<(Vec3, Looks)>,
+    wheels: Vec<(Vec3, spun::Looks)>,
     /// Their color, and what their ball has on.
     ball: Option<(usize, Wear)>,
     marked: Handle<Mesh>,
@@ -209,7 +202,7 @@ fn setup(
         .iter()
         .map(|&kind| {
             let wheels = garage::turning(kind).into_iter();
-            wheels.map(|(home, wheel)| (home, looks(&mut meshes, home, &wheel))).collect::<Vec<_>>()
+            wheels.map(|(home, wheel)| (home, spun::looks(&mut meshes, &wheel, home.x))).collect::<Vec<_>>()
         })
         .collect();
     let balls = COLORS.map(|c| meshes.add(scene::ball_mesh(c, false))).to_vec();
@@ -437,7 +430,7 @@ fn dress(
             if let Some((kind, paint, wear)) = car {
                 it.body = meshes.add(trim::loaded(kind, paint, wear).build());
                 let wheels = trim::turning(kind, wear).into_iter();
-                it.wheels = wheels.map(|(home, wheel)| (home, looks(&mut meshes, home, &wheel))).collect();
+                it.wheels = wheels.map(|(home, wheel)| (home, spun::looks(&mut meshes, &wheel, home.x))).collect();
             }
         }
         let (color, wear) = (color_of(&session, r.id), wear_of(&session, &settings, w.own_kind(), r.id));
@@ -703,7 +696,7 @@ fn wheels(
     time: Res<Time>,
     club: Res<crate::rough::crew::Club>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut found: Local<std::collections::HashMap<Found, Vec<(Vec3, Looks)>>>,
+    mut found: Local<std::collections::HashMap<Found, Vec<(Vec3, spun::Looks)>>>,
     mut wheels: Query<(&Wheel, &mut Mesh3d, &mut Transform)>,
     mut rolled: Local<[spun::Roll; OTHERS]>,
 ) {
@@ -720,7 +713,7 @@ fn wheels(
             let what = (r.kind, rides::is_cart(v.kind, v.color), theirs);
             &*found.entry(what).or_insert_with(|| {
                 let wheels = if theirs { crate::rough::crew::wheels() } else { rides::wheels(v.kind, v.color) };
-                wheels.into_iter().map(|(home, wheel)| (home, looks(&mut meshes, home, &wheel))).collect()
+                wheels.into_iter().map(|(home, wheel)| (home, spun::looks(&mut meshes, &wheel, home.x))).collect()
             })
         });
         let usual = r.kind.spot().and_then(|i| models.wheels.get(i));
@@ -730,7 +723,7 @@ fn wheels(
             continue;
         };
         let roll = rolled[wheel.0];
-        let want = &want[usize::from(roll.fast)];
+        let want = &want[roll.look];
         let bike = r.kind.is_bike();
         let (down, size) = wear::flat(&r.damage, if bike { wheel.1 * 2 } else { wheel.1 }).unwrap_or((0.0, Vec3::ONE));
         t.scale = size;

@@ -11,6 +11,7 @@ use crate::{
     bikes, cargo, fleet, garage, rides,
     scene::{self, ACCENT, CHROME, DARK, PAINT},
     shop::{Make, Shelf, Wear},
+    tires::{SIDE, rolling, tire},
     tuning::{self, Sits},
 };
 
@@ -124,9 +125,16 @@ pub fn turning(kind: CarKind, wear: Wear) -> Vec<(Vec3, Shape)> {
     if kind.is_bike() {
         return wheels;
     }
-    if let Some(Make::Wheels(draw)) = wear.on(Shelf::Wheels).map(|i| i.make) {
-        for ((place, wheel), (_, _, radius, width)) in wheels.iter_mut().zip(garage::axles(kind).into_iter().flat_map(|a| [a; 2])) {
+    let draws = match wear.on(Shelf::Wheels).map(|i| i.make) {
+        Some(Make::Wheels(draw)) => Some((draw, draw)),
+        Some(Make::WheelsButOne(draw, odd)) => Some((draw, odd)),
+        _ => None,
+    };
+    if let Some((draw, odd)) = draws {
+        for (i, ((place, wheel), (_, _, radius, width))) in wheels.iter_mut().zip(garage::axles(kind).into_iter().flat_map(|a| [a; 2])).enumerate() {
             let turn = Quat::from_rotation_z(-place.x.signum() * PI / 2.0);
+            // The front left one, as the shop shows a car from that side.
+            let draw = if i == 0 { odd } else { draw };
             *wheel = Shape::new();
             wheel.add(&draw(radius, width / 2.0), Transform::from_rotation(turn));
         }
@@ -569,17 +577,6 @@ pub fn shark(p: &mut Painter) {
 
 const GOLD: Rgb = 0xE8B23A;
 
-/// The rubber from the inside over the tread to the shoulder, where the side begins.
-fn rubber(r: f32, w: f32) -> [(f32, f32); 6] {
-    [(r * 0.6, -w), (r * 0.94, -w), (r, -w * 0.72), (r, w * 0.72), (r * 0.95, w * 0.98), (r * 0.90, w * 1.02)]
-}
-
-/// The rubber, and a color for the ring on its side.
-fn tire(m: &mut Shape, r: f32, w: f32, wall: Rgb) {
-    let profile = [&rubber(r, w)[..], &[(r * 0.74, w * 1.02), (r * 0.68, w * 0.96)]].concat();
-    m.lathe(Vec3::ZERO, &profile, 24, |i| if i == 5 { wall } else { RUBBER });
-}
-
 /// As `Shape::lathe`, but not the same all around: `at` gets the row and which of the `sides` it is, and says how far out
 /// and how high that corner is.
 fn pressed(m: &mut Shape, rows: usize, sides: usize, at: impl Fn(usize, usize) -> (f32, f32), color: impl Fn(usize, usize) -> Option<Rgb>) {
@@ -597,7 +594,7 @@ pub fn whitewall(r: f32, w: f32) -> Shape {
     // Darker than elsewhere, or it would be lost beside so much white.
     const STEEL: Rgb = 0xBDB1B4;
     let mut m = Shape::new();
-    m.lathe(Vec3::ZERO, &rubber(r, w), 24, |_| RUBBER);
+    rolling(&mut m, r, w, SIDE);
     m.lathe(Vec3::ZERO, &[(r * 0.91, w * 1.0), (r * 0.87, w * 1.07), (r * 0.77, w * 1.07), (r * 0.735, w * 0.97), (r * 0.70, w * 0.90)], 24, |i| if i == 3 { RUBBER } else { PAINT });
     m.numbered(POLISHED);
     m.lathe(Vec3::ZERO, &[(r * 0.705, w * 0.88), (r * 0.695, w * 1.06), (r * 0.665, w * 1.06), (r * 0.65, w * 0.84)], 24, |_| STEEL);
@@ -618,7 +615,7 @@ pub fn whitewall(r: f32, w: f32) -> Shape {
 pub fn golden(r: f32, w: f32) -> Shape {
     const DEEP: Rgb = 0xA06A22;
     let mut m = Shape::new();
-    tire(&mut m, r, w, 0x2E2743);
+    tire(&mut m, r, w, None);
     m.numbered(POLISHED);
     m.lathe(Vec3::ZERO, &[(r * 0.79, w * 0.95), (r * 0.775, w * 1.10), (r * 0.72, w * 1.12), (r * 0.69, w * 1.00)], 24, |_| GOLD);
     m.lit();
@@ -650,7 +647,7 @@ pub fn golden(r: f32, w: f32) -> Shape {
 pub fn poke(r: f32, w: f32) -> Shape {
     const WIRES: usize = 20;
     let mut m = Shape::new();
-    tire(&mut m, r, w, 0xF7F1E3);
+    tire(&mut m, r, w, Some(0xF7F1E3));
     let out = w + r * 0.82;
     m.lathe(Vec3::ZERO, &[(r * 0.78, w * 0.95), (r * 0.76, w * 1.12), (r * 0.70, w * 1.12), (r * 0.67, w * 0.4)], 24, |i| if i == 1 { GOLD } else { CHROME });
     m.lathe(Vec3::ZERO, &[(r * 0.68, w * 0.4), (0.0, w * 0.4)], 16, |_| RUBBER);
@@ -675,7 +672,7 @@ pub fn poke(r: f32, w: f32) -> Shape {
 pub fn turbofan(r: f32, w: f32) -> Shape {
     const SIDES: usize = 36;
     let mut m = Shape::new();
-    tire(&mut m, r, w, 0x2E2743);
+    tire(&mut m, r, w, None);
     let cover = [(0.80, 0.95), (0.785, 1.07), (0.745, 1.08), (0.71, 1.02), (0.45, 1.04), (0.39, 1.09), (0.17, 1.12)];
     let at = |row: usize, i: usize| (r * cover[row].0, w * (cover[row].1 + if i % 3 == 2 && (3..5).contains(&row) { 0.10 } else { 0.0 }));
     pressed(&mut m, cover.len(), SIDES, at, |row, i| match (row, i % 3) {
@@ -707,7 +704,7 @@ pub fn turbofan(r: f32, w: f32) -> Shape {
 /// Half an orange: the rind around it, and eight pieces so full of juice that they bulge.
 pub fn citrus(r: f32, w: f32) -> Shape {
     let mut m = Shape::new();
-    m.lathe(Vec3::ZERO, &rubber(r, w), 24, |_| RUBBER);
+    rolling(&mut m, r, w, SIDE);
     let rind = [(r * 0.915, w * 0.98), (r * 0.90, w * 1.08), (r * 0.85, w * 1.13), (r * 0.80, w * 1.12), (r * 0.785, w * 1.02)];
     m.lathe(Vec3::ZERO, &rind, 24, |i| if i == 0 { 0xC9651C } else { 0xEE8A2A });
     m.lathe(Vec3::ZERO, &[(r * 0.79, w * 1.05), (r * 0.72, w * 0.99), (0.0, w * 0.97)], 24, |_| 0xFFF1D6);
@@ -735,9 +732,7 @@ pub fn donut(r: f32, w: f32) -> Shape {
     const SIDES: usize = 28;
     let mut m = Shape::new();
     // The rubber ends lower than usual, under the dough, or one could see through between them.
-    let mut side = rubber(r, w);
-    side[5] = (r * 0.89, w * 0.96);
-    m.lathe(Vec3::ZERO, &side, 24, |_| RUBBER);
+    rolling(&mut m, r, w, (0.89, 0.96));
     // Across the ring, from its outer edge at 0 over the top to the hole at PI.
     let on = |a: f32, more: f32| (r * (0.575 + a.cos() * (0.325 + more * 0.3)), w * (0.94 + a.sin() * (0.24 + more)));
     let from = m.count();
@@ -774,6 +769,185 @@ pub fn donut(r: f32, w: f32) -> Shape {
         let at = Transform::from_translation(v(out, y, 0.0)).with_rotation(lean * Quat::from_rotation_y(scatter(i as i32, 77) * PI));
         m.add(&one, Transform::from_rotation(Quat::from_rotation_y(turn)) * at);
     }
+    m
+}
+
+/// What nobody sees until a wheel lies beside the car: its back is closed.
+fn backed(m: &mut Shape, r: f32, w: f32) {
+    m.lathe(Vec3::ZERO, &[(0.0, -w * 0.96), (r * 0.6, -w)], 24, |_| RUBBER);
+}
+
+/// Bright metal, and what is further and further in.
+const SILVER: [Rgb; 4] = [0xEFECF0, 0xCBC8D4, 0xA6A5B9, 0x7F7F99];
+
+/// A deep dish: polished steps go down and down, and all the way in there is a small center of gold.
+pub fn cup(r: f32, w: f32) -> Shape {
+    let mut m = Shape::new();
+    backed(&mut m, r, w);
+    tire(&mut m, r, w, None);
+    m.numbered(POLISHED);
+    m.lathe(Vec3::ZERO, &[(r * 0.79, w * 0.95), (r * 0.775, w * 1.10), (r * 0.725, w * 1.10)], 24, |_| SILVER[0]);
+    m.lit();
+    // Each step on its own, or the light would make one round funnel of them. What looks out is lighter than the way down to it.
+    let steps = [(0.725, 1.10), (0.705, 0.72), (0.640, 0.68), (0.620, 0.26), (0.555, 0.22), (0.535, -0.20), (0.470, -0.24), (0.455, -0.62)];
+    let tones = [0x8F8DA6, 0xD3D0DB, 0x77758F, 0xB0AEC2, 0x5F5C78, 0x8E8CA6, 0x4C4866];
+    for (i, two) in steps.windows(2).enumerate() {
+        m.lathe(Vec3::ZERO, &[(r * two[0].0, w * two[0].1), (r * two[1].0, w * two[1].1)], 24, |_| tones[i]);
+    }
+    m.lathe(Vec3::ZERO, &[(r * 0.455, -w * 0.62), (0.0, -w * 0.62)], 24, |_| RUBBER);
+    // Wide where they meet the last step, with a ridge along each.
+    let along = [(0.12, 0.030, -0.18), (0.46, 0.082, -0.30)];
+    for i in 0..6 {
+        let turn = Quat::from_rotation_y(i as f32 / 6.0 * TAU);
+        let [a, b] = along.map(|(out, wide, y)| {
+            [(-1.0, -0.62), (-1.0, y - 0.08), (0.0, y), (1.0, y - 0.08), (1.0, -0.62)].map(|(x, y)| turn * v(x * wide * r, y * w, -out * r))
+        });
+        for k in 0..4 {
+            m.quad(a[k], a[k + 1], b[k + 1], b[k], [0xA06A22, GOLD, 0xF6CC60, 0xA06A22][k]);
+        }
+    }
+    m.numbered(POLISHED);
+    m.lathe(Vec3::ZERO, &[(r * 0.155, -w * 0.62), (r * 0.155, -w * 0.12), (r * 0.125, -w * 0.04), (r * 0.07, -w * 0.04)], 14, |_| GOLD);
+    m.lathe(Vec3::ZERO, &[(r * 0.07, -w * 0.06), (r * 0.06, w * 0.10), (0.0, w * 0.13)], 10, |_| SILVER[0]);
+    m.lit();
+    m
+}
+
+/// A net of gold: straps that lean one way over straps that lean the other way, in a polished rim.
+pub fn nets(r: f32, w: f32) -> Shape {
+    const STRAPS: usize = 12;
+    const DEEP: Rgb = 0x9A6420;
+    let mut m = Shape::new();
+    backed(&mut m, r, w);
+    tire(&mut m, r, w, None);
+    m.numbered(POLISHED);
+    m.lathe(Vec3::ZERO, &[(r * 0.79, w * 0.95), (r * 0.775, w * 1.10), (r * 0.715, w * 1.12), (r * 0.69, w * 0.96)], 24, |i| SILVER[i / 2]);
+    m.lit();
+    m.lathe(Vec3::ZERO, &[(r * 0.69, w * 0.96), (r * 0.67, w * 0.10)], 24, |_| DARK);
+    m.lathe(Vec3::ZERO, &[(r * 0.67, w * 0.10), (0.0, w * 0.10)], 24, |_| RUBBER);
+    // The upper ones lie right on the lower ones, wherever they cross.
+    for (lean, lower) in [(-0.785, 0.12), (0.785, 0.0)] {
+        for i in 0..STRAPS {
+            let a = i as f32 / STRAPS as f32 * TAU;
+            let at = |a: f32, out: f32| v(a.sin() * out * r, 0.0, -a.cos() * out * r);
+            let (from, to) = (at(a, 0.16), at(a + lean, 0.685));
+            let wide = (to - from).cross(Vec3::Y).normalize() * r * 0.024;
+            let across = |p: Vec3, y: f32| {
+                let y = y - lower;
+                [(-1.0, y - 0.22), (-1.0, y), (1.0, y), (1.0, y - 0.22)].map(|(x, y)| p + wide * x + Vec3::Y * y * w)
+            };
+            let (a, b) = (across(from, 1.02), across(to, 0.90));
+            for k in 0..3 {
+                m.quad(a[k], a[k + 1], b[k + 1], b[k], if k == 1 { if lower > 0.0 { 0xCF9830 } else { 0xEDBB45 } } else { DEEP });
+            }
+        }
+    }
+    m.numbered(POLISHED);
+    m.lathe(Vec3::ZERO, &[(r * 0.215, w * 0.10), (r * 0.215, w * 1.03), (r * 0.185, w * 1.10), (r * 0.10, w * 1.10)], 16, |_| 0xF0C452);
+    m.lathe(Vec3::ZERO, &[(r * 0.10, w * 1.10), (r * 0.095, w * 1.02), (0.0, w * 1.02)], 12, |_| DEEP);
+    m.lathe(Vec3::ZERO, &[(r * 0.065, w * 1.00), (r * 0.055, w * 1.12), (0.0, w * 1.15)], 8, |_| SILVER[0]);
+    m.lit();
+    m
+}
+
+/// Five broad spokes, each with a slot down into it.
+pub fn five_irons(r: f32, w: f32) -> Shape {
+    let mut m = Shape::new();
+    backed(&mut m, r, w);
+    tire(&mut m, r, w, None);
+    m.numbered(POLISHED);
+    m.lathe(Vec3::ZERO, &[(r * 0.79, w * 0.95), (r * 0.775, w * 1.10), (r * 0.72, w * 1.12), (r * 0.69, w * 1.00)], 24, |i| SILVER[i / 2]);
+    m.lathe(Vec3::ZERO, &[(r * 0.69, w * 1.00), (r * 0.66, w * 0.55)], 24, |_| SILVER[2]);
+    m.lit();
+    m.lathe(Vec3::ZERO, &[(r * 0.66, w * 0.55), (r * 0.64, -w * 0.10)], 24, |_| DARK);
+    m.lathe(Vec3::ZERO, &[(r * 0.64, -w * 0.10), (0.0, -w * 0.10)], 24, |_| RUBBER);
+    // Half of a spoke from the hub to the rim: how far out, half as wide as it is there, and how high.
+    let edge = [(0.17, 0.115, 0.99), (0.31, 0.078, 0.97), (0.675, 0.112, 0.88)];
+    let slot = [(0.33, 0.034, 0.966), (0.60, 0.040, 0.899)];
+    for i in 0..5 {
+        let turn = Quat::from_rotation_y(i as f32 / 5.0 * TAU);
+        let at = |side: f32, (out, wide, y): (f32, f32, f32)| turn * v(side * wide * r, y * w, -out * r);
+        let low = |p: Vec3, y: f32| p.with_y(y * w);
+        let [l, q] = [-1.0, 1.0].map(|side| edge.map(|e| at(side, e)));
+        let [s, t] = [-1.0, 1.0].map(|side| slot.map(|e| at(side, e)));
+        m.quad(l[0], q[0], q[1], l[1], SILVER[1]).quad(l[1], q[1], t[0], s[0], SILVER[1]).quad(s[1], t[1], q[2], l[2], SILVER[1]);
+        m.quad(l[1], s[0], s[1], l[2], SILVER[1]).quad(t[0], q[1], q[2], t[1], SILVER[1]);
+        for k in 0..2 {
+            m.quad(low(l[k], 0.30), l[k], l[k + 1], low(l[k + 1], 0.30), SILVER[3]);
+            m.quad(q[k], low(q[k], 0.30), low(q[k + 1], 0.30), q[k + 1], SILVER[3]);
+        }
+        let hole = [s[0], t[0], t[1], s[1]];
+        let floor = hole.map(|p| p - Vec3::Y * w * 0.24);
+        for k in 0..4 {
+            let n = (k + 1) % 4;
+            m.quad(hole[k], hole[n], floor[n], floor[k], 0x4C4768);
+        }
+        m.quad(floor[0], floor[1], floor[2], floor[3], 0x5F5B7C);
+    }
+    m.numbered(POLISHED);
+    m.lathe(Vec3::ZERO, &[(r * 0.235, w * 0.30), (r * 0.235, w * 0.99), (r * 0.215, w * 1.04), (r * 0.115, w * 1.04)], 20, |_| SILVER[1]);
+    m.lathe(Vec3::ZERO, &[(r * 0.115, w * 1.02), (r * 0.105, w * 1.12), (0.0, w * 1.15)], 14, |_| SILVER[0]);
+    m.lit();
+    nuts(&mut m, r * 0.170, w * 1.03, (r * 0.026, w * 0.07), DARK);
+    m
+}
+
+/// Five of them around the hub, from this height, that thick and high.
+fn nuts(m: &mut Shape, out: f32, y: f32, (thick, high): (f32, f32), color: Rgb) {
+    for i in 0..5 {
+        let (sin, cos) = ((i as f32 + 0.5) / 5.0 * TAU).sin_cos();
+        m.lathe(v(sin * out, y, -cos * out), &[(thick, 0.0), (thick * 0.9, high), (0.0, high)], 6, |_| color);
+    }
+}
+
+/// What both kinds of steel wheel have: ten windows pressed through a plain dish, as far as the hub.
+fn steelie(r: f32, w: f32) -> Shape {
+    const SIDES: usize = 30;
+    const STEEL: Rgb = 0x6C6D8A;
+    let mut m = Shape::new();
+    backed(&mut m, r, w);
+    tire(&mut m, r, w, None);
+    m.lathe(Vec3::ZERO, &[(r * 0.79, w * 0.95), (r * 0.775, w * 1.08), (r * 0.72, w * 1.08), (r * 0.655, w * 0.60)], 24, |i| if i < 2 { 0x8B8BA6 } else { 0x4F4D6B });
+    let dish = [(0.68, 0.64), (0.565, 0.74), (0.445, 0.82), (0.36, 0.80)];
+    pressed(&mut m, dish.len(), SIDES, |row, _| (r * dish[row].0, w * dish[row].1), |row, i| (row != 1 || i % 3 != 2).then_some(STEEL));
+    for i in (2..SIDES).step_by(3) {
+        let corner = |row: usize, i: usize, deep: f32| {
+            let a = i as f32 / SIDES as f32 * TAU;
+            v(a.cos() * r * dish[row].0, w * (dish[row].1 - deep), -a.sin() * r * dish[row].0)
+        };
+        let edge = [(1, i), (1, i + 1), (2, i + 1), (2, i)];
+        for k in 0..4 {
+            let ((a, b), (c, d)) = (edge[k], edge[(k + 1) % 4]);
+            m.quad(corner(a, b, 0.0), corner(c, d, 0.0), corner(c, d, 0.4), corner(a, b, 0.4), DARK);
+        }
+    }
+    m.lathe(Vec3::ZERO, &[(r * 0.58, w * 0.36), (r * 0.42, w * 0.44)], 15, |_| RUBBER);
+    m
+}
+
+/// Plain steel under a cap that is still there.
+pub fn capped(r: f32, w: f32) -> Shape {
+    let mut m = steelie(r, w);
+    m.numbered(POLISHED);
+    m.lathe(Vec3::ZERO, &[(r * 0.385, w * 0.78), (r * 0.38, w * 0.94), (r * 0.35, w * 1.00), (r * 0.27, w * 0.96)], 20, |_| SILVER[0]);
+    m.lathe(Vec3::ZERO, &[(r * 0.27, w * 0.96), (r * 0.25, w * 1.06), (r * 0.12, w * 1.10)], 16, |_| SILVER[1]);
+    m.lathe(Vec3::ZERO, &[(r * 0.12, w * 1.10), (r * 0.10, w * 1.15), (0.0, w * 1.16)], 14, |_| SILVER[0]);
+    m.lit();
+    m
+}
+
+/// The one that has lost it: what was under there all along, and it has seen some rain.
+pub fn uncapped(r: f32, w: f32) -> Shape {
+    const RUST: Rgb = 0xA35B3C;
+    let mut m = steelie(r, w);
+    // The rust has spread from the hub, further in some places than in others.
+    let bowl = [(0.36, 0.80), (0.335, 0.58), (0.25, 0.54), (0.15, 0.54)];
+    pressed(&mut m, bowl.len(), 30, |row, _| (r * bowl[row].0, w * bowl[row].1), |row, i| {
+        let far = [1, 2, 1, 0, 0, 0, 1, 0, 0, 0][i / 3];
+        Some(if row + far > 2 { RUST } else { 0x4F4D6B })
+    });
+    m.lathe(Vec3::ZERO, &[(r * 0.155, w * 0.54), (r * 0.15, w * 0.86), (r * 0.12, w * 0.94), (0.0, w * 0.96)], 10, |i| if i == 0 { 0x7E4230 } else { RUST });
+    nuts(&mut m, r * 0.245, w * 0.53, (r * 0.034, w * 0.16), SILVER[1]);
     m
 }
 
@@ -1221,7 +1395,12 @@ mod tests {
     #[test]
     fn wheels_from_the_shop_are_light_and_stay_in_their_arches() {
         let most = poke(0.36, 0.125).triangles();
-        for (item, draw) in ITEMS.iter().filter_map(|i| if let Make::Wheels(draw) = i.make { Some((i, draw)) } else { None }) {
+        let all = ITEMS.iter().flat_map(|i| match i.make {
+            Make::Wheels(draw) => vec![(i, draw)],
+            Make::WheelsButOne(draw, odd) => vec![(i, draw), (i, odd)],
+            _ => Vec::new(),
+        });
+        for (item, draw) in all {
             // From the golf cart to the bus.
             for (r, w) in [(0.26, 0.09), (0.36, 0.125), (0.50, 0.21)] {
                 let wheel = draw(r, w);

@@ -139,6 +139,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 - Colors that players mix: `menu/dial.rs` has the wheel, in the shop and on the page of the driver, and
   `protocol/src/dye.rs` which colors there are. A car keeps the last one behind what it has on, as `mix_409AA4` in the settings file, and clothes
   have `#409AA4` in place of a name. In a list for postcards `wear=mix_409AA4` puts one on.
+- Tires: `crates/client/src/tires.rs` draws those of all cars, and the traffic has plain ones. `--tires slick`, `drift` or `rough` shows
+  the drafts of other treads in a hidden run; nobody can choose them yet. At speed `spun.rs` takes away whatever repeats on its way round.
 - Tuning: `crates/client/src/tuning.rs` says how low each car goes and how its wheels lean, and `menu/tuning.rs` is the page. The
   car's entity comes down with all that is on it (`Lows` has by how much right now), and its wheels go up by as much in its own
   space. What stands on the road beside a car has to take that into account. The choice travels in `Wear` as a `Tune`, and

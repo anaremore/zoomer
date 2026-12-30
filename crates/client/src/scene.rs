@@ -109,7 +109,7 @@ struct RoadWheel {
     home: Vec3,
     steers: bool,
     /// As it is, and turning fast.
-    looks: [Handle<Mesh>; 2],
+    looks: spun::Looks,
 }
 /// The handlebars of a bike, in the bike's own space.
 #[derive(Component)]
@@ -1524,7 +1524,7 @@ fn spawn_player(
             }
             flame::light_up(car, None, &fire);
             for (i, (home, wheel)) in wheels.into_iter().enumerate() {
-                let looks = [wheel.build(), spun::of(&wheel, home.x).build()].map(|mesh| meshes.add(mesh));
+                let looks = spun::looks(&mut meshes, &wheel, home.x);
                 car.spawn((
                     Mesh3d(looks[0].clone()),
                     MeshMaterial3d(look.ink.clone()),
@@ -1888,7 +1888,7 @@ fn place(
     needles.iter_mut().for_each(|mut t| *t = bikes::needle(kind, w.car.steered, share));
     for (mut t, mut mesh, wheel) in &mut wheels {
         let roll = rolled.0[usize::from(!wheel.steers)];
-        let want = &wheel.looks[usize::from(roll.fast)];
+        let want = &wheel.looks[roll.look];
         if mesh.0 != *want {
             mesh.0 = want.clone();
         }

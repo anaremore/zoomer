@@ -5,6 +5,7 @@ use super::*;
 use crate::{
     bodywork::{lamp, mirror},
     scene::{DARK, GLASS, LAMP, PAINT, TAIL},
+    tires::tire,
 };
 
 const PISTACHIO: Rgb = 0xA9D06C;
@@ -45,7 +46,8 @@ pub fn make() -> Make {
 /// Wire wheels with a big nut in the middle.
 fn wheel(radius: f32, width: f32, side: f32) -> Shape {
     let (r, w) = (radius, width / 2.0);
-    let mut it = tire(radius, width, RUBBER);
+    let mut it = Shape::new();
+    tire(&mut it, r, w, None);
     it.lathe(Vec3::ZERO, &[(r * 0.72, w * 0.96), (r * 0.70, w * 1.04), (r * 0.63, w * 0.9), (r * 0.60, w * 0.35), (0.0, w * 0.35)], 20, |i| {
         if i < 3 { CHROME } else { RUBBER }
     });

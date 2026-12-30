@@ -118,7 +118,7 @@ pub fn afar(whole: &Shape) -> [Shape; 2] {
 
 /// A whole vehicle with its wheels, as it stands on the road.
 pub fn shape(kind: Kind, color: u32) -> Shape {
-    rolling(bare(kind, color), wheels(kind, color))
+    rolling(bare(kind, color), crate::tires::plainly(|| wheels(kind, color)))
 }
 
 /// The paint of something in traffic, in this style.

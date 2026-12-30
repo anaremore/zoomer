@@ -12,6 +12,7 @@ use crate::{
     lettering::Face,
     livery, plate,
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL},
+    tires::tire,
 };
 
 pub const RUBBER: Rgb = 0x1A152B;
@@ -512,12 +513,7 @@ pub fn lamp(m: &mut Shape, at: Vec3, radius: f32, front: bool, color: Rgb) {
 pub fn alloy(center: Vec3, radius: f32, width: f32, side: f32) -> Shape {
     let mut it = Shape::new();
     let (r, w) = (radius, width / 2.0);
-    it.lathe(
-        Vec3::ZERO,
-        &[(r * 0.6, -w), (r * 0.94, -w), (r, -w * 0.72), (r, w * 0.72), (r * 0.95, w * 0.98), (r * 0.72, w * 1.02), (r * 0.68, w * 0.96)],
-        24,
-        |i| if i == 5 { 0x2E2743 } else { RUBBER },
-    );
+    tire(&mut it, r, w, None);
     // A deep dark dish, with a bright rim and five spokes standing in it.
     it.lathe(Vec3::ZERO, &[(r * 0.70, w * 0.95), (r * 0.67, w * 1.05), (r * 0.60, w * 1.02), (r * 0.57, w * 0.3)], 24, |_| CHROME);
     it.lathe(Vec3::ZERO, &[(r * 0.58, w * 0.3), (0.0, w * 0.3)], 16, |_| RUBBER);
@@ -539,12 +535,7 @@ pub fn alloy(center: Vec3, radius: f32, width: f32, side: f32) -> Shape {
 pub fn steel(center: Vec3, radius: f32, width: f32, side: f32, (dish, cap): (Rgb, Rgb)) -> Shape {
     let mut it = Shape::new();
     let (r, w) = (radius, width / 2.0);
-    it.lathe(
-        Vec3::ZERO,
-        &[(r * 0.6, -w), (r * 0.94, -w), (r, -w * 0.72), (r, w * 0.72), (r * 0.95, w * 0.98), (r * 0.72, w * 1.02), (r * 0.66, w * 0.96)],
-        24,
-        |i| if i == 5 { 0x2E2743 } else { RUBBER },
-    );
+    tire(&mut it, r, w, None);
     it.lathe(
         Vec3::ZERO,
         &[(r * 0.67, w * 0.96), (r * 0.65, w * 1.06), (r * 0.59, w * 0.98), (r * 0.54, w * 0.55), (r * 0.36, w * 0.75), (r * 0.30, w * 0.75)],
