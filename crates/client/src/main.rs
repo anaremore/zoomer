@@ -776,7 +776,7 @@ fn main() -> AppExit {
     #[cfg(not(feature = "trial"))]
     let trial = false;
     let clips = clips::rehearsal_folder();
-    let automated = trial || clips.is_some() || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--party") || flag("--emotes") || flag("--doors") || flag("--repairs") || flag("--repairs-of-others") || flag("--prompts") || flag("--hands");
+    let automated = trial || flag("--offscreen") || clips.is_some() || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--party") || flag("--emotes") || flag("--doors") || flag("--repairs") || flag("--repairs-of-others") || flag("--prompts") || flag("--hands");
     let hidden = automated && !flag("--show");
     #[cfg(target_os = "macos")]
     if hidden {
@@ -1093,7 +1093,7 @@ fn menu_keys(
     if game.world.is_meet() && !game.backdrop && !session.watching && game.world.phase == Phase::Playing {
         change_cars(&menu, &controls, &mut settings, &mut game, &session, &mut requests, &doors, &mut swap);
     }
-    let focused = menu.automated || window.single().is_ok_and(|w| w.focused);
+    let focused = menu.automated || window.single().is_ok_and(|w| w.focused || !w.visible);
     // Seconds on the finish screen. The same button is the handbrake or the horn, so one
     // pressed while crossing the line must not start over.
     let done = !menu.open && game.world.phase == Phase::Done;

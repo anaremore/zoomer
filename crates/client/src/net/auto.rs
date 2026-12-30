@@ -10,6 +10,7 @@
 //!   when asked. With `--net-shots` it takes pictures of all of it.
 //! - `--net-alone`: starts a round of Getaway at home instead, against `--net-bots N` (3). `--net-rounds N` ends it
 //!   after so many. `--getaway` makes it Getaway for the host of a lobby.
+//! - `--drive`: for somebody at the keyboard, and not hidden. Goes straight into a race against bots at home, on `--road N`.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
 //! - `--net-film "ROUND FROM TO"`: 24 pictures a second there of that round of Getaway, from one second to another, for a video.
 //! - `--net-tip SECOND`: turns its own car over then, to see how that looks to the others. See `tumbling`.
@@ -41,6 +42,8 @@ const PICTURES: usize = 14;
 pub struct Auto {
     /// The bot is playing by itself.
     pub on: bool,
+    /// Somebody plays, but goes straight into the race.
+    drive: bool,
     create: bool,
     join: Option<String>,
     server: Option<String>,
@@ -91,6 +94,7 @@ impl Auto {
         let road = value("--road").and_then(|v| v.parse().ok()).map_or(Road::default(), Road::from_index);
         Self {
             on: create || alone || join.is_some() || has("--net-orders"),
+            drive: has("--drive"),
             create,
             join,
             server: value("--net-server"),
@@ -100,7 +104,7 @@ impl Auto {
             race: has("--race"),
             party: has("--party"),
             // Alone there are only two kinds of match, and the hill is a road of its own.
-            getaway: alone && road != Road::Downhill || has("--getaway"),
+            getaway: alone && !matches!(road, Road::Downhill | Road::DivotDowns) || has("--getaway"),
             alone,
             rounds: value("--net-rounds").and_then(|v| v.parse().ok()).unwrap_or(u8::MAX),
             road,
@@ -134,8 +138,9 @@ impl Auto {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Auto>().add_systems(Startup, enter).add_systems(
         Update,
-        (lobby, night, talk, obey, emote, pictures, faces, runs, raids).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
-    );
+        (lobby, night, talk, obey, emote, faces, runs, raids).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
+    )
+    .add_systems(Update, pictures.before(super::Receive).run_if(|auto: Res<Auto>| auto.on || auto.shots.is_some()));
 }
 
 fn enter(
@@ -148,6 +153,11 @@ fn enter(
         // Where people come from. The menus have a part in starting a match too.
         screen.set(Screen::Lobby);
         settings.voice = auto.voice;
+    }
+    if auto.drive {
+        settings.solo = auto.setup();
+        let bots = protocol::Bots { count: settings.rivals.count.max(3), ..settings.rivals };
+        requests.write(Request::Alone(settings.solo, bots));
     }
     if let Some(server) = &auto.server {
         settings.server = server.clone();

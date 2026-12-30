@@ -63,6 +63,9 @@ pub struct House {
     pub reports: bool,
     /// Seconds to come back after losing the connection.
     pub reconnect: u8,
+    /// Whether Divot Downs is open, although it isn't finished. Only at home, and never sent.
+    #[serde(skip)]
+    pub early: bool,
 }
 
 impl Default for House {
@@ -84,6 +87,7 @@ impl Default for House {
             bots: true,
             reports: false,
             reconnect: 15,
+            early: false,
         }
     }
 }
@@ -145,7 +149,7 @@ impl House {
 
     /// Also not where nobody can choose to play yet, whatever the bits say.
     fn plays(&self, road: u8) -> bool {
-        sim::Road::EVERY.iter().any(|r| r.index() == road) && self.courses.checked_shr(road.into()).is_some_and(|b| b & 1 == 1)
+        self.early && road == sim::Road::DivotDowns.index() || sim::Road::EVERY.iter().any(|r| r.index() == road) && self.courses.checked_shr(road.into()).is_some_and(|b| b & 1 == 1)
     }
 
     /// All there is to play, one after the other or as parts of Party Night.

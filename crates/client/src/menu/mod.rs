@@ -2190,8 +2190,8 @@ impl Ctx<'_> {
             // Without the ball.
             setup.mode = Mode::Race;
         }
-        if setup.is_getaway() || setup.is_downhill() && !clock || setup.road == sim::Road::Casino {
-            // Everybody takes a turn, or gets something drawn or dealt, so it needs a referee: see `net::Request::Alone`.
+        if setup.is_getaway() || setup.is_downhill() && !clock || matches!(setup.road, sim::Road::Casino | sim::Road::DivotDowns) {
+            // Everybody takes a turn, gets something drawn or dealt, or has others to beat, so it needs a referee: see `net::Request::Alone`.
             let bots = if setup.is_meet() { protocol::Bots { count: 0, ..default() } } else { protocol::Bots { count: self.settings.rivals.count.max(1), ..self.settings.rivals } };
             self.requests.write(Request::Alone(setup, bots));
             return;
