@@ -125,6 +125,17 @@ impl Rim {
     }
 }
 
+/// How much room there is above the chin of whoever drives that, on their own scale.
+fn headroom(kind: CarKind, frame: &rig::Frame) -> f32 {
+    if kind.is_bike() {
+        return rig::HEADROOM;
+    }
+    let room = room(kind);
+    let size = frame.head * room.scale;
+    let eyes = garage::fit(kind).eye.y.min(room.roof - 0.25 * size);
+    (0.225 + (room.roof - 0.022 - eyes) / size).clamp(0.41, rig::HEADROOM)
+}
+
 fn seat(kind: CarKind, who: &Character) -> Seat {
     sitting(kind, who, true)
 }
@@ -779,6 +790,59 @@ impl Seat {
         self.pose = self.pose.blend(&there, lifted);
     }
 
+    /// Bows only as far from how they `sat` as the steering wheel lets them.
+    fn keep_back(&mut self, frame: &rig::Frame, sat: &Pose) {
+        if self.bike.is_some() {
+            return;
+        }
+        let (to, radius) = (self.pose, self.rim.map_or(WHEEL, |rim| rim.radius));
+        let bow = |share: f32| {
+            let mut pose = to;
+            for joint in [Joint::Torso as usize, Joint::Head as usize] {
+                pose.joints[joint] = sat.joints[joint].slerp(to.joints[joint], share);
+            }
+            pose
+        };
+        let clear = |pose: &Pose| {
+            let head = self.place * pose.places(frame)[Joint::Head as usize];
+            [Vec3::new(0.0, 0.05, -0.13), Vec3::new(0.0, 0.18, -0.20), Vec3::new(0.0, 0.29, -0.22)].into_iter().all(|p| {
+                let off = head.transform_point(p) - self.wheel;
+                off.z > 0.05 || off.y > radius + 0.03
+            })
+        };
+        if clear(&to) {
+            return;
+        }
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..6 {
+            let share = (low + high) / 2.0;
+            if clear(&bow(share)) { low = share } else { high = share }
+        }
+        self.pose = bow(low);
+    }
+
+    /// The place next to this one where a hand is neither in the door, the wheel nor their own head.
+    fn free(&self, frame: &rig::Frame, side: f32, mut at: Vec3) -> Vec3 {
+        let ((door, sill), s) = (self.window, self.place.scale.x);
+        if self.bike.is_none() {
+            if at.y < sill + 0.16 {
+                at.x = at.x.clamp(door + 0.14, -door - 0.14);
+            }
+            if (at - self.wheel).truncate().length() < self.rim.map_or(WHEEL, |rim| rim.radius) + 0.08 {
+                at.z = at.z.max(self.wheel.z + 0.14);
+            }
+        }
+        // Each hand stays on its own side of the face.
+        let head = self.place * self.pose.places(frame)[Joint::Head as usize] * (Vec3::Y * 0.2);
+        let size = frame.head * s;
+        if at.y > head.y - 0.26 * size {
+            at.x = head.x + side * ((at.x - head.x) * side).max((0.11 + 0.5 * (at.y - head.y).clamp(0.0, 0.16 * size)) * size);
+            let away = at - head;
+            at = head + away * (0.27 * size / away.length()).max(1.0);
+        }
+        at
+    }
+
     /// Puts a hand somewhere in the car, or as near as the arm goes.
     fn hand(&mut self, frame: &rig::Frame, side: f32, at: Vec3) {
         let at = self.place.compute_affine().inverse().transform_point3(at);
@@ -969,6 +1033,7 @@ fn perform(seat: &Seat, frame: &rig::Frame, who: &Character, act: Act, t: f32, n
             now.pose.joints[head] = show.joints[head];
             let torso = Joint::Torso as usize;
             now.pose.joints[torso] = seat.pose.joints[torso].slerp(show.joints[torso], 0.4);
+            now.keep_back(frame, &seat.pose);
             // The hands follow the dance but stay out of the roof and the doors.
             let mut sitting = now.pose;
             for (arm, forearm, hand, _) in ARMS {
@@ -980,7 +1045,8 @@ fn perform(seat: &Seat, frame: &rig::Frame, who: &Character, act: Act, t: f32, n
             let (low, high) = seat.reach;
             for (_, _, hand, side) in ARMS {
                 let want = seat.place.transform_point(places[hand as usize].translation);
-                now.hand(frame, side, seat.grip(side).lerp(want.clamp(low, high), settle));
+                let want = now.free(frame, side, want.clamp(low, high));
+                now.hand(frame, side, seat.grip(side).lerp(want, settle));
             }
         }
         Act::Shut(side) => {
@@ -1862,7 +1928,7 @@ fn spawn_person<M: Material>(
     inside: Entity,
     layer: usize,
 ) -> Entity {
-    let person = rig::spawn(commands, ink, who, inside, layer, Some(seat.pose), true, near);
+    let person = rig::spawn(commands, ink, who, inside, layer, Some(seat.pose), Some(headroom(kind, &parts::frame(who))), near);
     commands.entity(person).insert(seat.place);
     let snug = seat.snug(&parts::frame(who));
     let fingers = seat.fingers && parts::has_fingers(who);
@@ -2288,5 +2354,96 @@ mod tests {
         let bad: std::collections::BTreeMap<_, _> = bad.into_iter().rev().flatten().collect();
         let bad: Vec<_> = bad.into_iter().map(|(a, b)| format!("{a}: {b}")).collect();
         assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// By hand: what of a driver goes through the car or through themselves, whatever they wear.
+    #[test]
+    #[ignore = "by hand, after changes to clothes, gestures or cars"]
+    fn nobody_goes_through_a_roof() {
+        use crate::people::Slot;
+        let only = std::env::var("ONLY").unwrap_or_default();
+        let cars = (0..20).map(CarKind::from_index).filter(|k| !k.is_bike() && (only.is_empty() || only.contains(&format!("{k:?}"))));
+        let mut people = Vec::new();
+        for body in 0..Slot::Body.parts().len() as u8 {
+            for (slot, n) in [(Slot::Hat, Slot::Hat.parts().len()), (Slot::Hair, Slot::Hair.parts().len()), (Slot::Gloves, Slot::Gloves.parts().len())] {
+                for part in 0..n as u8 {
+                    let mut who = Character::from_text("");
+                    who.wear_part(Slot::Body, body);
+                    who.wear_part(slot, part);
+                    people.push((format!("{} {}", Slot::Body.parts()[body as usize].key, slot.parts()[part as usize].key), who, slot));
+                }
+            }
+        }
+        for n in 0..cast::CAST.len() {
+            people.push((cast::CAST[n].key.into(), cast::look(n), Slot::Body));
+        }
+        let people = each(people.into_iter(), |(name, who, slot)| (name, who, slot, (parts::frame(&who), rig::Order::Whole { near: true, indoors: None }.make(&who)), parts::hands(&who, 1.0)));
+        let cars = each(cars, |kind| {
+            let paint = garage::paint(kind);
+            let mut m = trim::loaded(kind, paint, Wear::default());
+            m.add(&detailed(kind.into(), paint, Wear::default(), &out_there(kind.into(), &cast::look(0)), &Weight::usual(kind)), Transform::IDENTITY);
+            let eye = garage::fit(kind).eye;
+            let mut all = walls(&m, Vec3::ZERO);
+            all.retain(|w| (w.low - eye).cmplt(Vec3::new(1.2, 1.2, 1.2)).all() && (w.high - eye).cmpgt(Vec3::new(-1.6, -0.6, -1.2)).all());
+            (kind, all)
+        });
+        let mut acts: Vec<(String, Act, f32, Option<u8>)> = vec![("rest".into(), Act::Drive, 0.0, None), ("idle".into(), Act::Idle, 3.0, None), ("glanceL".into(), Act::Glance(-1.0), 0.6, None), ("glanceR".into(), Act::Glance(1.0), 0.6, None), ("wave".into(), Act::Wave, 2.7, None), ("groove".into(), Act::Groove, 3.0, None)];
+        acts.extend(Gesture::ALL.map(|g| (format!("{g:?}"), Act::Gesture(g), g.length(), None)));
+        acts.extend((0..Slot::Celebration.parts().len() as u8).map(|i| (format!("taunt {}", Slot::Celebration.parts()[i as usize].key), Act::Taunt, 2.6, Some(i))));
+        let pairs = cars.iter().flat_map(|car| people.iter().map(move |who| (car, who)));
+        let bad = each(pairs, |((kind, all), (name, who, slot, (frame, limbs), hands))| {
+            let mut bad = std::collections::BTreeMap::<String, (usize, String)>::new();
+            let mut heads = limbs[Joint::Head as usize].clone();
+            let (top, room) = (heads.bounds().1.y, headroom(*kind, frame));
+            if top > room {
+                heads.lower(0.37, (room - 0.37) / (top - 0.37));
+            }
+            for (what, act, long, taunt) in &acts {
+                let mut who = *who;
+                if let Some(i) = taunt { who.wear_part(Slot::Celebration, *i); }
+                let sat = out_there((*kind).into(), &who);
+                let steps = if *long == 0.0 { 1 } else { 10 };
+                for i in 0..steps {
+                    let t = *long * (i as f32 + 0.5) / steps as f32;
+                    let pose = perform(&sat, frame, &who, *act, t, false);
+                    let places = pose.places(frame);
+                    let at = |j: Joint| sat.place * places[j as usize];
+                    let mut tell = |a: &str, b: &str, p: Vec3| {
+                        let it = bad.entry(format!("{kind:?} | {name} | {what} | {a} in {b}")).or_insert((0, format!("t {t:.2} at {p:.2}")));
+                        it.0 += 1;
+                    };
+                    let head = &heads;
+                    if *slot != Slot::Gloves && let Some(p) = hits(&edges(head, at(Joint::Head) * less(head, 0.012)), all) { tell("head", "car", p); }
+                    if *slot == Slot::Hair { continue }
+                    let skull: Vec<Wall> = walls_at(head, at(Joint::Head));
+                    for (_, forearm, hand, side) in ARMS {
+                        let holds = sat.misses(frame, &pose, side) < 0.03;
+                        let on = if holds { Shows::Shut } else { hand_of(*act) };
+                        let palm = hands.as_ref().map_or(&limbs[hand as usize], |all| &all[on as usize][usize::from(side > 0.0)]);
+                        for (limb, shape, joint) in [("hand", palm, hand), ("forearm", &limbs[forearm as usize], forearm)] {
+                            let lines = edges(shape, at(joint) * less(shape, 0.012));
+                            if let Some(p) = hits(&lines, &skull) { tell(&format!("{limb} {side}"), "head", p); }
+                            if !holds && limb == "hand" && let Some(p) = hits(&lines, all) { tell(&format!("{limb} {side}"), "car", p); }
+                        }
+                    }
+                }
+            }
+            bad
+        });
+        for (k, (n, v)) in bad.into_iter().flatten() {
+            println!("HIT {k} | {n} | {v}");
+        }
+    }
+
+    /// Makes a limb thinner by this much on every side, as whoever touches something isn't in it yet.
+    fn less(m: &Shape, by: f32) -> Transform {
+        let (low, high) = m.bounds();
+        let (middle, size) = ((low + high) / 2.0, (high - low).max(Vec3::splat(0.001)));
+        let scale = ((size - by * 2.0) / size).max(Vec3::splat(0.1));
+        Transform::from_translation(middle * (Vec3::ONE - scale)).with_scale(scale)
+    }
+
+    fn walls_at(m: &Shape, at: Transform) -> Vec<Wall> {
+        m.faces().map(|f| f.at.map(|p| at.transform_point(p))).map(|at| Wall { low: at[0].min(at[1]).min(at[2]), high: at[0].max(at[1]).max(at[2]), at }).collect()
     }
 }

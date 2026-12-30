@@ -533,9 +533,13 @@ static GLASSES: [Part; 18] = [
         loft(m, &[(0.243, r, r + 0.015, 0.0), (0.256, r, r + 0.015, 0.0)], 14, |_, _| color);
     }),
     part("goggles", "Goggles", ["orange", "sky"], |kit, strap, lens| {
-        let r = kit.strap(0.1370);
+        if kit.fine {
+            heads::strap(kit, (0.208, 0.246), strap);
+        } else {
+            let r = kit.strap(0.1370);
+            loft(kit.head(), &[(0.208, r, r + 0.013, 0.0), (0.246, r, r + 0.013, 0.0)], 14, |_, _| strap);
+        }
         let m = kit.head();
-        loft(m, &[(0.208, r, r + 0.013, 0.0), (0.246, r, r + 0.013, 0.0)], 14, |_, _| strap);
         m.block((0.182, 0.27), (0.112, -0.168, -0.1), (0.112, -0.168, -0.1), strap);
         m.glowing().cube(v(0.0, 0.228, -0.172), v(0.19, 0.056, 0.012), lens).lit();
     }),

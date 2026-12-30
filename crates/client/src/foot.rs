@@ -651,9 +651,9 @@ fn figures(
         let figure = drawn.entry(seen.key).or_insert_with(|| {
             let spot = commands.spawn((ground, Visibility::default())).id();
             let person = if let Some(haze) = haze.as_ref().filter(|_| seen.ghost) {
-                rig::spawn(&mut commands, &haze.0, &seen.who, spot, 0, None, false, true)
+                rig::spawn(&mut commands, &haze.0, &seen.who, spot, 0, None, None, true)
             } else {
-                rig::spawn(&mut commands, &look.ink, &seen.who, spot, 0, None, false, true)
+                rig::spawn(&mut commands, &look.ink, &seen.who, spot, 0, None, None, true)
             };
             let place = Transform::IDENTITY;
             Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true, before: None, mends: false, unseen: false, aside: false, right: false, wet: 0.0 }

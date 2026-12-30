@@ -166,7 +166,7 @@ fn show(
             let turn = Quat::from_rotation_y(std::f32::consts::PI + x * 0.05);
             let at = Transform::from_translation(HERE + Vec3::new(x, high, 0.05)).with_rotation(turn);
             let spot = commands.spawn((Prop, Star(p.id, i, p.driver), at, Visibility::default())).id();
-            rig::spawn(&mut commands, &ink, &p.driver, spot, LAYER, None, false, true);
+            rig::spawn(&mut commands, &ink, &p.driver, spot, LAYER, None, None, true);
         }
         return;
     };

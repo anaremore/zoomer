@@ -77,7 +77,7 @@ fn hire(mut commands: Commands, (game, look): (Res<Game>, Res<Look>), mut meshes
     }
     let who = Character::from_text(LOOKS);
     let spot = commands.spawn((Ground, stand(PHIL.0, HIGH, PHIL.1, 0.0), Visibility::default())).id();
-    let person = rig::spawn(&mut commands, &look.ink, &who, spot, 0, None, false, true);
+    let person = rig::spawn(&mut commands, &look.ink, &who, spot, 0, None, None, true);
     commands.entity(person).insert((Phil, Transform::from_rotation(Quat::from_rotation_y(PI))));
     let mut m = Shape::new();
     desk(&mut m);

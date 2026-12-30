@@ -137,7 +137,7 @@ fn show(
                 commands.entity(gone).despawn();
             }
         }
-        let person = rig::spawn(&mut commands, &ink.0, &who, *floor, LAYER, old, false, true);
+        let person = rig::spawn(&mut commands, &ink.0, &who, *floor, LAYER, old, None, true);
         *shown = Some((who, person));
         return;
     }
