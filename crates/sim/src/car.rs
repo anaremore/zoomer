@@ -62,11 +62,11 @@ const LOOSE: f32 = 0.05;
 const KICK: [f32; 2] = [0.40, 0.12];
 
 /// Share of its grip a tire gives, by its slip as a share of the best one.
-fn tire(slip: f32, hold: f32) -> f32 {
+fn tire(slip: f32, hold: f32, lets_go: f32) -> f32 {
     if slip < 1.0 {
         slip * (3.0 - 3.0 * slip + slip * slip)
     } else {
-        hold + (1.0 - hold) / (1.0 + ((slip - 1.0) / LETS_GO).squared())
+        hold + (1.0 - hold) / (1.0 + ((slip - 1.0) / lets_go).squared())
     }
 }
 
@@ -107,6 +107,8 @@ impl Help {
 #[derive(Clone, Copy, Debug)]
 pub struct Car {
     pub kind: CarKind,
+    /// What it is on right now. The world sees to that before every step: see `World::shoe`.
+    pub tires: Tires,
     pub x: f32,
     pub s: f32,
     /// Negative when rolling backwards.
@@ -168,6 +170,7 @@ impl Car {
     pub fn new(kind: CarKind) -> Self {
         Self {
             kind,
+            tires: Tires::Street,
             fall: Fall::default(),
             x: TEE_X,
             s: GRID,
@@ -196,6 +199,11 @@ impl Car {
             bike: None,
             tumble: None,
         }
+    }
+
+    /// What it can do in this weather on its tires, as long as it is on asphalt.
+    pub fn spec_in(&self, weather: Weather) -> CarSpec {
+        self.tires.on(weather, self.kind.spec())
     }
 
     pub fn velocity_x(&self) -> f32 {
@@ -288,7 +296,7 @@ impl Car {
         let own = self.follows(input);
         let angle = angle - own;
         if !input.raw_steering {
-            let spec = weather.on(self.kind.spec());
+            let spec = self.spec_in(weather);
             return (angle / self.useful(&spec, own, angle)).clamp(-1.0, 1.0);
         }
         let share = (angle / LOCK).clamp(-1.0, 1.0);
@@ -304,7 +312,7 @@ impl Car {
 
     /// Steering input that settles into turning at `rate` rad/s.
     pub(crate) fn steer_for(&self, rate: f32, weather: Weather) -> f32 {
-        let spec = weather.on(self.kind.spec());
+        let spec = self.spec_in(weather);
         if let Some(cycle) = spec.cycle {
             return self.lean_for(&cycle, &spec, rate);
         }
@@ -462,7 +470,7 @@ impl Car {
     /// The same with all wheels on the ground.
     pub(crate) fn roll(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
         self.boosting = boosting;
-        let spec = weather.on(self.kind.spec());
+        let spec = self.spec_in(weather);
         if let Some(cycle) = spec.cycle {
             return self.ride(cycle, input, road, harm, weather, dt);
         }
@@ -475,6 +483,7 @@ impl Car {
         // Without an engine there is no reverse either, so the brake is always a brake.
         let (gas, brake) = if road.coasts() { (0.0, input.brake.clamp(0.0, 1.0)) } else { self.gearbox(input, forward, spec.top_speed, &limp, dt) };
         let ground = road.under(self.x, self.s, spec.half_width);
+        let loose = self.tires.grip_on(ground);
 
         // Where the axles are, and how hard the body is to turn.
         let (base, front, rear) = Self::axles(&spec);
@@ -490,7 +499,7 @@ impl Car {
         let fast = (forward / 80.0).squared();
         let carries = |own: f32, load: f32, wing: f32| {
             let share = (load / own) * (1.0 + leaning * leaning);
-            spec.grip * ground.grip() * load * (1.0 + LOAD - LOAD * share) * (1.0 + wing * fast)
+            spec.grip * loose * load * (1.0 + LOAD - LOAD * share) * (1.0 + wing * fast)
         };
         let grip_front = carries(spec.front, spec.front - shift, 0.22) * limp.front;
         let grip_rear = carries(1.0 - spec.front, 1.0 - spec.front + shift, 0.50) * limp.rear * spec.balance
@@ -571,7 +580,7 @@ impl Car {
         // --------------------------------------------------- Tires, per axle
         let settle = (self.speed.abs() / 4.0).min(1.0);
         let toward = |v: f32| (v / 0.5).clamp(-1.0, 1.0);
-        let stop = brake * spec.grip * ground.grip() * (1.0 + 0.25 * fast);
+        let stop = brake * spec.grip * loose * (1.0 + 0.25 * fast);
         // How the front contact patch moves, seen along and across the wheel.
         let (sin, cos) = self.steered.sine_cosine();
         let over = side + front * self.spin;
@@ -581,12 +590,12 @@ impl Car {
         // missing for the corner, and comes back as the driver eases off.
         let along_front = -toward(forward) * (stop * 0.76).min(grip_front * 0.94);
         let spare = (grip_front.squared() - along_front.squared()).max(0.0).sqrt();
-        let across_front = -spare * tire(slip.abs(), FRONT_HOLD) * slip.sign();
+        let across_front = -spare * tire(slip.abs(), FRONT_HOLD, LETS_GO) * slip.sign();
         self.grip_used = slip.abs().min(1.0) * settle;
         // The tires push behind the point that they turn about, less so the more they
         // slip, and the wheels lean back a little like those of a shopping cart.
         let grips = (1.0 - slip.abs()).max(0.0).cubed();
-        let trail = 3.0 * slip.abs() * grips + 0.4 * tire(slip.abs(), FRONT_HOLD);
+        let trail = 3.0 * slip.abs() * grips + 0.4 * tire(slip.abs(), FRONT_HOLD, LETS_GO);
         self.align = slip.sign() * trail * spare / (spec.grip * spec.front) * settle;
 
         // The back tires slip along as well as across, and push against both together.
@@ -598,7 +607,7 @@ impl Car {
         let pace = forward.abs().max(5.0) * REAR_SLIP;
         let size = (wheel - forward).long_side(across) / pace;
         // Meters a second of slip to force, right now.
-        let stiff = grip_rear * if size > 1e-3 { tire(size, spec.hold) / size } else { 3.0 } / pace;
+        let stiff = grip_rear * if size > 1e-3 { tire(size, spec.hold, self.tires.lets_go(LETS_GO)) / size } else { 3.0 } / pace;
         if !locked {
             // With the brakes on, or slower than the road, the clutch is in.
             let free = self.shifting > 0.0 || self.gear == 0 || wheel.abs() < forward.abs();
@@ -630,7 +639,7 @@ impl Car {
         let helps = hill * up_hill * self.speed < 0.0;
         let hill = if helps && self.speed.abs() > spec.boost_top_speed { 0.0 } else { hill };
         let mut push = along_rear + along_front * cos - across_front * sin - drag - hill * up_hill;
-        push -= toward(forward) * ground.drag(forward.abs()) * grass;
+        push -= toward(forward) * self.tires.drag_on(ground, forward.abs()) * grass;
         let sideways = across_rear + across_front * cos + along_front * sin + hill * across_hill;
         let mut turn = (front * (across_front * cos + along_front * sin) - rear * across_rear) / inertia;
         // Speed is negative once the car has come more than halfway round.
@@ -658,7 +667,7 @@ impl Car {
             // Slows down how the slide changes, whichever way, and never says how far it goes.
             // Past the point of no return it lets the car come round.
             let much = ((self.drift.abs() - 0.10) / 0.25).clamp(0.0, 1.0) * ((0.95 - self.drift.abs()) / 0.35).clamp(0.0, 1.0);
-            turn -= (self.spin - sideways / pace.max(8.0)) * input.help.calm() * much;
+            turn -= (self.spin - sideways / pace.max(8.0)) * self.tires.calm(input.help.calm()) * much;
         }
         // The body leans on its springs, swings over a little, and comes to rest.
         let springs = |lean: &mut f32, rate: &mut f32, to: f32| {

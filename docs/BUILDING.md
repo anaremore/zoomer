@@ -144,8 +144,12 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 - Tuning: `crates/client/src/tuning.rs` says how low each car goes and how its wheels lean, and `menu/tuning.rs` is the page. The
   car's entity comes down with all that is on it (`Lows` has by how much right now), and its wheels go up by as much in its own
   space. What stands on the road beside a car has to take that into account. The choice travels in `Wear` as a `Tune`, and
-  `crates/sim` knows nothing of it. A new or changed car: `cargo test -p zoomer how_low -- --ignored --nocapture` finds its
+  of height and camber `crates/sim` knows nothing. A new or changed car: `cargo test -p zoomer how_low -- --ignored --nocapture` finds its
   numbers for `fit`, and a test checks that no tire goes through the metal. `--wear "tune_slammed tune_leans_lots"` shows it.
+- Tires: `crates/sim/src/tires.rs` has the numbers of the four kinds. Street has to stay as it is to the last bit, or all
+  leaderboards start anew. `cargo run -p sim --example handling -- tires` measures how each kind holds, and `-- slides` how long it can be
+  kept sliding. A recording says which it was driven on, and the boards take only street (`Unfit::Tires`). The picture on the page is
+  `crates/client/src/tread.rs`.
 - What is earned and not sold: `FEATS` in `crates/client/src/feats.rs` has a line for each, with the name of its
   counter in the settings file, the item, what to do, how often, and what counts. The item itself is an
   `earned` one in `ITEMS`. Never change what a counter is called or means.

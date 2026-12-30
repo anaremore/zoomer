@@ -40,7 +40,7 @@ fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
     // Only the putting course, the quarry, bikes, the endless road, chases and silly rules have any of these, and the others were written down before there was one.
-    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "").replace(", twist: None", "").replace(", tumble: None", "").replace(", heavers: []", "").replace(", met: 0.0", "").replace(", moon: false", "").replace(", strewn: None", "").replace(", tricks: None", "").replace(", riding: None", "");
+    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "").replace(", twist: None", "").replace(", tumble: None", "").replace(", heavers: []", "").replace(", met: 0.0", "").replace(", moon: false", "").replace(", strewn: None", "").replace(", tricks: None", "").replace(", riding: None", "").replace(", tires: Street", "");
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
@@ -452,6 +452,35 @@ fn silly_rules_are_the_same_on_every_computer_too() {
         hash_of_all
     };
     let ours: Vec<u64> = bot::in_parallel(&all, |a| play(*a));
+    assert_eq!(ours, EXPECTED, "{ours:#x?}");
+}
+
+/// Nor do the other kinds of tires, on asphalt, beside it, and in the rain. These may still change, as no leaderboard takes
+/// them: write down the new numbers here then.
+#[test]
+fn other_tires_are_the_same_on_every_computer_too() {
+    const EXPECTED: [u64; 6] = [0x7782_4a9c_a83c_605f, 0x1767_80fe_a1f2_2302, 0x52cd_bd86_b7b2_67a4, 0x2495_f102_9787_3262, 0x3b7d_6eff_a3dd_7ca6, 0x5d12_4310_d320_a3c1];
+    let all: Vec<(Tires, Weather)> = [Tires::Slick, Tires::Drift, Tires::OffRoad].into_iter().flat_map(|t| Weather::ALL.map(|w| (t, w))).collect();
+    let play = |&(tires, weather): &(Tires, Weather)| {
+        let mut w = Setup { weather, tires, ..setup(Road::CoastBends, Mode::Race, 1, CarKind::Coupe, 7) }.world();
+        let (mut input, mut hash_of_all) = (Input::default(), START);
+        while w.played < 90 * TICK_RATE && w.phase != Phase::Done {
+            if w.tick % 8 == 0 {
+                input = bot::drive(&w);
+                // Off the road for a while, and sideways.
+                if w.played % (12 * TICK_RATE) > 9 * TICK_RATE {
+                    input = Input { steer: 0.5, handbrake: w.played % TICK_RATE < 60, ..input };
+                }
+            }
+            w.step(input, &mut Vec::new());
+            if w.tick % EVERY == 0 {
+                hash_of_all = (hash_of_all ^ hash(&everything(&w), START)).wrapping_mul(0x100_0000_01b3);
+            }
+        }
+        println!("{tires:?} {weather:?}: {:.0} m, {} crashes", w.car.s, w.crashes);
+        hash_of_all
+    };
+    let ours: Vec<u64> = bot::in_parallel(&all, play);
     assert_eq!(ours, EXPECTED, "{ours:#x?}");
 }
 

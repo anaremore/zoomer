@@ -57,7 +57,7 @@ impl Board {
     pub fn score(&self, claim: &sim::Outcome) -> u32 {
         let road = sim::Road::from_index(self.road);
         // Nothing else about it matters for that.
-        sim::Setup { road, mode: self.mode.into(), density: 0, car: Default::default(), harm: Default::default(), weather: Default::default(), seed: 0 }.score(claim)
+        sim::Setup { road, mode: self.mode.into(), density: 0, car: Default::default(), harm: Default::default(), weather: Default::default(), tires: Default::default(), seed: 0 }.score(claim)
     }
 }
 
@@ -223,6 +223,8 @@ pub enum Unfit {
     Off,
     /// From this player or address, for now.
     TooMany,
+    /// Not on street tires.
+    Tires,
 }
 
 impl Unfit {
@@ -237,6 +239,7 @@ impl Unfit {
             Unfit::Struck => "whoever runs the server took it down",
             Unfit::Off => "you are not on the leaderboards",
             Unfit::TooMany => "too many rounds at once, it will be handed in later",
+            Unfit::Tires => "only rounds on street tires count",
         }
     }
 }

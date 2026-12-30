@@ -3,12 +3,18 @@
 //!
 //!     cargo run --release -p sim --example handling -- [part of a car's name] [drift]
 //!
+//! What each kind of tires is worth, with a table for all of them:
+//!
+//!     cargo run --release -p sim --example handling -- tires
+//!     cargo run --release -p sim --example handling -- slides
+//!     TIRES=2 cargo run --release -p sim --example handling -- coupe
+//!
 //! The person is a small model of one: sees everything a fifth of a second late, has
 //! hands and feet that take time and tremble, and uses a wheel, a gamepad or a keyboard.
 //! It gets to practice, which is to try a few dozen styles and keep the best.
 
-use sim::{Car, CarKind, DT, Event, Input, Mode, Phase, Road, Weather, World, wrap};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use sim::{Car, CarKind, DT, Event, Input, Mode, Phase, Road, Tires, Weather, World, wrap};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 const G: f32 = 9.81;
 const MPH: f32 = 0.447_04;
@@ -21,7 +27,7 @@ fn direct() -> Input {
 
 /// The steering input that points the front wheels at an angle.
 fn hand_for(car: &Car, input: &Input, angle: f32) -> f32 {
-    car.steer_to(angle, input, Weather::Clear)
+    car.steer_to(angle, input, if WET.load(Ordering::Relaxed) == 1 { Weather::Rain } else { Weather::Clear })
 }
 
 /// What the game asks the rules for, for somebody who never changed the settings.
@@ -42,10 +48,23 @@ const DEVICES: [Device; 3] = [Device::Wheel, Device::Pad, Device::Keys];
 
 // ------------------------------------------------------------------ An endless flat field
 
+/// What everything here is measured on.
+static ON: AtomicU8 = AtomicU8::new(0);
+static WET: AtomicU8 = AtomicU8::new(0);
+static LOOSE: AtomicU8 = AtomicU8::new(0);
+
+/// Beside the road, where there is nothing but gravel.
+fn aside() -> f32 {
+    f32::from(LOOSE.load(Ordering::Relaxed)) * 11.0
+}
+
 fn field(car: CarKind, speed: f32) -> World {
-    let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_car(car);
+    let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_car(car).with_tires(Tires::from_index(ON.load(Ordering::Relaxed)));
+    if WET.load(Ordering::Relaxed) == 1 {
+        w = w.with_weather(Weather::Rain);
+    }
     w.phase = Phase::Playing;
-    (w.car.x, w.car.s, w.car.speed, w.boost) = (0.0, 500.0, speed, 0.0);
+    (w.car.x, w.car.s, w.car.speed, w.boost) = (aside(), 500.0, speed, 0.0);
     w
 }
 
@@ -71,9 +90,13 @@ impl Field {
         let c = &mut self.w.car;
         self.x += c.x - before.x;
         self.s += c.s - before.s;
-        (c.x, c.s) = (0.0, 500.0);
+        (c.x, c.s) = (aside(), 500.0);
         self.rate = wrap(c.yaw - before.yaw) / DT;
         self.ay += (self.rate * c.speed - self.ay) * 0.05;
+        if aside() > 0.0 {
+            // There is a barrier next to it.
+            c.yaw = 0.0;
+        }
     }
 
     /// Holds a speed with the pedals.
@@ -432,7 +455,7 @@ impl Drifter {
         let ahead = drift + rate * style.sense;
         let out = -old.x * way;
         let leaving = (out + -old.yaw * way * old.speed * 0.6) * style.place;
-        let grip = w.weather.grip() * car.kind.spec().grip;
+        let grip = car.spec_in(w.weather).grip;
         let fast = (grip / bend.abs().max(1.0 / 60.0)).sqrt() * style.pace;
         let goal = (style.angle + (leaving * 0.02).clamp(-0.15, 0.2)).max(0.2);
         let off = goal - ahead;
@@ -485,7 +508,7 @@ fn spiral(car: CarKind, device: Device, style: Style, seed: u64, from: f32, to: 
     let mut w = field(car, 0.0).with_road(road);
     w.harm = sim::Harm::Off;
     let bend_at = |s: f32| (0..4).map(|i| road.curvature(s + i as f32 * 8.0)).max_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap();
-    let grip = car.spec().grip;
+    let grip = w.car.spec_in(w.weather).grip;
     (w.car.s, w.car.x) = (from - 40.0, -4.0 * bend_at(from + 20.0).signum());
     w.car.speed = (grip / 0.0172).sqrt() * style.pace;
     let mut d = Drifter::new(device, style, seed);
@@ -665,7 +688,7 @@ fn launch(car: CarKind, to: f32) -> f32 {
     let mut t = 0.0;
     while w.car.speed < to && t < 30.0 {
         w.step(Input { throttle: 1.0, ..device(Device::Keys) }, &mut Vec::new());
-        (w.car.x, w.car.s) = (0.0, 500.0);
+        (w.car.x, w.car.s) = (aside(), 500.0);
         t += DT;
     }
     t
@@ -778,6 +801,10 @@ fn drifts(car: CarKind, only: Option<Device>) -> String {
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).map(|w| w.to_lowercase()).collect();
     let word = |w: &str| words.iter().any(|x| x == w);
+    if word("tires") || word("slides") {
+        return tires(&[CarKind::Coupe, CarKind::Muscle, CarKind::Pickup, CarKind::Bus], word("slides"));
+    }
+    ON.store(std::env::var("TIRES").ok().and_then(|t| t.parse().ok()).unwrap_or(0), Ordering::Relaxed);
     let only: String = words.iter().find(|w| !["drift", "basics", "trace", "link", "wheel", "pad", "keys"].contains(&w.as_str())).cloned().unwrap_or_default();
     let cars: Vec<CarKind> = CarKind::EVERY.into_iter().filter(|c| c.spec().name.to_lowercase().contains(&only)).collect();
     let device = [("wheel", Device::Wheel), ("pad", Device::Pad), ("keys", Device::Keys)].into_iter().find(|d| word(d.0)).map(|d| d.1);
@@ -819,5 +846,84 @@ fn main() {
     if !word("basics") {
         println!("\nDrift. For wheel, gamepad, keyboard: longest slide on the spiral, speed, angle, got through;\nshare slid of the next five bends, left and right; hardest knock caught (rad/s). Then turning round: keys, keys+handbrake, wheel, wheel+handbrake, same from 70 mph");
         table(&|c| drifts(c, device));
+    }
+}
+
+// ----------------------------------------------------------------------------- Tires
+
+/// Most g in a circle, metres to a halt, seconds to a speed, and the most miles an hour with full gas. On gravel all of it
+/// slower, as that brakes by itself from 40 mph on.
+fn worth(car: CarKind) -> String {
+    let [round, from, to] = if aside() > 0.0 { [30.0, 35.0, 35.0] } else { [60.0, 60.0, 60.0] };
+    let mut w = field(car, 25.0);
+    for _ in 0..240 * 40 {
+        w.step(Input { throttle: 1.0, ..device(Device::Keys) }, &mut Vec::new());
+        (w.car.x, w.car.s) = (aside(), 500.0);
+        (w.car.yaw, w.car.drift) = (0.0, 0.0);
+    }
+    format!("{:5.2} g {:5.1} m {:5.1} s {:4.0} mph", circle(car, round * MPH).1, stop(car, from * MPH, 0.0).0, launch(car, to * MPH), w.car.speed / MPH)
+}
+
+/// Somebody who has not practiced goes sideways on an endless skidpad, in a bend of 60 m. Gives the longest slide in
+/// eight seconds, how far sideways it was in degrees, and whether the car went round.
+fn skid(car: CarKind, style: Style, seed: u64) -> (f32, f32, bool) {
+    let mut w = field(car, 0.0);
+    w.car.speed = (w.car.spec_in(w.weather).grip * 60.0).sqrt() * style.pace;
+    let mut d = Drifter::new(Device::Pad, Style { place: 0.0, start: 0.0, ..style }, seed);
+    let (mut now, mut turned, mut longest, mut angle) = (0.0, 0.0, 0.0, 0.0);
+    for _ in 0..240 * 8 {
+        let input = d.drive(&w, 1.0 / 60.0);
+        w.step(input, &mut Vec::new());
+        (w.car.x, w.car.s, w.car.yaw) = (0.0, 500.0, 0.0);
+        if w.car.drift > 0.17 && w.car.speed > 8.0 {
+            now += DT;
+            turned += w.car.drift.to_degrees() * DT;
+        } else {
+            (now, turned) = (0.0, 0.0);
+        }
+        if now > longest {
+            (longest, angle) = (now, turned / now);
+        }
+        if w.car.drift.abs() > 1.4 {
+            return (longest, angle, true);
+        }
+    }
+    (longest, angle, false)
+}
+
+/// Every kind of tires on dry, wet and loose ground, or how well a person with a gamepad holds a slide on them.
+fn tires(cars: &[CarKind], slides: bool) {
+    let only = std::env::var("TIRES").ok().and_then(|t| t.parse::<u8>().ok());
+    for kind in Tires::ALL.into_iter().filter(|t| only.is_none_or(|o| o == t.index())) {
+        ON.store(kind.index(), Ordering::Relaxed);
+        for (what, wet, loose) in [("dry", 0, 0), ("wet", 1, 0), ("gravel", 0, 1)].into_iter().take(if slides { 2 } else { 3 }) {
+            WET.store(wet, Ordering::Relaxed);
+            LOOSE.store(loose, Ordering::Relaxed);
+            let one = |car: CarKind| {
+                if !slides {
+                    return worth(car);
+                }
+                let tries: Vec<(f32, f32, bool)> = styles().iter().enumerate().map(|(i, s)| skid(car, *s, i as u64)).collect();
+                let share = |f: &dyn Fn(&(f32, f32, bool)) -> bool| tries.iter().filter(|t| f(t)).count() as f32 / tries.len() as f32 * 100.0;
+                let mut held: Vec<(f32, f32)> = tries.iter().map(|t| (t.0, t.1)).collect();
+                held.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let best = &held[..held.len() / 4];
+                format!(
+                    "a slide lasts {:3.1} s, {:3.0}% of them 5 s or more, {:3.0}% end in a spin; the best quarter {:2.0} degrees; full gas out of a corner {:2.0} degrees",
+                    held.iter().map(|h| h.0).sum::<f32>() / held.len() as f32,
+                    share(&|t| t.0 >= 5.0),
+                    share(&|t| t.2),
+                    best.iter().map(|h| h.1).sum::<f32>() / best.len() as f32,
+                    change(car, 35.0 * MPH, 0.55, 1.0, 0.0).1,
+                )
+            };
+            let all: Vec<String> = std::thread::scope(|scope| {
+                let threads: Vec<_> = cars.iter().map(|car| scope.spawn(|| one(*car))).collect();
+                threads.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            for (car, text) in cars.iter().zip(all) {
+                println!("{:<9}{what:<7}{:<15} {text}", kind.name(), car.spec().name);
+            }
+        }
     }
 }

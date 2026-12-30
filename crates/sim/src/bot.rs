@@ -115,7 +115,7 @@ fn decide(w: &World) -> Input {
         return Input { door: stopped, brake: f32::from(w.car.speed > 1.0), handbrake: true, ..Input::default() };
     }
     let car = &w.car;
-    let spec = w.weather.on(car.kind.spec());
+    let spec = car.spec_in(w.weather);
     let golf = w.mode == Mode::Golf;
     // How far past the ball it is.
     let past = car.s + spec.half_length - w.ball.pos.s;
@@ -581,7 +581,7 @@ fn follow_speed(spec: &CarSpec, ball: &Ball, s: f32) -> f32 {
 #[allow(clippy::too_many_arguments)]
 fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, pedal: Pedal, wait: f32) -> f32 {
     let car = &w.car;
-    let spec = w.weather.on(car.kind.spec());
+    let spec = car.spec_in(w.weather);
     let (mut x, mut s, mut v, mut vx) = (car.x, 0.0, car.speed.max(1.0), car.velocity_x());
     let top = if w.boost > 0.1 { spec.boost_top_speed } else { spec.top_speed };
     let power = spec.push * spec.top_speed * if w.boost > 0.1 { 0.38 } else { 0.27 };

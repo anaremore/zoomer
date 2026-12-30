@@ -72,7 +72,8 @@ fn shortcut(road: Road, s: f32) -> f32 {
 /// Fewest steps in which a round can be over, and in which a ball can be hit.
 fn quickest(setup: &Setup, changes_cars: bool) -> (u32, u32) {
     const DT: f32 = 1.0 / 60.0;
-    let mut cars = vec![setup.car.spec()];
+    let own = setup.car.spec();
+    let mut cars = vec![CarSpec { grip: own.grip * setup.tires.most_grip(), ..own }];
     if changes_cars {
         cars.extend([CarKind::Sedan, CarKind::Van, CarKind::Truck, CarKind::Taxi].map(CarKind::spec));
         cars.push(setup.road.legend().spec());

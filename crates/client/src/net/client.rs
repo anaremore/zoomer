@@ -805,6 +805,11 @@ impl Client {
         self.me().map_or(CarKind::default(), |p| CarKind::from_index(p.car))
     }
 
+    /// What that is on, as the server and everybody else have it.
+    pub fn tires(&self) -> sim::Tires {
+        self.me().map_or(sim::Tires::Street, |p| p.look.2.tires())
+    }
+
     /// Shows the room as the server has it, but for what we have asked for a moment ago.
     fn show_room(&mut self, session: &mut Session) {
         let Some(room) = &self.room else { return };

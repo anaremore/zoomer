@@ -26,6 +26,7 @@ use crate::{
     shade,
     shop::{ITEMS, Shelf, Wear},
     trim,
+    tread::{self, Topic},
     tuning,
 };
 
@@ -107,8 +108,8 @@ struct Shown {
     wear: Wear,
     /// `None` outside the shop.
     shelf: Option<Shelf>,
-    /// On the page about tuning, and whether that is about how the wheels lean.
-    tunes: Option<bool>,
+    /// On the page about tuning, and what that is about.
+    tunes: Option<Topic>,
     /// For a figure of somebody.
     cast: Cast,
 }
@@ -286,6 +287,12 @@ fn show(
             *eye = Transform::from_xyz(0.0, 0.17, 0.92).looking_at(Vec3::Y * 0.088, Vec3::Y);
             return;
         }
+        if tunes == Some(Topic::Tires) {
+            let tire = tread::draw(tuning::tires(car, now.wear));
+            commands.entity(root).insert((Mesh3d(meshes.add(tire.build())), MeshMaterial3d(ink.clone()), NotShadowCaster));
+            *eye = tread::eye();
+            return;
+        }
         let spec = car.spec();
         let mut floor = Shape::new();
         let r = spec.half_length + 0.9;
@@ -327,7 +334,8 @@ fn show(
             let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, buddy, &Cast::default(), false, LAYER);
             commands.entity(doll).insert((Rehearsing, low * Transform::from_translation(at), ChildOf(root)));
         }
-        if let Some(leans) = tunes {
+        if let Some(topic) = tunes {
+            let leans = topic == Topic::Camber;
             *eye = tuning_eye(car, leans);
             if let Some(mark) = Mark::of(car, now.wear, leans) {
                 let look = (Mesh3d(meshes.add(mark.draw(&eye))), MeshMaterial3d(ink_too), RenderLayers::layer(LAYER));
@@ -428,7 +436,7 @@ fn keep_paint(menu: Res<crate::menu::Menu>, new: Query<(Entity, &Mesh3d), Added<
 }
 
 /// Half of what the camera sees, up and to the right, one step ahead of it.
-const HALF: f32 = 0.181_968;
+pub const HALF: f32 = 0.181_968;
 
 /// Where the page about tuning looks at a car from: at its side, or at one of its front wheels.
 fn tuning_eye(car: CarKind, leans: bool) -> Transform {

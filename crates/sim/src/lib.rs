@@ -36,6 +36,7 @@ mod road;
 mod shared;
 pub mod studio;
 mod squeeze;
+mod tires;
 mod together;
 mod tricks;
 mod tumble;
@@ -60,6 +61,7 @@ pub use pit::{Fall, LIP, over_hole};
 pub use record::{Inputs, MOST_BYTES, MOST_TICKS, NO_TRAFFIC, Outcome, Playback, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
 pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
 pub use shared::{Guest, Role};
+pub use tires::Tires;
 pub use tricks::{Move, ONE_WHEEL, Tricks, turns_around};
 pub use tumble::{Tilt, Tumble, middle, rests};
 pub use weather::{Forecast, Weather};
@@ -1054,6 +1056,8 @@ pub struct World {
     pub twist: Option<Twist>,
     /// The help that counts for the rider of a bike: see `settled`. Nothing on four wheels has any.
     riding: Option<Help>,
+    /// What the player's own car is on. No other car they sit in has anything but the usual ones.
+    tires: Tires,
 }
 
 impl World {
@@ -1146,6 +1150,7 @@ impl World {
             drift_seconds: 0.0,
             tricks: None,
             riding: None,
+            tires: Tires::Street,
             wall: NO_WALL,
             hit_cooldown: 0.0,
             stroke_cooldown: 0.0,
@@ -1291,6 +1296,29 @@ impl World {
         (self.car.kind, self.car.bike) = (kind, None);
         let slot = self.me as usize;
         self.with_player(slot, kind, 0)
+    }
+
+    pub fn with_tires(mut self, tires: Tires) -> Self {
+        self.set_tires(tires);
+        self
+    }
+
+    /// The same for a world that is there already.
+    pub fn set_tires(&mut self, tires: Tires) {
+        self.tires = tires;
+        self.shoe();
+    }
+
+    /// What the player's own car is on.
+    pub fn tires(&self) -> Tires {
+        self.tires
+    }
+
+    /// Puts whatever the player sits in on the tires that it has. There are many ways into a car, so this goes by what
+    /// it is, over and over. Those from the road and those of friends come as they are.
+    fn shoe(&mut self) {
+        let own = self.tires != Tires::Street && !self.car.kind.is_bike() && self.ride == self.own(self.me.into());
+        self.car.tires = if own { self.tires } else { Tires::Street };
     }
 
     /// The number of a player's own car.
@@ -1463,6 +1491,7 @@ impl World {
         }
         let input = self.twisted(input.rounded());
         let input = self.coast(input);
+        self.shoe();
         if self.role != Role::Guided {
             self.tick += 1;
             self.time = self.tick as f32 / TICK_RATE as f32;
@@ -1516,6 +1545,7 @@ impl World {
         let input = self.twisted(input.rounded());
         let input = self.settled(input);
         let input = self.coast(input);
+        self.shoe();
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
         match self.phase {

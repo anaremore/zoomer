@@ -642,7 +642,7 @@ impl Choice {
     /// Without what makes no sense on this course: see `Board::is_valid`.
     fn plain(self) -> Self {
         let mode = if self.race { sim::Mode::Race } else { sim::Mode::Golf };
-        let s = sim::Setup { road: self.road, mode, density: self.density, car: CarKind::default(), harm: self.harm, weather: self.weather, seed: 0 }.plain();
+        let s = sim::Setup { road: self.road, mode, density: self.density, car: CarKind::default(), harm: self.harm, weather: self.weather, tires: Default::default(), seed: 0 }.plain();
         let special = matches!(self.road, Road::PuttPalace | Road::CutUp | Road::Downhill);
         Self {
             race: s.mode == sim::Mode::Race,

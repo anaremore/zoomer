@@ -84,6 +84,7 @@ impl Choice {
             car: self.car,
             harm: self.harm,
             weather: self.weather,
+            tires: default(),
             seed: 0,
         }
         .plain();
@@ -162,6 +163,7 @@ fn refused(why: Unfit) -> &'static str {
         Unfit::Struck => "Taken down by the owner of the server",
         Unfit::Off => "You are not on the leaderboards",
         Unfit::TooMany => "Too many at once. Will be sent later",
+        Unfit::Tires => "Not counted: not on street tires",
     }
 }
 
@@ -296,11 +298,14 @@ impl Boards {
     /// Whether a solo round counts if it starts now, or why not.
     pub fn verdict(&self, settings: &Settings, bot: bool) -> Result<&'static str, &'static str> {
         let closed = self.desk.is_some_and(|d| !d.open);
+        let car = settings.solo.car(settings.car);
+        let tires = crate::tuning::tires(car, settings.looks.of(car));
         match self.layout() {
             _ if settings.solo.is_putt() && !settings.solo.carts => Err("Just for fun: here only rounds in the golf cart count for the leaderboards"),
             _ if settings.server.is_empty() => Err("Just for fun: the leaderboards are on a server, and you have none yet"),
             _ if !settings.weekly && !settings.solo.is_putt() && !settings.solo.is_cut_up() && !settings.against_clock() => Err("Just for fun. To count, set Traffic pattern to Weekly leaderboard"),
             _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards in Settings"),
+            _ if tires != sim::Tires::Street => Err("Just for fun: only rounds on street tires count for the leaderboards"),
             _ if bot => Err("Just for fun: the computer drives"),
             None if closed || self.problem.is_some() => Err("Just for fun: there is no word from the leaderboards, so no traffic of the week"),
             None => Err("Looking for this week's traffic..."),
@@ -654,6 +659,7 @@ impl Boards {
         let Some(recording) = game.recording.take() else { return };
         let why = match game.week {
             _ if recording.helped => Some("the computer drove"),
+            _ if recording.setup.tires != sim::Tires::Street => Some("not on street tires"),
             None => Some("not this week's traffic"),
             _ if settings.shown == Shown::Off => Some("you left the boards"),
             Some(_) => None,
@@ -1197,7 +1203,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let player = Arc::new(Identity::new().unwrap());
-        let setup = sim::Setup { road: Road::LongDrive, mode: Mode::Race, density: 0, car: CarKind::Coupe, harm: Harm::Normal, weather: Weather::Clear, seed: 1 };
+        let setup = sim::Setup { road: Road::LongDrive, mode: Mode::Race, density: 0, car: CarKind::Coupe, harm: Harm::Normal, weather: Weather::Clear, tires: default(), seed: 1 };
         let (mut world, mut recorder) = (setup.world(), sim::Recorder::new(setup));
         while world.phase != Phase::Done {
             let input = recorder.take(sim::bot::drive(&world));

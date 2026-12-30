@@ -48,7 +48,7 @@ async fn ask(socket: &mut Socket, ask: Ask) -> Option<Reply> {
 fn round(week: &Week, density: u8, late: u32) -> Recording {
     let (road, mode) = (Road::LongDrive, sim::Mode::Race);
     let seed = week.seed(road, mode, density);
-    let setup = sim::Setup { road, mode, density, car: CarKind::Coupe, harm: Harm::Normal, weather: Weather::Clear, seed };
+    let setup = sim::Setup { road, mode, density, car: CarKind::Coupe, harm: Harm::Normal, weather: Weather::Clear, tires: Default::default(), seed };
     let (mut world, mut recorder) = (setup.world(), Recorder::new(setup));
     while world.phase != Play_::Done {
         let wanted = if world.played < late { Input::default() } else { bot::drive(&world) };

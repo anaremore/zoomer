@@ -52,7 +52,7 @@ fn races(road: Road, cars: &[CarKind], rounds: u64) {
         for seed in 1..=rounds {
             let harm = if road == Road::Downhill { Harm::Off } else { Harm::Normal };
             let density = if road == Road::Downhill { NO_TRAFFIC } else { 1 };
-            let setup = Setup { road, mode: Mode::Race, density, car, harm, weather: Weather::Clear, seed };
+            let setup = Setup { road, mode: Mode::Race, density, car, harm, weather: Weather::Clear, tires: Default::default(), seed };
             let mut w = setup.world().with_slot(seed as usize % 4);
             let (mut input, mut events) = (Input::default(), Vec::new());
             let mut up = 0;
@@ -122,7 +122,7 @@ fn exits(road: Road, cars: &[CarKind]) {
 }
 
 fn exit(road: Road, kind: CarKind, x: f32, s: f32, yaw: f32, speed: f32, says: bool) -> usize {
-    let setup = Setup { road, mode: Mode::Race, density: NO_TRAFFIC, car: kind, harm: Harm::Off, weather: Weather::Clear, seed: 1 };
+    let setup = Setup { road, mode: Mode::Race, density: NO_TRAFFIC, car: kind, harm: Harm::Off, weather: Weather::Clear, tires: Default::default(), seed: 1 };
     let mut w: World = setup.world();
     let mut events = Vec::new();
     while w.phase != Phase::Playing {

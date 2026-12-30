@@ -18,7 +18,7 @@ use bevy::{
 };
 use std::time::Duration;
 use protocol::Class;
-use sim::{CarKind, Mode, Phase};
+use sim::{CarKind, Mode, Phase, Tires};
 
 use super::{Id, Knob, Menu, Page, Spot, Tab, fake, goods::Filter};
 use crate::{
@@ -3379,6 +3379,9 @@ fn tuning() -> Vec<Step> {
     fn drives(w: &mut World, car: CarKind) {
         w.resource_mut::<Settings>().car = car;
     }
+    fn on(w: &World, car: CarKind) -> Tires {
+        settings(w).looks.of(car).tune().tires()
+    }
     vec![
         Do(|w| {
             let mut s = w.resource_mut::<Settings>();
@@ -3390,8 +3393,22 @@ fn tuning() -> Vec<Step> {
         Release,
         Click(Id::OpenTuning, 0.5),
         Release,
-        Check("tuning has a page of its own", |w| page(w) == Some(Page::Tuning) && focus(w) == Some(Id::Height)),
+        Check("tuning has a page of its own", |w| page(w) == Some(Page::Tuning) && focus(w) == Some(Id::Tires)),
         Wait(0.5),
+        Shot("tuning-tires-street"),
+        RIGHT,
+        Wait(0.5),
+        Shot("tuning-tires-slick"),
+        RIGHT,
+        Wait(0.5),
+        Shot("tuning-tires-drift"),
+        RIGHT,
+        Wait(0.5),
+        Check("three steps to the coarsest", |w| on(w, CarKind::Coupe) == Tires::OffRoad),
+        Shot("tuning-tires-offroad"),
+        DOWN,
+        Wait(0.5),
+        Check("then how high it stands", |w| focus(w) == Some(Id::Height)),
         Shot("tuning-stock"),
         RIGHT,
         Check("the car comes down one step", |w| stands(w, CarKind::Coupe) == (1, 0)),
@@ -3406,9 +3423,11 @@ fn tuning() -> Vec<Step> {
         Shot("tuning-camber"),
         DOWN,
         Wait(0.5),
-        Check("the picture stays with the wheels", |w| w.resource::<Menu>().tunes(settings(w)) == Some(true)),
+        Check("the picture stays with the wheels", |w| w.resource::<Menu>().tunes(settings(w)) == Some(crate::tread::Topic::Camber)),
         ENTER,
-        Check("back to stock", |w| stands(w, CarKind::Coupe) == (0, 0) && focus(w) == Some(Id::Height)),
+        Check("back to stock", |w| stands(w, CarKind::Coupe) == (0, 0) && on(w, CarKind::Coupe) == Tires::Street && focus(w) == Some(Id::Tires)),
+        RIGHT,
+        DOWN,
         RIGHT,
         Click(Id::Camber, 0.95),
         Release,
@@ -3416,13 +3435,14 @@ fn tuning() -> Vec<Step> {
         Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Car)),
         RIGHT,
         Check("each car has its own", |w| settings(w).car != CarKind::Coupe && stands(w, settings(w).car) == (0, 0) && stands(w, CarKind::Coupe) == (1, 1)),
+        Check("and its own tires", |w| on(w, settings(w).car) == Tires::Street && on(w, CarKind::Coupe) == Tires::Slick),
         Do(|w| drives(w, CarKind::ShotCaller)),
         Wait(0.5),
         Check("the lowest one has only its wheels", |w| !w.resource::<Menu>().order.contains(&Id::Height) && w.resource::<Menu>().order.contains(&Id::Camber)),
         Shot("tuning-lowest"),
         Do(|w| drives(w, CarKind::from_index(sim::CarKind::GARAGE.iter().find(|c| c.is_bike()).map_or(0, |c| c.index())))),
         Wait(0.5),
-        Check("a motorcycle has nothing", |w| !w.resource::<Menu>().order.iter().any(|i| matches!(i, Id::Height | Id::Camber | Id::Stock))),
+        Check("a motorcycle has nothing", |w| !w.resource::<Menu>().order.iter().any(|i| matches!(i, Id::Tires | Id::Height | Id::Camber | Id::Stock))),
         Shot("tuning-bike"),
         Do(|w| drives(w, CarKind::Coupe)),
         ESC,
@@ -3435,6 +3455,7 @@ fn tuning() -> Vec<Step> {
         Shot("tuning-shop"),
         Click(Id::OpenTuning, 0.5),
         Release,
+        DOWN,
         RIGHT,
         Wait(0.5),
         Check("from the shop as well", |w| page(w) == Some(Page::Tuning) && stands(w, CarKind::Coupe) == (2, 1)),

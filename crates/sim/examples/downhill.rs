@@ -18,7 +18,7 @@ fn main() {
         let (mut seconds, mut worst, mut top, mut strokes, mut bumps, mut crashes, mut air) = (0.0, 0.0_f32, 0.0_f32, 0, 0, 0, 0.0);
         for seed in 1..=seeds {
             let weather = if says("ice") { Weather::Ice } else { Weather::Clear };
-            let setup = Setup { road: Road::Downhill, mode, density: NO_TRAFFIC, car, harm: sim::Harm::Off, weather, seed };
+            let setup = Setup { road: Road::Downhill, mode, density: NO_TRAFFIC, car, harm: sim::Harm::Off, weather, tires: Default::default(), seed };
             let mut w = if says("oncoming") {
                 World::with_mode(seed, SPACINGS[1], mode).with_road(Road::Downhill).with_car(car)
             } else {
