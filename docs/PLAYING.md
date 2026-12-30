@@ -94,10 +94,20 @@ apron a jet engine blows across the road from the left every 12 seconds. It move
 
 "Tuning" is right under the car, where you choose it and in the shop. It is free, and each car remembers its own:
 
+- **Tires:** what the car holds on to, and the one thing here that changes how it drives.
+  - *Street* is good everywhere and best nowhere. Only rounds on these count for the leaderboards.
+  - *Slick* holds like glue on a dry road and very little on a wet or loose one.
+  - *Drift* slides early, and the slide is long and easy to hold. It is slower through corners.
+  - *Off-road* is for gravel, grass and rain. On dry asphalt it holds the least and rolls a little harder.
 - **Height:** Stock, Low or Slammed, which is as low as that car goes without a tire touching the metal.
 - **Camber:** how far the wheels lean in at the top: Stock, Some or Lots.
 
-It is only for looks. The car drives the same, and the others see it. The Shot Caller already sits as low as it goes, so it has
+Height and camber are only for looks. The car drives the same, and the others see it.
+
+In a match everybody drives on the tires they like, and they are fixed when the light turns green. At a car meet you can change them
+any time. Bots, cars that you take on the road and cars that are handed out have street tires, and so have today's drive and a
+round that you drive again from a leaderboard. On tires other than street a round still earns style points and unlocks, but it is
+not your best on the course. The Shot Caller already sits as low as it goes, so it has
 only camber, and there is nothing to tune on a motorcycle.
 
 ## Style points
@@ -310,8 +320,8 @@ Choose it as the mode, alone with computer players or in a lobby.
   wind. If you are stuck, the button to get out takes you back to the start.
 - **Points:** 2 for getting down at all, and 3, 2 or 1 more for the first three. The last round counts double.
 - With the **golf ball** set to roll along, it is golf: few strokes and a short time are what counts.
-- **Against the clock:** alone, set Others to None. That is one plain run in your own car, and it always counts for the
-  leaderboards. Rounds with others don't.
+- **Against the clock:** alone, set Others to None. That is one plain run in your own car, and on street tires it
+  always counts for the leaderboards. Rounds with others don't.
 
 ## Waving and dancing
 
