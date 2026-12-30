@@ -1,15 +1,14 @@
 ## What is new
 
-- Tune how your car stands: let it down as far as it goes, and lean its wheels in. It is only for looks and makes nobody faster.
-- Mix your own color for cars, motorcycles and clothes on a color wheel. It costs 5,750 style points once, and what you
-  paid for the four plain paints comes off that.
-- Drivers made of felt can have any shape of face and any eyes.
-- The mouse wheel moves the camera closer or further away in every mode.
-- An open door takes its whole inner side along.
-- Bobbleheads stand on the dashboard for everybody who looks in, and speakers stand on something.
-- The driver of the Bogetta keeps their feet inside.
-- Hair stays under hats, visors and headbands.
-- Many small gaps, loose parts and flickering spots on cars, motorcycles, drivers and clothes are gone.
+- Choose your tires under Tuning, all free: street, slick, drift or off-road. Slicks hold best on a dry road, drift tires slide
+  early and rarely spin, and off-road tires are at home on gravel and in the rain. Only rounds on street tires count for the leaderboards.
+- Four new wheels in the shop, and better looking tires on every car.
+- It runs faster, most of all with a lot of traffic and at car meets.
+- The jet on Final Approach skims over the runway and climbs away again.
+- The dials show from outside too, and their needles move. Those of the ice cream truck are no longer hidden.
+- Steering wheels, pedals and windshield pillars are properly attached.
+- Bobbleheads stand in the same spot in every view.
+- Seats, gloves and other parts no longer cut through each other in many places.
 
 ## Downloads
 

@@ -3433,7 +3433,7 @@ checksum = "913a7d294ad056474749152107309fdee3ec17d2482d1ab70fdc61a81c64b9a3"
 
 [[package]]
 name = "identity"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "aws-lc-rs",
  "sim",
@@ -4895,7 +4895,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "protocol"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "postcard",
  "serde",
@@ -5088,7 +5088,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "release"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "aws-lc-rs",
  "identity",
@@ -5401,7 +5401,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "futures-util",
  "getrandom 0.4.4",
@@ -5458,7 +5458,7 @@ dependencies = [
 
 [[package]]
 name = "sim"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "libm",
 ]
@@ -6228,7 +6228,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "update"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "flate2",
  "httparse",
@@ -6791,14 +6791,14 @@ dependencies = [
 
 [[package]]
 name = "wheel"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "sdl3-sys",
 ]
 
 [[package]]
 name = "wheel_test"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "bevy",
  "wheel",
@@ -7421,7 +7421,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zoomer"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "ab_glyph_rasterizer",
  "bevy",

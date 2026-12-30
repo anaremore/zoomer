@@ -113,7 +113,7 @@ pub fn build(cabin: Cabin, paint: Rgb, within: bool, driver: &Weight) -> Shape {
     let (shell, cover, seam) = panels::covers(cabin, paint);
     m.indoors();
     if let Some(hollow) = garage::hollow(cabin) {
-        walls(&mut m, cabin, &room, eye, hollow, (shell, cover));
+        walls(&mut m, cabin, &room, eye, hollow, (shell, cover), driver);
         if let Some(at) = bench(kind, eye.z, hollow.2) {
             let w = hollow.0 - 0.06;
             // Two that share one, each with a dent of their own.
@@ -202,7 +202,7 @@ fn shelf(m: &mut Shape, top: &Top, from: f32, high: f32, color: Rgb) {
     }
 }
 
-fn walls(m: &mut Shape, cabin: Cabin, room: &Room, eye: Vec3, (w, front, back): (f32, f32, f32), (shell, cover): (Rgb, Rgb)) {
+fn walls(m: &mut Shape, cabin: Cabin, room: &Room, eye: Vec3, (w, front, back): (f32, f32, f32), (shell, cover): (Rgb, Rgb), driver: &Weight) {
     let v = Vec3::new;
     let kind = cabin.kind;
     let (low, top) = (room.floor, eye.y + EDGE);
@@ -236,8 +236,25 @@ fn walls(m: &mut Shape, cabin: Cabin, room: &Room, eye: Vec3, (w, front, back): 
         };
         for side in [-1.0, 1.0] {
             let (inner, outer) = ((x - wide).min(w * 0.40), w);
-            let size = ((outer - inner) / 2.0, z - radius * 1.25, back);
-            m.block_at(side * (inner + outer) / 2.0, (low, high), size, size, color);
+            let mut on = |inner: f32, outer: f32, front: f32| {
+                let size = ((outer - inner) / 2.0, front, back);
+                m.block_at(side * (inner + outer) / 2.0, (low, high), size, size, color);
+            };
+            let front = z - radius * 1.25;
+            // Beside a seat that comes back this far, and behind it, but not through it.
+            let seat = seat::places(kind).into_iter().find(|at| at.0 * side > 0.0).map(|at| {
+                let s = seat::chair(kind).2;
+                (at.0.abs() + 0.24 * s + 0.008, at.1 + 0.33 * s + Weight::on(driver, kind, at, 0.0).moved(kind, at) + 0.008)
+            });
+            match seat.filter(|(beside, behind)| *behind > front && *beside > inner) {
+                Some((beside, behind)) => {
+                    on(beside.min(outer - 0.02), outer, front);
+                    if behind < back {
+                        on(inner, beside.min(outer - 0.02), behind);
+                    }
+                }
+                None => on(inner, outer, front),
+            }
         }
     }
     // The wall behind everything, up to the windows. Where nothing can be seen through it, up to the roof.
