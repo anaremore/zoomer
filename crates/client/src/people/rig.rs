@@ -459,9 +459,6 @@ pub fn moonwalk(t: f32) -> Pose {
 
 // ------------------------------------------------------------------ People
 
-/// Under a car's roof there is this much room above the chin, or less. Tall hats get squeezed.
-pub const HEADROOM: f32 = 0.48;
-
 /// Someone in the world. Change `pose` and their limbs follow.
 #[derive(Component)]
 pub struct Person {
@@ -517,9 +514,9 @@ impl Order {
         };
         if let Some(room) = indoors {
             let head = &mut limbs[Head as usize];
-            let (top, skull) = (head.bounds().1.y, 0.37);
-            if top > room {
-                head.lower(skull, (room - skull) / (top - skull));
+            // A tall hat keeps its shape and ends at the roof, as if the rest of it went on in there.
+            if head.bounds().1.y > room {
+                *head = head.cut_off(room);
             }
         }
         let lively = it.part(Slot::Glasses).living.into_iter().flat_map(|living| (0..living.count).map(|i| {

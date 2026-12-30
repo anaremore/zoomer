@@ -906,6 +906,15 @@ impl Shape {
         self
     }
 
+    /// Only what is below that height, cut off straight.
+    pub fn cut_off(&self, high: f32) -> Shape {
+        let (mut below, mut above) = (Vec::new(), Vec::new());
+        self.faces().for_each(|f| f.cut(Vec3::Y, high, &mut above, &mut below));
+        let mut m = Shape::new();
+        below.iter().for_each(|f| m.put(f));
+        m
+    }
+
     /// Its lowest and highest corner.
     pub fn bounds(&self) -> (Vec3, Vec3) {
         let (low, high) = (Vec3::MAX, Vec3::MIN);

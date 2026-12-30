@@ -125,15 +125,17 @@ impl Rim {
     }
 }
 
-/// How much room there is above the chin of whoever drives that, on their own scale.
+/// How far it is from the chin of whoever drives that up to the roof, on their own scale.
 fn headroom(kind: CarKind, frame: &rig::Frame) -> f32 {
-    if kind.is_bike() {
-        return rig::HEADROOM;
+    if kind.is_bike() || garage::roofless(kind) && kind != CarKind::GolfCart {
+        return f32::MAX;
     }
     let room = room(kind);
     let size = frame.head * room.scale;
     let eyes = garage::fit(kind).eye.y.min(room.roof - 0.25 * size);
-    (0.225 + (room.roof - 0.022 - eyes) / size).clamp(0.41, rig::HEADROOM)
+    // The lining is a little higher than the room that heads have. The cut must not show under it, and not over it.
+    let lining = if kind == CarKind::GolfCart { 0.035 } else { 0.012 };
+    (0.225 + (room.roof + lining - eyes) / size).max(0.39)
 }
 
 fn seat(kind: CarKind, who: &Character) -> Seat {
@@ -2394,10 +2396,8 @@ mod tests {
         let bad = each(pairs, |((kind, all), (name, who, slot, (frame, limbs), hands))| {
             let mut bad = std::collections::BTreeMap::<String, (usize, String)>::new();
             let mut heads = limbs[Joint::Head as usize].clone();
-            let (top, room) = (heads.bounds().1.y, headroom(*kind, frame));
-            if top > room {
-                heads.lower(0.37, (room - 0.37) / (top - 0.37));
-            }
+            // Only what is a little below it: a hat may touch the roof.
+            heads = heads.cut_off(headroom(*kind, frame) - 0.05);
             for (what, act, long, taunt) in &acts {
                 let mut who = *who;
                 if let Some(i) = taunt { who.wear_part(Slot::Celebration, *i); }
