@@ -94,8 +94,11 @@ impl Pose {
     fn blend(&mut self, before: &Pose, t: f32) {
         self.time = mix(before.time, self.time, t);
         let back = (before.laps - self.laps) as f32 * sim::cutup::LAP;
+        // So far apart only two numbers for the same place are, on the dirt track.
+        let same = |x: f32, s: f32, to: f32| if (to - s).abs() > sim::dirt::SHORT / 2.0 { sim::Road::DivotDowns.near(x, s, to) } else { (x, s) };
         let mut a = before.car;
         a[1] += back;
+        (a[0], a[1]) = same(a[0], a[1], self.car[1]);
         // On the ground a bike turns around a tire, and in the air around itself, so there is nothing between the two.
         let leaps = self.flies != before.flies;
         if let (Some(a), Some(b)) = (before.tilt, self.tilt)
@@ -108,7 +111,11 @@ impl Pose {
             *b = [mix(a[0], b[0], t), mix(a[1], b[1], t), turn(a[2], b[2], t), turn(a[3], b[3], t), mix(a[4], b[4], t), if leaps { b[5] } else { mix(a[5], b[5], t) }];
             self.pull = (mix(before.pull.0, self.pull.0, t), mix(before.pull.1, self.pull.1, t));
         }
-        if let (Some(a), Some(b)) = (&before.foot, &mut self.foot)
+        let foot = before.foot.map(|[x, y, s, yaw]| {
+            let (x, s) = same(x, s, self.foot.map_or(s, |f| f[2]));
+            [x, y, s, yaw]
+        });
+        if let (Some(a), Some(b)) = (&foot, &mut self.foot)
             && (b[0] - a[0]).hypot(b[2] - a[2]) < JUMP
         {
             *b = [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t), turn(a[3], b[3], t)];

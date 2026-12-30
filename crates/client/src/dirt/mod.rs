@@ -149,7 +149,7 @@ fn signs() -> Shape {
     let half = TWISTS[2];
     let beside = |s: f32| ROAD.wall(-1.0, s).0 + 1.8;
     let fork = [340.0, 356.0, 372.0].map(|s| (-beside(s), s, 0.6));
-    let around = (0..5).map(|i| (HALF + 1.8, SHORT + FORK + half.0 + 8.0 + i as f32 * 26.0, -0.5));
+    let around = (0..5).map(|i| (HALF + 4.0, SHORT + FORK + half.0 + 8.0 + i as f32 * 26.0, -0.5));
     for (x, s, turned) in fork.into_iter().chain([(HALF + 2.4, SHORT + FORK + TWISTS[0].1, 0.0)]).chain(around) {
         m.add(&board(), Transform::from_translation(at(ROAD, x, 0.0, s)).with_rotation(facing(ROAD, s, turned)));
     }

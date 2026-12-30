@@ -575,7 +575,7 @@ impl World {
             let met = met * (1.0 - SPRINGS.2 * self.car.kind.spec().springy());
             if self.road == Road::DivotDowns {
                 let (heading, (forward, side)) = (self.car.heading(), self.car.split());
-                let left = (forward - crate::dirt::sinks_in(met, self.car.kind.spec().springy())).max(forward.min(8.0));
+                let left = crate::dirt::sinks_in(forward, met, self.car.kind.spec().springy());
                 self.car.set_motion(heading, left, side);
             }
             let lands = self.car.kind.spec().cycle.map_or(f32::MAX, |c| c.lands());

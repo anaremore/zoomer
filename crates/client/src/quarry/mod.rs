@@ -142,9 +142,11 @@ impl View {
         let head = at(road, car.x, up + 1.7, car.s);
         let free = |p: Vec3| {
             let (x, s) = on_road(road, p, car.s);
-            // The dirt track has a narrow way through its middle.
-            let wide = if road == Road::DivotDowns { road.keep_in(x, s, 0.3) == x } else { x > -12.7 && x < right };
-            wide && p.y > road.elevation(s) + road.floor(x, s) + 0.3
+            if road == Road::DivotDowns {
+                // It has low edges all around, and nothing but flat ground behind them.
+                return p.y > road.floor(road.keep_in(x, s, 0.0), s) + 0.6;
+            }
+            x > -12.7 && x < right && p.y > road.elevation(s) + road.floor(x, s) + 0.3
         };
         let steps = 14;
         let clear = (1..=steps).map(|i| i as f32 / steps as f32).take_while(|&t| free(head.lerp(eye, t))).last();

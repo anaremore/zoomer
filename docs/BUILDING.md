@@ -121,6 +121,11 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   close by. Without `race` it compares their strokes with par. Traffic keeps to the outer lanes. Its look is in
   `crates/client/src/airport`: `mod.rs` has the light, from before sunrise to the morning behind the cargo plane, `hall.rs`, `apron.rs`,
   `hull.rs` and `runway.rs` the places, `jet.rs` the planes and `shows.rs` what moves and is heard.
+- Divot Downs, the dirt oval, and the Short Game, the way through its middle: `crates/sim/src/dirt.rs`, whose top has the oval, the numbers
+  of the short way, its jumps and its bank. The middle has a stretch of `s` of its own, far past the last lap. Whoever drives in gets
+  other numbers from one tick to the next (`dirt::between`) and stays in the same place. So `s` does not say who is ahead there: ask
+  `Road::progress`. `cargo run --release -p sim --example dirt -- coupe dirtbike -o` has the bot drive both ways and prints the times.
+  It is all gray so far, in `crates/client/src/dirt`.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Today's drive is not in the main menu yet: see `OPEN` in `crates/client/src/daily.rs`. The cards are `DECK` there, and the date alone decides which one it is. Two versions with

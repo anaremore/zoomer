@@ -342,7 +342,10 @@ impl Road {
 
     /// No further than whoever has come this far, on the way that they are on.
     pub(crate) fn no_further(self, s: f32, progress: f32) -> f32 {
-        if self == Road::DivotDowns && dirt::progress(s) > progress { dirt::back_to(progress, s) } else { s.min(progress) }
+        if self != Road::DivotDowns {
+            return s.min(progress);
+        }
+        if dirt::progress(s) > progress { dirt::back_to(progress, s) } else { s }
     }
 
     /// How far it is along the road from one place to another.

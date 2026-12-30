@@ -113,8 +113,10 @@ const WHOOP: f32 = 0.75;
 const BERM: f32 = 1.6;
 const FOOT: f32 = -1.0;
 /// Dirt gives way under whoever comes down faster than this, m/s, and takes this much speed for every m/s more. Springs
-/// that are made for it swallow that.
-const SINKS: (f32, f32) = (3.5, 0.5);
+/// that are made for it swallow that. That is why the middle is for dirt bikes, and a car is quicker on the oval.
+const SINKS: (f32, f32) = (2.5, 1.3);
+/// Of the speed, in one landing.
+const MOST_LOST: f32 = 0.25;
 /// It takes this long to get there.
 const RISES: f32 = 16.0;
 
@@ -190,9 +192,10 @@ pub(crate) fn slope(x: f32, s: f32) -> (f32, f32) {
     })
 }
 
-/// How much speed a landing takes that was as hard as that.
-pub(crate) fn sinks_in(met: f32, springy: f32) -> f32 {
-    (met - SINKS.0).max(0.0) * SINKS.1 * (1.0 - springy)
+/// How fast somebody goes on after a landing as hard as that.
+pub(crate) fn sinks_in(speed: f32, met: f32, springy: f32) -> f32 {
+    let lost = (met - SINKS.0).max(0.0) * SINKS.1 * (1.0 - springy);
+    speed - lost.min(speed.max(0.0) * MOST_LOST)
 }
 
 /// Whether there is anything but level ground closer than this.
@@ -457,6 +460,44 @@ mod tests {
                 assert!(between(s, there.1) < 0.01 && near(x, s, there.1) == there, "{s} {there:?}");
             }
         }
+    }
+
+    /// On a jump, in a whoop, on the bank and next to both ends: whoever crashes there, dies there or has to repair the car
+    /// comes on again in the same place, and gets on.
+    #[test]
+    fn nobody_is_lost_in_the_middle() {
+        let places = [-3.0, 2.0, 30.0, 110.0, 166.0, 250.0, 335.0, 380.0, LONG - 12.0, LONG - 1.0];
+        let all: Vec<_> = places.into_iter().flat_map(|t| (0..3).map(move |how| (t, how))).collect();
+        bot::in_parallel(&all, |&(t, how)| {
+            let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(Road::DivotDowns).with_car(CarKind::Coupe);
+            let mut events = Vec::new();
+            if how == 1 {
+                // Alone they would begin again, and in a match nobody gets back in without the server.
+                w.guide(&[]);
+            }
+            w.phase = Phase::Playing;
+            let (x, s) = settle(0.0, SHORT + LAP + FORK + t, 0.0);
+            (w.car.x, w.car.s, w.car.fall.y, w.car.speed) = (x, s, floor(x, s), 15.0);
+            match how {
+                0 => w.crashed = 1.0,
+                1 => w.be_dead(1, &mut events),
+                _ => [crate::Part::Left, crate::Part::Engine].into_iter().for_each(|p| w.car.damage.set(p, crate::WORST)),
+            }
+            let (from, mut input, mut walked) = (progress(s), Input::default(), false);
+            let mut last = from;
+            for i in 0..240 * 60 {
+                if i % 8 == 0 {
+                    input = bot::drive_by(&w, true);
+                }
+                w.step(input, &mut events);
+                input = input.spent();
+                walked |= w.foot.is_some();
+                let now = progress(w.foot.map_or(w.car.s, |f| f.s));
+                assert!((now - last).abs() < 45.0, "{t} {how}: {last} {now}");
+                last = now;
+            }
+            assert!(last > from + 150.0 && (walked || how == 0), "{t} {how}: {from} {last} {walked}");
+        });
     }
 
     /// Every way round, with whatever one can drive: nobody is lost at the ends, and nobody gets stuck.
