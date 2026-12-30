@@ -14,6 +14,7 @@ use crate::{
     settings::Settings,
     shop::Wear,
     trim,
+    tuning::Lows,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -33,8 +34,9 @@ pub struct One {
     pub seen: bool,
     pub x: f32,
     pub s: f32,
-    /// The vehicle they drive.
+    /// The vehicle they drive, and how much lower it is than others: see `tuning::Lows`.
     pub ride: u32,
+    pub low: f32,
     pub speed: f32,
     pub drift: f32,
     pub wheelspin: f32,
@@ -44,6 +46,11 @@ pub struct One {
 }
 
 impl One {
+    /// Where that is on the road under the car.
+    pub fn on_road(&self, x: f32, z: f32) -> Vec3 {
+        self.car * Vec3::new(x, self.low, z)
+    }
+
     /// Which way its car moves, in m/s.
     pub fn moving(&self) -> Vec3 {
         // The nose is turned away from it in a slide.
@@ -63,7 +70,7 @@ pub fn gather(
     game: Res<Game>,
     settings: Res<Settings>,
     session: Res<Session>,
-    look: Res<Look>,
+    (look, lows): (Res<Look>, Res<Lows>),
     mut crowd: ResMut<Crowd>,
     car: Single<(&Transform, &Visibility), With<PlayerCar>>,
     ball: Single<&Transform, (With<BallMesh>, Without<PlayerCar>)>,
@@ -87,6 +94,7 @@ pub fn gather(
         x: w.car.x,
         s: w.car.s,
         ride: w.ride,
+        low: lows.of(w, w.ride),
         speed: w.car.speed,
         drift: w.car.drift,
         wheelspin: w.car.wheelspin,
@@ -115,6 +123,7 @@ pub fn gather(
             x: r.car.x,
             s: r.car.s,
             ride: r.ride,
+            low: lows.of(w, r.ride),
             speed: r.car_speed,
             drift: r.drift,
             wheelspin: 0.0,

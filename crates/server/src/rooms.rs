@@ -1520,9 +1520,11 @@ impl Party {
         }
     }
 
-    /// Everybody sees the tires that somebody drives on, and not what they have picked for next time.
+    /// Everybody sees the tires that somebody drives on, and not what they have picked for next time. Nobody sees a car
+    /// that stands as it can't.
     fn look_of(&self, seat: &Seat) -> Look {
         let mut look = seat.look.clone();
+        look.2 = look.2.on(self.car_of(seat));
         if seat.playing && self.phase != Phase::Lobby {
             look.2.tires = seat.tires.index();
         }
@@ -5476,12 +5478,17 @@ mod tests {
     fn nobody_sends_a_way_to_stand_that_there_is_not() {
         let mut t = Table::new(1);
         let wild = Look(vec![7; 9], protocol::Dyes::default(), protocol::Tune { height: 255, camber: 3, tires: 200 });
-        let most = protocol::Tune { height: 2, camber: 2, tires: 0 };
+        // The first car here can't be lifted.
+        let most = protocol::Tune { height: 0, camber: 2, tires: 0 };
         let code = t.seats[0].0.code.clone();
         let hello = Hello { name: "Low".into(), car: 0, look: wild.clone(), password: t.password.clone(), enter: join(&code, "") };
         t.rooms.enter(t.now, IpAddr::from([10, 0, 0, 9]), hello, true, Arc::new(Outbox::default())).unwrap();
         t.say(0, ToServer::Look(wild)).unwrap();
         assert!(t.room().players.iter().all(|p| p.look == Look(vec![7; 9], protocol::Dyes::default(), most)));
+        // The second one can, and nobody has to say again how it stands.
+        t.say(0, ToServer::Car(sim::CarKind::Pickup.index())).unwrap();
+        let heights: Vec<u8> = t.room().players.iter().map(|p| p.look.2.height).collect();
+        assert_eq!(heights, [protocol::Tune::LIFTED, 0]);
     }
 
     #[test]

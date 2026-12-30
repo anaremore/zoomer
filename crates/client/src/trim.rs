@@ -106,6 +106,9 @@ pub fn whole(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     for (place, wheel) in standing(kind, wear) {
         m.add(&wheel, Transform::from_translation(place));
     }
+    if let Some(raise) = tuning::raise(kind, wear) {
+        m.add(&raise.under(kind), Transform::IDENTITY);
+    }
     m
 }
 
@@ -143,7 +146,10 @@ fn dressed(kind: CarKind, wear: Wear) -> Vec<(Vec3, Shape)> {
             wheel.add(&draw(radius, width / 2.0), Transform::from_rotation(turn));
         }
     }
-    wheels
+    match tuning::raise(kind, wear) {
+        Some(raise) => raise.wheels(kind, wheels),
+        None => wheels,
+    }
 }
 
 /// The same where they are on a car that stands still, and leaning as they do there.

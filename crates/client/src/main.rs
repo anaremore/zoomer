@@ -91,6 +91,7 @@ mod hurry;
 mod icon;
 mod input;
 mod legends;
+mod lift;
 mod speakers;
 mod lettering;
 mod livery;
@@ -912,7 +913,7 @@ fn main() -> AppExit {
         .add_plugins((
             art::plugin,
             audio::plugin,
-            (scene::plugin, skids::plugin, shade::plugin, brakes::plugin, flame::plugin, rain::plugin),
+            (scene::plugin, lift::plugin, skids::plugin, shade::plugin, brakes::plugin, flame::plugin, rain::plugin),
             (cargo::plugin, bass::plugin, lot::casino::table::plugin, lot::jobs::plugin, lot::dj::plugin),
             mirror::plugin,
             ((hud::plugin, hurry::plugin), badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, (voice::plugin, connection::plugin, fps::plugin), prompts::plugin, friends::notices, card::plugin, results::plugin),

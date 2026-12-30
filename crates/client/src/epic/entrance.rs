@@ -15,6 +15,7 @@ use crate::{
     net::{Session, Status, view},
     scene::{ACCENT, DARK, Eye, GLASS, Look, PAINT, PlayerCar},
     settings::{Screen, Settings},
+    tuning::{Lows, down},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -445,7 +446,7 @@ pub fn arrive(
     mut commands: Commands,
     time: Res<Time<Real>>,
     (game, settings, session, look): (Res<Game>, Res<Settings>, Res<Session>, Res<Look>),
-    (any, screen): (Res<Arrivals>, Res<State<Screen>>),
+    (any, screen, lows): (Res<Arrivals>, Res<State<Screen>>, Res<Lows>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut puffs: ResMut<Puffs>,
     mut play: MessageWriter<Play>,
@@ -471,7 +472,7 @@ pub fn arrive(
     let w = &game.world;
     if let Some(entrance) = settings.worn(w.own_kind()).wear.entrance() {
         let slot = w.me as usize;
-        all.push(((*entrance, w.car.kind, slot, look.ball), **own));
+        all.push(((*entrance, w.car.kind, slot, look.ball), **own * down(-lows.of(w, w.ride))));
         **own = **own * entrance.car(now - late(slot), slot, w.car.kind.spec().height);
     }
     for (car, mut place) in &mut cars {
@@ -480,7 +481,7 @@ pub fn arrive(
         let Some(entrance) = player.wear.entrance() else { continue };
         let slot = r.slot as usize;
         let color = view::COLORS[(player.color as usize).min(view::COLORS.len() - 1)];
-        all.push(((*entrance, r.kind, slot, color), *place));
+        all.push(((*entrance, r.kind, slot, color), *place * down(-lows.of(w, r.ride))));
         *place = *place * entrance.car(now - late(slot), slot, r.kind.spec().height);
     }
     for old in sets.extract_if(.., |s| all.iter().all(|a| a.0 != s.what)) {

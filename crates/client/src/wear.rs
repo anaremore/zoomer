@@ -155,6 +155,8 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
     let bent: Vec<(Part, u8)> =
         Part::PANELS.into_iter().map(|p| (p, damage.step(p))).filter(|p| p.1 > 0).collect();
     let flat: Vec<Part> = Part::TIRES.into_iter().filter(|p| tires && damage.step(*p) == 2).collect();
+    // The road under it, which is further down for a lifted one.
+    let road = if flat.is_empty() { 0.0 } else { whole.points().map(|p| p.y).fold(0.0, f32::min) };
     let mut m = fine.moved(|p| {
         let at = p / half;
         let mut to = p;
@@ -180,10 +182,10 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
         }
         for tire in &flat {
             let (x, z) = tire.place();
-            let wheel = if slim { p.x.abs() < 0.08 } else { p.x / w * x > 0.62 } && (at.z + z).abs() * l < 0.62 && p.y < 0.62 && p.y < h * 0.5;
+            let wheel = if slim { p.x.abs() < 0.08 } else { p.x / w * x > 0.62 } && (at.z + z).abs() * l < 0.62 && p.y - road < 0.62 && p.y < h * 0.5;
             if wheel {
-                to.y *= 0.8;
-                to.x += if slim { p.x * 0.3 } else { x * 0.05 * (1.0 - p.y / 0.62) };
+                to.y -= (to.y - road) * 0.2;
+                to.x += if slim { p.x * 0.3 } else { x * 0.05 * (1.0 - (p.y - road) / 0.62) };
             }
         }
         to.y = to.y.max(p.y.min(0.06));

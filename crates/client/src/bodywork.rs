@@ -73,6 +73,11 @@ impl Hull {
         self.axle + r * 0.98
     }
 
+    /// How far from the middle the wall behind a front wheel is at that height.
+    pub fn well(&self, y: f32) -> f32 {
+        self.half.0 * (0.50 + 0.22 * ((y - self.axle) / self.arches[0].1).clamp(0.0, 1.0))
+    }
+
     /// The outline seen from above, from the middle of the tail round to the nose.
     fn outline(&self) -> Vec<(f32, f32)> {
         let ((w, l), (nose, tail)) = (self.half, self.corners);
@@ -221,8 +226,7 @@ impl Hull {
             let ends = |k: usize| self.side((w, at + (lip[k].z - at) * 1.12), 0.0) - Vec3::X * 0.004;
             let edge: Vec<Vec3> = [ends(0)].into_iter().chain(lip.iter().copied()).chain([ends(14)]).collect();
             // Over the wheel it comes back out, since that is where the driver's legs are.
-            let within = |p: &Vec3| if i == 0 { 0.50 + 0.22 * ((p.y - self.axle) / r).clamp(0.0, 1.0) } else { 0.905 };
-            let deep: Vec<Vec3> = edge.iter().map(|p| p.with_x(w * within(p))).collect();
+            let deep: Vec<Vec3> = edge.iter().map(|p| p.with_x(if i == 0 { self.well(p.y) } else { w * 0.905 })).collect();
             let foot: Vec<Vec3> = deep.iter().map(|p| v(w * if i == 0 { 0.50 } else { 0.905 }, self.sill, p.z)).collect();
             m.skin(&[foot, deep, edge], |_, _| Some(RUBBER));
             // What is seen of it from the cabin: the same from its other side, open to the wheel.

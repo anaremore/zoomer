@@ -19,7 +19,7 @@ use crate::{
     tuning::{Sits, Tune, fit, tires},
 };
 
-const HEIGHTS: [&str; 3] = ["Stock", "Low", "Slammed"];
+const HEIGHTS: [&str; 4] = ["Stock", "Low", "Slammed", "Lifted"];
 const CAMBERS: [&str; 3] = ["Stock", "Some", "Lots"];
 
 impl Menu {
@@ -41,6 +41,11 @@ fn lowers(car: CarKind) -> bool {
     fit(car).is_some_and(|f| f.slam > 0.0)
 }
 
+/// The heights there are for it.
+fn heights(car: CarKind) -> &'static [&'static str] {
+    &HEIGHTS[..if Tune::lifts(car) { 4 } else { 3 }]
+}
+
 impl Ctx<'_> {
     fn tuned(&mut self, tune: Tune) {
         let car = self.menu.car(&self.settings).0;
@@ -50,10 +55,11 @@ impl Ctx<'_> {
 
     /// The next kind of tires, height, or way for the wheels to lean.
     pub(super) fn tune(&mut self, id: Id, by: i32) {
-        let mut tune = self.settings.looks.of(self.menu.car(&self.settings).0).tune();
+        let car = self.menu.car(&self.settings).0;
+        let mut tune = self.settings.looks.of(car).tune();
         let (it, all) = match id {
             Id::Tires => (&mut tune.tires, Tires::ALL.len()),
-            Id::Height => (&mut tune.height, HEIGHTS.len()),
+            Id::Height => (&mut tune.height, heights(car).len()),
             _ => (&mut tune.camber, CAMBERS.len()),
         };
         *it = (i32::from(*it) + by).rem_euclid(all as i32) as u8;
@@ -99,7 +105,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     let (tunes, topic) = (fit(car).is_some(), v.menu.tunes(s).unwrap_or(Topic::Height));
     let (on, leans) = (tires(car, wear), topic == Topic::Camber);
     let note = |text: &str| medium(text, 20.0, DIM).inset();
-    let steps = |id, label, all: [&str; 3], now: u8, can: bool| {
+    let steps = |id, label, all: &[&'static str], now: u8, can: bool| {
         if can { rows.choice(id, label, all[usize::from(now)]) } else { among(label, "Stock".into()) }
     };
     let why = match () {
@@ -112,9 +118,9 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         if v.menu.cart || s.next_car(1).is_none() { among(sort(car), name.into()) } else { rows.choice(Id::Car, sort(car), name) },
         if tunes { rows.choice(Id::Tires, "Tires", on.name()) } else { among("Tires", "Stock".into()) },
         note(if tunes { "What it holds on to" } else { "It comes with its own" }),
-        steps(Id::Height, "Height", HEIGHTS, tune.height, lowers(car)),
+        steps(Id::Height, "Height", &HEIGHTS, tune.height, lowers(car)),
         note(why),
-        steps(Id::Camber, "Camber", CAMBERS, tune.camber, tunes),
+        steps(Id::Camber, "Camber", &CAMBERS, tune.camber, tunes),
         note(if tunes { "How far the wheels lean in at the top" } else { "Its wheels lean when it does" }),
         spring(),
         if tunes && tune != Tune::default() { rows.button(Id::Stock, "Back to stock", 30.0) } else { rows.waiting("Back to stock", 30.0) },
@@ -131,9 +137,14 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         }
         (_, 0, _) => ("Height: Stock".into(), "The way it came from the factory.".into()),
         (_, height, _) => {
-            let much = s.units.small(Sits::of(car, wear).drop);
-            let most = if height == 2 { " As low as this car goes." } else { "" };
-            (format!("Height: {}", HEIGHTS[usize::from(height)]), format!("{much} lower than stock.{most}"))
+            let drop = Sits::of(car, wear).drop;
+            let much = s.units.small(drop.abs());
+            let what = match height {
+                Tune::LIFTED => format!("{much} higher than stock, on bigger tires."),
+                2 => format!("{much} lower than stock. As low as this car goes."),
+                _ => format!("{much} lower than stock."),
+            };
+            (format!("Height: {}", HEIGHTS[usize::from(height)]), what)
         }
     };
     if topic == Topic::Tires {

@@ -55,7 +55,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 57;
+pub const VERSION: u16 = 58;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -133,7 +133,7 @@ impl Look {
 /// on is not.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Tune {
-    /// Low, or as low as that car goes.
+    /// Low, as low as that car goes, or `LIFTED`.
     pub height: u8,
     /// How far the wheels lean in at the top: a little, or lots.
     pub camber: u8,
@@ -142,8 +142,20 @@ pub struct Tune {
 }
 
 impl Tune {
-    /// The last step of the first two.
+    /// The last step of the camber.
     pub const MOST: u8 = 2;
+    /// The last step of the height: up on larger tires, for those that `lifts` names.
+    pub const LIFTED: u8 = 3;
+
+    pub fn lifts(car: sim::CarKind) -> bool {
+        matches!(car, sim::CarKind::Pickup | sim::CarKind::GolfCart)
+    }
+
+    /// As it is on this car. One that can't be lifted is as high as it comes from the factory.
+    pub fn on(self, car: sim::CarKind) -> Self {
+        let it = self.clamped();
+        Self { height: if it.height == Self::LIFTED && !Self::lifts(car) { 0 } else { it.height }, ..it }
+    }
 
     /// The usual ones for any that there are not.
     pub fn tires(self) -> sim::Tires {
@@ -152,7 +164,7 @@ impl Tune {
 
     /// Anybody can send any number.
     pub fn clamped(self) -> Self {
-        Self { height: self.height.min(Self::MOST), camber: self.camber.min(Self::MOST), tires: self.tires().index() }
+        Self { height: self.height.min(Self::LIFTED), camber: self.camber.min(Self::MOST), tires: self.tires().index() }
     }
 }
 

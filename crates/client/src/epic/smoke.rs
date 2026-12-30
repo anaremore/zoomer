@@ -67,8 +67,9 @@ pub fn tires(time: Res<Time<Real>>, game: Res<Game>, settings: Res<Settings>, cr
         if game.world.quarry.is_some() {
             // Not up in the air.
             let road = game.world.road;
-            let (x, s) = crate::track::on_road(road, one.car.translation, one.s);
-            if one.car.translation.y > road.elevation(s) + road.floor(x, s) + 0.4 {
+            let on = one.on_road(0.0, 0.0);
+            let (x, s) = crate::track::on_road(road, on, one.s);
+            if on.y > road.elevation(s) + road.floor(x, s) + 0.4 {
                 continue;
             }
         }
@@ -80,7 +81,7 @@ pub fn tires(time: Res<Time<Real>>, game: Res<Game>, settings: Res<Settings>, cr
             let hard = (one.wheelspin * 0.6 + one.drift.abs() * 1.6).min(1.0);
             let color = one.wear.smoke().map(|s| s.tint(one.paint));
             for side in [-1.0, 1.0] {
-                let wheel = one.car * Vec3::new(side * (spec.half_width - 0.1), 0.0, spec.half_length * 0.66);
+                let wheel = one.on_road(side * (spec.half_width - 0.1), spec.half_length * 0.66);
                 puff(&mut puffs, wheel, one.moving(), hard, color, false);
             }
         }

@@ -511,6 +511,10 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             ..default()
         }).collect();
     }
+    if !card.wear.is_empty() {
+        // Or these would be cars from the garage as it built them.
+        session.remotes.iter().for_each(|r| game.world.set_player(r.id.into(), r.kind, u32::from(r.id) + 1));
+    }
     let t = rack.frame.saturating_sub(1) as f32 / RATE as f32 - card.after;
     for r in &mut session.remotes {
         if !card.wheel.is_empty() {
