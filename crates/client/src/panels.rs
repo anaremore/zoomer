@@ -547,8 +547,10 @@ pub fn closed(m: &mut Shape, cabin: Cabin, middle: f32, panes: &Panes) {
         return;
     }
     let color = crate::art::linear(shade(it.shell, 0.72), 0.85);
-    let all: Vec<_> = m.faces().collect();
+    let all: Vec<_> = m.take(|_| true);
     let walls = fronts(m, &all, middle, panes, shade(it.shell, 0.72));
+    let all = behind(all, &walls, panes);
+    all.iter().for_each(|f| m.put(f));
     // Where the windshield is so steep that it cuts off a vent or a button, the rest of that would stick out of the wall.
     for f in m.take(|_| true) {
         let ([a, b, c], small) = (f.at, |a: Vec3, b: Vec3, c: Vec3| (b - a).cross(c - a).length() < 0.0012);
@@ -585,7 +587,7 @@ pub fn closed(m: &mut Shape, cabin: Cabin, middle: f32, panes: &Panes) {
         backs.push(it);
     }
     // What is glued to the driver's side has a back of its own, right behind these. Nobody sees that, but it would shimmer through.
-    let backs = Near::new(backs);
+    let backs = Near::new(behind(backs, &walls, panes));
     let within = |f: &Facet, p: Vec3| (0..3).all(|k| (f.at[(k + 1) % 3] - f.at[k]).cross(p - f.at[k]).dot(f.normals[0]) >= -1e-7);
     for f in m.take(|_| true) {
         let [a, b, c] = f.at;
@@ -596,6 +598,31 @@ pub fn closed(m: &mut Shape, cabin: Cabin, middle: f32, panes: &Panes) {
         }
     }
     backs.all.iter().for_each(|f| m.put(f));
+}
+
+/// What a wall right behind the glass doesn't hide. The dashboard goes on up to the glass, and the ends of its edges would be
+/// thin lines on the wall. What the wall ends under stays: that covers its upper edge.
+fn behind(from: Vec<Facet>, walls: &[(Vec3, Vec3)], panes: &Panes) -> Vec<Facet> {
+    let foot = panes.belt.min(DECK) - 0.03;
+    let first: Vec<_> = walls.iter().filter(|(low, high)| low.y < foot && high.y > foot + 0.01 && high.z < panes.ahead(high.y) + 0.0035).collect();
+    let mut left = Vec::with_capacity(from.len());
+    for f in from {
+        let (low, high) = f.at.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(*p), b.max(*p)));
+        let over = || first.iter().filter(|(a, b)| a.x < high.x && b.x > low.x);
+        let hidden = over().all(|(a, b)| a.y < low.y && b.y > high.y + 0.003);
+        let Some((a, b)) = over().max_by(|a, b| a.0.z.total_cmp(&b.0.z)).filter(|_| hidden) else {
+            left.push(f);
+            continue;
+        };
+        // The wall leans with the glass down to its foot, and stands straight below that. A little further back than the wall,
+        // or their ends would shimmer through it.
+        let lean = (b.z - a.z) / (b.y - foot);
+        let steep = v(0.0, -lean, 1.0).length();
+        let mut within = Vec::new();
+        f.cut(v(0.0, -lean, 1.0) / steep, (a.z - lean * foot + 0.0015) / steep, &mut within, &mut Vec::new());
+        within.iter().for_each(|f| f.cut(Vec3::Z, a.z + 0.0015, &mut left, &mut Vec::new()));
+    }
+    left
 }
 
 /// Finds those within a centimeter of a place without going through all of them, which took longer than several frames.
@@ -646,7 +673,8 @@ fn fronts(m: &mut Shape, all: &[Facet], middle: f32, panes: &Panes, color: Rgb) 
                 if let Some(up) = f.over(at) {
                     let (way, there) = (f.way(), &mut heights[z * across + x]);
                     let high = at.y + up - 0.002;
-                    if high > there.0 {
+                    // What reaches far through the glass is cut off there, and would get a wall of its own before the others.
+                    if high > there.0 && at.z > panes.ahead(high) - 0.03 {
                         *there = (high, (-way.z / way.y).abs() * STEP);
                     }
                 }
@@ -675,7 +703,7 @@ fn fronts(m: &mut Shape, all: &[Facet], middle: f32, panes: &Panes, color: Rgb) 
             }
             let (left, right) = (low.x + first as f32 * FINE, low.x + x as f32 * FINE);
             let at = |y: f32| (low.z + (z as f32 + 0.5) * STEP).max(panes.ahead(y) + 0.002);
-            walls.push((v(left, from, 0.0), v(right, to, at(to))));
+            walls.push((v(left, from, at(from.max(foot))), v(right, to, at(to))));
             let mut wall = |a: f32, b: f32, (za, zb): (f32, f32)| {
                 m.quad(v(right, a, za), v(left, a, za), v(left, b, zb), v(right, b, zb), color);
             };
