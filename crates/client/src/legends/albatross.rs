@@ -121,9 +121,10 @@ fn body(paint: Rgb) -> Shape {
     m.surface(Surface::Lit);
     // A soft edge round the driver.
     // It covers the corners of the hole, which are square.
-    let rim = [(0.0, hollow.1), (0.375, hollow.1), (0.40, hollow.1 + 0.025), (0.40, hollow.2 - 0.025), (0.375, hollow.2), (0.20, hollow.2)];
+    let rim = [(0.0, hollow.1), (0.375, hollow.1), (0.40, hollow.1 + 0.025), (0.40, hollow.2 - 0.012), (0.388, hollow.2), (0.20, hollow.2)];
     for pair in rim.windows(2) {
-        let on = |(x, z): (f32, f32)| v(x, curve(HULL.high, z) - 0.02 - x * x * 0.35, z);
+        // Far enough in and down that it doesn't come out through the flank, which falls away right beside it.
+        let on = |(x, z): (f32, f32)| v(x * 0.98, curve(HULL.high, z) - 0.024 - x * x * 0.35, z);
         m.bar(on(pair[0]), on(pair[1]), 0.026, 6, DARK);
     }
     // Up to the seam in the bonnet.
