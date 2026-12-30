@@ -1,7 +1,7 @@
 //! Those that are in no hurry: a counter with a round frame on it, and the long ones for the boulevard.
 
-use super::{AMBER, BRASS, CREAM, Colors, DARK, EDGE, FRONT, INK, Place, Visor, WOOD, barrel, craft::{key, knob, lid, plate, raised, recess, screen, tell, tuner, turned, vent}, mount, shade, v};
-use crate::{art::{Rgb, Shape}, cabins::Make, scene::CHROME, signs::{Face, write}};
+use super::{AMBER, BRASS, CREAM, Colors, DARK, EDGE, FRONT, INK, Panes, Place, Visor, WOOD, barrel, craft::{fill, key, knob, lid, plate, raised, recess, ring, screen, tell, tuner, turned, vent}, mount, shade, v};
+use crate::{art::{Rgb, Shape}, bodywork::Frame, cabins::Make, scene::CHROME, signs::{Face, write}};
 use bevy::prelude::*;
 
 /// A round frame on a foot, with a dial on both sides of the lever's letters.
@@ -9,7 +9,30 @@ fn stand(m: &mut Shape, p: &Place, body: Rgb, letters: [&str; 3]) {
     let at = v(0.0, -0.157, FRONT);
     m.block((-0.26, -0.200), (0.110, -0.80, -0.735), (0.085, -0.80, -0.735), shade(body, 0.62));
     // Its back is as wide as it was, but rounder.
-    plate(m, at - Vec3::Z * 0.110, (Vec2::new(0.196, 0.060), 0.056), 0.114, 0.012, body);
+    plate(m, at - Vec3::Z * 0.110, STAND, 0.114, 0.012, body);
+    faces(m, p, letters);
+}
+
+const STAND: Frame = (Vec2::new(0.196, 0.060), 0.056);
+
+/// The same for those who look in, moved as `shown` says and only as deep as there is room before the windshield. It has a back.
+pub fn stands_back(m: &mut Shape, p: &Place, panes: &Panes, body: Rgb, letters: [&str; 3]) {
+    let mut it = Shape::new();
+    faces(it.indoors(), p, letters);
+    m.add(&it, p.dials);
+    let edge = 0.012;
+    let edges = |less: f32, z: f32| ring(v(0.0, -0.157, FRONT + 0.004), STAND, less, z).into_iter().map(|q| p.dials.transform_point(q)).collect::<Vec<_>>();
+    let (front, side) = (edges(edge, 0.0), edges(0.0, -edge));
+    let back: Vec<_> = side.iter().map(|q| q.with_z((panes.ahead(q.y) + 0.004).min(q.z))).collect();
+    let glass: Vec<_> = back.iter().rev().copied().collect();
+    m.skin(&[back, side.clone()], |_, _| Some(shade(body, 0.80)));
+    m.skin(&[side, front.clone()], |_, _| Some(body));
+    fill(m, &front, body);
+    fill(m, &glass, shade(body, 0.62));
+}
+
+fn faces(m: &mut Shape, p: &Place, letters: [&str; 3]) {
+    let at = v(0.0, -0.157, FRONT);
     recess(m, at + Vec3::Z * 0.0035, (Vec2::new(0.183, 0.0475), 0.046), (0.0035, 0.004), p.it.rim, CREAM);
     p.dials(m);
     plate(m, at + Vec3::Z * 0.0036, (Vec2::new(0.0200, 0.0385), 0.010), 0.004, 0.0015, p.it.face);
@@ -47,11 +70,16 @@ pub fn golf_cart(m: &mut Shape, p: &Place) {
     });
 }
 
+/// What it says between the dials of the ice cream van.
+pub const GEARS: [&str; 3] = ["1", "2", "3"];
+
 pub fn ice_cream(m: &mut Shape, p: &Place) {
     let shell = p.it.shell;
     p.body(m, &Colors { top: shade(shell, 1.16), edge: shade(shell, EDGE), band: CREAM, low: shade(shell, 0.84) });
     p.column(m, shade(shell, 0.66), CREAM);
-    stand(m, p, shade(p.paint, 0.9), ["1", "2", "3"]);
+    if p.dials == Transform::IDENTITY {
+        stand(m, p, shade(p.paint, 0.9), GEARS);
+    }
     // Three drawers, as in a kitchen.
     for (i, (x, half)) in [(-0.335, 0.075), (0.420, 0.135), (0.790, 0.200)].into_iter().enumerate() {
         mount(m, (x, 0.50), |m| {
@@ -147,13 +175,15 @@ pub fn long(m: &mut Shape, p: &Place) {
     let (shell, metal) = (p.it.shell, p.it.rim);
     p.body(m, &Colors { top: shade(shell, 1.12), edge: shade(shell, EDGE), band: p.it.band.unwrap_or(metal), low: shade(shell, 0.84) });
     p.column(m, shade(shell, 0.72), CREAM);
-    window(m, p, shade(shell, 1.12), None);
+    let mut dials = Shape::new();
+    window(dials.indoors(), p, shade(shell, 1.12), None);
     if let Make::Lowrider(_) = p.cabin.make {
         switches(m, p, shade(shell, 1.12));
     }
     for (i, color) in [0x4FB878, AMBER].into_iter().enumerate() {
-        tell(m, v(0.0, -0.162 - i as f32 * 0.032, FRONT - 0.0045), 0.0080, color);
+        tell(&mut dials, v(0.0, -0.162 - i as f32 * 0.032, FRONT - 0.0045), 0.0080, color);
     }
+    m.add(&dials, p.dials);
     mount(m, (0.388, 0.34), |m| {
         plate(m, Vec3::ZERO, (Vec2::new(0.120, 0.031), 0.014), 0.007, 0.002, shade(shell, 0.62));
         tuner(m, v(0.0, 0.0, 0.0072), Vec2::new(0.060, 0.0200), metal, CREAM, 0.42);

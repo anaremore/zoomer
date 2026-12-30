@@ -75,7 +75,7 @@ impl Visor {
 }
 
 /// The outline of a frame, closed, that much smaller all around and that far out.
-fn ring(at: Vec3, (half, round): Frame, less: f32, z: f32) -> Vec<Vec3> {
+pub fn ring(at: Vec3, (half, round): Frame, less: f32, z: f32) -> Vec<Vec3> {
     let frame = (half - less, (round - less).max(0.0005));
     let mut all: Vec<Vec3> = outline(frame).into_iter().map(|p| at + p.extend(z)).collect();
     all.push(all[0]);
@@ -91,7 +91,7 @@ fn edges(j: usize, color: Rgb) -> Rgb {
     }
 }
 
-fn fill(m: &mut Shape, edge: &[Vec3], color: Rgb) {
+pub fn fill(m: &mut Shape, edge: &[Vec3], color: Rgb) {
     let middle = (edge[0] + edge[8]) / 2.0;
     for two in edge.windows(2) {
         m.tri(middle, two[0], two[1], color);

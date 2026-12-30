@@ -382,7 +382,7 @@ pub fn looked_into_by_doors(cabin: Cabin, paint: Rgb, driver: &seat::Weight, par
     let planes = panes(cabin, kind.spec().half_width).planes(-eye.x);
     for gauge in panels::gauges(cabin).into_iter().filter(|_| parked) {
         let mut it = Shape::new();
-        it.add(&panels::needle(&gauge), gauge.shows(0.0));
+        it.add(&panels::needle(&gauge), panels::shown(cabin) * gauge.shows(0.0));
         let mut all: Vec<_> = it.take(|_| true);
         for (way, out) in &planes {
             all = kept(all, *way, *out);
@@ -599,7 +599,7 @@ fn built(cabin: Cabin, paint: Rgb, within: bool, driver: &seat::Weight) -> (Shap
     let flat = within && kind == CarKind::Muscle;
     let front = hollow(cabin).filter(|_| open || flat).map_or(-1.08, |h| (h.1 - eye.z - if open { 0.0 } else { 0.004 }).max(-1.08));
     if within {
-        panels::build(&mut m, cabin, paint, (middle, w, front));
+        panels::build(&mut m, cabin, paint, (middle, w, front), Transform::IDENTITY);
         let wide = panels::reach(cabin, spec.half_width * 0.9);
         let mut all: Vec<_> = m.take(|_| true);
         for side in [-1.0, 1.0] {
@@ -610,13 +610,14 @@ fn built(cabin: Cabin, paint: Rgb, within: bool, driver: &seat::Weight) -> (Shap
         // From outside it has to fill the room between the windshield and the posts, and not more.
         let panes = panes(cabin, w);
         let front = if open { front } else { panes.ahead(panels::DECK).max(panes.ahead(panes.belt)) };
-        panels::build(&mut m, cabin, paint, (middle, if panes.has_ends() { panes.wide(panes.belt.min(panels::DECK)) } else { w }, front));
+        panels::build(&mut m, cabin, paint, (middle, if panes.has_ends() { panes.wide(panes.belt.min(panels::DECK)) } else { w }, front), panels::shown(cabin));
         panels::closed(&mut m, cabin, middle, &panes);
         let mut all: Vec<_> = m.take(|_| true);
         for (way, out) in panes.planes(middle) {
             all = kept(all, way, out);
         }
         all.iter().for_each(|f| m.put(f));
+        panels::boxed(&mut m, cabin, paint, &panes);
     }
     if within && !kind.is_bike() {
         // Others see the wheel somewhere else, see `seat`.

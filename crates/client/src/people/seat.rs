@@ -1639,12 +1639,13 @@ pub fn spawn_within<M: Material>(
     room.add(&garage::cabin(cabin, trim::paint(wear, cabin.paint), &Weight::of(&seat, &frame)), Transform::from_translation(garage::fit(kind).eye));
     let inside = commands.spawn((cabin.frame(), Visibility::default(), Mesh3d(meshes.add(room.build())), MeshMaterial3d(ink.clone()), ChildOf(car))).id();
     spawn_person(commands, ink, kind, who, seat, true, inside, 0);
-    spawn_moving(commands, meshes, ink, cabin, &seat, inside, 0);
+    spawn_moving(commands, meshes, ink, cabin, (&seat, Transform::IDENTITY), inside, 0);
     inside
 }
 
-/// The steering wheel of somebody who turns it, and the pedals and the needles, where one sees them.
-fn spawn_moving<M: Material>(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<M>, cabin: Cabin, seat: &Seat, inside: Entity, layer: usize) {
+/// The steering wheel of somebody who turns it, and the pedals and the needles, where one sees them. `dials` is where those
+/// are moved to, see `panels::shown`.
+fn spawn_moving<M: Material>(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<M>, cabin: Cabin, (seat, dials): (&Seat, Transform), inside: Entity, layer: usize) {
     let Some(rim) = seat.rim else { return };
     let wheel = (wheels::bare(cabin), Transform::from_translation(seat.hub()).with_rotation(rim.turned(0.0)), Moves::Wheel(inside));
     let pedals = seat.pedals.iter().flat_map(|_| [0, 1]).map(|i| (rear::pedal(cabin, i), rear::pressed(cabin, i, 0.0), Moves::Pedal(inside, cabin, i)));
@@ -1654,7 +1655,7 @@ fn spawn_moving<M: Material>(commands: &mut Commands, meshes: &mut Assets<Mesh>,
     let eye = Transform::from_translation(garage::fit(cabin.kind).eye);
     for (i, gauge) in crate::panels::gauges(cabin).into_iter().enumerate() {
         let mesh = Mesh3d(meshes.add(crate::panels::needle(&gauge).build()));
-        commands.spawn((mesh, MeshMaterial3d(ink.clone()), eye * gauge.shows(0.0), Moves::Needle(inside, i), NotShadowCaster, ranges()[0].clone(), RenderLayers::layer(layer), ChildOf(inside)));
+        commands.spawn((mesh, MeshMaterial3d(ink.clone()), eye * dials * gauge.shows(0.0), Moves::Needle(inside, i), NotShadowCaster, ranges()[0].clone(), RenderLayers::layer(layer), ChildOf(inside)));
     }
 }
 
@@ -1822,7 +1823,7 @@ pub fn spawn_driver<M: Material>(
     let seat = out_there(cabin, who);
     let inside = spawn_inside(commands, meshes, ink, (cabin, paint), (&seat, who), (plate, wear), car, layer);
     spawn_person(commands, ink, cabin.kind, who, seat, true, inside, layer);
-    spawn_moving(commands, meshes, ink, cabin, &seat, inside, layer);
+    spawn_moving(commands, meshes, ink, cabin, (&seat, crate::panels::shown(cabin)), inside, layer);
     inside
 }
 

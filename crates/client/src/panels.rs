@@ -168,6 +168,24 @@ pub fn gauges(cabin: impl Into<Cabin>) -> Vec<Gauge> {
     [a, b].map(|(x, y, size)| Gauge { at: v(x, y, FRONT), size, needle: it.needle }).to_vec()
 }
 
+/// How the box with the dials is moved, from the eyes, for those who look in from outside. The windshield of the real body is
+/// closer to the driver than the one they see themselves, and would cut it off.
+pub fn shown(cabin: Cabin) -> Transform {
+    match cabin.kind {
+        _ if matches!(cabin.make, Make::Lowrider(_)) => Transform::from_xyz(0.0, 0.0, 0.040),
+        CarKind::IceCream => Transform::from_xyz(0.0, -0.0645, -0.030).with_scale(Vec3::splat(0.85)),
+        _ => Transform::IDENTITY,
+    }
+}
+
+/// The box with the dials for those who look in, where it doesn't come with the dashboard.
+pub fn boxed(m: &mut Shape, cabin: Cabin, paint: Rgb, panes: &Panes) {
+    if cabin.kind == CarKind::IceCream {
+        let place = Place { cabin, kind: cabin.kind, paint, it: look(cabin), middle: 0.0, w: 0.0, front: 0.0, dials: shown(cabin) };
+        leisure::stands_back(m, &place, panes, shade(paint, 0.9), leisure::GEARS);
+    }
+}
+
 /// A place for something that nods, seen from the eyes, and how large it may be there. It is the same for the driver and for
 /// those who look in. For them the dashboard ends at the windshield, so it stands close to the driver, and the flatter the
 /// glass over it is, the smaller it has to be. It may peek out from behind what lies there already.
@@ -336,7 +354,8 @@ pub fn doors(m: &mut Shape, cabin: Cabin, paint: Rgb, (middle, w): (f32, f32), w
     }
 }
 
-/// Where a dashboard is: the middle of the car, half as wide as it is, and where it ends in front. And in what.
+/// Where a dashboard is: the middle of the car, half as wide as it is, where it ends in front, and how its dials are moved.
+/// And in what.
 struct Place {
     cabin: Cabin,
     kind: CarKind,
@@ -345,6 +364,7 @@ struct Place {
     middle: f32,
     w: f32,
     front: f32,
+    dials: Transform,
 }
 
 /// The colors of a dashboard from above: the top, the soft edge, the band in it, what is below, and the frame of what is
@@ -486,12 +506,12 @@ fn mount(m: &mut Shape, (x, down): (f32, f32), draw: impl FnOnce(&mut Shape)) {
 }
 
 /// The dashboard from door to door, with everything on it. `middle` is where the middle of the car is, `w` half as
-/// wide as it is, and `front` where it ends.
-pub fn build(m: &mut Shape, cabin: Cabin, paint: Rgb, (middle, w, front): (f32, f32, f32)) {
+/// wide as it is, and `front` where it ends. For `dials` see `shown`.
+pub fn build(m: &mut Shape, cabin: Cabin, paint: Rgb, (middle, w, front): (f32, f32, f32), dials: Transform) {
     let (kind, it) = (cabin.kind, look(cabin));
     // Between the doors of a small one, which are further in than its body is wide.
     let w = if it.family == Family::Cowl { crate::garage::hollow(kind).map_or(w, |h| w.min(h.0 + 0.045)) } else { w };
-    let place = Place { cabin, kind, paint, it, middle, w, front };
+    let place = Place { cabin, kind, paint, it, middle, w, front, dials };
     m.indoors();
     match kind {
         _ if matches!(cabin.make, Make::Limousine | Make::Lowrider(_)) => leisure::long(m, &place),

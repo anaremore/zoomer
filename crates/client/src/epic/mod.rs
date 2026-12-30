@@ -706,6 +706,13 @@ mod tests {
             let eye = garage::fit(cabin.kind).eye;
             let (at, size) = crate::panels::perch(cabin);
             let glass = garage::glass(cabin);
+            // The same goes for the dials.
+            for gauge in crate::panels::gauges(cabin) {
+                let rim = crate::panels::shown(cabin).transform_point(gauge.at + Vec3::new(0.0, 0.0755 * gauge.size, 0.014));
+                if rim.z < glass.ahead(rim.y) {
+                    bad.push(format!("a dial of {:?} {:?} is {:.3} behind the glass", cabin.kind, cabin.make, glass.ahead(rim.y) - rim.z));
+                }
+            }
             let points: Vec<Vec3> = seat::vacant_close(cabin, cabin.paint, Wear::default()).points().copied().collect();
             let (wide, tall) = (0.05 * size, 0.21 * size);
             for (x, z) in [(0.0, 0.0), (wide, 0.0), (-wide, 0.0), (0.0, wide), (0.0, -wide)] {

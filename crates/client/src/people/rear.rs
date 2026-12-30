@@ -54,15 +54,20 @@ pub(super) fn pedals(cabin: Cabin) -> [Vec3; 2] {
     [Vec3::new(eye.x + 0.13, low + 0.12, far), Vec3::new(eye.x - 0.02, low + 0.15, far + 0.03)]
 }
 
-/// Where one of them hangs from, under the dashboard.
+/// The gas stands on the floor, where no shoe is in the way of what holds it, and the brake hangs from under the dashboard.
 fn hinge(cabin: Cabin, which: usize) -> Vec3 {
-    let at = pedals(cabin)[which];
-    Vec3::new(at.x, at.y + 0.26, slope(cabin).1 + 0.05)
+    let (at, eye) = (pedals(cabin)[which], garage::fit(cabin.kind).eye);
+    match cabin.kind {
+        _ if which == 0 => Vec3::new(at.x, floor(cabin) + 0.012, at.z + 0.070),
+        // Their wall is right behind the dashboard, so it goes up in front of that.
+        CarKind::Bus | CarKind::IceCream => Vec3::new(at.x, eye.y - 0.462, eye.z - 0.707),
+        _ => Vec3::new(at.x, at.y + 0.26, slope(cabin).1 + 0.05),
+    }
 }
 
 /// Where the gas (0) or the brake (1) is that somebody presses so far, 0..1.
 pub fn pressed(cabin: Cabin, which: usize, down: f32) -> Transform {
-    Transform::from_translation(hinge(cabin, which)).with_rotation(Quat::from_rotation_x(down * [0.12, 0.10][which]))
+    Transform::from_translation(hinge(cabin, which)).with_rotation(Quat::from_rotation_x(down * [-0.33, 0.10][which]))
 }
 
 /// The middle of a pedal then.
@@ -83,7 +88,16 @@ pub fn pedal(cabin: Cabin, which: usize) -> Shape {
     }
     m.indoors();
     m.add(&one, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-0.60)));
-    m.rod(at + v(0.0, 0.0, -0.012), Vec3::ZERO, 0.010, 6, 0x1D1830);
+    let back = at + v(0.0, -0.005, -0.012);
+    if which == 0 {
+        m.rod(back, Vec3::ZERO, 0.010, 6, 0x1D1830);
+        m.cube(v(0.0, -0.004, 0.0), v(0.060, 0.016, 0.040), 0x1D1830);
+    } else {
+        // Around the toes of whoever presses it.
+        let bend = at + v(0.0, 0.004, (-at.z - 0.004).clamp(-0.088, -0.030));
+        m.rod(back, bend, 0.010, 6, 0x1D1830);
+        m.rod(bend, Vec3::ZERO, 0.010, 6, 0x1D1830);
+    }
     m
 }
 
