@@ -851,7 +851,7 @@ pub fn nets(r: f32, w: f32) -> Shape {
 }
 
 /// Five broad spokes, each with a slot down into it.
-pub fn five_irons(r: f32, w: f32) -> Shape {
+pub fn five_spoke(r: f32, w: f32) -> Shape {
     let mut m = Shape::new();
     backed(&mut m, r, w);
     tire(&mut m, r, w, None);

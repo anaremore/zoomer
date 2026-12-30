@@ -316,7 +316,7 @@ pub static ITEMS: [Item; 127] = [
     item("poke", "Long irons", 14_000, Make::Wheels(trim::poke), "Wires that arrive before you do. Houston style, mind the curb"),
     item("cup", "The Cup", 4_500, Make::Wheels(trim::cup), "Deep dish. The hole is further in than you think"),
     item("nets", "Range Nets", 4_000, Make::Wheels(trim::nets), "Fine gold mesh in a polished rim. Stops balls, not stares"),
-    item("five_irons", "Five Irons", 3_000, Make::Wheels(trim::five_irons), "Classic five spokes. One for every excuse"),
+    item("five_spoke", "Five Spoke", 3_000, Make::Wheels(trim::five_spoke), "A classic. One spoke for every excuse"),
     item("hubcaps", "Three Out of Four", 1_250, Make::WheelsButOne(trim::capped, trim::uncapped), "Plain steel with hubcaps. We are still looking for the last one"),
 
     item("glow_teal", "Lagoon glow", 2_500, Make::Glow(&[0x25E0D0]), "The street lights up under you"),

@@ -13,6 +13,10 @@ const TOP: Rgb = 0x2B2540;
 /// The side, and what is raised on it.
 const WALL: Rgb = 0x2E2743;
 const RAISED: Rgb = 0x463D63;
+/// The blocks of the rough one, lighter than any other tread, or they are lost against each other.
+const BLOCK: Rgb = 0x4A4068;
+/// The ring of the one for drifting, wide and orange, so that nobody takes it for another.
+const DRIFT: Rgb = 0xF0813A;
 /// Where the part that rolls ends and the side begins, in shares of the radius and of half the width.
 pub const SIDE: (f32, f32) = (0.90, 1.02);
 
@@ -63,7 +67,7 @@ pub fn tire(m: &mut Shape, r: f32, w: f32, wall: Option<Rgb>) {
         _ if wall.is_some() => wall,
         Tread::Street | Tread::Rough | Tread::Plain => Some(RAISED),
         Tread::Slick => Some(ACCENT),
-        Tread::Drift => Some(0x5D5280),
+        Tread::Drift => Some(DRIFT),
     }.unwrap_or(RAISED);
     // How far out the ring on the side begins and ends.
     let (from, to) = match tread {
@@ -125,7 +129,7 @@ fn block(m: &mut Shape, r: f32, w: f32, (a, half): (f32, f32), over: &[(f32, f32
     let (from, to) = if up { (a - half, a + half) } else { (a + half, a - half) };
     for two in over.windows(2) {
         let [p, q] = [two[0], two[1]];
-        m.quad(on(from, p), on(to, p), on(to, q), on(from, q), TOP);
+        m.quad(on(from, p), on(to, p), on(to, q), on(from, q), BLOCK);
         let low = |p: (f32, f32)| (p.0.min(0.90), p.1);
         m.quad(on(from, low(p)), on(from, p), on(from, q), on(from, low(q)), RUBBER);
         m.quad(on(to, p), on(to, low(p)), on(to, low(q)), on(to, q), RUBBER);
