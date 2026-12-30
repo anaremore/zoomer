@@ -1346,7 +1346,7 @@ impl Kit {
             let m = self.limb(forearm);
             tube(m, (SHORT - f.forearm, 0.0), (r * 0.66, r * 0.88), skin);
             m.sphere(Vec3::ZERO, Vec3::splat(r * 0.9), (4, 8), |_, _| skin);
-            if self.fingers {
+            if self.fingers || self.in_glove(side) {
                 continue;
             }
             // Palms face in and thumbs point forward.
@@ -1526,6 +1526,11 @@ impl Kit {
             }
             self.limb(calf).sphere(Vec3::ZERO, Vec3::splat(r * 0.95), (4, 10), |_, side| color(ROWS, side));
         }
+    }
+
+    /// Whether nothing is seen of this bare hand. Drawn below a thin glove it would flicker through it.
+    pub(super) fn in_glove(&self, side: f32) -> bool {
+        self.gloved == Cover::All || self.gloved == Cover::Left && side < 0.0
     }
 
     /// Covers one hand.

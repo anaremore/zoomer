@@ -10,7 +10,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::prelude::*;
 
 use super::{
-    parts::{Cover, Kit, Ring, WHITE, dim, girth, mix, v},
+    parts::{Kit, Ring, WHITE, dim, girth, mix, v},
     rig::{ARMS, Frame, Joint, LEGS},
 };
 use crate::art::{Rgb, Shape};
@@ -231,7 +231,7 @@ impl Shows {
 pub fn hands(kit: &mut Kit) {
     let (skin, size, shows, snug) = (kit.skin, palm(&kit.frame), kit.shows, kit.snug);
     for (.., joint, side) in ARMS {
-        if !(kit.gloved == Cover::All || kit.gloved == Cover::Left && side < 0.0) {
+        if !kit.in_glove(side) {
             hand(kit.limb(joint), side, size, (shows, snug), [skin; 2]);
         }
     }
