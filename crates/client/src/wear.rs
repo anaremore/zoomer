@@ -13,7 +13,7 @@ use sim::{CarKind, Damage, Kind, Part};
 use crate::{
     Game,
     art::{Rgb, Shape, scatter},
-    bikes, fleet,
+    bikes, cart, fleet,
     legends::albatross,
     rides,
     rough::crew,
@@ -128,10 +128,10 @@ fn waist(whole: &Shape, (w, h, l): (f32, f32, f32)) -> f32 {
 /// What came loose, but not off.
 pub fn hang_all(m: &mut Shape, whole: &Shape, kind: Kind, damage: &Damage) {
     let size = kind.size();
-    if let Some(places) = own_places(kind) {
+    if let Some(own) = Own::of(kind) {
         for panel in Part::PANELS.into_iter().filter(|p| damage.step(*p) == 2) {
-            if let Some([_, hangs, _]) = places(panel) {
-                m.add(&albatross::take_off(&mut whole.clone(), panel, BARE), hangs);
+            if let Some([_, hangs, _]) = (own.places)(panel) {
+                m.add(&(own.take_off)(&mut whole.clone(), panel, BARE), hangs);
             }
         }
         return;
@@ -144,11 +144,26 @@ pub fn hang_all(m: &mut Shape, whole: &Shape, kind: Kind, damage: &Damage) {
     }
 }
 
-/// For a car that loses parts of its own instead of bumpers and doors: where each belongs, how it hangs, and how it lies on the road.
-type Places = fn(Part) -> Option<[Transform; 3]>;
+/// For a car that loses parts of its own instead of steel bumpers and doors.
+struct Own {
+    /// Where each belongs, how it hangs, and how it lies on the road.
+    places: fn(Part) -> Option<[Transform; 3]>,
+    take_off: fn(&mut Shape, Part, Rgb) -> Shape,
+}
 
-fn own_places(kind: Kind) -> Option<Places> {
-    (kind.car() == CarKind::Albatross).then_some(albatross::places as Places)
+impl Own {
+    fn of(kind: Kind) -> Option<Self> {
+        match kind.car() {
+            CarKind::Albatross => Some(Self { places: albatross::places, take_off: albatross::take_off }),
+            CarKind::GolfCart => Some(Self { places: cart::places, take_off: cart::take_off }),
+            _ => None,
+        }
+    }
+}
+
+/// Where the sides of a car get their dents, if that is not in the middle.
+pub fn flank(kind: Kind, part: Part) -> Option<Vec3> {
+    (kind.car() == CarKind::GolfCart && matches!(part, Part::Left | Part::Right)).then(|| cart::flank(part))
 }
 
 /// Whether what hangs there touches the road. A bumper does.
@@ -178,10 +193,12 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
     // Long vehicles have large panels, and nobody needs more detail in those.
     let size = (l * 0.1).clamp(0.22, 0.6);
     // What came off is not there to be bent.
-    let own = own_places(kind).is_some();
+    let own = Own::of(kind);
     let mut left = whole.clone();
-    for panel in Part::PANELS.into_iter().filter(|p| own && damage.step(*p) >= 2) {
-        albatross::take_off(&mut left, panel, BARE);
+    if let Some(own) = &own {
+        for panel in Part::PANELS.into_iter().filter(|p| damage.step(*p) >= 2) {
+            (own.take_off)(&mut left, panel, BARE);
+        }
     }
     let fine = left.refined(size);
     // Dents are larger than the pieces, or stripes would be pushed through the metal they are on.
@@ -196,8 +213,13 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
         let mut to = p;
         for &(panel, step) in &bent {
             let much = belongs(panel, at, slim) * dial.map_or(1.0, |d| smooth(0.08, 0.20, p.distance(d))) * posts.as_ref().map_or(1.0, |it| it.spare(p));
-            // Its long tail has a pack under it that stays where it is, so there is not much room for a dent.
-            let much = if own { much * (1.0 - albatross::stays(p)) * if panel == Part::Tail { 0.3 } else { 1.0 } } else { much };
+            let much = match kind.car() {
+                // Its long tail has a pack under it that stays where it is, so there is not much room for a dent.
+                CarKind::Albatross => much * (1.0 - albatross::stays(p)) * if panel == Part::Tail { 0.3 } else { 1.0 },
+                // Its wheels are right behind its corners.
+                CarKind::GolfCart => much * cart::room(panel, p),
+                _ => much,
+            };
             if much <= 0.0 {
                 continue;
             }
@@ -231,7 +253,7 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
         // Nothing is behind a door that stands open, either.
         let bare = |panel: Part, step: u8| step == 3 || step == 2 && !slim && matches!(panel, Part::Left | Part::Right);
         let gone = |(panel, step): &(Part, u8)| bare(*panel, *step) && belongs(*panel, p / half, slim) > 0.45;
-        (!own && bent.iter().any(gone)).then_some(BARE)
+        (own.is_none() && bent.iter().any(gone)).then_some(BARE)
     });
     m
 }
@@ -244,8 +266,8 @@ fn hang(m: &mut Shape, panel: Part, size: (f32, f32, f32), paint: [f32; 4]) {
 
 /// What hangs from a car, for whoever puts it back, and where it hangs.
 pub fn loose(whole: &Shape, kind: Kind, panel: Part) -> (Shape, Transform) {
-    if let Some([_, hangs, _]) = own_places(kind).and_then(|p| p(panel)) {
-        return (albatross::take_off(&mut whole.clone(), panel, BARE), hangs);
+    if let Some(own) = Own::of(kind) && let Some([_, hangs, _]) = (own.places)(panel) {
+        return ((own.take_off)(&mut whole.clone(), panel, BARE), hangs);
     }
     let size = kind.size();
     let (side, (_, h, l)) = (waist(whole, size), size);
@@ -255,12 +277,12 @@ pub fn loose(whole: &Shape, kind: Kind, panel: Part) -> (Shape, Transform) {
 
 /// About where it hangs, for whoever can't wait for the shape.
 pub fn hanging(kind: Kind, panel: Part) -> Transform {
-    own_places(kind).and_then(|p| Some(p(panel)?[1])).unwrap_or_else(|| piece(panel, kind.size(), [0.0; 4]).1)
+    Own::of(kind).and_then(|own| Some((own.places)(panel)?[1])).unwrap_or_else(|| piece(panel, kind.size(), [0.0; 4]).1)
 }
 
 /// Where a part of its own belongs, and how it lies on the road.
 pub fn home(kind: Kind, panel: Part) -> Option<(Transform, Transform)> {
-    let [home, _, lies] = own_places(kind)?(panel)?;
+    let [home, _, lies] = (Own::of(kind)?.places)(panel)?;
     Some((home, lies))
 }
 

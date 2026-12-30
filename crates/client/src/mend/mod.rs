@@ -254,7 +254,8 @@ fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Ve
     let step = if bike.is_some() && part.is_panel() { damage.step(part).min(1) } else { damage.step(part) };
     // Close enough, like the hood.
     let piece = if part.is_panel() { over_road(places(wear::hanging(stand.kind, part), stand.kind, part, step), stand) } else { default() };
-    Plan { part, step, site, size, girth, drop: stand.drop(), hub, bay, bike, piece, hole, room: behind.unwrap_or(0.05) }
+    let flank = wear::flank(stand.kind, part).map(|at| at - drop);
+    Plan { part, step, site, flank, size, girth, drop: stand.drop(), hub, bay, bike, piece, hole, room: behind.unwrap_or(0.05) }
 }
 
 impl Order {

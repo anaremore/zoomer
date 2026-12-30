@@ -82,6 +82,8 @@ pub struct Plan {
     pub size: Vec3,
     /// Half its width without wheels that stand far out.
     pub girth: f32,
+    /// Where its dents are, if that is not in the middle of the side. See `wear::flank`.
+    pub flank: Option<Vec3>,
     /// How much lower it stands than others of its kind. Below zero for lifted ones.
     pub drop: f32,
     /// The middle of the wheel, its radius and its width.
@@ -264,6 +266,7 @@ impl Plan {
             Part::Engine | Part::Steering => self.bolt(),
             Part::Drivetrain => Vec3::new(0.0, 0.3, l - 0.35),
             Part::Nose | Part::Tail => Vec3::new(0.0, self.piece.1.translation.y, l * self.end()),
+            Part::Left | Part::Right if let Some(at) = self.flank => at,
             Part::Left | Part::Right => Vec3::new(self.side() * w * 0.98, (h * 0.42).clamp(0.5, 1.0), self.site.at.z),
             _ => self.hub.0 + Vec3::X * self.side() * self.hub.2 * 0.5,
         }
@@ -729,12 +732,13 @@ impl Plan {
                 let right = place.rotation.inverse() * s.right();
                 let far = if across { 0.30 } else { 0.34 };
                 let on = if across { Vec3::new(0.0, 0.04, 0.0) + Vec3::Z * right.z.signum() * h * far } else { Vec3::new(right.x.signum() * h * far, 0.0, 0.0) };
-                let on = if across { on + Vec3::Z * s.at.z - Vec3::Z * to.translation.z } else { on };
+                // The step of a cart is so short that it is held at its ends.
+                let on = if across && self.flank.is_none() { on + Vec3::Z * s.at.z - Vec3::Z * to.translation.z } else { on };
                 place.transform_point(on) - s.to * 0.05
             };
             let kick = KICKS.iter().map(|at| blow(q, *at, 0.075)).fold(0.0, f32::max);
             let kicks = ease(0.28, 0.30, q) * (1.0 - ease(0.47, 0.50, q));
-            let height = (wall.y * 0.9).clamp(0.3, 0.7);
+            let height = (if self.flank.is_some() { to.translation.y } else { wall.y * 0.9 }).clamp(0.3, 0.7);
             let mut feet = man.feet(0.14);
             feet[1] = feet[1].lerp(Vec3::new(0.10, height, near - 0.10 - 0.42 * kick), kicks);
             let grabs = ease(0.02, 0.09, q);

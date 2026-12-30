@@ -1,11 +1,12 @@
 //! The bodies of the players' cars other than the coupe, made of the parts in `bodywork`.
 
 use bevy::prelude::*;
-use sim::CarKind;
+use sim::{CarKind, Part};
 use std::f32::consts::PI;
 
 use crate::{
     art::{Rgb, Shape, Surface, scatter},
+    cart,
     bodywork::{Frame, Hull, RUBBER, SEAL, Top, housing, lamp, mirror, mirror_from, v},
     garage::{SIREN, TAN},
     lettering::{Face, pressed},
@@ -440,21 +441,17 @@ pub const CART_BACK: Hull = Hull {
 /// Club president's cart: tufted bench, fringed roof, cool box and a flag.
 pub fn golf_cart(paint: Rgb) -> Shape {
     let mut m = Shape::new();
-    m.add(&CART_NOSE.build(paint), Transform::from_xyz(0.0, 0.0, -0.86));
-    m.add(&CART_BACK.build(paint), Transform::from_xyz(0.0, 0.0, 0.68));
+    m.add(&CART_NOSE.build(paint), Transform::from_xyz(0.0, 0.0, cart::HALVES.0));
+    m.add(&CART_BACK.build(paint), Transform::from_xyz(0.0, 0.0, cart::HALVES.1));
     m.surface(Surface::Lit);
     // Floor with rubber ribs between them, and a step.
     m.block_at(0.29, (0.26, 0.41), (0.29, -0.50, 0.10), (0.29, -0.50, 0.10), PAINT);
     m.block_at(0.29, (0.41, 0.42), (0.27, -0.46, 0.06), (0.27, -0.46, 0.06), SEAL);
-    m.cube(v(0.58, 0.33, -0.2), v(0.08, 0.06, 0.62), CHROME);
+    cart::step(&mut m);
     // The dashboard, with a shelf for balls.
     m.block_at(0.29, (0.42, 0.94), (0.29, -0.60, -0.46), (0.28, -0.60, -0.50), DARK);
-    let mut bumper = Shape::new();
-    CART_NOSE.band(&mut bumper, (0.30, 0.40), 0.05, |z| z < -0.26, SEAL);
-    m.add(&bumper, Transform::from_xyz(0.0, 0.0, -0.86));
-    let mut bumper = Shape::new();
-    CART_BACK.band(&mut bumper, (0.28, 0.40), 0.04, |z| z > 0.40, SEAL);
-    m.add(&bumper, Transform::from_xyz(0.0, 0.0, 0.68));
+    cart::bumper(&mut m, Part::Nose, cart::OUT.0, SEAL);
+    cart::bumper(&mut m, Part::Tail, cart::OUT.1, SEAL);
     lamp(&mut m, v(0.40, 0.56, -1.25), 0.075, true, LAMP);
     m.glowing();
     m.cube(v(0.44, 0.50, 1.275), v(0.18, 0.08, 0.04), TAIL);
