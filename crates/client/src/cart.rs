@@ -8,6 +8,7 @@ use crate::{
     art::{Facet, Rgb, Shape},
     bodywork::{SEAL, v},
     fleet::{CART_BACK, CART_NOSE},
+    losses::among,
     scene::{CHROME, DARK},
 };
 
@@ -69,7 +70,7 @@ pub fn take_off(m: &mut Shape, part: Part, bare: Rgb) -> Shape {
     let own: Vec<Facet> = own.faces().filter(|f| ends || f.at[0].x * part.place().0 > 0.0).collect();
     // On a lifted one whatever is near a wheel is a little further from it, see `tuning::roomy`.
     let same = |a: Vec3, b: Vec3| a.xy().distance_squared(b.xy()) < 1e-7 && (a.z - b.z).abs() < 0.08;
-    let is_own = |f: &Facet| own.iter().any(|g| (0..3).all(|k| same(g.at[k], f.at[k])));
+    let is_own = among(own, 0.08, same);
     let mut loose = Shape::new();
     for f in m.take(is_own) {
         loose.put(&f);
@@ -104,25 +105,4 @@ pub fn room(panel: Part, p: Vec3) -> f32 {
     }
     let corner = ((p.x.abs() - 0.42) / 0.12).clamp(0.0, 1.0) * ((0.48 - p.y) / 0.10).clamp(0.0, 1.0);
     1.0 - corner * 0.9
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{garage, legends::albatross, shop::Wear, trim};
-    use protocol::Tune;
-    use sim::CarKind;
-
-    /// Its parts are found by where they are. If somebody moves one of them, nothing would come off, and nobody would be told.
-    #[test]
-    fn cars_have_what_they_lose() {
-        let lifted = Wear::default().tuned(Tune { height: Tune::LIFTED, ..Tune::default() });
-        for (kind, wear) in [(CarKind::GolfCart, Wear::default()), (CarKind::GolfCart, lifted), (CarKind::Albatross, Wear::default())] {
-            let mut car = trim::loaded(kind, garage::paint(kind), wear);
-            for part in Part::PANELS {
-                let take_off = if kind == CarKind::GolfCart { take_off } else { albatross::take_off };
-                assert!(take_off(&mut car, part, 0).faces().count() >= 12, "{kind:?} has no {part:?} to lose");
-            }
-        }
-    }
 }

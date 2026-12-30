@@ -25,6 +25,7 @@ use crate::{
     epic::puffs::{self, Kind as Puffed, Puff, Puffs},
     foot::Key,
     garage,
+    losses::Sort,
     net::{Session, Status, view},
     people::{parts, rig::{Frame, Pose}, walk},
     scene::{Draw, Look, TrafficBody},
@@ -194,9 +195,10 @@ fn taken(w: &World, vehicle: u32, x: f32, s: f32) -> bool {
 
 fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Vec3, stand: &Stand, hole: bool) -> Plan {
     let kind = stand.kind.car();
-    let (half_width, height, half_length) = stand.kind.size();
+    let sort = Sort::from(stand.cabin());
+    let (half_width, height, half_length) = sort.size(stand.kind);
     let size = Vec3::new(half_width, height, half_length);
-    let girth = wear::girth(stand.kind);
+    let girth = wear::girth(sort, stand.kind);
     let bay = doors::bonnet(kind).filter(|_| stand.club.is_none() && matches!(part, Part::Engine | Part::Steering)).map(|((front, back), wide, low)| Bay {
         // Close enough until it is cut out.
         hinge: Vec3::new(0.0, low + 0.12, back),
@@ -253,8 +255,8 @@ fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Ve
     // Nothing hangs off a bike, so it only gets the hammer.
     let step = if bike.is_some() && part.is_panel() { damage.step(part).min(1) } else { damage.step(part) };
     // Close enough, like the hood.
-    let piece = if part.is_panel() { over_road(places(wear::hanging(stand.kind, part), stand.kind, part, step), stand) } else { default() };
-    let flank = wear::flank(stand.kind, part).map(|at| at - drop);
+    let piece = if part.is_panel() { over_road(places(wear::hanging(sort, stand.kind, part), sort, stand.kind, part, step), stand) } else { default() };
+    let flank = sort.flank(part).map(|at| at - drop);
     Plan { part, step, site, flank, size, girth, drop: stand.drop(), hub, bay, bike, piece, hole, room: behind.unwrap_or(0.05) }
 }
 
@@ -308,7 +310,7 @@ impl Order {
         if part.is_panel() && loose {
             let (shape, hangs) = wear::loose(&whole, self.stand.kind, part);
             things.push((Thing::Piece, shape));
-            piece = Some(places(hangs, self.stand.kind, part, self.damage.step(part)));
+            piece = Some(places(hangs, self.stand.cabin().into(), self.stand.kind, part, self.damage.step(part)));
         }
         let hooded = matches!(part, Part::Engine | Part::Steering) && self.stand.club.is_none();
         let hood = if hooded { doors::hood(&stages[0], kind) } else { None };
@@ -323,8 +325,8 @@ impl Order {
 }
 
 /// Where a loose panel is and where it goes. One that is lost lies in front of them.
-fn places(hangs: Transform, kind: sim::Kind, part: Part, step: u8) -> (Transform, Transform) {
-    if let Some((home, lies)) = wear::home(kind, part) {
+fn places(hangs: Transform, sort: Sort, kind: sim::Kind, part: Part, step: u8) -> (Transform, Transform) {
+    if let Some((home, lies)) = wear::home(sort, part) {
         return (if step >= 3 { lies } else { hangs }, home);
     }
     let size = kind.size();

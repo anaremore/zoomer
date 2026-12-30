@@ -2,7 +2,10 @@
 //! about 1962. It weighs nothing, and carries lunch for four.
 
 use super::*;
+use sim::Part;
+
 use crate::{
+    art::Facet,
     bodywork::{lamp, mirror},
     scene::{DARK, GLASS, LAMP, PAINT, TAIL},
     tires::tire,
@@ -59,6 +62,70 @@ fn wheel(radius: f32, width: f32, side: f32) -> Shape {
     upright(&it, side)
 }
 
+/// Its two trumpets, around where the first bends begin.
+fn trumpets() -> Shape {
+    let mut pipe = Shape::new();
+    pipe.lathe(Vec3::ZERO, &[(0.030, 0.0), (0.034, 0.5), (0.068, 0.86), (0.055, 0.86), (0.03, 0.5)], 12, |i| if i < 3 { CHROME } else { RUBBER });
+    let mut m = Shape::new();
+    m.add(&pipe, Transform::from_xyz(0.17, 0.33, 0.94).with_rotation(Quat::from_rotation_x(PI / 2.0 - 0.04)));
+    m
+}
+
+/// Where the cream of its nose begins.
+const TIP: f32 = -1.28;
+
+/// As `albatross::places`. It has no bumpers, so it loses the tip of its nose and its trumpets.
+pub fn places(part: Part) -> Option<[Transform; 3]> {
+    let turned = |at: Vec3, about: Vec3, turn: Quat| Transform::from_translation(about + turn * (at - about)).with_rotation(turn);
+    Some(match part {
+        Part::Nose => {
+            let at = v(0.0, 0.37, -1.46);
+            let lies = Transform::from_xyz(-0.05, 0.17, -1.90).with_rotation(Quat::from_rotation_y(1.0));
+            [Transform::from_translation(at), turned(at, v(0.0, 0.24, TIP), Quat::from_rotation_x(-0.50)), lies]
+        }
+        Part::Tail => {
+            let at = v(0.0, 0.33, 1.40);
+            let hangs = turned(at, v(0.0, 0.33, 0.94), Quat::from_rotation_y(0.10) * Quat::from_rotation_x(0.26));
+            let lies = Transform::from_xyz(0.0, 0.08, 1.98).with_rotation(Quat::from_rotation_y(PI / 2.0 - 0.2));
+            [Transform::from_translation(at), hangs, lies]
+        }
+        _ => return None,
+    })
+}
+
+/// As `albatross::take_off`.
+pub fn take_off(m: &mut Shape, part: Part, bare: Rgb) -> Shape {
+    let Some([home, ..]) = places(part) else { return Shape::new() };
+    let mut loose = Shape::new();
+    if part == Part::Tail {
+        let mut own = trumpets();
+        own.mirrored();
+        let own: Vec<Facet> = own.faces().collect();
+        let is_own = crate::losses::among(own, 0.001, |a, b| a.distance_squared(b) < 1e-7);
+        m.take(is_own).iter().for_each(|f| loose.put(f));
+    } else {
+        // Not the wheels.
+        let mut within = Vec::new();
+        let mut stays = Vec::new();
+        m.take(|f| f.at.iter().any(|p| p.z < TIP) && f.at.iter().all(|p| p.x.abs() < 0.43)).iter().for_each(|f| f.cut(Vec3::NEG_Z, -TIP, &mut within, &mut stays));
+        stays.iter().for_each(|f| m.put(f));
+        within.iter().for_each(|f| loose.put(f));
+        // Both are closed where they part.
+        let edge: Vec<Vec3> = (0..=super::RING).map(|i| HULL.at(TIP, i as f32 / super::RING as f32)).collect();
+        for side in [-1.0, 1.0] {
+            for pair in edge.windows(2) {
+                let p = |q: Vec3, dz: f32| v(q.x * side, q.y, q.z + dz);
+                let (a, b) = if side > 0.0 { (pair[0], pair[1]) } else { (pair[1], pair[0]) };
+                m.lit().quad(p(b, 0.004), p(a, 0.004), p(a, 0.004).with_x(0.0), p(b, 0.004).with_x(0.0), bare);
+                loose.lit().quad(p(a, -0.004), p(b, -0.004), p(b, -0.004).with_x(0.0), p(a, -0.004).with_x(0.0), DARK);
+            }
+        }
+    }
+    let mut it = Shape::new();
+    it.add(&loose, Transform::from_translation(-home.translation));
+    it
+}
+
 fn body(paint: Rgb) -> Shape {
     let mut m = Shape::new();
     let hollow = (0.28, -0.36, 0.60);
@@ -98,9 +165,7 @@ fn body(paint: Rgb) -> Shape {
         m.bar(v(0.33, 0.73, z), v(0.335, 0.735, z), 0.028, 8, RUBBER);
     }
     // Two trumpets for an exhaust.
-    let mut pipe = Shape::new();
-    pipe.lathe(Vec3::ZERO, &[(0.030, 0.0), (0.034, 0.5), (0.068, 0.86), (0.055, 0.86), (0.03, 0.5)], 12, |i| if i < 3 { CHROME } else { RUBBER });
-    m.add(&pipe, Transform::from_xyz(0.17, 0.33, 0.94).with_rotation(Quat::from_rotation_x(PI / 2.0 - 0.04)));
+    m.add(&trumpets(), Transform::IDENTITY);
     // The hoop behind the driver.
     m.bar(v(0.20, 0.66, 0.68), v(0.17, 1.03, 0.70), 0.020, 7, CHROME);
     m.bar(v(0.17, 1.03, 0.70), v(0.0, 1.10, 0.70), 0.020, 7, CHROME);

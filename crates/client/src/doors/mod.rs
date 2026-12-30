@@ -182,6 +182,11 @@ pub fn cards(cabin: Cabin, all: &Shape) -> (Shape, [Shape; 2]) {
 
 /// Cuts the door on one side out of a car. `card` is its inner side, in the car's own space.
 pub fn cut(whole: &Shape, it: &Door, side: f32, card: &Shape) -> Cut {
+    cut_out(whole, it, side, card, false)
+}
+
+/// The same, and `closed` if its upper edge can be seen too, because it isn't under a window.
+fn cut_out(whole: &Shape, it: &Door, side: f32, card: &Shape, closed: bool) -> Cut {
     let mut rest = whole.clone();
     let (low, high) = (Vec3::new(it.inner - 0.004, it.y.0, it.z.0), Vec3::new(9.0, it.y.1, it.z.1));
     let out = Vec3::new(side, 1.0, 1.0);
@@ -223,7 +228,7 @@ pub fn cut(whole: &Shape, it: &Door, side: f32, card: &Shape) -> Cut {
     let hinge = taken.iter().flat_map(|f| f.at).filter(|p| p.z < it.z.0 + 0.1 && p.y < it.y.1).fold(it.inner, |x, p| x.max(p.x * side)) - 0.012;
     let mut frame = Shape::new();
     frame.indoors();
-    rims(&mut frame, &taken, it, side, it.z, true);
+    rims(&mut frame, &taken, it, side, it.z, (true, closed));
     let middle = (it.z.0 + it.z.1) / 2.0;
     let halves = if it.way == Way::Folding { vec![(it.z.0, middle), (middle, it.z.1)] } else { vec![it.z] };
     let leaves = halves.into_iter().map(|z| {
@@ -241,7 +246,7 @@ pub fn cut(whole: &Shape, it: &Door, side: f32, card: &Shape) -> Cut {
         let mut leaf = Shape::new();
         facets.iter().for_each(|f| leaf.put(f));
         leaf.indoors();
-        rims(&mut leaf, &facets, it, side, z, false);
+        rims(&mut leaf, &facets, it, side, z, (false, closed));
         lining(&mut leaf, &facets, it, side, z, card.is_empty());
         // What slides along the car has less room for an armrest.
         let flat = if it.way == Way::Sliding { 0.3 } else { 1.0 };
@@ -262,8 +267,24 @@ pub fn cut(whole: &Shape, it: &Door, side: f32, card: &Shape) -> Cut {
     Cut { leaves: leaves.collect(), rest, hinge, frame }
 }
 
+/// Tears a door off one side of a car, one that ends under the windows, and closes the car behind it with a wall of `bare`: it
+/// is not made to be looked into there. The door is in the car's own space.
+pub fn tear(whole: &mut Shape, it: &Door, side: f32, bare: Rgb) -> Shape {
+    let made = cut_out(whole, it, side, &Shape::new(), true);
+    *whole = made.rest;
+    whole.add(&made.frame, Transform::IDENTITY);
+    let v = |y: f32, z: f32| Vec3::new(side * it.inner, y, z);
+    let (a, b, c, d) = (v(it.y.0, it.z.1), v(it.y.0, it.z.0), v(it.y.1, it.z.0), v(it.y.1, it.z.1));
+    if side > 0.0 { whole.lit().quad(a, b, c, d, bare) } else { whole.lit().quad(b, a, d, c, bare) };
+    let mut door = Shape::new();
+    for leaf in &made.leaves {
+        door.add(leaf, Transform::from_xyz(side * made.hinge, 0.0, it.z.0));
+    }
+    door
+}
+
 /// Follows the edge of the cut inwards. That is how thick the door is, or for the car the frame it falls into.
-fn rims(m: &mut Shape, skin: &[Facet], it: &Door, side: f32, z: (f32, f32), frame: bool) {
+fn rims(m: &mut Shape, skin: &[Facet], it: &Door, side: f32, z: (f32, f32), (frame, closed): (bool, bool)) {
     let deep = |p: Vec3| Vec3::new(side * it.inner.min(p.x * side), p.y, p.z);
     for f in skin {
         // Not of handles and letters, which stand on the metal.
@@ -272,7 +293,7 @@ fn rims(m: &mut Shape, skin: &[Facet], it: &Door, side: f32, z: (f32, f32), fram
         }
         for k in 0..3 {
             let (a, b) = (f.at[k], f.at[(k + 1) % 3]);
-            let on = |p: Vec3| [(p.z - z.0).abs() < 2e-4, (p.z - z.1).abs() < 2e-4, (p.y - it.y.0).abs() < 2e-4];
+            let on = |p: Vec3| [(p.z - z.0).abs() < 2e-4, (p.z - z.1).abs() < 2e-4, (p.y - it.y.0).abs() < 2e-4, closed && (p.y - it.y.1).abs() < 2e-4];
             if !on(a).iter().zip(on(b)).any(|(a, b)| *a && b) {
                 continue;
             }

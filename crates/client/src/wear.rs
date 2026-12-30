@@ -15,6 +15,7 @@ use crate::{
     art::{Rgb, Shape, scatter},
     bikes, cart, fleet,
     legends::albatross,
+    losses::Sort,
     rides,
     rough::crew,
     scene::{CHROME, DARK, Look, PlayerCar, TrafficBody},
@@ -128,10 +129,15 @@ fn waist(whole: &Shape, (w, h, l): (f32, f32, f32)) -> f32 {
 /// What came loose, but not off.
 pub fn hang_all(m: &mut Shape, whole: &Shape, kind: Kind, damage: &Damage) {
     let size = kind.size();
-    if let Some(own) = Own::of(kind) {
-        for panel in Part::PANELS.into_iter().filter(|p| damage.step(*p) == 2) {
-            if let Some([_, hangs, _]) = (own.places)(panel) {
-                m.add(&(own.take_off)(&mut whole.clone(), panel, BARE), hangs);
+    let loose = || Part::PANELS.into_iter().filter(|p| damage.step(*p) == 2);
+    if loose().next().is_none() {
+        return;
+    }
+    let sort = Sort::of(kind, whole);
+    if loses(sort) {
+        for panel in loose() {
+            if let Some([_, hangs, _]) = sort.places(panel) {
+                m.add(&sort.take_off(&mut whole.clone(), panel, BARE), hangs);
             }
         }
         return;
@@ -139,31 +145,14 @@ pub fn hang_all(m: &mut Shape, whole: &Shape, kind: Kind, damage: &Damage) {
     let (side, (_, h, l)) = (waist(whole, size), size);
     let half = Vec3::new(side, h, l);
     // Bikes have nothing that hangs loose.
-    for panel in Part::PANELS.into_iter().filter(|p| damage.step(*p) == 2 && !is_slim(size)) {
+    for panel in loose().filter(|_| !is_slim(size)) {
         hang(m, panel, (side, h, l), whole.paint_at(|p| belongs(panel, p / half, false) > 0.6));
     }
 }
 
-/// For a car that loses parts of its own instead of steel bumpers and doors.
-struct Own {
-    /// Where each belongs, how it hangs, and how it lies on the road.
-    places: fn(Part) -> Option<[Transform; 3]>,
-    take_off: fn(&mut Shape, Part, Rgb) -> Shape,
-}
-
-impl Own {
-    fn of(kind: Kind) -> Option<Self> {
-        match kind.car() {
-            CarKind::Albatross => Some(Self { places: albatross::places, take_off: albatross::take_off }),
-            CarKind::GolfCart => Some(Self { places: cart::places, take_off: cart::take_off }),
-            _ => None,
-        }
-    }
-}
-
-/// Where the sides of a car get their dents, if that is not in the middle.
-pub fn flank(kind: Kind, part: Part) -> Option<Vec3> {
-    (kind.car() == CarKind::GolfCart && matches!(part, Part::Left | Part::Right)).then(|| cart::flank(part))
+/// Whether it loses parts of its own instead of steel bumpers and doors.
+fn loses(sort: Sort) -> bool {
+    sort.places(Part::Nose).is_some()
 }
 
 /// Whether what hangs there touches the road. A bumper does.
@@ -172,8 +161,8 @@ pub fn drags(kind: CarKind, part: Part) -> bool {
 }
 
 /// Half the width of a car where people stand beside it. The wheels of some are far out.
-pub fn girth(kind: Kind) -> f32 {
-    if kind.car() == CarKind::Albatross { 0.62 } else { kind.size().0 }
+pub fn girth(sort: Sort, kind: Kind) -> f32 {
+    if sort == Sort::Of(CarKind::Albatross) { 0.62 } else { sort.size(kind).0 }
 }
 
 /// The same without what hangs from it.
@@ -183,21 +172,22 @@ pub fn bent(whole: &Shape, kind: Kind, damage: &Damage, tires: bool) -> Shape {
 
 /// And with only this share left of the dents in one panel, for whoever hammers them out.
 pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Option<(Part, f32)>) -> Shape {
-    let size = kind.size();
+    let sort = Sort::of(kind, whole);
+    let size = sort.size(kind);
     let (w, h, l) = size;
     // Who rides a bike sees its dial in one that is always whole, so the one on the outside stays inside of that.
     let dial = bikes::dial_at(kind.car());
-    let posts = Some(kind).filter(|k| *k != Kind::Dumper).and_then(|k| Posts::of(k.car()));
+    let posts = Some(kind).filter(|k| *k != Kind::Dumper && sort != Sort::LargeCart).and_then(|k| Posts::of(k.car()));
     let (side, slim) = (waist(whole, size), is_slim(size));
     let half = Vec3::new(side, h, l);
     // Long vehicles have large panels, and nobody needs more detail in those.
     let size = (l * 0.1).clamp(0.22, 0.6);
     // What came off is not there to be bent.
-    let own = Own::of(kind);
+    let own = loses(sort);
     let mut left = whole.clone();
-    if let Some(own) = &own {
+    if own {
         for panel in Part::PANELS.into_iter().filter(|p| damage.step(*p) >= 2) {
-            (own.take_off)(&mut left, panel, BARE);
+            sort.take_off(&mut left, panel, BARE);
         }
     }
     let fine = left.refined(size);
@@ -213,11 +203,11 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
         let mut to = p;
         for &(panel, step) in &bent {
             let much = belongs(panel, at, slim) * dial.map_or(1.0, |d| smooth(0.08, 0.20, p.distance(d))) * posts.as_ref().map_or(1.0, |it| it.spare(p));
-            let much = match kind.car() {
+            let much = match sort {
                 // Its long tail has a pack under it that stays where it is, so there is not much room for a dent.
-                CarKind::Albatross => much * (1.0 - albatross::stays(p)) * if panel == Part::Tail { 0.3 } else { 1.0 },
+                Sort::Of(CarKind::Albatross) => much * (1.0 - albatross::stays(p)) * if panel == Part::Tail { 0.3 } else { 1.0 },
                 // Its wheels are right behind its corners.
-                CarKind::GolfCart => much * cart::room(panel, p),
+                _ if sort.is_cart() => much * cart::room(panel, p / sort.scale()),
                 _ => much,
             };
             if much <= 0.0 {
@@ -253,7 +243,7 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
         // Nothing is behind a door that stands open, either.
         let bare = |panel: Part, step: u8| step == 3 || step == 2 && !slim && matches!(panel, Part::Left | Part::Right);
         let gone = |(panel, step): &(Part, u8)| bare(*panel, *step) && belongs(*panel, p / half, slim) > 0.45;
-        (own.is_none() && bent.iter().any(gone)).then_some(BARE)
+        (!own && bent.iter().any(gone)).then_some(BARE)
     });
     m
 }
@@ -266,8 +256,9 @@ fn hang(m: &mut Shape, panel: Part, size: (f32, f32, f32), paint: [f32; 4]) {
 
 /// What hangs from a car, for whoever puts it back, and where it hangs.
 pub fn loose(whole: &Shape, kind: Kind, panel: Part) -> (Shape, Transform) {
-    if let Some(own) = Own::of(kind) && let Some([_, hangs, _]) = (own.places)(panel) {
-        return ((own.take_off)(&mut whole.clone(), panel, BARE), hangs);
+    let sort = Sort::of(kind, whole);
+    if let Some([_, hangs, _]) = sort.places(panel) {
+        return (sort.take_off(&mut whole.clone(), panel, BARE), hangs);
     }
     let size = kind.size();
     let (side, (_, h, l)) = (waist(whole, size), size);
@@ -276,13 +267,13 @@ pub fn loose(whole: &Shape, kind: Kind, panel: Part) -> (Shape, Transform) {
 }
 
 /// About where it hangs, for whoever can't wait for the shape.
-pub fn hanging(kind: Kind, panel: Part) -> Transform {
-    Own::of(kind).and_then(|own| Some((own.places)(panel)?[1])).unwrap_or_else(|| piece(panel, kind.size(), [0.0; 4]).1)
+pub fn hanging(sort: Sort, kind: Kind, panel: Part) -> Transform {
+    sort.places(panel).map(|all| all[1]).unwrap_or_else(|| piece(panel, kind.size(), [0.0; 4]).1)
 }
 
 /// Where a part of its own belongs, and how it lies on the road.
-pub fn home(kind: Kind, panel: Part) -> Option<(Transform, Transform)> {
-    let [home, _, lies] = (Own::of(kind)?.places)(panel)?;
+pub fn home(sort: Sort, panel: Part) -> Option<(Transform, Transform)> {
+    let [home, _, lies] = sort.places(panel)?;
     Some((home, lies))
 }
 

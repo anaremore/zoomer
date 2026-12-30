@@ -4,7 +4,7 @@
 
 pub mod albatross;
 mod balls;
-mod bogetta;
+pub mod bogetta;
 pub mod caller;
 pub mod drivers;
 pub mod tricks;

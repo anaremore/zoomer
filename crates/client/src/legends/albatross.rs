@@ -5,7 +5,6 @@ use super::*;
 use sim::Part;
 
 use crate::{
-    art::Facet,
     bodywork::{lamp, mirror},
     scene::{ACCENT, DARK, LAMP, PAINT, TAIL},
     tires::tire,
@@ -126,7 +125,7 @@ pub fn take_off(m: &mut Shape, part: Part, bare: Rgb) -> Shape {
         let mut own = Shape::new();
         own.add(&pipe(), home);
         let own: Vec<_> = own.faces().collect();
-        let is_own = |f: &Facet| own.iter().any(|g| (0..3).all(|k| g.at[k].distance_squared(f.at[k]) < 1e-7));
+        let is_own = crate::losses::among(own, 0.001, |a, b| a.distance_squared(b) < 1e-7);
         m.take(is_own).iter().for_each(|f| loose.put(f));
         // The end of the hull was never closed.
         let mut end = Shape::new();
