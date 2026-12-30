@@ -443,12 +443,15 @@ impl Clerk {
         // What it says about itself.
         let body = signed.get(PROOF..).unwrap_or_default();
         let Ok(head) = Recording::peek(body) else { return refuse(Unfit::Garbage) };
-        let Setup { road, mode, density, car, harm, weather, seed } = head.setup;
+        let Setup { road, mode, density, car, harm, weather, tires, seed } = head.setup;
         if head.rules != RULES {
             return refuse(Unfit::Rules);
         }
         if head.helped {
             return refuse(Unfit::Computer);
+        }
+        if tires != sim::Tires::Street {
+            return refuse(Unfit::Tires);
         }
         let minutes = head.end() as usize / (60 * sim::TICK_RATE as usize);
         if body.len() > BYTES_AT_LEAST + minutes * BYTES_PER_MINUTE {

@@ -67,7 +67,7 @@ pub(super) fn decide(w: &World) -> Input {
 
 /// As fast as it may be here for the bends ahead.
 fn fastest(w: &World) -> f32 {
-    let spec = w.weather.on(w.car.kind.spec());
+    let spec = w.car.spec_in(w.weather);
     let bike = w.car.kind.is_bike();
     let share = if bike { 0.66 } else { 0.86 };
     // The hill pulls against the brakes, and only the handbrake is left when they are gone.

@@ -40,6 +40,8 @@ pub struct Setup {
     pub harm: Harm,
     /// What it turned out to be, so that a surprise counts among its like.
     pub weather: Weather,
+    /// What their own car was on. Only the usual ones count for the leaderboards.
+    pub tires: Tires,
     pub seed: u64,
 }
 
@@ -51,6 +53,7 @@ impl Setup {
             .with_harm(self.harm)
             .with_weather(self.weather)
             .with_car(self.car)
+            .with_tires(self.tires)
     }
 
     /// Longest round of this that can be recorded. Nine holes to the last second take longer than any road, and are
@@ -64,15 +67,17 @@ impl Setup {
         if self.road == Road::CutUp { 1 } else { COUNTDOWN_TICKS }
     }
 
-    /// As it is written down. The putting course only knows golf without traffic, whatever was asked for.
+    /// As it is written down. The putting course only knows golf without traffic, whatever was asked for, and bikes only
+    /// one kind of tires.
     pub fn plain(self) -> Self {
+        let it = Self { tires: if self.car.is_bike() { Tires::Street } else { self.tires }, ..self };
         match self.road {
-            Road::PuttPalace => Self { mode: Mode::Golf, density: NO_TRAFFIC, ..self },
+            Road::PuttPalace => Self { mode: Mode::Golf, density: NO_TRAFFIC, ..it },
             // The density only stirs the seed there. The traffic is that of the endless road.
-            Road::CutUp => Self { mode: Mode::Race, density: 2, harm: Harm::Off, weather: Weather::Clear, ..self },
+            Road::CutUp => Self { mode: Mode::Race, density: 2, harm: Harm::Off, weather: Weather::Clear, ..it },
             // One plain run, with nobody else on the hill.
-            Road::Downhill => Self { mode: Mode::Race, density: NO_TRAFFIC, harm: Harm::Off, weather: Weather::Clear, ..self },
-            _ => self,
+            Road::Downhill => Self { mode: Mode::Race, density: NO_TRAFFIC, harm: Harm::Off, weather: Weather::Clear, ..it },
+            _ => it,
         }
     }
 
@@ -204,8 +209,8 @@ impl Recording {
         out.extend((self.changes.len() as u32).to_le_bytes());
         out.push(self.setup.harm.index());
         out.push(self.setup.weather.index());
-        // Room for things to come, so that the size of the head stays.
-        out.push(0);
+        // 0 for the usual ones, as in all records from before there were others.
+        out.push(self.setup.tires.index());
         debug_assert_eq!(out.len(), HEAD);
         let (mut writer, mut model) = (Writer::new(), Model::new());
         for change in &self.changes {
@@ -239,6 +244,7 @@ impl Recording {
             car: *CarKind::EVERY.get(usize::from(car)).ok_or(Refused::Garbage)?,
             harm: Harm::default(),
             weather: Weather::default(),
+            tires: Tires::default(),
             seed: u64::from_le_bytes(head.take()?),
         };
         let go = u32::from(u16::from_le_bytes(head.take()?));
@@ -249,9 +255,10 @@ impl Recording {
             style_strokes: u8::from_le_bytes(head.take()?),
         };
         let count = u32::from_le_bytes(head.take()?);
-        let [harm, weather, _] = head.take()?;
+        let [harm, weather, tires] = head.take()?;
         setup.harm = *Harm::ALL.get(usize::from(harm)).ok_or(Refused::Garbage)?;
         setup.weather = *Weather::ALL.get(usize::from(weather)).ok_or(Refused::Garbage)?;
+        setup.tires = *Tires::ALL.get(usize::from(tires)).ok_or(Refused::Garbage)?;
         let recording = Self { rules, setup, go, helped: helped != 0, claim, changes: Vec::new() };
         Ok((recording, count, head.0))
     }
@@ -544,7 +551,7 @@ pub(crate) mod tests {
     }
 
     pub fn setup(road: Road, mode: Mode, density: u8, car: CarKind, seed: u64) -> Setup {
-        Setup { road, mode, density, car, harm: Harm::Normal, weather: Weather::Clear, seed }
+        Setup { road, mode, density, car, harm: Harm::Normal, weather: Weather::Clear, tires: Tires::Street, seed }
     }
 
     /// A person at a wheel: wants what the bot wants, but gets there with the speed of
@@ -661,6 +668,7 @@ pub(crate) mod tests {
         assert!(matches!(changed(|r| r.claim.strokes += 1), Err(Refused::Differs(Some(_)))));
         assert!(matches!(changed(|r| r.setup.seed += 1), Err(Refused::Differs(_))));
         assert!(matches!(changed(|r| r.setup.weather = Weather::Clear), Err(Refused::Differs(_))));
+        assert!(matches!(changed(|r| r.setup.tires = Tires::Slick), Err(Refused::Differs(_))));
         assert!(matches!(changed(|r| r.go += 1), Err(Refused::Differs(_) | Refused::Garbage)));
         assert!(matches!(changed(|r| r.changes[400].to.steer ^= 1), Err(Refused::Differs(_))));
         assert_eq!(changed(|r| r.rules += 1), Err(Refused::Rules));

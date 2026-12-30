@@ -31,7 +31,7 @@ impl Drop for Folder {
 
 fn setup(week: &Week, car: CarKind) -> Setup {
     let (road, mode, density) = (Road::LongDrive, sim::Mode::Race, 0);
-    Setup { road, mode, density, car, harm: Harm::Normal, weather: Weather::Clear, seed: week.seed(road, mode, density) }
+    Setup { road, mode, density, car, harm: Harm::Normal, weather: Weather::Clear, tires: Default::default(), seed: week.seed(road, mode, density) }
 }
 
 /// A round from start to end, by the bot or whoever `drive` is.

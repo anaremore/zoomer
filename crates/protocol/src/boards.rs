@@ -57,7 +57,7 @@ impl Board {
     pub fn score(&self, claim: &sim::Outcome) -> u32 {
         let road = sim::Road::from_index(self.road);
         // Nothing else about it matters for that.
-        sim::Setup { road, mode: self.mode.into(), density: 0, car: Default::default(), harm: Default::default(), weather: Default::default(), seed: 0 }.score(claim)
+        sim::Setup { road, mode: self.mode.into(), density: 0, car: Default::default(), harm: Default::default(), weather: Default::default(), tires: Default::default(), seed: 0 }.score(claim)
     }
 }
 

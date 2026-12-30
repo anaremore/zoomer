@@ -27,7 +27,7 @@ struct Drove {
 type Run = (Road, Mode, u8, Help, CarKind, u64);
 
 fn drives((road, mode, density, help, car, seed): Run) -> Drove {
-    let setup = Setup { road, mode, density, car, harm: Harm::Normal, weather: Weather::Clear, seed };
+    let setup = Setup { road, mode, density, car, harm: Harm::Normal, weather: Weather::Clear, tires: Default::default(), seed };
     let mut w = setup.world().with_slot(seed as usize % 4);
     let (mut input, mut events, mut d) = (Input::default(), Vec::new(), Drove::default());
     let mut lay = false;

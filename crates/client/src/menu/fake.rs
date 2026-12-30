@@ -167,7 +167,7 @@ fn records(mut boards: ResMut<Boards>, mut game: ResMut<Game>, mut next: ResMut<
     let you = rows.get(7).cloned();
     let whose = boards.pretend(Some(protocol::Listing { query, rows, you, total, rules: vec![sim::RULES] }));
     if let Some(who) = whose {
-        let setup = sim::Setup { road: default(), mode: Mode::Race, density: 0, car: CarKind::Coupe, harm: default(), weather: default(), seed: 4 };
+        let setup = sim::Setup { road: default(), mode: Mode::Race, density: 0, car: CarKind::Coupe, harm: default(), weather: default(), tires: default(), seed: 4 };
         let (mut world, mut recorder) = (setup.world(), sim::Recorder::new(setup));
         while world.phase != Phase::Done {
             let input = recorder.take(sim::bot::drive(&world));

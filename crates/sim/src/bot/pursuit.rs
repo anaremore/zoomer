@@ -115,7 +115,7 @@ fn wants_spikes(w: &World, chase: &Chase) -> bool {
 /// Drives to where it wants to be.
 fn go(w: &World, aim: &Aim) -> Input {
     let car = &w.car;
-    let spec = w.weather.on(car.kind.spec());
+    let spec = car.spec_in(w.weather);
     let goal = if aim.way < 0.0 { PI } else { 0.0 };
     let turned = wrap(car.heading() - goal).abs();
     if aim.most < 1.0 {

@@ -496,7 +496,7 @@ mod tests {
             ("only the end of a round", 0, |g, _| g.begin_encore(default(), default())),
             ("somebody's replay", 0, |g, _| {
                 let setup = sim::Setup {
-                    road: default(), mode: Mode::Race, density: 1, car: default(), harm: default(), weather: default(), seed: 1,
+                    road: default(), mode: Mode::Race, density: 1, car: default(), harm: default(), weather: default(), tires: default(), seed: 1,
                 };
                 let (mut w, mut recorder) = (Course::with_mode(1, crate::SPACINGS[1].0, Mode::Race), sim::Recorder::new(setup));
                 while w.phase != sim::Phase::Done {

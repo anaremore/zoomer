@@ -249,7 +249,7 @@ mod tests {
     fn every_card_can_be_finished() {
         let drive = |road: Road, card: &Card, seed: u64| {
             let weather = if card.rain { sim::Weather::Rain } else { sim::Weather::Clear };
-            let setup = sim::Setup { road, mode: card.mode, density: card.density, car: card.car, harm: Harm::Normal, weather, seed };
+            let setup = sim::Setup { road, mode: card.mode, density: card.density, car: card.car, harm: Harm::Normal, weather, tires: default(), seed };
             let (mut w, mut input, mut events) = (setup.world(), sim::Input::default(), Vec::new());
             while w.phase != Phase::Done && w.clock < 8.0 * 60.0 {
                 if w.tick % crate::THINKS == 0 {

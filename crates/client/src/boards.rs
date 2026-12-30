@@ -84,6 +84,7 @@ impl Choice {
             car: self.car,
             harm: self.harm,
             weather: self.weather,
+            tires: default(),
             seed: 0,
         }
         .plain();
@@ -1197,7 +1198,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let player = Arc::new(Identity::new().unwrap());
-        let setup = sim::Setup { road: Road::LongDrive, mode: Mode::Race, density: 0, car: CarKind::Coupe, harm: Harm::Normal, weather: Weather::Clear, seed: 1 };
+        let setup = sim::Setup { road: Road::LongDrive, mode: Mode::Race, density: 0, car: CarKind::Coupe, harm: Harm::Normal, weather: Weather::Clear, tires: default(), seed: 1 };
         let (mut world, mut recorder) = (setup.world(), sim::Recorder::new(setup));
         while world.phase != Phase::Done {
             let input = recorder.take(sim::bot::drive(&world));
