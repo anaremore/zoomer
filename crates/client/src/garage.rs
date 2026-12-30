@@ -395,6 +395,7 @@ pub fn looked_into_by_doors(cabin: Cabin, paint: Rgb, driver: &seat::Weight, par
 }
 
 /// What of these fits into the body, where the first corners are those of the dashboard and `under` is as low as it goes.
+/// Without a dashboard it is the doors.
 fn within_the_metal(cabin: Cabin, inside: &Shape, dashboard: usize, under: f32) -> Shape {
     let kind = cabin.kind;
     let (eye, open) = (fit(kind).eye, roofless(kind));
@@ -437,7 +438,9 @@ fn within_the_metal(cabin: Cabin, inside: &Shape, dashboard: usize, under: f32) 
             if it.at.iter().any(|p| p.y > belt) && it.at.iter().all(|p| p.y < ceiling) {
                 for side in [Vec3::X, Vec3::NEG_X] {
                     let (mut near, mut rest) = (Vec::new(), Vec::new());
-                    left.iter().for_each(|f| f.cut(side, w - 0.055, &mut near, &mut rest));
+                    // The knob on a door would hang in the window without the door.
+                    let beside = if dashboard == 0 { f32::MIN } else { w - 0.055 };
+                    left.iter().for_each(|f| f.cut(side, beside, &mut near, &mut rest));
                     rest.extend(kept(near, Vec3::NEG_Y, -belt));
                     left = rest;
                 }

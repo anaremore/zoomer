@@ -110,7 +110,7 @@ fn top(kind: CarKind) -> Option<Top> {
     Some(Top { y, low, high, posts, open: true })
 }
 
-/// The posts between body and roof, and streaks of sky on glass that is otherwise clear.
+/// The posts between body and roof. Nothing is on the glass: whoever looks out from in there would have it before their eyes.
 pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
     let Some(top) = top(kind) else { return };
     let mut half = Shape::new();
@@ -123,13 +123,6 @@ pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
         }
         // The windscreen has a bar down the middle.
         half.bar(v(0.0, 1.45, -4.82), v(0.0, 2.50, -4.70), 0.03, 6, SEAL);
-    }
-    half.glowing();
-    let (a, b) = (v(0.0, top.y.0 + 0.04, top.low.1), v(0.0, top.y.1 - 0.08, top.high.1));
-    let wide = top.high.0;
-    for (x, w) in [(0.46, 0.14), (0.70, 0.05)] {
-        let p = |t: f32, x: f32| a + (b - a) * t + v(x * wide - t * 0.16, 0.006, -0.012);
-        half.quad(p(0.55, x), p(0.55, x + w), p(1.0, x + w), p(1.0, x), 0xFFD9A8);
     }
     half.mirrored();
     m.add(&half, Transform::IDENTITY);

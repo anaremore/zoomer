@@ -719,6 +719,17 @@ pub fn rosy(kit: &mut Kit, color: Rgb) {
     }
 }
 
+/// A strap around the head at this height, so close to the skin that the hair and the ears are over it all the way around.
+pub fn strap(kit: &mut Kit, (low, high): (f32, f32), color: Rgb) {
+    const AROUND: usize = 34;
+    let face = Face::of(kit);
+    let row = |(y, out): (f32, f32)| -> Vec<Vec3> {
+        (0..=AROUND).map(|i| face.on(PI - (i % AROUND) as f32 / AROUND as f32 * TAU, y, out)).collect()
+    };
+    let rows = [(low, -0.004), (low, 0.0033), ((low + high) / 2.0, 0.0037), (high, 0.0033), (high, -0.004)].map(row);
+    kit.head().skin(&rows, |_, _| Some(color));
+}
+
 /// Cream on the nose and the cheeks.
 pub fn cream(kit: &mut Kit, color: Rgb) {
     let face = Face::of(kit);

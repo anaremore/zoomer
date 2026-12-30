@@ -218,7 +218,7 @@ fn regulars(
         let place = Transform::from_xyz(x, 0.0, -s).with_rotation(Quat::from_rotation_y(facing_table((x, s), middle()).1));
         let spot = commands.spawn((Regular { seat, who }, place, Visibility::default())).id();
         let looks = Character::from_text(BOTS[usize::from(who) % BOTS.len()].1);
-        let person = rig::spawn(&mut commands, &look.ink, &looks, spot, 0, None, false, true);
+        let person = rig::spawn(&mut commands, &look.ink, &looks, spot, 0, None, None, true);
         there.push((seat, who, person));
     }
     for (seat, _, person) in &*there {

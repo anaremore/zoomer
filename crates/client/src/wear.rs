@@ -13,7 +13,7 @@ use sim::{CarKind, Damage, Kind, Part};
 use crate::{
     Game,
     art::{Rgb, Shape, scatter},
-    bikes, rides,
+    bikes, fleet, rides,
     rough::crew,
     scene::{CHROME, DARK, Look, PlayerCar, TrafficBody},
     shop::Wear,
@@ -53,6 +53,40 @@ fn belongs(panel: Part, at: Vec3, slim: bool) -> f32 {
             let side = if panel == Part::Left { -at.x } else { at.x };
             smooth(0.55, 0.92, side) * (1.0 - smooth(0.3, 0.56, at.z.abs()))
         }
+    }
+}
+
+/// What dents have to leave alone: whoever sits in there and what the roof stands on are drawn apart from the body, and know
+/// nothing of its dents.
+struct Posts {
+    /// The height of their feet, and how far ahead the windshield begins.
+    belt: f32,
+    front: f32,
+    /// Where they stand along the car.
+    feet: Vec<f32>,
+}
+
+impl Posts {
+    fn of(kind: CarKind) -> Option<Self> {
+        if let Some(top) = fleet::windows(kind) {
+            return Some(Self { belt: top.y.0, front: top.low.1, feet: top.feet() });
+        }
+        // Those of the others are part of the body, and bend with it.
+        let ((belt, front), ..) = rides::windshield(kind)?;
+        Some(Self { belt, front, feet: Vec::new() })
+    }
+
+    /// How much of a dent there is, 0..1: none around the foot of a post. It changes slowly, or letters and stripes would
+    /// sink into the metal they are on.
+    fn spare(&self, p: Vec3) -> f32 {
+        let near = self.feet.iter().map(|z| (p.z - z).abs()).fold(f32::MAX, f32::min);
+        smooth(0.02, 0.60, (near - 0.08).max(0.0).hypot((self.belt - p.y).max(0.0)))
+    }
+
+    /// How deep the nose goes in at most, as the dashboard is right behind the windshield. Crumpled metal gets nearly
+    /// twice as far as that. Lower than the dashboard there is more room.
+    fn room(&self, p: Vec3) -> f32 {
+        (self.front - 0.015 - p.z).max(0.0) * 0.52 + smooth(0.45, 0.80, self.belt - p.y) * 0.13
     }
 }
 
@@ -110,6 +144,7 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
     let (w, h, l) = size;
     // Who rides a bike sees its dial in one that is always whole, so the one on the outside stays inside of that.
     let dial = bikes::dial_at(kind.car());
+    let posts = Some(kind).filter(|k| *k != Kind::Dumper).and_then(|k| Posts::of(k.car()));
     let (side, slim) = (waist(whole, size), is_slim(size));
     let half = Vec3::new(side, h, l);
     // Long vehicles have large panels, and nobody needs more detail in those.
@@ -124,7 +159,7 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
         let at = p / half;
         let mut to = p;
         for &(panel, step) in &bent {
-            let much = belongs(panel, at, slim) * dial.map_or(1.0, |d| smooth(0.08, 0.20, p.distance(d)));
+            let much = belongs(panel, at, slim) * dial.map_or(1.0, |d| smooth(0.08, 0.20, p.distance(d))) * posts.as_ref().map_or(1.0, |it| it.spare(p));
             if much <= 0.0 {
                 continue;
             }
@@ -133,6 +168,7 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
             } else {
                 side * 1.1
             };
+            let deep = posts.as_ref().filter(|_| panel == Part::Nose).map_or(deep, |it| deep.min(it.room(p)));
             let deep = deep * ease.filter(|e| e.0 == panel).map_or(1.0, |e| e.1);
             let wild = crumple(p * dents) * Vec3::new(1.0, 0.8, 1.0) * deep * 1.7;
             to += wild + match panel {

@@ -536,7 +536,8 @@ impl Facet {
             for i in 0..3 {
                 let j = (i + 1) % 3;
                 let (a, b) = (away[i] * sign, away[j] * sign);
-                if a >= 0.0 {
+                // Whatever lies in the plane belongs to both sides, or one of them would have a hole there.
+                if a >= -1e-5 {
                     kept.push((self.at[i], self.normals[i], self.colors[i]));
                 }
                 if (a > 1e-5 && b < -1e-5) || (a < -1e-5 && b > 1e-5) {

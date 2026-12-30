@@ -459,8 +459,8 @@ pub fn moonwalk(t: f32) -> Pose {
 
 // ------------------------------------------------------------------ People
 
-/// Under a car's roof there is this much room above the chin. Tall hats get squeezed.
-const HEADROOM: f32 = 0.48;
+/// Under a car's roof there is this much room above the chin, or less. Tall hats get squeezed.
+pub const HEADROOM: f32 = 0.48;
 
 /// Someone in the world. Change `pose` and their limbs follow.
 #[derive(Component)]
@@ -487,8 +487,8 @@ pub struct Limb(pub Entity, pub Joint);
 /// What is to be made of somebody.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Order {
-    /// All their limbs, their jaw, and what moves on their glasses.
-    Whole { near: bool, indoors: bool },
+    /// All their limbs, their jaw, and what moves on their glasses. In a car there is so much room above the chin.
+    Whole { near: bool, indoors: Option<f32> },
     /// Their hands with fingers, for all that they show, and how closely those go around what they hold.
     Hands { snug: f32 },
 }
@@ -501,7 +501,7 @@ impl Order {
         }
     }
 
-    fn make(self, it: &Character) -> Vec<Shape> {
+    pub(super) fn make(self, it: &Character) -> Vec<Shape> {
         let (near, indoors) = match self {
             Order::Whole { near, indoors } => (near, indoors),
             Order::Hands { snug } => {
@@ -515,11 +515,11 @@ impl Order {
             let (frame, limbs) = parts::build(it);
             (frame, limbs, Shape::new())
         };
-        if indoors {
+        if let Some(room) = indoors {
             let head = &mut limbs[Head as usize];
             let (top, skull) = (head.bounds().1.y, 0.37);
-            if top > HEADROOM {
-                head.lower(skull, (HEADROOM - skull) / (top - skull));
+            if top > room {
+                head.lower(skull, (room - skull) / (top - skull));
             }
         }
         let lively = it.part(Slot::Glasses).living.into_iter().flat_map(|living| (0..living.count).map(|i| {
@@ -528,7 +528,7 @@ impl Order {
             piece
         }));
         let mut all: Vec<_> = limbs.into_iter().chain([jaw]).chain(lively).collect();
-        if indoors {
+        if indoors.is_some() {
             all.iter_mut().for_each(|shape| _ = shape.brighten());
         }
         all
@@ -634,7 +634,7 @@ pub fn spawn<M: Material>(
     parent: Entity,
     layer: usize,
     pose: Option<Pose>,
-    indoors: bool,
+    indoors: Option<f32>,
     near: bool,
 ) -> Entity {
     let frame = parts::frame(it);
