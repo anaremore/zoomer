@@ -1485,7 +1485,7 @@ mod tests {
         let stock = Settings::from_text("car = \"bus\"\nunlocked = \"taxi\"\nbought = \"gold\"\nwearing_bus = \"gold\"\nwearing_taxi = \"tune_higher\"");
         assert!(CarKind::GARAGE.into_iter().all(|car| stock.looks.of(car).tune() == default()), "old files and unknown words are stock");
         let mut s = stock.clone();
-        let tune = protocol::Tune { height: 2, camber: 1 };
+        let tune = protocol::Tune { height: 2, camber: 1, tires: 2 };
         s.looks.put(CarKind::Bus, s.looks.of(CarKind::Bus).tuned(tune));
         let again = Settings::from_text(&s.to_text());
         assert_eq!(again, s);

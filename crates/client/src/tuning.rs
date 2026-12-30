@@ -1,5 +1,5 @@
 //! How a car stands: closer to the road, and with wheels that lean in at the top. Only for looks: `crates/sim` knows nothing
-//! of it, and everybody drives the same.
+//! of it, and everybody drives the same. What it is on is another matter, see `tires` and `sim::Tires`.
 //!
 //! The car itself comes down, with everything that is on it and in it, and its wheels go up by as much in the car's
 //! own space, so that they stay on the road. How far each car can go is in `fit`, and the test at the bottom of
@@ -7,7 +7,7 @@
 
 use bevy::prelude::*;
 pub use protocol::Tune;
-use sim::{CarKind, PLAYERS, Road, World};
+use sim::{CarKind, PLAYERS, Road, Tires, World};
 
 use crate::{
     art::Shape,
@@ -70,6 +70,11 @@ pub fn fit(kind: CarKind) -> Option<Fit> {
     Some(Fit { slam, inside, rooms, under })
 }
 
+/// What a car is on, for whoever drives it or draws its wheels. In a match that is what the server says, see `Tune`.
+pub fn tires(kind: CarKind, wear: Wear) -> Tires {
+    if kind.is_bike() { Tires::Street } else { wear.tune().tires() }
+}
+
 /// How a car stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sits {
@@ -93,7 +98,7 @@ impl Sits {
 
     /// As high as chosen.
     fn with(kind: CarKind, fit: &Fit, tune: Tune) -> Self {
-        let Tune { height, camber } = tune.clamped();
+        let Tune { height, camber, .. } = tune.clamped();
         let drop = fit.drop(height);
         let lean = LEANS[usize::from(camber)];
         // Nearly flush with the fenders, all the way for those that are slammed or lean a lot.
@@ -300,7 +305,7 @@ mod tests {
             let near = near(kind);
             // The first one is how it was built.
             for (height, camber) in (1..9).map(|i| (i / 3, i % 3)) {
-                let sits = Sits::of(kind, Wear::default().tuned(Tune { height, camber }));
+                let sits = Sits::of(kind, Wear::default().tuned(Tune { height, camber, tires: 0 }));
                 for i in 0..2 {
                     let fits = sits == Sits::default() || fits(&near[i], kind, &sits, i == 1, sits.rises(kind)[i]);
                     assert!(fits, "{kind:?} at height {height} and camber {camber}, axle {i}");
@@ -312,8 +317,8 @@ mod tests {
 
     #[test]
     fn whatever_somebody_sends_is_a_way_to_stand() {
-        let wild = Wear::default().tuned(Tune { height: 255, camber: 77 });
-        assert_eq!(wild.tune(), Tune { height: 2, camber: 2 });
+        let wild = Wear::default().tuned(Tune { height: 255, camber: 77, tires: 4 });
+        assert_eq!(wild.tune(), Tune { height: 2, camber: 2, tires: 0 });
         for kind in CarKind::GARAGE {
             assert_eq!(Sits::of(kind, Wear::default()), Sits::default());
             assert!(!kind.is_bike() || Sits::of(kind, wild) == Sits::default());
@@ -341,7 +346,7 @@ mod tests {
                 let least = |height: u8, camber: u8, i: usize| (0..=12).map(|cm| cm as f32 / 100.0).find(|inside| {
                     let mut fit = Fit { slam, inside: [[0.0; 2]; 3], rooms, under };
                     fit.inside[usize::from(camber)][i] = *inside;
-                    let sits = Sits::with(kind, &fit, Tune { height, camber });
+                    let sits = Sits::with(kind, &fit, Tune { height, camber, tires: 0 });
                     fits(&near[i], kind, &sits, i == 1, risen(kind, sits.drop, &fit)[i])
                 });
                 let all = [0, 1, 2].map(|height| [0, 1, 2].map(|camber| [0, 1].map(|i| least(height, camber, i).map_or(-1, |m| (m * 100.0).round() as i32))));

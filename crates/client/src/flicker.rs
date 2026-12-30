@@ -327,7 +327,7 @@ fn nothing_flickers_on_a_car() {
     }
     // As low as it goes, and with its wheels leaning.
     for kind in kinds().filter(|kind| crate::tuning::fit(*kind).is_some()) {
-        for tune in [Tune { height: 2, camber: 2 }, Tune { height: 2, camber: 0 }, Tune { height: 0, camber: 2 }] {
+        for tune in [Tune { height: 2, camber: 2, tires: 0 }, Tune { height: 2, camber: 0, tires: 0 }, Tune { height: 0, camber: 2, tires: 0 }] {
             let wear = Wear::default().tuned(tune);
             jobs.push(Box::new(move || {
                 let (shape, eyes) = inside(kind, wear, &Character::default());

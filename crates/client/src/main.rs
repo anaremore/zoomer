@@ -141,6 +141,7 @@ mod timing;
 mod track;
 mod trim;
 mod tumbling;
+mod tread;
 mod tuning;
 mod update;
 mod voice;
@@ -289,6 +290,10 @@ pub struct Game {
     pub week: Option<identity::boards::Week>,
     /// The drive of a day that is on. It stays that of its day, also past midnight.
     pub daily: Option<daily::Daily>,
+    /// What each car of the player's is on, by `CarKind::index`: see `know_tires`.
+    fits: [sim::Tires; CarKind::EVERY.len()],
+    /// Not their own car, such as that of the day, which comes with the usual ones.
+    given: bool,
     /// The vehicle of a round like one on the leaderboards. It stays that one, as does the traffic.
     pub same: Option<CarKind>,
     /// Everyone on the leaderboards starts in the same world, however long they watched the
@@ -378,6 +383,8 @@ impl Game {
             filed: None,
             week: None,
             daily: None,
+            fits: [sim::Tires::Street; CarKind::EVERY.len()],
+            given: false,
             same: None,
             fixed_start: false,
             watching: None,
@@ -424,7 +431,8 @@ impl Game {
         let &mut Self { mode, road, seed, density, harm, weather, carts, evening, silly, chase, begins, .. } = self;
         let setup = MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, begins, ..default() };
         let car = setup.car(car);
-        self.world = course(&setup, car, self.robber);
+        let tires = if self.given || self.backdrop { sim::Tires::Street } else { self.fits[usize::from(car.index())] };
+        self.world = course(&setup, car, self.robber).with_tires(tires);
         self.callouts.clear();
         self.prize = None;
         (self.mark, self.tip) = (None, false);
@@ -441,6 +449,7 @@ impl Game {
             car,
             harm: self.harm,
             weather: self.world.weather,
+            tires,
             seed: self.seed,
         };
         let counts = !self.chase && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
@@ -515,21 +524,18 @@ impl Game {
 
     /// Starts a round, or the bot's drive behind the menus.
     pub fn begin(&mut self, setup: MatchSetup, car: CarKind, bot: bool) {
-        self.start(setup, None, car, bot);
+        self.start(setup, None, car, bot, false);
     }
 
     /// With the traffic of a week, for its leaderboards.
     pub fn begin_week(&mut self, setup: MatchSetup, week: identity::boards::Week, car: CarKind, bot: bool) {
         // Its traffic is taken in `restart`.
-        self.start(setup, Some(week), car, bot);
+        self.start(setup, Some(week), car, bot, false);
     }
 
     /// A round like one on the leaderboards. It counts if its traffic is that of this week.
     pub fn begin_same(&mut self, setup: MatchSetup, week: Option<identity::boards::Week>, car: CarKind) {
-        match week {
-            Some(week) => self.begin_week(setup, week, car, false),
-            None => self.begin(setup, car, false),
-        }
+        self.start(setup, week, car, false, true);
         self.same = Some(car);
         self.fixed_start = self.intro().is_some();
     }
@@ -538,7 +544,7 @@ impl Game {
     pub fn begin_daily(&mut self, d: daily::Daily, week: Option<identity::boards::Week>, bot: bool) {
         let set = d.setup();
         let seed = week.unwrap_or(d.made_up()).seed(set.road, set.mode, set.density as u8);
-        self.start(MatchSetup { seed, ..set }, week, d.card.car, bot);
+        self.start(MatchSetup { seed, ..set }, week, d.card.car, bot, true);
         self.daily = (!bot).then_some(d);
         // Also with the traffic from the date: everybody starts in the same world.
         self.fixed_start = self.intro().is_some();
@@ -547,9 +553,10 @@ impl Game {
     /// Shows a round that somebody else drove.
     pub fn watch(&mut self, round: &sim::Recording, who: String) {
         let s = round.setup;
-        self.start(MatchSetup::of(&s), None, s.car, false);
+        self.start(MatchSetup::of(&s), None, s.car, false, true);
         // From the start of the countdown, like the round itself.
         self.restart(s.car);
+        self.world.set_tires(s.tires);
         self.recorder = None;
         self.watching = Some(Watching { who, inputs: round.inputs() });
     }
@@ -563,7 +570,7 @@ impl Game {
         self.watching.as_ref().map(|w| &*w.who)
     }
 
-    fn start(&mut self, setup: MatchSetup, week: Option<identity::boards::Week>, car: CarKind, bot: bool) {
+    fn start(&mut self, setup: MatchSetup, week: Option<identity::boards::Week>, car: CarKind, bot: bool, given: bool) {
         let setup = setup.tidy();
         let density = setup.density.min(SPACINGS.len() - 1);
         self.mode = setup.mode;
@@ -576,7 +583,7 @@ impl Game {
         self.density = density;
         (self.week, self.daily, self.same) = (week, None, None);
         (self.seen, self.encore) = (false, false);
-        self.bot = bot;
+        (self.bot, self.given) = (bot, given);
         self.backdrop = bot;
         self.restart(car);
         // Only the first time: nobody wants to watch it again after a restart.
@@ -949,6 +956,7 @@ fn main() -> AppExit {
                 .before(scene::Draw),
         )
         .add_systems(Last, (film::put_back, glide::put_back))
+        .add_systems(PreUpdate, know_tires)
         .add_systems(PreUpdate, binds::Labels::learn.after(bevy::input::InputSystems))
         .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw), keep_recording.after(advance)));
     if !automated || flag("--page") {
@@ -1045,6 +1053,23 @@ fn change_cars(menu: &menu::Menu, controls: &input::Controls, settings: &mut Set
         && me.car != own
     {
         requests.write(net::Request::SetCar(own));
+    }
+}
+
+/// What the player has picked for each of their cars counts from the next round on. At a meet nothing is at stake, so it does
+/// at once. In a match the server says what is on: see `net::receive`.
+fn know_tires(settings: Res<Settings>, mut game: ResMut<Game>) {
+    if settings.is_changed() {
+        for car in CarKind::GARAGE {
+            let tires = tuning::tires(car, settings.looks.of(car));
+            if game.fits[usize::from(car.index())] != tires {
+                game.fits[usize::from(car.index())] = tires;
+            }
+        }
+    }
+    let now = game.fits[usize::from(game.world.own_kind().index())];
+    if game.world.is_meet() && !game.world.is_guided() && !game.backdrop && game.world.tires() != now {
+        game.world.set_tires(now);
     }
 }
 
@@ -1503,7 +1528,8 @@ fn advance(
                             if settings.daily.finish(d.day, ticks) {
                                 game.purse.today();
                             }
-                        } else {
+                        } else if game.world.tires() == sim::Tires::Street {
+                            // Their own best goes by the usual tires, as the leaderboards do.
                             game.mark = Some(results::Mark { before: settings.bests.get(kind), older: settings.bests.older(kind) });
                             settings.bests.note(kind, ticks);
                         }
@@ -1633,6 +1659,7 @@ mod tests {
             .insert_resource(Game::new(default(), default(), false))
             .add_systems(Update, (advance, keep_recording).chain());
         let setup = MatchSetup { mode: Mode::Race, road: Road::CoastBends, seed: 6, density: 1, harm: default(), weather: sim::Forecast::Rain, ..default() };
+        app.world_mut().resource_mut::<Game>().fits = [sim::Tires::OffRoad; CarKind::EVERY.len()];
         app.world_mut().resource_mut::<Game>().begin(setup, CarKind::Pickup, false);
         for i in 0..30_000 {
             let mut game = app.world_mut().resource_mut::<Game>();
@@ -1650,7 +1677,7 @@ mod tests {
         let data = std::fs::read(&file).expect("the round ends and is saved");
         std::fs::remove_file(file).unwrap();
         let (who, recording) = identity::open_recording(&data).unwrap();
-        assert!(who == id && recording.helped);
+        assert!(who == id && recording.helped && recording.setup.tires == sim::Tires::OffRoad);
         assert_eq!(recording.check(), Ok(()));
         assert_eq!(recording.replay(), Ok(recording.claim));
 
@@ -1663,6 +1690,31 @@ mod tests {
         assert!(game.recorder.is_some());
         game.line_up(2);
         assert!(game.recorder.is_none(), "a match");
+    }
+
+    /// What somebody drives on goes into the round, and one from the leaderboards has the usual ones.
+    #[test]
+    fn each_car_drives_on_the_tires_picked_for_it() {
+        use sim::Tires;
+        let car = CarKind::Pickup;
+        let mut settings = Settings { car, server: "somewhere".into(), weekly: true, ..default() };
+        let slick = tuning::Tune { tires: Tires::Slick.index(), ..default() };
+        settings.looks.put(car, settings.looks.of(car).tuned(slick));
+        let why = boards::Boards::new(None, None).verdict(&settings, false).unwrap_err();
+        assert!(why.contains("street tires"), "said before the start: {why}");
+        let mut app = App::new();
+        app.insert_resource(settings).insert_resource(Game::new(default(), default(), false)).add_systems(Update, know_tires);
+        app.update();
+        let mut game = app.world_mut().resource_mut::<Game>();
+        let setup = MatchSetup { mode: Mode::Race, ..default() };
+        game.begin(setup, car, false);
+        assert_eq!(game.world.tires(), Tires::Slick);
+        game.restart(car);
+        assert_eq!(game.world.tires(), Tires::Slick, "and again");
+        game.begin(setup, CarKind::Coupe, false);
+        assert_eq!(game.world.tires(), Tires::Street, "each car has its own");
+        game.begin_same(setup, None, car);
+        assert_eq!(game.world.tires(), Tires::Street, "as on the board");
     }
 
     #[test]

@@ -452,6 +452,8 @@ pub fn sells(slot: Slot, part: u8) -> Option<&'static Item> {
 /// What `Tune` is called in the settings file.
 const HEIGHTS: [&str; 3] = ["", "tune_low", "tune_slammed"];
 const CAMBERS: [&str; 3] = ["", "tune_leans", "tune_leans_lots"];
+/// In the order of `sim::Tires`.
+const TIRES: [&str; 4] = ["", "tires_slick", "tires_drift", "tires_offroad"];
 
 const WORN: usize = 15;
 /// The size of a `Wear` on the network: those shelves that every version of the game knows, and
@@ -461,7 +463,7 @@ pub const LATER: usize = WORN - BYTES;
 
 /// What a car, a ball and a horn have on: for each shelf 0 for the usual, or the place of
 /// the item there plus one. And the paint that they mixed last, which stays there while they have on another, and how the car
-/// stands, which costs nothing and is on no shelf.
+/// stands and what it is on, which costs nothing and is on no shelf.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Wear([u8; WORN], Option<Rgb>, Tune);
 
@@ -629,7 +631,7 @@ impl Wear {
 
     /// For the settings file.
     pub fn to_text(self) -> String {
-        let stands = [HEIGHTS[usize::from(self.2.height)], CAMBERS[usize::from(self.2.camber)]].into_iter().filter(|key| !key.is_empty());
+        let stands = [HEIGHTS[usize::from(self.2.height)], CAMBERS[usize::from(self.2.camber)], TIRES[self.2.tires() as usize]].into_iter().filter(|key| !key.is_empty());
         let keys = Shelf::WORN.iter().filter_map(|s| self.on(*s)).map(|i| i.key.to_string());
         keys.chain(self.1.map(|c| format!("mix_{c:06X}"))).chain(stands.map(String::from)).collect::<Vec<_>>().join(" ")
     }
@@ -641,8 +643,8 @@ impl Wear {
             it.put(item.shelf(), Some(item));
         }
         it.1 = text.split_whitespace().find_map(read_mix);
-        let step = |keys: [&str; 3]| (1..keys.len()).rfind(|i| text.split_whitespace().any(|k| k == keys[*i])).unwrap_or(0) as u8;
-        it.tuned(Tune { height: step(HEIGHTS), camber: step(CAMBERS) })
+        let step = |keys: &[&str]| (1..keys.len()).rfind(|i| text.split_whitespace().any(|k| k == keys[*i])).unwrap_or(0) as u8;
+        it.tuned(Tune { height: step(&HEIGHTS), camber: step(&CAMBERS), tires: step(&TIRES) })
     }
 }
 

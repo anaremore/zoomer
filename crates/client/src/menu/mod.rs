@@ -57,6 +57,7 @@ use crate::{
 use crate::voice::{NO_MIC, Voice};
 use goods::Filter;
 use pages::View;
+use crate::tread::Topic;
 pub use ui::{INK, microphone, signal_bars, signal_ink};
 use ui::{El, Fonts, Live, Spot};
 
@@ -218,6 +219,7 @@ pub enum Id {
     Emote(usize),
     /// Leads to the page about how the car stands, and what there is on it.
     OpenTuning,
+    Tires,
     Height,
     Camber,
     Stock,
@@ -481,7 +483,7 @@ impl Page {
             Page::Records => menu.record.unwrap_or(if items.contains(&Id::Kind) { Id::Kind } else { Id::Crowd }),
             Page::Driver => Id::Preset,
             Page::Emotes => Id::Emote(0),
-            Page::Tuning => [Id::Height, Id::Camber, Id::Car].into_iter().find(|i| items.contains(i)).unwrap_or(Id::Back),
+            Page::Tuning => [Id::Tires, Id::Car].into_iter().find(|i| items.contains(i)).unwrap_or(Id::Back),
             Page::Shop => Id::Aisle(menu.aisle),
             Page::Hello => Id::Name,
             Page::Door if items.contains(&Id::Rejoin) => Id::Rejoin,
@@ -711,8 +713,8 @@ pub struct Menu {
     /// The page has the film of the course, or the car on its turntable. They cost as much as
     /// another view of the road, so nobody films what nobody sees.
     pub shows: Shows,
-    /// The page about tuning shows how far the wheels lean, and not how low the car is.
-    leans: bool,
+    /// What the page about tuning shows.
+    topic: Topic,
     last_status: Status,
     /// Whether that was in a game of our own.
     last_alone: bool,
@@ -790,7 +792,7 @@ impl Menu {
             pressed: None,
             drawn: None,
             shows: Shows::default(),
-            leans: false,
+            topic: Topic::Tires,
             last_status: Status::Offline,
             last_alone: false,
             broke: false,
@@ -1670,7 +1672,7 @@ impl Ctx<'_> {
                 let at = all.iter().position(|c| c == it).unwrap_or(0) as i32;
                 *it = all[(at + by).rem_euclid(all.len() as i32) as usize];
             }
-            Id::Height | Id::Camber => self.tune(id, by),
+            Id::Tires | Id::Height | Id::Camber => self.tune(id, by),
             Id::Hidden => self.settings.hidden ^= true,
             Id::Notices => self.settings.friend_notices ^= true,
             Id::Updates => self.settings.updates ^= true,
@@ -1895,7 +1897,7 @@ impl Ctx<'_> {
             }
             Id::OpenEmotes => self.open_layer(Layer::Emotes),
             Id::OpenTuning => {
-                self.menu.leans = false;
+                self.menu.topic = Topic::Tires;
                 self.open_layer(Layer::Tuning);
             }
             Id::Stock => self.stock(),
@@ -3175,8 +3177,8 @@ pub fn draw(
         return;
     };
     // The other rows of that page leave the picture as it is.
-    if let Some(leans) = menu.focus.filter(|f| matches!(f, Id::Height | Id::Camber)).map(|f| f == Id::Camber).filter(|l| *l != menu.leans) {
-        menu.leans = leans;
+    if let Some(topic) = menu.focus.and_then(Topic::of).filter(|t| *t != menu.topic) {
+        menu.topic = topic;
     }
     let (all, fit) = list(Some(page), &menu, &session, &boards, &friends);
     menu.scroll = menu.scroll.min(all.len().saturating_sub(fit));

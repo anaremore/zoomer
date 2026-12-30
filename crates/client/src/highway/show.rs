@@ -63,10 +63,12 @@ impl Wreck {
     /// before it in a match, which start anywhere and so are nothing to compare with those alone.
     pub fn new(w: &sim::World, settings: &mut Settings, counts: bool, best: Option<u32>) -> Self {
         let points = w.points();
-        let before = counts.then_some(best.unwrap_or(settings.cut_up_best));
+        // Their own best goes by the usual tires, as the leaderboards do. In a match all are among themselves.
+        let ranks = counts && (best.is_some() || w.tires() == sim::Tires::Street);
+        let before = ranks.then_some(best.unwrap_or(settings.cut_up_best));
         let style = if counts { points / STYLE } else { 0 };
         if counts {
-            if best.is_none() {
+            if ranks && best.is_none() {
                 settings.cut_up_best = settings.cut_up_best.max(points);
             }
             settings.style_points = settings.style_points.saturating_add(style);
@@ -377,6 +379,7 @@ pub fn report(game: &Game, session: &Session, settings: &Settings, boards: &Boar
     let pick = if wreck.truck { 2 } else { [0, 1, 3, 4][wreck.points as usize % 4] };
     let (new, compared) = match wreck.before {
         _ if game.is_watching() => (false, format!("{}'s run", game.shows().unwrap_or("Somebody"))),
+        None if !game.helped && w.tires() != sim::Tires::Street => (false, "Not on street tires".into()),
         None => (false, "The computer drove".into()),
         Some(0) => (true, "Your first run".into()),
         Some(best) if wreck.points > best => (true, format!("{} better", thousands(wreck.points - best))),

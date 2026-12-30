@@ -646,6 +646,11 @@ fn receive(
             screen.set(Screen::Playing);
         }
     }
+    // Until play begins that may still change, once the server has heard which car it is about.
+    if session.status == Status::Playing && game.world.is_guided() && game.world.tires() != online.0.tires() {
+        let tires = online.0.tires();
+        game.world.set_tires(tires);
+    }
     // They were heard counting from the very start of the road.
     session.base = 0;
     session.rebase(&game.world);
