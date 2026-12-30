@@ -286,10 +286,13 @@ pub fn front_posts(cabin: Cabin, body: &Shape) -> Option<(Shape, Shape)> {
         Make::Lowrider(_) => (0.15, (low.0 - crew::LOWER, low.1), (high.0 - crew::LOWER, high.1)),
         _ => (0.20, low, high),
     };
+    // Those of the truck go through its posts, and stay.
+    let ahead = Vec3::Z * (cabin.kind.spec().half_length - 1.2);
+    let arm = |p: Vec3| cabin.kind == CarKind::Truck && bodywork::CAB_ARMS.iter().any(|arm| off((p + ahead).with_x(p.x.abs()), *arm) < 0.022);
     Some(body.split(|p| {
         let t = (p.y - low.0) / (high.0 - low.0);
         let z = p.z - (low.1 + (high.1 - low.1) * t);
-        cabin.make == Make::Wagon && p.y > high.0 + 0.03 || p.y > low.0 - 0.025 && p.y < high.0 - 0.045 && (-0.06..deep).contains(&z) && p.x.abs() > 0.45 && p.x.abs() < out
+        cabin.make == Make::Wagon && p.y > high.0 + 0.03 || p.y > low.0 - 0.025 && p.y < high.0 - 0.045 && (-0.06..deep).contains(&z) && p.x.abs() > 0.45 && p.x.abs() < out && !arm(p)
     }))
 }
 
@@ -673,8 +676,8 @@ pub fn room(kind: CarKind) -> (f32, f32, f32, f32) {
     match kind {
         CarKind::Truck => (1.1, 1.74, 2.95, 1.0),
         CarKind::Van => (0.5, 1.17, 2.2, 0.92),
-        CarKind::Woodie => (0.36, 1.03, 1.66, 0.86),
-        _ => (0.3, 0.88, 1.38, 0.8),
+        CarKind::Woodie => (0.36, 1.03, 1.63, 0.86),
+        _ => (0.3, 0.88, 1.36, 0.8),
     }
 }
 

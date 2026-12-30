@@ -416,6 +416,12 @@ impl Top {
             || (0..4).contains(&(side - SIDE_STEPS as i32))
     }
 
+    /// Where its posts stand along the car: at both ends, and between the windows.
+    pub fn feet(&self) -> Vec<f32> {
+        let (_, front, back) = self.low;
+        [front, back].into_iter().chain(self.posts.iter().map(|share| back + (front - back) * share)).collect()
+    }
+
     /// How high the posts begin and end, between a shoulder and a roof that high: they reach a little into both.
     pub fn ends(y: (f32, f32)) -> (f32, f32) {
         (y.0 - 0.02, y.1 - 0.05)
@@ -735,13 +741,6 @@ pub fn coupe(paint: Rgb) -> Shape {
 pub fn coupe_pillars(m: &mut Shape, paint: Rgb) {
     let mut half = Shape::new();
     coupe_top().above(&mut half, paint);
-    // Streaks of sky on glass that is otherwise clear.
-    half.glowing();
-    let (a, b) = (v(0.0, 0.80, -0.56), v(0.0, 1.21, 0.06));
-    for (x, wide) in [(0.30, 0.10), (0.47, 0.035)] {
-        let p = |t: f32, x: f32| a + (b - a) * t + v(x - t * 0.16, 0.006, -0.012);
-        half.quad(p(0.55, x), p(0.55, x + wide), p(1.0, x + wide), p(1.0, x), 0xFFD9A8);
-    }
     half.mirrored();
     m.add(&half, Transform::IDENTITY);
 }
@@ -972,6 +971,9 @@ pub const CAB: Hull = Hull {
     bed: None,
 };
 
+/// What holds the mirrors of the truck, on the right, from the middle of its cab.
+pub const CAB_ARMS: [(Vec3, Vec3); 2] = [(Vec3::new(1.08, 1.99, -0.82), Vec3::new(1.34, 2.15, -0.88)), (Vec3::new(1.08, 2.62, -0.82), Vec3::new(1.34, 2.63, -0.88))];
+
 /// A truck with a sleeper cab and a ribbed trailer that says who it works for.
 pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     let (w, h, l) = (1.25, 3.8, 7.5);
@@ -989,8 +991,8 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     CAB.band(&mut cab, (1.26, 1.34), 0.014, |z| z.abs() < 0.85, stripe);
     lamp(&mut cab, v(0.86, 0.98, -1.19), 0.12, true, LAMP);
     housing(&mut cab, v(1.38, 2.39, -0.86), CAB_MIRROR, 0.12, SEAL);
-    for (from, y) in [(1.99, 2.15), (2.62, 2.63)] {
-        cab.bar(v(1.08, from, -0.82), v(1.34, y, -0.88), 0.018, 4, SEAL);
+    for (from, to) in CAB_ARMS {
+        cab.bar(from, to, 0.018, 4, SEAL);
     }
     cab.mirrored();
     cab.cube(v(0.0, 1.22, -1.2), v(1.3, 0.62, 0.05), RUBBER);
