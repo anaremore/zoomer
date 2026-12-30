@@ -598,24 +598,18 @@ impl Seat {
         Transform::from_translation(self.hub()).with_rotation(self.rim.map_or(stands(), |rim| rim.turned(0.0)))
     }
 
-    /// What it turns on, from its middle to where that goes into something else. Others see the wheel closer to the driver
-    /// than it is for them, and lying flatter, so it bends a little on the way. It is part of a dashboard in this color.
+    /// What it turns on, straight from its middle to where that goes into something else. It is part of a dashboard in this color.
+    /// Others see the wheel closer to the driver than it is for them, and lying flatter, so it sits on this a little askew.
     fn shaft(&self, to: Vec3, shell: crate::art::Rgb) -> Shape {
-        const PARTS: usize = 8;
         const SIDES: usize = 12;
-        let from = self.stands();
-        let bend = from.transform_point(Vec3::Z * -0.25 * from.translation.distance(to));
-        let rows: Vec<Vec<Vec3>> = (0..=PARTS)
-            .map(|i| {
-                let t = i as f32 / PARTS as f32;
-                let (a, b) = (from.translation.lerp(bend, t), bend.lerp(to, t));
-                let (at, up) = (a.lerp(b, t), Vec3::X.cross(b - a).normalize());
-                (0..=SIDES).map(|k| {
-                    let (sin, cos) = (k as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
-                    at + (Vec3::X * cos + up * sin) * (0.030 + 0.006 * t)
-                }).collect()
-            })
-            .collect();
+        let from = self.hub();
+        let up = Vec3::X.cross(to - from).normalize();
+        let rows = [(from, 0.030), (to, 0.036)].map(|(at, r)| {
+            (0..=SIDES).map(|k| {
+                let (sin, cos) = (k as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+                at + (Vec3::X * cos + up * sin) * r
+            }).collect::<Vec<_>>()
+        });
         let mut m = Shape::new();
         m.indoors().skin(&rows, |_, k| Some(crate::panels::shade(shell, if (1..5).contains(&k) { 0.72 } else { 0.58 })));
         m
