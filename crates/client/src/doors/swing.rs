@@ -444,7 +444,6 @@ impl Recipe {
         let part = if self.want.left { Part::Left } else { Part::Right };
         let lost = self.damage.step(part) >= 2;
         let whole = self.damage.is_whole();
-        let size = kind.size();
         let cabin = Cabin::of(kind, color, self.club);
         let usual = if on_the_road { cabin.paint } else { paint };
         let (vacant, cards) = seat::vacant_by_doors(cabin, usual, if on_the_road { Wear::default() } else { wear });
@@ -459,7 +458,7 @@ impl Recipe {
             let bent = if whole { shape.clone() } else { wear::bent(&shape, kind, &self.damage, tires) };
             let mut it = cut(&bent, &self.door, side, &card);
             if !whole {
-                wear::hang_all(&mut it.rest, &shape, size, &self.damage);
+                wear::hang_all(&mut it.rest, &shape, kind, &self.damage);
             }
             it
         };

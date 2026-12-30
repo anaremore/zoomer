@@ -196,6 +196,7 @@ fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Ve
     let kind = stand.kind.car();
     let (half_width, height, half_length) = stand.kind.size();
     let size = Vec3::new(half_width, height, half_length);
+    let girth = wear::girth(stand.kind);
     let bay = doors::bonnet(kind).filter(|_| stand.club.is_none() && matches!(part, Part::Engine | Part::Steering)).map(|((front, back), wide, low)| Bay {
         // Close enough until it is cut out.
         hinge: Vec3::new(0.0, low + 0.12, back),
@@ -221,13 +222,18 @@ fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Ve
             _ => both(hub.2 * 0.5 + 0.46, hub.0.z + end * 0.10),
         },
         _ if part.is_tire() => vec![Site::new(Vec3::new(x * (hub.0.x.abs() + hub.2 * 0.5 + 0.44), 0.0, hub.0.z), Vec3::X * -x)],
-        Part::Left | Part::Right => vec![Site::new(Vec3::new(x * (half_width + 0.46), 0.0, 0.0), Vec3::X * -x)],
+        Part::Left | Part::Right => vec![Site::new(Vec3::new(x * (girth + 0.46), 0.0, 0.0), Vec3::X * -x)],
         Part::Engine | Part::Steering => {
             let across = here.x.clamp(-0.35, 0.35).min(half_width - 0.3);
             let mut all = vec![Site::new(Vec3::new(across, 0.0, -half_length - 0.27), Vec3::Z)];
             if let Some(b) = &bay {
-                let z = b.hinge.z + b.lip.z * 0.52;
-                all.extend([-1.0, 1.0].map(|side| Site::new(Vec3::new(side * (half_width + 0.27), 0.0, z), Vec3::X * -side)));
+                // Nobody reaches a bonnet over a long nose, and behind the front wheels there is room beside it.
+                let long = b.hinge.z + b.lip.z > 0.9 - half_length;
+                if long {
+                    all.clear();
+                }
+                let z = b.hinge.z + b.lip.z * if long { 0.38 } else { 0.52 };
+                all.extend([-1.0, 1.0].map(|side| Site::new(Vec3::new(side * (girth + 0.27), 0.0, z), Vec3::X * -side)));
             }
             all
         }
@@ -247,14 +253,14 @@ fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Ve
     // Nothing hangs off a bike, so it only gets the hammer.
     let step = if bike.is_some() && part.is_panel() { damage.step(part).min(1) } else { damage.step(part) };
     // Close enough, like the hood.
-    let piece = if part.is_panel() { over_road(places(wear::hanging(stand.kind.size(), part), stand.kind.size(), part, step), stand) } else { default() };
-    Plan { part, step, site, size, hub, bay, bike, piece, hole, room: behind.unwrap_or(0.05) }
+    let piece = if part.is_panel() { over_road(places(wear::hanging(stand.kind, part), stand.kind, part, step), stand) } else { default() };
+    Plan { part, step, site, size, girth, hub, bay, bike, piece, hole, room: behind.unwrap_or(0.05) }
 }
 
 impl Order {
     /// Takes a car to pieces, and says where some of them are.
     fn make(self) -> Kit<Shape> {
-        let (kind, size, part) = (self.stand.kind.car(), self.stand.kind.size(), self.part);
+        let (kind, part) = (self.stand.kind.car(), self.part);
         let mut whole = self.stand.shape(self.door.is_some());
         let mut damage = self.damage;
         let mut things = Vec::new();
@@ -293,15 +299,15 @@ impl Order {
             if part.is_panel() {
                 hangs.set(part, 0);
             }
-            wear::hang_all(&mut m, &whole, size, &hangs);
+            wear::hang_all(&mut m, &whole, self.stand.kind, &hangs);
             m
         });
         let mut stages: Vec<Shape> = stages.collect();
         let mut piece = None;
         if part.is_panel() && loose {
-            let (shape, hangs) = wear::loose(&whole, size, part);
+            let (shape, hangs) = wear::loose(&whole, self.stand.kind, part);
             things.push((Thing::Piece, shape));
-            piece = Some(places(hangs, size, part, self.damage.step(part)));
+            piece = Some(places(hangs, self.stand.kind, part, self.damage.step(part)));
         }
         let hooded = matches!(part, Part::Engine | Part::Steering) && self.stand.club.is_none();
         let hood = if hooded { doors::hood(&stages[0], kind) } else { None };
@@ -316,7 +322,11 @@ impl Order {
 }
 
 /// Where a loose panel is and where it goes. One that is lost lies in front of them.
-fn places(hangs: Transform, size: (f32, f32, f32), part: Part, step: u8) -> (Transform, Transform) {
+fn places(hangs: Transform, kind: sim::Kind, part: Part, step: u8) -> (Transform, Transform) {
+    if let Some((home, lies)) = wear::home(kind, part) {
+        return (if step >= 3 { lies } else { hangs }, home);
+    }
+    let size = kind.size();
     let mut to = Transform::from_translation(hangs.translation);
     let (x, end) = (part.place().0, -part.place().1.signum());
     if x == 0.0 {
@@ -374,6 +384,8 @@ fn way(job: &Job, size: Vec3, t: f32) -> (Pose, Transform) {
     let mut at = job.from.translation.lerp(to.at, share).with_y(0.0);
     let over = Vec2::new(size.x + 0.30 - at.x.abs(), size.z + 0.27 - at.z.abs());
     if over.x > 0.0 && over.y > 0.0 {
+        // Less and less, as some places are closer to it than that.
+        let over = over * ((1.0 - share) * 4.0).min(1.0);
         if over.x < over.y { at.x += over.x * at.x.signum() } else { at.z += over.y * at.z.signum() }
     }
     let far = job.from.translation.xz().distance(to.at.xz());
@@ -563,7 +575,7 @@ fn follow(
         let at_it = ease(job.walks * 0.55, job.walks + 0.06, since);
         let mut body = if since < 0.0 { job.now } else { show.body };
         if at_it < 1.0 && since >= 0.0 {
-            let (pose, place) = way(job, job.plan.size, since);
+            let (pose, place) = way(job, job.plan.size.with_x(job.plan.girth), since);
             body = (pose.blend(&body.0, at_it), Transform {
                 translation: place.translation.lerp(body.1.translation, at_it),
                 rotation: place.rotation.slerp(body.1.rotation, at_it),

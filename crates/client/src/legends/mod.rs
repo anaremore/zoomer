@@ -2,7 +2,7 @@
 //! driver with a name and a temper. The Dogleg and the Sandpiper are in `spiral::dogleg`
 //! and `rides`.
 
-mod albatross;
+pub mod albatross;
 mod balls;
 mod bogetta;
 pub mod caller;

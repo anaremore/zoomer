@@ -362,6 +362,8 @@ pub fn bonnet(kind: CarKind) -> Option<((f32, f32), f32, f32)> {
         CarKind::ShotCaller => ((-2.40, -0.76), 0.66, 0.68),
         // As wide as what is dark on it.
         CarKind::Dogleg => ((-2.08, -0.74), 0.525, 0.60),
+        // From seam to seam, on the flat of its back.
+        CarKind::Albatross => (crate::legends::albatross::BONNET, 0.38, 0.58),
         // Its round nose, between the badge and the windshield.
         CarKind::Bogetta => ((-1.30, -0.50), 0.19, 0.46),
         _ => return None,

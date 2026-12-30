@@ -80,6 +80,8 @@ pub struct Plan {
     pub site: Site,
     /// Half the width, the height and half the length of the car.
     pub size: Vec3,
+    /// Half its width without wheels that stand far out.
+    pub girth: f32,
     /// The middle of the wheel, its radius and its width.
     pub hub: (Vec3, f32, f32),
     pub bay: Option<Bay>,
@@ -244,7 +246,7 @@ pub fn stages(part: Part, step: u8) -> Vec<Option<f32>> {
 impl Plan {
     /// Where the hands are busy.
     pub fn focus(&self) -> Vec3 {
-        let (w, h, l) = (self.size.x, self.size.y, self.size.z);
+        let (w, h, l) = (self.girth, self.size.y, self.size.z);
         if let Some(b) = self.bike.filter(|_| !self.part.is_tire()) {
             let side = Vec3::new(if self.side() == 0.0 { self.site.at.x.signum() } else { self.side() }, 1.0, 1.0);
             return match self.part {

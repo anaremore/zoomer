@@ -13,7 +13,9 @@ use sim::{CarKind, Damage, Kind, Part};
 use crate::{
     Game,
     art::{Rgb, Shape, scatter},
-    bikes, fleet, rides,
+    bikes, fleet,
+    legends::albatross,
+    rides,
     rough::crew,
     scene::{CHROME, DARK, Look, PlayerCar, TrafficBody},
     shop::Wear,
@@ -107,7 +109,7 @@ fn crumple(p: Vec3) -> Vec3 {
 /// The same car after what it has been through. `(half width, height, half length)`.
 pub fn batter(whole: &Shape, kind: Kind, damage: &Damage, tires: bool) -> Shape {
     let mut m = bent(whole, kind, damage, tires);
-    hang_all(&mut m, whole, kind.size(), damage);
+    hang_all(&mut m, whole, kind, damage);
     m
 }
 
@@ -124,13 +126,39 @@ fn waist(whole: &Shape, (w, h, l): (f32, f32, f32)) -> f32 {
 }
 
 /// What came loose, but not off.
-pub fn hang_all(m: &mut Shape, whole: &Shape, size: (f32, f32, f32), damage: &Damage) {
+pub fn hang_all(m: &mut Shape, whole: &Shape, kind: Kind, damage: &Damage) {
+    let size = kind.size();
+    if let Some(places) = own_places(kind) {
+        for panel in Part::PANELS.into_iter().filter(|p| damage.step(*p) == 2) {
+            if let Some([_, hangs, _]) = places(panel) {
+                m.add(&albatross::take_off(&mut whole.clone(), panel, BARE), hangs);
+            }
+        }
+        return;
+    }
     let (side, (_, h, l)) = (waist(whole, size), size);
     let half = Vec3::new(side, h, l);
     // Bikes have nothing that hangs loose.
     for panel in Part::PANELS.into_iter().filter(|p| damage.step(*p) == 2 && !is_slim(size)) {
         hang(m, panel, (side, h, l), whole.paint_at(|p| belongs(panel, p / half, false) > 0.6));
     }
+}
+
+/// For a car that loses parts of its own instead of bumpers and doors: where each belongs, how it hangs, and how it lies on the road.
+type Places = fn(Part) -> Option<[Transform; 3]>;
+
+fn own_places(kind: Kind) -> Option<Places> {
+    (kind.car() == CarKind::Albatross).then_some(albatross::places as Places)
+}
+
+/// Whether what hangs there touches the road. A bumper does.
+pub fn drags(kind: CarKind, part: Part) -> bool {
+    kind != CarKind::Albatross || part != Part::Tail
+}
+
+/// Half the width of a car where people stand beside it. The wheels of some are far out.
+pub fn girth(kind: Kind) -> f32 {
+    if kind.car() == CarKind::Albatross { 0.62 } else { kind.size().0 }
 }
 
 /// The same without what hangs from it.
@@ -149,7 +177,13 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
     let half = Vec3::new(side, h, l);
     // Long vehicles have large panels, and nobody needs more detail in those.
     let size = (l * 0.1).clamp(0.22, 0.6);
-    let fine = whole.refined(size);
+    // What came off is not there to be bent.
+    let own = own_places(kind).is_some();
+    let mut left = whole.clone();
+    for panel in Part::PANELS.into_iter().filter(|p| own && damage.step(*p) >= 2) {
+        albatross::take_off(&mut left, panel, BARE);
+    }
+    let fine = left.refined(size);
     // Dents are larger than the pieces, or stripes would be pushed through the metal they are on.
     let dents = (0.55 / size).min(2.4);
     let bent: Vec<(Part, u8)> =
@@ -160,6 +194,8 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
         let mut to = p;
         for &(panel, step) in &bent {
             let much = belongs(panel, at, slim) * dial.map_or(1.0, |d| smooth(0.08, 0.20, p.distance(d))) * posts.as_ref().map_or(1.0, |it| it.spare(p));
+            // Its long tail has a pack under it that stays where it is, so there is not much room for a dent.
+            let much = if own { much * (1.0 - albatross::stays(p)) * if panel == Part::Tail { 0.3 } else { 1.0 } } else { much };
             if much <= 0.0 {
                 continue;
             }
@@ -193,7 +229,7 @@ pub fn eased(whole: &Shape, kind: Kind, damage: &Damage, tires: bool, ease: Opti
         // Nothing is behind a door that stands open, either.
         let bare = |panel: Part, step: u8| step == 3 || step == 2 && !slim && matches!(panel, Part::Left | Part::Right);
         let gone = |(panel, step): &(Part, u8)| bare(*panel, *step) && belongs(*panel, p / half, slim) > 0.45;
-        bent.iter().any(gone).then_some(BARE)
+        (!own && bent.iter().any(gone)).then_some(BARE)
     });
     m
 }
@@ -205,15 +241,25 @@ fn hang(m: &mut Shape, panel: Part, size: (f32, f32, f32), paint: [f32; 4]) {
 }
 
 /// What hangs from a car, for whoever puts it back, and where it hangs.
-pub fn loose(whole: &Shape, size: (f32, f32, f32), panel: Part) -> (Shape, Transform) {
+pub fn loose(whole: &Shape, kind: Kind, panel: Part) -> (Shape, Transform) {
+    if let Some([_, hangs, _]) = own_places(kind).and_then(|p| p(panel)) {
+        return (albatross::take_off(&mut whole.clone(), panel, BARE), hangs);
+    }
+    let size = kind.size();
     let (side, (_, h, l)) = (waist(whole, size), size);
     let half = Vec3::new(side, h, l);
     piece(panel, (side, h, l), whole.paint_at(|p| belongs(panel, p / half, is_slim(size)) > 0.6))
 }
 
 /// About where it hangs, for whoever can't wait for the shape.
-pub fn hanging(size: (f32, f32, f32), panel: Part) -> Transform {
-    piece(panel, size, [0.0; 4]).1
+pub fn hanging(kind: Kind, panel: Part) -> Transform {
+    own_places(kind).and_then(|p| Some(p(panel)?[1])).unwrap_or_else(|| piece(panel, kind.size(), [0.0; 4]).1)
+}
+
+/// Where a part of its own belongs, and how it lies on the road.
+pub fn home(kind: Kind, panel: Part) -> Option<(Transform, Transform)> {
+    let [home, _, lies] = own_places(kind)?(panel)?;
+    Some((home, lies))
 }
 
 fn piece(panel: Part, (w, h, l): (f32, f32, f32), paint: [f32; 4]) -> (Shape, Transform) {
@@ -394,6 +440,10 @@ pub fn spot(kind: CarKind, part: Part) -> Vec3 {
             Part::Left | Part::Right => b.side * side,
             _ => Vec3::new(0.0, 0.15, if z > 0.0 { make.fit.front.1 } else { make.rear.0 }),
         };
+    }
+    if (kind, part) == (CarKind::Albatross, Part::Engine) {
+        // It is far behind the nose. From beside the front seam of the bonnet one can just reach it, by the rules.
+        return Vec3::new(0.0, 0.85, albatross::BONNET.0);
     }
     let y = if part.is_tire() { 0.15 } else { (spec.height * 0.55).min(1.2) };
     Vec3::new(x * spec.half_width, y, -z * spec.half_length * if part == Part::Engine { 0.8 } else { 1.0 })

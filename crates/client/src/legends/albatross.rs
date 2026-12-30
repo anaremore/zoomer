@@ -2,7 +2,10 @@
 //! flats, as long as a bus. An albatross is three under par, hence the number on its fin.
 
 use super::*;
+use sim::Part;
+
 use crate::{
+    art::Facet,
     bodywork::{lamp, mirror},
     scene::{ACCENT, DARK, LAMP, PAINT, TAIL},
     tires::tire,
@@ -64,6 +67,111 @@ fn wheel(radius: f32, width: f32, side: f32) -> Shape {
         it.lathe(v(x * r, w * 1.08, 0.0), &[(r * 0.10, 0.0), (r * 0.09, 0.02), (0.0, 0.021)], 8, |_| DARK);
     }
     upright(&it, side)
+}
+
+/// Where its bonnet begins and ends.
+pub const BONNET: (f32, f32) = (-2.6, -1.0);
+/// Where its nose comes off: there the second color begins.
+const NOSE: f32 = -4.12;
+const PIPE: Vec3 = Vec3::new(0.0, 0.58, 4.50);
+/// The panel beside the driver, on the right side.
+const SIDE: (Vec3, Vec3) = (Vec3::new(0.30, 0.24, -0.80), Vec3::new(0.70, 0.74, 0.95));
+
+fn pipe() -> Shape {
+    let mut pipe = Shape::new();
+    pipe.lathe(Vec3::ZERO, &[(0.26, -0.12), (0.25, 0.10), (0.215, 0.10), (0.18, -0.10)], 20, |i| if i < 2 { CHROME } else { 0x3B3156 });
+    pipe.glowing().lathe(Vec3::ZERO, &[(0.19, -0.06), (0.11, -0.05), (0.0, -0.05)], 20, |i| if i == 0 { 0xF58B3C } else { 0xFFDFA0 });
+    let mut it = Shape::new();
+    it.add(&pipe, Transform::from_rotation(Quat::from_rotation_x(PI / 2.0)));
+    it
+}
+
+/// How the pack with the parachute and the plate on it keep their shape, 0..1, whatever happens to the tail around them.
+pub fn stays(p: Vec3) -> f32 {
+    let far = p - p.clamp(v(-0.40, 0.16, 4.28), v(0.40, 0.44, 4.62));
+    1.0 - (far.length() / 0.10).min(1.0)
+}
+
+/// Where a loose part of it belongs, how it hangs, and how it lies on the road for whoever puts it back. It has no bumpers
+/// and no doors, so it loses the tip of its nose, the panels beside the driver, and its pipe.
+pub fn places(part: Part) -> Option<[Transform; 3]> {
+    let turned = |at: Vec3, about: Vec3, turn: Quat| Transform::from_translation(about + turn * (at - about)).with_rotation(turn);
+    Some(match part {
+        Part::Nose => {
+            let at = v(0.0, 0.40, -4.30);
+            let lies = Transform::from_xyz(-0.08, 0.20, -4.74).with_rotation(Quat::from_rotation_y(1.25) * Quat::from_rotation_x(-0.30));
+            [Transform::from_translation(at), turned(at, v(0.0, 0.20, NOSE), Quat::from_rotation_x(-0.60)), lies]
+        }
+        Part::Tail => {
+            let open = turned(PIPE, v(-0.25, 0.58, 4.40), Quat::from_rotation_y(-0.55));
+            let lies = Transform::from_xyz(0.44, 0.13, 4.90).with_rotation(Quat::from_rotation_x(-PI / 2.0));
+            [Transform::from_translation(PIPE), open, lies]
+        }
+        Part::Left | Part::Right => {
+            let side = part.place().0;
+            let at = v(side * 0.60, 0.49, SIDE.0.z);
+            let hangs = Transform::from_translation(at + Vec3::X * side * 0.02).with_rotation(Quat::from_rotation_y(side * 0.34) * Quat::from_rotation_x(0.07));
+            let lies = Transform::from_translation(at + v(side * 0.16, -0.18, 0.0)).with_rotation(Quat::from_rotation_z(side * 0.20));
+            [Transform::from_translation(at), hangs, lies]
+        }
+        _ => return None,
+    })
+}
+
+/// Cuts such a part out of the car, and leaves what is behind it in `bare`. The part is as `places` has it.
+pub fn take_off(m: &mut Shape, part: Part, bare: Rgb) -> Shape {
+    let Some([home, ..]) = places(part) else { return Shape::new() };
+    let mut loose = Shape::new();
+    if part == Part::Tail {
+        let mut own = Shape::new();
+        own.add(&pipe(), home);
+        let own: Vec<_> = own.faces().collect();
+        let is_own = |f: &Facet| own.iter().any(|g| (0..3).all(|k| g.at[k].distance_squared(f.at[k]) < 1e-7));
+        m.take(is_own).iter().for_each(|f| loose.put(f));
+        // The end of the hull was never closed.
+        let mut end = Shape::new();
+        end.lathe(Vec3::ZERO, &[(0.24, 0.0), (0.0, 0.0)], 20, |_| bare);
+        m.add(&end, Transform::from_xyz(0.0, 0.57, 4.47).with_rotation(Quat::from_rotation_x(PI / 2.0)).with_scale(v(1.0, 1.0, 0.70)));
+    } else {
+        let side = part.place().0;
+        // How far in front of each of these planes everything is that comes off.
+        let planes = if part == Part::Nose {
+            vec![(Vec3::NEG_Z, -NOSE)]
+        } else {
+            let (low, high) = SIDE;
+            vec![(Vec3::X * side, low.x), (Vec3::NEG_X * side, -high.x), (Vec3::Y, low.y), (Vec3::NEG_Y, -high.y), (Vec3::Z, low.z), (Vec3::NEG_Z, -high.z)]
+        };
+        let mut all = m.take(|f| planes.iter().all(|(way, far)| f.at.iter().any(|p| p.dot(*way) > *far)));
+        for (way, far) in planes {
+            let mut within = Vec::new();
+            let mut stays = Vec::new();
+            all.iter().for_each(|f| f.cut(way, far, &mut within, &mut stays));
+            stays.iter().for_each(|f| m.put(f));
+            all = within;
+        }
+        let mut core = Shape::new();
+        for f in &all {
+            loose.put(f);
+            // Not its mouth or its name, which came off with it.
+            if crate::art::is_paint(f.colors[0]) {
+                core.put(f);
+            }
+        }
+        // Its other side, a little under the metal.
+        let middle = |p: Vec3| if part == Part::Nose { v(0.0, home.translation.y, p.z) } else { v(0.0, 0.52, p.z) };
+        loose.surface(Surface::Lit);
+        for f in &all {
+            let [a, b, c] = f.at.map(|p| p - (p - middle(p)).normalize_or_zero() * 0.02);
+            loose.tri(a, c, b, DARK);
+        }
+        core.recolor(crate::art::linear(bare, 1.0));
+        // What the nose was on is blunt.
+        let core = core.moved(|p| if part == Part::Nose { p.with_z(NOSE + (p.z - NOSE) * 0.35) } else { p });
+        core.faces().for_each(|f| m.put(&f));
+    }
+    let mut it = Shape::new();
+    it.add(&loose, Transform::from_translation(-home.translation));
+    it
 }
 
 /// The covers over the wheels, thin and long like everything on it. Each has a round opening, so that any wheel from
@@ -163,10 +271,7 @@ fn body(paint: Rgb) -> Shape {
     m.cube(v(0.0, 1.28, 4.455), v(0.035, 0.62, 0.02), beacon);
     m.surface(Surface::Lit);
     // One big pipe, still warm, and the pack with the parachute under it.
-    let mut pipe = Shape::new();
-    pipe.lathe(Vec3::ZERO, &[(0.26, -0.12), (0.25, 0.10), (0.215, 0.10), (0.18, -0.10)], 20, |i| if i < 2 { CHROME } else { 0x3B3156 });
-    pipe.glowing().lathe(Vec3::ZERO, &[(0.19, -0.06), (0.11, -0.05), (0.0, -0.05)], 20, |i| if i == 0 { 0xF58B3C } else { 0xFFDFA0 });
-    m.add(&pipe, Transform::from_xyz(0.0, 0.58, 4.50).with_rotation(Quat::from_rotation_x(PI / 2.0)));
+    m.add(&pipe(), Transform::from_translation(PIPE));
     m.cube(v(0.0, 0.30, 4.44), v(0.76, 0.24, 0.28), 0x55506E);
     for x in [-0.33, 0.33] {
         m.cube(v(x, 0.30, 4.442), v(0.05, 0.25, 0.29), ACCENT);
@@ -180,7 +285,7 @@ fn body(paint: Rgb) -> Shape {
     // The mouth: hardly one at all.
     m.surface(Surface::Lit).cube(v(0.0, 0.40, -4.56), v(0.10, 0.05, 0.06), RUBBER);
     // Seams of the long bonnet, and a badge.
-    for z in [-3.3, -1.0] {
+    for z in [BONNET.0, BONNET.1] {
         let points: Vec<Vec3> = (0..=16).map(|i| HULL.at(z, 0.42 + i as f32 / 16.0 * 0.58)).collect();
         for pair in points.windows(2) {
             for side in [-1.0, 1.0] {

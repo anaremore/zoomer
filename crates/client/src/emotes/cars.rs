@@ -459,7 +459,7 @@ impl Order {
         let mut bent = whole.clone();
         if !self.damage.is_whole() {
             bent = wear::bent(&whole, kind, &self.damage, false);
-            wear::hang_all(&mut bent, &whole, kind.size(), &self.damage);
+            wear::hang_all(&mut bent, &whole, kind, &self.damage);
         }
         let mut it = doors::boot(&bent, car)?;
         caller::sign(&mut it.lid, it.lip, self.words);

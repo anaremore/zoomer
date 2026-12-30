@@ -593,7 +593,7 @@ pub const POLISHED: f32 = 2.25;
 /// Ground that stays where it is: drawn as `Lit`, with the marks of `ground.wesl` on it.
 const GROUND: f32 = 1.04;
 
-fn is_paint(color: [f32; 4]) -> bool {
+pub fn is_paint(color: [f32; 4]) -> bool {
     color[3] == 2.0 || color[3] == MATTE || is_living(color[3])
 }
 

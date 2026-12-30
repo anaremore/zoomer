@@ -2162,7 +2162,7 @@ fn burst(
                 continue;
             }
             // Rims and loose bumpers on the road.
-            let dragging = |p: &Part| damage.step(*p) == 2 && (p.is_tire() || matches!(p, Part::Nose | Part::Tail));
+            let dragging = |p: &Part| damage.step(*p) == 2 && wear::drags(kind, *p) && (p.is_tire() || matches!(p, Part::Nose | Part::Tail));
             for part in Part::ALL.into_iter().filter(dragging) {
                 let at = wear::spot(kind, part).with_y(0.1);
                 jobs.push((place * at, 1, &look.gold, 0.09, 2.5, on * 0.55 + Vec3::Y * 2.0, 0.28, 12.0));
