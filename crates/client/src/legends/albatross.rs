@@ -5,6 +5,7 @@ use super::*;
 use crate::{
     bodywork::{lamp, mirror},
     scene::{ACCENT, DARK, LAMP, PAINT, TAIL},
+    tires::tire,
 };
 
 const SALT: Rgb = 0xF6F2E8;
@@ -54,7 +55,8 @@ pub fn make() -> Make {
 /// Polished to a mirror, with one mark to see it turn by.
 fn wheel(radius: f32, width: f32, side: f32) -> Shape {
     let (r, w) = (radius, width / 2.0);
-    let mut it = tire(radius, width, RUBBER);
+    let mut it = Shape::new();
+    tire(&mut it, r, w, None);
     it.lathe(Vec3::ZERO, &[(r * 0.72, w * 0.96), (r * 0.70, w * 1.05), (r * 0.40, w * 1.14), (0.0, w * 1.18)], 24, |i| {
         if i == 0 { 0x8E88A8 } else { CHROME }
     });

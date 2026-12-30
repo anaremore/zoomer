@@ -605,7 +605,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     // Freeway traffic: lights going somewhere better.
     let deck = &ROAD.decks()[0];
     let flowing: Vec<Mesh> = (0..4).map(|i| bodywork::saloon([0xC9C2D6, 0x5C8FB8, 0xE0B074, 0x7C8A78][i], i as u32 % 3, i as u32))
-        .map(|car| rides::rolling(car, crate::garage::turning(sim::CarKind::Sedan)).build()).collect();
+        .map(|car| rides::rolling(car, crate::tires::plainly(|| crate::garage::turning(sim::CarKind::Sedan))).build()).collect();
     let middle = stand(0.0, deck.top, (deck.from + deck.to) / 2.0, -FRAC_PI_2);
     for i in 0..14 {
         let way = if i % 2 == 0 { 1.0 } else { -1.0 };

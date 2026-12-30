@@ -11,6 +11,7 @@ use crate::{
     bikes, cargo, fleet, garage, rides,
     scene::{self, ACCENT, CHROME, DARK, PAINT},
     shop::{Make, Shelf, Wear},
+    tires::{SIDE, rolling, tire},
     tuning::{self, Sits},
 };
 
@@ -576,17 +577,6 @@ pub fn shark(p: &mut Painter) {
 
 const GOLD: Rgb = 0xE8B23A;
 
-/// The rubber from the inside over the tread to the shoulder, where the side begins.
-fn rubber(r: f32, w: f32) -> [(f32, f32); 6] {
-    [(r * 0.6, -w), (r * 0.94, -w), (r, -w * 0.72), (r, w * 0.72), (r * 0.95, w * 0.98), (r * 0.90, w * 1.02)]
-}
-
-/// The rubber, and a color for the ring on its side.
-fn tire(m: &mut Shape, r: f32, w: f32, wall: Rgb) {
-    let profile = [&rubber(r, w)[..], &[(r * 0.74, w * 1.02), (r * 0.68, w * 0.96)]].concat();
-    m.lathe(Vec3::ZERO, &profile, 24, |i| if i == 5 { wall } else { RUBBER });
-}
-
 /// As `Shape::lathe`, but not the same all around: `at` gets the row and which of the `sides` it is, and says how far out
 /// and how high that corner is.
 fn pressed(m: &mut Shape, rows: usize, sides: usize, at: impl Fn(usize, usize) -> (f32, f32), color: impl Fn(usize, usize) -> Option<Rgb>) {
@@ -604,7 +594,7 @@ pub fn whitewall(r: f32, w: f32) -> Shape {
     // Darker than elsewhere, or it would be lost beside so much white.
     const STEEL: Rgb = 0xBDB1B4;
     let mut m = Shape::new();
-    m.lathe(Vec3::ZERO, &rubber(r, w), 24, |_| RUBBER);
+    rolling(&mut m, r, w, SIDE);
     m.lathe(Vec3::ZERO, &[(r * 0.91, w * 1.0), (r * 0.87, w * 1.07), (r * 0.77, w * 1.07), (r * 0.735, w * 0.97), (r * 0.70, w * 0.90)], 24, |i| if i == 3 { RUBBER } else { PAINT });
     m.numbered(POLISHED);
     m.lathe(Vec3::ZERO, &[(r * 0.705, w * 0.88), (r * 0.695, w * 1.06), (r * 0.665, w * 1.06), (r * 0.65, w * 0.84)], 24, |_| STEEL);
@@ -625,7 +615,7 @@ pub fn whitewall(r: f32, w: f32) -> Shape {
 pub fn golden(r: f32, w: f32) -> Shape {
     const DEEP: Rgb = 0xA06A22;
     let mut m = Shape::new();
-    tire(&mut m, r, w, 0x2E2743);
+    tire(&mut m, r, w, None);
     m.numbered(POLISHED);
     m.lathe(Vec3::ZERO, &[(r * 0.79, w * 0.95), (r * 0.775, w * 1.10), (r * 0.72, w * 1.12), (r * 0.69, w * 1.00)], 24, |_| GOLD);
     m.lit();
@@ -657,7 +647,7 @@ pub fn golden(r: f32, w: f32) -> Shape {
 pub fn poke(r: f32, w: f32) -> Shape {
     const WIRES: usize = 20;
     let mut m = Shape::new();
-    tire(&mut m, r, w, 0xF7F1E3);
+    tire(&mut m, r, w, Some(0xF7F1E3));
     let out = w + r * 0.82;
     m.lathe(Vec3::ZERO, &[(r * 0.78, w * 0.95), (r * 0.76, w * 1.12), (r * 0.70, w * 1.12), (r * 0.67, w * 0.4)], 24, |i| if i == 1 { GOLD } else { CHROME });
     m.lathe(Vec3::ZERO, &[(r * 0.68, w * 0.4), (0.0, w * 0.4)], 16, |_| RUBBER);
@@ -682,7 +672,7 @@ pub fn poke(r: f32, w: f32) -> Shape {
 pub fn turbofan(r: f32, w: f32) -> Shape {
     const SIDES: usize = 36;
     let mut m = Shape::new();
-    tire(&mut m, r, w, 0x2E2743);
+    tire(&mut m, r, w, None);
     let cover = [(0.80, 0.95), (0.785, 1.07), (0.745, 1.08), (0.71, 1.02), (0.45, 1.04), (0.39, 1.09), (0.17, 1.12)];
     let at = |row: usize, i: usize| (r * cover[row].0, w * (cover[row].1 + if i % 3 == 2 && (3..5).contains(&row) { 0.10 } else { 0.0 }));
     pressed(&mut m, cover.len(), SIDES, at, |row, i| match (row, i % 3) {
@@ -714,7 +704,7 @@ pub fn turbofan(r: f32, w: f32) -> Shape {
 /// Half an orange: the rind around it, and eight pieces so full of juice that they bulge.
 pub fn citrus(r: f32, w: f32) -> Shape {
     let mut m = Shape::new();
-    m.lathe(Vec3::ZERO, &rubber(r, w), 24, |_| RUBBER);
+    rolling(&mut m, r, w, SIDE);
     let rind = [(r * 0.915, w * 0.98), (r * 0.90, w * 1.08), (r * 0.85, w * 1.13), (r * 0.80, w * 1.12), (r * 0.785, w * 1.02)];
     m.lathe(Vec3::ZERO, &rind, 24, |i| if i == 0 { 0xC9651C } else { 0xEE8A2A });
     m.lathe(Vec3::ZERO, &[(r * 0.79, w * 1.05), (r * 0.72, w * 0.99), (0.0, w * 0.97)], 24, |_| 0xFFF1D6);
@@ -742,9 +732,7 @@ pub fn donut(r: f32, w: f32) -> Shape {
     const SIDES: usize = 28;
     let mut m = Shape::new();
     // The rubber ends lower than usual, under the dough, or one could see through between them.
-    let mut side = rubber(r, w);
-    side[5] = (r * 0.89, w * 0.96);
-    m.lathe(Vec3::ZERO, &side, 24, |_| RUBBER);
+    rolling(&mut m, r, w, (0.89, 0.96));
     // Across the ring, from its outer edge at 0 over the top to the hole at PI.
     let on = |a: f32, more: f32| (r * (0.575 + a.cos() * (0.325 + more * 0.3)), w * (0.94 + a.sin() * (0.24 + more)));
     let from = m.count();
@@ -796,7 +784,7 @@ const SILVER: [Rgb; 4] = [0xEFECF0, 0xCBC8D4, 0xA6A5B9, 0x7F7F99];
 pub fn cup(r: f32, w: f32) -> Shape {
     let mut m = Shape::new();
     backed(&mut m, r, w);
-    tire(&mut m, r, w, 0x2E2743);
+    tire(&mut m, r, w, None);
     m.numbered(POLISHED);
     m.lathe(Vec3::ZERO, &[(r * 0.79, w * 0.95), (r * 0.775, w * 1.10), (r * 0.725, w * 1.10)], 24, |_| SILVER[0]);
     m.lit();
@@ -831,7 +819,7 @@ pub fn nets(r: f32, w: f32) -> Shape {
     const DEEP: Rgb = 0x9A6420;
     let mut m = Shape::new();
     backed(&mut m, r, w);
-    tire(&mut m, r, w, 0x2E2743);
+    tire(&mut m, r, w, None);
     m.numbered(POLISHED);
     m.lathe(Vec3::ZERO, &[(r * 0.79, w * 0.95), (r * 0.775, w * 1.10), (r * 0.715, w * 1.12), (r * 0.69, w * 0.96)], 24, |i| SILVER[i / 2]);
     m.lit();
@@ -866,7 +854,7 @@ pub fn nets(r: f32, w: f32) -> Shape {
 pub fn five_irons(r: f32, w: f32) -> Shape {
     let mut m = Shape::new();
     backed(&mut m, r, w);
-    tire(&mut m, r, w, 0x2E2743);
+    tire(&mut m, r, w, None);
     m.numbered(POLISHED);
     m.lathe(Vec3::ZERO, &[(r * 0.79, w * 0.95), (r * 0.775, w * 1.10), (r * 0.72, w * 1.12), (r * 0.69, w * 1.00)], 24, |i| SILVER[i / 2]);
     m.lathe(Vec3::ZERO, &[(r * 0.69, w * 1.00), (r * 0.66, w * 0.55)], 24, |_| SILVER[2]);
@@ -918,7 +906,7 @@ fn steelie(r: f32, w: f32) -> Shape {
     const STEEL: Rgb = 0x6C6D8A;
     let mut m = Shape::new();
     backed(&mut m, r, w);
-    tire(&mut m, r, w, 0x2E2743);
+    tire(&mut m, r, w, None);
     m.lathe(Vec3::ZERO, &[(r * 0.79, w * 0.95), (r * 0.775, w * 1.08), (r * 0.72, w * 1.08), (r * 0.655, w * 0.60)], 24, |i| if i < 2 { 0x8B8BA6 } else { 0x4F4D6B });
     let dish = [(0.68, 0.64), (0.565, 0.74), (0.445, 0.82), (0.36, 0.80)];
     pressed(&mut m, dish.len(), SIDES, |row, _| (r * dish[row].0, w * dish[row].1), |row, i| (row != 1 || i % 3 != 2).then_some(STEEL));
