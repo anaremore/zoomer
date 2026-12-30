@@ -181,6 +181,8 @@ pub enum Make {
     Stripes(fn(&mut Painter)),
     /// One wheel from its radius and half its width, lying down with its outside up.
     Wheels(fn(f32, f32) -> crate::art::Shape),
+    /// The same for three of them, and then the front left one, which is another.
+    WheelsButOne(fn(f32, f32) -> crate::art::Shape, fn(f32, f32) -> crate::art::Shape),
     /// Colors that take turns around the car.
     Glow(&'static [Rgb]),
     Plate(PlateLook),
@@ -239,7 +241,7 @@ impl Item {
             Make::Paint(_) | Make::Living(..) | Make::Own => Shelf::Paint,
             Make::Finish(_) => Shelf::Finish,
             Make::Stripes(_) => Shelf::Stripes,
-            Make::Wheels(_) => Shelf::Wheels,
+            Make::Wheels(_) | Make::WheelsButOne(..) => Shelf::Wheels,
             Make::Glow(_) => Shelf::Glow,
             Make::Plate(_) => Shelf::Plate,
             Make::Ball(_) => Shelf::Ball,
@@ -280,7 +282,7 @@ const fn earned(key: &'static str, name: &'static str, make: Make, blurb: &'stat
 
 /// Red is only for tail lights and hot pink only for the ball, so neither is for sale.
 /// Only add new ones after the last of their shelf: their place there is what is sent.
-pub static ITEMS: [Item; 123] = [
+pub static ITEMS: [Item; 127] = [
     item("midnight", "Midnight", 1_000, Make::Paint(0x2A2F63), "The color of the last hole of the day"),
     item("mint", "Peppermint", 1_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
     item("lilac", "Lilac", 1_500, Make::Paint(0xB99AE0), "Not pink. We checked"),
@@ -312,6 +314,10 @@ pub static ITEMS: [Item; 123] = [
     item("citrus", "Orange slices", 2_500, Make::Wheels(trim::citrus), "Freshly squeezed around every bend"),
     earned("donut", "Donuts", Make::Wheels(trim::donut), "With sprinkles. Do not lick"),
     item("poke", "Long irons", 14_000, Make::Wheels(trim::poke), "Wires that arrive before you do. Houston style, mind the curb"),
+    item("cup", "The Cup", 4_500, Make::Wheels(trim::cup), "Deep dish. The hole is further in than you think"),
+    item("nets", "Range Nets", 4_000, Make::Wheels(trim::nets), "Fine gold mesh in a polished rim. Stops balls, not stares"),
+    item("five_irons", "Five Irons", 3_000, Make::Wheels(trim::five_irons), "Classic five spokes. One for every excuse"),
+    item("hubcaps", "Three Out of Four", 1_250, Make::WheelsButOne(trim::capped, trim::uncapped), "Plain steel with hubcaps. We are still looking for the last one"),
 
     item("glow_teal", "Lagoon glow", 2_500, Make::Glow(&[0x25E0D0]), "The street lights up under you"),
     item("glow_amber", "Lantern glow", 2_500, Make::Glow(&[0xFFB52E]), "Warm, like a street cafe"),
