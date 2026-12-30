@@ -257,8 +257,10 @@ fn wider(shape: Shape, kind: CarKind, raise: &Raise) -> Shape {
     let (hull, front) = if kind == CarKind::GolfCart { (&fleet::CART_NOSE, -0.86) } else { (fleet::hull(kind).expect("a pickup has one"), fleet::hull(kind).map_or(0.0, |h| h.arches[0].0)) };
     let (r, axles) = (hull.arches[0].1, garage::axles(kind));
     shape.moved(|p| {
-        // The wall behind a front wheel.
-        if (p.z - front).abs() < r * 1.14 && (hull.sill - 1e-3..hull.axle + r + 0.06).contains(&p.y) && (p.x.abs() - hull.well(p.y)).abs() < 1e-3 {
+        // The wall behind a front wheel, and the edge of the floor below it, which goes on to both ends of the car.
+        let wall = (p.z - front).abs() < r * 1.14 && (hull.sill - 1e-3..hull.axle + r + 0.06).contains(&p.y) && (p.x.abs() - hull.well(p.y)).abs() < 1e-3;
+        let floor = (hull.sill - 1e-3..hull.sill + 0.021).contains(&p.y) && (p.x.abs() - hull.well(0.0)).abs() < 1e-3;
+        if wall || floor {
             return p - Vec3::X * p.x.signum() * raise.well;
         }
         let far = axles.iter().map(|a| p.z - a.1).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or_default();

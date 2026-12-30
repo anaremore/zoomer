@@ -317,7 +317,7 @@ platform and is never sent.
   and after a change of clothes, along with the rest of the room. Colors that somebody mixed are apart from those bytes
   (`Dyes` in `protocol/src/dye.rs`), and the server looks at them: one that nobody may have, such as the red of tail
   lights, becomes the nearest that is allowed before anybody sees it. How the car stands (`Tune`) goes with it, as small
-  numbers that the server brings back into their range. One of them is the kind of tires. The server holds on to what each
+  numbers that the server brings back into their range. It lets nobody be lifted in a car that can't. One of them is the kind of tires. The server holds on to what each
   player had when the light turned green, shows that to everybody until the round is over, and keeps no result for the
   leaderboards that was driven on other than street tires.
 - How good a connection is, for the icon in the lobby, is measured by the server alone: the game sends the time in every

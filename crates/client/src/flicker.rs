@@ -881,6 +881,10 @@ fn nothing_hangs_in_the_air() {
         for item in ITEMS.iter().filter(|i| matches!(i.shelf(), Shelf::Wheels | Shelf::Plate | Shelf::Buddy | Shelf::Bobble | Shelf::Sound)) {
             jobs.push(Box::new(move || tell(&format!("{kind:?} {}", item.key), &whole(kind, wearing(item)))));
         }
+        for item in ITEMS.iter().filter(|i| Tune::lifts(kind) && i.shelf() == Shelf::Wheels) {
+            let on = Outfit { driver: Character::default(), wear: wearing(item).wear.tuned(Tune { height: Tune::LIFTED, ..default() }) };
+            jobs.push(Box::new(move || tell(&format!("{kind:?} lifted {}", item.key), &whole(kind, on.clone()))));
+        }
     }
     for (kind, n) in [(sim::Kind::Car, rides::STYLES), (sim::Kind::Van, rides::STYLES), (sim::Kind::Truck, rides::STYLES), (sim::Kind::Taxi, 1)] {
         for style in (0..n).chain(sim::studio::PROP..sim::studio::PROP + rides::PROPS) {

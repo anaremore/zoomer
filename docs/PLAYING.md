@@ -99,7 +99,8 @@ apron a jet engine blows across the road from the left every 12 seconds. It move
   - *Slick* holds like glue on a dry road and very little on a wet or loose one.
   - *Drift* slides early, and the slide is long and easy to hold. It is slower through corners.
   - *Off-road* is for gravel, grass and rain. On dry asphalt it holds the least and rolls a little harder.
-- **Height:** Stock, Low or Slammed, which is as low as that car goes without a tire touching the metal.
+- **Height:** Stock, Low or Slammed, which is as low as that car goes without a tire touching the metal. The pickup and the golf
+  cart can also be Lifted: higher up, on bigger tires with the tread of those that you chose.
 - **Camber:** how far the wheels lean in at the top: Stock, Some or Lots.
 
 Height and camber are only for looks. The car drives the same, and the others see it.

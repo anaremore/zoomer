@@ -151,6 +151,9 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   space. What stands on the road beside a car has to take that into account. The choice travels in `Wear` as a `Tune`, and
   of height and camber `crates/sim` knows nothing. A new or changed car: `cargo test -p zoomer how_low -- --ignored --nocapture` finds its
   numbers for `fit`, and a test checks that no tire goes through the metal. `--wear "tune_slammed tune_leans_lots"` shows it.
+  Those in `Tune::lifts` can be lifted, which is the same with a car that comes down by less than nothing. `lift.rs` has their
+  larger wheels and what is under them: in one with the car where it stands still, and in seven parts that follow the wheels
+  where it drives.
 - Tires: `crates/sim/src/tires.rs` has the numbers of the four kinds. Street has to stay as it is to the last bit, or all
   leaderboards start anew. `cargo run -p sim --example handling -- tires` measures how each kind holds, and `-- slides` how long it can be
   kept sliding. A recording says which it was driven on, and the boards take only street (`Unfit::Tires`). The picture on the page is
