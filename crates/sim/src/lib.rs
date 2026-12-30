@@ -15,6 +15,7 @@ mod check;
 mod contact;
 pub mod cutup;
 mod damage;
+pub mod dirt;
 pub mod downhill;
 pub mod exact;
 mod felt;
@@ -1169,7 +1170,7 @@ impl World {
 
     /// Our place on the grid, which also says which car is ours.
     pub fn take_place(&mut self, slot: usize) {
-        (self.car.x, self.car.s) = if self.chase.is_some() { chase::grid(slot) } else if self.is_meet() { meet::grid(slot) } else { grid(slot) };
+        (self.car.x, self.car.s) = if self.chase.is_some() { chase::grid(slot) } else if self.is_meet() { meet::grid(slot) } else { self.road.grid(slot) };
         if self.mode == Mode::Golf {
             self.ball.pos.x = self.car.x;
         }
@@ -1217,6 +1218,8 @@ impl World {
             self.open_studio();
         } else if road == Road::FinalApproach {
             self.open_airport();
+        } else if road == Road::DivotDowns {
+            self.open_dirt();
         } else if road.is_meet() {
             self.open_meet();
         } else if road.coasts() {

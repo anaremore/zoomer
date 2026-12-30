@@ -135,6 +135,9 @@ pub fn skin(w: &World, x: f32, s: f32) -> Option<(Skin, bool)> {
         // The ramps are painted, and all else is stone that trucks have packed hard.
         (Road::QuarryDrop, Ground::Road) if sim::quarry::jump_at(s).is_some_and(|j| s > j.lip - j.ramp) => or(Skin::Rubber),
         (Road::QuarryDrop, Ground::Road) => Some((if hard == Skin::Rubber { Skin::Dirt } else { hard }, true)),
+        // Packed hard, it is marked by what slides over it.
+        (_, Ground::Packed) => Some((if w.weather == Weather::Ice { Skin::Ice } else { Skin::Dirt }, true)),
+        (_, Ground::Loose) => loose(Skin::Dirt),
         (Road::Downhill, Ground::Gravel) => loose(Skin::Grass),
         (Road::Downhill, _) if road.floor(x, s) > 0.02 => or(Skin::Boards),
         // Their sides slow cars down like gravel, but they are paved.

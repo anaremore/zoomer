@@ -42,7 +42,7 @@ use crate::{
     Game,
     art::{Ink, Lamp, Palette, Rgb, Shape},
     audio::Venue,
-    airport, beach, coast, country,
+    airport, beach, coast, country, dirt,
     crowd::Seat,
     fairway,
     highway, hill, lot, palace, place, quarry, rain, rough, scene,
@@ -269,6 +269,15 @@ pub fn stage(road: Road) -> Stage {
             finish: Some(airport::finish),
             ..Stage::plain()
         },
+        Road::DivotDowns => Stage {
+            look: dirt::look(),
+            music: Venue::Quarry,
+            own: f32::MIN..f32::MAX,
+            build: dirt::build,
+            finish: Some(dirt::finish),
+            gate: false,
+            ..Stage::plain()
+        },
         // Has no end, so it is laid piece by piece as one drives. See `highway`.
         Road::CutUp => Stage { own: f32::MIN..f32::MAX, finish: Some(|_| Shape::new()), gate: false, ..Stage::plain() },
     }
@@ -348,7 +357,7 @@ pub fn rumor(mut game: ResMut<Game>, mut told: Local<bool>) {
 pub fn floor(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::LongDrive | Road::CoastBends => scene::floor_at(x),
-        Road::CutUp => 0.0,
+        Road::CutUp | Road::DivotDowns => 0.0,
         Road::CarMeet => lot::floor(x, s),
         Road::Casino => lot::casino::floor(x, s),
         Road::RoughSide => rough::floor(x),

@@ -174,10 +174,12 @@ impl Rivals {
 impl World {
     /// Where the other players' cars are at step `at`, and which of them we can touch.
     pub fn see_rivals(&mut self, at: f64, rivals: &[Rival]) {
+        let (road, here) = (self.road, self.car.s);
         let r = &mut self.rivals;
         r.at = at;
         r.others.retain(|o| rivals.iter().any(|new| new.id == o.seen.id));
         for new in rivals {
+            let new = &Rival { body: Body { s: road.near(new.body.s, here), ..new.body }, ..*new };
             match r.others.iter_mut().find(|o| o.seen.id == new.id) {
                 Some(o) => {
                     o.seen = *new;
@@ -443,5 +445,25 @@ mod tests {
         };
         let (felt, missed) = (after(true), after(false));
         assert!((felt - missed).abs() < 0.3 && felt > 24.0, "{felt} {missed}");
+    }
+
+    #[test]
+    fn a_rival_a_lap_ahead_on_the_oval_is_felt() {
+        let after = |ahead: f32| {
+            let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(Road::DivotDowns);
+            w.guide(&[]);
+            while w.phase != Phase::Playing {
+                w.step(Input::default(), &mut Vec::new());
+            }
+            (w.car.speed, w.invulnerable) = (30.0, 0.0);
+            let slow = Body { s: w.car.s + 5.0 + ahead, vs: 10.0, ..w.car.body() };
+            for _ in 0..120 {
+                w.see_rivals(w.tick.into(), &[Rival { id: 1, body: Body { s: slow.s, ..slow }, kind: CarKind::Coupe, lean: 0.0, late: 0.0, solid: true }]);
+                w.step(Input::default(), &mut Vec::new());
+            }
+            w.car.speed
+        };
+        let (same, lapped) = (after(0.0), after(dirt::LAP));
+        assert!(same < 25.0 && (same - lapped).abs() < 0.1, "{same} {lapped}");
     }
 }

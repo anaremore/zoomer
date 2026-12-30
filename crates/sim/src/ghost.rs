@@ -155,7 +155,7 @@ impl World {
             return;
         }
         if self.role != Role::Guided {
-            self.come_back(grid(self.me as usize).1, events);
+            self.come_back(self.road.grid(self.me as usize).1, events);
         } else if let Some(w) = self.foot {
             self.life = Life::Ghost { since: self.tick, on: None };
             self.foot = Some(Walker { y: self.ground(w.x, w.s), ..Walker::at(w.x, w.s, w.yaw) });

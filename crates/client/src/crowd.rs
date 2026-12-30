@@ -802,7 +802,7 @@ fn watch_car(w: &World, now: &mut Moods, it: &mut Memory, dt: f32) -> bool {
 fn on_the_road(w: &World, events: impl Iterator<Item = Event>, it: &mut Memory, now: &Moods, dt: f32) -> Option<Felt> {
     let car = at(w.road, w.car.x, 0.0, w.car.s);
     let mut felt = None;
-    let start = at(w.road, 0.0, 0.0, sim::GRID);
+    let start = at(w.road, 0.0, 0.0, w.road.front_row());
     let lamps = match w.phase {
         Phase::Ready(left) if left <= COUNTDOWN => (COUNTDOWN - left) as u32 + 1,
         Phase::Playing if w.clock < 1.0 => 4,

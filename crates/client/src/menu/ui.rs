@@ -276,7 +276,7 @@ pub struct Fonts {
     /// See `dial`.
     pub wheel: Handle<Image>,
     /// By `Road::index`.
-    pub courses: [Handle<Image>; sim::Road::EVERY.len() + 6],
+    pub courses: [Handle<Image>; sim::Road::EVERY.len() + 7],
     pub rules: [Handle<Image>; protocol::Rule::EVERY.len()],
     pub logo: crate::logo::Logo,
 }

@@ -1050,7 +1050,7 @@ fn setup(
         won: images.add(drawn::won()),
         wheel: images.add(drawn::wheel(348, dial::INNER)),
         // By number, and two of those belong to no course any more: see `Road::FinalApproach`.
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "casino", "casino", "final-approach"]
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "casino", "casino", "final-approach", "quarry-drop"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
         // All of them from the start, or they would pop in when somebody has seconds to pick.
         rules: protocol::Rule::EVERY.map(|rule| assets.load(format!("embedded://zoomer/rules/{}.png", rule.key()))),

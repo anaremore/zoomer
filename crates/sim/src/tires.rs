@@ -26,7 +26,7 @@ struct Rubber {
     /// Share of the car's grip in each weather, in the order of `Weather`.
     grip: [f32; 3],
     /// Share of that on each kind of ground, in the order of `Ground`.
-    loose: [f32; 5],
+    loose: [f32; 7],
     /// Grip of the back tires, compared to what the car has there otherwise.
     back: f32,
     /// How much of what the back tires lose in a slide they keep instead. Below 0 they lose more.
@@ -61,9 +61,9 @@ impl Tires {
     fn rubber(self) -> Option<Rubber> {
         Some(match self {
             Self::Street => return None,
-            Self::Slick => Rubber { grip: [1.12, 0.66, 0.50], loose: [1.0, 0.82, 0.62, 0.56, 0.42], back: 1.0, keeps: -0.15, lets_go: 1.5, calm: 1.0, sinks: 1.25, hums: 0.0 },
-            Self::Drift => Rubber { grip: [0.95, 0.76, 0.56], loose: [1.0, 0.90, 0.76, 0.72, 0.60], back: 0.86, keeps: 0.45, lets_go: 3.5, calm: 1.6, sinks: 1.1, hums: 0.0 },
-            Self::OffRoad => Rubber { grip: [0.91, 0.91, 0.72], loose: [1.0, 0.98, 0.97, 0.97, 0.92], back: 1.0, keeps: 0.2, lets_go: 2.5, calm: 1.0, sinks: 0.45, hums: 0.12 },
+            Self::Slick => Rubber { grip: [1.12, 0.66, 0.50], loose: [1.0, 0.82, 0.62, 0.56, 0.42, 0.62, 0.49], back: 1.0, keeps: -0.15, lets_go: 1.5, calm: 1.0, sinks: 1.25, hums: 0.0 },
+            Self::Drift => Rubber { grip: [0.95, 0.76, 0.56], loose: [1.0, 0.90, 0.76, 0.72, 0.60, 0.76, 0.65], back: 0.86, keeps: 0.45, lets_go: 3.5, calm: 1.6, sinks: 1.1, hums: 0.0 },
+            Self::OffRoad => Rubber { grip: [0.91, 0.91, 0.72], loose: [1.0, 0.98, 0.97, 0.97, 0.92, 1.0, 0.95], back: 1.0, keeps: 0.2, lets_go: 2.5, calm: 1.0, sinks: 0.45, hums: 0.12 },
         })
     }
 

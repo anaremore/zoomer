@@ -82,7 +82,7 @@ fn quickest(setup: &Setup, changes_cars: bool) -> (u32, u32) {
     let (top, power, long) = (most(|c| c.boost_top_speed), most(|c| c.power), most(|c| c.half_length));
     let mut best = Best::new(cars.clone());
     let goal = if setup.mode == Mode::Golf { -long - BALL_RADIUS } else { COURSE_LENGTH };
-    let mut s = GRID + SLACK;
+    let mut s = setup.road.front_row() + SLACK;
     let steps = |time: f32| (time * TICK_RATE as f32) as u32;
     let airport = setup.road == Road::FinalApproach;
     while s < goal {

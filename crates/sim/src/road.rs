@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{COURSE_LENGTH, CarKind, GRAVITY, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, downhill, exact::Exact, meet, putt, quarry, studio, airport};
+use crate::{COURSE_LENGTH, CarKind, GRAVITY, GRID, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, dirt, downhill, exact::Exact, meet, putt, quarry, studio, airport, grid};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -41,6 +41,8 @@ pub enum Road {
     /// Across an airport, onto a runway in use: see `airport.rs`. 12 and 13 were places that are gone. Numbers are saved and
     /// sent, so nothing moves up, and nothing else gets those two.
     FinalApproach = 14,
+    /// Three laps of a dirt oval: see `dirt.rs`. Not in `EVERY` until it is finished.
+    DivotDowns,
 }
 
 /// What is under the wheels, from the best to the worst.
@@ -54,6 +56,10 @@ pub enum Ground {
     /// Gravel beside the road.
     Gravel,
     Sand,
+    /// Clay that many wheels have pressed hard. No course has this next to any of those above.
+    Packed,
+    /// Clay beside that.
+    Loose,
 }
 
 /// Start, end (m) and radius (m, positive turns right).
@@ -163,7 +169,7 @@ impl Road {
 
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
-        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino].into_iter().find(|r| r.index() == index) {
+        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino, Road::DivotDowns].into_iter().find(|r| r.index() == index) {
             return own;
         }
         Self::EVERY.into_iter().find(|r| r.index() == index).unwrap_or_default()
@@ -190,7 +196,7 @@ impl Road {
             Road::MidnightSpiral => CarKind::Dogleg,
             Road::BeachBoulevard => CarKind::Woodie,
             // None turns up here, so it is one that everybody has anyway.
-            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::CarMeet | Road::Casino | Road::FinalApproach => CarKind::Coupe,
+            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::CarMeet | Road::Casino | Road::FinalApproach | Road::DivotDowns => CarKind::Coupe,
         }
     }
 
@@ -209,6 +215,7 @@ impl Road {
             Road::CarMeet => "Fairway Mall",
             Road::Casino => "The Lucky Lie",
             Road::FinalApproach => "Final Approach",
+            Road::DivotDowns => "Divot Downs",
         }
     }
 
@@ -227,6 +234,7 @@ impl Road {
             Road::CarMeet => "Show off your car, talk and look around. Nobody wins",
             Road::Casino => "Park in front, walk in and play cards for style points",
             Road::FinalApproach => "Runway 18 is also hole 18, and a jet needs it too",
+            Road::DivotDowns => "Three laps of loose dirt, and nobody goes straight",
         }
     }
 
@@ -244,7 +252,7 @@ impl Road {
             Road::CoastBends | Road::RoughSide => 21,
             Road::BeachBoulevard => 25,
             Road::PuttPalace => putt::par(),
-            Road::CutUp | Road::CarMeet | Road::Casino => 0,
+            Road::CutUp | Road::CarMeet | Road::Casino | Road::DivotDowns => 0,
             Road::QuarryDrop => 13,
             Road::MovieStudio => 21,
             Road::Downhill => 9,
@@ -264,6 +272,7 @@ impl Road {
             Road::MovieStudio => 205.0,
             Road::Downhill => 85.0,
             Road::FinalApproach => 180.0,
+            Road::DivotDowns => 120.0,
         }
     }
 
@@ -280,6 +289,7 @@ impl Road {
             Road::MovieStudio => &studio::BENDS,
             Road::Downhill => &downhill::BENDS,
             Road::FinalApproach => &airport::BENDS,
+            Road::DivotDowns => &dirt::BENDS,
         };
         let s = self.lap(s);
         for &(start, end, radius) in bends {
@@ -293,7 +303,7 @@ impl Road {
 
     fn climbs(self) -> &'static [Climb] {
         match self {
-            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace | Road::MovieStudio | Road::CarMeet | Road::Casino | Road::FinalApproach => &[],
+            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace | Road::MovieStudio | Road::CarMeet | Road::Casino | Road::FinalApproach | Road::DivotDowns => &[],
             Road::MidnightSpiral => &SPIRAL_CLIMBS,
             Road::CutUp => &HIGHWAY_CLIMBS,
             Road::QuarryDrop => &quarry::CLIMBS,
@@ -301,9 +311,30 @@ impl Road {
         }
     }
 
-    /// The endless road starts over after every lap.
+    /// The endless road starts over after every lap, and so does the oval.
     fn lap(self, s: f32) -> f32 {
-        if self == Road::CutUp { s.wrapped(LAP) } else { s }
+        match self {
+            Road::CutUp => s.wrapped(LAP),
+            Road::DivotDowns => s.wrapped(dirt::LAP),
+            _ => s,
+        }
+    }
+
+    /// Where something at `s` is as seen from `to`. The same nearly everywhere, but whoever is a lap ahead on the oval may be
+    /// right beside us.
+    pub fn near(self, s: f32, to: f32) -> f32 {
+        if self == Road::DivotDowns { dirt::near(s, to) } else { s }
+    }
+
+    /// Where the front row of the grid is.
+    pub fn front_row(self) -> f32 {
+        if self == Road::DivotDowns { dirt::GRID } else { GRID }
+    }
+
+    /// `grid` on this road.
+    pub fn grid(self, slot: usize) -> (f32, f32) {
+        let (x, s) = grid(slot);
+        (x, if self == Road::DivotDowns { s - GRID + dirt::GRID } else { s })
     }
 
     /// Nothing gets any further than this.
@@ -492,6 +523,9 @@ impl Road {
         if self == Road::FinalApproach {
             return airport::ground(x, s);
         }
+        if self == Road::DivotDowns {
+            return dirt::ground(x, s);
+        }
         // Felt holds a tire as well as a road does.
         if x.abs() <= SHOULDER || self == Road::PuttPalace || self.is_meet() {
             return Ground::Road;
@@ -578,17 +612,21 @@ impl Ground {
             Ground::Snow => 0.84,
             Ground::Gravel => 0.8,
             Ground::Sand => 0.66,
+            Ground::Packed => 0.8,
+            Ground::Loose => 0.68,
         }
     }
 
     /// How hard it slows down a car at this speed, m/s^2.
     pub fn drag(self, speed: f32) -> f32 {
         match self {
-            Ground::Road | Ground::Snow => 0.0,
+            Ground::Road | Ground::Snow | Ground::Packed => 0.0,
             // They rattle and give.
             Ground::Planks => (speed - 45.0).max(0.0) * 0.12,
             Ground::Gravel => (speed - 18.0).max(0.0) * 1.2,
             Ground::Sand => (speed - 13.0).max(0.0) * 1.7,
+            // It takes something to push it aside, but nobody gets stuck.
+            Ground::Loose => 0.5,
         }
     }
 }

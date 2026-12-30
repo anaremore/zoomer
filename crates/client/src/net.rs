@@ -283,6 +283,8 @@ pub struct Remote {
     pub ride: u32,
     /// What is broken on their car.
     pub damage: sim::Damage,
+    /// How far they have really come, over all laps. On the oval `car` is on the lap that brings them closest to us.
+    pub gone: f32,
     pub ball: sim::Vec3,
     pub ball_speed: f32,
     /// We can hit their ball.
@@ -658,7 +660,10 @@ fn receive(
         let here = game.world.car.s;
         session.remotes.retain(|r| (r.car.s - here).abs() < IN_SIGHT);
     }
+    let (road, here) = (game.world.road, game.world.car.s);
     for r in &mut session.remotes {
+        r.gone = r.car.s;
+        r.car.s = road.near(r.car.s, here);
         // Where our own shove has already put them.
         let off = game.world.rival_offset(r.id);
         r.solid = off.is_some();

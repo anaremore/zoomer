@@ -604,6 +604,32 @@ pub fn lamp_at(i: usize) -> Vec3 {
     Vec3::new(LANE_WIDTH + (i as f32 - 1.0) * 1.7, 5.6, 0.12)
 }
 
+/// What the three lamps of the start hang in, from a beam at 6.75 m.
+pub fn lamp_box(m: &mut Shape) {
+    // A box with a pale edge, each under a hood of its own.
+    for x in [-2.0, 2.0] {
+        m.rod(Vec3::new(LANE_WIDTH + x, 6.4, 0.0), Vec3::new(LANE_WIDTH + x, 6.75, 0.0), 0.08, 5, CHROME);
+    }
+    m.cube(Vec3::new(LANE_WIDTH, 5.6, -0.03), Vec3::new(5.76, 1.86, 0.2), PAINT);
+    m.cube(Vec3::new(LANE_WIDTH, 5.6, 0.0), Vec3::new(5.6, 1.7, 0.2), DARK);
+    for side in [-1.0, 1.0] {
+        hazard(m, Vec3::new(LANE_WIDTH + side * 2.62, 5.6, 0.10), 0.0, (0.26, 1.6));
+    }
+    for i in 0..3 {
+        m.disc(lamp_at(i), 0.62, 0x3B3156);
+        let steps = 10;
+        let p = |k: i32, r: f32, z: f32| {
+            let a = (k as f32 / steps as f32 * 1.24 - 0.12) * std::f32::consts::PI;
+            lamp_at(i as usize) + Vec3::new(a.cos() * r, a.sin() * r, z)
+        };
+        for k in 0..steps {
+            m.quad(p(k, 0.76, -0.02), p(k, 0.76, 0.42), p(k + 1, 0.76, 0.42), p(k + 1, 0.76, -0.02), 0x4B3F70);
+            m.quad(p(k, 0.67, 0.42), p(k, 0.67, -0.02), p(k + 1, 0.67, -0.02), p(k + 1, 0.67, 0.42), 0x3B3156);
+            m.quad(p(k, 0.67, 0.42), p(k + 1, 0.67, 0.42), p(k + 1, 0.76, 0.42), p(k, 0.76, 0.42), 0x6B5C92);
+        }
+    }
+}
+
 /// The start: a beam with lamps over your side of the road, a line to wait behind and
 /// a box for each car.
 pub fn start_gate() -> Shape {
@@ -634,28 +660,7 @@ pub fn start_gate() -> Shape {
             }
         }
     }
-    // The lamps hang from the beam in a box with a pale edge, each under a hood of its own.
-    for x in [-2.0, 2.0] {
-        m.rod(Vec3::new(LANE_WIDTH + x, 6.4, 0.0), Vec3::new(LANE_WIDTH + x, 6.75, 0.0), 0.08, 5, CHROME);
-    }
-    m.cube(Vec3::new(LANE_WIDTH, 5.6, -0.03), Vec3::new(5.76, 1.86, 0.2), PAINT);
-    m.cube(Vec3::new(LANE_WIDTH, 5.6, 0.0), Vec3::new(5.6, 1.7, 0.2), DARK);
-    for side in [-1.0, 1.0] {
-        hazard(&mut m, Vec3::new(LANE_WIDTH + side * 2.62, 5.6, 0.10), 0.0, (0.26, 1.6));
-    }
-    for i in 0..3 {
-        m.disc(lamp_at(i), 0.62, 0x3B3156);
-        let steps = 10;
-        let p = |k: i32, r: f32, z: f32| {
-            let a = (k as f32 / steps as f32 * 1.24 - 0.12) * std::f32::consts::PI;
-            lamp_at(i as usize) + Vec3::new(a.cos() * r, a.sin() * r, z)
-        };
-        for k in 0..steps {
-            m.quad(p(k, 0.76, -0.02), p(k, 0.76, 0.42), p(k + 1, 0.76, 0.42), p(k + 1, 0.76, -0.02), 0x4B3F70);
-            m.quad(p(k, 0.67, 0.42), p(k, 0.67, -0.02), p(k + 1, 0.67, -0.02), p(k + 1, 0.67, 0.42), 0x3B3156);
-            m.quad(p(k, 0.67, 0.42), p(k + 1, 0.67, 0.42), p(k + 1, 0.76, 0.42), p(k, 0.76, 0.42), 0x6B5C92);
-        }
-    }
+    lamp_box(&mut m);
     // Whoever is late hears about it from here.
     for (y, turn) in [(5.9, 0.35), (5.2, 0.1)] {
         let mut horn = Shape::new();
@@ -1289,7 +1294,12 @@ pub fn spawn_world(
             commands.entity(gate).insert(crate::getaway::FinishGate);
         }
     }
-    let start = if gate { along(road, sim::GRID + START_GATE) } else { palace::start() };
+    let start = match road {
+        // From the arch, as a gate of its own would be driven through on every lap.
+        Road::DivotDowns => along(road, 0.0),
+        _ if gate => along(road, road.front_row() + START_GATE),
+        _ => palace::start(),
+    };
     if gate {
         commands.spawn((Ground, StartGate, Mesh3d(look.start.clone()), MeshMaterial3d(look.ink.clone()), start));
     }
@@ -1669,7 +1679,7 @@ fn intro_shot(road: Road, rolling: bool, car: &sim::Car, left: f32, last: (Vec3,
     let done = 1.0 - (left / sim::INTRO).clamp(0.0, 1.0);
     let part = |from: f32, to: f32| ((done - from) / (to - from)).clamp(0.0, 1.0);
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-    let (front, middle) = if rolling { (car.s, 0.0) } else { (sim::GRID, sim::TEE_X + LANE_WIDTH / 2.0) };
+    let (front, middle) = if rolling { (car.s, 0.0) } else { (road.front_row(), sim::TEE_X + LANE_WIDTH / 2.0) };
     let spot = |x: f32, y: f32, ahead: f32| at(road, x, y, front + ahead);
     // The driver's face, and a point this far from it: right, up and ahead.
     let (spec, seat) = (car.kind.spec(), garage::fit(car.kind).eye);

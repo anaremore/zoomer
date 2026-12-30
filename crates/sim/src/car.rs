@@ -220,9 +220,9 @@ impl Car {
         self.yaw + self.drift
     }
 
-    /// Off the asphalt: gravel, sand, or the planks of the boardwalk.
+    /// Off what is smooth: gravel, sand, loose dirt, or the planks of the boardwalk.
     pub fn on_rough(&self, road: Road) -> bool {
-        road.under(self.x, self.s, self.kind.spec().half_width) != Ground::Road
+        !matches!(road.under(self.x, self.s, self.kind.spec().half_width), Ground::Road | Ground::Packed)
     }
 
     /// Half the space it takes up across and along the road. A little less than

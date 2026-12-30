@@ -487,8 +487,8 @@ fn text(
                 if controls.raw.manual { gear } else { format!("{gear}   auto") }
             }
             Label::Score => format!("{:.1}", w.score()),
-            Label::Strokes if race && w.road.coasts() && online => {
-                let ahead = session.remotes.iter().filter(|r| r.car.s > w.car.s).count();
+            Label::Strokes if race && (w.road.coasts() || w.road == Road::DivotDowns) && online => {
+                let ahead = session.remotes.iter().filter(|r| r.gone > w.car.s).count();
                 let place = ["1st", "2nd", "3rd", "4th", "5th", "6th"][ahead.min(5)];
                 format!("{place} of {}", session.remotes.len().max(ahead) + 1)
             }
@@ -499,6 +499,10 @@ fn text(
             Label::Target if whose.is_some() => whose.clone().unwrap_or_default(),
             Label::Target if online && race => lives.clone(),
             Label::Target if race => best.map_or(String::new(), |b| format!("best {b:.1}")),
+            Label::Ball if race && w.road == Road::DivotDowns => {
+                let (lap, laps) = sim::dirt::lap(w.car.s);
+                format!("lap {lap} of {laps}")
+            }
             Label::Ball if race => {
                 format!("finish {}", units.distance((COURSE_LENGTH - w.car.s).max(0.0)))
             }
@@ -575,6 +579,7 @@ fn text(
                 }
                 Phase::Ready(_) if whose.is_some() => whose.clone().unwrap_or_default(),
                 Phase::Ready(_) if w.is_cut_up() => "One crash ends a run. The best one wins".into(),
+                Phase::Ready(_) if race && w.road == Road::DivotDowns => "Three laps. First over the line wins".into(),
                 Phase::Ready(_) if race => "First to the end of the road".into(),
                 Phase::Done if race => format!("{:.1} seconds{prize}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),

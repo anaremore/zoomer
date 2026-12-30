@@ -148,7 +148,7 @@ fn are_apart(a: &Body, b: &Body) -> bool {
 
 impl Contact {
     /// Looks at everybody again, if it is time. Without `cars`, no car is ever solid.
-    pub fn look(&mut self, tick: u32, cars: bool, all: &mut [Party]) -> Option<Vec<Told>> {
+    pub fn look(&mut self, tick: u32, road: sim::Road, cars: bool, all: &mut [Party]) -> Option<Vec<Told>> {
         if tick < self.looked + LOOK_EVERY && tick >= self.looked {
             return None;
         }
@@ -169,10 +169,11 @@ impl Contact {
                     told[j].quick |= 1 << a.slot;
                 }
                 let whole = |p: &Party| p.body.filter(|_| cars && tick >= AFTER_START && tick >= p.whole.saturating_add(PROTECTED));
-                let (Some(mine), Some(theirs)) = (whole(a), whole(b)) else {
+                let (Some(mine), Some(mut theirs)) = (whole(a), whole(b)) else {
                     pair.solid = false;
                     continue;
                 };
+                theirs.s = road.near(theirs.s, mine.s);
                 if are_apart(&mine, &theirs) {
                     pair.solid = quick[i] && quick[j];
                 }
@@ -247,7 +248,7 @@ mod tests {
             delays[1].hear(*tick - ms * TICK_RATE / 1000, *tick);
             let [a, b] = &mut *delays;
             let party = |id: u8, s: f32, delay| Party { id, slot: id, body: Some(car(0.0, s, 30.0)), last: *tick - 10, whole: 0, delay };
-            if let Some(told) = contact.look(*tick, true, &mut [party(0, 0.0, a), party(1, away, b)]) {
+            if let Some(told) = contact.look(*tick, sim::Road::LongDrive, true, &mut [party(0, 0.0, a), party(1, away, b)]) {
                 assert_eq!(told[0].solid != 0, told[1].solid != 0);
                 solid = told[0].solid;
             }

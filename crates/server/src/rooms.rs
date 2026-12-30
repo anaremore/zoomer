@@ -1307,7 +1307,12 @@ impl Party {
             // Those who wait for the next match are still in the lobby together.
             Hear::Off => !listener.playing && !speaker.playing,
             Hear::Nearby => match (looks_on(listener), looks_on(speaker)) {
-                (false, false) => radio() || (listener.position() - speaker.position()).abs() <= if speaker.loud > now { LOUD } else { EARSHOT },
+                (false, false) => radio() || {
+                    let here = listener.position();
+                    let road = sim::Road::from_index(self.setup.road);
+                    let there = if road == sim::Road::DivotDowns { (road.near(speaker.position() as f32 / 100.0, here as f32 / 100.0) * 100.0) as i64 } else { speaker.position() };
+                    (here - there).abs() <= if speaker.loud > now { LOUD } else { EARSHOT }
+                },
                 (ours, theirs) => ours && theirs,
             },
         }
@@ -2078,7 +2083,7 @@ impl Party {
                 delay: &mut s.delay,
             }
         }).collect();
-        let Some(told) = self.contact.look(tick, self.setup.contact, &mut all) else { return };
+        let Some(told) = self.contact.look(tick, road, self.setup.contact, &mut all) else { return };
         for told in told {
             let Some(seat) = self.seat(told.id) else { continue };
             seat.outbox.solid(told.solid, told.quick);
@@ -2096,7 +2101,9 @@ impl Party {
             // Not further ahead than we can guess.
             (bump.tick.saturating_sub(seat.last.tick) < TICK_RATE).then(|| seat.body(road, bump.tick)).flatten()
         };
-        let (Some(me), Some(them)) = (body(id), body(bump.with)) else { return Ok(()) };
+        let (Some(me), Some(mut them)) = (body(id), body(bump.with)) else { return Ok(()) };
+        // They may be a lap apart and still touch.
+        them.s = road.near(them.s, me.s);
         if !self.setup.contact || id == bump.with {
             return Ok(());
         }
@@ -5096,6 +5103,8 @@ mod tests {
             for gap in [0, 3 * TICK_RATE] {
                 scope.spawn(move || play(Mode::Race, sim::Road::CutUp.index(), Skill::Normal, gap));
             }
+            // Three laps in one place, where whoever is ahead comes up from behind.
+            scope.spawn(|| play(Mode::Race, sim::Road::DivotDowns.index(), Skill::Hard, 0));
             for road in sim::Road::ALL.map(sim::Road::index) {
                 let skill = Skill::ALL[road as usize % 3];
                 if all || road == 1 {

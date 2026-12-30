@@ -358,7 +358,7 @@ impl Game {
                 continue;
             }
             let mut pose = data.ahead(world.road, late as f32 * sim::DT);
-            pose.s -= world.base() as f32;
+            pose.s = world.road.near(pose.s - world.base() as f32, world.car.s);
             let kind = world.traffic.vehicles.get(state.ride as usize).map_or(CarKind::from_index(p.car), |v| v.kind.car());
             let mut car = sim::Car::new(kind);
             (car.x, car.s, car.speed, car.yaw) = (pose.x, pose.s, pose.speed, pose.yaw);

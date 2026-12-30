@@ -21,6 +21,8 @@ const OVERSHOT: f32 = 18.0;
 const RUN_UP: f32 = 50.0;
 /// How far behind the ball to turn when going back for it the long way.
 const TURN_AT: f32 = 55.0;
+/// How much of what it dares on asphalt it dares on dirt, where nothing comes back as quickly.
+const SURE: f32 = 0.9;
 /// Seconds until somebody who fell off a bike rides on.
 const FALLEN: f32 = 10.0;
 /// Seconds from a deadly crash to the start.
@@ -164,11 +166,17 @@ fn decide(w: &World) -> Input {
     }
     let way = if back { -1.0 } else { 1.0 };
 
-    let (line, pedal) = plan(w, way, golf && !back, None);
+    // On the oval the packed line is the quick one, and the short one too.
+    let dirt = w.road == Road::DivotDowns;
+    let aim = dirt.then(|| {
+        let (from, to) = dirt::packed(car.s + car.speed * 0.6);
+        ((from + to) / 2.0, 0.05)
+    });
+    let (line, pedal) = plan(w, way, golf && !back, aim);
     let rate = sideways(car.kind, car.speed.max(3.0), car.velocity_x(), car.x, line)
         / car.speed.max(3.0);
     let mut bend = w.road.curvature(car.s + way * car.speed * 0.1) * way;
-    if car.x > HALF_ROAD || w.quarry.is_some() {
+    if car.x > HALF_ROAD || w.quarry.is_some() || dirt {
         bend *= w.road.gain(car.x, car.s);
     }
     let steer = car.steer_for(way * rate + bend * car.speed, w.weather);
@@ -182,10 +190,19 @@ fn decide(w: &World) -> Input {
     };
     // A bike can't slide wide of trouble, so it keeps something to lean further with.
     let share = if car.kind.is_bike() { 0.5 } else { 0.8 };
+    let mut eases = 1.0_f32;
     for i in 0..16 {
         let ahead = i as f32 * 12.0;
         let bend = w.road.curvature(car.s + ahead * way).abs();
-        if bend > 0.0 {
+        if bend > 0.0 && dirt {
+            let holds = spec.grip * if spec.cycle.is_some() { spec.grip_on(Ground::Packed) } else { car.tires.grip_on(Ground::Packed) };
+            let bend = bend * w.road.gain(car.x, car.s + ahead);
+            most = most.min((share * SURE * holds / bend + 2.0 * 6.0 * ahead).sqrt());
+            if i < 2 {
+                // What the turn takes of the grip is missing for the gas.
+                eases = eases.min((1.15 - car.speed.squared() * bend / holds).clamp(0.25, 1.0));
+            }
+        } else if bend > 0.0 {
             most = most.min((share * spec.grip / bend + 2.0 * 11.0 * ahead).sqrt());
         }
     }
@@ -201,7 +218,7 @@ fn decide(w: &World) -> Input {
     let gas = pedal == Pedal::Gas && car.speed < most;
     Input {
         steer,
-        throttle: if gas { foot(car) } else if pedal == Pedal::Hold { 0.4 } else { 0.0 },
+        throttle: if gas { foot(car) * eases } else if pedal == Pedal::Hold { 0.4 } else { 0.0 },
         brake: if pedal == Pedal::Brake || car.speed > most + 1.0 { 1.0 } else { 0.0 },
         boost: gas && !back && w.boost > 0.05,
         ..Input::default()
@@ -592,7 +609,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
             (line - w.ball.pos.x).abs() * 0.1
         } else {
             // Meeting somebody head-on is worse there than anywhere else.
-            (TEE_X * 0.5 - line * way).max(0.0) * 0.3
+            if w.road == Road::DivotDowns { 0.0 } else { (TEE_X * 0.5 - line * way).max(0.0) * 0.3 }
         };
     }
     let mut now = 0.0;
