@@ -3,6 +3,7 @@
 //!     cargo run --release -p sim --example drifter -- [lamps | ring] RADIUS CAR [tries]
 
 #[path = "../../client/src/drifter.rs"]
+#[allow(dead_code)]
 mod drifter;
 
 use drifter::{Hands, Line, drive};
@@ -16,11 +17,12 @@ fn drives(line: &Line, hands: &Hands, kind: CarKind) -> (f32, [f32; 4]) {
     let [x, s, yaw] = line.start(0);
     w.car = Car::new(kind);
     (w.car.x, w.car.s, w.car.yaw, w.car.speed) = (x, s, yaw, hands.speed);
+    w.car.tires = sim::Tires::Drift;
     let (mut i, mut cost, mut sums) = (0, 0.0, [0.0f32; 4]);
     let mut events = Vec::new();
     let mut before = 0.0;
     for frame in 0..SECONDS * 60 {
-        let (input, at) = drive(line, hands, &w.car, i);
+        let (input, at) = drive(line, hands, &w.car, i, drifter::restless(frame as f32 / 60.0));
         i = at;
         (0..4).for_each(|_| w.step(input, &mut events));
         let off = line.find(&w.car, i).1.abs();

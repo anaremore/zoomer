@@ -34,7 +34,7 @@
 //! - `trick=FROM,TO,PUSH,HELP;...`: from one second of the clip to another a bike does tricks, with that much gas, or
 //!   brakes below zero. 0 is Normal, 1 Relaxed and 2 Sim
 //! - `slides=lamps,14`: at the mall, somebody slides round the two lamps in the middle, or on the painted `ring`, so many
-//!   meters from their middles, from the start of the card. See `drifter.rs`
+//!   meters from their middles, from the start of the card, and looks where it goes. See `drifter.rs`
 //! - `rival`: another player does what `drive` and `roll` say, and we look on
 //! - `time=300`: no picture, but with `--time` how long that many frames take there
 //! - `hurt=engine=90,left=60`: what is broken from the start, as in the switch, and `struck=` what breaks a
@@ -805,6 +805,13 @@ fn look(rack: Res<Rack>, mut game: ResMut<Game>, session: Res<Session>, mut stil
         controls.turned = f32::to_radians(turned);
         game.world.car.steered = (controls.turned / 3.0).clamp(-sim::LOCK, sim::LOCK);
     }
+    if let Some((line, at)) = &rack.slides
+        && card.slides.is_some()
+    {
+        // A head takes a moment to come round.
+        let way = crate::drifter::eyes(line, &game.world.car, *at);
+        controls.glance.x += (way - controls.glance.x) * 0.12;
+    }
     if !card.looks.is_empty() {
         let way = Vec2::from(between::<3, 2>(&card.looks, t - card.after));
         controls.glance = way;
@@ -1025,7 +1032,7 @@ fn take(
             rack.slides = Some((line, 0));
         }
         if let Some((line, at)) = &mut rack.slides {
-            let (input, now) = crate::drifter::drive(line, &hands, &game.world.car, *at);
+            let (input, now) = crate::drifter::drive(line, &hands, &game.world.car, *at, crate::drifter::restless(frame as f32 / RATE as f32));
             *at = now;
             game.script = Some(input);
         }
