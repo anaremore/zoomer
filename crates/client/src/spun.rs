@@ -175,9 +175,9 @@ fn is_tread(f: &Facet, radius: f32) -> bool {
     f.at.iter().all(|p| p.yz().length() > radius * 0.885)
 }
 
-/// What rolls on the road, the same all the way round, and where its outer end is: how far from the axle, and how far out.
+/// What rolls on the road, the same all the way round, and where its outer and its inner end are: how far from the axle, and how far out.
 /// Rings and grooves that go around stay as they are. The flag says whether there was anything else.
-fn tread(wheel: &Shape, side: f32, radius: f32) -> (Shape, (f32, f32), bool) {
+fn tread(wheel: &Shape, side: f32, radius: f32) -> (Shape, [(f32, f32); 2], bool) {
     let faces: Vec<Facet> = wheel.faces().filter(|f| is_tread(f, radius)).collect();
     let points = || faces.iter().flat_map(|f| f.at).map(|p| (p.yz().length(), p.x * side));
     let ends = [1.0, -1.0].map(|way| points().filter(|p| p.1 * way > 0.0).min_by(|a, b| (a.0 - a.1 * way * 0.01).total_cmp(&(b.0 - b.1 * way * 0.01))).unwrap_or((radius, 0.0)));
@@ -193,7 +193,7 @@ fn tread(wheel: &Shape, side: f32, radius: f32) -> (Shape, (f32, f32), bool) {
     let mut m = Shape::new();
     if !varies {
         faces.iter().for_each(|f| m.put(f));
-        return (m, ends[0], false);
+        return (m, ends, false);
     }
     // Flattened out: how far round, how far out, and how high.
     let flat: Vec<([Vec3; 3], [f32; 4])> = faces.iter().filter(|f| f.way().yz().dot(f.at[0].yz()) > 0.0).map(|f| {
@@ -234,7 +234,7 @@ fn tread(wheel: &Shape, side: f32, radius: f32) -> (Shape, (f32, f32), bool) {
         last = next;
     }
     band(&mut m, side, last, ends[0], -1.0, color);
-    (m, ends[0], true)
+    (m, ends, true)
 }
 
 /// The same wheel with nothing on its tread that goes by, or nothing if there was none.
@@ -274,7 +274,7 @@ pub fn of(wheel: &Shape, x: f32) -> Shape {
             }
         }
         // Cars have a tread, and the rings end where it begins.
-        let (rolls, end, _) = if x == 0.0 { (Shape::new(), (radius, 0.0), false) } else { tread(wheel, side, radius) };
+        let (rolls, [end, inner], _) = if x == 0.0 { (Shape::new(), [(radius, 0.0); 2], false) } else { tread(wheel, side, radius) };
         let count = if x == 0.0 { RINGS } else { (0..RINGS).filter(|&j| (j as f32 + 0.5) / RINGS as f32 * radius < end.0).count() };
         let open = |j: usize| rings.get(j).is_none_or(|r| r.there < 0.5);
         let r = |j: usize| if j == count { end.0 } else { j as f32 / RINGS as f32 * radius };
@@ -307,7 +307,8 @@ pub fn of(wheel: &Shape, x: f32) -> Shape {
             band(&mut m, side, (radius, 0.0), (radius, last.out), -1.0, last.color);
         } else {
             rolls.faces().for_each(|f| m.put(&f));
-            band(&mut m, side, (0.0, -end.1 * 0.98), (end.0, -end.1 * 0.98), -1.0, last.color);
+            // Closed behind, all the way to where the tread begins.
+            band(&mut m, side, (0.0, inner.1), inner, -1.0, last.color);
         }
         // The strokes, where there is something that turns to be seen.
         let turns = |j: usize| rings[j].mixed || rings[j].there < 0.97 && rings[j].there > 0.0;

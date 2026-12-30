@@ -886,13 +886,13 @@ fn nothing_hangs_in_the_air() {
             jobs.push(Box::new(move || tell(&format!("{kind:?} lifted {}", item.key), &whole(kind, on.clone()))));
         }
     }
-    for (kind, n) in [(sim::Kind::Car, rides::STYLES), (sim::Kind::Van, rides::STYLES), (sim::Kind::Truck, rides::STYLES), (sim::Kind::Taxi, 1)] {
+    for (kind, n) in [(sim::Kind::Car, rides::STYLES), (sim::Kind::Van, rides::STYLES), (sim::Kind::Truck, rides::STYLES), (sim::Kind::Taxi, 1)].into_iter().filter(|_| std::env::var("ONLY").is_err()) {
         for style in (0..n).chain(sim::studio::PROP..sim::studio::PROP + rides::PROPS) {
             jobs.push(Box::new(move || tell(&format!("road {kind:?} {style}"), &rides::shape(kind, style))));
             jobs.push(Box::new(move || tell(&format!("taken {kind:?} {style}"), &taken(kind, style, None)[0].0)));
         }
     }
-    for style in 0..crew::STYLES {
+    for style in (0..crew::STYLES).filter(|_| std::env::var("ONLY").is_err()) {
         jobs.push(Box::new(move || tell(&format!("club {style}"), &taken(sim::Kind::Car, 0, Some(style))[0].0)));
     }
     look_at_all(jobs);

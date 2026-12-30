@@ -75,14 +75,20 @@ const LEAF: f32 = 0.60;
 
 impl Raise {
     /// The wheels of the car, larger. Their tires keep their tread and grow more than the rims, or it would look like a toy.
+    /// Only the sides are stretched: the tread stays in the same shares of the radius, by which `spun` knows it.
     pub fn wheels(&self, kind: CarKind, wheels: Vec<(Vec3, Shape)>) -> Vec<(Vec3, Shape)> {
         let axles = garage::axles(kind);
         wheels.into_iter().enumerate().map(|(i, (home, wheel))| {
             let (_, z, r, wide) = axles[i / 2];
             let (rim, new) = (r * 0.68, r * 0.70);
+            let (side_ends, there) = (r * 0.88, self.radius * 0.88);
             let mut it = wheel.moved(|p| {
                 let far = p.yz().length();
-                let to = if far < rim { far / rim * new } else { new + (far - rim) / (r - rim) * (self.radius - new) };
+                let to = match far {
+                    _ if far < rim => far / rim * new,
+                    _ if far < side_ends => new + (far - rim) / (side_ends - rim) * (there - new),
+                    _ => far / r * self.radius,
+                };
                 let k = if far > 1e-4 { to / far } else { 1.0 };
                 v(p.x * self.width / wide, p.y * k, p.z * k)
             });
