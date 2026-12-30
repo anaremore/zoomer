@@ -750,7 +750,6 @@ fn main() -> AppExit {
         println!("{}", ::update::about("Zoomer"));
         return AppExit::Success;
     }
-    value("--tires").iter().for_each(|name| tires::Tread::show(name));
     if let Some(folder) = value("--diagrams") {
         return diagram::all(&folder).map_or(AppExit::error(), |()| AppExit::Success);
     }

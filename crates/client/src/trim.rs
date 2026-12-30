@@ -119,8 +119,12 @@ pub fn parked(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     m
 }
 
-/// `garage::turning` with the wheels that were bought. Bikes keep theirs.
+/// `garage::turning` with the wheels that were bought and on the tires that were chosen. Bikes keep theirs.
 pub fn turning(kind: CarKind, wear: Wear) -> Vec<(Vec3, Shape)> {
+    crate::tires::on(crate::tuning::tires(kind, wear), || dressed(kind, wear))
+}
+
+fn dressed(kind: CarKind, wear: Wear) -> Vec<(Vec3, Shape)> {
     let mut wheels = garage::turning(kind);
     if kind.is_bike() {
         return wheels;

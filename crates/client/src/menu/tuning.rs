@@ -168,7 +168,7 @@ fn what_for(tires: Tires) -> (&'static str, bool) {
         Tires::Street => ("Good everywhere, best nowhere.", true),
         Tires::Slick => ("Holds like glue, until something is wet or loose.", false),
         Tires::Drift => ("Slides start early and are easy to hold.", false),
-        Tires::OffRoad => ("For gravel, grass and rain. Hums on asphalt.", false),
+        Tires::OffRoad => ("For gravel, grass and rain. Less grip on a dry road.", false),
     }
 }
 

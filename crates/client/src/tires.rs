@@ -6,7 +6,8 @@
 
 use crate::{art::{Rgb, Shape}, bodywork::RUBBER, scene::ACCENT};
 use bevy::prelude::*;
-use std::{cell::Cell, f32::consts::TAU, sync::OnceLock};
+use sim::Tires;
+use std::{cell::Cell, f32::consts::TAU};
 
 /// What touches the road, a step lighter than the grooves in it.
 const TOP: Rgb = 0x2B2540;
@@ -20,60 +21,44 @@ const DRIFT: Rgb = 0xF0813A;
 /// Where the part that rolls ends and the side begins, in shares of the radius and of half the width.
 pub const SIDE: (f32, f32) = (0.90, 1.02);
 
-/// Only looks so far: all but the first are drafts that `--tires NAME` shows, and nobody can choose them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Tread {
-    #[default]
-    Street,
-    Slick,
-    Drift,
-    Rough,
-    /// For the traffic, which is many cars and never close for long.
-    Plain,
+thread_local!(static SHOWN: Cell<Option<Tires>> = const { Cell::new(Some(Tires::Street)) });
+
+/// Whatever is drawn in there is on these. How they drive is in `sim::Tires`.
+pub fn on<T>(tires: Tires, draw: impl FnOnce() -> T) -> T {
+    shown(Some(tires), draw)
 }
 
-static SHOWN: OnceLock<Tread> = OnceLock::new();
-thread_local!(static PLAIN: Cell<bool> = const { Cell::new(false) });
-
-/// Whatever is drawn in there has plain tires.
+/// The same with plain ones, for the traffic, which is many cars and never close for long.
 pub fn plainly<T>(draw: impl FnOnce() -> T) -> T {
-    let before = PLAIN.replace(true);
-    let done = draw();
-    PLAIN.set(before);
-    done
+    shown(None, draw)
 }
 
-impl Tread {
-    pub fn show(name: &str) {
-        let it = [("slick", Self::Slick), ("drift", Self::Drift), ("rough", Self::Rough)].into_iter().find(|(key, _)| *key == name);
-        let _ = SHOWN.set(it.map_or(Self::Street, |(_, tread)| tread));
-    }
-
-    pub fn shown() -> Self {
-        if PLAIN.get() { Self::Plain } else { SHOWN.get().copied().unwrap_or_default() }
-    }
+fn shown<T>(tires: Option<Tires>, draw: impl FnOnce() -> T) -> T {
+    let before = SHOWN.replace(tires);
+    let done = draw();
+    SHOWN.set(before);
+    done
 }
 
 /// One that is ready for a rim, which begins at 0.74 of `r`. `wall` is for those whose side has a color of its own.
 pub fn tire(m: &mut Shape, r: f32, w: f32, wall: Option<Rgb>) {
-    let tread = Tread::shown();
-    if tread == Tread::Plain {
+    let Some(tread) = SHOWN.get() else {
         let all = [(0.60, -1.0), (0.94, -1.0), (1.0, -0.72), (1.0, 0.72), (0.95, 0.98), (0.74, 1.02), (0.68, 0.96)];
         m.lathe(Vec3::ZERO, &all.map(|(out, y)| (r * out, w * y)), 24, |i| if i == 4 { wall.unwrap_or(WALL) } else { RUBBER });
         return;
-    }
+    };
     rolling(m, r, w, SIDE);
     let raised = match tread {
         _ if wall.is_some() => wall,
-        Tread::Street | Tread::Rough | Tread::Plain => Some(RAISED),
-        Tread::Slick => Some(ACCENT),
-        Tread::Drift => Some(DRIFT),
+        Tires::Street | Tires::OffRoad => Some(RAISED),
+        Tires::Slick => Some(ACCENT),
+        Tires::Drift => Some(DRIFT),
     }.unwrap_or(RAISED);
     // How far out the ring on the side begins and ends.
     let (from, to) = match tread {
-        Tread::Street | Tread::Rough | Tread::Plain => (0.845, 0.805),
-        Tread::Slick => (0.830, 0.805),
-        Tread::Drift => (0.865, 0.785),
+        Tires::Street | Tires::OffRoad => (0.845, 0.805),
+        Tires::Slick => (0.830, 0.805),
+        Tires::Drift => (0.865, 0.785),
     };
     let side = [(0.90, 1.02), (from + 0.006, 1.025), (from, 1.06), (to, 1.06), (0.74, 1.02), (0.68, 0.96)];
     m.lathe(Vec3::ZERO, &side.map(|(out, y)| (r * out, w * y)), 24, |i| match i {
@@ -85,31 +70,31 @@ pub fn tire(m: &mut Shape, r: f32, w: f32, wall: Option<Rgb>) {
 
 /// The part that rolls, from the inside over the tread and round the shoulder to `end`, which is `SIDE` for most.
 pub fn rolling(m: &mut Shape, r: f32, w: f32, end: (f32, f32)) {
-    let tread = Tread::shown();
+    let tread = SHOWN.get().unwrap_or_default();
     let inner = [(0.60, -1.0), (0.93, -0.98), (0.985, -0.82)];
     let outer = [(0.985, 0.82), (0.950, 0.97), end];
     let groove = |y: f32, half: f32, deep: f32| [(1.0, y - half), (1.0 - deep, y), (1.0, y + half)];
     let middle: Vec<(f32, f32)> = match tread {
-        Tread::Slick | Tread::Plain => vec![(1.0, -0.55), (1.0, 0.55)],
-        Tread::Street => [groove(-0.25, 0.10, 0.045), groove(0.25, 0.10, 0.045)].concat(),
-        Tread::Drift => [&[(1.0, -0.62)], &groove(0.0, 0.07, 0.025)[..], &[(1.0, 0.62)]].concat(),
+        Tires::Slick => vec![(1.0, -0.55), (1.0, 0.55)],
+        Tires::Street => [groove(-0.25, 0.10, 0.045), groove(0.25, 0.10, 0.045)].concat(),
+        Tires::Drift => [&[(1.0, -0.62)], &groove(0.0, 0.07, 0.025)[..], &[(1.0, 0.62)]].concat(),
         // The blocks are put on this.
-        Tread::Rough => vec![(0.93, -0.80), (0.93, 0.80)],
+        Tires::OffRoad => vec![(0.93, -0.80), (0.93, 0.80)],
     };
-    let (inner, outer) = if tread == Tread::Rough { (&inner[..2], &outer[1..]) } else { (&inner[..], &outer[..]) };
+    let (inner, outer) = if tread == Tires::OffRoad { (&inner[..2], &outer[1..]) } else { (&inner[..], &outer[..]) };
     let all: Vec<_> = [inner, &middle, outer].concat();
     let color = |i: usize| {
         let (a, b) = (all[i], all[i + 1]);
-        if tread == Tread::Rough || a.0.min(b.0) < 0.94 && a.1.abs() > 0.9 { RUBBER } else if a.1.abs() < 0.5 && b.1.abs() < 0.5 && a.0 != b.0 { RUBBER } else { TOP }
+        if tread == Tires::OffRoad || a.0.min(b.0) < 0.94 && a.1.abs() > 0.9 { RUBBER } else if a.1.abs() < 0.5 && b.1.abs() < 0.5 && a.0 != b.0 { RUBBER } else { TOP }
     };
     // On the one for drifting, slanted cuts run in from both shoulders. They are hardly deep, so they are only a color there.
-    let slant = |i: usize| if tread == Tread::Drift && (all[i].0, all[i].1.abs()) == (1.0, 0.62) { TAU / 48.0 } else { 0.0 };
+    let slant = |i: usize| if tread == Tires::Drift && (all[i].0, all[i].1.abs()) == (1.0, 0.62) { TAU / 48.0 } else { 0.0 };
     let rows: Vec<Vec<Vec3>> = (0..all.len()).map(|i| (0..=24).map(|k| {
         let a = (k % 24) as f32 / 24.0 * TAU + slant(i);
         Vec3::new(a.cos() * r * all[i].0, all[i].1 * w, -a.sin() * r * all[i].0)
     }).collect()).collect();
-    m.skin(&rows, |i, k| Some(if tread == Tread::Drift && k % 3 == 0 && slant(i) != slant(i + 1) && all[i].0.min(all[i + 1].0) > 0.99 { RUBBER } else { color(i) }));
-    if tread == Tread::Rough {
+    m.skin(&rows, |i, k| Some(if tread == Tires::Drift && k % 3 == 0 && slant(i) != slant(i + 1) && all[i].0.min(all[i + 1].0) > 0.99 { RUBBER } else { color(i) }));
+    if tread == Tires::OffRoad {
         // Wide blocks round both shoulders, by turns, and smaller ones between them.
         for i in 0..12 {
             for (side, half) in [(1.0, 0.0), (-1.0, 0.5)] {
