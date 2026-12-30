@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{COURSE_LENGTH, CarKind, GRAVITY, GRID, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, dirt, downhill, exact::Exact, meet, putt, quarry, studio, airport, grid};
+use crate::{COURSE_LENGTH, CarKind, GRAVITY, GRID, HALF_ROAD, ROAD_START, ROUGH as SHOULDER, cutup::LAP, dirt, downhill, exact::Exact, meet, putt, quarry, studio, airport, grid};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -278,6 +278,9 @@ impl Road {
 
     /// One over the radius at a distance along the road. Positive turns right.
     pub fn curvature(self, s: f32) -> f32 {
+        if self == Road::DivotDowns && let Some((_, t)) = dirt::short(s) {
+            return dirt::curvature(t);
+        }
         let bends: &[Bend] = match self {
             Road::LongDrive | Road::PuttPalace | Road::CarMeet | Road::Casino => &[],
             Road::CoastBends => &COAST,
@@ -320,10 +323,41 @@ impl Road {
         }
     }
 
-    /// Where something at `s` is as seen from `to`. The same nearly everywhere, but whoever is a lap ahead on the oval may be
-    /// right beside us.
-    pub fn near(self, s: f32, to: f32) -> f32 {
-        if self == Road::DivotDowns { dirt::near(s, to) } else { s }
+    /// Where something at `(x, s)` is as seen from `to`. The same nearly everywhere, but whoever is a lap ahead on the oval may
+    /// be right beside us, and so may somebody who is just about to take the other way. It is the same place in the world.
+    pub fn near(self, x: f32, s: f32, to: f32) -> (f32, f32) {
+        if self == Road::DivotDowns { dirt::near(x, s, to) } else { (x, s) }
+    }
+
+    /// The same place in the numbers of the way that it is on. Only at both ends of the short way of Divot Downs a place has
+    /// two, and there something may go on this much further in its old ones. Nothing turns by this.
+    pub fn settle(self, x: f32, s: f32, late: f32) -> (f32, f32) {
+        if self == Road::DivotDowns { dirt::settle(x, s, late) } else { (x, s) }
+    }
+
+    /// How far somebody at `s` has really come. That is `s`, except where there is a shorter way.
+    pub fn progress(self, s: f32) -> f32 {
+        if self == Road::DivotDowns { dirt::progress(s) } else { s }
+    }
+
+    /// No further than whoever has come this far, on the way that they are on.
+    pub(crate) fn no_further(self, s: f32, progress: f32) -> f32 {
+        if self == Road::DivotDowns && dirt::progress(s) > progress { dirt::back_to(progress, s) } else { s.min(progress) }
+    }
+
+    /// How far it is along the road from one place to another.
+    pub fn between(self, a: f32, b: f32) -> f32 {
+        if self == Road::DivotDowns { dirt::between(a, b) } else { (a - b).abs() }
+    }
+
+    /// Whether there is any road at `s`, for anybody.
+    pub fn has(self, s: f32) -> bool {
+        (ROAD_START..=self.end()).contains(&s) || self == Road::DivotDowns && dirt::is_short(s)
+    }
+
+    /// Keeps `s` between the ends of the road.
+    pub(crate) fn hold(self, s: f32) -> f32 {
+        if self == Road::DivotDowns && dirt::short(s).is_some() { s } else { s.clamp(ROAD_START, self.end()) }
     }
 
     /// Where the front row of the grid is.
@@ -492,6 +526,10 @@ impl Road {
         if self == Road::QuarryDrop && side > 0.0 {
             return (quarry::EDGE, 0.0);
         }
+        if self == Road::DivotDowns {
+            let (edge, widens) = dirt::wall(side, s);
+            return (edge, (widens * side.sign()).arctangent());
+        }
         if side > 0.0 {
             if let Some((x, way)) = self.boardwalk(s) {
                 let edge = x + PLANKS.1 / way.cosine();
@@ -505,6 +543,10 @@ impl Road {
 
     /// Keeps a place this far away from the barriers.
     pub fn keep_in(self, x: f32, s: f32, room: f32) -> f32 {
+        let (at, on) = self.settle(x, s, 0.0);
+        if on != s {
+            return x + (self.keep_in(at, on, room) - at);
+        }
         x.clamp(room - self.wall(-1.0, s).0, self.wall(1.0, s).0 - room)
     }
 
@@ -551,6 +593,7 @@ impl Road {
         match self {
             Road::QuarryDrop => quarry::floor(x, s),
             Road::MovieStudio | Road::Downhill | Road::FinalApproach => studio::floor(self, x, s),
+            Road::DivotDowns => dirt::floor(x, s),
             _ => 0.0,
         }
     }
@@ -560,13 +603,14 @@ impl Road {
         match self {
             Road::QuarryDrop => quarry::slope(x, s),
             Road::MovieStudio | Road::Downhill | Road::FinalApproach => studio::slope(self, x, s),
+            Road::DivotDowns => dirt::slope(x, s),
             _ => (0.0, 0.0),
         }
     }
 
     /// Whether cars and balls can leave the ground here, because it is not the same height everywhere.
     pub fn hilly(self) -> bool {
-        matches!(self, Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::FinalApproach)
+        matches!(self, Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::FinalApproach | Road::DivotDowns)
     }
 
     /// Whether cars can be turned over here. On felt they are too slow for that, and only lean.
@@ -578,6 +622,7 @@ impl Road {
     pub(crate) fn is_uneven(self, x: f32, s: f32, reach: f32) -> bool {
         match self {
             Road::QuarryDrop => x < quarry::SIDE + reach && quarry::JUMPS.iter().any(|j| s > j.from - reach && s < j.land + reach),
+            Road::DivotDowns => dirt::is_uneven(s, reach),
             _ => self.ramps().iter().any(|r| x.abs() < studio::SIDES.1 + reach && s > r.lip - r.long - reach && s < r.lip + r.back + reach),
         }
     }
@@ -587,6 +632,7 @@ impl Road {
         match self {
             Road::QuarryDrop => quarry::over_lip(x, from, to).map(|j| j.lip),
             Road::MovieStudio | Road::Downhill | Road::FinalApproach => studio::over_lip(self, x, from, to),
+            Road::DivotDowns => dirt::over_lip(from, to),
             _ => None,
         }
     }

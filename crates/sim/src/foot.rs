@@ -142,7 +142,7 @@ impl Walker {
             self.x = inside;
             self.vx *= -0.3;
         }
-        self.s = self.s.clamp(ROAD_START, road.end());
+        self.s = road.hold(self.s);
         (self.s, self.vs) = meet::off_street(road, (self.s, self.vs), GIRTH);
     }
 

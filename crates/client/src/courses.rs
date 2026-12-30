@@ -357,7 +357,8 @@ pub fn rumor(mut game: ResMut<Game>, mut told: Local<bool>) {
 pub fn floor(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::LongDrive | Road::CoastBends => scene::floor_at(x),
-        Road::CutUp | Road::DivotDowns => 0.0,
+        Road::CutUp => 0.0,
+        Road::DivotDowns => road.floor(x, s),
         Road::CarMeet => lot::floor(x, s),
         Road::Casino => lot::casino::floor(x, s),
         Road::RoughSide => rough::floor(x),

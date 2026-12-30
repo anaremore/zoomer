@@ -243,6 +243,8 @@ impl Car {
         let shown = points * slowly + (cycle.base * leaning / pace.max(BARS.0) - b.tipping * 0.045) * (1.0 - slowly);
         self.steered += (shown.clamp(-LOCK, LOCK) - self.steered) * (14.0 * dt).min(1.0);
         let turns = forward * self.steered.tangent() / cycle.base * slowly + leaning * (1.0 - slowly);
+        // A bank pushes it round as well, which its tires then don't have to do.
+        let bank = if road == Road::DivotDowns { -9.81 * road.slope(self.x, self.s).0 * self.heading().cosine() } else { 0.0 };
 
         // ------------------------------------------------- What the tires have to do
         let sideways = (turns * forward).abs();
@@ -328,7 +330,11 @@ impl Car {
         push -= hill * up_hill;
         // What is left of the grip, sliding.
         let holds = hold * (1.0 - 0.3 * b.slide) * (1.0 - 0.35 * loose);
-        let across = (forward * turns - side * 9.0).clamp(-holds, holds) + hill * across_hill * (1.0 - rolls);
+        let mut across = (forward * turns - side * 9.0).clamp(-holds, holds) + hill * across_hill * (1.0 - rolls);
+        let mut turns = turns;
+        if bank != 0.0 {
+            (across, turns) = (across + bank * rolls, turns + bank / pace.max(BARS.1) * (1.0 - slowly));
+        }
 
         // With the back wheel sliding, the back comes round to the outside.
         let out = (b.lean * 2.2 + bars * 0.4).clamp(-1.0, 1.0);

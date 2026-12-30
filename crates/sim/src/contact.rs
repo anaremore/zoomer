@@ -166,6 +166,13 @@ impl Rivals {
         self.others.is_empty()
     }
 
+    /// Where they all are for whoever is at `here` now.
+    pub(crate) fn see_from(&mut self, road: Road, here: f32) {
+        for b in self.others.iter_mut().map(|o| &mut o.seen.body) {
+            (b.x, b.s) = road.near(b.x, b.s, here);
+        }
+    }
+
     pub(crate) fn move_by(&mut self, by: f32) {
         self.others.iter_mut().for_each(|o| o.seen.body.s += by);
     }
@@ -179,7 +186,8 @@ impl World {
         r.at = at;
         r.others.retain(|o| rivals.iter().any(|new| new.id == o.seen.id));
         for new in rivals {
-            let new = &Rival { body: Body { s: road.near(new.body.s, here), ..new.body }, ..*new };
+            let (x, s) = road.near(new.body.x, new.body.s, here);
+            let new = &Rival { body: Body { x, s, ..new.body }, ..*new };
             match r.others.iter_mut().find(|o| o.seen.id == new.id) {
                 Some(o) => {
                     o.seen = *new;

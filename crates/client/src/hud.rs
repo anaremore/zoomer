@@ -488,7 +488,7 @@ fn text(
             }
             Label::Score => format!("{:.1}", w.score()),
             Label::Strokes if race && (w.road.coasts() || w.road == Road::DivotDowns) && online => {
-                let ahead = session.remotes.iter().filter(|r| r.gone > w.car.s).count();
+                let ahead = session.remotes.iter().filter(|r| r.gone > w.road.progress(w.car.s)).count();
                 let place = ["1st", "2nd", "3rd", "4th", "5th", "6th"][ahead.min(5)];
                 format!("{place} of {}", session.remotes.len().max(ahead) + 1)
             }
@@ -504,7 +504,7 @@ fn text(
                 format!("lap {lap} of {laps}")
             }
             Label::Ball if race => {
-                format!("finish {}", units.distance((COURSE_LENGTH - w.car.s).max(0.0)))
+                format!("finish {}", units.distance((COURSE_LENGTH - w.road.progress(w.car.s)).max(0.0)))
             }
             Label::Strokes => {
                 let off = w.style_strokes().min(w.strokes);
@@ -843,9 +843,9 @@ fn bars(
     }
     for (pin, mut node) in &mut pins {
         let s = match pin {
-            Pin::Car => w.car.s,
+            Pin::Car => w.road.progress(w.car.s),
             // Hidden behind the car's pin in a race.
-            Pin::Ball if w.mode == Mode::Race => w.car.s,
+            Pin::Ball if w.mode == Mode::Race => w.road.progress(w.car.s),
             Pin::Ball => w.ball.pos.s,
         };
         let left = percent(((s / COURSE_LENGTH).clamp(0.0, 1.0) * 1250.0).round() * 0.08);

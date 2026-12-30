@@ -23,6 +23,12 @@ const RUN_UP: f32 = 50.0;
 const TURN_AT: f32 = 55.0;
 /// How much of what it dares on asphalt it dares on dirt, where nothing comes back as quickly.
 const SURE: f32 = 0.9;
+/// Of the grip on dirt, what it leans on with a bike: there is more room there than between cars.
+const RIDES: f32 = 0.66;
+/// So far before the short way of the dirt track it gets in line for it.
+const FORKS: f32 = 75.0;
+/// And so far before its end it moves over to the oval.
+const COMES_OUT: f32 = 35.0;
 /// Seconds until somebody who fell off a bike rides on.
 const FALLEN: f32 = 10.0;
 /// Seconds from a deadly crash to the start.
@@ -50,7 +56,7 @@ fn fallen(w: &World) -> f32 {
 fn fall(w: &World, pace: f32, lost: f32) -> Option<f32> {
     let clings = w.car.kind.spec().cycle?.clings;
     // Alone, whoever dies has all of the way before them again.
-    let again = if w.role == Role::Guided { 20.0 } else { REBORN + (w.car.s - ROAD_START).max(0.0) / 28.0 };
+    let again = if w.role == Role::Guided { 20.0 } else { REBORN + (w.road.progress(w.car.s) - ROAD_START).max(0.0) / 28.0 };
     // It may turn out a little worse than it looks from here.
     let deadly = if pace > 38.0 { ((lost - 26.0) / 8.0).clamp(0.0, 1.0) } else { ((lost - 40.0) / 8.0).clamp(0.0, 1.0) };
     (lost > clings * 0.85).then_some(fallen(w) + (again - FALLEN).max(0.0) * deadly)
@@ -82,7 +88,20 @@ struct Other {
 }
 
 pub fn drive(w: &World) -> Input {
-    let input = decide(w);
+    drive_by(w, takes_short(w))
+}
+
+/// Whether it takes the way through the middle of the dirt track on this lap. Nearly always with the bike that is made for
+/// that, and otherwise now and then, as others would.
+fn takes_short(w: &World) -> bool {
+    let lap = dirt::lap(w.car.s).0;
+    let chance = if w.car.kind == CarKind::DirtBike { 0.85 } else { 0.12 };
+    w.road == Road::DivotDowns && Rng(u64::from(lap) << 16 | u64::from(w.me) << 8 | w.car.kind as u64).next() < chance
+}
+
+/// The same with a way that somebody else has chosen for it.
+pub fn drive_by(w: &World, short: bool) -> Input {
+    let input = decide(w, short);
     // The further a bike leans, the less its brakes may do.
     let upright = (1.25 - w.car.balance().lean.abs() * 1.5).clamp(0.15, 1.0);
     // It knows when left is right.
@@ -90,7 +109,7 @@ pub fn drive(w: &World) -> Input {
     Input { brake: input.brake * upright, steer, ..input }
 }
 
-fn decide(w: &World) -> Input {
+fn decide(w: &World, takes: bool) -> Input {
     if let Some(chase) = &w.chase {
         return pursuit::decide(w, chase);
     }
@@ -168,19 +187,39 @@ fn decide(w: &World) -> Input {
 
     // On the oval the packed line is the quick one, and the short one too.
     let dirt = w.road == Road::DivotDowns;
+    let short = dirt && dirt::short(car.s).is_some();
+    let on = |far: f32| if dirt { dirt::onward(car.s, far, takes) } else { car.s + far * way };
     let aim = dirt.then(|| {
-        let (from, to) = dirt::packed(car.s + car.speed * 0.6);
-        ((from + to) / 2.0, 0.05)
+        let at = on(car.speed * 0.6);
+        let (from, to) = dirt::packed(at);
+        let line = (from + to) / 2.0;
+        // From one of them to the other there is not much room.
+        let turns_off = !short && takes && dirt::short(on(FORKS)).is_some();
+        // Coming back out of the middle, the barrier is close on the left, and closes in.
+        let comes_out = !short && car.x < -HALF_ROAD + 3.0;
+        // It is over there before that, but not so quickly that it slides into the turn.
+        let line = if short && dirt::short(on(COMES_OUT)).is_none() { line + 2.5 } else if comes_out { line.min(car.x + 6.0) } else { line };
+        if turns_off { (-dirt::ASIDE, 1.0) } else { (line, if comes_out { 1.0 } else if short { 0.3 } else { 0.05 }) }
     });
     let (line, pedal) = plan(w, way, golf && !back, aim);
     let rate = sideways(car.kind, car.speed.max(3.0), car.velocity_x(), car.x, line)
         / car.speed.max(3.0);
-    let mut bend = w.road.curvature(car.s + way * car.speed * 0.1) * way;
+    let mut bend = w.road.curvature(on(car.speed * 0.1)) * way;
     if car.x > HALF_ROAD || w.quarry.is_some() || dirt {
         bend *= w.road.gain(car.x, car.s);
     }
-    let steer = car.steer_for(way * rate + bend * car.speed, w.weather);
+    // A bank does its part for a bike.
+    let bank = if dirt && car.kind.is_bike() { 9.81 * w.road.slope(car.x, car.s).0 / car.speed.max(7.0) } else { 0.0 };
+    let steer = car.steer_for(way * rate + bend * car.speed + bank, w.weather);
     let steer = if car.kind.is_bike() { (steer + car.unbent(w.harm, w.weather)).clamp(-1.0, 1.0) } else { steer };
+
+    let steer = if dirt && car.kind.is_bike() {
+        // Leaning over any further than the ground holds would lay it down.
+        let holds = spec.grip_on(w.road.ground(car.x, car.s));
+        steer.clamp(-holds, holds)
+    } else {
+        steer
+    };
 
     // Slow down in time for the bends ahead, and to 26 m/s for turning round.
     let mut most = if back {
@@ -193,11 +232,19 @@ fn decide(w: &World) -> Input {
     let mut eases = 1.0_f32;
     for i in 0..16 {
         let ahead = i as f32 * 12.0;
-        let bend = w.road.curvature(car.s + ahead * way).abs();
+        let bend = w.road.curvature(on(ahead)).abs();
         if bend > 0.0 && dirt {
             let holds = spec.grip * if spec.cycle.is_some() { spec.grip_on(Ground::Packed) } else { car.tires.grip_on(Ground::Packed) };
-            let bend = bend * w.road.gain(car.x, car.s + ahead);
-            most = most.min((share * SURE * holds / bend + 2.0 * 6.0 * ahead).sqrt());
+            // In the middle it stays on the line, which leads up on the bank.
+            let there = on(ahead);
+            let x = if dirt::short(there).is_some() { (dirt::packed(there).0 + dirt::packed(there).1) / 2.0 } else { car.x };
+            let bend = bend * w.road.gain(x, there);
+            let (share, holds) = match spec.cycle {
+                // Off the line it slides sooner, and doesn't get back up.
+                Some(_) => (RIDES, holds.min(spec.grip * spec.grip_on(w.road.ground(x, there)))),
+                None => (share * SURE, holds),
+            };
+            most = most.min(((share * holds + 9.81 * w.road.slope(x, there).0) / bend + 2.0 * 6.0 * ahead).sqrt());
             if i < 2 {
                 // What the turn takes of the grip is missing for the gas.
                 eases = eases.min((1.15 - car.speed.squared() * bend / holds).clamp(0.25, 1.0));
@@ -209,12 +256,19 @@ fn decide(w: &World) -> Input {
     if let Some(cycle) = spec.cycle.as_ref().filter(|_| quarry && !back) {
         most = most.min(quarry::dares(car.x, car.s, cycle));
     }
+    if short || takes {
+        most = most.min(dirt::dares(on, &spec));
+    }
     let pedal = if pedal == Pedal::Follow {
         let faster = follow_speed(&spec, &w.ball, car.s) - car.speed;
         if faster > 0.5 { Pedal::Gas } else if faster > -1.5 { Pedal::Hold } else { Pedal::Brake }
     } else {
         pedal
     };
+    if dirt && car.tumble.is_some_and(|t| t.load <= 0.0) {
+        // In the air both pedals only tip a car over.
+        return Input { steer, ..Input::default() };
+    }
     let gas = pedal == Pedal::Gas && car.speed < most;
     Input {
         steer,
@@ -291,7 +345,7 @@ fn wants_out(w: &World) -> bool {
         return true;
     }
     let broken = w.car.damage.broken();
-    let left = COURSE_LENGTH - w.car.s;
+    let left = COURSE_LENGTH - w.road.progress(w.car.s);
     let pays = broken > 1 && left > 600.0 || broken == 1 && left > 1800.0 && w.car.speed.abs() < 4.0;
     w.disabled() || pays && !boxed_in(w, &w.car.body())
 }
@@ -552,8 +606,10 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
     // there and nothing in the way, a bike doesn't get to put it off.
     let goes = car.kind.is_bike() && playing && car.speed < 6.0 && w.ball.vel.s.abs() < 1.0
         && !others.iter().any(|o| o.s < 80.0 && (o.x - car.x).abs() < 8.0);
+    let dirt = w.road == Road::DivotDowns;
+    let inner = if dirt { w.road.keep_in(-ROUGH - HALF_ROAD, car.s, side) } else { 0.0 };
     let mut consider = |line: f32, wait: f32| {
-        let line = line.clamp(side - HALF_ROAD, edge);
+        let line = line.clamp(if dirt { inner } else { side - HALF_ROAD }, edge);
         for pedal in [Pedal::Gas, Pedal::Hold, Pedal::Brake, Pedal::Follow] {
             if pedal == Pedal::Follow && (!playing || wait > 0.0) || goes && pedal != Pedal::Gas {
                 continue;
@@ -569,6 +625,9 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
         consider(i as f32 * 1.1, 0.0);
     }
     consider(car.x, 0.0);
+    if let Some((to, _)) = aim.filter(|_| dirt) {
+        consider(to, 0.0);
+    }
     if hills {
         // The haul road, clear of the ledges.
         for x in [15.0, 16.3, 19.0, 21.7, 23.0] {
@@ -649,7 +708,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
         vx += across * TICK;
         x += vx * TICK;
         s += v * TICK * if x > HALF_ROAD { w.road.gain(x, car.s + s) } else { 1.0 };
-        if hills && s >= lands && !car.kind.is_bike() {
+        if hills && s >= lands && !car.kind.is_bike() && w.road != Road::DivotDowns {
             tipped = tipped.max(tips(w.road, x, car.s + s * way, spec.half_width));
         }
         if hills && s >= lands {

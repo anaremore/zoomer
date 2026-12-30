@@ -306,14 +306,17 @@ impl Car {
             b.spin = was.spin - (was.spin * 3.0 + home) * dt;
             b.yaw = wrap(was.yaw + (b.spin - bend * along) * dt);
             b.x = was.x + b.vx * dt;
-            b.s = (was.s + b.vs / (1.0 - bend * b.x) * dt).clamp(ROAD_START, road.end());
+            b.s = road.hold(was.s + b.vs / (1.0 - bend * b.x) * dt);
             if self.kind.is_bike() {
                 self.soar(balance.unwrap_or_default(), &input, road, &b, dt);
             }
         } else if self.speed.abs() > 0.3 || input.throttle.max(input.brake) > 0.02 && !input.handbrake {
             // `roll` only knows how steep the haul road is.
             let (across, along) = road.slope(b.x, b.s);
-            b.vx -= 9.81 * across * dt;
+            if road != Road::DivotDowns {
+                // There it is a bank that turns the bike with it: see `Car::ride`.
+                b.vx -= 9.81 * across * dt;
+            }
             b.vs -= 9.81 * along * dt;
         }
         b.y = before.y;
@@ -570,6 +573,11 @@ impl World {
             let gap = quarry && in_gap(b.x, b.s);
             let met = if gap { met * 0.75 } else { met };
             let met = met * (1.0 - SPRINGS.2 * self.car.kind.spec().springy());
+            if self.road == Road::DivotDowns {
+                let (heading, (forward, side)) = (self.car.heading(), self.car.split());
+                let left = (forward - crate::dirt::sinks_in(met, self.car.kind.spec().springy())).max(forward.min(8.0));
+                self.car.set_motion(heading, left, side);
+            }
             let lands = self.car.kind.spec().cycle.map_or(f32::MAX, |c| c.lands());
             if met > lands && self.crashed <= 0.0 {
                 // The bike stops at the ground, and whoever sits on it does not.

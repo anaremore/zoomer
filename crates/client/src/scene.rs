@@ -2385,6 +2385,10 @@ fn camera(
     if game.film.cut {
         (*foot, *caddie, *fov) = default();
     }
+    if road == Road::DivotDowns && (car.x - *x).abs() > sim::dirt::ASIDE - 3.0 {
+        // Nobody went anywhere: from one way to the other the same place gets another number.
+        *x += sim::dirt::ASIDE.copysign(car.x - *x);
+    }
     // Follow smoothly, but jump when a respawn changes lanes.
     let step = if game.film.cut || (car.x - *x).abs() > 3.0 { 1.0 } else { (dt * 9.0).min(1.0) };
     *x += (car.x - *x) * step;

@@ -173,7 +173,7 @@ impl Contact {
                     pair.solid = false;
                     continue;
                 };
-                theirs.s = road.near(theirs.s, mine.s);
+                (theirs.x, theirs.s) = road.near(theirs.x, theirs.s, mine.s);
                 if are_apart(&mine, &theirs) {
                     pair.solid = quick[i] && quick[j];
                 }

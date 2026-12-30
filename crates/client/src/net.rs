@@ -662,8 +662,8 @@ fn receive(
     }
     let (road, here) = (game.world.road, game.world.car.s);
     for r in &mut session.remotes {
-        r.gone = r.car.s;
-        r.car.s = road.near(r.car.s, here);
+        r.gone = road.progress(r.car.s);
+        (r.car.x, r.car.s) = road.near(r.car.x, r.car.s, here);
         // Where our own shove has already put them.
         let off = game.world.rival_offset(r.id);
         r.solid = off.is_some();

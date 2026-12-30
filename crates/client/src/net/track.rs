@@ -152,7 +152,7 @@ impl Track {
         if state.tick <= self.state.tick {
             return;
         }
-        let before = self.shown(now, road);
+        let mut before = self.shown(now, road);
         // Out of a car or into one is a step to the side that needs no blending.
         let same = std::mem::discriminant(&self.state.body) == std::mem::discriminant(&state.body);
         let same_run = self.state.run.number == state.run.number;
@@ -167,7 +167,10 @@ impl Track {
                 _ => None,
             };
         }
-        self.off = less(before, self.guess(now, road));
+        let guess = self.guess(now, road);
+        // On the dirt track the same place may have got another number.
+        (before.x, before.s) = road.near(before.x, before.s, guess.s);
+        self.off = less(before, guess);
         if (self.off.heading.abs() > 1.6 || self.off.lean.abs() > 1.6) && matches!(state.body, Body::Driving(car) if car.tilt.is_some()) {
             // Over its nose, from where on the same is told the other way round.
             (self.off.heading, self.off.lean, self.off.pitch) = (0.0, 0.0, 0.0);

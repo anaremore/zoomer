@@ -31,8 +31,50 @@ static TRACKS: LazyLock<Vec<Vec<Vec3>>> = LazyLock::new(|| {
     .collect()
 });
 
+/// The same for the way through the middle of the dirt track, in this many parts from one end to the other.
+const PARTS: usize = 512;
+static SHORT: LazyLock<Vec<Vec3>> = LazyLock::new(|| {
+    let step = f64::from(dirt::LONG) / PARTS as f64;
+    let (start, heading) = beside(dirt::FORK);
+    let (mut x, mut z, mut heading) = (f64::from(start.x), f64::from(start.y), f64::from(heading));
+    let mut points = Vec::with_capacity(PARTS + 1);
+    for i in 0..=PARTS {
+        points.push(Vec3::new(x as f32, z as f32, heading as f32));
+        for k in 0..8 {
+            let t = (i as f64 + (f64::from(k) + 0.5) / 8.0) * step;
+            heading += f64::from(Road::DivotDowns.curvature(dirt::SHORT + dirt::FORK + t as f32)) * step / 8.0;
+            x += heading.sin() * step / 8.0;
+            z -= heading.cos() * step / 8.0;
+        }
+    }
+    // What is missing at its end is less than a centimeter, and nobody sees that along all of it.
+    let (end, heading) = beside(dirt::LAP + dirt::JOIN);
+    let off = end.extend(heading) - points[PARTS];
+    points.iter_mut().enumerate().for_each(|(i, p)| *p += off * (i as f32 / PARTS as f32));
+    points
+});
+
+/// The middle of the short way, where that runs beside the oval.
+fn beside(s: f32) -> (Vec2, f32) {
+    let (p, h) = middle(Road::DivotDowns, s);
+    (p - Vec2::new(h.cos(), h.sin()) * dirt::ASIDE, h)
+}
+
 /// The middle of the road and its heading, which is positive to the right.
 fn middle(road: Road, s: f32) -> (Vec2, f32) {
+    if road == Road::DivotDowns && let Some((lap, t)) = dirt::short(s) {
+        let (p, heading) = match t {
+            t if t <= 0.0 => beside(dirt::FORK + t),
+            t if t >= dirt::LONG => beside(dirt::LAP + dirt::JOIN + t - dirt::LONG),
+            t => {
+                let at = t / dirt::LONG * PARTS as f32;
+                let i = (at as usize).min(PARTS - 1);
+                let p = SHORT[i].lerp(SHORT[i + 1], at - i as f32);
+                (p.xy(), p.z)
+            }
+        };
+        return (p, heading - lap * std::f32::consts::TAU);
+    }
     if road == Road::DivotDowns && !(0.0..dirt::LAP).contains(&s) {
         // Every lap is the same place, to the last digit. The heading goes on, as nobody turns back at the line.
         let (p, heading) = middle(road, s.rem_euclid(dirt::LAP).min(dirt::LAP.next_down()));

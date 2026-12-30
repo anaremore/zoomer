@@ -366,5 +366,5 @@ pub(super) fn reaches(seat: &Seat, hit: &Report) -> bool {
     let steps = i64::from(hit.tick.abs_diff(seat.ball.tick));
     let away = i64::from(hit.ball.s.abs_diff(seat.ball.ball.s).max(hit.ball.x.abs_diff(seat.ball.ball.x).into()));
     let rolls = !seat.ball.ball.teed && away <= (speed(&seat.ball.ball) + NUDGE) * steps / TICK_RATE as i64 + SPARE;
-    rolls || seat.sat(hit.tick) && seat.near(hit.ball.s, hit.tick)
+    rolls || seat.sat(hit.tick) && seat.near(sim::Road::PuttPalace, hit.ball.s, hit.tick)
 }

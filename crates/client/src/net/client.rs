@@ -1026,15 +1026,18 @@ impl Client {
         world.cars.clone_from(&self.bodies);
         // Whoever is a lap ahead on the oval is still right beside us.
         let (road, here) = (world.road, world.car.s);
-        world.cars.iter_mut().for_each(|b| b.s = road.near(b.s - base, here));
+        world.cars.iter_mut().for_each(|b| (b.x, b.s) = road.near(b.x, b.s - base, here));
         world.heavers.clear();
         world.heavers.extend(self.busy.iter().map(|w| sim::Walker { s: w.s - base, ..*w }));
         // Nobody is punched where cars don't touch either, or while they play in the casino.
         let touch = |id: u8| self.room.as_ref().is_some_and(|r| r.setup.contact && !r.is_seated(id));
         world.people.clear();
-        world.people.extend(self.people.iter().filter(|(id, _)| touch(*id)).map(|(id, w)| (*id, sim::Walker { s: road.near(w.s - base, here), ..*w })));
+        world.people.extend(self.people.iter().filter(|(id, _)| touch(*id)).map(|(id, w)| {
+            let (x, s) = road.near(w.x, w.s - base, here);
+            (*id, sim::Walker { x, s, ..*w })
+        }));
         world.driven.clone_from(&self.driven);
-        world.driven.iter_mut().for_each(|d| d.body.s = road.near(d.body.s - base, here));
+        world.driven.iter_mut().for_each(|d| (d.body.x, d.body.s) = road.near(d.body.x, d.body.s - base, here));
         let mut rivals = self.rivals.clone();
         rivals.iter_mut().for_each(|r| r.body.s -= base);
         world.see_rivals(self.seen_at, &rivals);

@@ -1514,6 +1514,7 @@ impl World {
                 self.car.step(input, false, self.road, self.harm, self.weather, DT);
                 self.mind_flight(before, events);
                 self.fall_in(events);
+                self.change_ways();
             }
         }
         if self.mode == Mode::Golf && self.putt.is_none() {
@@ -1722,6 +1723,7 @@ impl World {
         if self.role == Role::Guided {
             self.against_rivals(events);
         }
+        self.change_ways();
         if self.is_cut_up() || self.is_meet() {
             return;
         }
@@ -1730,7 +1732,7 @@ impl World {
             return self.mind_chase(from, events);
         }
         if self.mode == Mode::Race {
-            if self.car.s >= COURSE_LENGTH && self.life == Life::Alive {
+            if self.road.progress(self.car.s) >= COURSE_LENGTH && self.life == Life::Alive {
                 self.phase = Phase::Done;
                 events.push(Event::Finished);
             }
@@ -1898,7 +1900,8 @@ impl World {
             self.car.s = COURSE_LENGTH + if back { 45.0 } else { -45.0 };
         }
         self.car = Car {
-            x: lane_x(lane),
+            // There is only one lane through the middle of the dirt track.
+            x: if self.road == Road::DivotDowns && dirt::short(self.car.s).is_some() { 0.0 } else { lane_x(lane) },
             s: self.car.s,
             yaw: if back { std::f32::consts::PI } else { 0.0 },
             speed,

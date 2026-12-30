@@ -358,7 +358,7 @@ impl Game {
                 continue;
             }
             let mut pose = data.ahead(world.road, late as f32 * sim::DT);
-            pose.s = world.road.near(pose.s - world.base() as f32, world.car.s);
+            (pose.x, pose.s) = world.road.near(pose.x, pose.s - world.base() as f32, world.car.s);
             let kind = world.traffic.vehicles.get(state.ride as usize).map_or(CarKind::from_index(p.car), |v| v.kind.car());
             let mut car = sim::Car::new(kind);
             (car.x, car.s, car.speed, car.yaw) = (pose.x, pose.s, pose.speed, pose.yaw);
@@ -382,9 +382,9 @@ impl Game {
     /// One step, and what there is to say about it.
     fn step(&mut self, room: &Room, you: u8, states: &HashMap<u8, State>, every: u32, mark: &mut u16, seen: u16) -> Vec<ToServer> {
         let world = &mut self.world;
-        let me = world.car.s;
+        let me = world.road.progress(world.car.s);
         let people = room.players.iter().filter(|p| p.playing && !p.bot && p.connected && p.result.is_none());
-        let first = people.filter_map(|p| states.get(&p.id)).map(|s| (s.position() - world.base() * 100) as f32 / 100.0).reduce(f32::max);
+        let first = people.filter_map(|p| states.get(&p.id)).map(|s| world.road.progress((s.position() - world.base() * 100) as f32 / 100.0)).reduce(f32::max);
         let input = match &mut self.putter {
             Some(putter) => {
                 // Whoever is done waits for them.
@@ -505,7 +505,7 @@ impl Mouth {
         if w.tick % 60 == you as u32 % 60 {
             for p in room.players.iter().filter(|p| p.playing && p.id != you && p.result.is_none()) {
                 let Some(state) = states.get(&p.id) else { continue };
-                let gap = (state.position() - w.base() * 100) as f32 / 100.0 - w.car.s;
+                let gap = w.road.progress((state.position() - w.base() * 100) as f32 / 100.0) - w.road.progress(w.car.s);
                 let crashed = matches!(state.body, Body::Driving(car) if car.flags & CRASHED != 0);
                 let was = self.ahead.insert(p.id, gap > 0.0);
                 if was == Some(true) && gap < 0.0 && !crashed && w.tick > GO_TICK + 10 * TICK_RATE {
@@ -572,7 +572,7 @@ impl Mouth {
     /// a moment, as it does with people, and not all of them do it at once.
     fn nod(&mut self, room: &Room, you: u8, w: &World, states: &HashMap<u8, State>) -> Option<Emote> {
         let me = w.foot.as_ref().map_or(w.car.s, |f| f.s);
-        let near = |id: u8, reach: f32| states.get(&id).is_some_and(|s| ((s.position() - w.base() * 100) as f32 / 100.0 - me).abs() < reach);
+        let near = |id: u8, reach: f32| states.get(&id).is_some_and(|s| w.road.between((s.position() - w.base() * 100) as f32 / 100.0, me) < reach);
         let mut what = None;
         if self.waved.take().is_some_and(|from| near(from, 35.0)) && self.chance(0.75) {
             what = Some(WAVE);

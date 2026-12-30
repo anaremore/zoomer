@@ -327,9 +327,11 @@ impl Skids {
             self.wheels[who][which] = wheel;
             return;
         }
+        // From one way of the dirt track to the other the number of a place changes, and the place does not.
+        let from_s = if (now.s - last.s).abs() > 2.0 * JUMP { now.s } else { last.s };
         let between = |t: f32| {
             let place = last.at.lerp(now.at, t);
-            let (y, x, s) = ground(w.road, place, last.s + (now.s - last.s) * t);
+            let (y, x, s) = ground(w.road, place, from_s + (now.s - from_s) * t);
             let mix = |a: f32, b: f32| a + (b - a) * t;
             Knot {
                 at: if is_uneven(w.road) { place.with_y(y) } else { place },

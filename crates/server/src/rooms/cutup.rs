@@ -154,9 +154,10 @@ impl Party {
     pub(super) fn shove_on_highway(&mut self, id: u8, shove: &protocol::Shove, tick: u32) {
         let now = self.now;
         let Some(seat) = self.seats.iter_mut().find(|s| s.id == id && s.playing) else { return };
+        let road = sim::Road::CutUp;
         // What the crash itself did still counts.
         let over = seat.run.over.is_some_and(|at| shove.tick > at + TICK_RATE / 2);
-        let able = seat.result.is_none() && !over && seat.near(shove.loose.s, shove.tick) && seat.may_shove(shove, tick, now);
+        let able = seat.result.is_none() && !over && seat.near(road, shove.loose.s, shove.tick) && seat.may_shove(shove, tick, now);
         let far = protocol::Shove { tick: 0, ..*shove };
         let Some(around) = &mut seat.around else { return };
         let (taken, news) = around.shove(if able { shove } else { &far });

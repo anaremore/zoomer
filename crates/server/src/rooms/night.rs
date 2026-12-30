@@ -237,7 +237,7 @@ impl Party {
             _ if self.setup.is_putt() => i64::from(s.round.card.holes),
             _ if self.setup.is_cut_up() => 0,
             _ if golf => s.ball.ball.s.into(),
-            _ => s.position(),
+            _ => progress(road, s.position()),
         };
         match (a.result.filter(|r| r.holed), b.result.filter(|r| r.holed)) {
             (Some(a), Some(b)) => a.order(&b, mode, road),

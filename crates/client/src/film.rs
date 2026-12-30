@@ -199,7 +199,10 @@ fn reel(t: f32) -> f32 {
 pub fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
     let mix = |a: f32, b: f32| a + (b - a) * t;
     let turn = |a: f32, b: f32| a + wrap(b - a) * t;
+    // On the dirt track the same place may have got another number in between.
+    let road = a.world.road;
     let place = |a: &mut sim::Vec3, b: &sim::Vec3| {
+        (a.x, a.s) = road.near(a.x, a.s, b.s);
         // Whatever was put somewhere else did not fly there.
         if (b.s - a.s).abs() < 8.0 {
             *a = sim::Vec3 { x: mix(a.x, b.x), y: mix(a.y, b.y), s: mix(a.s, b.s) };
@@ -207,16 +210,19 @@ pub fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
     };
     let walk = |a: &mut Option<sim::Walker>, b: &Option<sim::Walker>| {
         if let (Some(a), Some(b)) = (a, b) {
+            (a.x, a.s) = road.near(a.x, a.s, b.s);
             (a.x, a.y, a.s, a.yaw) = (mix(a.x, b.x), mix(a.y, b.y), mix(a.s, b.s), turn(a.yaw, b.yaw));
         }
     };
     let body = |a: &mut Body, b: &Body| {
+        (a.x, a.s) = road.near(a.x, a.s, b.s);
         if (b.s - a.s).abs() < 8.0 {
             (a.x, a.y, a.s, a.yaw) = (mix(a.x, b.x), mix(a.y, b.y), mix(a.s, b.s), turn(a.yaw, b.yaw));
         }
     };
     let (mut w, next) = (a.world.clone(), &b.world);
     w.time = mix(w.time, next.time);
+    (w.car.x, w.car.s) = road.near(w.car.x, w.car.s, next.car.s);
     if (next.car.s - w.car.s).abs() < 8.0 && w.foot.is_none() == next.foot.is_none() {
         (w.car.x, w.car.s) = (mix(w.car.x, next.car.x), mix(w.car.s, next.car.s));
         (w.car.yaw, w.car.drift) = (turn(w.car.yaw, next.car.yaw), turn(w.car.drift, next.car.drift));
@@ -365,8 +371,8 @@ impl Stand {
         let crash = frames.iter().find(near).unwrap_or(&frames[0]);
         let last = &frames[frames.len() - 1].world;
         let road = last.road;
-        let from = victim(&crash.world);
-        let to = victim(last);
+        let (mut from, to) = (victim(&crash.world), victim(last));
+        (from.x, from.s) = road.near(from.x, from.s, to.s);
         let way = if (to.s - from.s).abs() < 3.0 { crash.world.car.yaw.cos().signum() } else { (to.s - from.s).signum() };
         let s = if way > 0.0 { from.s.max(to.s) } else { from.s.min(to.s) } + way * 7.0;
         // Across the road from it, when it all has to fit in one picture.

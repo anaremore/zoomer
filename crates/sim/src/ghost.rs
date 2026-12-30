@@ -193,7 +193,7 @@ impl World {
         }
         // Not to the other end of the world, when it goes round.
         let ride = on.and_then(|v| self.anywhere(v)).filter(|b| {
-            (b.s - w.s).abs() < 60.0 && (ROAD_START..COURSE_LENGTH + 100.0).contains(&b.s)
+            (b.s - w.s).abs() < 60.0 && (ROAD_START..COURSE_LENGTH + 100.0).contains(&self.road.progress(b.s))
         });
         if let Some(b) = ride {
             (w.x, w.y, w.s, w.yaw) = (b.x, b.y.max(0.0), b.s, wrap(b.yaw));
@@ -234,7 +234,7 @@ impl World {
         let car = self.free_car();
         self.drive_off(car);
         let kind = self.traffic.vehicles[car as usize].kind.car();
-        let (x, s) = self.free_spot(s.min(COURSE_LENGTH - SHORT_OF_FINISH), &kind.spec());
+        let (x, s) = self.free_spot(self.road.no_further(s, COURSE_LENGTH - SHORT_OF_FINISH), &kind.spec());
         self.ride = car;
         self.foot = None;
         self.life = Life::Alive;
@@ -248,10 +248,17 @@ impl World {
 
     /// The nearest place behind `from` with nothing in it, nor about to drive into it.
     fn free_spot(&self, from: f32, spec: &CarSpec) -> (f32, f32) {
-        let first = from.max(ROAD_START + 10.0);
+        // Not back out of the way through the middle of the dirt track, which is only one lane wide.
+        let short = Some(from).filter(|_| self.road == Road::DivotDowns).and_then(dirt::short);
+        let start = short.map_or(ROAD_START, |(_, t)| from - t);
+        let first = from.max(start + 10.0);
         let all = (0..self.traffic.vehicles.len()).filter_map(|i| self.vehicle(i));
         let near: Vec<Body> = all
             .chain(self.driven.iter().map(|d| d.body))
+            .map(|b| {
+                let (x, s) = self.road.near(b.x, b.s, first);
+                Body { x, s, ..b }
+            })
             .filter(|b| (-400.0..120.0).contains(&(b.s - first)))
             .collect();
         let clear = |x: f32, s: f32, seconds: f32| {
@@ -262,11 +269,11 @@ impl World {
                 (b.x - x).abs() > b.half_width + spec.half_width + 0.4 || gap > 2.0 + closing * seconds
             })
         };
-        let lanes = || (LANES / 2..LANES).map(lane_x);
-        let steps = || (0..70).map(|n| first - 3.0 * n as f32).take_while(|s| *s > ROAD_START + 5.0);
+        let lanes = || (LANES / 2..LANES).map(move |i| if short.is_some() { (i as f32 - 4.0) * 2.0 } else { lane_x(i) });
+        let steps = || (0..70).map(|n| first - 3.0 * n as f32).take_while(|s| *s > start + 5.0);
         [1.5, 0.0]
             .into_iter()
             .find_map(|seconds| steps().find_map(|s| lanes().find(|x| clear(*x, s, seconds)).map(|x| (x, s))))
-            .unwrap_or((HALF_ROAD - GIRTH - spec.half_width, first))
+            .unwrap_or((if short.is_some() { 0.0 } else { HALF_ROAD - GIRTH - spec.half_width }, first))
     }
 }

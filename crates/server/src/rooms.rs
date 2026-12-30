@@ -1308,10 +1308,11 @@ impl Party {
             Hear::Off => !listener.playing && !speaker.playing,
             Hear::Nearby => match (looks_on(listener), looks_on(speaker)) {
                 (false, false) => radio() || {
-                    let here = listener.position();
+                    let (here, there) = (listener.position(), speaker.position());
                     let road = sim::Road::from_index(self.setup.road);
-                    let there = if road == sim::Road::DivotDowns { (road.near(speaker.position() as f32 / 100.0, here as f32 / 100.0) * 100.0) as i64 } else { speaker.position() };
-                    (here - there).abs() <= if speaker.loud > now { LOUD } else { EARSHOT }
+                    // They may be a lap apart and still side by side.
+                    let there = if road == sim::Road::DivotDowns { (road.near(0.0, there as f32 / 100.0, here as f32 / 100.0).1 * 100.0) as i64 } else { there };
+                    between(road, here, there) <= if speaker.loud > now { LOUD } else { EARSHOT }
                 },
                 (ours, theirs) => ours && theirs,
             },
@@ -2103,7 +2104,7 @@ impl Party {
         };
         let (Some(me), Some(mut them)) = (body(id), body(bump.with)) else { return Ok(()) };
         // They may be a lap apart and still touch.
-        them.s = road.near(them.s, me.s);
+        (them.x, them.s) = road.near(them.x, them.s, me.s);
         if !self.setup.contact || id == bump.with {
             return Ok(());
         }
@@ -2198,10 +2199,10 @@ impl Party {
         if self.setup.is_cut_up() {
             return self.shove_on_highway(id, shove, tick);
         }
-        let now = self.now;
+        let (now, road) = (self.now, sim::Road::from_index(self.setup.road));
         let Some(seat) = self.seats.iter_mut().find(|s| s.id == id) else { return };
         let Some(traffic) = &mut self.traffic else { return };
-        let able = seat.result.is_none() && seat.sat(shove.tick) && seat.near(shove.loose.s, shove.tick) && seat.may_shove(shove, tick, now);
+        let able = seat.result.is_none() && seat.sat(shove.tick) && seat.near(road, shove.loose.s, shove.tick) && seat.may_shove(shove, tick, now);
         // A vehicle far from the car is pushed by nobody, so only say how it is.
         let far = protocol::Shove { tick: 0, ..*shove };
         let (taken, news) = traffic.shove(if able { shove } else { &far });
@@ -2545,7 +2546,7 @@ impl Party {
         // On the putting course balls hit each other as well, and both players' news has to be quick.
         let is_putt = self.is_putt();
         let able = self.seats.iter().any(|s| {
-            let close = if is_putt { !s.is_watching() && putt::reaches(s, &hit.report) } else { s.sat(tick) && s.near(ball.s, tick) };
+            let close = if is_putt { !s.is_watching() && putt::reaches(s, &hit.report) } else { s.sat(tick) && s.near(road, ball.s, tick) };
             s.id == id && s.result.is_none() && close
         });
         let allowed = self.setup.balls && (!is_putt || self.contact.were_quick(id, hit.owner, now));
@@ -2608,7 +2609,7 @@ impl Party {
             Mode::Race | Mode::Getaway => {
                 f.strokes == 0
                     && f.style_strokes == 0
-                    && reach(seat.starts_from() as i32, seat.last.tick, fastest)
+                    && reach(seat.starts_from(road) as i32, seat.last.tick, fastest)
             }
             Mode::Golf => {
                 f.strokes >= ball.strokes.max(u16::from(!helped))
@@ -2635,7 +2636,7 @@ impl Party {
                     }
                     _ => fastest,
                 };
-                reach(seat.starts_from() as i32, seat.last.tick.max(GO_TICK), fastest)
+                reach(seat.starts_from(road) as i32, seat.last.tick.max(GO_TICK), fastest)
             }
         };
         if !got_there {
@@ -2882,8 +2883,9 @@ impl Party {
         if self.seats.iter().filter(|s| !s.gone).count() < self.places() as usize {
             return Default::default();
         }
+        let road = sim::Road::from_index(self.setup.road);
         let bots = self.seats.iter().enumerate().filter(|(_, s)| s.bot.is_some() && !s.gone);
-        let least = bots.min_by_key(|(_, s)| (s.playing, s.result.is_none(), s.position())).map(|(i, _)| i);
+        let least = bots.min_by_key(|(_, s)| (s.playing, s.result.is_none(), progress(road, s.position()))).map(|(i, _)| i);
         if let Some(at) = least {
             let points = self.seats.remove(at).points;
             self.end_if_done();
@@ -2965,9 +2967,9 @@ impl Seat {
     }
 
     /// As far as they have really got: ghosts always come back before the finish.
-    fn starts_from(&self) -> i64 {
+    fn starts_from(&self, road: sim::Road) -> i64 {
         let most = (COURSE_LENGTH - sim::SHORT_OF_FINISH) as i64 * 100;
-        if self.lives.is_alive() { self.position() } else { self.position().min(most) }
+        if self.lives.is_alive() || progress(road, self.position()) <= most { self.position() } else { most }
     }
 
     /// The car where they last had it, but not moving.
@@ -2988,18 +2990,21 @@ impl Seat {
         let up = self.lives.back_at().unwrap_or(0).max(self.last.tick).max(GO_TICK);
         let alive = since(up);
         let driven = if new.deaths > self.lives.deaths { since(up.saturating_add(sim::SKIP_AFTER + sim::HAUNT)) } else { alive };
-        let along = |speed: i64, steps: i64| gained(speed, &self.last, new, road) * steps / TICK_RATE as i64;
+        // On the short way of the dirt track it counts for more than the meters that it is.
+        let counts = if road == sim::Road::DivotDowns { 3 } else { 2 };
+        let along = |speed: i64, steps: i64| gained(speed, &self.last, new, road) * steps / TICK_RATE as i64 * counts / 2;
         // Where the ghost can have got to until then, and from there in the car.
         let ridden = match self.last.body {
             Body::Ghost(g) if g.on.is_none() => along(if self.strayed { STRAYS } else { 11_00 }, steps - alive),
             _ => along(MAX_CAR_SPEED, steps - alive),
         };
         let most = (COURSE_LENGTH - sim::SHORT_OF_FINISH) as i64 * 100;
-        let from = (self.position() + ridden + along(MAX_CAR_SPEED, alive - driven) + 12_00).min(most + 1_00);
+        let from = (progress(road, self.position()) + ridden + along(MAX_CAR_SPEED, alive - driven) + 12_00).min(most + 1_00);
         new.tick > self.last.tick
             && new.tick <= now.saturating_add(EARLY_TICKS)
             && on_course(road, x, s)
-            && (-265_00..=from + along(MAX_CAR_SPEED, driven)).contains(&(s as i64))
+            && (-265_00..=from + along(MAX_CAR_SPEED, driven)).contains(&progress(road, s as i64))
+            && on_road(road, s)
             // From a standstill.
             && pace <= 5_00 + 30_00 * driven / TICK_RATE as i64
     }
@@ -3088,7 +3093,7 @@ impl Seat {
         let steps = driven_for(self.last.tick, new.tick);
         // Out of the car after a hole of mini golf they are beside the cup at once.
         let aside = self.is_watching() && self.sits();
-        let moved = if aside { 0 } else { (to.s as i64 - self.position()).abs() };
+        let moved = if aside { 0 } else { between(road, to.s.into(), self.position()) };
         // Small steps too far add up, so running faster than possible doesn't work.
         let limit_along = gained(limit.max(before), &self.last, new, road);
         // A car that can't go on is left as soon as it is back from the hole, before anybody hears of it there.
@@ -3099,7 +3104,7 @@ impl Seat {
             && new.tick >= GO_TICK
             && on_course(road, to.x, to.s)
             && (lowest(road, -3_00)..=30_00).contains(&to.y)
-            && ROAD.contains(&to.s)
+            && on_road(road, to.s)
             && to.pace() <= limit
             && lead <= 12_00;
         if fine {
@@ -3126,7 +3131,7 @@ impl Seat {
     }
 
     /// Whether their car could have touched something there, at `tick`: going by where it was just before and after that.
-    fn near(&self, s: i32, tick: u32) -> bool {
+    fn near(&self, road: sim::Road, s: i32, tick: u32) -> bool {
         let known = || self.trail.iter().copied().chain([(self.last.tick, self.last.position())]);
         let before = known().filter(|k| k.0 <= tick).max_by_key(|k| k.0);
         let after = known().filter(|k| k.0 > tick).min_by_key(|k| k.0);
@@ -3136,7 +3141,7 @@ impl Seat {
         before.into_iter().chain(after).any(|(at, place)| {
             let steps = driven_for(at.min(tick), at.max(tick));
             // Up to half a bus and half a truck between their middles.
-            i64::from(s.abs_diff(place)) <= self.car_speed() * steps / TICK_RATE as i64 + 25_00
+            between(road, s.into(), place.into()) <= self.car_speed() * steps / TICK_RATE as i64 + 25_00
         })
     }
 
@@ -3250,6 +3255,22 @@ fn can_be(&(y, rise, tilt): &(f32, f32, sim::Tilt)) -> bool {
     (-0.1..30.0).contains(&y) && rise.abs() < 30.0 && tilt.rolling.abs() < 32.0
 }
 
+/// How far apart two places along the road are, in cm. On the dirt track one of them may be on the short way, which has numbers
+/// of its own, and the other on the oval beside it.
+fn between(road: sim::Road, a: i64, b: i64) -> i64 {
+    if road == sim::Road::DivotDowns { (road.between(a as f32 / 100.0, b as f32 / 100.0) * 100.0) as i64 } else { (a - b).abs() }
+}
+
+/// How far somebody there has come, in cm: see `sim::Road::progress`.
+fn progress(road: sim::Road, s: i64) -> i64 {
+    if road == sim::Road::DivotDowns { (road.progress(s as f32 / 100.0) * 100.0) as i64 } else { s }
+}
+
+/// Whether the road gets that far.
+fn on_road(road: sim::Road, s: i32) -> bool {
+    ROAD.contains(&s) || road == sim::Road::DivotDowns && road.has(s as f32 / 100.0)
+}
+
 /// Between the barriers, wherever they are on this course.
 fn on_course(road: sim::Road, x: i16, s: i32) -> bool {
     let (x, s) = (x as f32 / 100.0, s as f32 / 100.0);
@@ -3272,6 +3293,9 @@ fn flown(from: &protocol::Ball, to: &protocol::Ball, steps: i64, road: sim::Road
 /// The shortest way there can be from here to the end, on the inside of every bend, in cm.
 fn least_way(road: sim::Road, from: i32) -> i64 {
     const PIECE: f32 = 10.0;
+    if road == sim::Road::DivotDowns {
+        return (sim::dirt::least_way(from as f32 / 100.0) * 100.0) as i64;
+    }
     let mut s = from as f32 / 100.0;
     let mut way = 0.0;
     while s < COURSE_LENGTH {
@@ -3330,7 +3354,7 @@ fn plausible(last: &State, new: &State, now: u32, top_speed: i64, road: sim::Roa
     }
     let steps = driven_for(last.tick, new.tick);
     let Body::Driving(to) = new.body else { return None };
-    let moved = (to.s as i64 - last.position() as i64).abs();
+    let moved = between(road, to.s.into(), last.position().into());
     let along = gained(top_speed, last, new, road);
     let driven = along * steps / TICK_RATE as i64;
     let ahead = (lead + moved - driven).max(0);
@@ -3342,7 +3366,7 @@ fn plausible(last: &State, new: &State, now: u32, top_speed: i64, road: sim::Roa
     let put_back = begins_again || put_back(last, new, hole, driven);
     let fine = on_course(road, to.x, to.s)
         && (to.speed as i64).abs() <= top_speed
-        && ROAD.contains(&to.s)
+        && on_road(road, to.s)
         && (ahead <= most || put_back);
     fine.then_some(if put_back { 0 } else { ahead })
 }
@@ -3856,6 +3880,18 @@ mod tests {
         };
         let goes = |road, to| plausible(&at(GO_TICK + 100, 900.0), &at(GO_TICK + 124, to), GO_TICK + 124, 95_00 + SPARE_SPEED, road, false, 0).is_some();
         assert!(goes(sim::Road::Downhill, sim::GRID) && !goes(sim::Road::Downhill, 300.0) && !goes(sim::Road::LongDrive, sim::GRID));
+        // From one way of the dirt track to the other only where they touch, and there only as far as anybody drives.
+        let at = |x: f32, s: f32, tick: u32| State {
+            tick,
+            body: Body::Driving(Car { x: (x * 100.0) as i16, s: (s * 100.0) as i32, ..Car::default() }),
+            ..State::default()
+        };
+        let goes = |x: f32, from: f32, to: f32| {
+            plausible(&at(x, from, GO_TICK + 100), &at(0.0, to, GO_TICK + 124), GO_TICK + 124, 60_00, sim::Road::DivotDowns, false, 0).is_some()
+        };
+        use sim::dirt::{ASIDE, FORK, SHORT};
+        assert!(goes(-ASIDE, FORK - 2.0, SHORT + FORK + 3.0) && !goes(-ASIDE, FORK - 2.0, SHORT + FORK + 60.0));
+        assert!(!goes(-ASIDE, FORK - 2.0, SHORT + 1000.0 + FORK + 3.0) && !goes(0.0, 600.0, SHORT + FORK + 220.0) && !goes(0.0, 600.0, SHORT + 9000.0));
     }
 
     /// Working out what became of old shoves takes time that all rooms share.
@@ -5045,11 +5081,17 @@ mod tests {
             let waiting = std::cell::RefCell::new(HashMap::<u8, (u32, Play)>::new());
             t.enter("A", join(&code, "")).unwrap();
             t.say(0, ToServer::Ready(true)).unwrap();
-            let mut done = Vec::new();
+            let dirt = road == sim::Road::DivotDowns.index();
+            let (mut done, mut ways) = (Vec::new(), [0; 2]);
             for _ in 0..60 * 620 {
                 t.now += SECOND / 60;
                 t.rooms.tick(t.now);
                 hired.try_iter().for_each(|h| crew.hire(h));
+                if dirt {
+                    // One that likes the way through the middle, and one that doesn't.
+                    let seats = &mut t.rooms.rooms.get_mut(&code).unwrap().seats;
+                    seats.iter_mut().filter(|s| s.bot.is_some()).zip([CarKind::DirtBike, CarKind::Coupe]).for_each(|(s, car)| s.car = car);
+                }
                 let rooms = std::cell::RefCell::new(&mut t.rooms);
                 let now = t.now;
                 let said = std::cell::RefCell::new(Vec::new());
@@ -5080,6 +5122,7 @@ mod tests {
                     assert!(known.number != run.number || known.points >= run.points || !matches!(party.phase, Phase::Playing { .. }), "{run:?}, but {known:?}");
                 }
                 assert!(bots().all(|s| s.strikes == 0), "{mode:?} on {road}: {:?}", bots().map(|s| (s.strikes, s.last, s.ball)).collect::<Vec<_>>());
+                bots().filter(|s| dirt && s.playing).for_each(|s| ways[sim::dirt::short(s.position() as f32 / 100.0).is_some() as usize] += 1);
                 // Nothing they finish is missing on the boards.
                 assert!(bots().all(|s| s.counts || road == sim::Road::CutUp.index() || !s.result.is_some_and(|r| r.holed)));
                 if party.matches == 1 && bots().all(|s| s.result.is_some()) {
@@ -5093,6 +5136,7 @@ mod tests {
                 }
             }
             assert_eq!(done.len(), 2, "{mode:?} on {road} never ended");
+            assert!(!dirt || ways.iter().all(|w| *w > 60 * 20), "{ways:?}");
             let cut_up = road == sim::Road::CutUp.index();
             println!("{mode:?} {road} {skill:?}: {:?}", done.iter().map(|r| (r.holed, r.total(sim::Road::from_index(road)) as i32)).collect::<Vec<_>>());
             assert!(done.iter().any(|r| r.holed && r.won.is_none() && (cut_up || r.finish.helped)), "{mode:?} on {road}: {done:?}");
@@ -5103,8 +5147,10 @@ mod tests {
             for gap in [0, 3 * TICK_RATE] {
                 scope.spawn(move || play(Mode::Race, sim::Road::CutUp.index(), Skill::Normal, gap));
             }
-            // Three laps in one place, where whoever is ahead comes up from behind.
-            scope.spawn(|| play(Mode::Race, sim::Road::DivotDowns.index(), Skill::Hard, 0));
+            // Three laps in one place, where whoever is ahead comes up from behind, and two ways round.
+            for gap in [0, 3 * TICK_RATE] {
+                scope.spawn(move || play(Mode::Race, sim::Road::DivotDowns.index(), Skill::Hard, gap));
+            }
             for road in sim::Road::ALL.map(sim::Road::index) {
                 let skill = Skill::ALL[road as usize % 3];
                 if all || road == 1 {

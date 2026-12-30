@@ -171,12 +171,13 @@ impl Body {
     /// Bounces off the barriers, turning as real bodywork would. Returns how much
     /// speed it took and where, or `None` if it isn't touching one.
     pub(crate) fn off_walls(&mut self, road: Road) -> Option<(f32, (f32, f32))> {
-        let side = self.x.sign();
-        let (edge, way) = road.wall(side, self.s);
+        let (x, s) = road.settle(self.x, self.s, 0.0);
+        let side = x.sign();
+        let (edge, way) = road.wall(side, s);
         // Out through the barrier, and along it.
         let (sin, cos) = way.sine_cosine();
         let (n, t) = ((side * cos, -side * sin), (sin, cos));
-        let over = (self.x.abs() - edge) * cos + self.reach(n);
+        let over = (x.abs() - edge) * cos + self.reach(n);
         (over > 0.0).then(|| self.off_plane(n, t, over))
     }
 
@@ -473,6 +474,7 @@ impl Loose {
                 (b.x, b.s, b.vx, b.vs) = (was.0, was.1, b.vx * -0.3, b.vs * -0.3);
             }
             b.off_walls(road);
+            (b.x, b.s) = road.settle(b.x, b.s, dirt::STAYS);
         }
     }
 }

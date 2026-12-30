@@ -387,7 +387,7 @@ impl Car {
             b.spin += (on.spin - was.spin) * load - (was.spin * 3.0 + home) * free * dt;
             b.yaw = wrap(b.yaw + wrap(on.yaw - b.yaw) * load);
             b.x = was.x + b.vx * dt;
-            b.s = (was.s + b.vs / (1.0 - bend * b.x) * dt).clamp(ROAD_START, road.end());
+            b.s = road.hold(was.s + b.vs / (1.0 - bend * b.x) * dt);
         }
         let moves = self.speed.abs() > 0.3 || input.throttle.max(input.brake) > 0.02 && !input.handbrake;
         if moves {
