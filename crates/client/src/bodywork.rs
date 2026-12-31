@@ -517,7 +517,9 @@ pub fn lamp(m: &mut Shape, at: Vec3, radius: f32, front: bool, color: Rgb) {
     let mut it = Shape::new();
     it.lathe(Vec3::ZERO, &[(0.0, -0.05), (radius * 1.2, -0.04), (radius * 1.22, 0.02), (radius, 0.03)], 16, |_| CHROME);
     // The glass sits a little deeper than its ring, and is darker where the reflector shows, so that it looks into the car.
-    let shade = |much: f32| crate::trim::mix(color, if color == LAMP { 0xE09A48 } else { DARK }, much);
+    // Red and amber glass hides what is behind it and only has a soft edge.
+    let clear = if color & 0xFF > 0x80 { 1.0 } else { 0.25 };
+    let shade = |much: f32| crate::trim::mix(color, if color == LAMP { 0xE09A48 } else { DARK }, much * clear);
     it.glowing().lathe(Vec3::Y * 0.02, &[(radius, 0.010), (radius * 0.86, -0.006), (radius * 0.80, 0.004), (radius * 0.46, 0.015), (0.0, 0.018)], 16, |i| {
         shade([0.75, 0.42, 0.20, 0.0][i.min(3)])
     });
