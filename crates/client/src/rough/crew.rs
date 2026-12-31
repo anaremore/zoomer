@@ -69,6 +69,9 @@ pub fn wheels() -> Vec<(Vec3, Shape)> {
     axles.flat_map(|z| [-1.0, 1.0].map(|side| (v(side * 0.80, 0.29, z), wires(Vec3::ZERO, 0.29, side)))).collect()
 }
 
+/// How far from the middle the hydraulic rams are, one at each wheel.
+const RAM: f32 = 0.52;
+
 /// The part that stays on the ground when the rest goes up.
 fn rolling() -> Shape {
     rides::rolling(axles(), wheels())
@@ -78,6 +81,10 @@ fn axles() -> Shape {
     let mut m = Shape::new();
     for (z, _) in BOAT.arches {
         m.rod(v(-0.75, 0.29, z), v(0.75, 0.29, z), 0.04, 5, SEAL);
+        // Hidden in the body until that goes up.
+        for side in [-1.0, 1.0] {
+            m.bar(v(side * RAM, 0.25, z), v(side * RAM, 0.70, z), 0.05, 8, 0x6E6787);
+        }
     }
     m
 }
@@ -135,9 +142,16 @@ fn riding(paint: Rgb, style: u32) -> Shape {
         lamp(&mut m, v(x, y, 2.14), 0.055, false, TAIL);
     }
     // Light under the doors, so everybody sees how low it is.
-    m.glowing().cube(v(0.70, 0.155, 0.0), v(0.05, 0.03, 1.7), [LIME, CYAN, VIOLET][style as usize % 3]);
+    m.glowing().cube(v(0.785, 0.145, 0.0), v(0.05, 0.03, 1.7), [LIME, CYAN, VIOLET][style as usize % 3]);
     m.surface(Surface::Lit);
     m.mirrored();
+    hull.but_the_axle(&mut m, v(0.38, 0.22, 2.13), true);
+    // The rods of the rams, which slide out of what stands on the axles.
+    for (z, _) in hull.arches {
+        for side in [-1.0, 1.0] {
+            m.bar(v(side * RAM, 0.08, z), v(side * RAM, 0.60, z), 0.026, 6, CHROME);
+        }
+    }
     m.cube(v(0.0, 0.58, -2.12), v(0.72, 0.13, 0.04), RUBBER);
     for i in 0..11 {
         m.cube(v(-0.32 + i as f32 * 0.064, 0.58, -2.145), v(0.02, 0.12, 0.015), CHROME);
@@ -534,7 +548,7 @@ fn hop(t: f32, hard: f32) -> (f32, f32, f32) {
     let ease = |a: f32, b: f32| ((u - a) / 0.03).min((b - u) / 0.03).clamp(0.0, 1.0);
     let bounce = (t * 5.2).sin().abs().powf(0.7);
     let (front, side, all) = (ease(0.0, 0.34), ease(0.40, 0.62), ease(0.68, 0.90));
-    let nose = front * bounce * 0.24 * hard;
+    let nose = front * bounce * 0.22 * hard;
     let lean = side * (t * 2.6).sin().signum() * (t * 2.6).sin().abs().powf(0.3) * 0.13 * hard;
     (all * (0.30 + 0.05 * bounce) * hard + nose * 0.4, nose, lean)
 }

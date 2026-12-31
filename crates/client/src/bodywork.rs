@@ -298,6 +298,13 @@ impl Hull {
     /// What hangs below the floor, for when the car lies on its roof: the pans under the seats, the gearbox, a shaft to the
     /// axle at the back, a tank, and a pipe with a muffler to where each exhaust comes out. `tip` is that place on the right.
     pub fn underneath(&self, m: &mut Shape, tip: Vec3, twin: bool) {
+        let ((w, _), low, z) = (self.half, self.sill, self.arches[1].0);
+        self.but_the_axle(m, tip, twin);
+        m.bar(v(-w * 0.90, low, z), v(w * 0.90, low, z), 0.045, 6, IRON);
+    }
+
+    /// The same for a body that rises off its wheels: the axle stays down there with them.
+    pub fn but_the_axle(&self, m: &mut Shape, tip: Vec3, twin: bool) {
         let ((w, l), low) = (self.half, self.sill);
         let [(front, r), (rear, back)] = self.arches;
         let into = low + 0.009;
@@ -307,7 +314,6 @@ impl Hull {
         }
         m.tub(0.0, (low - 0.06, into), (w * 0.17, front - 0.22, front + r + 0.02), (w * 0.21, front - 0.28, front + r + 0.10), IRON);
         m.rod(v(0.0, low - 0.012, front + r), v(0.0, low - 0.012, rear), 0.035, 6, STEEL);
-        m.bar(v(-w * 0.90, low, rear), v(w * 0.90, low, rear), 0.045, 6, IRON);
         m.tub(0.0, (low - 0.075, into), (0.09, rear - 0.09, rear + 0.09), (0.15, rear - 0.16, rear + 0.16), IRON);
         let ends = l - 0.12;
         let tank = if twin { (0.0, w * 0.26) } else { (-w * 0.36, w * 0.34) };
