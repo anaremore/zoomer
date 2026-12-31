@@ -3161,7 +3161,7 @@ pub fn draw(
     settings: Res<Settings>,
     session: Res<Session>,
     (chat, boards, friends, updates, game): (Res<Chat>, Res<Boards>, Res<Friends>, Res<Updates>, Res<Game>),
-    voice: Res<Voice>,
+    (voice, laps): (Res<Voice>, Res<crate::dirt::Laps>),
     (controls, labels): (Res<Controls>, Res<Labels>),
     screen: Res<State<Screen>>,
     (fonts, scale): (Res<Fonts>, Res<UiScale>),
@@ -3188,7 +3188,7 @@ pub fn draw(
         menu.scroll = menu.scroll.clamp((at + 1).saturating_sub(fit), top);
     }
     let names = Names::new(&controls, &settings, &labels);
-    let sheet = (page == Page::Finish).then(|| results::sheet(&game, &settings, Some(&boards), names, false)).flatten();
+    let sheet = (page == Page::Finish).then(|| results::sheet(&game, &settings, Some(&boards), &laps, names, false)).flatten();
     let run = (page == Page::Finish).then(|| highway::report(&game, &session, &settings, &boards, names)).flatten();
     let build = |menu: &Menu| {
         pages::build(&View {

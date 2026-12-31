@@ -245,6 +245,7 @@ pub fn mode_rule(setup: &MatchSetup) -> &'static str {
         _ if setup.is_downhill() => "Four rounds, no engines. Getting down pays, getting down first pays more",
         _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins",
         Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds",
+        Mode::Race if setup.road == sim::Road::DivotDowns => "No ball. Three laps, and the first one over the line wins",
         Mode::Race => "No ball. First car to the end of the road wins",
     }
 }
@@ -2069,10 +2070,21 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let width = if golf { 1240.0 } else if talks { 1120.0 } else { 860.0 };
     let wide = if putts { card::WIDE + 40.0 } else { width };
     let actions = what_next(v, room, rows, 520.0);
+    let counts = if golf {
+        "Score is time plus 5 seconds a stroke. Style takes strokes off. Lowest wins."
+    } else if endless {
+        "Everybody's best single run"
+    } else if chase {
+        "All rounds together. Crime paid for whoever is on top."
+    } else if room.setup.road == sim::Road::DivotDowns {
+        "Seconds for three laps. Fastest wins."
+    } else {
+        "Seconds to the end of the road. Fastest wins."
+    };
     if v.session.alone {
         return vec![
             bold(&title, if title.chars().count() > 14 { 70.0 } else { 88.0 }, CREAM).shadow(5.0),
-            panel(width).kids([header]).kids(table).kids([space(2.0), medium("All rounds together. Crime paid for whoever is on top.", 20.0, DIM).inset()]),
+            panel(width).kids([header]).kids(table).kids([space(2.0), medium(counts, 20.0, DIM).inset()]),
             actions,
         ];
     }
@@ -2084,20 +2096,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             panel(card::WIDE + 40.0).kids(card::head(card::ALL, None, "Time")).kids(cards).kids([under])
         } else { panel(width).kids([header]).kids(table).kids([
             space(2.0),
-            medium(
-                if golf {
-                    "Score is time plus 5 seconds a stroke. Style takes strokes off. Lowest wins."
-                } else if endless {
-                    "Everybody's best single run"
-                } else if chase {
-                    "All rounds together. Crime paid for whoever is on top."
-                } else {
-                    "Seconds to the end of the road. Fastest wins."
-                },
-                20.0,
-                DIM,
-            )
-            .inset(),
+            medium(counts, 20.0, DIM).inset(),
         ])
         .kids(prize)
         .kids(v.boards.match_line().map(|text| medium(text, 24.0, ACCENT).inset())) },

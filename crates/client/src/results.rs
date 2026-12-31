@@ -18,6 +18,7 @@ use crate::{
     binds::{Action, Names},
     boards::{Boards, Fate},
     clips::Told,
+    dirt::Laps,
     finale::{Finale, thousands},
     highway,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK, against_par},
@@ -135,7 +136,7 @@ pub struct Sheet {
     whose: Option<String>,
     result: String,
     unit: &'static str,
-    /// In golf: what the result is made of, and how that is for this course.
+    /// In golf: what the result is made of, and how that is for this course. In laps: the best, and all of them.
     sum: Option<[String; 2]>,
     best: Option<(bool, String)>,
     goal: Option<String>,
@@ -292,7 +293,7 @@ fn buttons(game: &Game, settings: &Settings, names: Names) -> Vec<Button> {
     all
 }
 
-pub fn sheet(game: &Game, settings: &Settings, boards: Option<&Boards>, names: Names, online: bool) -> Option<Sheet> {
+pub fn sheet(game: &Game, settings: &Settings, boards: Option<&Boards>, laps: &Laps, names: Names, online: bool) -> Option<Sheet> {
     let (w, finale) = (&game.world, game.finale.as_ref()?);
     let race = w.mode == Mode::Race;
     let strokes = w.net_strokes();
@@ -310,10 +311,13 @@ pub fn sheet(game: &Game, settings: &Settings, boards: Option<&Boards>, names: N
         headline: if race { "FINISH!" } else { "IN THE HOLE!" }.into(),
         result: format!("{:.1}", w.score()),
         unit: if race { "s" } else { "" },
-        sum: (!race).then(|| {
+        sum: if race {
+            let best = laps.best().filter(|_| w.road == Road::DivotDowns);
+            best.map(|best| [format!("best lap {best:.2} s"), laps.done.iter().map(|t| format!("{t:.2}")).collect::<Vec<_>>().join("   ")])
+        } else {
             let s = if strokes == 1 { "" } else { "s" };
-            [format!("{:.1} s + {strokes} stroke{s}", w.clock), against_par(strokes, w.road.par())]
-        }),
+            Some([format!("{:.1} s + {strokes} stroke{s}", w.clock), against_par(strokes, w.road.par())])
+        },
         best: mark.map(|m| compare(m, bests::ticks(w), race, game.daily.is_some())),
         goal: if own && !online { goal(game, boards) } else { None },
         style: (finale.total() > 0).then(|| Style { total: finale.total(), parts, saved: finale.is_saved() }),
@@ -419,12 +423,13 @@ fn top(s: &Sheet) -> Vec<El> {
     let mut unit = bold(s.unit, 44.0, CREAM);
     unit.node.margin = UiRect::top(px(28));
     let mut result = line(12.0).kids([number]);
+    if !s.unit.is_empty() {
+        result = result.kids([unit]);
+    }
     if let Some([sum, par]) = &s.sum {
         let mut beside = column(0.0).kids([medium(sum, 23.0, CREAM), medium(par, 21.0, DIM)]);
         beside.node.margin = UiRect::new(px(6), px(0), px(6), px(0));
         result = result.kids([beside]);
-    } else {
-        result = result.kids([unit]);
     }
     all.push(act(result, Act::Rise(RESULT)));
     all.extend(s.best.as_ref().map(|(new, by)| {
@@ -556,12 +561,12 @@ fn beside(
     mut commands: Commands,
     (game, session, settings, menu): (Res<Game>, Res<Session>, Res<Settings>, Res<Menu>),
     (controls, labels): (Res<crate::input::Controls>, Res<crate::binds::Labels>),
-    fonts: Res<Fonts>,
+    (fonts, laps): (Res<Fonts>, Res<Laps>),
     mut shown: Local<Option<(El, Entity)>>,
 ) {
     let on = session.status == Status::Playing && !menu.open && game.ending().is_some() && game.world.putt.is_none();
     let names = Names::new(&controls, &settings, &labels);
-    let page = on.then(|| sheet(&game, &settings, None, names, true)).flatten().map(|s| card(&s, None));
+    let page = on.then(|| sheet(&game, &settings, None, &laps, names, true)).flatten().map(|s| card(&s, None));
     if shown.as_ref().map(|s| &s.0) == page.as_ref() {
         return;
     }
