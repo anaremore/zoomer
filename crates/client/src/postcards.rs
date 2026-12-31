@@ -38,7 +38,7 @@
 //! - `rival`: another player does what `drive` and `roll` say, and we look on
 //! - `time=300`: no picture, but with `--time` how long that many frames take there
 //! - `hurt=engine=90,left=60`: what is broken from the start, as in the switch, and `struck=` what breaks a
-//!   quarter of a second into the clip. The bot gets out and repairs what it can't drive with
+//!   quarter of a second into the clip, on the others, too. The bot gets out and repairs what it can't drive with
 //! - `act=intro|doom|stroll|encore`: the introduction, a deadly crash, a walk, or the last seconds of a good round
 //! - `bots=3`: a match against that many on a server of our own, and `chase` makes it Getaway. Their seconds
 //!   count from when it begins, with its introduction
@@ -518,6 +518,9 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
     }
     let t = rack.frame.saturating_sub(1) as f32 / RATE as f32 - card.after;
     for r in &mut session.remotes {
+        if let Some(struck) = card.struck.filter(|_| t >= 0.25) {
+            r.damage = struck;
+        }
         if !card.wheel.is_empty() {
             r.steered = (between::<2, 1>(&card.wheel, t)[0].to_radians() / 3.0).clamp(-2.7, 2.7);
         }

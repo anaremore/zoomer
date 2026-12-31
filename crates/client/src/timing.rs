@@ -330,10 +330,11 @@ pub fn report() {
         all.sort_by(f64::total_cmp);
         let at = |share: f64| all[((all.len() - 1) as f64 * share) as usize];
         println!(
-            "{name:<70} median {:>9.3}  p95 {:>9.3}  p99 {:>9.3}  n {}",
+            "{name:<70} median {:>9.3}  p95 {:>9.3}  p99 {:>9.3}  worst {:>9.3}  n {}",
             at(0.5),
             at(0.95),
             at(0.99),
+            at(1.0),
             all.len()
         );
     }

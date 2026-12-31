@@ -16,6 +16,7 @@ use crate::{
     bikes, cart, fleet,
     legends::albatross,
     losses::Sort,
+    net::Session,
     rides,
     rough::crew,
     scene::{CHROME, DARK, Look, PlayerCar, TrafficBody},
@@ -326,29 +327,57 @@ pub fn flat(damage: &Damage, wheel: usize) -> Option<(f32, Vec3)> {
 #[derive(Component)]
 pub struct Whole(pub Shape);
 
-/// Shapes of broken cars that were needed lately, by what they are and how they look.
+/// What a broken car is, and how it looks.
+type Key = (Kind, u32, u32, Wear, u16);
+
+/// Shapes of broken cars that were needed lately. They are made on another thread, as nobody drives on while that takes.
 #[derive(Resource, Default)]
-pub struct Yard(HashMap<(Kind, u32, u32, Wear, u16), Handle<Mesh>>);
+pub struct Yard {
+    made: HashMap<Key, Handle<Mesh>>,
+    works: Vec<(Key, Task<Mesh>)>,
+}
 
 /// Nobody sees more different wrecks than this for long.
 const KEPT: usize = 48;
 
 impl Yard {
-    /// `which` tells apart cars that look different for some other reason, and `on` is
-    /// what somebody bought for it.
+    /// `which` tells apart cars that look different for some other reason, and `on` is what somebody bought for it.
+    /// None as long as it isn't done: until then it looks as before, and one asks again. What nobody has seen yet can't look
+    /// as before, so whoever shows that will `wait`.
     pub fn get(
         &mut self,
         meshes: &mut Assets<Mesh>,
         (kind, color, which, on): (Kind, u32, u32, Wear),
         damage: &Damage,
-        tires: bool,
-        whole: impl FnOnce() -> Shape,
-    ) -> Handle<Mesh> {
-        if self.0.len() >= KEPT {
-            self.0.clear();
-        }
+        (tires, wait): (bool, bool),
+        whole: impl FnOnce() -> Shape + Send + 'static,
+    ) -> Option<Handle<Mesh>> {
         let key = (kind, color, which, on, looks(damage, tires));
-        self.0.entry(key).or_insert_with(|| meshes.add(batter(&whole(), kind, damage, tires).build())).clone()
+        if let Some(done) = self.made.get(&key) {
+            return Some(done.clone());
+        }
+        let i = self.works.iter().position(|w| w.0 == key).unwrap_or_else(|| {
+            let damage = *damage;
+            self.works.push((key, crate::exact::aside(async move { batter(&whole(), kind, &damage, tires).build() })));
+            self.works.len() - 1
+        });
+        let work = &mut self.works[i].1;
+        let mesh = if wait { block_on(work) } else { block_on(poll_once(work))? };
+        Some(self.keep(meshes, i, mesh))
+    }
+
+    fn keep(&mut self, meshes: &mut Assets<Mesh>, i: usize, mesh: Mesh) -> Handle<Mesh> {
+        if self.made.len() >= KEPT {
+            self.made.clear();
+        }
+        let (key, _) = self.works.swap_remove(i);
+        let mesh = meshes.add(mesh);
+        self.made.insert(key, mesh.clone());
+        // What nobody asked for again has been overtaken by worse.
+        if self.works.len() > KEPT {
+            self.works.clear();
+        }
+        mesh
     }
 }
 
@@ -381,10 +410,13 @@ pub fn own(
     *work = Some((entity, crate::exact::aside(build)));
 }
 
+/// Whoever is slower than this may get out any moment.
+const NEARLY_STOPPED: f32 = 8.0;
+
 /// Cars that somebody left on the road.
 pub fn parked(
     game: Res<Game>,
-    look: Res<Look>,
+    (look, session): (Res<Look>, Res<Session>),
     club: Res<crew::Club>,
     mut yard: ResMut<Yard>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -397,7 +429,31 @@ pub fn parked(
         let slot = vehicle.checked_sub(w.own(0)).unwrap_or(u32::MAX) as usize;
         look.wears.get(slot).map_or(Wear::default(), |on| on.of_car())
     };
-    let now: Vec<(u32, (u16, Wear))> = w
+    let dressed = |vehicle: u32| match w.traffic.vehicles[vehicle as usize].kind {
+        Kind::Own(car) if on(vehicle) != Wear::default() => Some(car),
+        _ => None,
+    };
+    // What it is, and how one is made that has nothing broken.
+    let whole = |vehicle: u32| {
+        let v = w.traffic.vehicles[vehicle as usize];
+        let (on, dressed, club) = (on(vehicle), dressed(vehicle), crew::style(w, vehicle));
+        let which = if club.is_some() { vehicle } else { u32::MAX };
+        ((v.kind, v.color, which, on), move || match (club, dressed) {
+            (Some(style), _) => rides::rolling(crew::taken(style), crew::wheels()),
+            (_, Some(car)) => trim::parked(car, rides::own_paint(car, v.color), on),
+            _ => rides::shape(v.kind, v.color),
+        })
+    };
+    // As soon as somebody in a broken car is about to stop, so that it is there when they get out.
+    let me = (w.foot.is_none() && w.car.speed.abs() < NEARLY_STOPPED).then_some((w.ride, w.car.damage));
+    let others = session.remotes.iter().filter(|r| r.foot.is_none() && r.car_speed.abs() < NEARLY_STOPPED).map(|r| (r.ride, r.damage));
+    for (vehicle, damage) in me.into_iter().chain(others) {
+        if looks(&damage, true) != 0 && (vehicle as usize) < w.traffic.vehicles.len() {
+            let (what, make) = whole(vehicle);
+            yard.get(&mut meshes, what, &damage, (true, false), make);
+        }
+    }
+    let mut now: Vec<(u32, (u16, Wear))> = w
         .loose
         .iter()
         .filter_map(|l| Some((l.vehicle, (looks(&l.empty?.damage, true), on(l.vehicle)))))
@@ -406,38 +462,37 @@ pub fn parked(
     if *shown == now {
         return;
     }
-    let before = std::mem::replace(&mut *shown, now);
+    let before = shown.clone();
     for (body, mut mesh) in &mut bodies {
-        let is = |all: &[(u32, (u16, Wear))]| all.iter().find(|l| l.0 as usize == body.0).map(|l| l.1);
-        let (was, is) = (is(&before), is(&shown));
+        let vehicle = body.0 as u32;
+        let at = |all: &[(u32, (u16, Wear))]| all.iter().position(|l| l.0 == vehicle);
+        let (was, is) = (at(&before).map(|i| before[i].1), at(&now).map(|i| now[i].1));
         if was == is {
             continue;
         }
         let v = w.traffic.vehicles[body.0];
-        let damage = w.loose_at(body.0).and_then(|l| l.empty).map(|e| e.damage);
-        let on = on(body.0 as u32);
-        let dressed = match v.kind {
-            Kind::Own(car) if on != Wear::default() => Some(car),
-            _ => None,
-        };
-        let dressed = dressed.map(|car| move || trim::parked(car, rides::own_paint(car, v.color), on));
+        let on = on(vehicle);
         let ordinary = || look.bodies.get(&(v.kind, rides::style(v.kind, v.color))).cloned();
-        let want = match damage.filter(|_| is.is_some()) {
+        let want = match w.loose_at(body.0).and_then(|l| l.empty).map(|e| e.damage).filter(|_| is.is_some()) {
             Some(damage) => {
-                let club = crew::ride(w, body.0 as u32);
-                let which = if club.is_some() { body.0 as u32 } else { u32::MAX };
-                let club = club.map(|it| rides::rolling(it, crew::wheels()));
-                Some(yard.get(&mut meshes, (v.kind, v.color, which, on), &damage, true, || {
-                    club.or_else(|| dressed.map(|make| make())).unwrap_or_else(|| rides::shape(v.kind, v.color))
-                }))
+                let (what, make) = whole(vehicle);
+                let done = yard.get(&mut meshes, what, &damage, (true, was.is_none()), make);
+                if let (None, Some(was), Some(i)) = (&done, was, at(&now)) {
+                    // It looks as before for a moment.
+                    now[i].1 = was;
+                }
+                done
             }
-            None if dressed.is_some() => dressed.map(|make| meshes.add(make().build())),
-            None => club.taken(body.0, v.color).map(|it| it[0].clone()).or_else(ordinary),
+            None => match dressed(vehicle) {
+                Some(car) => Some(meshes.add(trim::parked(car, rides::own_paint(car, v.color), on).build())),
+                None => club.taken(body.0, v.color).map(|it| it[0].clone()).or_else(ordinary),
+            },
         };
         if let Some(want) = want {
             mesh.0 = want;
         }
     }
+    *shown = now;
 }
 
 /// Where a part is on a car, in the car's own space and at a height that suits it.
