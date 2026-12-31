@@ -1,18 +1,17 @@
 // Puts a crowd in its place. The rest is as in `ink.wesl`.
 import bevy_pbr::render::{
     forward_io::{Vertex, VertexOutput},
-    mesh_view_bindings::globals,
     view_transformations::position_world_to_clip,
 };
-import zoomer::shaders::crowd::placed;
+import zoomer::shaders::crowd_joints::{faces, joint_of};
 
 @vertex
 fn vertex(in: Vertex) -> VertexOutput {
     var out: VertexOutput;
 @if(VERTEX_UVS_A && VERTEX_NORMALS) {
-    let it = placed(in.position, in.normal, in.uv, globals.time);
-    out.world_position = vec4<f32>(it.at, 1.0);
-    out.world_normal = it.normal;
+    let joint = joint_of(in.uv);
+    out.world_position = vec4<f32>(vec4<f32>(in.position, 1.0) * joint, 1.0);
+    out.world_normal = faces(joint, in.normal);
     out.uv = in.uv;
 }
     out.position = position_world_to_clip(out.world_position.xyz);

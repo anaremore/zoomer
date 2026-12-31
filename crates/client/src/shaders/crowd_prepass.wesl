@@ -1,16 +1,13 @@
 // The same as `crowd_ink.wesl` for the depth of things and for shadows.
 import bevy_pbr::prepass::io::{Vertex, VertexOutput};
 import bevy_pbr::render::view_transformations::position_world_to_clip;
-import bevy_render::globals::Globals;
-import zoomer::shaders::crowd::placed;
-
-@group(0) @binding(1) var<uniform> globals: Globals;
+import zoomer::shaders::crowd_joints::joint_of;
 
 @vertex
 fn vertex(in: Vertex) -> VertexOutput {
     var out: VertexOutput;
 @if(VERTEX_UVS_A) {
-    out.world_position = vec4<f32>(placed(in.position, vec3<f32>(0.0, 1.0, 0.0), in.uv, globals.time).at, 1.0);
+    out.world_position = vec4<f32>(vec4<f32>(in.position, 1.0) * joint_of(in.uv), 1.0);
     out.uv = in.uv;
 }
     out.position = position_world_to_clip(out.world_position.xyz);

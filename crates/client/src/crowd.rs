@@ -1,18 +1,31 @@
-//! People who stand about and watch. Those of one place are one mesh, and the graphics card moves them: every corner says
-//! whose it is and of which limb, and `crowd.wesl` does the rest. The processor only says what has happened, and where the
+//! People who stand about and watch. Those of one place are one mesh, and the graphics card moves them: `crowd.wesl` works out
+//! once for each picture where every limb of everybody is, and every corner says which one it is part of. The processor only says what has happened, and where the
 //! car and the ball are when they aren't where they were expected.
 //!
 //! Every course lists its people in `courses::Stage::crowd`, one list for each place. Somebody has a `Way` of standing there
 //! and may have something with them. Whoever can be run over or has a job to do is a real person with a skeleton instead.
 
-use std::{collections::HashMap, f32::consts::PI};
+use std::{borrow::Cow, collections::HashMap, f32::consts::PI};
 
 use bevy::{
+    asset::{RenderAssetUsages, uuid_handle},
     camera::{primitives::Aabb, visibility::{NoAutoAabb, VisibilityRange}},
+    core_pipeline::schedule::camera_driver,
     light::NotShadowCaster,
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
+    render::{
+        Extract, ExtractSchedule, GpuResourceAppExt, Render, RenderApp, RenderStartup, RenderSystems,
+        globals::{GlobalsBuffer, GlobalsUniform},
+        render_asset::RenderAssets,
+        render_resource::{
+            AsBindGroup, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, CachedComputePipelineId,
+            ComputePassDescriptor, ComputePipelineDescriptor, PipelineCache, ShaderStages, ShaderType, UniformBuffer,
+            binding_types::{storage_buffer_sized, uniform_buffer},
+        },
+        renderer::{RenderContext, RenderDevice, RenderGraph, RenderQueue},
+        storage::{GpuShaderBuffer, ShaderBuffer},
+    },
     shader::ShaderRef,
 };
 use sim::{COUNTDOWN, COURSE_LENGTH, Event, HALF_ROAD, Life, Phase, Road, World, putt::CUP_RADIUS};
@@ -36,6 +49,11 @@ const MOST: usize = 240;
 const SHOTS: usize = 23;
 /// What hangs from a person besides the limbs, as in `crowd.wesl`: the light of a phone, the phone, and somebody's ball and club.
 const EXTRAS: usize = 4;
+/// How many joints that makes, and those of everybody.
+const JOINTS: usize = rig::JOINTS + EXTRAS;
+const ALL: Handle<ShaderBuffer> = uuid_handle!("6c1f0a52-7d0e-4c86-9a7b-2f1be3d94c10");
+/// So many people are worked out together, as in `crowd.wesl`.
+const GROUP: u32 = 8;
 
 pub type Lively = ExtendedMaterial<Ink, Crowd>;
 
@@ -62,7 +80,7 @@ struct Guest {
 }
 
 /// The same as in `crowd.wesl`, where every field is explained.
-#[derive(Clone, Copy, ShaderType)]
+#[derive(Resource, Clone, Copy, ShaderType)]
 struct Moods {
     clock: Vec4,
     mood: Vec4,
@@ -80,8 +98,15 @@ struct Moods {
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub struct Crowd {
-    #[uniform(100)]
-    all: Moods,
+    /// There is only one, for whatever is drawn of anybody.
+    #[storage(100, read_only)]
+    joints: Handle<ShaderBuffer>,
+}
+
+impl Default for Crowd {
+    fn default() -> Self {
+        Self { joints: ALL }
+    }
 }
 
 impl MaterialExtension for Crowd {
@@ -281,8 +306,19 @@ impl Seat {
 }
 
 pub fn plugin(app: &mut App) {
+    let bytes = (MOST * JOINTS * size_of::<[Vec4; 3]>()) as u64;
+    let _ = app.world_mut().resource_mut::<Assets<ShaderBuffer>>().insert(&ALL, ShaderBuffer::with_size(bytes, RenderAssetUsages::default()));
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render
+            .init_gpu_resource::<Told>()
+            .add_systems(RenderStartup, prepare)
+            .add_systems(ExtractSchedule, tell)
+            .add_systems(Render, bind.in_set(RenderSystems::PrepareBindGroups))
+            .add_systems(RenderGraph, work_out.before(camera_driver));
+    }
     app.add_plugins(MaterialPlugin::<Lively>::default())
         .init_resource::<Mood>()
+        .init_resource::<Moods>()
         .add_systems(Startup, gather)
         .add_systems(Update, (dress, feel).chain().after(crate::scene::Draw).in_set(Cast));
 }
@@ -340,15 +376,80 @@ fn rand(a: i32, b: i32) -> f32 {
 }
 
 /// Nobody in particular, standing still.
-pub fn calm() -> Lively {
-    let guests = [Guest::default(); MOST];
-    let [mood, here, spot, ball, drift, eyes, car, pace, near] = [Vec4::ZERO; 9];
-    let all_calm = Moods { clock: Vec4::NEG_Y, mood, here, spot, ball, drift, eyes, car, pace, near, music: Vec4::new(2.0, 0.0, 0.0, 0.0), guests };
-    Lively { base: Ink::default(), extension: Crowd { all: all_calm } }
+impl Default for Moods {
+    fn default() -> Self {
+        let guests = [Guest::default(); MOST];
+        let [mood, here, spot, ball, drift, eyes, car, pace, near] = [Vec4::ZERO; 9];
+        Self { clock: Vec4::NEG_Y, mood, here, spot, ball, drift, eyes, car, pace, near, music: Vec4::new(2.0, 0.0, 0.0, 0.0), guests }
+    }
 }
 
 fn gather(mut commands: Commands, mut all: ResMut<Assets<Lively>>) {
-    commands.insert_resource(Audience(all.add(calm())));
+    commands.insert_resource(Audience(all.add(Lively::default())));
+}
+
+/// What the graphics card knows of everybody, and whether anybody is in the picture or throws a shadow into it.
+#[derive(Resource, Default)]
+struct Told {
+    all: UniformBuffer<Moods>,
+    new: bool,
+    seen: bool,
+    bound: Option<BindGroup>,
+}
+
+/// The program that works out where all joints are.
+#[derive(Resource)]
+struct Works {
+    layout: BindGroupLayoutDescriptor,
+    pipeline: CachedComputePipelineId,
+}
+
+fn prepare(mut commands: Commands, assets: Res<AssetServer>, pipelines: Res<PipelineCache>) {
+    let entries = (uniform_buffer::<Moods>(false), uniform_buffer::<GlobalsUniform>(false), storage_buffer_sized(false, None));
+    let layout = BindGroupLayoutDescriptor::new("crowd", &BindGroupLayoutEntries::sequential(ShaderStages::COMPUTE, entries));
+    let pipeline = pipelines.queue_compute_pipeline(ComputePipelineDescriptor {
+        label: Some("crowd".into()),
+        layout: vec![layout.clone()],
+        shader: assets.load("embedded://zoomer/shaders/crowd.wesl"),
+        entry_point: Some(Cow::from("work_out")),
+        ..default()
+    });
+    commands.insert_resource(Works { layout, pipeline });
+}
+
+fn tell(moods: Extract<Res<Moods>>, stands: Extract<Query<&ViewVisibility, With<Stand>>>, mut told: ResMut<Told>) {
+    told.seen = stands.iter().any(|seen| seen.get());
+    if moods.is_changed() || told.bound.is_none() {
+        told.all.set(**moods);
+        told.new = true;
+    }
+}
+
+fn bind(
+    mut told: ResMut<Told>,
+    works: Res<Works>,
+    (globals, buffers): (Res<GlobalsBuffer>, Res<RenderAssets<GpuShaderBuffer>>),
+    (device, queue, pipelines): (Res<RenderDevice>, Res<RenderQueue>, Res<PipelineCache>),
+) {
+    if std::mem::take(&mut told.new) {
+        told.all.write_buffer(&device, &queue);
+    }
+    if told.bound.is_none() && let (Some(all), Some(globals), Some(joints)) = (told.all.binding(), globals.buffer.binding(), buffers.get(&ALL)) {
+        let entries = BindGroupEntries::sequential((all, globals, joints.buffer.as_entire_binding()));
+        told.bound = Some(device.create_bind_group("crowd", &pipelines.get_bind_group_layout(&works.layout), &entries));
+    }
+}
+
+/// Before anything is drawn.
+fn work_out(mut context: RenderContext, told: Res<Told>, works: Res<Works>, pipelines: Res<PipelineCache>) {
+    if !told.seen {
+        return;
+    }
+    let (Some(bound), Some(pipeline)) = (&told.bound, pipelines.get_compute_pipeline(works.pipeline)) else { return };
+    let mut pass = context.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("crowd"), ..default() });
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, bound, &[]);
+    pass.dispatch_workgroups((MOST as u32).div_ceil(GROUP), 1, 1);
 }
 
 /// The hand hangs down from the wrist, and what is in it stands upright once the elbow is bent.
@@ -678,11 +779,9 @@ pub fn fill(commands: &mut Commands, meshes: &mut Assets<Mesh>, tag: &Ground, ma
     }
 }
 
-fn dress(mut commands: Commands, audience: Res<Audience>, mut all: ResMut<Assets<Lively>>, new: Query<(Entity, &Stand), Added<Stand>>) {
+fn dress(mut commands: Commands, audience: Res<Audience>, mut moods: ResMut<Moods>, new: Query<(Entity, &Stand), Added<Stand>>) {
     for (e, stand) in &new {
-        if let Some(mut all) = all.get_mut(&audience.0) {
-            all.extension.all.guests[stand.0..][..stand.1.len()].copy_from_slice(&stand.1);
-        }
+        moods.guests[stand.0..][..stand.1.len()].copy_from_slice(&stand.1);
         commands.entity(e).insert(MeshMaterial3d(audience.0.clone()));
     }
 }
@@ -712,7 +811,7 @@ struct Memory {
     /// Where the car was, and how long ago it frightened somebody.
     car: Vec3,
     calm: f32,
-    /// What the material was told last.
+    /// What the graphics card was told last.
     told: Option<Moods>,
 }
 
@@ -733,12 +832,12 @@ impl Felt {
     }
 }
 
-/// Notices what has happened, and tells the material when there is something to tell.
+/// Notices what has happened, and tells the graphics card when there is something to tell.
 fn feel(
     time: Res<Time>,
     game: Res<Game>,
     (look, groove): (Res<Look>, Res<Groove>),
-    audience: Res<Audience>,
+    (audience, mut moods): (Res<Audience>, ResMut<Moods>),
     inks: Res<Assets<Ink>>,
     mut events: MessageReader<GameEvent>,
     mut all: ResMut<Assets<Lively>>,
@@ -751,7 +850,7 @@ fn feel(
     let turned = aside.0.turn(clip, &mut it);
     let w = &game.world;
     let Some(old) = all.get(&audience.0) else { return };
-    let mut now = old.extension.all;
+    let mut now = *moods;
     let mut told = false;
     if turned && let Some(was) = it.told {
         (now, told) = (Moods { guests: now.guests, ..was }, true);
@@ -821,13 +920,11 @@ fn feel(
         told |= hear(&groove, &mut now.music, it.clock, dt);
     }
     let light = inks.get(&look.ink).map(|ink| ink.look).filter(|look| *look != old.base.look);
-    if (told || light.is_some()) && let Some(mut it) = all.get_mut(&audience.0) {
-        it.extension.all = now;
-        if let Some(light) = light {
-            it.base.look = light;
-        }
+    if let Some(light) = light && let Some(mut it) = all.get_mut(&audience.0) {
+        it.base.look = light;
     }
     if told {
+        *moods = now;
         it.told = Some(now);
     }
 }

@@ -1,6 +1,8 @@
 // People who watch, and how they move. The mesh has every limb of everybody hanging from its own joint, and says whose
-// it is and which one. Everything else is worked out here, so that a crowd costs the processor nothing.
+// it is and which one. Where all those joints are is worked out here, once for each picture, so that a crowd costs the
+// processor nothing and its many corners only have to look it up: see `crowd_joints.wesl`.
 // See `crowd.rs`, and `people/rig.rs` for the joints.
+import bevy_render::globals::Globals;
 
 struct Guest {
     /// Where the feet are, and which way it looks.
@@ -43,7 +45,13 @@ struct Crowd {
     guests: array<Guest, 240>,
 }
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> crowd: Crowd;
+@group(0) @binding(0) var<uniform> crowd: Crowd;
+@group(0) @binding(1) var<uniform> globals: Globals;
+/// What a corner that hangs from it has to be multiplied with, for all joints of the first, then of the next.
+@group(0) @binding(2) var<storage, read_write> joints: array<mat3x4<f32>>;
+
+/// `crowd::JOINTS`: those of `rig.rs`, and what else hangs from somebody.
+const JOINTS: u32 = 19u;
 
 const CHEER: f32 = 1.0;
 const OOH: f32 = 2.0;
@@ -119,18 +127,12 @@ struct Pose {
     does: vec4<f32>,
 }
 
-/// A corner of the mesh, and which way it faces.
-struct Corner {
-    at: vec3<f32>,
-    normal: vec3<f32>,
-}
-
 fn mixed(a: Pose, b: Pose, share: f32) -> Pose {
     return Pose(mix(a.right, b.right, share), mix(a.left, b.left, share), mix(a.head, b.head, share), mix(a.legs, b.legs, share), mix(a.feet, b.feet, share), mix(a.body, b.body, share), mix(a.does, b.does, share));
 }
 
 fn chance(seed: f32, k: f32) -> f32 {
-    // Without a sine, as every corner asks for many of these.
+    // Without a sine, as everybody asks for many of these.
     let p = fract(seed * 43.7581 + k * 0.618034);
     return fract(p * (p + 33.33) * 47.0);
 }
@@ -561,8 +563,8 @@ fn walks(was: Pose, trip: Trip) -> Pose {
         let what = chance(who.x, trip.stop.y % 97.0 + 210.0);
         let does = during(trip.stop.x, 0.22, 0.58, 0.06);
         if what < 0.38 {
-            it.head = mix(it.head, vec4<f32>(0.15 * sin(trip.stop.x * 25.0), -0.05, -0.42, 0.0), does);
-            it.legs = mix(it.legs, vec4<f32>(0.26, 0.52, 0.0, 0.0), does);
+            it.head = mix(it.head, vec4<f32>(0.15 * sin(trip.stop.x * 25.0), -0.05, -0.34, 0.0), does);
+            it.legs = mix(it.legs, vec4<f32>(0.10, 0.20, 0.0, 0.0), does);
             it.left = mix(it.left, vec4<f32>(0.60, 0.10, 0.42, 0.12), does);
             if !carries {
                 it.right = mix(it.right, vec4<f32>(0.60, 0.10, 0.42, 0.12), does);
@@ -915,21 +917,17 @@ fn bent_z(p: vec3<f32>, a: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(p.x * a.x - p.y * a.y, p.x * a.y + p.y * a.x, p.z);
 }
 
-/// Where a corner is now. `whose` is the number of the person and of the joint.
-fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corner {
-    var joint = u32(whose.y + 0.5);
-    let t = select(time, crowd.clock.y, crowd.clock.y >= 0.0) - crowd.clock.x;
-    let trip = under_way(crowd.guests[u32(whose.x + 0.5)], t);
+/// Where a corner of this joint is now, seen from where they stand.
+fn placed(at: vec3<f32>, which: u32, trip: Trip, pose: Pose, t: f32) -> vec3<f32> {
+    var joint = which;
     let guest = trip.guest;
-    let pose = stance(trip, t);
     let limbs = guest.limbs;
     var p = at;
-    var n = normal;
     if joint == 17u {
         // The ball of whoever putts, on the ground.
         let ball = putted(fract(t / PUTTS) * PUTTS);
         p += vec3<f32>(ball.x, 0.055, ball.y - 0.52);
-        return Corner(around_y(p, guest.place.w) + guest.place.xyz, around_y(n, guest.place.w));
+        return around_y(p, guest.place.w);
     }
     var held = vec3<f32>(0.0);
     if joint == 15u || joint == 16u {
@@ -940,11 +938,9 @@ fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corn
             p = middle + (p - middle) * pose.does.y;
         }
         held = around_x(p, pose.does.x);
-        n = around_x(n, pose.does.x);
         p = vec3<f32>(0.0, -0.06, 0.0);
         joint = 8u;
     }
-    let normal_held = n;
     // Thigh and knee of both legs. The hips are as high as the longer one of them makes them, or near the ground.
     let left = pose.legs.xy + pose.feet.xy;
     let right = pose.legs.xy + pose.feet.zw;
@@ -998,7 +994,6 @@ fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corn
         );
         if joint >= 13u {
             p = around_y(around_x(p, step.w), -side * feet.z) + ankle;
-            n = around_y(around_x(n, step.w), -side * feet.z);
         } else {
             let ahead = 0.5 * (pose.body.y - side * feet.z);
             let to = around_y(ankle - hip, -ahead);
@@ -1009,17 +1004,15 @@ fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corn
             let knee = vec2<f32>(bent, sqrt(1.0 - bent * bent));
             if joint >= 11u {
                 p = bent_x(p, vec2<f32>(knee.x, -knee.y)) - vec3<f32>(0.0, limbs.z, 0.0);
-                n = bent_x(n, vec2<f32>(knee.x, -knee.y));
             }
             let lies = vec2<f32>(down, -to.z);
             let more = vec2<f32>(limbs.z + limbs.w * knee.x, limbs.w * knee.y);
             let thigh = normalize(vec2<f32>(lies.x * more.x - lies.y * more.y, lies.y * more.x + lies.x * more.y));
             let out = vec2<f32>(-to.y, to.x) / down;
             p = around_y(bent_z(bent_x(p, thigh), out), ahead) + hip;
-            n = around_y(bent_z(bent_x(n, thigh), out), ahead);
         }
         p += vec3<f32>(0.0, ground, pose.body.x);
-        return Corner(around_y(p, guest.place.w) + guest.place.xyz, around_y(n, guest.place.w));
+        return around_y(p, guest.place.w);
     }
     if joint >= 9u && joint < 15u {
         // Legs: thigh, shin and foot, left before right.
@@ -1028,20 +1021,16 @@ fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corn
         if joint >= 13u {
             let level = (leg.y - leg.x) * (1.0 - pose.body.z);
             p = around_x(p, level) - vec3<f32>(0.0, limbs.w, 0.0);
-            n = around_x(n, level);
         }
         if joint >= 11u {
             p = around_x(p, -leg.y) - vec3<f32>(0.0, limbs.z, 0.0);
-            n = around_x(n, -leg.y);
         }
         p = around_z(around_x(p, leg.x), side * 0.07) + vec3<f32>(side * guest.build.w, 0.0, 0.0);
-        n = around_z(around_x(n, leg.x), side * 0.07);
     } else if joint >= 1u {
         // A third of a look is in the shoulders.
         let twist = pose.head.x * 0.33 + pose.body.w;
         if joint == 2u {
             p = around_y(around_z(around_x(p * guest.who.z, pose.head.y), -pose.head.w), pose.head.x - twist) + vec3<f32>(0.0, guest.build.y, 0.0);
-            n = around_y(around_z(around_x(n, pose.head.y), -pose.head.w), pose.head.x - twist);
         } else if joint >= 3u && joint < 9u {
             // Arms: upper arm, forearm and hand.
             let side = select(1.0, -1.0, (joint & 1u) == 1u);
@@ -1051,29 +1040,39 @@ fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corn
             }
             if joint >= 5u {
                 p = around_y(around_x(p, arm.z), side * arm.w) - vec3<f32>(0.0, limbs.x, 0.0);
-                n = around_y(around_x(n, arm.z), side * arm.w);
             }
             p = around_z(around_x(p, arm.x), side * arm.y) + vec3<f32>(side * guest.build.z, guest.build.y - 0.05, 0.0);
-            n = around_z(around_x(n, arm.x), side * arm.y);
-            if any(held != vec3<f32>(0.0)) {
-                p += held;
-                n = normal_held;
-            }
+            p += held;
         }
         if joint >= 3u && pose.does.w != 0.0 {
             // A club and both arms swing from between the shoulders.
             let pivot = vec3<f32>(0.0, guest.build.y - 0.05, 0.0);
             p = around_z(p - pivot, pose.does.w) + pivot;
-            n = around_z(n, pose.does.w);
         }
         p = around_z(around_y(around_x(p, pose.head.z), twist), pose.head.w);
-        n = around_z(around_y(around_x(n, pose.head.z), twist), pose.head.w);
     } else {
         p = around_z(p, roll);
-        n = around_z(n, roll);
     }
     p = around_y(p, pose.body.y);
-    n = around_y(n, pose.body.y);
     p += hips + vec3<f32>(0.0, ground, pose.body.x);
-    return Corner(around_y(p, guest.place.w) + guest.place.xyz, around_y(n, guest.place.w));
+    return around_y(p, guest.place.w);
+}
+
+@compute @workgroup_size(8)
+fn work_out(@builtin(global_invocation_id) id: vec3<u32>) {
+    let who = id.x;
+    if who >= arrayLength(&joints) / JOINTS || crowd.guests[who].build.x == 0.0 {
+        return;
+    }
+    let t = select(globals.time, crowd.clock.y, crowd.clock.y >= 0.0) - crowd.clock.x;
+    let trip = under_way(crowd.guests[who], t);
+    let pose = stance(trip, t);
+    for (var k = 0u; k < JOINTS; k++) {
+        // It only turns, moves and scales, so where these four end up says everything.
+        let o = placed(vec3<f32>(0.0), k, trip, pose, t);
+        let x = placed(vec3<f32>(1.0, 0.0, 0.0), k, trip, pose, t) - o;
+        let y = placed(vec3<f32>(0.0, 1.0, 0.0), k, trip, pose, t) - o;
+        let z = placed(vec3<f32>(0.0, 0.0, 1.0), k, trip, pose, t) - o;
+        joints[who * JOINTS + k] = transpose(mat4x3<f32>(x, y, z, o + trip.guest.place.xyz));
+    }
 }

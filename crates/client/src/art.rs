@@ -40,7 +40,8 @@ pub fn plugin(app: &mut App) {
     load_shader_library!(app, "shaders/leaves.wesl");
     embedded_asset!(app, "shaders/ink.wesl");
     load_shader_library!(app, "shaders/paper.wesl");
-    load_shader_library!(app, "shaders/crowd.wesl");
+    embedded_asset!(app, "shaders/crowd.wesl");
+    load_shader_library!(app, "shaders/crowd_joints.wesl");
     embedded_asset!(app, "shaders/crowd_ink.wesl");
     embedded_asset!(app, "shaders/crowd_prepass.wesl");
     embedded_asset!(app, "shaders/puffs.wesl");

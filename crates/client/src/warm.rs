@@ -19,7 +19,7 @@ use std::{
 
 use crate::{
     art::{Ink, Shape},
-    crowd::{self, Lively},
+    crowd::Lively,
     flame::Fire,
     hud,
     menu::ui::Fonts,
@@ -218,7 +218,7 @@ fn lay_out(
     let guest = speck.build();
     let nobody = vec![[0.0f32; 2]; guest.count_vertices()];
     let guest = meshes.add(guest.with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, nobody));
-    commands.spawn((Sample, Mesh3d(guest), MeshMaterial3d(lively.add(crowd::calm())), Transform::default(), NoFrustumCulling));
+    commands.spawn((Sample, Mesh3d(guest), MeshMaterial3d(lively.add(Lively::default())), Transform::default(), NoFrustumCulling));
     // What only throws a shadow. Its mesh has corners and nothing else.
     let shade = speck.shade(Vec3::Y).expect("it has a lid");
     commands.spawn((Sample, Mesh3d(meshes.add(shade)), MeshMaterial3d(inks.add(Ink::default())), Transform::default(), NoFrustumCulling, RenderLayers::layer(SHADE)));
