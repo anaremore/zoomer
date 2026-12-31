@@ -68,10 +68,10 @@ const TAILS: Tube = Tube {
     high: &[(0.08, 0.72), (0.40, 0.755), (0.50, 0.850), (0.62, 0.915), (0.84, 0.935), (1.00, 0.885)],
 };
 
-/// The bubble in front of the dial: across from -1 to 1, and how far up it.
+/// The bubble in front of the dial: across from -1 to 1, and how far up it. Its foot goes down into the fairing all around.
 fn bubble(across: f32, up: f32) -> Vec3 {
-    let wide = 0.150 - up * 0.045;
-    v(across * wide, 0.925 + up * 0.180 - across * across * (0.05 + 0.02 * up), -0.80 + up * 0.20 + across * across * 0.075)
+    let (wide, side) = (0.150 - up * up * 0.050, across * across);
+    v(across * wide, 0.910 + up * 0.195 - side * (0.130 - 0.055 * up), -0.80 + up * 0.20 + side * 0.075)
 }
 
 fn body(paint: Rgb) -> Shape {
@@ -89,6 +89,17 @@ fn body(paint: Rgb) -> Shape {
     m.skin(&sheet(-1.0, 0.0), |_, _| Some(crate::scene::GLASS));
     m.skin(&sheet(1.0, 0.006), |_, _| Some(crate::scene::GLASS));
     m.surface(Surface::Lit);
+    // A rim around it, and two gleams on it as on any other glass.
+    let edge: Vec<Vec3> = (0..=6).map(|i| (-1.0, i as f32 / 6.0)).chain((1..=9).map(|j| (j as f32 / 5.0 - 1.0, 1.0))).chain((0..=6).rev().map(|i| (1.0, i as f32 / 6.0)))
+        .map(|(across, up)| bubble(across, up) + Vec3::Z * 0.003).collect();
+    pipe(&mut m, &edge, 0.0065, DARK);
+    for (from, wide) in [(-0.52, 0.20), (-0.22, 0.07)] {
+        let rows: Vec<Vec<Vec3>> = (0..=4).map(|i| {
+            let up = 0.34 + i as f32 * 0.13;
+            [from + wide, from].map(|x| bubble(x + up * 0.34, up) + v(0.0, 0.002, -0.003)).to_vec()
+        }).collect();
+        m.skin(&rows, |_, _| Some(0xFFFFFF));
+    }
     let mut half = Shape::new();
     // Gills for the heat.
     for i in 0..3 {
