@@ -97,6 +97,10 @@ pub fn pedal(cabin: Cabin, which: usize) -> Shape {
         let bend = at + v(0.0, 0.004, (-at.z - 0.004).clamp(-0.088, -0.030));
         m.rod(back, bend, 0.010, 6, 0x1D1830);
         m.rod(bend, Vec3::ZERO, 0.010, 6, 0x1D1830);
+        if cabin.kind == CarKind::Woodie {
+            // Its dashboard ends higher up.
+            m.rod(Vec3::ZERO, v(0.0, 0.045, 0.0), 0.010, 6, 0x1D1830);
+        }
     }
     m
 }

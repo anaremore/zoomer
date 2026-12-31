@@ -137,6 +137,9 @@ fn body(paint: Rgb) -> Shape {
     // One big spring in the middle.
     let (low, high) = (v(0.0, 0.43, 0.29), v(0.0, 0.76, 0.17));
     m.bar(low, high, 0.020, 8, CHROME);
+    // It sits between the two arms, and hangs from the frame.
+    m.bar(v(-0.094, 0.440, 0.285), v(0.094, 0.440, 0.285), 0.016, 8, 0x8E879C);
+    m.bar(v(-0.080, 0.750, 0.190), v(0.080, 0.750, 0.190), 0.015, 8, DARK);
     for i in 0..6 {
         let at = low.lerp(high, 0.16 + i as f32 * 0.13);
         m.bar(at, at + (high - low).normalize() * 0.022, 0.046, 12, ACCENT);
@@ -219,6 +222,11 @@ fn bars(paint: Rgb) -> Shape {
     for y in [0.985, 1.135] {
         let z = HEAD.0.z + (y - HEAD.0.y) * HEAD.1.tan();
         m.cube(v(0.0, y, z), v(0.255, 0.032, 0.080), DARK);
+        // What holds the board, which leans.
+        let board = -0.600 + (y - 0.925) / 0.290 * 0.100;
+        for x in [-0.055, 0.055] {
+            m.bar(v(x, y, z), v(x, y, board - 0.012), 0.010, 6, DARK);
+        }
     }
     // The board in front, with a lamp because the law says so.
     m.block((0.925, 1.215), (0.085, -0.660, -0.600), (0.115, -0.560, -0.500), PAINT);

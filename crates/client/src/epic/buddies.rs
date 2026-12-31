@@ -309,8 +309,8 @@ pub static PENGUIN: Doll = Doll {
                 lump(m, v(side * 0.040, 0.365, -0.135), v(0.038, 0.027, 0.017), TEAL);
             }
             lump(m, v(0.0, 0.365, -0.142), v(0.014, 0.016, 0.016), ACCENT);
-            for y in [0.27, 0.20] {
-                lump(m, v(0.0, y, -0.190), Vec3::splat(0.011), COAT);
+            for (y, z) in [(0.27, -0.165), (0.20, -0.190)] {
+                lump(m, v(0.0, y, z), Vec3::splat(0.011), COAT);
             }
         }),
         // 1: the head, 2: the lower half of the beak.

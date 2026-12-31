@@ -77,7 +77,7 @@ fn things(kind: CarKind, wear: Wear) -> Vec<Thing> {
             thing(Look::Box(0xC65A3A), [-0.45, h + 0.25, 2.3], [0.85, 0.5, 1.1]),
             thing(Look::Box(0x5C8FB8), [0.42, h + 0.2, 1.9], [0.75, 0.4, 0.8]),
             thing(Look::Box(TAN), [-0.3, h + 0.18, 0.9], [0.95, 0.36, 0.9]),
-            thing(Look::Board, [0.5, h + 0.16, -0.4], [0.48, 0.1, 3.2]),
+            thing(Look::Board, [0.5, h + 0.045, -0.4], [0.48, 0.1, 3.2]),
         ],
         CarKind::GolfCart => vec![
             thing(Look::Clubs(0xC65A3A), [0.24, 1.12, 1.0], [0.34, 1.0, 0.34]),

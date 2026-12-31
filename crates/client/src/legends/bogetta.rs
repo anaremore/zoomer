@@ -145,11 +145,13 @@ fn body(paint: Rgb) -> Shape {
     rise(&mut m, &HULL, v(0.0, 0.94, 0.26), hollow.0, 0.34, |x| if x < 0.093 { CREAM } else { paint });
     screen(&mut m, v(0.0, 0.94, 0.26), hollow.0, 0.115, GLASS);
     mirror(&mut m, v(0.42, 0.80, -0.32), paint);
-    m.rod(v(0.27, 0.66, -0.32), v(0.40, 0.79, -0.32), 0.010, 4, CHROME);
+    m.rod(HULL.at(-0.32, 0.72) * v(0.98, 1.0, 1.0), v(0.40, 0.79, -0.32), 0.012, 5, CHROME);
     // Lamps for the road home, on little stalks.
     m.bar(v(0.20, 0.42, -1.34), v(0.31, 0.50, -1.42), 0.014, 5, CHROME);
     lamp(&mut m, v(0.31, 0.51, -1.47), 0.075, true, LAMP);
     lamp(&mut m, v(0.20, 0.60, 1.50), 0.045, false, TAIL);
+    m.surface(Surface::Lit);
+    m.bar(HULL.at(1.40, 0.72) * v(0.94, 1.0, 1.0), v(0.20, 0.60, 1.475), 0.014, 5, CHROME);
     // Arms and springs out to the wheels.
     for (z, x, y) in [(-1.02, 0.50, 0.27), (0.98, 0.46, 0.30)] {
         let hub = v(x, y, z);
@@ -198,11 +200,11 @@ fn body(paint: Rgb) -> Shape {
         crate::plate::holder(&mut m, v(x, 0.50, 1.50), PLATE, 1.0);
     }
     // The lantern swings from a hook over the basket.
-    m.bar(v(0.0, 0.70, 1.42), v(0.0, 1.30, 1.44), 0.012, 5, CHROME);
+    m.bar(v(0.0, HULL.high_at(0.0, 1.42) - 0.03, 1.42), v(0.0, 1.30, 1.44), 0.012, 5, CHROME);
     m.bar(v(0.0, 1.30, 1.44), v(0.0, 1.34, 1.30), 0.012, 5, CHROME);
     m.lathe(v(0.0, 1.13, 1.30), &[(0.0, 0.0), (0.06, 0.0), (0.06, 0.03)], 8, |_| DARK);
     m.glowing().lathe(v(0.0, 1.16, 1.30), &[(0.05, 0.0), (0.062, 0.05), (0.045, 0.11)], 8, |i| if i == 0 { LANTERN } else { 0xFFE3A0 });
     m.surface(Surface::Lit);
-    m.lathe(v(0.0, 1.27, 1.30), &[(0.07, 0.0), (0.03, 0.05), (0.0, 0.06)], 8, |_| DARK);
+    m.lathe(v(0.0, 1.27, 1.30), &[(0.03, -0.005), (0.07, 0.0), (0.03, 0.05), (0.0, 0.06)], 8, |_| DARK);
     m
 }

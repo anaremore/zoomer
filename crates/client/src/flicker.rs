@@ -780,10 +780,12 @@ fn nobody_looks_into_an_open_end() {
     look_at_all(jobs);
 }
 
-/// Parts of something that touch none of the rest, and how far they are from it. Nearly touching counts, too.
+/// Parts of something that touch none of the rest, and how far they are from it. Nearly touching counts, too. What stands on
+/// the road, as wheels do, may be on its own.
 fn loose(shape: &Shape) -> Vec<(Vec3, Vec3, f32, usize)> {
     const STEP: f32 = 0.012;
-    const NEAR: f32 = 0.018;
+    // Words are painted this far in front of the metal, and the points are not that close together.
+    const NEAR: f32 = 0.020;
     let all: Vec<Facet> = shape.clone().take(|_| true);
     let mut group: Vec<usize> = (0..all.len()).collect();
     fn top(group: &mut [usize], mut i: usize) -> usize {
@@ -837,7 +839,7 @@ fn loose(shape: &Shape) -> Vec<(Vec3, Vec3, f32, usize)> {
     }
     let most = parts.iter().max_by(|a, b| (a.1.1 - a.1.0).length().total_cmp(&(b.1.1 - b.1.0).length())).map(|(k, _)| *k);
     let points: Vec<(Vec3, usize)> = cells.into_values().flatten().map(|(p, i)| (p, top(&mut group, i))).collect();
-    let mut list: Vec<_> = parts.into_iter().filter(|(k, _)| Some(*k) != most).map(|(k, (low, high, n))| {
+    let mut list: Vec<_> = parts.into_iter().filter(|(k, it)| Some(*k) != most && it.0.y > 0.02).map(|(k, (low, high, n))| {
         let own: Vec<Vec3> = points.iter().filter(|p| p.1 == k).map(|p| p.0).step_by(3).collect();
         let far = points.iter().filter(|p| p.1 != k && p.0.cmpgt(low - 0.4).all() && p.0.cmplt(high + 0.4).all()).map(|(p, _)| own.iter().map(|q| q.distance_squared(*p)).fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
         ((low + high) / 2.0, high - low, far.sqrt().min(9.0), n)
@@ -846,20 +848,21 @@ fn loose(shape: &Shape) -> Vec<(Vec3, Vec3, f32, usize)> {
     list
 }
 
-/// Nothing of a car, or of what is bought for one, hangs in the air.
+fn tell_loose(name: &str, m: &Shape) -> usize {
+    let found = loose(m);
+    for (at, size, far, n) in &found {
+        println!("{name}: at {at:.3} size {size:.3} gap {:.0} mm, {n} faces", far * 1000.0);
+    }
+    found.len()
+}
+
+/// Nothing of a car, or of what is bought for one, hangs in the air. `ONLY=Van` looks at one of them. The gleams on the glass
+/// of the Albatross and the Shot Caller do: nobody sees the glass.
 #[test]
 #[ignore = "by hand, after changes to what things look like"]
 fn nothing_hangs_in_the_air() {
     let mut jobs: Vec<Job> = Vec::new();
-    fn tell(name: &str, m: &Shape) -> usize {
-        let mut found = loose(m);
-        // Wheels stand on the road.
-        found.retain(|(at, size, ..)| at.y - size.y / 2.0 > 0.02);
-        for (at, size, far, n) in &found {
-            println!("{name}: at {at:.3} size {size:.3} gap {:.0} mm, {n} faces", far * 1000.0);
-        }
-        found.len()
-    }
+    let tell = tell_loose;
     fn whole(kind: CarKind, on: Outfit) -> Shape {
         let paint = garage::paint(kind);
         let mut m = trim::whole(kind, paint, on.wear);
@@ -886,13 +889,23 @@ fn nothing_hangs_in_the_air() {
             jobs.push(Box::new(move || tell(&format!("{kind:?} lifted {}", item.key), &whole(kind, on.clone()))));
         }
     }
-    for (kind, n) in [(sim::Kind::Car, rides::STYLES), (sim::Kind::Van, rides::STYLES), (sim::Kind::Truck, rides::STYLES), (sim::Kind::Taxi, 1)].into_iter().filter(|_| std::env::var("ONLY").is_err()) {
+    look_at_all(jobs);
+}
+
+/// The same for the traffic, as it drives and as one gets it by stealing it.
+#[test]
+#[ignore = "by hand, after changes to what things look like"]
+fn nothing_hangs_from_the_traffic() {
+    let mut jobs: Vec<Job> = Vec::new();
+    let tell = tell_loose;
+    let wanted = |kind: &sim::Kind| std::env::var("ONLY").map_or(true, |only| only == format!("{kind:?}"));
+    for (kind, n) in [(sim::Kind::Car, rides::STYLES), (sim::Kind::Van, rides::STYLES), (sim::Kind::Truck, rides::STYLES), (sim::Kind::Taxi, 1)].into_iter().filter(|(kind, _)| wanted(kind)) {
         for style in (0..n).chain(sim::studio::PROP..sim::studio::PROP + rides::PROPS) {
             jobs.push(Box::new(move || tell(&format!("road {kind:?} {style}"), &rides::shape(kind, style))));
             jobs.push(Box::new(move || tell(&format!("taken {kind:?} {style}"), &taken(kind, style, None)[0].0)));
         }
     }
-    for style in (0..crew::STYLES).filter(|_| std::env::var("ONLY").is_err()) {
+    for style in (0..crew::STYLES).filter(|_| wanted(&sim::Kind::Car)) {
         jobs.push(Box::new(move || tell(&format!("club {style}"), &taken(sim::Kind::Car, 0, Some(style))[0].0)));
     }
     look_at_all(jobs);

@@ -499,7 +499,7 @@ pub fn golf_cart(paint: Rgb) -> Shape {
         m.sphere(v(0.20 + i as f32 * 0.09, 0.965, -0.55), Vec3::splat(0.032), (6, 8), |_, _| PAINT);
     }
     soft(&mut m, v(0.0, 0.66, 0.92 - 0.11), v(0.06, 0.07, 0.06), 0.03, 0x5C8FB8);
-    on_the_end(&mut m, &livery::roundel("1", 0.10, Face::Slab, (PAINT, DARK)), v(0.0, 0.53, -1.300), true);
+    on_the_end(&mut m, &livery::roundel("1", 0.10, Face::Slab, (PAINT, DARK)), v(0.0, 0.53, -1.290), true);
     let name = livery::line(Face::Script, "President", 0.075, 0.45, ink(paint, DARK, PAINT));
     livery::sides(&mut m, &name, (0.55, 0.343), livery::WORDS, |y, z| CART_BACK.out(y, z - 0.68));
     // A flag that everybody can see coming.
@@ -606,7 +606,7 @@ pub fn ice_cream(paint: Rgb) -> Shape {
     // The bands around the roof, and on the side the one name everybody knows, on a field of its own.
     let red = livery::contrast(paint, BERRY) > 4.2;
     let on_paint = if red { BERRY } else { ink(paint, DARK, PAINT) };
-    on_the_end(&mut m, &livery::spaced(Face::Deco, "SOFT SERVE", 0.105, 1.12, on_paint), v(0.0, 2.335, -1.180), true);
+    on_the_end(&mut m, &livery::spaced(Face::Deco, "SOFT SERVE", 0.105, 1.12, on_paint), v(0.0, 2.335, -1.166), true);
     livery::sides(&mut m, &livery::spaced(Face::Deco, "ICE CREAM", 0.125, 1.50, on_paint), (2.335, 0.62), livery::WORDS, |_, _| 0.985);
     hull.wear(&mut m, &livery::field((2.02, 0.56), 0.10, VANILLA), (0.72, 0.0), livery::FIELD);
     hull.wear(&mut m, &livery::line(Face::Script, "Mr Bogey", 0.325, 1.76, BERRY), (0.80, 0.0), livery::OVER);
@@ -646,6 +646,7 @@ pub fn ice_cream(paint: Rgb) -> Shape {
     m.bar(base + v(0.12, 0.72, -0.06), base + v(0.30, 1.10, -0.14), 0.035, 8, WAFFLE);
     for x in [-0.5, 0.12] {
         m.rod(v(x, 1.13, -2.42), v(x + 0.40, 1.20, -2.36), 0.01, 4, RUBBER);
+        m.rod(v(x + 0.01, 1.08, -2.43), v(x + 0.01, 1.135, -2.42), 0.014, 6, RUBBER);
     }
     m
 }
@@ -726,7 +727,7 @@ pub fn bus(paint: Rgb) -> Shape {
     // As on all of them: narrow, plain and as long as there is room.
     let on_paint = ink(paint, DARK, PAINT);
     hull.wear(&mut m, &livery::spaced(Face::Road, "FAIRWAY CADDIE SCHOOL", 0.27, 3.90, on_paint), (1.21, -0.17), livery::WORDS);
-    livery::sides(&mut m, &livery::line(Face::Road, "BUS 18", 0.10, 0.6, on_paint), (2.555, 4.0), 0.030, |_, _| 1.21);
+    livery::sides(&mut m, &livery::line(Face::Road, "BUS 18", 0.10, 0.6, on_paint), (2.555, 4.0), 0.012, |_, _| 1.21);
     // Back: the emergency door, with a window in it, and a joke.
     for x in [-0.44, 0.44] {
         m.cube(v(x, 1.06, 4.925), v(0.03, 0.76, 0.02), DARK);
@@ -741,6 +742,10 @@ pub fn bus(paint: Rgb) -> Shape {
     sign.lathe(Vec3::ZERO, &[(0.24, 0.0), (0.24, 0.02), (0.0, 0.02)], 8, |i| if i == 0 { CHROME } else { PAINT });
     sign.lathe(Vec3::Y * 0.004, &[(0.215, 0.018), (0.0, 0.019)], 8, |_| CHERRY);
     m.add(&sign, Transform::from_xyz(-1.23, 1.72, -3.55).with_rotation(Quat::from_rotation_z(PI / 2.0)));
+    // Two hinges on the first post behind the driver.
+    for y in [1.63, 1.81] {
+        m.bar(v(-1.12, y, -3.70), v(-1.236, y, -3.68), 0.016, 6, SEAL);
+    }
     let words = livery::line(Face::Road, "FORE", 0.13, 0.34, PAINT);
     m.add(&words, Transform::from_xyz(-1.262, 1.72, -3.55).with_rotation(Quat::from_rotation_y(-PI / 2.0)));
     for x in [-0.95, 0.25] {

@@ -62,7 +62,7 @@ fn cabinets(car: CarKind) -> Vec<Cabinet> {
         // In the corners of the bed, looking over the tailgate: its name stays free.
         CarKind::Pickup => pair([0.62, 1.20, 2.46], [0.30, 0.38, 0.20]),
         CarKind::GolfCart => vec![cabinet([0.0, 1.96, 1.04], [0.92, 0.24, 0.30])],
-        CarKind::IceCream => pair([0.67, 1.80, l + 0.12], [0.40, 0.40, 0.14]),
+        CarKind::IceCream => pair([0.67, 1.80, 2.635], [0.40, 0.40, 0.14]),
         CarKind::Bus => vec![cabinet([0.0, 1.62, l - 0.30], [1.55, 0.44, 0.45])],
         CarKind::Van => vec![cabinet([0.0, 1.24, l - 0.22], [1.45, 0.36, 0.35])],
         CarKind::Woodie => vec![cabinet([0.0, 1.10, l - 0.42], [1.25, 0.30, 0.34])],
@@ -126,9 +126,18 @@ pub fn boxes(car: CarKind, sound: Sound) -> Shape {
         let (at, size) = (c.at, c.size);
         if matches!(car, CarKind::Scooter | CarKind::Cruiser) {
             // A small rack carries it.
+            // It starts inside the bodywork, which ends sooner on the scooter.
+            let foot = if car == CarKind::Scooter { Vec3::new(1.0, -0.205, -0.37) } else { Vec3::new(1.0, -0.16, -0.26) };
             for x in [-0.09, 0.09] {
-                m.rod(at + Vec3::new(x, -size.y / 2.0, -0.05), at + Vec3::new(x, -size.y / 2.0 - 0.16, -0.26), 0.011, 6, CHROME);
+                m.rod(at + Vec3::new(x, -size.y / 2.0, -0.05), at + Vec3::new(x * foot.x, -size.y / 2.0 + foot.y, foot.z), 0.011, 6, CHROME);
                 m.rod(at + Vec3::new(x, -size.y / 2.0 - 0.008, -0.03), at + Vec3::new(x, -size.y / 2.0 - 0.008, 0.02 - size.z), 0.011, 6, CHROME);
+            }
+        }
+        if matches!(car, CarKind::Rocket | CarKind::DirtBike) {
+            // Two bars hold each case, from under the seat.
+            for z in [-0.09, -0.22] {
+                let (y, side) = (at.y + 0.08, at.x.signum());
+                m.rod(Vec3::new(side * 0.04, y, at.z + z), Vec3::new(at.x - side * (size.x / 2.0 - 0.01), y, at.z + z), 0.012, 6, CHROME);
             }
         }
         if let Some(low) = footing(car) {
@@ -185,6 +194,8 @@ pub fn on_top(car: CarKind) -> (Vec3, f32) {
         CarKind::Taxi => (Vec3::new(-0.41, 1.485, 0.22), 0.85),
         CarKind::Bus => (Vec3::new(0.0, 3.03, 1.2 - l), 1.8),
         CarKind::Truck => (Vec3::new(0.0, 3.12, 0.85 - l), 1.7),
+        // On its back, beside what the driver leans their head on.
+        CarKind::Albatross => (Vec3::new(-0.43, 0.96, 1.10), 0.85),
         // On the roll bar.
         CarKind::Bogetta => (Vec3::new(-0.05, 1.145, 0.69), 0.75),
         // On the frame of the windscreen.
@@ -198,6 +209,12 @@ fn horns(car: CarKind) -> Shape {
     const GRAY: Rgb = 0xC9CEDC;
     let mut m = Shape::new();
     m.cube(Vec3::new(0.0, -0.03, 0.0), Vec3::new(0.46, 0.03, 0.05), CHROME);
+    if matches!(car, CarKind::Albatross | CarKind::IceCream) {
+        // Down to a back or a roof that is round.
+        for x in [-0.10, 0.10] {
+            m.rod(Vec3::new(x, -0.04, 0.0), Vec3::new(x, -0.24, 0.0), 0.014, 5, CHROME);
+        }
+    }
     if car == CarKind::Police {
         for x in [-0.20, 0.20] {
             m.rod(Vec3::new(x, -0.04, 0.0), Vec3::new(x * 1.2, -0.25, 0.10), 0.014, 5, CHROME);
@@ -211,7 +228,7 @@ fn horns(car: CarKind) -> Shape {
         one.lathe(Vec3::ZERO, &[(0.112, 0.20), (0.100, 0.195), (0.070, 0.14), (0.0, 0.10)], 14, |i| [GRAY, 0x8A90A6, DARK][i]);
         // What makes the noise, and its cap.
         one.lathe(Vec3::ZERO, &[(0.0, -0.17), (0.055, -0.17), (0.058, -0.09), (0.030, -0.08)], 12, |_| 0x5C6178);
-        one.lathe(Vec3::ZERO, &[(0.022, 0.13), (0.026, 0.165), (0.0, 0.18)], 10, |_| 0xF0BE3C);
+        one.lathe(Vec3::ZERO, &[(0.022, 0.10), (0.026, 0.165), (0.0, 0.18)], 10, |_| 0xF0BE3C);
         m.add(&one, Transform::from_xyz(x, 0.095, 0.0).with_rotation(Quat::from_rotation_x(-PI / 2.0)));
         m.rod(Vec3::new(x, -0.02, 0.03), Vec3::new(x, 0.07, 0.03), 0.014, 5, CHROME);
     }
