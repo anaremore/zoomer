@@ -1117,6 +1117,9 @@ pub struct Kit {
     pub monocle: bool,
     /// What moves when they talk, in the place of the head. See `heads::talking`.
     pub jaw: Shape,
+    /// Whether their lips move, too, and those for each of the sounds then. See `heads::lips`.
+    pub speaks: bool,
+    pub lips: Vec<[Shape; 2]>,
     /// With fingers, and not only mittens.
     pub fingers: bool,
     /// What their hands do, if they have some.
@@ -1235,7 +1238,23 @@ impl Need {
 }
 
 /// `near` is for whoever one looks at from close by: their clothes are those of `clothes`.
-fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (shows, snug): (Shows, f32)) -> (Frame, [Shape; JOINTS], Shape) {
+fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, hands: (Shows, f32)) -> (Frame, [Shape; JOINTS], Shape) {
+    let kit = kitted(it, need, near, fine, fingers, hands, false);
+    (kit.frame, kit.limbs, kit.jaw)
+}
+
+/// Whether their lips can move apart from the jaw. Beards, masks and felt only have the jaw.
+pub fn has_lips(it: &Character) -> bool {
+    !is_felt(it) && it.part(Slot::Hat).key != "ski_mask" && matches!(it.part(Slot::Face).key, "clean" | "scowl")
+}
+
+/// All their limbs, their jaw and their lips, for whoever is looked at from close by. In a car they are `seated`.
+pub fn talker(it: &Character, seated: bool) -> ([Shape; JOINTS], Shape, Vec<[Shape; 2]>) {
+    let kit = kitted(it, Need::All { seated }, true, !is_felt(it), has_fingers(it), (Shows::Open, 1.0), has_lips(it));
+    (kit.limbs, kit.jaw, kit.lips)
+}
+
+fn kitted(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (shows, snug): (Shows, f32), speaks: bool) -> Kit {
     let felt = !fine && is_felt(it);
     let shape = match it.part(Slot::Shape).make {
         Make::Shape(shape) => shape,
@@ -1264,6 +1283,8 @@ fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (sho
         mood: MOODS[usize::from(it.voice).min(MOODS.len() - 1)],
         monocle: it.part(Slot::Glasses).key == "monocle",
         jaw: Shape::new(),
+        speaks,
+        lips: Vec::new(),
         fingers,
         shows,
         snug,
@@ -1326,8 +1347,9 @@ fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (sho
         };
         kit.limbs.iter_mut().enumerate().filter(|(i, _)| needed(*i)).for_each(|(_, limb)| limb.soften());
         kit.jaw.soften();
+        kit.lips.iter_mut().flatten().for_each(Shape::soften);
     }
-    (kit.frame, kit.limbs, kit.jaw)
+    kit
 }
 
 /// Height, half width, half depth, and how far back its middle is.

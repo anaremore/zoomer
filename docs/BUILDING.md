@@ -228,7 +228,7 @@ traffic it is `parts::build`, with simple heads. Felt is one of the skins: `wool
 who is round, and `heads::Mold` presses it into the other shapes, so what is new there fits all of them.
 A new part is drawn for both, asks `kit.near()` which one it is for, and
 under a hat (`kit.tucked`, `kit.low`, `kit.band`) hair is only what comes out below it. `rig::spawn` has them made on another
-thread and keeps those made lately, so they are there a picture or two later. After changes: `flicker heads`, `people` and `clothes`.
+thread and keeps those made lately, so they are there a picture or two later. After changes: `flicker heads`, `mouths`, `people` and `clothes`.
 
 Mouths open as loudly as the voice chat that arrives (`Voice::mouth`). Nothing more is sent for it. The page
 of a driver has its rows in the order of `Slot::ROWS`; `Slot::ALL` is the order on the network and in the settings, where new

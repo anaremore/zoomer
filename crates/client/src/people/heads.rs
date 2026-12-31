@@ -38,6 +38,11 @@ pub fn talking(open: f32) -> Transform {
     Transform::from_translation(HINGE - turn * HINGE).with_rotation(turn)
 }
 
+/// How far the jaw goes down for a mouth that is so far open and so wide. Round lips have a hole of their own.
+pub fn drops(open: f32, wide: f32) -> f32 {
+    open * (1.0 + 2.0 * wide.min(0.0)).max(0.0)
+}
+
 /// How far a mouth is open that says nothing in particular: a few syllables, and a short stop after them.
 pub fn chatter(time: f32) -> f32 {
     let beat = time * 4.6;
@@ -417,31 +422,84 @@ pub fn head(kit: &mut Kit, bearded: bool) {
         eye(m, &face, side, (skin, iris), eyes);
     }
     lines(m, &face, skin, hat);
-    // The dark line between the lips, and the lower one.
-    let lip = |x: f32, down: f32, out: f32| {
-        let (at, way) = face.at(x, face.lips(x, mood) - down);
+    // Teeth, that only show when it is open.
+    let half = face.build.mouth.1;
+    let teeth = [-0.72, -0.60, 0.0, 0.60, 0.72].map(|t: f32| {
+        let (at, way) = face.at(t * half, face.lips(t * half, mood) - 0.0062);
+        (at - way * 0.0085, 0.0052, 0.0035)
+    });
+    tress(m, &teeth, Vec3::NEG_Z, 6, WHITE);
+    chin(&mut kit.jaw, &face, skin, mood);
+    if kit.speaks {
+        kit.lips = (0..SPREADS).map(|i| lips(&face, skin, mood, bearded, spread(i))).collect();
+    } else {
+        let [upper, lower] = lips(&face, skin, mood, bearded, 0.0);
+        kit.head().add(&upper, Transform::IDENTITY);
+        kit.jaw.add(&lower, Transform::IDENTITY);
+    }
+}
+
+/// How many pairs of lips there are for somebody who talks, from round to wide. The one in the middle is at rest.
+pub const SPREADS: usize = 9;
+
+/// How wide the lips of a pair are: -1 says "oo", 0 is at rest or says "ah", and 1 says "ee".
+fn spread(i: usize) -> f32 {
+    i as f32 / (SPREADS / 2) as f32 - 1.0
+}
+
+/// Which pair of lips is the closest to that.
+pub fn nearest(wide: f32) -> usize {
+    ((wide.clamp(-1.0, 1.0) + 1.0) * (SPREADS / 2) as f32).round() as usize
+}
+
+/// The upper lip with the dark line below it, which belongs to the head, and the lower one, which belongs to the jaw.
+fn lips(face: &Face, skin: Rgb, mood: f32, bearded: bool, spread: f32) -> [Shape; 2] {
+    let (wide, round) = (spread.max(0.0), (-spread).max(0.0));
+    let half = face.build.mouth.1 * (1.0 + 0.22 * wide - 0.54 * round);
+    // Round lips come forward, around a hole. Wide ones go up at the ends.
+    let lip = |t: f32, down: f32, out: f32| {
+        let (at, way) = face.at(t * half, face.lips(t * half, mood) - down + 0.003 * wide * t * t);
         at + way * out
     };
-    let half = face.build.mouth.1;
-    let line = [-1.0, -0.86, -0.45, 0.0, 0.45, 0.86, 1.0].map(|t: f32| (lip(t * half, 0.0, 0.0015), if t.abs() == 1.0 { 0.0022 } else { 0.0042 }, 0.0040));
-    tress(m, &line, Vec3::NEG_Z, 6, MOUTH);
-    // Teeth, that only show when it is open.
-    let teeth = [-0.72, -0.60, 0.0, 0.60, 0.72].map(|t: f32| (lip(t * half, 0.0062, -0.0085), 0.0052, 0.0035));
-    tress(m, &teeth, Vec3::NEG_Z, 6, WHITE);
+    let bow = |t: f32| (1.0 - t * t).max(0.0).sqrt();
+    let (mut upper, mut lower) = (Shape::new(), Shape::new());
+    if round > 0.0 {
+        // Skin over the rest of the line between head and jaw.
+        let rest = face.build.mouth.1;
+        let path = [-1.02, -0.90, -0.45, 0.0, 0.45, 0.90, 1.02].map(|t: f32| {
+            let (at, way) = face.at(t * rest, face.lips(t * rest, mood) - 0.0015);
+            (at - way * if t.abs() > 1.0 { 0.0050 } else if t.abs() == 0.90 { 0.0022 } else { 0.0012 }, if t.abs() > 1.0 { 0.0030 } else { 0.0060 }, 0.0030)
+        });
+        tress(&mut upper, &path, Vec3::NEG_Z, 8, skin);
+    }
+    let line = [-1.0, -0.94, -0.80, -0.55, -0.28, 0.0, 0.28, 0.55, 0.80, 0.94, 1.0].map(|t: f32| {
+        let high = if t.abs() == 1.0 { 0.0022 } else { 0.0042 };
+        (lip(t * (1.0 - 0.14 * round), 0.0025 * round, 0.0015 + 0.0040 * round), high.lerp(0.0015 + 0.0125 * bow(t), round), 0.0040)
+    });
+    tress(&mut upper, &line, Vec3::NEG_Z, 6, MOUTH);
     let full = if bearded { 0.0 } else { face.build.lips };
     let red = mix(skin, 0xC4553F, if bearded { 0.30 } else { 0.24 + 0.16 * full });
-    if full > 0.0 {
+    // Whoever has hardly any upper lip needs one to say "oo".
+    let thick = full.max(round);
+    if thick > 0.0 {
         // With a dip in the middle.
-        let upper = [-0.90, -0.62, -0.24, 0.0, 0.24, 0.62, 0.90].map(|t: f32| {
-            let high = if t.abs() > 0.8 { 0.0022 } else if t == 0.0 { 0.0050 } else { 0.0062 } * full;
-            (lip(t * half, -0.0026 - high, 0.0002), high, 0.0050)
+        let path = [-0.90_f32, -0.78, -0.62, -0.42, -0.24, 0.0, 0.24, 0.42, 0.62, 0.78, 0.90].map(|t| {
+            let high = if t.abs() > 0.8 { 0.0022 } else if t == 0.0 { 0.0050 } else { 0.0062 } * full.max(0.6 * round);
+            // Around the hole they are as thick everywhere, and meet the lower one at its sides.
+            let (high, t) = (high.lerp(0.0052, round), (t * (1.0 + 0.1112 * round)).clamp(-1.0, 1.0));
+            (lip(t, (-0.0026 - high).lerp(0.0025 - 0.0140 * bow(t), round), 0.0002 + 0.0050 * round), high, 0.0050 + 0.0015 * round)
         });
-        tress(m, &upper, Vec3::NEG_Z, 7, dim(red, 0.93));
+        tress(&mut upper, &path, Vec3::NEG_Z, 8, dim(red, 0.93));
     }
-    let jaw = &mut kit.jaw;
-    chin(jaw, &face, skin, mood);
-    let lower = [-0.80, -0.60, -0.25, 0.25, 0.60, 0.80].map(|t: f32| (lip(t * half, 0.0085 + 0.0010 * full, 0.0005), if t.abs() > 0.7 { 0.0040 } else { 0.0078 + 0.0022 * full }, 0.0062 + 0.0018 * full));
-    tress(jaw, &lower, Vec3::NEG_Z, 7, red);
+    let path = [-0.80_f32, -0.72, -0.60, -0.42, -0.22, 0.0, 0.22, 0.42, 0.60, 0.72, 0.80].map(|t| {
+        let end = t.abs() > 0.7;
+        let high = if t.abs() == 0.80 { 0.0040 } else if end { 0.0062 } else { 0.0078 + 0.0022 * full }.lerp(0.0056, round) * (1.0 - 0.15 * wide);
+        let t = t * (1.0 + 0.25 * round);
+        let down = (0.0085 + 0.0010 * full).lerp(0.0025 + 0.0150 * bow(t), round);
+        (lip(t, down, 0.0005 + 0.0050 * round), high, 0.0062 + 0.0018 * full)
+    });
+    tress(&mut lower, &path, Vec3::NEG_Z, 8, red);
+    [upper, lower]
 }
 
 const SIDES: usize = 38;
