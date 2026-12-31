@@ -16,6 +16,7 @@ pub mod grip;
 pub mod glasses;
 pub mod hats;
 pub mod heads;
+pub mod mask;
 pub mod moves;
 pub mod parts;
 pub mod rear;
@@ -136,7 +137,7 @@ impl Slot {
 
 /// Colors for everything but skin. Red is only for tail lights and hot pink only for
 /// the ball, so neither is here. Only add new ones at the end.
-pub const PAINTS: [(&str, Rgb); 25] = [
+pub const PAINTS: [(&str, Rgb); 26] = [
     ("cream", 0xFBEBCF),
     ("teal", 0x17A398),
     ("amber", 0xF5B82E),
@@ -162,6 +163,7 @@ pub const PAINTS: [(&str, Rgb); 25] = [
     ("moss", 0x54573F),
     ("drab", 0x6A6650),
     ("frost", 0xD5D8E0),
+    ("cherry", 0x8E2F4A),
 ];
 
 /// People who are made up have one of the first so many of `PAINTS`, or everybody beside the road would change
@@ -423,6 +425,13 @@ impl Character {
             *skin = dice.below(HUMAN as usize) as u8;
         }
         it
+    }
+
+    /// In Getaway the robber hides their face, whatever hat they came with.
+    pub fn as_robber(mut self) -> Self {
+        let mask = Slot::Hat.parts().iter().position(|p| p.key == "ski_mask");
+        self.wear_part(Slot::Hat, mask.unwrap_or(0) as u8);
+        self
     }
 
     /// The same clothes on somebody without the finer body of the King, which is for those one meets and not for a crowd.

@@ -67,6 +67,30 @@ pub fn bucket(kit: &mut Kit, color: Rgb, trim: Rgb) {
     ribbon(m, (0.292, (0.1450, 0.1550)), (0.320, (0.1424, 0.1524)), 0.0030, trim);
 }
 
+/// A stiff band with a wide top that is higher in front, a cord, and a shield with a ball on its tee.
+pub fn peaked(kit: &mut Kit, color: Rgb, gold: Rgb) {
+    let (m, dark) = (kit.head(), dim(color, 0.62));
+    round(m, &[(0.270, 0.139, 0.150, 0.0), (0.268, 0.145, 0.156, 0.0), (0.272, 0.147, 0.158, 0.0), (0.314, 0.147, 0.158, 0.0)], dark);
+    let top = [
+        (0.311, 0.1475, 0.1585, 0.000, 0.00),
+        (0.316, 0.1500, 0.1605, 0.001, 0.02),
+        (0.330, 0.1690, 0.1680, 0.004, 0.10),
+        (0.343, 0.1850, 0.1775, 0.007, 0.16),
+        (0.350, 0.1890, 0.1810, 0.008, 0.18),
+        (0.358, 0.1860, 0.1780, 0.008, 0.19),
+        (0.368, 0.1700, 0.1620, 0.008, 0.19),
+        (0.377, 0.1200, 0.1140, 0.008, 0.17),
+        (0.382, 0.0500, 0.0480, 0.008, 0.15),
+        (0.3825, 0.0100, 0.0100, 0.008, 0.15),
+    ];
+    // Piping along its widest place.
+    soft(m, &top, AROUND + 8, 0.0, |row, _| if row == 4 { dim(color, 0.78) } else { color });
+    ribbon(m, (0.2800, (0.1470, 0.1580)), (0.2875, (0.1470, 0.1580)), 0.0040, gold);
+    let place = Transform::from_xyz(0.0, 0.332, -0.1660).looking_to(v(0.0, -0.20, -1.0), Vec3::Y);
+    super::clothes::outfits::shield(m, place, 0.062, 0.011, gold, true);
+    kit.brim(0.272, 0.235, 0x241D3A);
+}
+
 /// One shell with a lip all around and three ribs that are pressed into it.
 pub fn hard_hat(kit: &mut Kit, color: Rgb, stripe: Rgb) {
     let m = kit.head();

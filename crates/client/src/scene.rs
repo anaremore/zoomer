@@ -1462,7 +1462,7 @@ fn spawn_player(
 ) {
     let w = &game.world;
     let (kind, mine) = (w.car.kind, settings.worn(w.own_kind()));
-    let who = mine.driver;
+    let who = crate::getaway::dressed(w, w.me, mine.driver);
     // Taken from somebody else: it keeps its own paint and plate.
     let v = w.traffic.vehicles[w.ride as usize];
     let taken = w.ride != w.own(w.me as usize) && v.kind.car() == kind;

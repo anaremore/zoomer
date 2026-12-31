@@ -94,7 +94,7 @@ fn sole(shoe: i32, p: vec2<f32>) -> vec2<f32> {
             return vec2<f32>(whole, mix(0.35, 1.0, step(0.42, zigzag)));
         }
         // Boots: heavy bars, and a heel of its own.
-        case 4: {
+        case 4, 8: {
             let front = max(ball - 0.5, -(p.y + 2.4));
             let back = max(heel - 0.6, p.y + 5.4);
             let bars = select(step(0.36, fract(p.y / 3.1)), 1.0, abs(p.x) < 1.0);

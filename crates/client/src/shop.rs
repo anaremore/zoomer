@@ -282,7 +282,7 @@ const fn earned(key: &'static str, name: &'static str, make: Make, blurb: &'stat
 
 /// Red is only for tail lights and hot pink only for the ball, so neither is for sale.
 /// Only add new ones after the last of their shelf: their place there is what is sent.
-pub static ITEMS: [Item; 127] = [
+pub static ITEMS: [Item; 135] = [
     item("midnight", "Midnight", 1_000, Make::Paint(0x2A2F63), "The color of the last hole of the day"),
     item("mint", "Peppermint", 1_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
     item("lilac", "Lilac", 1_500, Make::Paint(0xB99AE0), "Not pink. We checked"),
@@ -397,6 +397,9 @@ pub static ITEMS: [Item; 127] = [
     item("hat_propeller", "Propeller cap", 1_750, Make::Part(Slot::Hat, "propeller"), "No, it does not fly"),
     earned("hat_cone", "Traffic cone", Make::Part(Slot::Hat, "cone"), "Souvenir of a good evening"),
     item("hat_green", "Hole in one", 4_000, Make::Part(Slot::Hat, "green"), "A whole green on your head, flag and all"),
+    item("hair_mohawk", "Mohawk", 2_500, Make::Part(Slot::Hair, "mohawk"), "Takes an hour every morning"),
+    item("hat_peaked", "Peaked cap", 2_250, Make::Part(Slot::Hat, "peaked"), "The badge is a ball on a tee"),
+    item("hat_ski_mask", "Ski mask", 2_000, Make::Part(Slot::Hat, "ski_mask"), "There is no snow for miles"),
     item("eyes_three_d", "3D glasses", 500, Make::Part(Slot::Glasses, "three_d"), "The road was in 3D all along"),
     item("eyes_huge", "Way too big", 1_500, Make::Part(Slot::Glasses, "huge"), "Room for two more eyes in there"),
     item("eyes_hearts", "Heart eyes", 2_500, Make::Part(Slot::Glasses, "hearts"), "You really love this game"),
@@ -410,7 +413,12 @@ pub static ITEMS: [Item; 127] = [
     item("eyes_loud", "Loud shades", 34_000, Make::Part(Slot::Glasses, "loud"), "Dance to the music, and jump at a close one"),
     item("top_racer", "Racing suit", 2_250, Make::Part(Slot::Top, "racer"), "The top half is the fast half"),
     item("top_robe", "Bathrobe", 2_750, Make::Part(Slot::Top, "robe"), "Up early, dressed late"),
+    item("top_leather", "Leather jacket", 3_500, Make::Part(Slot::Top, "leather"), "Has never been closed"),
+    item("top_uniform", "Uniform shirt", 2_250, Make::Part(Slot::Top, "uniform"), "Two pockets, one for the pencil"),
+    item("bottoms_torn", "Torn jeans", 1_750, Make::Part(Slot::Bottoms, "torn"), "They cost more with the holes"),
+    item("bottoms_uniform", "Uniform trousers", 1_750, Make::Part(Slot::Bottoms, "uniform"), "Ironed by the book"),
     item("shoes_bunny", "Bunny slippers", 2_000, Make::Part(Slot::Shoes, "bunny"), "Good grip on every pedal"),
+    item("shoes_tall", "Tall boots", 2_500, Make::Part(Slot::Shoes, "tall"), "Allow ten minutes for the laces"),
 
     item("move_robot", "The robot", 1_500, Make::Part(Slot::Celebration, "robot"), "Does. Not. Compute."),
     item("move_chicken", "The chicken", 2_250, Make::Part(Slot::Celebration, "chicken"), "Weddings will never be the same"),

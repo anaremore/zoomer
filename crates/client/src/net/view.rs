@@ -626,7 +626,8 @@ fn drivers(
         let wear = dressed.car(i, w, r).and_then(|d| d.car).map_or(default(), |c| c.2);
         let within = settings.view.on_board() && !r.kind.is_bike() && lift(w) == Some(r.ride);
         let cabin = Cabin::at(w, r.ride, r.kind);
-        let want = (cabin, paint, player.driver, plate, wear, within);
+        let who = crate::getaway::dressed(w, r.id, player.driver);
+        let want = (cabin, paint, who, plate, wear, within);
         if let Some((driver, had)) = shown[i] {
             if had == want {
                 if let Ok(mut driver) = drivers.get_mut(driver) {
@@ -651,9 +652,9 @@ fn drivers(
             commands.entity(driver).despawn();
         }
         let driver = if within {
-            seat::spawn_within(&mut commands, &mut meshes, &skin.0, cabin, &player.driver, wear, car)
+            seat::spawn_within(&mut commands, &mut meshes, &skin.0, cabin, &who, wear, car)
         } else {
-            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (cabin, paint), &player.driver, (plate, wear), car, 0)
+            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (cabin, paint), &who, (plate, wear), car, 0)
         };
         if within {
             commands.entity(driver).with_children(|inside| {

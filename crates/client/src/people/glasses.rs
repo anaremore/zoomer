@@ -256,14 +256,19 @@ pub fn near_round(kit: &mut Kit, frame: Rgb, _: Rgb) {
 
 /// Sewn leather over the eye on the left, and a strap that goes up over the other brow.
 pub fn near_eye_patch(kit: &mut Kit, color: Rgb, _: Rgb) {
-    let face = Face::of(kit);
+    let (face, shaved) = (Face::of(kit), kit.shaved);
     const AROUND: usize = 40;
     let row = |up: f32, out: f32| -> Vec<Vec3> {
         (0..=AROUND).map(|i| {
             let a = PI - (i % AROUND) as f32 / AROUND as f32 * TAU;
             // Steep where it goes under a hat.
             let s = a.sin();
-            face.on(a, 0.268 + if s > 0.0 { 0.045 } else { 0.027 } * s + up, if a.cos() < 0.0 { out.min(0.0012) } else { out })
+            face.on(a, 0.268 + if s > 0.0 { 0.045 } else { 0.027 } * s + up, match a.cos() {
+                // There is no hair over it, only stubble below.
+                c if shaved && out > 0.0 => out + 0.0062 * ((0.7 - c) / 0.4).clamp(0.0, 1.0),
+                c if c < 0.0 => out.min(0.0012),
+                _ => out,
+            })
         }).collect()
     };
     let m = kit.head();

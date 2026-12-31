@@ -6,11 +6,12 @@ mod radio;
 mod stage;
 
 use bevy::prelude::*;
-use sim::{GO_TICK, TICK_RATE, chase::{Chase, ROUND, VAN_AT}};
+use sim::{GO_TICK, TICK_RATE, World, chase::{Chase, ROUND, VAN_AT}};
 
 use crate::{
     Game,
     net::{Player, Room, Session},
+    people::Character,
 };
 
 pub use board::announce;
@@ -20,6 +21,11 @@ pub use stage::{barrier, lay_by, spikes};
 
 pub fn plugin(app: &mut App) {
     app.add_plugins((board::plugin, stage::plugin, radio::plugin));
+}
+
+/// What this player wears in the round: whoever is the robber hides their face.
+pub fn dressed(w: &World, id: u8, who: Character) -> Character {
+    if w.chase.is_some_and(|c| c.robber == id) { who.as_robber() } else { who }
 }
 
 /// The round that is on, for whoever is in it.

@@ -129,7 +129,7 @@ fn locks(m: &mut Shape, (from, to): (f32, f32), columns: usize, seed: i32, edge:
 // ------------------------------------------------------------------- Felt
 
 /// Whether a head of felt has another shape than that of Gus, who stays as he is, to the last bit.
-fn reshaped(kit: &Kit) -> bool {
+pub(super) fn reshaped(kit: &Kit) -> bool {
     kit.felt && !(std::ptr::eq(kit.shape, &heads::ROUND) && kit.belly() == 0.0)
 }
 
@@ -180,7 +180,7 @@ pub fn bare(kit: &mut Kit, brows: Option<Rgb>, face: &str) {
         }
     });
     let (mold, own, tucked) = (Mold::of(kit), kit.shape.nose, kit.tucked && !kit.low);
-    let (eyes, masked) = (kit.eyes, kit.masked);
+    let (eyes, masked, hood) = (kit.eyes, kit.masked, kit.hood);
     // How far apart the rings in an eye are. Those of Gus are as close as they can be without a flicker.
     let layer = if reshaped(kit) || !std::ptr::eq(eyes.0, &heads::AWAKE) { 0.0012 } else { 0.0008 };
     let m = kit.head();
@@ -188,17 +188,18 @@ pub fn bare(kit: &mut Kit, brows: Option<Rgb>, face: &str) {
     let usual = heads::ROUND.nose;
     // Behind a false one there is only room for less.
     let (long, wide, out) = if masked { (0.0, 0.62, -0.25) } else { (own.0 / usual.0 - 1.0, own.1 / usual.1, own.2 / usual.2 - 1.0) };
-    let nose = [(0.240, -0.128, 0.011), (0.224, -0.142, 0.016), (0.207, -0.157, 0.023), (0.194, -0.172, 0.029), (0.186, -0.184, 0.030), (0.181, -0.195, 0.024), (0.178, -0.203, 0.011)];
     let ahead = mold.more(0.200).1;
-    roll(m, &nose.map(|(y, z, r)| (v(0.0, y + (y - 0.240) * long, z + (z + 0.128) * out - ahead), r * wide)), 10, mix(skin, 0xE07A55, 0.10));
+    roll(m, &NOSE.map(|(y, z, r)| (v(0.0, y + (y - 0.240) * long, z + (z + 0.128) * out - ahead), r * wide)), 10, mix(skin, 0xE07A55, 0.10));
     let (apart, ahead) = (mold.more(0.180).0, mold.more(0.2215).1);
     // Most hats reach down to the brows, which make room for them.
     let low = if tucked { 0.008 } else { 0.0 };
     for side in [-1.0, 1.0] {
         // Ears stand out from the head, and are hollow in front.
         let mut ear = Shape::new();
-        ball(&mut ear, Vec3::ZERO, v(0.016, 0.040, 0.034), (7, 10), |_| skin);
-        ball(&mut ear, v(side * 0.009, 0.002, -0.004), v(0.0095, 0.026, 0.021), (5, 8), |_| dim(skin, 0.88));
+        if !hood {
+            ball(&mut ear, Vec3::ZERO, v(0.016, 0.040, 0.034), (7, 10), |_| skin);
+            ball(&mut ear, v(side * 0.009, 0.002, -0.004), v(0.0095, 0.026, 0.021), (5, 8), |_| dim(skin, 0.88));
+        }
         m.add(&ear, Transform::from_xyz(side * (0.136 + apart), 0.180, 0.018).with_rotation(Quat::from_rotation_y(side * 0.40)));
         eye(m, side, (ahead, layer), skin, eyes);
         if let Some(color) = brows {
@@ -228,6 +229,18 @@ pub fn bare(kit: &mut Kit, brows: Option<Rgb>, face: &str) {
     }
 }
 
+/// Height, how far ahead and how thick it is, from the brow down.
+const NOSE: [(f32, f32, f32); 7] = [(0.240, -0.128, 0.011), (0.224, -0.142, 0.016), (0.207, -0.157, 0.023), (0.194, -0.172, 0.029), (0.186, -0.184, 0.030), (0.181, -0.195, 0.024), (0.178, -0.203, 0.011)];
+
+/// The cloth of a mask over it.
+pub fn covered_nose(kit: &mut Kit, color: Rgb) {
+    let (mold, own, usual) = (Mold::of(kit), kit.shape.nose, heads::ROUND.nose);
+    let (long, wide, out) = if kit.masked { (0.0, 0.62, -0.25) } else { (own.0 / usual.0 - 1.0, own.1 / usual.1, own.2 / usual.2 - 1.0) };
+    let ahead = mold.more(0.200).1;
+    let line: Vec<_> = NOSE[2..].iter().map(|&(y, z, r)| (v(0.0, y + (y - 0.240) * long, z + (z + 0.128) * out - ahead - if r < 0.012 { 0.0036 } else { 0.0 }), r * wide + 0.0036)).collect();
+    roll(kit.head(), &line, 12, color);
+}
+
 /// As wide as everybody's where hats sit, and fuller in the jaw.
 const SKULL: [(f32, f32, f32, f32); 8] = [
     (0.036, 0.050, 0.055, -0.022),
@@ -249,7 +262,7 @@ fn lips(a: f32, corners: f32) -> f32 {
 }
 
 /// A point on the head, or that far above it: 0 is in front.
-fn skin_at(a: f32, y: f32, out: f32) -> Vec3 {
+pub(super) fn skin_at(a: f32, y: f32, out: f32) -> Vec3 {
     let i = SKULL.windows(2).position(|p| y <= p[1].0).unwrap_or(SKULL.len() - 2);
     let (p, q) = (SKULL[i], SKULL[i + 1]);
     let t = ((y - p.0) / (q.0 - p.0)).clamp(0.0, 1.0);

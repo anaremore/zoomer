@@ -8,7 +8,7 @@
 use bevy::prelude::*;
 
 use super::{
-    Character, Slot, cast, clothes, fine::{self, Shows}, glasses::{self, Living}, hats, heads::{self, Build, Eyes}, moves, woolly,
+    Character, Slot, cast, clothes, fine::{self, Shows}, glasses::{self, Living}, hats, heads::{self, Build, Eyes}, mask, moves, woolly,
     rig::{
         ARMS, Frame, JOINTS, Joint, LEGS, Pose, aeroplane, bow, chicken, fist_pump, guitar, moonwalk, robot,
         slow_clap, sprinkler,
@@ -253,7 +253,7 @@ static SKINS: [Part; 5] = [
     part("felt", "Felt", ["peach", ""], |_, _, _| {}).picked(),
 ];
 
-static HAIR: [Part; 16] = [
+static HAIR: [Part; 17] = [
     part("short", "Short", ["brown", ""], |kit, color, _| {
         if kit.near() {
             return heads::short(kit, color);
@@ -326,6 +326,7 @@ static HAIR: [Part; 16] = [
     part("pompadour", "Pompadour", ["ink", ""], |kit, color, _| heads::pompadour(kit, color)).picked(),
     part("bob", "Bob", ["ink", ""], |kit, color, _| heads::bob(kit, color)).picked(),
     part("waves", "Long waves", ["rust", ""], |kit, color, _| heads::waves(kit, color)).picked(),
+    part("mohawk", "Mohawk", ["lime", ""], |kit, color, _| heads::mohawk(kit, color)).picked(),
 ];
 
 static FACES: [Part; 6] = [
@@ -374,7 +375,7 @@ static FACES: [Part; 6] = [
     part("curly", "Curly beard", ["brown", "silver"], woolly::beard).picked(),
 ];
 
-static HATS: [Part; 12] = [
+static HATS: [Part; 14] = [
     part("none", "None", ["", ""], |_, _, _| {}),
     part("visor", "Golf visor", ["cream", "teal"], |kit, color, trim| {
         if kit.near() {
@@ -502,6 +503,19 @@ static HATS: [Part; 12] = [
     })
     .covers(Cover::All),
     part("beanie", "Beanie", ["moss", ""], woolly::beanie).covers(Cover::All).picked(),
+    part("peaked", "Peaked cap", ["navy", "amber"], |kit, color, gold| {
+        if kit.near() {
+            return hats::peaked(kit, color, gold);
+        }
+        let m = kit.head();
+        loft(m, &[(0.272, 0.146, 0.157, 0.0), (0.314, 0.146, 0.157, 0.0)], 14, |_, _| dim(color, 0.62));
+        let top = [(0.312, 0.146, 0.157, 0.0), (0.352, 0.186, 0.182, 0.008), (0.376, 0.150, 0.150, 0.008)];
+        loft(m, &top, 14, |_, _| color);
+        kit.brim(0.270, 0.235, 0x241D3A);
+        kit.head().cube(v(0.0, 0.330, -0.170), v(0.036, 0.046, 0.014), gold);
+    })
+    .covers(Cover::All),
+    part("ski_mask", "Ski mask", ["black", ""], mask::ski_mask).covers(Cover::All).picked(),
 ];
 
 static GLASSES: [Part; 18] = [
@@ -574,7 +588,7 @@ static GLASSES: [Part; 18] = [
     part("clear", "Clear frames", ["frost", ""], woolly::clear).picked(),
 ];
 
-static TOPS: [Part; 9] = [
+static TOPS: [Part; 11] = [
     part("polo", "Polo shirt", ["teal", "cream"], |kit, color, trim| {
         if kit.fine {
             return fine::polo(kit, color, trim);
@@ -769,9 +783,35 @@ static TOPS: [Part; 9] = [
     })
     .covers(Cover::All),
     part("tee", "Pocket tee", ["charcoal", ""], woolly::tee).picked(),
+    part("leather", "Leather jacket", ["ink", "cream"], |kit, color, under| {
+        kit.shirt(move |_, side| if side == 3 { under } else { color });
+        kit.sleeves(1.0, color);
+        kit.long_sleeves(color);
+        kit.collar(color);
+        for side in [-1.0, 1.0] {
+            for t in [0.68, 0.80, 0.92] {
+                kit.badge(side * 0.066, t, (0.040, 0.066), mix(color, WHITE, 0.09));
+            }
+        }
+    })
+    .covers(Cover::All),
+    part("uniform", "Uniform shirt", ["navy", "amber"], |kit, color, gold| {
+        kit.shirt(|_, _| color);
+        kit.sleeves(1.0, color);
+        kit.long_sleeves(color);
+        for side in [-1.0, 1.0] {
+            kit.badge(side * 0.085, 0.64, (0.066, 0.070), dim(color, 0.80));
+        }
+        kit.badge(-0.085, 0.80, (0.036, 0.042), gold);
+        for t in [0.30, 0.50, 0.70] {
+            kit.button(0.0, t, 0.016, gold);
+        }
+        kit.collar(color);
+    })
+    .covers(Cover::All),
 ];
 
-static BOTTOMS: [Part; 6] = [
+static BOTTOMS: [Part; 8] = [
     part("chinos", "Chinos", ["tan", "brown"], |kit, color, belt| {
         kit.seat(color, belt);
         kit.trousers(|_, _| color);
@@ -825,6 +865,23 @@ static BOTTOMS: [Part; 6] = [
         }
     }),
     part("turn_ups", "Long shorts", ["drab", ""], woolly::shorts).picked(),
+    part("torn", "Torn jeans", ["sky", "cherry"], |kit, color, patch| {
+        kit.seat(color, 0x2B2347);
+        kit.trousers(|_, _| color);
+        let (thigh, shin, r, skin) = (kit.frame.thigh, kit.frame.shin, kit.frame.leg_radius, kit.skin);
+        kit.limb(Joint::ThighR).cube(v(0.0, -thigh * 0.74, -r * 0.98), v(0.060, 0.032, 0.016), skin);
+        kit.limb(Joint::ShinL).cube(v(0.0, -shin * 0.23, -r * 0.94), v(0.054, 0.028, 0.016), skin);
+        kit.limb(Joint::ThighL).cube(v(0.0, -thigh * 0.50, -r * 1.04), v(0.050, 0.050, 0.016), patch);
+    }),
+    part("uniform", "Uniform trousers", ["ink", "amber"], |kit, color, stripe| {
+        kit.seat(color, 0x241D3A);
+        kit.trousers(|_, _| color);
+        let (thigh, shin, r) = (kit.frame.thigh, kit.frame.shin, kit.frame.leg_radius);
+        for (leg, calf, _, side) in LEGS {
+            kit.limb(leg).cube(v(side * (r + 0.008), -thigh / 2.0, 0.0), v(0.02, thigh * 0.98, 0.016), stripe);
+            kit.limb(calf).cube(v(side * (r * 0.92 + 0.010), -shin / 2.0, 0.0), v(0.02, shin * 0.96, 0.016), stripe);
+        }
+    }),
 ];
 
 /// The bottom of a shoe, measured from the ankle: how far down it is, where the heel and the toe end,
@@ -842,7 +899,7 @@ const fn sole(deep: f32, heel: f32, toe: f32, half: f32, out: f32) -> Sole {
 }
 
 /// In the order of `SHOES`, which is also that of the footprints in `skids.wesl`.
-pub static SOLES: [Sole; 7] = [
+pub static SOLES: [Sole; 8] = [
     sole(0.080, 0.072, -0.205, 0.052, 0.0),
     sole(0.080, 0.072, -0.205, 0.052, 0.0),
     sole(0.090, 0.075, -0.215, 0.056, 0.0),
@@ -850,9 +907,10 @@ pub static SOLES: [Sole; 7] = [
     sole(0.080, 0.072, -0.440, 0.120, 0.03),
     sole(0.085, 0.080, -0.220, 0.072, 0.0),
     sole(0.080, 0.088, -0.221, 0.061, 0.0),
+    sole(0.084, 0.080, -0.210, 0.060, 0.0),
 ];
 
-static SHOES: [Part; 7] = [
+static SHOES: [Part; 8] = [
     part("golf", "Golf shoes", ["cream", "brown"], |kit, color, saddle| {
         for (_, _, foot, _) in LEGS {
             if kit.fine {
@@ -943,6 +1001,20 @@ static SHOES: [Part; 7] = [
         }
     }),
     part("runners", "Running shoes", ["frost", "orange"], woolly::runners).picked(),
+    part("tall", "Tall boots", ["cherry", "amber"], |kit, color, laces| {
+        let (shin, r) = (kit.frame.shin, kit.frame.leg_radius);
+        for (_, calf, foot, _) in LEGS {
+            let m = kit.limb(calf);
+            tube(m, (-shin, -shin * 0.36), (r * 0.95, r * 1.14), color);
+            tube(m, (-shin * 0.42, -shin * 0.34), (r * 1.18, r * 1.2), dim(color, 0.8));
+            m.cube(v(0.0, -shin * 0.68, -r * 1.02), v(0.034, shin * 0.42, 0.020), laces);
+            if kit.fine {
+                fine::shoe(kit.limb(foot), color, 0x241D3A);
+                continue;
+            }
+            shoe(kit.limb(foot), color, 0x241D3A);
+        }
+    }),
 ];
 
 static GLOVES: [Part; 5] = [
@@ -1025,6 +1097,10 @@ pub struct Kit {
     pub band: bool,
     /// Something is right behind their head, so long hair hangs down close to the neck.
     pub seated: bool,
+    /// A mask hides all of the head but the eyes.
+    pub hood: bool,
+    /// There is only stubble at the sides, which a strap goes over.
+    pub shaved: bool,
     /// They wear a false nose over their own.
     pub masked: bool,
     /// Which hands have gloves on.
@@ -1177,6 +1253,8 @@ fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (sho
         low: it.part(Slot::Hat).key == "beanie",
         band: it.part(Slot::Hat).key == "visor",
         seated: need == Need::All { seated: true },
+        hood: it.part(Slot::Hat).key == "ski_mask",
+        shaved: it.part(Slot::Hair).key == "mohawk",
         masked: it.part(Slot::Glasses).key == "disguise",
         gloved: it.part(Slot::Gloves).cover,
         fine,
@@ -1191,7 +1269,9 @@ fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (sho
         snug,
     };
     let face = it.part(Slot::Face).key;
-    let brow = (face != "scowl").then(|| it.paint(Slot::Hair, 0));
+    // Whoever dyes a mohawk leaves the brows as they grow.
+    let natural = if it.part(Slot::Hair).key == "mohawk" { 0.42 } else { 1.0 };
+    let brow = (face != "scowl").then(|| dim(it.paint(Slot::Hair, 0), natural));
     if fine {
         if need.head() {
             heads::head(&mut kit, matches!(face, "beard" | "curly"));
@@ -1217,6 +1297,10 @@ fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (sho
         Need::Below => !matches!(slot, Slot::Hair | Slot::Face | Slot::Hat | Slot::Glasses),
         Need::Hands => slot == Slot::Gloves,
     }) {
+        // Hair, a beard and freckles are under a mask, only brows are not.
+        if kit.hood && (matches!(slot, Slot::Hair | Slot::Skin) || slot == Slot::Face && face != "scowl") {
+            continue;
+        }
         if let Make::Draw(draw) = it.part(slot).make {
             let from = kit.head().count();
             if !(near && clothes::wear(&mut kit, it, slot)) {
@@ -1350,7 +1434,7 @@ impl Kit {
 
     /// How wide a strap around the head is. Below the band of a visor there is more hair in its way.
     fn strap(&self, usual: f32) -> f32 {
-        if self.band { 0.1455 } else if self.low { usual + 0.0030 } else { usual }
+        if self.hood { usual + 0.0050 } else if self.shaved { usual + 0.0085 } else if self.band { 0.1455 } else if self.low { usual + 0.0030 } else { usual }
     }
 
     /// The peak of a cap, reaching this far forward.
@@ -1363,7 +1447,8 @@ impl Kit {
 
     /// The person under the clothes.
     fn bare(&mut self) {
-        let (skin, f) = (self.skin, self.frame);
+        let (skin, f, hood) = (self.skin, self.frame, self.hood);
+        let nose = dim(skin, 0.93);
         let m = self.head();
         m.column(v(0.0, -0.05, 0.0), 0.16, (0.06, 0.055), 9, skin);
         let skull = [
@@ -1375,10 +1460,14 @@ impl Kit {
             (0.372, 0.05, 0.058, 0.0),
         ];
         loft(m, &skull, 14, |_, _| skin);
-        m.block((0.165, 0.232), (0.021, -0.172, -0.12), (0.011, -0.145, -0.12), dim(skin, 0.93));
-        m.cube(v(0.0, 0.122, -0.128), v(0.062, 0.013, 0.02), 0x5A2C38);
+        m.block((0.165, 0.232), (0.021, -0.172, -0.12), (0.011, -0.145, -0.12), nose);
+        if !hood {
+            m.cube(v(0.0, 0.122, -0.128), v(0.062, 0.013, 0.02), 0x5A2C38);
+        }
         for side in [-1.0, 1.0] {
-            m.sphere(v(side * 0.128, 0.205, 0.005), v(0.02, 0.036, 0.026), (5, 6), |_, _| skin);
+            if !hood {
+                m.sphere(v(side * 0.128, 0.205, 0.005), v(0.02, 0.036, 0.026), (5, 6), |_, _| skin);
+            }
             m.cube(v(side * 0.05, 0.224, -0.131), v(0.036, 0.04, 0.014), WHITE);
             m.cube(v(side * 0.047, 0.223, -0.138), v(0.02, 0.032, 0.01), 0x241D3A);
         }
