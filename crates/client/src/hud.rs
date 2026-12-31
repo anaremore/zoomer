@@ -13,6 +13,7 @@ use crate::{
     binds::{Action, Group, Labels, Names},
     clips::Told,
     connection::Warning,
+    dirt::{self, Laps},
     input::{Controls, Device},
     legends::Prize,
     menu::Menu,
@@ -119,7 +120,7 @@ pub fn against_par(strokes: u32, par: u32) -> String {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(Update, (text.after(crate::connection::show), back.after(text), bars, arrows, panels, visibility, rest).after(Draw).in_set(Told));
+    app.init_resource::<Laps>().add_systems(Startup, setup).add_systems(Update, (dirt::time_laps.before(text), text.after(crate::connection::show), back.after(text), bars, arrows, panels, visibility, rest).after(Draw).in_set(Told));
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {
@@ -407,6 +408,7 @@ fn text(
     // Nobody has to be told twice how to sprint, or that they can get out at a meet.
     (mut has_sprinted, mut told, mut last, seated): (Local<bool>, Local<u32>, Local<u32>, Res<table::Playing>),
     (mut has_walked, mut offered, warning, mulligan): (Local<bool>, Local<u32>, Res<Warning>, Res<Dj>),
+    times: Res<Laps>,
 ) {
     let units = settings.units;
     let w = &game.world;
@@ -450,6 +452,7 @@ fn text(
     let lives = if lives == 0 { "no lives left".into() } else { format!("{lives} {s} left") };
     let rolling = game.finale.is_some_and(|f| !f.is_over());
     let payout = game.finale.and_then(|f| f.payout()).unwrap_or_default();
+    let lap = times.news().filter(|_| race && w.road == Road::DivotDowns);
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     let prize = match crate::legends::prize(&game, &settings) {
         Prize::Won(car) => format!("\n{} is yours! Find it in your garage", car.spec().name),
@@ -501,7 +504,8 @@ fn text(
             Label::Target if race => best.map_or(String::new(), |b| format!("best {b:.1}")),
             Label::Ball if race && w.road == Road::DivotDowns => {
                 let (lap, laps) = sim::dirt::lap(w.car.s);
-                format!("lap {lap} of {laps}")
+                let last = times.done.last().map_or(String::new(), |t| format!("   last {t:.2}"));
+                format!("lap {lap} of {laps}{last}")
             }
             Label::Ball if race => {
                 format!("finish {}", units.distance((COURSE_LENGTH - w.road.progress(w.car.s)).max(0.0)))
@@ -538,6 +542,7 @@ fn text(
                 Phase::Playing if w.is_ghost() => {
                     w.haunting_left().map_or(String::new(), |left| format!("{:.0}", left.ceil()))
                 }
+                Phase::Playing if let Some((text, _)) = &lap => (*text).into(),
                 Phase::Playing => String::new(),
             },
             Label::Detail => match w.phase {
@@ -581,6 +586,7 @@ fn text(
                 Phase::Ready(_) if w.is_cut_up() => "One crash ends a run. The best one wins".into(),
                 Phase::Ready(_) if race && w.road == Road::DivotDowns => "Three laps. First over the line wins".into(),
                 Phase::Ready(_) if race => "First to the end of the road".into(),
+                Phase::Done if race && w.road == Road::DivotDowns && let Some(best) = times.best() => format!("{:.1} seconds, best lap {best:.2}{prize}", w.clock),
                 Phase::Done if race => format!("{:.1} seconds{prize}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),
                 Phase::Done => format!(
@@ -598,6 +604,7 @@ fn text(
                 Phase::Playing if lying.is_some() => String::new(),
                 Phase::Playing if advice.is_some() => advice.clone().unwrap_or_default(),
                 Phase::Playing if welcomes(w) => welcome(w.road, settings.cards).into(),
+                Phase::Playing if let Some((_, text)) = &lap => text.clone(),
                 Phase::Playing if near_hole => {
                     format!("Keep the ball under {} at the hole", units.speed(HOLE_MAX_SPEED))
                 }

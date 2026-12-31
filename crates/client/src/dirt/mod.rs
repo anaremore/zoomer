@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use sim::{HALF_ROAD, Mode, Road, dirt::{BETWEEN, FORK, HALF, JOIN, LAP, LINE, LONG, OPEN, SHORT, TWISTS, packed}};
 
 use crate::{
+    Game,
     art::{Rgb, Shape, build_all},
     courses::{CourseLook, Piece},
     scene,
@@ -176,6 +177,56 @@ fn board() -> Shape {
     board
 }
 
+/// How long the laps of this race took.
+#[derive(Resource, Default)]
+pub struct Laps {
+    /// In seconds, one after another.
+    pub done: Vec<f32>,
+    /// The clock and how far they had come, a moment ago.
+    before: (f32, f32),
+}
+
+/// So long one reads about a lap that is over.
+const SAID: f32 = 4.0;
+
+impl Laps {
+    /// The clock and how far they have come by then. Between two pictures it goes on evenly.
+    fn come(&mut self, clock: f32, progress: f32) {
+        let was = std::mem::replace(&mut self.before, (clock, progress));
+        if clock < was.0 || clock == 0.0 {
+            self.done.clear();
+            return;
+        }
+        let line = (self.done.len() + 1) as f32 * LAP;
+        if progress >= line && line <= sim::COURSE_LENGTH && progress > was.1 {
+            let over = was.0 + (clock - was.0) * ((line - was.1) / (progress - was.1)).clamp(0.0, 1.0);
+            self.done.push(over - self.done.iter().sum::<f32>());
+        }
+    }
+
+    pub fn best(&self) -> Option<f32> {
+        self.done.iter().copied().min_by(f32::total_cmp)
+    }
+
+    /// What there is to say right after the line: how long that lap took, and whether there is only one left.
+    pub fn news(&self) -> Option<(&'static str, String)> {
+        let last = *self.done.last()?;
+        let left = (sim::COURSE_LENGTH / LAP) as usize - self.done.len();
+        if left == 0 || self.before.0 - self.done.iter().sum::<f32>() > SAID {
+            return None;
+        }
+        let best = if self.done.len() > 1 && self.best() == Some(last) { ", your best" } else { "" };
+        Some((if left == 1 { "LAST LAP" } else { "" }, format!("lap {}   {last:.2} s{best}", self.done.len())))
+    }
+}
+
+pub fn time_laps(game: Res<Game>, mut laps: ResMut<Laps>) {
+    let w = &game.world;
+    if w.road == ROAD && !game.film.is_rolling() {
+        laps.come(w.clock, ROAD.progress(w.car.s));
+    }
+}
+
 pub fn build() -> Vec<Piece> {
     let mut jobs: Vec<Box<dyn FnOnce() -> Shape + Send>> = vec![Box::new(field), Box::new(signs)];
     for i in 0..(LAP / PIECE) as usize {
@@ -199,4 +250,25 @@ pub fn finish(_: Mode) -> Shape {
 
 pub fn look() -> CourseLook {
     CourseLook { sea: false, ..crate::quarry::look() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Laps add up to the time of the race, whatever the pictures per second, and a new race begins with none.
+    #[test]
+    fn laps_are_timed_between_two_pictures() {
+        for rate in [7.0f32, 60.0] {
+            let mut laps = Laps::default();
+            for i in 0..=(100.0 * rate) as usize {
+                let t = i as f32 / rate;
+                laps.come(t, t * 40.0 - 22.0);
+            }
+            assert_eq!(laps.done.len(), 3);
+            assert!((laps.done[0] - 25.55).abs() < 0.01 && (laps.done[2] - 25.0).abs() < 0.01, "{:?}", laps.done);
+            laps.come(0.0, -22.0);
+            assert!(laps.done.is_empty() && laps.news().is_none());
+        }
+    }
 }

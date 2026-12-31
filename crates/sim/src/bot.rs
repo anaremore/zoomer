@@ -91,12 +91,20 @@ pub fn drive(w: &World) -> Input {
     drive_by(w, takes_short(w))
 }
 
-/// Whether it takes the way through the middle of the dirt track on this lap. Nearly always with the bike that is made for
+/// How likely it takes the way through the middle of the dirt track on a lap. Nearly always with the bike that is made for
 /// that, and otherwise now and then, as others would.
+pub fn likes_short(w: &World) -> f32 {
+    match w.car.kind {
+        _ if w.road != Road::DivotDowns => 0.0,
+        CarKind::DirtBike => 0.85,
+        _ => 0.12,
+    }
+}
+
+/// The same choice on the same lap, whatever race it is.
 fn takes_short(w: &World) -> bool {
     let lap = dirt::lap(w.car.s).0;
-    let chance = if w.car.kind == CarKind::DirtBike { 0.85 } else { 0.12 };
-    w.road == Road::DivotDowns && Rng(u64::from(lap) << 16 | u64::from(w.me) << 8 | w.car.kind as u64).next() < chance
+    Rng(u64::from(lap) << 16 | u64::from(w.me) << 8 | w.car.kind as u64).next() < likes_short(w)
 }
 
 /// The same with a way that somebody else has chosen for it.

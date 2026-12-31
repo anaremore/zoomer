@@ -55,6 +55,8 @@ pub struct Hands {
     stray: (f32, u32),
     lapse: (u32, u32),
     boosts: (bool, u32),
+    /// On which lap of the dirt track it is, and whether it goes through the middle on this one.
+    short: (u32, bool),
 }
 
 impl Hands {
@@ -71,6 +73,7 @@ impl Hands {
             stray: (0.0, 0),
             lapse: (sim::GO_TICK + 4 * TICK_RATE, sim::GO_TICK + 4 * TICK_RATE),
             boosts: (false, 0),
+            short: (0, false),
         }
     }
 
@@ -99,7 +102,11 @@ impl Hands {
         let thinks = tick >= self.next;
         if thinks {
             self.next = tick + every;
-            let input = sim::bot::drive(w);
+            let (likes, lap) = (sim::bot::likes_short(w), sim::dirt::lap(w.car.s).0);
+            if likes > 0.0 && lap != self.short.0 {
+                self.short = (lap, self.roll() < likes);
+            }
+            let input = sim::bot::drive_by(w, self.short.1);
             if flowing {
                 // What was still on its way is done now.
                 if let Some((_, before)) = self.coming.replace((tick + t.reaction.min(every), input)) {

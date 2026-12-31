@@ -140,6 +140,7 @@ pub fn plugin(app: &mut App) {
         Update,
         (lobby, night, talk, obey, emote, faces, runs, raids).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
     )
+    .add_systems(Update, set_off.before(super::Receive).run_if(|auto: Res<Auto>| auto.drive))
     .add_systems(Update, pictures.before(super::Receive).run_if(|auto: Res<Auto>| auto.on || auto.shots.is_some()));
 }
 
@@ -153,11 +154,6 @@ fn enter(
         // Where people come from. The menus have a part in starting a match too.
         screen.set(Screen::Lobby);
         settings.voice = auto.voice;
-    }
-    if auto.drive {
-        settings.solo = auto.setup();
-        let bots = protocol::Bots { count: settings.rivals.count.max(3), ..settings.rivals };
-        requests.write(Request::Alone(settings.solo, bots));
     }
     if let Some(server) = &auto.server {
         settings.server = server.clone();
@@ -176,6 +172,22 @@ fn enter(
     } else if let Some(code) = auto.join.as_ref().filter(|code| *code != "first") {
         requests.write(Request::Join(code.clone()));
     }
+}
+
+/// Not before the graphics card is ready, or the race begins without a picture.
+fn set_off(
+    auto: Res<Auto>,
+    warming: Res<crate::warm::Warming>,
+    mut settings: ResMut<Settings>,
+    mut requests: MessageWriter<Request>,
+    mut gone: Local<bool>,
+) {
+    if warming.is_on() || std::mem::replace(&mut *gone, true) {
+        return;
+    }
+    settings.solo = auto.setup();
+    let bots = protocol::Bots { count: settings.rivals.count.max(3), ..settings.rivals };
+    requests.write(Request::Alone(settings.solo, bots));
 }
 
 fn lobby(
@@ -662,7 +674,7 @@ fn pictures(
     auto: Res<Auto>,
     canvas: Res<crate::offscreen::Canvas>,
     session: Res<Session>,
-    game: Res<Game>,
+    (game, laps): (Res<Game>, Res<crate::dirt::Laps>),
     time: Res<Time<Real>>,
     mut taken: Local<usize>,
     mut early: Local<usize>,
@@ -713,6 +725,13 @@ fn pictures(
             commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/{name}.png")));
             green.push(name);
         }
+    }
+    // Right after every lap, with what is said about it.
+    let lap = format!("lap-{}", laps.done.len());
+    if !laps.done.is_empty() && w.clock - laps.done.iter().sum::<f32>() > 1.0 && !green.contains(&lap) {
+        println!("net: laps {:?}", laps.done);
+        commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/{lap}.png")));
+        green.push(lap);
     }
     let nearest = session.remotes.iter().map(|r| r.car.s - w.car.s).filter(|&d| d > 2.0);
     let nearest = nearest.fold(f32::MAX, f32::min);
