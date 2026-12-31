@@ -1774,7 +1774,7 @@ pub(super) fn furnish(m: &mut Shape, cabin: Cabin) {
         _ if cabin.make == Make::Wagon => cargo::holidays(m),
         _ if cabin.make == Make::Limousine => {
             // What the driver doesn't hear is on the other side of this. Low enough to look over.
-            m.block((room.floor, 0.95), (0.70, 0.60, 0.65), (0.70, 0.60, 0.65), panels::shade(walls, 1.18));
+            m.block((room.floor - 0.03, 0.95), (0.70, 0.60, 0.65), (0.70, 0.60, 0.65), panels::shade(walls, 1.18));
             m.block((0.95, 0.962), (0.70, 0.597, 0.612), (0.70, 0.597, 0.612), cabins::BRASS);
         }
         _ if cabin.make == Make::Stunt => {
@@ -1785,7 +1785,7 @@ pub(super) fn furnish(m: &mut Shape, cabin: Cabin) {
             let (z, foot, bend, top) = (0.66, 0.655, v(0.585, 1.25, 0.66), 1.318);
             for side in [-1.0, 1.0] {
                 let p = |x: f32, y: f32| v(side * x, y, z);
-                let points = [p(foot, room.floor), p(foot, 0.90), p(bend.x, bend.y), p(0.50, top), p(0.0, top)];
+                let points = [p(foot, room.floor - 0.03), p(foot, 0.90), p(bend.x, bend.y), p(0.50, top), p(0.0, top)];
                 points.windows(2).for_each(|two| bar(m, two[0], two[1]));
                 points[1..4].iter().for_each(|at| {
                     m.sphere(*at, Vec3::splat(0.022), (6, 10), |_, _| CHROME);
@@ -1811,15 +1811,15 @@ pub(super) fn furnish(m: &mut Shape, cabin: Cabin) {
             }
         }
         CarKind::Truck => {
-            // The wall to the trailer, and a bunk under it.
-            let back = -kind.spec().half_length + 2.2;
+            // The wall to the trailer, and a bunk under it. What is right at the end of the cab is cut off for those outside.
+            let back = -kind.spec().half_length + 2.19;
             let w = 1.08;
-            m.quad(v(w, room.floor, back), v(-w, room.floor, back), v(-w, room.roof, back), v(w, room.roof, back), walls);
-            m.block((room.floor, 1.86), (1.0, back - 0.5, back), (1.0, back - 0.5, back), DARK);
-            m.block((1.86, 2.0), (0.98, back - 0.5, back), (0.96, back - 0.47, back), 0x5C8FB8);
+            m.block((room.floor, room.roof), (w, back - 0.02, back), (w, back - 0.02, back), walls);
+            m.block((room.floor, 1.86), (1.0, back - 0.5, back - 0.02), (1.0, back - 0.5, back - 0.02), DARK);
+            m.block((1.86, 2.0), (0.98, back - 0.5, back - 0.02), (0.96, back - 0.47, back - 0.02), 0x5C8FB8);
             m.block_at(-0.7, (2.0, 2.12), (0.22, back - 0.44, back - 0.06), (0.17, back - 0.38, back - 0.1), 0xFBEBCF);
             // Somebody's trophy shelf.
-            m.cube(v(0.45, 2.5, back - 0.1), v(0.7, 0.03, 0.18), leather);
+            m.cube(v(0.45, 2.5, back - 0.105), v(0.7, 0.03, 0.18), leather);
             for x in [0.25, 0.45, 0.65] {
                 m.cube(v(x, 2.58, back - 0.1), v(0.07, 0.13, 0.07), 0xF5B82E);
             }

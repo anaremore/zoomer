@@ -783,9 +783,11 @@ fn nobody_looks_into_an_open_end() {
 /// Parts of something that touch none of the rest, and how far they are from it. Nearly touching counts, too. What stands on
 /// the road, as wheels do, may be on its own.
 fn loose(shape: &Shape) -> Vec<(Vec3, Vec3, f32, usize)> {
-    const STEP: f32 = 0.012;
+    // A truck would take a quarter of an hour that closely.
+    let large = shape.bounds().1.distance(shape.bounds().0) > 8.0;
+    let step = if large { 0.030 } else { 0.012 };
     // Words are painted this far in front of the metal, and the points are not that close together.
-    const NEAR: f32 = 0.020;
+    let near = if large { 0.045 } else { 0.021 };
     let all: Vec<Facet> = shape.clone().take(|_| true);
     let mut group: Vec<usize> = (0..all.len()).collect();
     fn top(group: &mut [usize], mut i: usize) -> usize {
@@ -806,23 +808,23 @@ fn loose(shape: &Shape) -> Vec<(Vec3, Vec3, f32, usize)> {
         }
     }
     let mut cells: HashMap<IVec3, Vec<(Vec3, usize)>> = HashMap::new();
-    let cell = |p: Vec3| (p / NEAR).floor().as_ivec3();
+    let cell = |p: Vec3| (p / near).floor().as_ivec3();
     let around = || (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| IVec3::new(x, y, z))));
     for (i, f) in all.iter().enumerate() {
         let [a, b, c] = f.at;
-        let n = ((a.distance(b).max(a.distance(c)).max(b.distance(c)) / STEP).ceil() as usize).max(1);
+        let n = ((a.distance(b).max(a.distance(c)).max(b.distance(c)) / step).ceil() as usize).max(1);
         for u in 0..=n {
             for w in 0..=n - u {
                 let p = a + (b - a) * (u as f32 / n as f32) + (c - a) * (w as f32 / n as f32);
                 // Something is there already, and that has looked around.
-                let known = cells.get(&cell(p)).and_then(|all| all.iter().find(|(q, _)| q.distance_squared(p) < 25e-6));
+                let known = cells.get(&cell(p)).and_then(|all| all.iter().find(|(q, _)| q.distance_squared(p) < (step * 0.42).powi(2)));
                 if let Some((_, k)) = known {
                     join(i, *k);
                     continue;
                 }
                 for by in around() {
                     for (q, k) in cells.get(&(cell(p) + by)).into_iter().flatten() {
-                        if q.distance_squared(p) < NEAR * NEAR {
+                        if q.distance_squared(p) < near * near {
                             join(i, *k);
                         }
                     }

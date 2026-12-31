@@ -145,7 +145,7 @@ fn body(paint: Rgb) -> Shape {
     rise(&mut m, &HULL, v(0.0, 0.94, 0.26), hollow.0, 0.34, |x| if x < 0.093 { CREAM } else { paint });
     screen(&mut m, v(0.0, 0.94, 0.26), hollow.0, 0.115, GLASS);
     mirror(&mut m, v(0.42, 0.80, -0.32), paint);
-    m.rod(HULL.at(-0.32, 0.72) * v(0.98, 1.0, 1.0), v(0.40, 0.79, -0.32), 0.012, 5, CHROME);
+    m.rod(HULL.at(-0.32, 0.72) * v(0.98, 1.0, 1.0), v(0.47, 0.82, -0.32), 0.012, 5, CHROME);
     // Lamps for the road home, on little stalks.
     m.bar(v(0.20, 0.42, -1.34), v(0.31, 0.50, -1.42), 0.014, 5, CHROME);
     lamp(&mut m, v(0.31, 0.51, -1.47), 0.075, true, LAMP);

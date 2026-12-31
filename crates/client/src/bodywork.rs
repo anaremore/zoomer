@@ -850,12 +850,16 @@ pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
                 m.bar(v(x, 1.42, z), v(x, 1.50, z), 0.018, 4, CHROME);
             }
         }
+        // Across, for what lies on it.
+        for z in [0.35, 1.25] {
+            m.bar(v(-0.5, 1.50, z), v(0.5, 1.50, z), 0.018, 5, CHROME);
+        }
         if style % 2 == 0 {
-            m.block((1.52, 1.76), (0.36, 0.1, 1.3), (0.33, 0.14, 1.26), 0xB9775A);
+            m.block((1.515, 1.76), (0.36, 0.1, 1.3), (0.33, 0.14, 1.26), 0xB9775A);
             m.cube(v(0.0, 1.64, 0.4), v(0.74, 0.26, 0.05), DARK);
             m.cube(v(0.0, 1.64, 1.0), v(0.74, 0.26, 0.05), DARK);
         } else {
-            m.block((1.54, 1.60), (0.27, -0.7, 1.9), (0.2, -0.85, 1.85), 0x17A398);
+            m.block((1.515, 1.575), (0.27, -0.7, 1.9), (0.2, -0.85, 1.85), 0x17A398);
         }
     }
     m
@@ -1040,11 +1044,16 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
         for (words, y) in [(livery::plain(face, name, 0.72, 9.0, body), 2.50), (livery::plain(Face::Road, line, 0.17, 8.0, body), 1.89)] {
             m.add(&words, Transform::from_xyz(side * (w + 0.050), y, (front + back) / 2.0).with_rotation(turn));
         }
-        // A guard rail, mud flaps and tank.
+        // A guard rail on posts, mud flaps that hang from the floor, and tank.
+        for z in [-0.7, 1.2, 3.1] {
+            m.cube(v(side * (w - 0.065), 0.90, z), v(0.03, 0.40, 0.07), RUBBER);
+        }
         m.cube(v(side * (w - 0.06), 0.72, 1.2), v(0.05, 0.08, 4.6), CHROME);
-        m.cube(v(side * (w - 0.22), 0.36, l - 0.52), v(0.42, 0.5, 0.03), RUBBER);
+        m.cube(v(side * (w - 0.22), 0.60, l - 0.52), v(0.42, 0.98, 0.03), RUBBER);
         m.bar(v(side * 0.86, 0.72, -l + 4.1), v(side * 0.86, 0.72, -l + 5.3), 0.26, 12, CHROME);
         m.bar(v(side * 1.02, 0.9, -l + 2.55), v(side * 1.02, 3.75, -l + 2.55), 0.07, 8, CHROME);
+        m.bar(v(side * 1.02, 1.45, -l + 2.55), v(side * 1.0, 1.45, -l + 2.36), 0.025, 6, RUBBER);
+        m.bar(v(side * 1.02, 2.70, -l + 2.55), v(side * 0.94, 2.70, -l + 2.27), 0.025, 6, RUBBER);
     }
     // The back doors, with bars, and over them boards with a warning and the name again.
     m.cube(v(0.0, 2.42, l + 0.01), v(w * 1.9, 2.5, 0.03), body);
@@ -1058,6 +1067,8 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     for x in [-0.72, -0.3, 0.3, 0.72] {
         m.bar(v(x, 1.2, l + 0.06), v(x, 3.62, l + 0.06), 0.022, 5, CHROME);
     }
+    // The end of its frame carries the bumper, the lamps and the plate.
+    m.cube(v(0.0, 0.90, l - 0.07), v(w * 1.88, 0.40, 0.16), RUBBER);
     m.cube(v(0.0, 0.66, l - 0.02), v(w * 1.92, 0.15, 0.12), CHROME);
     // The two up at the cab are for show: behind the trailer nobody would see what comes out of them.
     for side in [-1.0, 1.0] {
