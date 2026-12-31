@@ -916,7 +916,9 @@ fn tags(
             _ => spot.x - size.x / 2.0,
         };
         node.left = px(left);
-        node.top = px(spot.y - size.y);
+        // Whoever sits close by has it at the top edge, not cut off there.
+        let top = spot.y - size.y;
+        node.top = px(if spot.y > 0.0 { top.max(8.0) } else { top });
         for (_, mut border) in plates.iter_mut().filter(|p| p.0.0 == tag.0) {
             border.set_if_neq(BorderColor::all(color(COLORS[color_of(&session, r.id)])));
         }

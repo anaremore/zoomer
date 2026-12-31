@@ -1170,6 +1170,9 @@ fn holds(cards: &[Card], split: bool) -> String {
     }
 }
 
+/// Which point of a label is where it belongs: the middle of its lower edge.
+const ABOVE: Vec2 = vec2(0.5, 1.0);
+
 fn labels(
     mut commands: Commands,
     (game, session, menu, me, won): (Res<Game>, Res<Session>, Res<Menu>, Res<Playing>, Res<reels::Won>),
@@ -1197,14 +1200,21 @@ fn labels(
     let (camera, eye) = *camera;
     let view = GlobalTransform::from(*eye);
     let cards = table.map(lies).unwrap_or_default();
+    let on_screen = |at: Vec3| Some(camera.world_to_viewport(&view, at).ok()? / scale.0);
+    // Where the cards of a hand are in the picture.
+    let covers = |chair: usize, hand: usize| {
+        let mine = cards.iter().filter(|(key, ..)| (key.0, key.1) == (chair as u8, hand as u8) && key.2 < 100);
+        let corners = mine.flat_map(|(.., t)| [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| t.transform_point(v(x * WIDE, y * LONG, 0.0) * 0.5)));
+        corners.map(on_screen).collect::<Option<Vec<Vec2>>>().and_then(|all| all.into_iter().map(|p| Rect::from_corners(p, p)).reduce(|a, b| a.union(b)))
+    };
     for (label, mut node, size, mut visible, kids, mut paper) in &mut all {
         let seat = label.0.checked_sub(HANDS);
         let theirs = seat.zip(poker).filter(|(at, _)| me.chair != Some(CHAIRS + at)).and_then(|(at, t)| {
             let (text, on) = holdem::label(t, at, &session)?;
-            Some((text, holdem::over(at), on))
+            Some((text, on_screen(holdem::over(at))?, ABOVE, on))
         });
         let pays = label.0.checked_sub(ALL).and_then(|i| won.all.get(i)).filter(|(p, _)| shows && me.chair != Some(MACHINES + usize::from(p.machine)));
-        let pays = pays.map(|(play, points)| (format!("+{}", crate::finale::thousands(*points)), reels::over(play), true));
+        let pays = pays.and_then(|(play, points)| Some((format!("+{}", crate::finale::thousands(*points)), on_screen(reels::over(play))?, ABOVE, true)));
         let it = table.filter(|_| seat.is_none()).and_then(|t| {
             // Whoever plays reads their own and the dealer's on the sheet, but has to know which of two hands is which.
             let plays = me.chair.filter(|c| *c < CHAIRS);
@@ -1214,25 +1224,27 @@ fn labels(
             if label.0 == 0 {
                 let shows = !t.dealer.is_empty() && t.stage != Stage::Deal;
                 let at = v(TABLE.x, HEIGHT + 0.10, -TABLE.s - 0.42);
-                return shows.then(|| (worth(&t.dealer, t.hidden), at, false));
+                return shows.then_some((worth(&t.dealer, t.hidden), on_screen(at)?, ABOVE, false));
             }
             let (chair, hand) = ((label.0 - 1) / 2, (label.0 - 1) % 2);
             let who = t.chairs[chair].as_ref()?;
             let it = who.hands.get(hand).filter(|_| t.stage != Stage::Deal)?;
-            let key = (chair as u8, hand as u8, 0);
-            // Our own two have them before the chips, as the cards of the dealer are behind.
-            let far = if plays == Some(chair) { -0.40 } else { 0.17 };
-            let at = cards.iter().find(|l| l.0 == key)?.2.translation + inwards(chair).0 * far + Vec3::Y * 0.05;
+            // Never over the cards. Our own two have them outside, as the cards of the dealer are behind.
+            let area = covers(chair, hand)?;
+            let (spot, from) = match (plays == Some(chair), hand) {
+                (true, 0) => (vec2(area.min.x - 4.0, area.center().y), vec2(1.0, 0.5)),
+                (true, _) => (vec2(area.max.x + 4.0, area.center().y), vec2(0.0, 0.5)),
+                _ => (vec2(area.center().x, area.min.y - 2.0), ABOVE),
+            };
             let mut text = worth(&it.cards, who.hands.len() > 1);
             if t.stage == Stage::Paid && hand == 0 {
                 text += &match who.paid { 0 => "   PUSH".into(), p => format!("   {p:+}") };
             }
-            Some((text, at, t.stage == Stage::Turn { chair: chair as u8, hand: hand as u8 }))
+            Some((text, spot, from, t.stage == Stage::Turn { chair: chair as u8, hand: hand as u8 }))
         });
         let middle = if seat.is_some() { holdem::middle() } else { v(TABLE.x, HEIGHT, -TABLE.s) };
         let near = pays.is_some() || eye.translation.distance(middle) < 7.0;
-        let spot = it.or(theirs).or(pays).filter(|_| near).and_then(|(text, at, on)| Some((text, camera.world_to_viewport(&view, at).ok()? / scale.0, on)));
-        let Some((text, spot, on)) = spot else {
+        let Some((text, spot, from, on)) = it.or(theirs).or(pays).filter(|_| near) else {
             visible.set_if_neq(Visibility::Hidden);
             continue;
         };
@@ -1247,7 +1259,7 @@ fn labels(
             }
         }
         let size = size.size() * size.inverse_scale_factor();
-        let (left, top) = (px((spot.x - size.x / 2.0).round()), px((spot.y - size.y).round()));
+        let (left, top) = (px((spot.x - size.x * from.x).round()), px((spot.y - size.y * from.y).round()));
         if (node.left, node.top) != (left, top) {
             (node.left, node.top) = (left, top);
         }
