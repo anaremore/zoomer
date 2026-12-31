@@ -23,7 +23,7 @@ use crate::{
     crowd::{Holds, Rows, Seat, Way, beside},
     lettering::{Face, letters_in},
     signs::{self, Corner, Front, Icon},
-    people::Character,
+    people::folk::{CITY, clad},
     scene::{self, CHROME, DARK, GLASS, Ground, PAINT},
     track::{at, facing},
 };
@@ -1606,12 +1606,12 @@ pub fn crowd() -> Vec<Vec<Seat>> {
                     let way = [Way::Film, Way::Fan, Way::Film, Way::Fan, Way::Wave][i as usize % 5];
                     // It has only just stopped raining in the city.
                     let holds = if s < RAMP.0 && r(4) < 0.45 { Holds::Umbrella } else { Holds::Nothing };
-                    Seat::new(Character::bystander(seed as u32 * 53 + 9), beside(ROAD, x, ground_level(s), s, 0.5), way).with(holds)
+                    Seat::new(clad(seed as usize, &CITY), beside(ROAD, x, ground_level(s), s, 0.5), way).with(holds)
                 })
                 .collect()
         })
         .collect();
-    let rows = |s: f32| Rows { road: ROAD, x: 14.1, y: ground_level(s), deep: if s > 0.0 { 0.55 } else { 0.95 }, apart: 1.3, ways: &[Way::Film, Way::Fan, Way::Any, Way::Fan, Way::Wave] };
+    let rows = |s: f32| Rows { road: ROAD, x: 14.1, y: ground_level(s), deep: if s > 0.0 { 0.55 } else { 0.95 }, apart: 1.3, ways: &[Way::Film, Way::Fan, Way::Any, Way::Fan, Way::Wave], clothes: &CITY };
     for (side, s, count, seed) in [(-1.0, sim::GRID - 14.0, 12, 3), (1.0, sim::GRID - 14.0, 12, 4), (-1.0, 2972.0, 10, 5), (1.0, 2972.0, 10, 6)] {
         all.push(rows(s).fill(side, s, count, seed));
     }

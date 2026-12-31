@@ -11,7 +11,7 @@ use crate::{
     art::{Palette, Rgb, tone},
     courses::{CourseLook, Piece},
     crowd::{Holds, Rows, Seat, Way, beside},
-    people::Character,
+    people::{Character, folk::COUNTRY},
     scene,
     track::{at, facing},
 };
@@ -128,7 +128,7 @@ const PLACES: [(f32, f32, u32); 13] = [
 
 pub fn crowd() -> Vec<Vec<Seat>> {
     const WAYS: [Way; 7] = [Way::Wave, Way::Any, Way::Dance, Way::Film, Way::Wave, Way::Any, Way::Spy];
-    let rows = Rows { road: ROAD, x: 14.9, y: 0.0, deep: 1.0, apart: 1.3, ways: &WAYS };
+    let rows = Rows { road: ROAD, x: 14.9, y: 0.0, deep: 1.0, apart: 1.3, ways: &WAYS, clothes: &COUNTRY };
     let mut all: Vec<Vec<Seat>> = PLACES.iter().enumerate().map(|(i, &(side, s, count))| rows.over(ground::beside, side, s, count, 700 + i as u32)).collect();
     for (i, side) in [-1.0f32, 1.0].into_iter().enumerate() {
         all.push(rows.over(ground::beside, side, sim::COURSE_LENGTH - 26.0, 18, 740 + i as u32));

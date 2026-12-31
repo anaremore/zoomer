@@ -194,9 +194,6 @@ pub const EYES: [(&str, Rgb); 8] = [
     ("violet", 0x8A6CC4),
 ];
 
-/// The first so many of `SKINS` are nobody's costume.
-const HUMAN: u8 = 7;
-
 /// One part and its colors, as places in their tables.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Pick {
@@ -401,28 +398,6 @@ impl Character {
             if count > 0 {
                 it.picks[slot as usize].style = dice.below(count) as u8;
             }
-        }
-        it
-    }
-
-    /// Somebody who only stands there. What is loud is rare among them, or nobody would stand out.
-    pub fn bystander(seed: u32) -> Self {
-        let mut it = Self::random(seed).one_of_many();
-        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9) | 1);
-        // Of those who would have it, one in so many does, and the others have something plain.
-        for (slot, loud, one_in, plain) in [
-            (Slot::Hat, ["crown", "hard_hat"], 7, "none"),
-            (Slot::Shoes, ["flippers", "flippers"], 10, "trainers"),
-            (Slot::Gloves, ["boxing", "rubber"], 10, "none"),
-            (Slot::Gloves, ["golf", "driving"], 4, "none"),
-        ] {
-            if loud.contains(&it.part(slot).key) && dice.below(one_in) > 0 {
-                it.picks[slot as usize].part = slot.parts().iter().position(|p| p.key == plain).unwrap_or(0) as u8;
-            }
-        }
-        let skin = &mut it.picks[Slot::Skin as usize].colors[0];
-        if *skin >= HUMAN && dice.below(7) > 0 {
-            *skin = dice.below(HUMAN as usize) as u8;
         }
         it
     }

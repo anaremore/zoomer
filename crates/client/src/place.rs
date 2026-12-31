@@ -13,7 +13,7 @@ use crate::{
     crowd::{Holds, Seat, Way, beside},
     lettering::{Face, letters_in},
     signs::{self, Ad, Corner, Icon},
-    people::Character,
+    people::folk::{GALLERY, SEASIDE, clad},
     scene::{ACCENT, CHROME, DARK, GLASS, Ground, LAMP, PAINT, TEAL, ground},
     track::{at, facing},
 };
@@ -1156,11 +1156,11 @@ pub fn crowd() -> Vec<Vec<Seat>> {
                 let place = beside(ROAD, -14.5 - (i % 2) as f32 * 0.95 - rand(n, 8) * 0.3, 0.12, s, 0.5 * rand(n, 9));
                 let way = [Way::Wave, Way::Any, Way::Film, Way::Wave, Way::Any][(i + k) as usize % 5];
                 let holds = [Holds::Nothing, Holds::Nothing, Holds::Cup][(n % 3) as usize];
-                Seat::new(Character::bystander(n as u32 * 37 + 5), place, way).with(holds)
+                Seat::new(clad(n as usize * 3, &GALLERY), place, way).with(holds)
             })
             .collect()
     };
-    let mut all = crate::country::crowd(ROAD, 29);
+    let mut all = crate::country::crowd(ROAD, &SEASIDE, 29);
     all.extend((0..4).map(gallery));
     all.push(crate::riviera::bathers());
     all

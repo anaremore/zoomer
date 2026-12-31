@@ -13,7 +13,7 @@ use crate::{
     crowd::{Holds, Rows, Seat, Way, beside},
     lettering::blocks,
     signs::{self, Corner, Face, Icon, write},
-    people::Character,
+    people::folk::{COUNTRY, clad},
     place::{bush, cypress, umbrella_pine},
     scene,
     steel::{hazard, lattice},
@@ -310,10 +310,10 @@ pub fn build() -> Vec<Piece> {
 /// They stand where nobody lands.
 pub fn crowd() -> Vec<Vec<Seat>> {
     const WAYS: [Way; 6] = [Way::Any, Way::Wave, Way::Film, Way::Any, Way::Dance, Way::Wave];
-    let rows = Rows { road: ROAD, x: 14.6, y: 0.0, deep: 1.0, apart: 1.3, ways: &WAYS };
+    let rows = Rows { road: ROAD, x: 14.6, y: 0.0, deep: 1.0, apart: 1.3, ways: &WAYS, clothes: &COUNTRY };
     let mut all = vec![rows.fill(-1.0, GRID - 6.0, 16, 71), Rows { x: EDGE + 1.4, ..rows }.fill(1.0, COURSE_LENGTH - 22.0, 14, 72)];
     // Two who came for lunch, with a view of the first jump.
     let two = [(-0.7, Holds::Cup), (0.7, Holds::Nothing)].into_iter().enumerate();
-    all.push(two.map(|(i, (ds, holds))| Seat::new(Character::bystander(1700 + i as u32 * 7), beside(ROAD, -24.0, -ROAD.elevation(92.0), 92.0 + ds, 0.0), Way::Wave).with(holds)).collect());
+    all.push(two.map(|(i, (ds, holds))| Seat::new(clad(i + 6, &COUNTRY), beside(ROAD, -24.0, -ROAD.elevation(92.0), 92.0 + ds, 0.0), Way::Wave).with(holds)).collect());
     all
 }

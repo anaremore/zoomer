@@ -11,6 +11,7 @@ use sim::{COURSE_LENGTH, FUNNEL_LENGTH, HALF_ROAD, Mode, airport::{BAGS, LIFTS_O
 
 use super::{AMBER, BLUE, CONCRETE, CREAM, DARK, EDGE_LAMP, Job, LAMP, LINE, MINT, ORANGE, PAINT, Paint, ROAD, SEAM, STEEL, YELLOW, hall, jet::{self, Airline}, job, paint, props::{self, SIGN}, rand, shows::Stagehand, slab, strip, there, turned, v, vehicles};
 use crate::{
+    people::folk::TRAVEL,
     art::{Rgb, Shape, Surface},
     crowd::{Rows, Seat, Way, beside},
     lettering::Face,
@@ -1012,7 +1013,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     let ways: &[Way] = &[Way::Film, Way::Spy, Way::Any, Way::Fan, Way::Film, Way::Wave, Way::Call];
     let mut all: Vec<Vec<Seat>> = Vec::new();
     for (n, (side, s)) in SPOTS.into_iter().enumerate() {
-        let front = Rows { road: ROAD, x: 16.7, y: 0.6, deep: 0.0, apart: 2.5, ways };
+        let front = Rows { road: ROAD, x: 16.7, y: 0.6, deep: 0.0, apart: 2.5, ways, clothes: &TRAVEL };
         let back = Rows { x: 18.8, y: 1.4, apart: 2.9, ..front };
         let mut here = front.fill(side, s - 11.0, 8, 61 + n as u32);
         here.extend(back.fill(side, s - 11.0, 7, 71 + n as u32));
@@ -1020,7 +1021,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     }
     // Around the last green, and two who show the way as if there were another.
     for (n, side) in [-1.0f32, 1.0].into_iter().enumerate() {
-        let front = Rows { road: ROAD, x: 16.6, y: 0.63, deep: 0.0, apart: 2.1, ways: &[Way::Fan, Way::Wave, Way::Dance, Way::Film, Way::Fan] };
+        let front = Rows { road: ROAD, x: 16.6, y: 0.63, deep: 0.0, apart: 2.1, ways: &[Way::Fan, Way::Wave, Way::Dance, Way::Film, Way::Fan], clothes: &TRAVEL };
         let mut here = front.fill(side, CLOSE.0 - 6.6, 8, 81 + n as u32);
         here.extend(Rows { x: 18.7, y: 1.43, ..front }.fill(side, CLOSE.0 - 5.8, 6, 91 + n as u32));
         here.push(props::marshal(n, beside(ROAD, side * 15.3, 0.0, 2920.0, 1.0)));

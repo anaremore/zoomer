@@ -15,6 +15,7 @@ use crate::{
     crowd::{Rows, Seat, Way},
     plate, rides,
     people::{
+        folk::{CITY, clad},
         Character,
         barks::{Barks, Moment, Who},
         parts,
@@ -396,14 +397,14 @@ pub fn crowd() -> Vec<Vec<Seat>> {
             (-15.4, 0.14, under + 14.0, Way::Lean, left), (-14.9, 0.14, under - 3.0, Way::Nod, left - 0.7),
         ], 1),
     ];
-    let rows = Rows { road: ROAD, x: 14.4, y: 0.14, deep: 0.95, apart: 1.4, ways: &WAYS };
+    let rows = Rows { road: ROAD, x: 14.4, y: 0.14, deep: 0.95, apart: 1.4, ways: &WAYS, clothes: &CITY };
     for (side, s, count, seed) in [(-1.0, sim::GRID - 14.0, 10, 3), (1.0, sim::GRID - 14.0, 10, 4), (-1.0, 2972.0, 9, 5), (1.0, 2972.0, 9, 6)] {
         all.push(rows.fill(side, s, count, seed));
     }
     // In line for tacos.
     all.push((0..4).map(|i| {
         let way = [Way::Any, Way::Nod, Way::Any, Way::Film][i as usize];
-        Seat::new(Character::bystander(i * 71 + 9), stand(16.6 - (i % 2) as f32 * 0.2, 0.14, 1057.0 + i as f32 * 1.1, right + 0.4 * i as f32 - 0.6), way)
+        Seat::new(clad(i as usize * 3 + 1, &CITY), stand(16.6 - (i % 2) as f32 * 0.2, 0.14, 1057.0 + i as f32 * 1.1, right + 0.4 * i as f32 - 0.6), way)
     }).collect());
     all
 }

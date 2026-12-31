@@ -23,7 +23,7 @@ use crate::{
     crowd,
     epic::puffs::{self, Puff, Puffs},
     net::{Session, view::Ghost},
-    people::{Character, rig::{self, Person}},
+    people::{folk::{GALLERY, clad}, rig::{self, Person}},
     scene::{CHROME, DARK, Draw, Eye, Ground},
     settings::Settings,
 };
@@ -394,7 +394,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     // Three who came to watch. They go along from hole to hole.
     for k in 0..3 {
         let spot = commands.spawn((tag.clone(), Transform::default(), Visibility::default(), Fan(k))).id();
-        let person = rig::spawn(commands, ink, &Character::random(k * 13 + 3), spot, 0, None, None, true);
+        let person = rig::spawn(commands, ink, &clad(k as usize * 7 + 1, &GALLERY), spot, 0, None, None, true);
         commands.entity(person).insert(Fan(k));
     }
     let fire = meshes.add(flame().build());

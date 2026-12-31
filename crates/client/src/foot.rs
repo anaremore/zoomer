@@ -23,7 +23,7 @@ use crate::{
     legends, palace, ragdoll::{self, Falls},
     net::{Session, Status, view::{Haze, lift}},
     people::{
-        self, Character, Dice, Slot,
+        self, Character, Dice, Slot, folk,
         barks::{Barks, Moment, Who},
         gestures,
         parts::SOLES,
@@ -182,7 +182,7 @@ fn robbed(
         let (x, s) = sim::door(w.traffic.vehicles[vehicle as usize].kind, &b, side);
         let kind = w.traffic.vehicles[vehicle as usize].kind;
         let who = legends::drivers::person(kind.car()).filter(|_| matches!(kind, Kind::Legend(_)));
-        let who = who.unwrap_or_else(|| Character::random(vehicle.wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995));
+        let who = who.unwrap_or_else(|| folk::driver(kind, (vehicle.wrapping_mul(0x9e37_79b9) >> 12) as usize));
         all.0.retain(|v| v.vehicle != vehicle);
         all.0.push(Victim {
             vehicle,

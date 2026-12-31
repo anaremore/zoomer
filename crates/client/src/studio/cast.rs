@@ -9,7 +9,7 @@ use super::{BRASS, CREAM, DARK, ORANGE, ROAD, STEEL, WOOD, props, sets::{self, S
 use crate::{
     art::{Rgb, Shape},
     crowd::{Holds, Rows, Seat, Way, beside},
-    people::{Character, rig::Joint},
+    people::{Character, folk::{CITY, TRAVEL, clad}, rig::Joint},
 };
 
 const CREW: [&str; 8] = [
@@ -135,7 +135,7 @@ const SUN: [(f32, f32, f32); 5] = [(16.6, 1688.0, 0.0), (18.4, 1691.0, 0.1), (-1
 pub fn crowd() -> Vec<Vec<Seat>> {
     const WAYS: [Way; 6] = [Way::Any, Way::Wave, Way::Film, Way::Any, Way::Nod, Way::Wave];
     let mut all: Vec<Vec<Seat>> = Vec::new();
-    let rows = Rows { road: ROAD, x: 14.8, y: 0.0, deep: 1.0, apart: 1.3, ways: &WAYS };
+    let rows = Rows { road: ROAD, x: 14.8, y: 0.0, deep: 1.0, apart: 1.3, ways: &WAYS, clothes: &TRAVEL };
     // Visitors at the start, and everybody who had a part at the end.
     all.push(rows.fill(-1.0, GRID - 8.0, 14, 171));
     all.push(rows.fill(1.0, GRID - 8.0, 14, 172));
@@ -189,7 +189,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
             .map(|i| {
                 let side = if i % 2 == 0 { -1.0 } else { 1.0 };
                 let place = beside(ROAD, side * (15.0 + (i % 3) as f32 * 0.9), 0.0, 1246.0 + i as f32 * 2.3, 0.5);
-                Seat::new(Character::bystander(4100 + i as u32 * 37), place, [Way::Wave, Way::Dance, Way::Film][i % 3])
+                Seat::new(clad(i, &CITY), place, [Way::Wave, Way::Dance, Way::Film][i % 3])
             })
             .collect(),
     );

@@ -10,7 +10,7 @@ use crate::{
     crowd::{Holds, Rows, Seat, Way, beside},
     place::AFAR,
     signs::{Corner, Face, Icon, board, icon, write},
-    people::Character,
+    people::folk::{COUNTRY, clad},
     track::{at, facing},
 };
 
@@ -29,9 +29,9 @@ const PICNIC: f32 = 1702.0;
 const HIGH: f32 = 1.0;
 
 /// Families at the start and at the hole.
-pub fn crowd(road: Road, seed: u32) -> Vec<Vec<Seat>> {
+pub fn crowd(road: Road, clothes: &'static [&'static str], seed: u32) -> Vec<Vec<Seat>> {
     const WAYS: [Way; 7] = [Way::Wave, Way::Any, Way::Wave, Way::Film, Way::Any, Way::Any, Way::Wave];
-    let rows = Rows { road, x: 14.4, y: VERGE, deep: 0.95, apart: 1.25, ways: &WAYS };
+    let rows = Rows { road, x: 14.4, y: VERGE, deep: 0.95, apart: 1.25, ways: &WAYS, clothes };
     let start = |side: f32, seed: u32| rows.fill(side, GRID - 14.0, 13, seed);
     let end = |side: f32, seed: u32| rows.fill(side, COURSE_LENGTH - 26.0, 13, seed);
     vec![start(-1.0, seed), start(1.0, seed + 1), end(-1.0, seed + 2), end(1.0, seed + 3)]
@@ -39,21 +39,21 @@ pub fn crowd(road: Road, seed: u32) -> Vec<Vec<Seat>> {
 
 /// Those of Long Drive.
 pub fn fans() -> Vec<Vec<Seat>> {
-    let mut all = crowd(Road::LongDrive, 11);
+    let mut all = crowd(Road::LongDrive, &COUNTRY, 11);
     let place = |x: f32, y: f32, s: f32, turn: f32| beside(Road::LongDrive, x, y, s, turn);
     // Both members, on their bales.
     let members = [(-0.75, Way::Sit, Holds::Cup), (0.75, Way::Sit, Holds::Nothing)];
     let mut club: Vec<Seat> = members
         .into_iter()
         .enumerate()
-        .map(|(i, (ds, way, holds))| Seat::new(Character::bystander(900 + i as u32 * 7), place(15.0, HIGH + VERGE, CLUB + ds, 0.25), way).with(holds))
+        .map(|(i, (ds, way, holds))| Seat::new(clad(i * 7, &COUNTRY), place(15.0, HIGH + VERGE, CLUB + ds, 0.25), way).with(holds))
         .collect();
     // Everybody else has more fun.
     for i in 0..8 {
         let (row, k) = (i % 2, i / 2);
         let way = [Way::Dance, Way::Wave, Way::Dance, Way::Any][(i % 4) as usize];
         let holds = if i % 3 == 0 { Holds::Cup } else { Holds::Nothing };
-        club.push(Seat::new(Character::bystander(940 + i * 13), place(14.6 + row as f32 * 1.3, VERGE, CLUB + 6.5 + k as f32 * 1.7 + row as f32 * 0.7, 0.2), way).with(holds));
+        club.push(Seat::new(clad(i as usize + 21, &COUNTRY), place(14.6 + row as f32 * 1.3, VERGE, CLUB + 6.5 + k as f32 * 1.7 + row as f32 * 0.7, 0.2), way).with(holds));
     }
     all.push(club);
     // A family across the road, on a blanket and around it.
@@ -65,7 +65,7 @@ pub fn fans() -> Vec<Vec<Seat>> {
             Way::Lie => 0.02,
             _ => VERGE,
         };
-        Seat::new(Character::bystander(1000 + i as u32 * 19), place(-x, y, PICNIC + ds, 0.0), way)
+        Seat::new(clad(i + 33, &COUNTRY), place(-x, y, PICNIC + ds, 0.0), way)
     });
     all.push(family.collect());
     all

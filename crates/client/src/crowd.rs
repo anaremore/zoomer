@@ -25,7 +25,7 @@ use crate::{
     clips::Cast,
     epic::Groove,
     palace,
-    people::{Character, Slot, rig::{self, Joint}},
+    people::{Character, Slot, folk::clad, rig::{self, Joint}},
     scene::{Ground, Look},
     track::{at, facing},
 };
@@ -45,6 +45,8 @@ const CLOSE: f32 = 14.0;
 const FAR: f32 = 200.0;
 /// How far the skin of those may be from where it was, see `eased`.
 const FINE: f32 = 0.0015;
+/// The same for those by a road, whom nobody comes closer to than a few meters.
+const ROADSIDE: f32 = 0.006;
 
 /// One of them, as in `crowd.wesl`.
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
@@ -258,6 +260,8 @@ pub struct Rows {
     /// Room for each of them along the road, in one row.
     pub apart: f32,
     pub ways: &'static [Way],
+    /// What one wears there, see `people::folk`.
+    pub clothes: &'static [&'static str],
 }
 
 impl Rows {
@@ -274,7 +278,7 @@ impl Rows {
                 let row = (i % 3 == 1) as u8 as f32;
                 let x = side * (self.x + row * self.deep + r(1) * 0.2);
                 let s = s + (i as f32 * 0.8 + r(2) * 0.3) * self.apart;
-                let who = Character::bystander(seed * 1009 + i * 31);
+                let who = clad((seed * 7 + i) as usize, self.clothes);
                 let holds = if r(3) < 0.15 { Holds::Cup } else { Holds::Nothing };
                 Seat::new(who, beside(self.road, x, ground(x, s), s, 0.25 + 0.4 * (r(4) - 0.5)), self.ways[(i as usize + seed as usize) % self.ways.len()]).with(holds).simpler(0.008)
             })
@@ -523,8 +527,9 @@ fn one(k: usize, nth: usize, it: &Seat, near: bool) -> (Mesh, Guest) {
         // Nothing can be held in those.
         who.picks[Slot::Gloves as usize].part = 0;
     }
-    let (frame, mut limbs) = if near { rig::limbs_near(&who, holds != Holds::Nothing) } else { rig::limbs(&who) };
-    let rough = if near { FINE } else { it.rough };
+    // Those by a road are one mesh for all distances. The ones at a meet have a simpler one for whoever is further away.
+    let (frame, mut limbs) = if near || !it.met { rig::limbs_near(&who, holds != Holds::Nothing) } else { rig::limbs(&who) };
+    let rough = if near { FINE } else if it.met { it.rough } else { it.rough.max(ROADSIDE) };
     if rough > 0.0 {
         limbs = limbs.map(|limb| eased(&limb, rough));
     }

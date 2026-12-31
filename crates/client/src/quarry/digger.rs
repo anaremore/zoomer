@@ -9,7 +9,7 @@ use crate::{
     art::{Rgb, Shape, Surface},
     lettering::{Face, letters_in},
     people::{
-        Character, Slot, parts,
+        Slot, folk::folk, parts,
         rig::{self, Joint, Pose},
     },
     scene::CHROME,
@@ -110,7 +110,7 @@ pub fn tracks() -> Shape {
 
 /// Who sits in it, with both hands on the levers and a hard hat on.
 fn operator(m: &mut Shape, seat: Vec3, seed: u32) {
-    let mut who = Character::random(seed);
+    let mut who = folk(seed as usize);
     for (slot, key) in [(Slot::Hat, "hard_hat"), (Slot::Top, "hi_vis"), (Slot::Face, "handlebar"), (Slot::Glasses, "none")] {
         if let Some(i) = slot.parts().iter().position(|p| p.key == key) {
             who.wear_part(slot, i as u8);
@@ -125,7 +125,7 @@ fn operator(m: &mut Shape, seat: Vec3, seed: u32) {
     }
     // Looks where the bucket is.
     pose.turn(Joint::Head, Quat::from_rotation_y(-0.25) * Quat::from_rotation_x(-0.12));
-    m.add(rig::figure(&who, &pose).brighten(), Transform::from_translation(seat - Vec3::Y * hips));
+    m.add(rig::figure_near(&who, &pose).brighten(), Transform::from_translation(seat - Vec3::Y * hips));
 }
 
 /// A cab of glass on the left, beside the arm.

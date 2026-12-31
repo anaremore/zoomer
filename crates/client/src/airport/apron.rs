@@ -21,7 +21,7 @@ use crate::{
     art::{Rgb, Shape},
     crowd::{Holds, Seat, Way, beside},
     lettering::Face,
-    people::{Character, rig::Joint},
+    people::{folk::{TRAVEL, clad}, rig::Joint},
     signs::{Icon, write},
     track::at,
 };
@@ -533,7 +533,7 @@ fn corner() -> Shape {
 
 /// Those who work here, those who say so, and those whose bus has not come.
 pub fn crowd() -> Vec<Vec<Seat>> {
-    let guest = |i: u32, x: f32, s: f32, turn: f32, way: Way| Seat::new(Character::bystander(i * 37 + 5), beside(ROAD, x, 0.0, s, turn), way);
+    let guest = |i: u32, x: f32, s: f32, turn: f32, way: Way| Seat::new(clad(i as usize * 3 + 2, &TRAVEL), beside(ROAD, x, 0.0, s, turn), way);
     let crew = |i: usize, x: f32, s: f32, turn: f32, way: Way| Seat::new(props::crew(i), beside(ROAD, x, 0.0, s, turn), way);
     let mut putter = Shape::new();
     putter.rod(v(0.0, 0.0, 0.0), v(0.0, -0.85, -0.12), 0.02, 5, STEEL).cube(v(0.0, -0.86, -0.18), v(0.05, 0.07, 0.2), DARK);

@@ -3,7 +3,7 @@
 use super::{shore::{SIDEWALK, cove, deck, height, water}, *};
 use crate::{
     crowd::{Holds, Seat, Way},
-    people::Character,
+    people::folk::{SEASIDE, clad},
     place::{hang, lamp_post, palm, table},
     scene::{DARK, GLASS},
 };
@@ -402,7 +402,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
         _ => Holds::Nothing,
     };
     for i in 0..44 {
-        let who = Character::bystander(i as u32 * 41 + 11);
+        let who = clad(i as usize, &SEASIDE);
         let s = -150.0 + (i / 2) as f32 * 148.0 + (i % 2) as f32 * 1.4 + rand(i / 2, 55) * 60.0;
         let (side, y) = if i % 4 < 2 && deck(s) > 6.9 { (Side::Sea, 0.06) } else { (Side::Town, SIDEWALK) };
         let way = WAYS[(i / 2 + i % 2 * 3) as usize % 6];
@@ -419,7 +419,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
             let s = from + i as f32 * 1.05 + rand(k, 58) * 0.3;
             let way = if n == 4 { [Way::Dance, Way::Dance, Way::Dance, Way::Wave][i as usize % 4] } else { WAYS[(i + n as i32) as usize % 6] };
             let y = if side == Side::Sea { 0.06 } else { SIDEWALK };
-            put(s, Seat::new(Character::bystander(k as u32 * 29), there(side, 1.4 + row * 0.95 + rand(k, 59) * 0.3, y, s, 0.3 * rand(k, 60)), way).with(holds(k)));
+            put(s, Seat::new(clad(k as usize, &SEASIDE), there(side, 1.4 + row * 0.95 + rand(k, 59) * 0.3, y, s, 0.3 * rand(k, 60)), way).with(holds(k)));
         }
     }
     // On the towels nearest to the road, feet first.
@@ -432,7 +432,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
         for k in 0..camp.count {
             let on = camp.place() * Transform::from_xyz(1.0, 0.09, camp.row(k)).with_rotation(Quat::from_rotation_y(PI / 2.0));
             let way = if rand(camp.seed + k, 61) < 0.85 { Way::Lie } else { continue };
-            put(camp.s, Seat::new(Character::bystander((camp.seed + k) as u32 * 17 + 3), on, way));
+            put(camp.s, Seat::new(clad((camp.seed + k) as usize * 3, &SEASIDE), on, way));
         }
     }
     all.retain(|it| !it.is_empty());

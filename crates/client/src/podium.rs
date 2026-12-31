@@ -13,7 +13,7 @@ use crate::{
     art::{Ink, Shape, scatter},
     epic::Groove,
     net::{Request, Session, Status},
-    people::{Character, gestures::{self, Gesture}, rig::{self, Person, Pose}, stage::PLACE},
+    people::{Character, folk::folk, gestures::{self, Gesture}, rig::{self, Person, Pose}, stage::PLACE},
     preview::LAYER,
     settings::Settings,
 };
@@ -150,8 +150,8 @@ fn show(
             }
             let x = (i as f32 - (AUDIENCE as f32 - 1.0) / 2.0) * 0.62 + 0.2 * (scatter(n, 3) - 0.5);
             let at = HERE + Vec3::new(x, -1.05 - 0.25 * scatter(n, 4), 4.6 + 0.5 * (i % 2) as f32);
-            let looks = Character::random((room.setup.seed as u32 ^ (n as u32 + 11)).wrapping_mul(0x9E37_79B1)).one_of_many();
-            let fan = put(&mut commands, &mut meshes, rig::figure(&looks, &pose), Transform::from_translation(at));
+            let looks = folk((room.setup.seed % 400) as usize + i as usize);
+            let fan = put(&mut commands, &mut meshes, rig::figure_near(&looks, &pose), Transform::from_translation(at));
             commands.entity(fan).insert(Fan(at, scatter(n, 5)));
         }
         for i in 0..if settings.effects.throws_paper() { CONFETTI } else { 0 } {

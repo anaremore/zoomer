@@ -14,7 +14,7 @@ use crate::{
     Game,
     art::Ink,
     epic::puffs::{self, Puff, Puffs},
-    people::{Character, rig},
+    people::{folk::{GALLERY, clad}, rig},
     scene::{CHROME, DARK, Ground},
 };
 
@@ -288,8 +288,8 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
                     let place = at(edges(hole, s).0 - 3.2, LAWN, s);
                     let home = towards(place, at(hole.tee.0, LAWN, pit.s.0 - 14.0));
                     let mut judge = Shape::new();
-                    let who = Character::random(k as u32 * 97 + 11);
-                    judge.add(&rig::figure(&who, &rig::idle(k as f32)), Transform::from_rotation(Quat::from_rotation_y(PI)));
+                    let who = clad([5, 7, 12][k], &GALLERY);
+                    judge.add(&rig::figure_near(&who, &rig::idle(k as f32)), Transform::from_rotation(Quat::from_rotation_y(PI)));
                     judge.cube(v(0.0, 0.55, 0.75), v(2.0, 1.1, 0.5), if k % 2 == 0 { LEMON } else { NAVY });
                     add(judge, quirk(home, Trick::Hop(if k < 2 { 0.25 } else { 0.0 }), When::Flight));
                     add(score(text), quirk(home * Transform::from_xyz(0.0, 1.5, 0.4), Trick::Show, When::Flight));
