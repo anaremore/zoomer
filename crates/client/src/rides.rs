@@ -506,23 +506,25 @@ const THICK: f32 = 0.066;
 fn coachwork(m: &mut Shape) {
     let hull = &WAGON;
     let on = |z: f32, y: f32, out: f32| Vec3::new(hull.out(y, z) + out, y, z);
-    // A piece of the frame, along points given as z and height.
-    let batten = |m: &mut Shape, path: &[Vec2]| {
-        let way = |i: usize| (path[(i + 1).min(path.len() - 1)] - path[i.saturating_sub(1)]).normalize();
+    // A frame around a panel, whose pieces meet in the corners like those around a picture. Points are z and height.
+    let frame = |m: &mut Shape, corners: &[Vec2]| {
+        let mut path = Vec::new();
+        for (i, a) in corners.iter().enumerate() {
+            let b = corners[(i + 1) % corners.len()];
+            let steps = (a.distance(b) / 0.12).ceil() as usize;
+            path.extend((0..steps).map(|k| a.lerp(b, k as f32 / steps as f32)));
+        }
+        let n = path.len();
         let edge = |i: usize, share: f32, out: f32| {
-            let p = path[i] + way(i).perp() * share * THICK / 2.0;
+            let (before, after) = ((path[i % n] - path[(i + n - 1) % n]).normalize().perp(), (path[(i + 1) % n] - path[i % n]).normalize().perp());
+            let p = path[i % n] + (before + after) / (1.0 + before.dot(after)) * share * THICK / 2.0;
             on(p.x, p.y, out)
         };
-        for i in 0..path.len() - 1 {
+        for i in 0..n {
             for (a, b) in [((-1.0, 0.0), (-0.72, 0.034)), ((-0.72, 0.034), (0.72, 0.034)), ((0.72, 0.034), (1.0, 0.0))] {
                 m.quad(edge(i, a.0, a.1), edge(i, b.0, b.1), edge(i + 1, b.0, b.1), edge(i + 1, a.0, a.1), ASH);
             }
         }
-    };
-    let straight = |a: (f32, f32), b: (f32, f32)| -> Vec<Vec2> {
-        let (a, b) = (Vec2::from(a), Vec2::from(b));
-        let steps = (a.distance(b) / 0.12).ceil() as usize;
-        (0..=steps).map(|i| a.lerp(b, i as f32 / steps as f32)).collect()
     };
     // A panel between two places, down to wherever `low` says.
     let panel = |m: &mut Shape, (from, to): (f32, f32), low: &dyn Fn(f32) -> f32| {
@@ -547,12 +549,7 @@ fn coachwork(m: &mut Shape) {
             m.tri(p(b, 0.0), p(middle, -0.012), p(middle, 0.012), GRAIN);
             m.tri(p(a, 0.0), p(middle, 0.012), p(middle, -0.012), GRAIN);
         }
-        for z in [from + half, to - half] {
-            batten(m, &straight((z, LOW.0 - half), (z, HIGH + half)));
-        }
-        for y in [LOW.0, HIGH] {
-            batten(m, &straight((to - half, y), (from + half, y)));
-        }
+        frame(m, &[(from + half, LOW.0), (from + half, HIGH), (to - half, HIGH), (to - half, LOW.0)].map(Vec2::from));
     }
     // Over the back wheel one piece is bent like the arch, from the door to the tail.
     let (from, to) = (1.02 + 0.008 + half, 2.215);
@@ -561,14 +558,12 @@ fn coachwork(m: &mut Shape) {
     panel(m, (from, to), &|z| if z < at + r { arch(z).max(LOW.1) } else { LOW.1 });
     let first = ((from - at) / r).acos();
     let last = ((LOW.1 - hull.axle) / r).asin();
-    batten(m, &(0..=16).map(|i| {
+    let mut around: Vec<Vec2> = (0..=16).map(|i| {
         let a = last + (first - last) * i as f32 / 16.0;
         Vec2::new(at + a.cos() * r, hull.axle + a.sin() * r)
-    }).collect::<Vec<_>>());
-    batten(m, &straight((from, arch(from)), (from, HIGH + half)));
-    batten(m, &straight((to, LOW.1 - half), (to, HIGH + half)));
-    batten(m, &straight((to, HIGH), (from, HIGH)));
-    batten(m, &straight((to, LOW.1), (at + last.cos() * r, LOW.1)));
+    }).collect();
+    around.extend([(from, HIGH), (to, HIGH), (to, LOW.1)].map(Vec2::from));
+    frame(m, &around);
     for z in [-0.62, 0.22, 1.02] {
         hull.seam(m, z, (0.05, 1.0));
     }

@@ -231,7 +231,11 @@ impl Hull {
             m.skin(&[foot, deep, edge], |_, _| Some(RUBBER));
             // What is seen of it from the cabin: the same from its other side, open to the wheel.
             let (inner, outer, low, high) = (w * HOUSING.0, w * HOUSING.1, self.sill, self.housing(r));
-            let end = |x: f32, side: f32| [v(x, low, at + side * r * 0.98), v(x, high, at + side * r * HOUSING.2)];
+            let end = |x: f32, side: f32| {
+                // A low bonnet comes down in front of the wheel, and it would look out of that.
+                let z = at + side * r * HOUSING.2;
+                [v(x, low, at + side * r * 0.98), v(x, high.min(self.top(x, z) - 0.03), z)]
+            };
             let ([a, b], [c, d]) = (end(inner, -1.0), end(inner, 1.0));
             let ([e, f], [g, h]) = (end(outer, -1.0), end(outer, 1.0));
             m.quad(a, c, d, b, RUBBER).quad(e, a, b, f, RUBBER).quad(c, g, h, d, RUBBER).quad(d, h, f, b, RUBBER);
