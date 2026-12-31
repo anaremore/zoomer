@@ -39,6 +39,13 @@ const EXTRAS: usize = 4;
 
 pub type Lively = ExtendedMaterial<Ink, Crowd>;
 
+/// Whoever is nearer than this has all that players have, if one can go up to them: see `Seat::met`.
+const CLOSE: f32 = 14.0;
+/// Nobody is seen from further away.
+const FAR: f32 = 200.0;
+/// How far the skin of those may be from where it was, see `eased`.
+const FINE: f32 = 0.0015;
+
 /// One of them, as in `crowd.wesl`.
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
 struct Guest {
@@ -186,12 +193,14 @@ pub struct Seat {
     rough: f32,
     /// See `indoors`.
     inside: bool,
+    /// See `met`.
+    met: bool,
 }
 
 impl Seat {
     pub fn new(who: Character, at: Transform, way: Way) -> Self {
         let holds = if way == Way::Film { Holds::Phone } else { Holds::Nothing };
-        Self { who, at, way, holds, wears: Vec::new(), rough: 0.0, inside: false }
+        Self { who, at, way, holds, wears: Vec::new(), rough: 0.0, inside: false, met: false }
     }
 
     pub fn with(self, holds: Holds) -> Self {
@@ -200,6 +209,11 @@ impl Seat {
 
     pub fn simpler(self, rough: f32) -> Self {
         Self { rough, ..self }
+    }
+
+    /// Where one stands right beside them: from close by they are as well made as the players are. Goes for a whole place.
+    pub fn met(self) -> Self {
+        Self { met: true, ..self }
     }
 
     /// In a room that the sun doesn't get into, where nobody could see their shadow. Goes for a whole place.
@@ -500,7 +514,7 @@ fn snaps(it: &Seat) -> bool {
 
 /// One of them, limb by limb, each still hanging from the origin. `k` is their number among all of them, and `nth` the one
 /// among those who take pictures.
-fn one(k: usize, nth: usize, it: &Seat) -> (Mesh, Guest) {
+fn one(k: usize, nth: usize, it: &Seat, near: bool) -> (Mesh, Guest) {
     // Whoever is next to somebody has the light long before or after them.
     let slot = nth * 9 % SHOTS;
     let (holds, kit) = kit(it.way, it.holds, k, slot % 3 == 0);
@@ -509,9 +523,10 @@ fn one(k: usize, nth: usize, it: &Seat) -> (Mesh, Guest) {
         // Nothing can be held in those.
         who.picks[Slot::Gloves as usize].part = 0;
     }
-    let (frame, mut limbs) = rig::limbs(&who);
-    if it.rough > 0.0 {
-        limbs = limbs.map(|limb| eased(&limb, it.rough));
+    let (frame, mut limbs) = if near { rig::limbs_near(&who, holds != Holds::Nothing) } else { rig::limbs(&who) };
+    let rough = if near { FINE } else { it.rough };
+    if rough > 0.0 {
+        limbs = limbs.map(|limb| eased(&limb, rough));
     }
     let ahead = it.at.rotation * Vec3::NEG_Z;
     // Whoever sits has the hips where the seat is.
@@ -553,6 +568,8 @@ pub struct Made {
     stand: Stand,
     room: Aabb,
     inside: bool,
+    /// From how far away one sees it.
+    seen: (f32, f32),
 }
 
 /// Makes everybody. That takes long enough to be seen, so it is done together with the rest of the course.
@@ -564,30 +581,44 @@ pub fn make(seats: &[Vec<Seat>]) -> Vec<Made> {
     let mut people = build_all(seats.iter().flatten().enumerate().map(|(k, it)| {
         let nth = phones;
         phones += usize::from(snaps(it));
-        move || one(k, nth, it)
+        move || (one(k, nth, it, false), it.met.then(|| one(k, nth, it, true).0))
     })).into_iter();
     let mut first = 0;
-    let places = seats.iter().map(|stand| {
-        let feet = || stand.iter().map(|it| it.at.translation);
-        let (low, high) = feet().fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
-        let (meshes, guests): (Vec<_>, Vec<_>) = people.by_ref().take(stand.len()).unzip();
-        let made = Made {
-            mesh: merged(meshes),
-            stand: Stand(first, guests),
-            // With room for arms in the air. The mesh itself knows nothing of where they stand.
-            room: Aabb::from_min_max(low - Vec3::new(1.2, 0.2, 1.2), high + Vec3::new(1.2, 3.4, 1.2)),
-            inside: stand.iter().all(|it| it.inside),
-        };
+    // With room for arms in the air. The mesh itself knows nothing of where they stand.
+    let room = |stand: &[Seat]| {
+        let (low, high) = stand.iter().map(|it| it.at.translation).fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
+        Aabb::from_min_max(low - Vec3::new(1.2, 0.2, 1.2), high + Vec3::new(1.2, 3.4, 1.2))
+    };
+    let mut places = Vec::new();
+    for stand in seats {
+        let inside = stand.iter().all(|it| it.inside);
+        let made: Vec<_> = people.by_ref().take(stand.len()).collect();
+        let mut far = Vec::new();
+        let mut guests = Vec::new();
+        for (i, ((mesh, guest), near)) in made.into_iter().enumerate() {
+            guests.push(guest);
+            let Some(near) = near else {
+                far.push(mesh);
+                continue;
+            };
+            // One by one, as they are near or far one by one.
+            for (mesh, seen) in [(near, (0.0, CLOSE)), (mesh, (CLOSE, FAR))] {
+                places.push(Made { mesh, stand: Stand(first + i, vec![guest]), room: room(&stand[i..=i]), inside, seen });
+            }
+        }
+        if !far.is_empty() {
+            assert!(far.len() == stand.len(), "all of a place can be met, or nobody");
+            places.push(Made { mesh: merged(far), stand: Stand(first, guests), room: room(stand), inside, seen: (0.0, FAR) });
+        }
         first += stand.len();
-        made
-    });
-    places.collect()
+    }
+    places
 }
 
 /// Puts everybody in their places.
 pub fn fill(commands: &mut Commands, meshes: &mut Assets<Mesh>, tag: &Ground, made: Vec<Made>) {
     for it in made {
-        let near = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 200.0) };
+        let near = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(it.seen.0, it.seen.1) };
         let mut place = commands.spawn((tag.clone(), it.stand, Mesh3d(meshes.add(it.mesh)), Transform::default(), Visibility::default(), it.room, NoAutoAabb, near));
         if it.inside {
             place.insert(NotShadowCaster);

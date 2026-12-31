@@ -20,7 +20,7 @@ use crate::{
     garage,
     lettering::letters_in,
     net::Session,
-    people::{Character, gestures, moves as made, rig::{self, Joint, Person}},
+    people::{Character, folk, gestures, moves as made, rig::{self, Joint, Person}},
     rough::palm,
     scene::Ground,
     signs::Face,
@@ -318,7 +318,7 @@ fn around() -> Shape {
 /// They keep to the sidewalks, where no car can get at them.
 pub fn crowd() -> Vec<Vec<Seat>> {
     const WAYS: [Way; 9] = [Way::Any, Way::Nod, Way::Film, Way::Fan, Way::Any, Way::Call, Way::Wave, Way::Dance, Way::Nod];
-    let who = |i: i32| Character::bystander(i as u32 * 37 + 4021);
+    let who = |i: i32| folk::folk(i as usize);
     let edge = meet::HALF + 1.0;
     let mut left = Vec::new();
     let mut right = Vec::new();
@@ -344,11 +344,11 @@ pub fn crowd() -> Vec<Vec<Seat>> {
         let at = stand(x, HIGH, meet::TO + 1.0 + r(2) * 1.6, PI + (r(3) - 0.5) * 0.8 + x * 0.008);
         // Around the stage hardly anybody can stand still.
         let near = (x - meet::BOOTH.x).abs() < 16.0;
-        let seat = Seat::new(who(i + 100), at, if near { [Way::Dance, Way::Nod, Way::Dance][i as usize % 3] } else { WAYS[(i as usize * 4 + 1) % WAYS.len()] });
+        let seat = Seat::new(who(i + 30), at, if near { [Way::Dance, Way::Nod, Way::Dance][i as usize % 3] } else { WAYS[(i as usize * 4 + 1) % WAYS.len()] });
         // Phil and his desk need some room.
         (jobs::PHIL.0 - 3.4..jobs::PHIL.0 + 2.2).contains(&x).not().then_some(seat)
     });
-    vec![left, right, front.flatten().collect()].into_iter().map(|all: Vec<Seat>| all.into_iter().map(|it| it.simpler(0.008)).collect()).collect()
+    vec![left, right, front.flatten().collect()].into_iter().map(|all: Vec<Seat>| all.into_iter().map(|it| it.simpler(0.008).met()).collect()).collect()
 }
 
 // --------------------------------------------------------------- What moves
@@ -409,7 +409,9 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     for (i, (x, y, s, with)) in dancers.into_iter().enumerate() {
         let turn = if x < -50.0 { -FRAC_PI_2 } else { PI };
         let spot = commands.spawn((tag.clone(), stand(x, y, s, turn), Visibility::default())).id();
-        let person = rig::spawn(commands, ink, &Character::random(i as u32 * 97 + 613), spot, 0, None, None, true);
+        // Everybody knows the DJ, who stays as they are.
+        let who = if with == 0 { Character::random(613) } else { folk::folk(i + 55) };
+        let person = rig::spawn(commands, ink, &who, spot, 0, None, None, true);
         commands.entity(person).insert(Moves(How::Dance { with }));
     }
     for (place, r) in stage::cones() {

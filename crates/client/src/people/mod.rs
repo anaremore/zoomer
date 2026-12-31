@@ -10,6 +10,7 @@ pub mod barks;
 pub mod cast;
 pub mod clothes;
 pub mod fine;
+pub mod folk;
 pub mod gestures;
 pub mod grip;
 pub mod glasses;

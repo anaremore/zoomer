@@ -736,6 +736,13 @@ pub fn limbs(it: &Character) -> (Frame, [crate::art::Shape; JOINTS]) {
     (frame, limbs)
 }
 
+/// The same as one sees them from right beside them.
+pub fn limbs_near(it: &Character, holds: bool) -> (Frame, [crate::art::Shape; JOINTS]) {
+    let (frame, mut limbs) = parts::met(it, holds);
+    still(it, &mut limbs[Head as usize]);
+    (frame, limbs)
+}
+
 /// Somebody who won't move, as one shape.
 pub fn figure(it: &Character, pose: &Pose) -> crate::art::Shape {
     let (frame, limbs) = limbs(it);

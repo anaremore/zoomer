@@ -1059,6 +1059,16 @@ pub fn speaking(it: &Character) -> (Frame, [Shape; JOINTS], Shape) {
     drawn(it, Need::All { seated: false }, true, !is_felt(it), has_fingers(it), (Shows::Open, 1.0))
 }
 
+/// The same for somebody in a crowd whom one can walk up to, in one piece, and with the right hand around what it holds.
+pub fn met(it: &Character, holds: bool) -> (Frame, [Shape; JOINTS]) {
+    let (frame, mut limbs) = whole(speaking(it));
+    if holds && has_fingers(it) {
+        let (_, mut shut, _) = drawn(it, Need::Hands, true, !is_felt(it), true, (Shows::Shut, 1.0));
+        limbs[Joint::HandR as usize] = std::mem::take(&mut shut[Joint::HandR as usize]);
+    }
+    (frame, limbs)
+}
+
 /// The same for whoever sits in a seat, seen from so close by or not.
 pub fn seated(it: &Character, near: bool) -> (Frame, [Shape; JOINTS], Shape) {
     let (fine, fingers) = if near { (!is_felt(it), has_fingers(it)) } else { (is_king(it), always(it)) };
