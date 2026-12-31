@@ -482,8 +482,8 @@ pub fn hole_19(m: &mut Shape) {
         // Raised by a step, or the wall under the window would hide it.
         m.cube(v(2.25, STEP + 0.12, -1.55), v(2.75, 0.24, 1.6), 0x7E6A70);
         nook(m, v(2.25, STEP + 0.24, -1.55));
-        // A lamp over every other stool, and one over the table.
-        for (x, y) in [(-7.8, 2.45), (-5.0, 2.45), (-2.2, 2.45), (2.25, 2.25)] {
+        // A lamp over every other stool, high enough not to hide the boards from anybody outside, and one over the table.
+        for (x, y) in [(-7.8, 2.80), (-5.0, 2.80), (-2.2, 2.80), (2.25, 2.25)] {
             let at = v(x, y, if x > 0.0 { -1.55 } else { -1.7 });
             m.rod(at, at.with_y(3.13), 0.02, 4, DARK);
             m.lathe(at, &[(0.30, 0.0), (0.12, 0.20), (0.0, 0.22)], 12, |_| 0xC9573C);
