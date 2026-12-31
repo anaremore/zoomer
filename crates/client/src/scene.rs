@@ -1098,7 +1098,8 @@ fn build_course(road: Road, mode: Mode, begins: u8) -> Built {
     }
     // The city is full of what is too small for its shadow to be seen, even up close. So the first of its simpler versions
     // throws them all, with no more than that takes: further away than that one is drawn there are no shadows. Its night never ends.
-    let light = (road == Road::MidnightSpiral).then(|| courses::stage(road).look.light_from);
+    // Nor does that of the mall, where parked cars and full shops throw theirs with no more than it takes, either.
+    let light = shades(road).then(|| courses::stage(road).look.light_from);
     // The whole of each up close, then simpler ones for further away.
     let versions = pieces.iter().flat_map(|piece| [None].into_iter().chain(piece.afar.iter().map(|a| Some(a.1))).enumerate().map(move |(i, less)| (piece, i, less)));
     let mut built = build_all(versions.map(|(piece, i, less)| {
@@ -1117,7 +1118,7 @@ fn build_course(road: Road, mode: Mode, begins: u8) -> Built {
             };
             let meshes = whole.iter().map(|part| (!part.is_empty()).then(|| mesh(part))).collect::<Vec<_>>();
             let tall = whole.iter().zip(&meshes).filter(|(_, mesh)| mesh.as_ref().is_some_and(|m| m.1 >= FLAT));
-            let shade = light.filter(|_| i == 1).map(|from| tall.filter_map(|(part, _)| part.shade(from)).collect::<Vec<_>>());
+            let shade = light.filter(|_| i == piece.afar.len().min(1)).map(|from| tall.filter_map(|(part, _)| part.shade(from)).collect::<Vec<_>>());
             (meshes, shade)
         }
     }))
@@ -1137,6 +1138,12 @@ fn build_course(road: Road, mode: Mode, begins: u8) -> Built {
     let finish = finish.map(|finish| finish(mode)).filter(|f| !f.is_empty()).map(|f| f.build());
     let highway = if road == Road::CutUp { crate::highway::prepare(begins) } else { vec![] };
     Built { road: bends, shared, pieces, finish, highway, people: crate::crowd::make(&crowd()) }
+}
+
+/// Whether everything that stands still there has one thing to throw its shadow and another to be seen: only where the light
+/// never moves.
+fn shades(road: Road) -> bool {
+    matches!(road, Road::MidnightSpiral | Road::CarMeet)
 }
 
 /// The next course, made behind the menus while the last one is still there.
@@ -1250,7 +1257,7 @@ pub fn spawn_world(
         }
         let piece = &pieces[i];
         // See `build_course`.
-        let shaded = road == Road::MidnightSpiral;
+        let shaded = shades(road);
         let versions: Vec<Vec<_>> = versions
             .into_iter()
             .map(|parts| parts.into_iter().map(|part| part.map(|(mesh, height)| (meshes.add(mesh), height))).collect())

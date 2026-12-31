@@ -128,7 +128,22 @@ pub fn build() -> Vec<Piece> {
         let near = |l: &&Lamp| (from - l.reach - 4.0..to + l.reach + 4.0).contains(&-l.place.z);
         Piece { shape, lamps: lamps.iter().filter(near).cloned().collect(), afar: &[] }
     });
-    ground.chain([mall.into(), stands.into(), around.into()]).chain(cars(Road::CarMeet).map(Piece::from)).collect()
+    ground.chain(parted(mall).map(Piece::from)).chain([stands.into(), around.into()]).chain(cars(Road::CarMeet).map(Piece::from)).collect()
+}
+
+/// The mall in parts, each shop and each third of the front: nobody sees all of it at once, and each part of the shadows
+/// only draws what is near.
+fn parted(mut mall: Shape) -> impl Iterator<Item = Shape> {
+    let which = |f: &crate::art::Facet| {
+        let c = (f.at[0] + f.at[1] + f.at[2]) / 3.0;
+        if -c.z > meet::TO - 2.0 { ((c.x + 20.0) / 40.0).floor().clamp(-1.0, 1.0) as i32 - 2 } else { ((meet::TO - 2.0 + c.z) / wing::UNIT) as i32 }
+    };
+    std::iter::from_fn(move || {
+        let part = which(&mall.faces().next()?);
+        let mut shape = Shape::new();
+        mall.take(|f| which(f) == part).iter().for_each(|f| shape.put(f));
+        Some(shape)
+    })
 }
 
 fn lamp((x, y, s): (f32, f32, f32), color: Rgb, wide: f32, reach: f32) -> Lamp {
