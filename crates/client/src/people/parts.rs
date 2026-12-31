@@ -1306,6 +1306,9 @@ fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (sho
             if !(near && clothes::wear(&mut kit, it, slot)) {
                 draw(&mut kit, it.paint(slot, 0), it.paint(slot, 1));
             }
+            if near && slot == Slot::Top {
+                clothes::stretch(&mut kit, it.paint(slot, 0));
+            }
             if let Some(band) = (slot == Slot::Hair).then(|| band(kit.near(), it)).flatten() {
                 heads::press(&mut kit, from, &band);
             }

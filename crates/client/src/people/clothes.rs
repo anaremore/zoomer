@@ -995,6 +995,22 @@ fn hips(kit: &mut Kit, cloth: Cloth) {
     put(kit, Joint::Hips, &cloth.around(&rows, 20, (0, cloth.a), [cloth.a; 2], 0.0));
 }
 
+/// The shirt over the round tops of the legs, for wide hips: whoever bends far forward has that in the open behind,
+/// and everybody else inside their shirt.
+pub fn stretch(kit: &mut Kit, color: Rgb) {
+    if kit.belly() <= 0.0 {
+        return;
+    }
+    let (apart, r) = (kit.frame.waist.0 * 0.5, hip(kit, 0.0).max(kit.frame.leg_radius + 0.014));
+    // Round at both ends and straight between them, as the legs are side by side.
+    let around = |y: f32, round: f32| -> Vec<Vec3> {
+        self::round(y, round).points(20).into_iter().map(|p| p + Vec3::X * if p.x.abs() > 1e-4 { apart * p.x.signum() } else { 0.0 }).collect()
+    };
+    let mut rows: Vec<_> = [0.22_f32, 0.50, 0.78, 0.94].map(|up| around((r + 0.012) * up, (r + 0.012) * (1.0 - up * up).sqrt())).into();
+    rows.push(around(r + 0.012, 0.01));
+    put(kit, Joint::Hips, &sew(&rows, [color; 2], |_, _| color));
+}
+
 /// Printed ones down to this share of the thigh, with a belt or with a band.
 fn shorts(kit: &mut Kit, cloth: Cloth, share: f32, belted: bool) {
     let (color, r, len) = (cloth.a, kit.frame.leg_radius, kit.frame.thigh);
