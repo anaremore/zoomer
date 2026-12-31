@@ -107,6 +107,11 @@ impl Cabin {
         }
     }
 
+    /// The end of its right exhaust. The cart of the studio is as large as a car for the rules, but not to look at.
+    pub fn exhaust(self) -> Vec3 {
+        garage::fit(self.kind).exhaust * self.frame().scale
+    }
+
     /// The windows and the roof, in its own space, if they are others than usual.
     pub fn top(self) -> Option<Top> {
         Some(match self.make {

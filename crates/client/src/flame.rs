@@ -27,9 +27,9 @@ use sim::{CarKind, Twist};
 use crate::{
     Game,
     art::{Ink, Palette, Rgb, linear},
+    cabins::Cabin,
     clips::Cast,
     emotes::cars::{self, Shows, Trick},
-    garage,
     net::{Session, view::Ghost},
     scene::{Draw, Look},
     settings::Settings,
@@ -403,7 +403,8 @@ fn burn(
         let much = if w.twist == Some(Twist::FullTank) { ENDLESS } else { 0.62 + 0.38 * smooth(left / 0.22) };
         let long = much * flame.long() * (0.86 + 0.28 * (speed / kind.spec().boost_top_speed).clamp(0.0, 1.0));
         let size = if kind.is_bike() { 0.62 } else { 1.0 };
-        *t = Transform::from_translation(garage::fit(kind).exhaust * Vec3::new(flame.side, 1.0, 1.0)).with_scale(Vec3::new(1.0, 1.0, long) * size);
+        let cabin = remote.flatten().map_or_else(|| Cabin::mine(w), |r| Cabin::at(w, r.ride, r.kind));
+        *t = Transform::from_translation(cabin.exhaust() * Vec3::new(flame.side, 1.0, 1.0)).with_scale(Vec3::new(1.0, 1.0, long) * size);
         let pose = Pose {
             // The two of a car don't move as one, nor do two cars.
             time: w.time + flame.side * 0.37 + flame.whose.map_or(0.0, |i| i as f32 + 1.0) * 0.61,

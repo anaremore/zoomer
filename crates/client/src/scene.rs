@@ -2167,7 +2167,7 @@ fn burst(
                 clouds.push((place * wear::spot(kind, Part::Engine), 1, puff, size, 0.8, Vec3::Y * 2.6 + on * 0.35, 1.2, 1.2));
             }
             if misfires && beat % 3 == 0 {
-                let exhaust = garage::fit(kind).exhaust;
+                let exhaust = Cabin::mine(w).exhaust();
                 jobs.push((place * exhaust, 2, &look.gold, 0.2, 2.0, on * 0.8, 0.14, 0.0));
             }
             if speed.abs() < 8.0 || beat % 3 != 0 {
