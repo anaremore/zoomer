@@ -370,6 +370,10 @@ fn taxi() -> Shape {
                 m.cube(at, Vec3::new(0.012, 0.07, 0.13), color);
             }
         }
+        // The doors open through them.
+        for z in [-0.72, 0.34] {
+            m.cube(Vec3::new(side * 0.8875, 0.65, z), Vec3::new(0.012, 0.144, 0.018), DARK);
+        }
     }
     roof_light(&mut m);
     // A board on the boot, for those who are stuck behind it.

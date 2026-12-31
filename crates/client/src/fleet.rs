@@ -339,12 +339,17 @@ pub const AERIAL: (Vec3, Vec3) = (Vec3::new(0.86, 1.1, -1.0), Vec3::new(0.88, 2.
 pub fn pickup(paint: Rgb) -> Shape {
     let hull = &PICKUP;
     let mut m = hull.build(paint);
-    // A broad cream band between the wheels, between two chrome lines.
-    hull.panel(&mut m, (-1.06, 1.06), (0.42, 0.74), PAINT);
+    // A broad cream band between the wheels, between two chrome lines. The doors have a piece of it to themselves.
+    for (z, out) in [((-1.06, -0.949), 0.009), ((-0.931, 0.731), 0.006), ((0.749, 1.06), 0.009)] {
+        hull.patch(&mut m, z, (0.42, 0.74), out, PAINT);
+    }
     hull.band(&mut m, (0.725, 0.75), 0.014, |z| z.abs() < 1.06, CHROME);
     hull.band(&mut m, (0.945, 0.97), 0.014, |z| z.abs() < 1.06, CHROME);
-    hull.seam(&mut m, -0.94, (0.05, 1.0));
-    hull.seam(&mut m, 0.74, (0.05, 1.0));
+    for z in [-0.94, 0.74] {
+        hull.seam(&mut m, z, (0.05, 1.0));
+        hull.parts(&mut m, z, (0.725, 0.750), 0.014);
+        hull.parts(&mut m, z, (0.945, 0.970), 0.014);
+    }
     handle(&mut m, hull.on_side(0.58, 0.86));
     hull.band(&mut m, (0.46, 0.68), 0.09, |z| z.abs() > 2.42, CHROME);
     // Running board.

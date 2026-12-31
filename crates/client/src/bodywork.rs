@@ -355,12 +355,24 @@ impl Hull {
         }
     }
 
+    /// The same gap where it goes through a strip that stands out that far, between two heights.
+    pub fn parts(&self, m: &mut Shape, z: f32, y: (f32, f32), out: f32) {
+        let x = self.at((self.half.0, z), (y.0 + y.1) / 2.0).x + out + 0.002;
+        let (low, high) = (y.0 - 0.002, y.1 + 0.002);
+        m.quad(v(x, low, z + 0.009), v(x, low, z - 0.009), v(x, high, z - 0.009), v(x, high, z + 0.009), SEAL);
+    }
+
     /// A painted patch on the side, such as a door in another color.
     pub fn panel(&self, m: &mut Shape, z: (f32, f32), t: (f32, f32), color: Rgb) {
+        self.patch(m, z, t, 0.006, color);
+    }
+
+    /// The same that far in front of the metal, which is made of larger pieces near the wheels.
+    pub fn patch(&self, m: &mut Shape, z: (f32, f32), t: (f32, f32), out: f32, color: Rgb) {
         let rows: Vec<Vec<Vec3>> = (0..=6)
             .map(|k| {
                 let t = t.0 + (t.1 - t.0) * k as f32 / 6.0;
-                let at = |i: i32| self.on_side(z.1 + (z.0 - z.1) * i as f32 / 12.0, t) + Vec3::X * 0.006;
+                let at = |i: i32| self.on_side(z.1 + (z.0 - z.1) * i as f32 / 12.0, t) + Vec3::X * out;
                 (0..=12).map(at).collect()
             })
             .collect();
@@ -878,6 +890,9 @@ pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
         m.cube(hull.on_side(z, 0.84) + Vec3::X * 0.008, v(0.03, 0.028, 0.14), CHROME);
     }
     hull.band(&mut m, (0.53, 0.575), 0.012, |z| z.abs() < 0.92, if style % 2 == 0 { CHROME } else { SEAL });
+    for z in [-0.72, 0.34] {
+        hull.parts(&mut m, z, (0.53, 0.575), 0.012);
+    }
     let bumper = if style % 3 == 0 { CHROME } else { SEAL };
     hull.band(&mut m, (0.34, 0.50), 0.07, |z| z.abs() > 1.86, bumper);
     mirror_from(&mut m, v(0.81, 0.87, -0.66), v(0.84, 0.95, -0.66), paint);
@@ -962,6 +977,9 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     // A line of another color around it, the rail of the sliding door, and handles.
     let around = |z: f32| z.abs() < 1.1 || z.abs() > 2.15;
     hull.band(&mut m, (0.74, 0.80), 0.012, around, if style % 2 == 0 { ACCENT } else { PAINT });
+    for z in [-1.0, 0.2] {
+        hull.parts(&mut m, z, (0.74, 0.80), 0.012);
+    }
     hull.band(&mut m, (1.0, 1.03), 0.014, |z| (0.25..2.1).contains(&z), SEAL);
     for z in [-1.18, 0.02] {
         m.cube(hull.on_side(z, 0.80) + Vec3::X * 0.012, v(0.035, 0.035, 0.17), CHROME);

@@ -58,6 +58,8 @@ fn body(paint: Rgb) -> Shape {
     sides(&mut m);
     for z in [-0.58, 0.72] {
         hull.seam(&mut m, z, (0.05, 1.0));
+        let y = curve(SPEAR, z);
+        hull.parts(&mut m, z, (y - 0.040, y + 0.030), 0.016);
     }
     m.cube(hull.on_side(0.52, 0.90) + Vec3::X * 0.010, v(0.03, 0.025, 0.16), CHROME);
     hull.band(&mut m, (0.185, 0.25), 0.020, |z| z.abs() < 1.15, CHROME);
