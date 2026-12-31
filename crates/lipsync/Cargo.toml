@@ -1,0 +1,15 @@
+[package]
+name = "oxivrm-lipsync"
+version = "0.2.0"
+edition = "2024"
+description = "Lip sync from sound, live or from a file: mouth shapes for VRM avatars, in any language"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/deanco-oy/oxivrm"
+readme = "README.md"
+
+[lib]
+# The examples in there need the rest of oxivrm.
+doctest = false
+
+[lints.rust]
+unsafe_code = "forbid"

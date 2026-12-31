@@ -35,6 +35,7 @@ Copyright (c) 2005-2020 Rich Felker, et al. Under the MIT License, as above." /d
 fi
 opus=$(source_of opusic-sys)
 part "Opus, for voice chat: https://opus-codec.org" "$opus/opus/COPYING"
+part "What the lip sync model learned from: https://github.com/deanco-oy/oxivrm" crates/lipsync/THIRD-PARTY-NOTICES.md
 sdl=$(source_of sdl3-src)/SDL
 part "Simple DirectMedia Layer (SDL) 3, for the steering wheel and gamepads: https://libsdl.org" "$sdl/LICENSE.txt"
 part "HIDAPI, a part of SDL: https://github.com/libusb/hidapi" "$sdl/src/hidapi/LICENSE-orig.txt"

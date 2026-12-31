@@ -1248,6 +1248,11 @@ pub fn has_lips(it: &Character) -> bool {
     !is_felt(it) && it.part(Slot::Hat).key != "ski_mask" && matches!(it.part(Slot::Face).key, "clean" | "scowl")
 }
 
+/// Whose lips are read from their voice, see `voice::lips`. For now only Skip's, as long as he wears no beard.
+pub fn reads_lips(it: &Character) -> bool {
+    cast::CAST[it.voice as usize % cast::CAST.len()].key == "skip" && has_lips(it)
+}
+
 /// All their limbs, their jaw and their lips, for whoever is looked at from close by. In a car they are `seated`.
 pub fn talker(it: &Character, seated: bool) -> ([Shape; JOINTS], Shape, Vec<[Shape; 2]>) {
     let kit = kitted(it, Need::All { seated }, true, !is_felt(it), has_fingers(it), (Shows::Open, 1.0), has_lips(it));

@@ -47,6 +47,8 @@ It is off until you turn it on. Then you hold a button to talk, unless you choos
 mark in the corner says so. The microphone is only open while somebody else is in your lobby, or on the settings page for voice.
 It is closed while another program is in front, also with "Just speak".
 Everybody in the lobby hears you, and in a match those the host chose: everyone, those nearby or nobody.
+While you listen, your own computer works out from the sound how the mouths of the others move. It keeps nothing of it, sends
+it nowhere, and knows no words. With voice effects off it doesn't do that.
 In Getaway all of the police hear the robber, and each other, also with "Nearby only". The mark says how many hear you. Neither the
 game nor the server records anything.
 

@@ -24,6 +24,7 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::{
     audio::{Ear, Packet},
     net::dial,
+    voice::lips::Lips,
 };
 
 const SILENCE: Duration = Duration::from_secs(7);
@@ -81,7 +82,7 @@ pub struct Line {
 }
 
 impl Line {
-    pub fn open(place: Place, mouth: Arc<Mouth>, ear: Option<Ear>, heard: Heard) -> Self {
+    pub fn open(place: Place, mouth: Arc<Mouth>, ear: Option<Ear>, heard: Heard, lips: Arc<Lips>) -> Self {
         let (stay, left) = unbounded_channel();
         let here = place.clone();
         std::thread::Builder::new()
@@ -89,7 +90,7 @@ impl Line {
             .spawn(move || {
                 let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
                 if let Ok(runtime) = runtime {
-                    runtime.block_on(keep(&here, &mouth, ear.as_ref(), &heard, left));
+                    runtime.block_on(keep(&here, &mouth, ear.as_ref(), &heard, &lips, left));
                 }
             })
             .expect("threads can be started");
@@ -97,13 +98,13 @@ impl Line {
     }
 }
 
-async fn keep(place: &Place, mouth: &Mouth, ear: Option<&Ear>, heard: &Heard, mut left: UnboundedReceiver<()>) {
+async fn keep(place: &Place, mouth: &Mouth, ear: Option<&Ear>, heard: &Heard, lips: &Lips, mut left: UnboundedReceiver<()>) {
     let talk = async {
         let mut pause = Duration::from_millis(500);
         loop {
             let began = Instant::now();
             // Whatever happened, the game's own connection is the one that tells.
-            let _ = converse(place, mouth, ear, heard).await;
+            let _ = converse(place, mouth, ear, heard, lips).await;
             mouth.connect(false);
             pause = if began.elapsed() > SILENCE { Duration::from_millis(500) } else { pause * 2 };
             sleep(pause.min(Duration::from_secs(8))).await;
@@ -115,7 +116,7 @@ async fn keep(place: &Place, mouth: &Mouth, ear: Option<&Ear>, heard: &Heard, mu
     }
 }
 
-async fn converse(place: &Place, mouth: &Mouth, ear: Option<&Ear>, heard: &Heard) -> Option<()> {
+async fn converse(place: &Place, mouth: &Mouth, ear: Option<&Ear>, heard: &Heard, lips: &Lips) -> Option<()> {
     let mut socket = dial(&place.server, "voice", MAX_VOICE).await.ok()?;
     let listen = Listen { code: place.code.clone(), token: place.token };
     socket.send(Message::Binary(protocol::encode_listen(&listen).into())).await.ok()?;
@@ -148,6 +149,7 @@ async fn converse(place: &Place, mouth: &Mouth, ear: Option<&Ear>, heard: &Heard
                         // Full only when nothing plays sound.
                         let _ = ear.lock().unwrap().push(Packet::new(frame));
                     }
+                    lips.hear(frame);
                     let mut heard = heard.lock().unwrap();
                     heard.retain(|h| h.0 != frame.from);
                     heard.push((frame.from, last));
