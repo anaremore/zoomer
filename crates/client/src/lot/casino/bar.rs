@@ -196,7 +196,7 @@ pub fn cage(m: &mut Shape) {
     it.rod(v(-w, 1.75, d - 0.3), v(w, 1.75, d - 0.3), 0.03, 5, BRASS);
     // Bags, each with the same sign on it, so that nobody mixes them up.
     for (i, x) in [-3.6f32, -2.9, -1.0, 1.1, 3.2, 3.8].into_iter().enumerate() {
-        it.lathe(v(x, 1.1, -d + 0.45), &[(0.24, 0.0), (0.3, 0.2), (0.22, 0.45), (0.08, 0.54), (0.15, 0.66), (0.0, 0.66)], 10, |_| [0xD9C08A, 0xC9A968][i % 2]);
+        money(&mut it, v(x, 1.1, -d + 0.45), i);
     }
     safe(&mut it, v(2.2, 2.05, -d + 0.16));
     // At the window where nobody is, and what the other one has to count.
@@ -217,6 +217,21 @@ pub fn cage(m: &mut Shape) {
     neon(&mut it, Face::Slab, "THE CAGE", v(0.0, 0.16 + 3.42, d + 0.26), 0.62, 4.6, GOLD);
     write(&mut it, Face::Road, "NO CHECKS, NO MULLIGANS", v(0.0, 3.08, d + 0.26), 0.24, 4.6, CREAM);
     m.add(&it, stand(CAGE.x, 0.0, CAGE.s, 0.0));
+}
+
+/// A bag that is tied at its neck, with a flag on it: the bank is a golf club after all.
+fn money(m: &mut Shape, at: Vec3, i: usize) {
+    let mut it = Shape::new();
+    let cloth = [0xE0C48C, 0xD2B078][i % 2];
+    // It sits on its bottom, and folds run up to where the cord pulls it together.
+    let rows: Vec<Vec<Vec3>> = [(0.20, 0.0, 0.0), (0.28, 0.05, 0.0), (0.31, 0.17, 0.0), (0.28, 0.31, 0.04), (0.18, 0.42, 0.10), (0.075, 0.49, 0.16), (0.085, 0.53, 0.18), (0.15, 0.62, 0.22), (0.13, 0.63, 0.22)]
+        .map(|(r, y, fold): (f32, f32, f32)| (0..=20).map(|k| (k % 20) as f32 / 20.0 * TAU).map(|a| r * (1.0 + fold * (a * 7.0).cos())).zip((0..=20).map(|k| (k % 20) as f32 / 20.0 * TAU)).map(|(r, a)| v(a.cos() * r, y, -a.sin() * r)).collect())
+        .into();
+    it.skin(&rows, |k, _| Some(if k == 7 { 0xA8854E } else { cloth }));
+    it.lathe(Vec3::ZERO, &[(0.085, 0.485), (0.098, 0.505), (0.085, 0.525)], 12, |_| CLAY);
+    it.lamplit(0.8);
+    signs::icon(&mut it, Icon::Flag, v(0.0, 0.215, 0.318), 0.27, (0x8A4632, 0x8A4632));
+    m.add(&it, Transform::from_translation(at).with_rotation(Quat::from_rotation_y((i as f32 * 2.3).sin() * 0.25)));
 }
 
 /// The door that everybody looks at. The wheel on it is from a cart.
@@ -324,25 +339,35 @@ pub fn trophies(m: &mut Shape) {
     for x in [-0.48, 0.48] {
         it.cube(v(x, 0.95, -0.02), v(0.05, 0.68, d - 0.12), WOOD);
     }
-    // The first cone that anybody here has met.
+    // The first cone that anybody here has met. All of these have a lamp to themselves.
     let c = v(0.0, 0.63, 0.02);
-    it.cube(c + Vec3::Y * 0.015, v(0.26, 0.03, 0.24), 0x3F3935);
-    it.lathe(c + Vec3::Y * 0.03, &[(0.10, 0.0), (0.072, 0.14), (0.048, 0.27), (0.022, 0.40), (0.0, 0.40)], 12, |i| if i == 1 { CREAM } else { 0xE0733C });
+    let mut won = Shape::new();
+    won.cube(c + Vec3::Y * 0.015, v(0.26, 0.03, 0.24), 0x3F3935);
+    won.lathe(c + Vec3::Y * 0.03, &[(0.10, 0.0), (0.072, 0.14), (0.048, 0.27), (0.022, 0.40), (0.0, 0.40)], 12, |i| if i == 1 { CREAM } else { 0xE0733C });
     let cup = |it: &mut Shape, at: Vec3, size: f32| {
-        it.lathe(at, &[(0.10, 0.0), (0.10, 0.07), (0.03, 0.10), (0.025, 0.2), (0.12, 0.30), (0.15, 0.46), (0.13, 0.46), (0.0, 0.34)].map(|(r, y)| (r * size, y * size)), 14, |i| if i == 0 { NIGHT } else { GOLD });
+        const SHINE: Rgb = 0xFFE29A;
+        let mut one = Shape::new();
+        one.cube(v(0.0, 0.035, 0.0), v(0.21, 0.07, 0.21), 0x4A2C24).cube(v(0.0, 0.035, 0.107), v(0.12, 0.035, 0.006), GOLD);
+        let side = [(0.080, 0.07), (0.078, 0.085), (0.035, 0.105), (0.022, 0.145), (0.036, 0.175), (0.022, 0.20), (0.055, 0.225), (0.115, 0.29), (0.138, 0.37), (0.140, 0.445), (0.155, 0.46), (0.150, 0.468), (0.130, 0.458), (0.0, 0.34)];
+        one.lathe(Vec3::ZERO, &side, 22, |i| if i == 10 || i == 3 { SHINE } else if i > 11 { 0xB07A2E } else { GOLD });
         for side in [-1.0f32, 1.0] {
-            let p = |x: f32, y: f32| at + v(side * x, y, 0.0) * size;
-            it.rod(p(0.13, 0.42), p(0.21, 0.39), 0.012, 5, GOLD).rod(p(0.21, 0.39), p(0.19, 0.29), 0.012, 5, GOLD).rod(p(0.19, 0.29), p(0.12, 0.29), 0.012, 5, GOLD);
+            let ear = [(0.125, 0.425), (0.205, 0.455), (0.235, 0.375), (0.175, 0.285), (0.108, 0.285)].map(|(x, y)| v(side * x, y, 0.0));
+            crate::lot::craft::pipe(&mut one, &crate::lot::craft::bow(&ear, 0.06), 0.011, 7, GOLD);
         }
+        // Where the light runs down it.
+        one.glowing().quad(v(-0.082, 0.31, 0.092), v(-0.064, 0.31, 0.100), v(-0.075, 0.435, 0.122), v(-0.098, 0.435, 0.106), 0xFFF3CC).lit();
+        it.add(&one, Transform::from_translation(at).with_scale(Vec3::splat(size)));
     };
-    cup(&mut it, v(-0.95, 0.60, 0.0), 1.25);
-    cup(&mut it, v(0.0, 1.345, 0.0), 1.3);
-    cup(&mut it, v(0.95, 0.60, 0.0), 0.7);
+    cup(&mut won, v(-0.95, 0.60, 0.0), 1.25);
+    cup(&mut won, v(0.0, 1.345, 0.0), 1.3);
+    cup(&mut won, v(0.95, 0.60, 0.0), 0.7);
     // An iron that met a cart, and a ball that lost.
-    it.rod(v(-1.05, 1.42, 0.02), v(-0.72, 1.62, 0.02), 0.014, 5, 0xC9D2D6).rod(v(-0.72, 1.62, 0.02), v(-0.45, 1.40, 0.02), 0.014, 5, 0xC9D2D6);
-    it.cube(v(-0.42, 1.40, 0.02), v(0.12, 0.09, 0.04), 0x9AA5AC);
-    it.lathe(v(0.85, 1.345, 0.0), &[(0.09, 0.0), (0.05, 0.05), (0.07, 0.09), (0.0, 0.08)], 10, |_| BRASS);
-    it.sphere(v(0.85, 1.50, 0.0), v(0.09, 0.07, 0.09), (7, 11), |_, _| 0xFBF4E4);
+    won.rod(v(-1.05, 1.42, 0.02), v(-0.72, 1.62, 0.02), 0.014, 5, 0xC9D2D6).rod(v(-0.72, 1.62, 0.02), v(-0.45, 1.40, 0.02), 0.014, 5, 0xC9D2D6);
+    won.cube(v(-0.42, 1.40, 0.02), v(0.12, 0.09, 0.04), 0x9AA5AC);
+    won.lathe(v(0.85, 1.345, 0.0), &[(0.09, 0.0), (0.05, 0.05), (0.07, 0.09), (0.0, 0.08)], 10, |_| BRASS);
+    won.sphere(v(0.85, 1.50, 0.0), v(0.09, 0.07, 0.09), (7, 11), |_, _| 0xFBF4E4);
+    won.lamplit(0.92);
+    it.add(&won, Transform::IDENTITY);
     for (x, y, big, small) in [(-0.95, 0.42, "LONGEST SLICE", "HIT ROOM 12"), (0.0, 0.42, "MOST IMPROVED", "NOBODY SO FAR"), (0.95, 0.42, "SECOND PLACE", "OF TWO")] {
         it.cube(v(x, y, d / 2.0 + 0.005), v(0.80, 0.26, 0.02), BRASS);
         write(&mut it, Face::Deco, big, v(x, y + 0.05, d / 2.0 + 0.02), 0.085, 0.7, NIGHT);

@@ -26,7 +26,7 @@ pub(super) mod logos;
 mod lounge;
 mod outside;
 mod paving;
-mod people;
+pub mod people;
 mod reels;
 mod room;
 mod shell;
@@ -94,7 +94,7 @@ pub fn build() -> Vec<Piece> {
 
 pub fn crowd() -> Vec<Vec<Seat>> {
     const WAYS: [Way; 7] = [Way::Any, Way::Film, Way::Nod, Way::Any, Way::Call, Way::Wave, Way::Fan];
-    let who = |i: i32| Character::bystander(i as u32 * 41 + 7013);
+    let who = |i: i32| folk::clad(i as usize + 7, &people::EVENING);
     let edge = meet::HALF + 1.0;
     let mut outside = Vec::new();
     for i in (0..26).filter(|i| i % 4 != 2) {
@@ -126,7 +126,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     // Beside the bill, not in front of it.
     near.push(Seat::new(who(75), stand(casino::VALET.x + 1.3, 0.0, casino::VALET.s + 0.9, PI), Way::Wave));
     // One walks and drives close by all of them, so that they only lose what their shape doesn't need.
-    vec![outside.into_iter().map(|it| it.simpler(0.015)).chain(near.into_iter().map(|it| it.simpler(0.008))).collect(), people::guests()]
+    vec![outside.into_iter().map(|it| it.simpler(0.015)).chain(near.into_iter().map(|it| it.simpler(0.008))).map(Seat::met).collect(), people::guests()]
 }
 
 /// What the sun sees of the room: its roof, its back and its sides, from both sides. It throws the shadow of everything in it.

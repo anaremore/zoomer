@@ -54,10 +54,15 @@ const OUTFITS: [&str; 21] = [
 
 /// The `i`th of them. Nobody comes twice before there are as many as heads times outfits.
 pub fn folk(i: usize) -> Character {
+    clad(i, &OUTFITS)
+}
+
+/// The same heads in the clothes of some other place.
+pub fn clad(i: usize, outfits: &[&str]) -> Character {
     let head = HEADS[i % HEADS.len()];
     // The voice only says how they look at the world.
     let voice = super::cast::CAST[(i * 3 + 1) % super::cast::CAST.len()].key;
-    let it = Character::from_text(&format!("voice={voice}; {head}; {}", OUTFITS[i % OUTFITS.len()]));
+    let it = Character::from_text(&format!("voice={voice}; {head}; {}", outfits[i % outfits.len()]));
     if voice == "doug" { it.one_of_many() } else { it }
 }
 
@@ -69,7 +74,7 @@ mod tests {
     /// A word that nobody knows would quietly become something else.
     #[test]
     fn everybody_has_on_what_is_written_there() {
-        for piece in HEADS.iter().chain(&OUTFITS).flat_map(|it| it.split(';')) {
+        for piece in HEADS.iter().chain(&OUTFITS).chain(&crate::lot::STAFF).chain(&crate::lot::casino::people::STAFF).chain(&crate::lot::casino::people::EVENING).flat_map(|it| it.split(';')) {
             let (slot, value) = piece.trim().split_once('=').unwrap();
             let text = Character::from_text(piece).to_text();
             let there = text.split(';').map(str::trim).find_map(|p| p.strip_prefix(slot)?.strip_prefix('=')).unwrap_or_else(|| panic!("{slot}"));

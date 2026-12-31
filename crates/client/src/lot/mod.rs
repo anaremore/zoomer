@@ -36,6 +36,9 @@ pub mod shops;
 mod staff;
 mod stage;
 mod truck;
+mod wares;
+#[cfg(test)]
+pub use staff::LOOKS as STAFF;
 mod wing;
 pub mod yard;
 

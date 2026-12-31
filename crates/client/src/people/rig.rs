@@ -745,7 +745,15 @@ pub fn limbs_near(it: &Character, holds: bool) -> (Frame, [crate::art::Shape; JO
 
 /// Somebody who won't move, as one shape.
 pub fn figure(it: &Character, pose: &Pose) -> crate::art::Shape {
-    let (frame, limbs) = limbs(it);
+    put_together(limbs(it), pose)
+}
+
+/// The same for whoever one can stand beside.
+pub fn figure_near(it: &Character, pose: &Pose) -> crate::art::Shape {
+    put_together(limbs_near(it, false), pose)
+}
+
+fn put_together((frame, limbs): (Frame, [crate::art::Shape; JOINTS]), pose: &Pose) -> crate::art::Shape {
     let mut all = crate::art::Shape::new();
     for (limb, place) in limbs.iter().zip(pose.places(&frame)) {
         all.add(limb, place);

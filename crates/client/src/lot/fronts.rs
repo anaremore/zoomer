@@ -3,7 +3,7 @@
 
 use super::{craft::*, *};
 use crate::{
-    rough::rooms::{Pane, inside, someone},
+    rough::rooms::{Pane, inside},
     scene::{CHROME, DARK},
     signs::{self, Ad, Corner, Icon},
 };
@@ -267,7 +267,7 @@ fn store(m: &mut Shape, bays: [Pane; 3], shop: Pane) {
         }
         m.cube(v(x + 1.1, 0.66, -1.9), v(1.5, 1.0, 0.55), 0x8C5848);
         m.cube(v(x + 1.1, 1.19, -1.9), v(1.62, 0.07, 0.66), CREAM);
-        someone(m, v(x + 1.2, STEP, -2.35));
+        staff::tailor(m, v(x + 1.2, STEP, -2.35));
     });
     m.add(&room, Transform::from_xyz(0.0, 0.0, -0.2));
     entry(m, shop, MULBERRY);
@@ -280,8 +280,10 @@ const ARGYLE: [Rgb; 3] = [0x3E6E8C, 0xF1D9B8, 0xD9902E];
 
 /// What hangs on a rail, from the side.
 fn hanger(m: &mut Shape, at: Vec3, color: Rgb) {
-    m.cube(at - Vec3::Y * 0.50, v(0.17, 0.80, 0.42), color);
-    m.cube(at - Vec3::Y * 0.05, v(0.03, 0.12, 0.03), CHROME);
+    // Shoulders that slope, so that it hangs.
+    m.block_at(at.x, (at.y - 0.92, at.y - 0.20), (0.075, at.z - 0.22, at.z + 0.22), (0.070, at.z - 0.21, at.z + 0.21), color);
+    m.block_at(at.x, (at.y - 0.20, at.y - 0.09), (0.070, at.z - 0.21, at.z + 0.21), (0.030, at.z - 0.06, at.z + 0.06), color);
+    m.rod(at - Vec3::Y * 0.10, at, 0.010, 5, CHROME);
 }
 
 /// One of the three windows: what gentlemen wear, what fathers buy, and what is folded.
@@ -314,20 +316,14 @@ fn window(m: &mut Shape, which: usize, x: f32) {
             for (i, dx) in [-2.3, -1.52, -0.74].into_iter().enumerate() {
                 for k in 0..4 {
                     let color = [CREAM, 0x5C8FB8, 0xE0B074, 0x8C5F86, 0x7FA890][(i * 2 + k) % 5];
-                    m.cube(v(x + dx, FLOOR + 0.945 + k as f32 * 0.115, -0.85), v(0.60, 0.10, 0.62), color);
-                    m.cube(v(x + dx, FLOOR + 0.955 + k as f32 * 0.115, -0.53), v(0.20, 0.07, 0.03), signs::fade(color, DARK, 0.25));
+                    wares::shirt(m, v(x + dx, FLOOR + 0.885 + k as f32 * 0.112, -0.85), color, k == 3);
                 }
             }
             // Ties on a rail, all of them loud enough.
             m.rod(v(x + 0.35, 2.92, -1.2), v(x + 3.0, 2.92, -1.2), 0.03, 6, CHROME);
             for i in 0..5 {
-                let (at, color) = (x + 0.62 + i as f32 * 0.52, [0x5C8FB8, 0xD9902E, 0x7A4872, TEAL, 0x4A5E8C][i]);
-                let tie = dots(&[(-0.05, 0.0), (-0.17, -1.22), (0.0, -1.42), (0.17, -1.22), (0.05, 0.0), (0.09, 0.16), (-0.09, 0.16)]);
-                plate(m, &[tie.iter().map(|p| *p + Vec2::new(at, 2.72)).collect()], (-1.2, -1.15), (color, color), false);
-                for k in 0..3 {
-                    let (y, w) = (2.42 - k as f32 * 0.36, 0.07 + k as f32 * 0.022);
-                    m.quad(v(at - w, y - 0.12, -1.13), v(at + w, y + 0.02, -1.13), v(at + w, y + 0.12, -1.13), v(at - w, y - 0.02, -1.13), CREAM);
-                }
+                let (color, stripe) = [(0x5C8FB8, CREAM), (0xD9902E, 0x7A4872), (0x7A4872, 0xE0B074), (TEAL, CREAM), (0x4A5E8C, 0xD9902E)][i];
+                wares::tie(m, v(x + 0.62 + i as f32 * 0.52, 2.70, -1.17), color, stripe);
             }
         }
     }
@@ -460,10 +456,10 @@ fn inner_hall(m: &mut Shape, pane: Pane) {
         }
         fountain(m, v(0.0, STEP, -1.75));
         // Those who are still in there.
-        someone(m, v(-4.9, UP, -3.9));
-        someone(m, v(0.7, UP, -3.8));
-        someone(m, v(4.3, 1.92, -2.9));
-        someone(m, v(-2.2, STEP, -3.6));
+        staff::guard(m, v(0.7, UP, -3.8));
+        for (i, at, turn) in [(24, v(-4.9, UP, -3.9), PI - 0.3), (47, v(4.3, 1.92, -2.9), -FRAC_PI_2), (152, v(-2.2, STEP, -2.9), PI + 0.5)] {
+            staff::guest(m, i, at, turn, |p, _| _ = p.arm(1.0, 0.6, 0.15, 1.1));
+        }
     });
     // Rows of lamps under its ceiling.
     room.glowing();
@@ -647,15 +643,13 @@ fn foyer(m: &mut Shape) {
         m.cube(at + v(x, 0.58, z), v(0.07, 0.9, 0.07), 0xC9573C);
     }
     m.cube(at + v(0.0, 0.58, -0.26), v(1.2, 0.9, 0.05), 0xFFE2A0);
-    for k in 0..9 {
-        let r = |i: i32| rand(k, i + 60);
-        m.blob(at + v((r(1) - 0.5) * 0.85, 0.26 + r(2) * 0.16, (r(3) - 0.5) * 0.3), Vec3::splat(0.17), 0.5, k, 0xF6DE9A);
-    }
+    wares::corn(m, at + v(0.12, 0.17, 0.02), 0.36, 40);
+    wares::corn(m, at + v(-0.22, 0.17, 0.0), 0.28, 22);
     m.lathe(at + Vec3::Y * 0.72, &[(0.12, 0.0), (0.20, 0.04), (0.20, 0.22), (0.0, 0.24)], 10, |_| CHROME);
     for k in 0..4 {
-        m.lathe(v(0.6 + k as f32 * 0.34, STEP + 1.08, z), &[(0.10, 0.0), (0.14, 0.34), (0.0, 0.34)], 9, |i| if i == 0 { CREAM } else { 0xF6DE9A });
+        wares::popcorn(m, v(0.55 + k as f32 * 0.36, STEP + 1.08, z), 0.32);
     }
-    someone(m, v(2.4, STEP, z - 0.55));
+    staff::popcorn(m, v(2.4, STEP + 0.24, z - 0.62));
     // To the screens, on both sides of the counter.
     for side in [-1.0f32, 1.0] {
         let at = v(side * 4.75, STEP, -5.36);

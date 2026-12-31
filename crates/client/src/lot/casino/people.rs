@@ -15,8 +15,41 @@ fn towards((x, s): (f32, f32), y: f32, (tx, ts): (f32, f32)) -> Transform {
 }
 
 /// What everybody wears who works here.
-fn uniform(rest: &str) -> Character {
-    Character::from_text(&format!("top=tuxedo:pine/cream; bottoms=chinos:ink/ink; shoes=boots:black/amber; {rest}"))
+const UNIFORM: &str = "top=tuxedo:pine/cream; bottoms=chinos:ink/ink; shoes=boots:black/amber";
+
+/// Who is in it, and one who wears another: they look after the cage.
+pub const STAFF: [&str; 6] = [
+    "body=tall; skin=plain:honey; hair=curls:ink; face=handlebar:ink; shape=long; eyes=easy:brown",
+    "body=regular; skin=freckles:porcelain; hair=ponytail:rust; shape=heart; eyes=lashes:green; hat=paper:cream/teal",
+    "body=regular; skin=plain:espresso; hair=short:silver; shape=weathered; eyes=squint:dark; hat=visor:teal/amber; glasses=round:black",
+    "body=tall; skin=plain:copper; hair=pompadour:ink; face=moustache:ink; shape=jaw; eyes=sleepy:brown",
+    "body=compact; skin=plain:umber; hair=afro:ink; shape=round; eyes=smiling:dark; glasses=round:black",
+    "body=broad; skin=plain:chestnut; hair=bald; face=beard:ink; shape=square; eyes=squint:brown; hat=peaked:pine/amber; top=uniform:pine/amber; bottoms=uniform:ink/amber; shoes=boots:black/ink",
+];
+
+/// What one puts on to lose money in: something with a collar, or something that looks as if it brought luck last time.
+pub const EVENING: [&str; 17] = [
+    "top=tuxedo:ink/cream; bottoms=chinos:ink/ink; shoes=golf:black/cream",
+    "top=hawaiian:teal/amber; bottoms=chinos:cream/tan; shoes=sandals:brown/cream",
+    "hat=flat_cap:brown/tan; top=argyle:rust/cream; bottoms=chinos:brown/ink; shoes=golf:cream/brown",
+    "glasses=aviators:ink/amber; top=polo:amber/navy; bottoms=chinos:navy/ink; shoes=trainers:navy/cream",
+    "top=tuxedo:plum/cream; bottoms=chinos:charcoal/ink; shoes=golf:plum/cream",
+    "hat=bucket:cream/teal; top=hawaiian:navy/amber/sunset; bottoms=shorts:cream/tan; shoes=trainers:cream/navy",
+    "top=leather:brown/cream; bottoms=chinos:navy/ink; shoes=boots:tan/ink",
+    "top=polo:teal/cream; bottoms=chinos:stone/brown; shoes=trainers:teal/cream",
+    "glasses=huge:amber/teal; top=argyle:pine/amber; bottoms=chinos:tan/brown; shoes=golf:brown/cream",
+    "top=tuxedo:navy/cream; bottoms=chinos:navy/ink; shoes=golf:black/cream",
+    "top=tee:charcoal; bottoms=chinos:tan/brown; shoes=boots:brown/ink",
+    "hat=visor:amber/navy; top=polo:rust/cream; bottoms=chinos:charcoal/ink; shoes=trainers:cream/rust",
+    "glasses=clear:frost; top=argyle:plum/cream/plain; bottoms=chinos:ink/ink; shoes=golf:plum/cream",
+    "top=hawaiian:ink/lilac; bottoms=chinos:cream/tan; shoes=sandals:tan/navy",
+    "hat=top_hat:ink/plum; top=tuxedo:charcoal/cream; bottoms=chinos:charcoal/ink; shoes=golf:black/cream",
+    "top=polo:navy/cream/chest_band; bottoms=chinos:tan/brown; shoes=trainers:navy/cream",
+    "top=leather:cherry/cream; bottoms=chinos:ink/ink; shoes=boots:black/ink",
+];
+
+fn uniform(which: usize) -> Character {
+    Character::from_text(&format!("{UNIFORM}; {}", STAFF[which]))
 }
 
 /// Drinks on a tray, for a hand that is held up: there everything stands on its head.
@@ -31,7 +64,7 @@ fn drinks() -> Shape {
 }
 
 pub fn guests() -> Vec<Seat> {
-    let who = |i: i32| Character::bystander(i as u32 * 53 + 9011);
+    let who = |i: i32| folk::clad(i as usize, &EVENING);
     let mut all = Vec::new();
     for (k, i) in TAKEN.into_iter().enumerate() {
         all.push(Seat::new(who(k as i32), reels::place(i) * Transform::from_xyz(0.0, 0.62, SEAT), Way::Play));
@@ -91,31 +124,33 @@ pub fn guests() -> Vec<Seat> {
     on(71, (CUPS.x + 0.85, CUPS.s - 1.75), (CUPS.x, CUPS.s), Way::Nod, Holds::Nothing);
     on(72, (BAR.x + BAR.half_width + 0.62, BAR.s - 0.35), (BAR.x + 5.0, BAR.s - 1.1), Way::Any, Holds::Cup);
     // THERE IS NO GOLF IN HERE, says the sign.
-    let golfer = Character::from_text("body=round; skin=rosy:peach; hair=horseshoe:brown; face=moustache:brown; top=argyle:plum/amber; bottoms=checks:amber/plum; shoes=golf:cream/brown; gloves=golf:cream");
+    let golfer = Character::from_text("body=round; skin=rosy:peach; hair=horseshoe:brown; face=moustache:brown; shape=round; eyes=awake:blue; top=argyle:plum/amber; bottoms=checks:amber/plum; shoes=golf:cream/brown; gloves=golf:cream");
     all.push(Seat::new(golfer, stand(PUTTS.0, 0.02, PUTTS.1 - 0.52, 0.0), Way::Putt));
     staff_about(&mut all);
     // One stands right beside them: only what their shape doesn't need goes.
-    all.into_iter().map(|it| it.simpler(0.002).indoors()).collect()
+    all.into_iter().map(|it| it.simpler(0.002).indoors().met()).collect()
 }
 
 /// Those who work here, but don't deal.
 fn staff_about(all: &mut Vec<Seat>) {
     // On a step, as the counter is high. So is the opinion of the one behind it.
-    let keeper = uniform("body=tall; skin=plain:honey; hair=curls:ink; face=handlebar:ink; gloves=none");
+    let keeper = uniform(0);
     let (mut glass, mut cloth) = (Shape::new(), Shape::new());
     glass.lathe(v(0.0, -0.20, -0.02), &[(0.030, 0.0), (0.045, 0.14), (0.0, 0.13)], 9, |_| 0xBFE8E0);
     cloth.block((-0.20, -0.06), (0.075, -0.05, 0.05), (0.04, -0.03, 0.03), CREAM);
     all.push(Seat::new(keeper, stand(BAR.x + 0.95, 0.18, BAR.s + 1.35, PI), Way::Polish).wearing(Joint::HandL, glass).wearing(Joint::HandR, cloth));
-    let second = uniform("body=regular; skin=freckles:porcelain; hair=ponytail:rust; hat=paper:cream/teal");
+    let second = uniform(1);
     all.push(Seat::new(second, stand(BAR.x - 4.6, 0.18, BAR.s + 1.4, PI + 0.35), Way::Any).with(Holds::Cup));
-    let clerk = uniform("body=regular; skin=plain:espresso; hair=short:silver; hat=visor:teal/amber; glasses=round:black");
+    let clerk = uniform(2);
     all.push(Seat::new(clerk, stand(CAGE.x - 2.2, 0.32, CAGE.s + 0.15, PI), Way::Nod));
-    for (x, s, turn, rest) in [
+    // Whoever wants to know what is in the bags has to go past this one.
+    all.push(Seat::new(Character::from_text(STAFF[5]), stand(CAGE.x - CAGE.half_width - 0.60, 0.035, CAGE.s - 1.05, PI - 0.35), Way::Nod));
+    for (x, s, turn, which) in [
         // One beside the column at the bar, the other at the end of the bricks.
-        (-7.95, -79.75, 2.3, "body=tall; skin=plain:copper; hair=short:black; face=moustache:black"),
-        (-18.15, -97.3, 0.6, "body=compact; skin=plain:umber; hair=curls:black; glasses=round:black"),
+        (-7.95, -79.75, 2.3, 3),
+        (-18.15, -97.3, 0.6, 4),
     ] {
-        all.push(Seat::new(uniform(rest), stand(x, 0.02, s, turn), Way::Serve).wearing(Joint::HandR, drinks()));
+        all.push(Seat::new(uniform(which), stand(x, 0.02, s, turn), Way::Serve).wearing(Joint::HandR, drinks()));
     }
 }
 
@@ -181,8 +216,8 @@ const DEALERS: [(f32, f32); 2] = [(TABLE.x, -87.92), (POKER.x, -88.32)];
 
 pub fn staff(commands: &mut Commands, ink: &Handle<Ink>, tag: &Ground) {
     let looks = [
-        "body=tall; skin=plain:umber; hair=horseshoe:silver; face=moustache:silver; hat=visor:teal/amber; glasses=monocle:amber; top=tuxedo:ink/teal; bottoms=chinos:ink/ink; shoes=boots:black/amber; gloves=driving:cream",
-        "body=regular; skin=freckles:peach; hair=ponytail:rust; hat=visor:amber/teal; glasses=round:black; top=tuxedo:plum/cream; bottoms=chinos:ink/ink; shoes=boots:black/amber",
+        "body=tall; skin=plain:umber; hair=horseshoe:silver; face=moustache:silver; shape=weathered; eyes=easy:dark; hat=visor:teal/amber; glasses=monocle:amber; top=tuxedo:ink/teal; bottoms=chinos:ink/ink; shoes=boots:black/amber; gloves=driving:cream",
+        "body=regular; skin=freckles:peach; hair=ponytail:rust; shape=heart; eyes=lashes:green; hat=visor:amber/teal; glasses=round:black; top=tuxedo:plum/cream; bottoms=chinos:ink/ink; shoes=boots:black/amber",
     ];
     for (i, look) in looks.into_iter().enumerate() {
         let (x, s) = DEALERS[i];

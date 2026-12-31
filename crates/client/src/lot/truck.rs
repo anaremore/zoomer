@@ -286,7 +286,7 @@ fn kitchen(m: &mut Shape) {
 fn cook() -> Shape {
     let mut pose = rig::Pose::default();
     pose.arm(-1.0, 0.75, 0.35, 0.75).arm(1.0, 0.95, 0.3, 0.55);
-    let mut it = crate::crowd::eased(&rig::figure(&cast::look(3), &pose), 0.012);
+    let mut it = crate::crowd::eased(&rig::figure_near(&cast::look(3), &pose), 0.003);
     it.take(|f| f.at.iter().all(|p| p.y < 0.98));
     it
 }
