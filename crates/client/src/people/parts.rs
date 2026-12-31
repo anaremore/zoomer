@@ -302,6 +302,9 @@ static HAIR: [Part; 16] = [
         if kit.low {
             tail = [(-0.12, 0.012, 0.012, 0.165), (-0.04, 0.042, 0.036, 0.175), (0.08, 0.046, 0.038, 0.160), (0.15, 0.02, 0.03, 0.125)];
         }
+        if kit.seated {
+            tail = tail.map(|(y, wide, thick, z)| (y, wide, thick * 0.7, z - 0.05));
+        }
         loft(kit.head(), &tail, 7, |_, _| color);
     }),
     part("mullet", "Mullet", ["blond", ""], |kit, color, _| {
@@ -1006,6 +1009,8 @@ pub struct Kit {
     pub low: bool,
     /// It has no top, but a band that presses the hair down.
     pub band: bool,
+    /// Something is right behind their head, so long hair hangs down close to the neck.
+    pub seated: bool,
     /// They wear a false nose over their own.
     pub masked: bool,
     /// Which hands have gloves on.
@@ -1040,7 +1045,7 @@ pub fn frame(it: &Character) -> Frame {
 
 /// That, and a shape for every joint.
 pub fn build(it: &Character) -> (Frame, [Shape; JOINTS]) {
-    whole(drawn(it, Need::All, false, is_king(it), always(it), (Shows::Open, 1.0)))
+    whole(drawn(it, Need::All { seated: false }, false, is_king(it), always(it), (Shows::Open, 1.0)))
 }
 
 /// The same for those who are looked at from close by: with fingers, and with a face that has everything.
@@ -1051,7 +1056,13 @@ pub fn handy(it: &Character) -> (Frame, [Shape; JOINTS]) {
 
 /// That with the jaw apart, for whoever may talk.
 pub fn speaking(it: &Character) -> (Frame, [Shape; JOINTS], Shape) {
-    drawn(it, Need::All, true, !is_felt(it), has_fingers(it), (Shows::Open, 1.0))
+    drawn(it, Need::All { seated: false }, true, !is_felt(it), has_fingers(it), (Shows::Open, 1.0))
+}
+
+/// The same for whoever sits in a seat, seen from so close by or not.
+pub fn seated(it: &Character, near: bool) -> (Frame, [Shape; JOINTS], Shape) {
+    let (fine, fingers) = if near { (!is_felt(it), has_fingers(it)) } else { (is_king(it), always(it)) };
+    drawn(it, Need::All { seated: true }, near, fine, fingers, (Shows::Open, 1.0))
 }
 
 /// The same for whoever looks down at themselves, without the head they never see.
@@ -1111,10 +1122,16 @@ const MOODS: [f32; cast::CAST.len()] = [0.8, 1.0, 1.0, 0.5, 0.5, 0.8, 0.5];
 /// How much of somebody is needed. What isn't may be there or not.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Need {
-    All,
+    All { seated: bool },
     /// All but the head.
     Below,
     Hands,
+}
+
+impl Need {
+    fn head(self) -> bool {
+        matches!(self, Need::All { .. })
+    }
 }
 
 /// `near` is for whoever one looks at from close by: their clothes are those of `clothes`.
@@ -1135,6 +1152,7 @@ fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (sho
         tucked: it.part(Slot::Hat).cover == Cover::All,
         low: it.part(Slot::Hat).key == "beanie",
         band: it.part(Slot::Hat).key == "visor",
+        seated: need == Need::All { seated: true },
         masked: it.part(Slot::Glasses).key == "disguise",
         gloved: it.part(Slot::Gloves).cover,
         fine,
@@ -1151,7 +1169,7 @@ fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (sho
     let face = it.part(Slot::Face).key;
     let brow = (face != "scowl").then(|| it.paint(Slot::Hair, 0));
     if fine {
-        if need == Need::All {
+        if need.head() {
             heads::head(&mut kit, matches!(face, "beard" | "curly"));
         }
         fine::limbs(&mut kit, near && clothes::covers_legs(it));
@@ -1160,7 +1178,7 @@ fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (sho
     } else {
         kit.bare();
     }
-    if let Some(color) = brow.filter(|_| !felt && need == Need::All).map(|color| dim(color, 0.8)) {
+    if let Some(color) = brow.filter(|_| !felt && need.head()).map(|color| dim(color, 0.8)) {
         if fine {
             heads::brows(&mut kit, color);
         } else {
@@ -1171,7 +1189,7 @@ fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (sho
         }
     }
     for slot in Slot::ALL.into_iter().filter(|&slot| match need {
-        Need::All => true,
+        Need::All { .. } => true,
         Need::Below => !matches!(slot, Slot::Hair | Slot::Face | Slot::Hat | Slot::Glasses),
         Need::Hands => slot == Slot::Gloves,
     }) {
@@ -1191,7 +1209,7 @@ fn drawn(it: &Character, need: Need, near: bool, fine: bool, fingers: bool, (sho
     if fine {
         let hands = ARMS.map(|arm| arm.2 as usize);
         let needed = |i: usize| match need {
-            Need::All => true,
+            Need::All { .. } => true,
             Need::Below => i != Joint::Head as usize,
             Need::Hands => hands.contains(&i),
         };
@@ -1674,14 +1692,14 @@ mod tests {
                 let mut it = cast::look(0);
                 it.wear_part(slot, part);
                 let all = [false, true].map(|near| {
-                    let mut kit = whole(drawn(&it, Need::All, near, near, has_fingers(&it), (Shows::Open, 1.0)));
+                    let mut kit = whole(drawn(&it, Need::All { seated: false }, near, near, has_fingers(&it), (Shows::Open, 1.0)));
                     kit.1[Joint::Head as usize] = Shape::new();
                     count(kit)
                 });
                 println!("  {slot:?} {}: {} {}", slot.parts()[part as usize].key, all[0], all[1]);
                 for _ in 1..it.styles(slot).len() {
                     it.step_style(slot, 1);
-                    let mut kit = whole(drawn(&it, Need::All, true, true, has_fingers(&it), (Shows::Open, 1.0)));
+                    let mut kit = whole(drawn(&it, Need::All { seated: false }, true, true, has_fingers(&it), (Shows::Open, 1.0)));
                     kit.1[Joint::Head as usize] = Shape::new();
                     println!("    {}: {}", it.style(slot).map_or("", |s| s.0), count(kit));
                 }

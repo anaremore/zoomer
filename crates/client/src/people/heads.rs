@@ -994,6 +994,9 @@ pub fn ponytail(kit: &mut Kit, color: Rgb) {
     combed(kit, color);
     let (down, back) = if kit.low { (-0.095, 0.0) } else if kit.tucked { (-0.045, 0.0) } else { (0.0, 0.004) };
     let tail = [(0.274, 0.138, 0.018, 0.018), (0.262, 0.176, 0.034, 0.030), (0.200, 0.212, 0.047, 0.038), (0.090, 0.216, 0.049, 0.038), (-0.010, 0.196, 0.036, 0.028), (-0.062, 0.184, 0.008, 0.008)];
+    // With a seat behind it, it can't stand out.
+    let close = [(0.274, 0.138, 0.018, 0.018), (0.258, 0.166, 0.034, 0.026), (0.200, 0.176, 0.047, 0.029), (0.110, 0.164, 0.050, 0.030), (0.030, 0.140, 0.040, 0.026), (-0.020, 0.124, 0.008, 0.008)];
+    let tail = if kit.seated { close.map(|(y, z, wide, thick)| ((y + 0.020) * (0.294 + down) / 0.294 - 0.020 - down, z, wide, thick)) } else { tail };
     let m = kit.head();
     tress(m, &tail.map(|(y, z, wide, thick)| (v(0.0, y + down, z + back), wide * 0.92, thick * 0.92)), Vec3::Z, 10, dim(color, 0.80));
     for (i, x) in [-0.62, 0.0, 0.62].into_iter().enumerate() {

@@ -136,7 +136,7 @@ pub fn build(cabin: Cabin, paint: Rgb, within: bool, driver: &Weight) -> Shape {
             for side in [-0.05, 0.05] {
                 m.rod(Vec3::new(x + side, shoulder - 0.02, back), Vec3::new(x + side, shoulder + 0.06, back), 0.008, 4, shade(shell, 1.9));
             }
-            m.block_at(x, (shoulder + 0.045, shoulder + 0.17), (0.11 * s, back - 0.05, back + 0.04), (0.09 * s, back - 0.03, back + 0.04), cover);
+            m.block_at(x, (shoulder + 0.045, shoulder + 0.17), (0.11 * s, back - 0.02, back + 0.06), (0.09 * s, back, back + 0.06), cover);
         }
     }
     if let Some(hollow) = garage::hollow(cabin) {

@@ -481,11 +481,19 @@ struct Jaw(Entity, f32);
 #[derive(Component)]
 pub struct Limb(pub Entity, pub Joint);
 
+/// What there is around the head of whoever drives.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Room {
+    Under(f32),
+    Open,
+}
+
 /// What is to be made of somebody.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Order {
-    /// All their limbs, their jaw, and what moves on their glasses. In a car there is so much room above the chin.
-    Whole { near: bool, indoors: Option<f32> },
+    /// All their limbs, their jaw, and what moves on their glasses. In a car there is so much room above the chin, and on a bike
+    /// nothing is behind the head.
+    Whole { near: bool, indoors: Option<Room> },
     /// Their hands with fingers, for all that they show, and how closely those go around what they hold.
     Hands { snug: f32 },
 }
@@ -506,13 +514,15 @@ impl Order {
                 return hands.map(|mut hand| std::mem::take(hand.brighten())).collect();
             }
         };
-        let (_, mut limbs, jaw) = if near {
+        let (_, mut limbs, jaw) = if matches!(indoors, Some(Room::Under(_))) {
+            parts::seated(it, near)
+        } else if near {
             parts::speaking(it)
         } else {
             let (frame, limbs) = parts::build(it);
             (frame, limbs, Shape::new())
         };
-        if let Some(room) = indoors {
+        if let Some(Room::Under(room)) = indoors {
             let head = &mut limbs[Head as usize];
             // A tall hat keeps its shape and ends at the roof, as if the rest of it went on in there.
             if head.bounds().1.y > room {
@@ -631,7 +641,7 @@ pub fn spawn<M: Material>(
     parent: Entity,
     layer: usize,
     pose: Option<Pose>,
-    indoors: Option<f32>,
+    indoors: Option<Room>,
     near: bool,
 ) -> Entity {
     let frame = parts::frame(it);
