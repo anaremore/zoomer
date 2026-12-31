@@ -369,7 +369,7 @@ pub fn cabin(cabin: impl Into<Cabin>, paint: Rgb, driver: &seat::Weight) -> Shap
 /// Where a round body is slimmer than the hole on top of it: lines (x, y) up its right side, and nothing may be further out.
 fn slim(kind: CarKind) -> &'static [((f32, f32), (f32, f32))] {
     match kind {
-        CarKind::Albatross => &[((0.35, 0.17), (0.40, 0.235))],
+        CarKind::Albatross => &[((0.33, 0.17), (0.38, 0.235))],
         CarKind::Bogetta => &[((0.13, 0.18), (0.275, 0.24)), ((0.275, 0.585), (0.235, 0.645))],
         _ => &[],
     }
@@ -393,8 +393,16 @@ pub fn looked_into_by_doors(cabin: Cabin, paint: Rgb, driver: &seat::Weight, par
     let under = hollow(cabin).map_or(0.0, |(w, front, back)| {
         cabin.metal().faces().flat_map(|f| f.at).filter(|p| p.x.abs() < w - 0.0035 + 0.1 && (front..back).contains(&p.z)).map(|p| p.y).fold(f32::MAX, f32::min) + 0.012
     });
-    // Skirts hang lower than that.
-    let under = under.max(fleet::hull(kind).map_or(0.0, |h| h.sill + 0.022));
+    // Skirts hang lower than that, and so does what is bolted below the floor.
+    let hull = match kind {
+        _ if matches!(cabin.make, Make::Crew | Make::Lowrider(_)) => None,
+        CarKind::Taxi | CarKind::Sedan => Some(&bodywork::SALOON),
+        CarKind::Van => Some(&bodywork::VAN),
+        CarKind::Woodie => Some(&rides::WAGON),
+        CarKind::ShotCaller => Some(&legends::caller::HULL),
+        _ => fleet::hull(kind),
+    };
+    let under = under.max(hull.map_or(0.0, |h| h.sill + 0.022));
     let mut m = within_the_metal(cabin, &inside, dashboard, under);
     // Where a hood ends at the windshield, a needle does, too.
     let eye = fit(kind).eye;

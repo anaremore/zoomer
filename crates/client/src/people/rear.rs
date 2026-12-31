@@ -33,7 +33,7 @@ pub(super) fn floor(cabin: Cabin) -> f32 {
         // One sits on top of the front wheels.
         CarKind::Van | CarKind::IceCream => 0.80,
         CarKind::Albatross => 0.08,
-        CarKind::Bogetta => 0.17,
+        CarKind::Bogetta => 0.195,
         _ => fleet::hull(kind).map_or(0.24, |h| h.sill) + 0.03,
     };
     seat::room(kind).floor.clamp(eye - 1.0, eye - 0.92).max(least)

@@ -20,7 +20,7 @@ use crate::{
     cabins::Cabin,
     epic::{self, doll::{Cast, Feel}},
     garage, palace,
-    people::{Character, Slot, cast, parts, rig, seat},
+    people::{Character, Slot, cast, parts, rear, rig, seat},
     plate::Plate,
     rides, scene,
     rough::crew,
@@ -970,6 +970,41 @@ fn no_inside_comes_through_the_metal() {
         }
         all
     }
+    every_cabin(tell);
+}
+
+/// Below a car that lies on its roof there is only its floor: neither the cabin nor a pedal comes through that.
+#[test]
+#[ignore = "a tool"]
+fn nothing_comes_through_the_floor() {
+    fn tell(name: &str, cabin: Cabin, body: &Shape) -> usize {
+        let mut inside = Shape::new();
+        inside.add(&garage::looked_into(cabin, cabin.paint, &seat::lap(cabin, &Character::default()).0.weight()), cabin.frame());
+        for (which, down) in [(0, 0.0), (0, 1.0), (1, 0.0), (1, 1.0)] {
+            inside.add(&rear::pedal(cabin, which), cabin.frame() * rear::pressed(cabin, which, down));
+        }
+        let metal = faces(body);
+        let mut done = std::collections::HashSet::new();
+        let mut found: Option<(Vec3, Vec3, usize)> = None;
+        for f in inside.faces() {
+            let [a, b, c] = f.at;
+            let n = ((a.distance(b).max(b.distance(c)).max(c.distance(a)) / 0.03).ceil() as usize).max(1);
+            for p in (0..=n).flat_map(|i| (0..=n - i).map(move |j| a + (b - a) * (i as f32 / n as f32) + (c - a) * (j as f32 / n as f32))) {
+                if done.insert((p / 0.02).round().as_ivec3()) && open(&metal, p + Vec3::new(0.0013, -0.001, 0.0011), Vec3::NEG_Y, 9.0) {
+                    let it = found.get_or_insert((p, p, 0));
+                    *it = (it.0.min(p), it.1.max(p), it.2 + 1);
+                }
+            }
+        }
+        if let Some((low, high, n)) = found {
+            println!("{name}: at {low:.3} to {high:.3}, {n} points");
+        }
+        found.map_or(0, |f| f.2)
+    }
+    every_cabin(tell);
+}
+
+fn every_cabin(tell: fn(&str, Cabin, &Shape) -> usize) {
     let mut jobs: Vec<Job> = Vec::new();
     for kind in kinds().filter(|k| !k.is_bike()) {
         jobs.push(Box::new(move || tell(&format!("{kind:?}"), kind.into(), &trim::whole(kind, garage::paint(kind), Wear::default()))));
