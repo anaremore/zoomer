@@ -623,10 +623,9 @@ fn talk(time: Res<Time>, people: Query<&Person>, mut jaws: Query<(&mut Jaw, &mut
     let chatter = CHATTER.load(Relaxed).then(|| heads::chatter(time.elapsed_secs_wrapped()));
     let dt = time.delta_secs().min(0.05);
     for (mut jaw, mut at) in &mut jaws {
-        // Sound comes in steps, and jaws have some weight: they open quickly, and close a little slower.
+        // Sound comes in steps, and jaws have some weight. Any slower, and lips would hardly ever meet for a p, a b or an m.
         let says = chatter.unwrap_or_else(|| people.get(jaw.0).map_or(0.0, |p| p.says));
-        let quick = if says > jaw.1 { 28.0 } else { 16.0 };
-        let now = jaw.1 + (says - jaw.1) * (1.0 - (-quick * dt).exp());
+        let now = jaw.1 + (says - jaw.1) * (1.0 - (-60.0 * dt).exp());
         jaw.1 = if chatter.is_some() || (now - says).abs() < 0.004 { says } else { now };
         at.set_if_neq(heads::talking(jaw.1));
     }

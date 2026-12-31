@@ -85,8 +85,7 @@ impl Voice {
 
     /// The same for our own, which others see.
     pub fn own_mouth(&self, settings: &Settings) -> f32 {
-        // `level` is 0 at -60 dB, and people speak at about -20.
-        if settings.voice_effects != VoiceEffects::Off && self.is_sending() { ((self.level() - 0.35) / 0.40).clamp(0.0, 1.0) } else { 0.0 }
+        if settings.voice_effects != VoiceEffects::Off && self.is_sending() { self.shared.mouth.get() } else { 0.0 }
     }
 
     /// Others hear us right now.

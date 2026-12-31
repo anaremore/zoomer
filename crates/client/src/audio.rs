@@ -48,7 +48,7 @@ use shots::Shot;
 use traffic::Near;
 pub use caddie::gladness;
 pub use around::{hidden, hushed, who_hears};
-pub use voices::{Packet, VoiceEffects, said};
+pub use voices::{Packet, VoiceEffects, opens, said};
 
 /// Every rule event, forwarded once per occurrence.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]

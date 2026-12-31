@@ -52,6 +52,8 @@ pub struct Shared {
     pub gain: Dial,
     /// How loud it is now: 0 is silence, 1 as loud as it gets.
     pub level: Dial,
+    /// How far that opens our mouth, for others and so for us. Unlike `level` it falls at once.
+    pub mouth: Dial,
     /// Others hear us right now.
     pub sending: AtomicBool,
     /// Why there is no microphone.
@@ -94,6 +96,7 @@ impl Mic {
             }
             // Here as well, in case it heard something just as it was closed.
             controls.level.set(0.0);
+            controls.mouth.set(0.0);
             controls.sending.store(false, Relaxed);
         });
         if let Err(error) = spawned {
@@ -198,6 +201,7 @@ impl Talker {
         }
         let level = loudness(power / VOICE_FRAME as f32);
         self.level.learn(power / VOICE_FRAME as f32, self.on);
+        controls.mouth.set(crate::audio::opens(power / VOICE_FRAME as f32 * 10.0_f32.powf(self.level.gain / 10.0)));
         // Rises at once and falls slowly, which is easier to read.
         controls.level.set(level.max(controls.level.get() - 0.04));
 
