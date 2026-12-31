@@ -63,6 +63,13 @@ pub struct Hull {
     pub bed: Option<(f32, f32)>,
 }
 
+/// Where a lens ends, see `Hull::lens`.
+#[derive(Clone, Copy)]
+pub enum End {
+    X(f32),
+    Z(f32),
+}
+
 /// Where the top of the housing over a wheel begins and ends across the car, as a share of half its width, and how long it is
 /// to each side, as a share of the radius of its arch.
 pub const HOUSING: (f32, f32, f32) = (0.42, 0.90, 0.8);
@@ -263,6 +270,50 @@ impl Hull {
         let outline = self.outline();
         for part in outline.split(|p| !keep(p.1)) {
             self.strip(m, part, y, out, color);
+        }
+    }
+
+    /// Glass at the back that follows the outline round the corner: heights, how far from the middle it begins, where it
+    /// ends, as another distance from the middle or by its z on the side, and how far it stands out. Both ends are closed.
+    pub fn lens(&self, m: &mut Shape, y: (f32, f32), from: f32, to: End, out: f32, color: Rgb) {
+        let outline = self.outline();
+        let beyond = |p: &(f32, f32)| match to {
+            End::X(x) => p.0 > x,
+            End::Z(z) => p.1 < z,
+        };
+        let mut part: Vec<(f32, f32)> = Vec::new();
+        for pair in outline.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let share = |k: f32| (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k);
+            if part.is_empty() && b.0 > from {
+                part.push(share((from - a.0) / (b.0 - a.0)));
+            }
+            if part.is_empty() {
+                continue;
+            }
+            if beyond(&b) {
+                part.push(share(match to {
+                    End::X(x) => (x - a.0) / (b.0 - a.0),
+                    End::Z(z) => (z - a.1) / (b.1 - a.1),
+                }));
+                break;
+            }
+            part.push(b);
+        }
+        self.strip(m, &part, y, out, color);
+        // The ends: a strip is open there.
+        let middle = (y.0 + y.1) / 2.0;
+        let path: Vec<Vec3> = part.iter().map(|&p| self.at(p, middle)).collect();
+        for (i, j, k) in [(0, 0, 1), (path.len() - 1, path.len() - 2, path.len() - 1)] {
+            let away = (path[k] - path[j]).with_y(0.0).normalize_or(Vec3::X).cross(Vec3::Y);
+            let p = |far: f32, y: f32| (path[i] + away * far).with_y(y);
+            let edge = ((y.1 - y.0) * 0.25).min(0.03);
+            let rows = [(out * 0.7, y.0), (out, y.0 + edge), (out, y.1 - edge), (out * 0.7, y.1)];
+            for pair in rows.windows(2) {
+                let ((low, from), (high, to)) = (pair[0], pair[1]);
+                let [a, b, c, d] = [p(-0.03, from), p(low, from), p(high, to), p(-0.03, to)];
+                if i == 0 { m.quad(a, b, c, d, color) } else { m.quad(b, a, d, c, color) };
+            }
         }
     }
 
@@ -840,9 +891,10 @@ pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
     } else {
         m.cube(v(0.62, 0.604, -2.135), v(0.32, 0.115, 0.10), LAMP);
     }
-    m.cube(v(0.655, 0.675, 2.15), v(0.33, 0.13, 0.08), TAIL);
-    m.cube(v(0.44, 0.675, 2.155), v(0.08, 0.13, 0.06), 0xFFB040);
+    hull.lens(&mut m, (0.612, 0.738), 0.415, End::X(0.485), 0.024, 0xFFB040);
+    hull.lens(&mut m, (0.612, 0.738), 0.497, End::Z(1.965), 0.024, TAIL);
     m.surface(Surface::Lit);
+    hull.lens(&mut m, (0.600, 0.750), 0.403, End::Z(1.950), 0.012, SEAL);
     m.mirrored();
     m.cube(v(0.0, 0.604, -2.16), v(0.84, 0.13, 0.04), RUBBER);
     for i in 0..9 {

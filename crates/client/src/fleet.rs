@@ -266,8 +266,8 @@ pub fn police(paint: Rgb) -> Shape {
     m.glowing();
     m.cube(v(0.65, 0.655, -2.32), v(0.26, 0.13, 0.08), LAMP);
     m.cube(v(0.83, 0.655, -2.30), v(0.07, 0.13, 0.09), AMBER);
-    m.cube(v(0.74, 0.70, 2.31), v(0.34, 0.15, 0.08), TAIL);
-    m.cube(v(0.50, 0.70, 2.315), v(0.10, 0.15, 0.07), AMBER);
+    hull.lens(&mut m, (0.627, 0.773), 0.460, crate::bodywork::End::X(0.545), 0.024, AMBER);
+    hull.lens(&mut m, (0.627, 0.773), 0.557, crate::bodywork::End::Z(2.130), 0.024, TAIL);
     m.surface(Surface::Lit);
     pipe(&mut m, v(0.62, 0.27, 2.26), 0.05, 0.14);
     // Push bar.
