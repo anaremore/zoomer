@@ -256,7 +256,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, crate::cluster::shows, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, (crate::spiral::animate, crate::spiral::animate_night).chain(), crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, in_front, from_afar).chain(), aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, crate::cluster::shows, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, (crate::spiral::animate, crate::spiral::animate_night).chain(), crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, stand_aside, in_front, from_afar).chain(), aim_line).chain().in_set(Draw),
         )
         // The credits of Movie Studio are written in `Draw`, and name the players.
         .add_systems(Update, crate::film::hide_names.after(Draw).in_set(crate::clips::Cast))
@@ -2310,6 +2310,36 @@ fn in_front(game: Res<Game>, eye: Single<&Transform, (With<Eye>, Without<BallMar
     if let Some(share) = over(game.world.road).iter().filter_map(hides).min_by(f32::total_cmp) {
         marker.translation = eye.translation.lerp(sight, share);
         marker.scale *= share;
+    }
+}
+
+/// Traffic that the camera behind the car ends up in, such as a truck close behind, is not drawn until it is out again.
+/// `place` shows it again with every frame.
+fn stand_aside(
+    game: Res<Game>,
+    settings: Res<Settings>,
+    still: Res<Still>,
+    eye: Single<&Transform, With<Eye>>,
+    mut traffic: Query<(&TrafficBody, &Transform, &mut Visibility), Without<Eye>>,
+    mut last: Local<Option<usize>>,
+) {
+    let was = last.take();
+    if settings.view.on_board() || still.0.is_some() {
+        return;
+    }
+    for (body, place, mut shown) in &mut traffic {
+        if *shown == Visibility::Hidden || place.translation.distance_squared(eye.translation) > 100.0 || place.scale.x < 0.1 {
+            continue;
+        }
+        let Some(it) = game.world.traffic.vehicles.get(body.0) else { continue };
+        let (wide, tall, long) = it.kind.size();
+        // It doesn't come and go while the camera is just at its edge.
+        let room = if was == Some(body.0) { 0.9 } else { 0.4 };
+        let there = place.rotation.inverse() * (eye.translation - place.translation);
+        if there.x.abs() < wide + room && there.z.abs() < long + room && there.y < tall + room {
+            *shown = Visibility::Hidden;
+            *last = Some(body.0);
+        }
     }
 }
 

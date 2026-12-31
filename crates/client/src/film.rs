@@ -390,10 +390,13 @@ impl Stand {
         Self { ..stands[best] }
     }
 
-    /// How often something is in the way, from just before the crash on.
+    /// How often something is in the way, from just before the crash on. Being in a car itself is worse than all of that.
     fn hidden(&self, frames: &VecDeque<Frame>, since: u32) -> usize {
         let around = frames.iter().filter(|f| f.world.tick + TICK_RATE / 4 >= since).step_by(4);
-        around.filter(|f| is_hidden(&f.world, &self.eye(&f.world, (f.world.tick as f32 - since as f32) / TICK_RATE as f32), &victim(&f.world))).count()
+        around.map(|f| {
+            let eye = self.eye(&f.world, (f.world.tick as f32 - since as f32) / TICK_RATE as f32);
+            if is_inside(&f.world, &eye) { 100 } else { usize::from(is_hidden(&f.world, &eye, &victim(&f.world))) }
+        }).sum()
     }
 
     /// Where the camera is, `t` seconds after the crash.
@@ -443,6 +446,20 @@ fn victim(w: &World) -> sim::Vec3 {
 fn over(road: sim::Road, x: f32, y: f32, s: f32) -> sim::Vec3 {
     let x = road.keep_in(x, s, 0.7);
     sim::Vec3 { x, y: y + road.floor(x, s), s }
+}
+
+/// Whether that is in a vehicle or right in front of it, also in their own.
+fn is_inside(w: &World, eye: &sim::Vec3) -> bool {
+    /// As much room as the lens needs.
+    const ROOM: f32 = 0.6;
+    let own = w.foot.is_none().then(|| (w.car.body(), w.car.kind.spec().height));
+    let others = w.traffic.vehicles.iter().enumerate().filter_map(|(i, v)| Some((w.anywhere(i as u32)?, v.kind.size().1)));
+    others.chain(own).filter(|(b, _)| (b.s - eye.s).abs() < 15.0).any(|(b, tall)| {
+        let ((sin, cos), (dx, ds)) = (b.yaw.sin_cos(), (eye.x - b.x, eye.s - b.s));
+        eye.y < b.y + tall + ROOM
+            && (dx * cos - ds * sin).abs() < b.half_width + ROOM
+            && (dx * sin + ds * cos).abs() < b.half_length + ROOM
+    })
 }
 
 /// Whether some vehicle stands between these two.
