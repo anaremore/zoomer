@@ -88,7 +88,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   the game of whoever gave it pays then. To see it: `dj=2 points=500` in a list of postcards, and `dj=1` to `dj=7` for the rest.
 - The Lucky Lie, the casino: `crates/sim/src/casino.rs` says what is solid, `crates/client/src/lot/casino` what it looks like. The rules of
   the games are in `crates/protocol/src/{cards,poker,slots}.rs`, the server deals in the files of the same names in `crates/server/src/rooms`, and
-  `crates/client/src/lot/casino/table.rs` is the buttons and the money for all of them: `cargo run -- --net-alone --road 11 --race`.
+  `crates/client/src/lot/casino/table.rs` is the buttons and the money for all of them: `cargo run -- --net-alone --road 11 --race`. What
+  those at the tables do about a hand is in `moods.rs` beside it.
 - Downhill, four rounds without engines: the road, its bales, ramps and giant balls are the tables at the top of
   `crates/sim/src/downhill.rs`, and how bots drive it is in `bot/hill.rs`. `cargo run --release -p sim --example downhill` has the
   bot take everything on wheels down it, `-- golf fore` with a ball and a twist. The rounds are those of Party Night

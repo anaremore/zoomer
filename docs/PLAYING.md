@@ -277,6 +277,9 @@ All of it works alone too.
 - **Texas hold'em:** four at a table, with blinds of 25 and 50. You bring up to 1,000 points, and have 15 seconds for each decision.
   Par Eddie, Caddy Carl and Mulligan Mae play for the house wherever nobody sits, and get up when a friend wants the seat. The house keeps 5% of a pot,
   never more than 25. While one of them still has cards, the seat is free after the hand.
+  "What beats what" on the panel opens a list of all hands, with yours marked, and the same button closes it. Once somebody
+  has put everything in and nobody can bet anymore, the last cards come one by one.
+- **Watch the others:** they peek at their cards, push their chips forward, lean back when they are out, and are glad to win.
 - **Slots:** 25 points a pull. The machine says what three of a kind bring, one albatross brings 50, two bring 250 and two
   sevens 75. Of 100 points, 94 come back in the long run. Three flags open the Bunker: you get 50 points and pick one of three
   traps for the bulldozer. There are more points in one, an old boot in another, and a golden ball in the third, with which

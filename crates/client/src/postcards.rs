@@ -65,7 +65,9 @@
 //!   and 13 and 14 are three keys. He is hit 6 and 10 seconds after the pull, up into his garage or back down, so
 //!   `pulls=-5` shows the open driveway with its first choice, `pulls=-7` how he rolls, and `pulls=-9` the second one.
 //!   With 10 everybody has the jackpot, to see it on several machines, and with 16 only the player, as in a real game.
-//!   With 17 the player has split at the cards, and with 18 somebody else has just won at poker
+//!   With 17 the player has split at the cards, and with 18 somebody else has just won at poker.
+//!   19 is the next hand there, and with 20 one puts everything in and another gives up. `pulls=-0.8`: that happens so
+//!   many seconds before the picture. With 21 the list of what beats what is open
 //! - `job=1,2`: at the mall, the odd job of the first, second, third or fourth day, and how much of it is done.
 //!   0 is before Phil has told us. With `talk` he says what it is
 //! - `dj=1`: at the mall, the note about the song that begins, and with 2 the list of DJ Mulligan. More are in `Dj::pose`
@@ -608,7 +610,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
     if card.table > 0 {
         let others = card.with.len() as u8;
         // The signs over the cards are for whoever is inside.
-        let (x, s) = if matches!(card.table, 9 | 18) { sim::casino::POKER_STOOLS[0] } else { sim::casino::STOOLS[1] };
+        let (x, s) = if matches!(card.table, 9 | 18..=21) { sim::casino::POKER_STOOLS[0] } else { sim::casino::STOOLS[1] };
         game.world.foot = Some(sim::Walker::at(x, s, 0.0));
         for (r, (x, s)) in session.remotes.iter_mut().zip([0, 2, 3].map(|i| sim::casino::STOOLS[i])) {
             r.foot = Some(sim::Walker::at(x, s, 0.0));
@@ -620,9 +622,9 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             }
             let until = game.world.tick + 8 * sim::TICK_RATE;
             // In a clip the hand still goes on at first.
-            let ends = card.clip == 0.0 || rack.frame as f32 / RATE as f32 > card.after + 1.0;
-            if matches!(card.table, 9 | 18) {
-                (room.poker, room.hole) = (Some(protocol::poker::Table { until, ..crate::lot::casino::poker_sample(others, card.table == 18 && ends) }), Some([protocol::cards::Card(0), protocol::cards::Card(13)]));
+            let ends = card.clip == 0.0 && card.pulls.is_none() || rack.frame as f32 / RATE as f32 > card.after + card.pulls.unwrap_or(1.0);
+            if matches!(card.table, 9 | 18..=21) {
+                (room.poker, room.hole) = (Some(protocol::poker::Table { until, ..crate::lot::casino::poker_sample(others, card.table, ends) }), Some([protocol::cards::Card(0), protocol::cards::Card(13)]));
             } else if card.table > 3 && card.table != 17 {
                 // Three albatrosses for the player, and nothing for whoever sits beside them.
                 room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], ..default() }).collect();
@@ -803,8 +805,9 @@ fn between<const N: usize, const M: usize>(list: &[[f32; N]], t: f32) -> [f32; M
 }
 
 /// Points the camera where the card says, once everything is where it is in this picture.
-fn look(rack: Res<Rack>, mut game: ResMut<Game>, session: Res<Session>, mut still: ResMut<Still>, mut controls: ResMut<crate::input::Controls>) {
+fn look(rack: Res<Rack>, mut game: ResMut<Game>, session: Res<Session>, mut still: ResMut<Still>, mut controls: ResMut<crate::input::Controls>, mut playing: ResMut<crate::lot::casino::table::Playing>) {
     let Some(card) = rack.cards.get(rack.now) else { return };
+    playing.ranks = card.table == 21;
     if let Some(zoom) = card.zoom {
         controls.zoom_to(zoom);
     }

@@ -121,8 +121,10 @@ pub fn lies(t: &Table, me: Option<usize>, hole: Option<[Card; 2]>) -> Vec<Lie> {
     all
 }
 
-/// A hand in the middle of it, for pictures.
-pub fn sample(others: u8, over: bool) -> Table {
+/// A hand in the middle of it, for pictures, or what has just come of it: 18 is its end, 19 the next one, and with 20 one
+/// puts everything in while another gives up.
+pub fn sample(others: u8, which: u32, then: bool) -> Table {
+    let over = which == 18 && then;
     let seat = |player: u8, bot: bool, stack: u32, bet: u32, did: Did| Some(Seat { player, bot, stack, bet, put: bet + 100, plays: true, did, shown: None, paid: 0 });
     let mate = if others > 0 { seat(1, false, 725, 50, Did::Call) } else { seat(1, true, 725, 50, Did::Call) };
     let seats = [seat(0, false, 875, 50, Did::Nothing), seat(0, true, 1_150, 0, Did::Fold), mate, seat(2, true, 550, 100, Did::Raise)];
@@ -134,6 +136,22 @@ pub fn sample(others: u8, over: bool) -> Table {
             if let Some(seat) = &mut t.seats[seat] {
                 (seat.paid, seat.shown, seat.player) = (paid, Some(shown), if seat.player == 1 && others > 2 { 3 } else { seat.player });
             }
+        }
+    }
+    if which == 19 && then {
+        (t.round, t.dead) = (2, 0);
+        t.board.clear();
+        for (at, seat) in t.seats.iter_mut().enumerate().filter_map(|(at, s)| Some((at, s.as_mut()?))) {
+            let bet = [25, 50, 0, 0][at];
+            (seat.did, seat.bet, seat.put, seat.stack) = (Did::Nothing, bet, bet, 1_000 - bet);
+        }
+    }
+    if which == 20 && then {
+        if let Some(seat) = &mut t.seats[3] {
+            (seat.did, seat.bet, seat.put, seat.stack) = (Did::AllIn, 650, 750, 0);
+        }
+        if let Some(seat) = &mut t.seats[2] {
+            seat.did = Did::Fold;
         }
     }
     t
@@ -224,7 +242,7 @@ pub struct Regular {
 fn regulars(
     mut commands: Commands,
     time: Res<Time>,
-    (game, session, look): (Res<Game>, Res<Session>, Option<Res<Look>>),
+    (game, session, look, moods): (Res<Game>, Res<Session>, Option<Res<Look>>, Res<moods::Moods>),
     all: Query<(Entity, &Regular)>,
     mut people: Query<&mut rig::Person>,
     mut there: Local<Vec<(usize, u8, Entity)>>,
@@ -250,7 +268,8 @@ fn regulars(
     for (seat, _, person) in &*there {
         if let Ok(mut person) = people.get_mut(*person) {
             let t = time.elapsed_secs() + *seat as f32 * 7.3;
-            person.pose = table::sitting(&person.frame, t, 0.66);
+            let chair = protocol::cards::CHAIRS + *seat;
+            person.pose = moods::moved(&person.frame, t, 0.66, chair, moods.of(chair));
         }
     }
 }

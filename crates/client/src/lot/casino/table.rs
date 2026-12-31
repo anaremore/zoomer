@@ -7,7 +7,7 @@ use bevy::{app::AppExit, camera::visibility::RenderLayers, light::NotShadowCaste
 use protocol::{cards::{CHAIRS, Card, Choice, LEAST, MOST, Moment, STEP, Settled, Stage, Table, Wish, natural, total}, poker, slots};
 use sim::{Act, Phase, TICK_RATE, casino::{POKER_STOOLS, STOOLS, TABLE}};
 
-use super::{characters, glass, holdem, reels, room::{self, HEIGHT}, *};
+use super::{characters, glass, holdem, moods::Moods, reels, room::{self, HEIGHT}, *};
 use crate::{
     audio::{Play as Sound, UiSound, casino as sounds},
     binds::{Action, Labels, Names},
@@ -122,6 +122,8 @@ pub struct Playing {
     out_age: f32,
     bet: u16,
     pick: usize,
+    /// The list of what beats what lies beside the cards.
+    pub ranks: bool,
     /// How far the camera has come over, 0..1, and from right above.
     near: f32,
     above: bool,
@@ -323,7 +325,7 @@ fn rise(stool: usize) -> Request {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((holdem::plugin, reels::plugin))
+    app.add_plugins((holdem::plugin, reels::plugin, moods::plugin))
         .init_resource::<Playing>()
         .init_resource::<reels::Won>()
         .add_systems(Update, (deal, labels, board, cues).after(Draw).in_set(Told))
@@ -346,7 +348,7 @@ fn quit(mut exit: MessageReader<AppExit>, session: Res<Session>, mut settings: R
 }
 
 /// The table, for whoever is in the casino.
-fn table<'a>(game: &Game, session: &'a Session) -> Option<&'a Table> {
+pub fn table<'a>(game: &Game, session: &'a Session) -> Option<&'a Table> {
     let here = game.world.road == Road::Casino && session.status == Status::Playing;
     session.room.as_ref().filter(|_| here)?.table.as_ref()
 }
@@ -665,6 +667,10 @@ pub fn play(
         return;
     }
     if let Some((t, seat)) = poker.zip(me.chair.and_then(|c| c.checked_sub(CHAIRS))) {
+        if c.newly(Action::Card) || me.over == Some(RANKS) && c.click {
+            me.ranks = !me.ranks;
+            sounds.write(UiSound::Move);
+        }
         if t.turn() != Some(seat) {
             me.pick = 0;
             return;
@@ -746,8 +752,8 @@ fn stool(chair: usize) -> ((f32, f32), f32, Vec3) {
     }
 }
 
-/// Where somebody sits, if they do. `None` is the player.
-pub fn seat_of(game: &Game, session: &Session, me: &Playing, who: Option<u8>) -> Option<(Transform, f32)> {
+/// Where somebody sits, if they do, how high, and on which stool. `None` is the player.
+pub fn seat_of(game: &Game, session: &Session, me: &Playing, who: Option<u8>) -> Option<(Transform, f32, usize)> {
     let there = |id: u8| table(game, session).and_then(|t| t.chair_of(id)).or_else(|| Some(CHAIRS + holdem::table(game, session)?.seat_of(id)?))
         .or_else(|| Some(MACHINES + usize::from(reels::plays(game, session).iter().find(|p| p.player == id)?.machine)));
     let chair = match who {
@@ -755,7 +761,7 @@ pub fn seat_of(game: &Game, session: &Session, me: &Playing, who: Option<u8>) ->
         Some(id) => there(id),
     }?;
     let ((x, s), high, middle) = stool(chair);
-    Some((Transform::from_xyz(x, 0.0, -s).with_rotation(Quat::from_rotation_y(facing_table((x, s), middle).1)), high))
+    Some((Transform::from_xyz(x, 0.0, -s).with_rotation(Quat::from_rotation_y(facing_table((x, s), middle).1)), high, chair))
 }
 
 /// On a stool, with both hands at the edge of the table.
@@ -1007,7 +1013,7 @@ fn lies(t: &Table) -> Vec<(Key, What, Transform)> {
 fn deal(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    (game, session, look): (Res<Game>, Res<Session>, Option<Res<Look>>),
+    (game, session, look, moods): (Res<Game>, Res<Session>, Option<Res<Look>>, Res<Moods>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut shapes: Local<HashMap<What, Handle<Mesh>>>,
     mut there: Local<HashMap<Key, (What, Entity)>>,
@@ -1107,6 +1113,18 @@ fn deal(
         let now = Transform { translation: it.from.translation.lerp(it.to.translation, t) + hop, rotation: it.from.rotation.slerp(it.to.rotation, t), scale: Vec3::ONE };
         if *place != now {
             *place = now;
+        }
+    }
+    // Whoever peeks at their cards lifts the edge that is closer to them.
+    for (seat, lifts) in (0..poker::SEATS).map(|seat| (seat, moods.lifts(seat))).filter(|s| s.1 > 0.0) {
+        let (way, _) = facing_table(POKER_STOOLS[seat], holdem::middle());
+        let stool = v(POKER_STOOLS[seat].0, holdem::CLOTH, -POKER_STOOLS[seat].1);
+        let up = Quat::from_axis_angle(v(-way.z, 0.0, way.x), -0.62 * lifts);
+        for k in 0..2 {
+            let Some((What::Card(None), entity)) = there.get(&(10 + seat as u8, 0, k)) else { continue };
+            if let Ok((_, mut place, it)) = moving.get_mut(*entity) && it.age > 0.32 {
+                *place = Transform::from_translation(stool + way * 1.10).with_rotation(up) * Transform::from_translation(-stool - way * 1.10) * it.to;
+            }
         }
     }
 }
@@ -1401,17 +1419,22 @@ impl<'a> Bar<'a> {
         let top = El::new(across(30.0)).kids([bold(it.title, size, if it.won || it.mine { ACCENT } else { WORDS }), spring()]).kids(left.map(|(left, all)| clock(left, all, it.mine)));
         let hand = El::new(across(38.0)).kids([bold(it.hand, 31.0, WORDS), spring()]).kids(it.facts.into_iter().map(fact));
         let row = El::new(Node { column_gap: px(8), ..across(66.0) }).kids(it.row);
-        let over = me.over == Some(RISE);
-        let rise = it.leaves.then(|| {
+        let small = |which: u8, action: Action, what: &str| {
+            let over = me.over == Some(which);
             let node = Node { padding: UiRect::axes(px(8), px(1)), ..default() };
-            let text = format!("{} Stand up", self.names.hint(Action::Door));
-            El::new(node).fill(if over { ACCENT } else { Color::NONE }).spot(Spot::Button(RISE)).kids([medium(text, 19.0, if over { Color::BLACK } else { WORDS })])
-        });
-        let points = medium(format!("{} style points", crate::finale::thousands(self.points)), 19.0, DIM);
-        let hints = El::new(across(30.0)).kids((!it.hint.is_empty()).then(|| medium(it.hint, 19.0, WORDS))).kids(rise).kids([spring(), points]);
+            let text = format!("{} {what}", self.names.hint(action));
+            El::new(node).fill(if over { ACCENT } else { Color::NONE }).spot(Spot::Button(which)).kids([medium(text, 19.0, if over { Color::BLACK } else { WORDS })])
+        };
+        let rise = it.leaves.then(|| small(RISE, Action::Door, "Stand up"));
+        let ranks = it.ranks.is_some().then(|| small(RANKS, Action::Card, "What beats what"));
+        // At poker there are the chips instead, as nothing else can be bet.
+        let points = it.ranks.is_none().then(|| medium(format!("{} style points", crate::finale::thousands(self.points)), 19.0, DIM));
+        let hints = El::new(across(30.0)).kids((!it.hint.is_empty()).then(|| medium(it.hint, 19.0, WORDS))).kids(rise).kids([spring()]).kids(ranks).kids(points);
         let mut sheet = panel(SHEET);
         (sheet.node.row_gap, sheet.node.padding) = (px(5), UiRect::new(px(14), px(20), px(8), px(6)));
-        all.kids([sheet.kids([top, hand, row, hints])])
+        all = all.kids([sheet.kids([top, hand, row, hints])]);
+        // Beside it, so that it covers neither the cards nor a button.
+        all.kids(it.ranks.filter(|_| me.ranks).map(ranking))
     }
 
     /// The same for a machine.
@@ -1474,6 +1497,8 @@ struct Sheet {
     row: Vec<El>,
     hint: String,
     leaves: bool,
+    /// At poker, which of the nine kinds of hands they hold, if any.
+    ranks: Option<Option<usize>>,
 }
 
 /// How wide the sheet is. It is always as large, so that no button moves under the mouse.
@@ -1481,6 +1506,22 @@ const SHEET: f32 = 800.0;
 /// What the server gives for a bet and for a hand.
 const BETS: u32 = 10;
 const THINK: u32 = 12;
+
+/// What beats what, the best on top, with what they hold themselves marked.
+fn ranking(mine: Option<usize>) -> El {
+    const SAYS: [&str; 9] = ["Nothing else", "10 10", "J J 5 5", "7 7 7", "Five in a row", "Five of one suit", "K K K 4 4", "9 9 9 9", "In a row, one suit"];
+    let mut all = panel(372.0);
+    all.node.position_type = PositionType::Absolute;
+    (all.node.right, all.node.bottom) = (px(14), px(0));
+    (all.node.row_gap, all.node.padding) = (px(1), UiRect::new(px(8), px(12), px(8), px(8)));
+    let title = El::new(Node { padding: UiRect::new(px(8), px(8), px(0), px(3)), ..default() }).kids([bold("What beats what", 23.0, WORDS)]);
+    all.kids([title]).kids((0..9).rev().map(|kind| {
+        let on = mine == Some(kind);
+        let (ink, small) = if on { (Color::BLACK, Color::BLACK) } else { (WORDS, DIM) };
+        let node = Node { padding: UiRect::axes(px(8), px(2)), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, ..default() };
+        El::new(node).fill(if on { ACCENT } else { Color::NONE }).kids([bold(poker::name((kind as u32) << 20), 19.0, ink), medium(SAYS[kind], 18.0, small)])
+    }))
+}
 
 /// The seconds that are left, one dash for each.
 fn clock(left: u32, all: u32, mine: bool) -> El {
@@ -1494,6 +1535,7 @@ fn clock(left: u32, all: u32, mine: bool) -> El {
 const LESS: u8 = 100;
 const MORE: u8 = 101;
 const RISE: u8 = 102;
+const RANKS: u8 = 103;
 
 /// One thing to choose, with the keys or the mouse.
 fn chip(which: u8, text: String, on: bool, can: bool) -> El {
@@ -1538,6 +1580,7 @@ fn poker_page(t: &poker::Table, at: usize, bar: Bar, session: &Session, tick: u3
         row,
         hint: if turn { format!("{} Choose     {} Do it", bar.sides(), bar.confirm()) } else { String::new() },
         leaves: true,
+        ranks: Some(hole.filter(|_| t.is_in(at)).map(|h| (poker::worth(&[&h[..], &t.board].concat()) >> 20) as usize)),
     };
     bar.sheet(sheet, tick)
 }
@@ -1651,6 +1694,7 @@ fn page(t: &Table, you: u8, bar: Bar, session: &Session, tick: u32) -> El {
         hint: match () { _ if bets && !broke => format!("{sides} Change it     {confirm} Bet"), _ if turn => format!("{sides} Choose     {confirm} Do it"), _ => String::new() },
         // In the middle of a hand one stays, or it counts as standing on what is there.
         leaves: watches || t.stage == Stage::Bets,
+        ranks: None,
     };
     bar.sheet(sheet, tick)
 }

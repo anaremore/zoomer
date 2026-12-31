@@ -12,6 +12,9 @@ const SECOND: u32 = TICK_RATE;
 const THINK: u32 = 15 * SECOND;
 /// Until the next cards come, and to see who has won: with cards on the table, or because all others gave up.
 const NEXT: u32 = 12 * SECOND / 10;
+/// The same once people have nothing left to bet: then the cards come one by one, after so many tenths of a second each, and
+/// the last two take the longest.
+const SWEATS: [u32; 6] = [12, 7, 7, 20, 26, 16];
 const SHOWN: u32 = 13 * SECOND / 2;
 const GAVE_UP: u32 = 5 * SECOND / 2;
 /// Whoever sleeps through so many turns gets up.
@@ -211,6 +214,12 @@ impl Parlor {
         self.next(at, now);
     }
 
+    /// Whether nobody can bet anymore, and somebody real waits for what the cards bring them.
+    fn sweats(&self) -> bool {
+        let seats = || self.still_in().filter_map(|at| self.table.seats[at]);
+        seats().filter(|s| s.stack > 0).count() < 2 && seats().any(|s| !s.bot)
+    }
+
     /// Asks the next one after this seat, or goes on if everybody has had their say.
     fn next(&mut self, after: usize, now: u32) {
         if self.still_in().count() < 2 {
@@ -224,6 +233,7 @@ impl Parlor {
         self.table.until = now + match turn.and_then(|at| self.table.seats[at]) {
             Some(seat) if seat.bot => 8 * SECOND / 10 + pick(8 * SECOND as usize / 10) as u32,
             Some(_) => THINK,
+            None if self.sweats() => SWEATS[self.table.board.len().min(5)] * SECOND / 10,
             None => NEXT,
         };
         self.table.stage = Stage::Bets { turn: turn.map(|at| at as u8) };
@@ -270,8 +280,10 @@ impl Parlor {
 
     fn more_cards(&mut self, now: u32) {
         let count = match self.table.board.len() {
-            0 => 3,
-            1..5 => 1,
+            0 if !self.sweats() => 3,
+            // Whoever they waited for may be gone by now.
+            n @ 1..3 if !self.sweats() => 3 - n,
+            0..5 => 1,
             _ => return self.finish(now),
         };
         for _ in 0..count {
@@ -541,6 +553,28 @@ mod tests {
         assert!(p.table.seats[0].is_some_and(|s| s.bot && s.stack == 975));
         let now = p.table.until;
         assert!(p.step(now) && p.table.seats[0].is_none());
+    }
+
+    #[test]
+    fn the_last_cards_take_their_time_if_somebody_has_put_everything_in() {
+        // How many cards lie there after each step, and how long that took in all.
+        let runs = |bots: [bool; 2]| {
+            let seat = |player: u8, stack: u32| Some(Seat { player, stack, put: 500, plays: true, bot: bots[usize::from(player)], ..Seat::default() });
+            let table = Table { stage: Stage::Bets { turn: None }, until: 1, seats: [seat(0, 300), seat(1, 0), None, None], ..Table::default() };
+            let mut p = Parlor { table, hands: [Some([0, 13].map(Card)), Some([2, 15].map(Card)), None, None], deck: (20..40).map(Card).collect(), ..Parlor::default() };
+            let mut lies = Vec::new();
+            loop {
+                let now = p.table.until;
+                assert!(p.step(now));
+                if p.table.stage == Stage::Over {
+                    return (lies, now);
+                }
+                lies.push(p.table.board.len());
+            }
+        };
+        let ((all, slow), (few, fast)) = (runs([false, true]), runs([true, true]));
+        assert_eq!((all, few), (vec![1, 2, 3, 4, 5], vec![3, 4, 5]));
+        assert!(slow > fast + 3 * SECOND && slow < 9 * SECOND, "{slow} {fast}");
     }
 
     #[test]

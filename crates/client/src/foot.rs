@@ -9,7 +9,7 @@ use sim::{Act, Body, CarKind, Event, HALF_ROAD, Kind, LIVES, Life, Part, Phase, 
 
 use crate::{
     film::Aside,
-    lot::casino::table,
+    lot::casino::{moods::{self, Moods}, table},
     Game,
     mend::Repairs,
     audio::{GameEvent, Play, hidden, hushed, shots},
@@ -612,7 +612,7 @@ fn figures(
     game: Res<Game>,
     session: Res<Session>,
     settings: Res<Settings>,
-    (robbed, falls, emotes, doors, repairs, playing): (Res<Robbed>, Res<Falls>, Res<Emotes>, Res<Doors>, Res<Repairs>, Res<table::Playing>),
+    (robbed, falls, emotes, doors, repairs, playing, moods): (Res<Robbed>, Res<Falls>, Res<Emotes>, Res<Doors>, Res<Repairs>, Res<table::Playing>, Res<Moods>),
     (mut dancers, mut steps): (ResMut<Dancers>, ResMut<Steps>),
     // Missing when only the menus are tried, without a network.
     (look, lows, haze, controls, voice): (Res<Look>, Res<Lows>, Option<Res<Haze>>, Option<Res<Controls>>, Option<Res<crate::voice::Voice>>),
@@ -704,8 +704,8 @@ fn figures(
             Key::Victim(_) => None,
         };
         let shown = shown.filter(|_| matches!(w.act, Act::Free | Act::Riding(_)));
-        if let Some((_, high)) = stool {
-            (want, place) = (table::sitting(&person.frame, figure.clock, high), Transform::IDENTITY);
+        if let Some((_, high, chair)) = stool {
+            (want, place) = (moods::moved(&person.frame, figure.clock, high, chair, moods.of(chair)), Transform::IDENTITY);
         }
         // The part of a dance that they are at, and which one.
         let mut dance = None;

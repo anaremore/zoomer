@@ -24,6 +24,7 @@ mod kit;
 pub mod light;
 pub(super) mod logos;
 mod lounge;
+pub mod moods;
 mod outside;
 mod paving;
 pub mod people;
