@@ -71,37 +71,27 @@ pub fn limb(m: &mut Shape, (dome, high): (f32, f32), below: &[(f32, f32)], sides
 
 /// The peak of a cap, reaching this far forward.
 pub fn peak(m: &mut Shape, y: f32, reach: f32, color: Rgb) {
-    const STEPS: usize = 10;
+    const STEPS: usize = 24;
     let edge = |i: usize, out: f32, y: f32| {
         let (s, c) = (i as f32 / STEPS as f32 * PI).sin_cos();
         // It ends in the cap at both sides, and not in a step over the ears.
-        let up = 0.022 * (1.0 - s.max(0.0).powf(0.7));
+        let up = 0.008 * (1.0 - s.max(0.0).powf(0.7));
         // As wide as the cap, with round corners, and lower at the sides.
         let far = c.signum() * c.abs().powf(0.75);
         v(far * 0.126, y - far * far * 0.008 + up, -0.060 - (reach - 0.060) * out * s.max(0.0).powf(0.55))
     };
     let row = |out: f32, y: f32| -> Vec<Vec3> { (0..=STEPS).map(|i| edge(i, out, y)).collect() };
-    let (low, high) = (row(1.0, y - 0.010), row(1.0, y + 0.002));
+    // Thinner towards its ends, where it is sewn on.
+    let thin = |i: usize| ((i as f32 / STEPS as f32 * PI).sin() * 1.6).clamp(0.12, 1.0);
+    let thinner = |mut row: Vec<Vec3>, to: f32| {
+        row.iter_mut().enumerate().for_each(|(i, p)| p.y -= to * (1.0 - thin(i)));
+        row
+    };
+    let (low, high) = (thinner(row(1.0, y - 0.010), -0.004), thinner(row(1.0, y + 0.002), 0.007));
     m.skin(&[row(0.0, y - 0.010), low.clone()], |_, _| Some(color));
     m.skin(&[high.clone(), row(0.0, y + 0.010)], |_, _| Some(color));
     for i in 0..STEPS {
         m.quad(low[i], low[i + 1], high[i + 1], high[i], color);
-    }
-}
-
-/// A plate with round corners that looks ahead, such as a lens: where the point is that is this far from its middle, and
-/// how thick it is.
-pub fn pane(m: &mut Shape, size: Vec2, thick: f32, at: impl Fn(Vec2) -> Vec3, color: Rgb) {
-    const SIDES: usize = 14;
-    let edge = |i: usize| {
-        let (s, c) = (i as f32 / SIDES as f32 * TAU).sin_cos();
-        at(vec2(c.signum() * c.abs().powf(0.6), s.signum() * s.abs().powf(0.6)) * size)
-    };
-    let (middle, back) = (at(Vec2::ZERO), Vec3::Z * thick);
-    for i in 0..SIDES {
-        let (a, b) = (edge(i), edge(i + 1));
-        m.tri(middle, b, a, color);
-        m.quad(b, b + back, a + back, a, color);
     }
 }
 

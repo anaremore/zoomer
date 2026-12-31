@@ -4,8 +4,10 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::prelude::*;
 
+use super::heads::{self, Face};
 use super::parts::{Kit, dim, loft, mix, v};
-use crate::art::{Rgb, Shape};
+use super::woolly::roll;
+use crate::art::{Facet, Rgb, Shape};
 
 /// Between the middle of the face and the middle of an eye, and how high that is.
 const EYE: (f32, f32) = (0.052, 0.224);
@@ -73,6 +75,7 @@ fn before(side: f32, out: f32, turn: f32) -> Transform {
 
 /// A frame of one shape and a lens of the same shape in it, for both eyes.
 fn pair(kit: &mut Kit, outline: &[Vec2], (out, turn): (f32, f32), lens: f32, colors: [(Rgb, Rgb); 2]) {
+    let near = kit.near();
     let (down, size) = under_a_hat(kit, EYE.1 + outline.iter().fold(0.0, |top: f32, p| top.max(p.y)));
     for (side, (frame, glass)) in [-1.0, 1.0].into_iter().zip(colors) {
         // The left one is the right one in a mirror.
@@ -84,6 +87,11 @@ fn pair(kit: &mut Kit, outline: &[Vec2], (out, turn): (f32, f32), lens: f32, col
         let mut place = before(side, out, turn);
         place.translation.y -= down;
         plate(m, &outline, place, 0.016, frame);
+        if near {
+            let glass_edge: Outline = outline.iter().map(|p| *p * lens).collect();
+            self::lens(m, &glass_edge, 0.003, |p, out| place.transform_point(p.extend(-0.010 - out)), glass);
+            continue;
+        }
         let mut ahead = place.with_scale(Vec3::new(lens, lens, 1.0));
         ahead.translation += ahead.rotation * Vec3::Z * -0.009;
         m.glowing();
@@ -97,6 +105,270 @@ fn pair(kit: &mut Kit, outline: &[Vec2], (out, turn): (f32, f32), lens: f32, col
     }
 }
 
+// ------------------------------------------------------------ From close by
+
+/// An outline with round corners: 1 is an ellipse, and less is more of a box.
+fn boxy(half: Vec2, corners: f32) -> Outline {
+    (0..28).map(|i| {
+        let p = Vec2::from_angle((i as f32 + 0.5) / 28.0 * TAU);
+        vec2(p.x.signum() * p.x.abs().powf(corners), p.y.signum() * p.y.abs().powf(corners)) * half
+    }).collect()
+}
+
+/// Where glasses are that go around a face like this one: so far out to the side, so high, and so far ahead of that.
+fn around(x: f32, y: f32, out: f32) -> Vec3 {
+    v(x, y, 0.30 * x * x + 0.16 * x.abs().max(0.02) - 0.1632 - out)
+}
+
+/// A frame with round edges along this outline, so wide and so deep. `at` says where a point of it is, that far to the front.
+fn rim(m: &mut Shape, outline: &[Vec2], (wide, deep): (f32, f32), at: impl Fn(Vec2, f32) -> Vec3, color: Rgb) {
+    const SIDES: usize = 10;
+    let n = outline.len();
+    // Which way is out depends on which way around it goes, and the left one is mirrored.
+    let turn = -(0..n).map(|i| outline[i].perp_dot(outline[(i + 1) % n])).sum::<f32>().signum();
+    let out = |i: usize| (outline[(i + 1) % n] - outline[(i + n - 1) % n]).perp().normalize_or_zero() * turn;
+    let mut rows: Vec<Vec<Vec3>> = (0..=SIDES).map(|k| {
+        let (s, c) = ((k % SIDES) as f32 / SIDES as f32 * TAU).sin_cos();
+        let (s, c) = (s.signum() * s.abs().powf(0.6), c.signum() * c.abs().powf(0.6));
+        (0..=n).map(|i| at(outline[i % n] + out(i % n) * (c - 1.0) * wide / 2.0, s * deep / 2.0)).collect()
+    }).collect();
+    // A mirrored one would have its inside out.
+    let (a, b, c) = (rows[SIDES - 1][0], rows[SIDES - 1][1], rows[1][1]);
+    if (b - a).cross(c - a).dot(rows[0][0] - rows[SIDES / 2][0]) < 0.0 {
+        rows.reverse();
+    }
+    m.skin(&rows, |_, _| Some(color));
+}
+
+/// Glass that fills this outline and bulges a little, with light on it in two slanting stripes that are cut into it and don't lie
+/// on top. From behind it is dark.
+fn lens(m: &mut Shape, outline: &[Vec2], bulge: f32, at: impl Fn(Vec2, f32) -> Vec3, color: Rgb) {
+    const RINGS: usize = 4;
+    let n = outline.len();
+    let middle = outline.iter().sum::<Vec2>() / n as f32;
+    let p = |r: usize, i: usize| {
+        let far = r as f32 / RINGS as f32;
+        at(middle.lerp(outline[i % n], far), bulge * (1.0 - far * far))
+    };
+    let mut glass = Shape::new();
+    glass.glowing();
+    for r in 0..RINGS {
+        for i in 0..n {
+            let (a, b, c, d) = (p(r, i), p(r, i + 1), p(r + 1, i + 1), p(r + 1, i));
+            let ahead = (c - a).cross(d - a).z < 0.0;
+            let mut face = |a: Vec3, b: Vec3, c: Vec3| _ = if ahead { glass.tri(a, b, c, color) } else { glass.tri(a, c, b, color) };
+            face(a, c, d);
+            if r > 0 {
+                face(a, b, c);
+            }
+        }
+    }
+    let (low, high) = glass.bounds();
+    let (heart, across) = ((low + high) / 2.0, v(0.80, 0.0, 0.0) + Vec3::Y * 0.60);
+    let size = (high - low).truncate().min_element();
+    let (mut rest, mut light): (Vec<Facet>, Vec<Facet>) = (glass.faces().collect(), Vec::new());
+    for (from, to) in [(0.10, 0.27), (0.33, 0.38)] {
+        let mut dark = Vec::new();
+        for f in rest {
+            let (mut beyond, mut middle) = (Vec::new(), Vec::new());
+            f.cut(across, across.dot(heart) + from * size, &mut beyond, &mut dark);
+            beyond.iter().for_each(|f| f.cut(across, across.dot(heart) + to * size, &mut dark, &mut middle));
+            light.append(&mut middle);
+        }
+        rest = dark;
+    }
+    rest.iter().for_each(|f| m.put(f));
+    let mut stripes = Shape::new();
+    light.iter().for_each(|f| stripes.put(f));
+    let from = m.count();
+    m.add(&stripes, Transform::IDENTITY);
+    m.shaded(from, |_| mix(color, 0xFFF6E4, 0.42));
+    for i in 0..n {
+        let (a, b, c) = (at(middle, 0.0), at(outline[i], 0.0), at(outline[(i + 1) % n], 0.0));
+        let color = dim(color, 0.6);
+        if (b - a).cross(c - a).z > 0.0 { m.tri(a, b, c, color) } else { m.tri(a, c, b, color) };
+    }
+}
+
+/// From the frame at this height to the tops of the ears, and what goes over the nose.
+pub fn bows(kit: &mut Kit, high: f32, thick: f32, color: Rgb) {
+    arms(kit, high, thick, color);
+    let y = high.min(0.236);
+    roll(kit.head(), &[(v(-0.019, y - 0.004, -0.1625), thick * 0.75), (v(-0.008, y, -0.1665), thick * 0.75), (v(0.008, y, -0.1665), thick * 0.75), (v(0.019, y - 0.004, -0.1625), thick * 0.75)], 8, color);
+}
+
+fn arms(kit: &mut Kit, high: f32, thick: f32, color: Rgb) {
+    for side in [-1.0, 1.0] {
+        // The hinge, then along the head to where the ear begins. From there on nobody sees it.
+        let way = [(0.092, high, -0.151, 0.9), (0.110, high, -0.142, 1.05), (0.1225, high - 0.001, -0.118, 1.05), (0.1305, high - 0.004, -0.070, 1.0), (0.1335, high - 0.009, -0.034, 0.95), (0.1330, high - 0.012, -0.018, 0.85)];
+        let mut way = way.map(|(x, y, z, r)| (v(side * x, y, z), thick * r)).to_vec();
+        if kit.felt {
+            // Its ears are lower and further back, and a beard may be in the way.
+            way.push((v(side * (0.1440 - thick * 0.85), high - 0.029, 0.010), thick * 0.85));
+        }
+        roll(kit.head(), &way, 8, color);
+    }
+}
+
+/// Wide at the top and a little up at the outside, for both eyes.
+fn mirrored(outline: &[Vec2], side: f32) -> Outline {
+    outline.iter().map(|p| vec2(p.x * side, p.y)).collect()
+}
+
+pub fn near_sunglasses(kit: &mut Kit, frame: Rgb, glass: Rgb) {
+    let shape: Outline = boxy(vec2(0.0445, 0.0315), 0.62).iter().map(|p| vec2(p.x * (1.0 + p.y * 3.4) + p.y * 0.05, p.y + (p.x * 0.10).max(0.0))).collect();
+    let inner: Outline = shape.iter().map(|p| *p * vec2(0.86, 0.80)).collect();
+    for side in [-1.0, 1.0] {
+        let at = |out: f32| move |p: Vec2, z: f32| around(side * 0.0525 + p.x, 0.2225 + p.y, out + z);
+        let m = kit.head();
+        rim(m, &mirrored(&shape, side), (0.0100, 0.0120), at(0.002), frame);
+        lens(m, &mirrored(&inner, side), 0.002, at(0.003), glass);
+    }
+    bows(kit, 0.240, 0.0062, frame);
+}
+
+/// Thin wire, large drops of glass and two bars over the nose.
+pub fn near_aviators(kit: &mut Kit, glass: Rgb, wire: Rgb) {
+    let shape: Outline = boxy(vec2(0.0440, 0.0375), 0.74).iter().map(|p| {
+        let low = (0.5 - p.y / 0.075).clamp(0.0, 1.0);
+        vec2(p.x * (1.0 - low * low * 0.36) + low * low * 0.009, p.y)
+    }).collect();
+    let inner: Outline = shape.iter().map(|p| *p * 0.95).collect();
+    for side in [-1.0, 1.0] {
+        let at = |out: f32| move |p: Vec2, z: f32| around(side * 0.0535 + p.x, 0.2170 + p.y, out + z);
+        let m = kit.head();
+        rim(m, &mirrored(&shape, side), (0.0058, 0.0070), at(0.002), wire);
+        lens(m, &mirrored(&inner, side), 0.004, at(0.0015), glass);
+    }
+    arms(kit, 0.241, 0.0036, wire);
+    for (y, half, r) in [(0.2475, 0.034, 0.0030), (0.2330, 0.015, 0.0028)] {
+        roll(kit.head(), &[-1.0, -0.4, 0.4, 1.0].map(|x: f32| (around(x * half, y, 0.0045 - x.abs() * 0.002), r)), 8, wire);
+    }
+}
+
+pub fn near_round(kit: &mut Kit, frame: Rgb, _: Rgb) {
+    for side in [-1.0, 1.0] {
+        let at = |p: Vec2, z: f32| around(side * 0.0530 + p.x, 0.2220 + p.y, 0.002 + z);
+        rim(kit.head(), &round(0.0400, 32), (0.0078, 0.0095), at, frame);
+    }
+    bows(kit, 0.232, 0.0045, frame);
+}
+
+/// Sewn leather over the eye on the left, and a strap that goes up over the other brow.
+pub fn near_eye_patch(kit: &mut Kit, color: Rgb, _: Rgb) {
+    let face = Face::of(kit);
+    const AROUND: usize = 40;
+    let row = |up: f32, out: f32| -> Vec<Vec3> {
+        (0..=AROUND).map(|i| {
+            let a = PI - (i % AROUND) as f32 / AROUND as f32 * TAU;
+            // Steep where it goes under a hat.
+            let s = a.sin();
+            face.on(a, 0.268 + if s > 0.0 { 0.045 } else { 0.027 } * s + up, if a.cos() < 0.0 { out.min(0.0012) } else { out })
+        }).collect()
+    };
+    let m = kit.head();
+    m.skin(&[row(-0.0055, -0.004), row(-0.0055, 0.0033), row(0.0, 0.0037), row(0.0055, 0.0033), row(0.0055, -0.004)], |_, _| Some(color));
+    // Round below, straight above, and over the eye like a bowl.
+    let shape = |i: usize, size: f32| {
+        let p = Vec2::from_angle(i as f32 / 28.0 * TAU);
+        vec2(p.x.signum() * p.x.abs().powf(0.80) * 0.0405 * (1.0 + 0.12 * p.y), if p.y > 0.0 { p.y.powf(0.55) * 0.0330 } else { p.y * 0.0400 }) * size
+    };
+    let place = |i: usize, size: f32, out: f32| {
+        let p = shape(i % 28, size) + vec2(-EYE.0 + 0.001, EYE.1 + 0.001);
+        face.at(p.x, p.y).0 - Vec3::Z * out
+    };
+    let rows: Vec<Vec<Vec3>> = [(0.97, -0.010), (1.0, 0.0060), (0.96, 0.0085), (0.90, 0.0090), (0.86, 0.0100), (0.62, 0.0190), (0.30, 0.0235), (0.0, 0.0245)]
+        .map(|(size, out)| (0..=28).rev().map(|i| place(i, size, out)).collect()).into();
+    m.skin(&rows, |r, _| Some(if r < 3 { mix(color, 0xFFF6E4, 0.13) } else { color }));
+}
+
+/// One wide glass in a soft frame, with room for the nose.
+pub fn near_goggles(kit: &mut Kit, strap: Rgb, glass: Rgb) {
+    heads::strap(kit, (0.206, 0.240), strap);
+    let shape: Outline = boxy(vec2(0.112, 0.0400), 0.50).iter().map(|p| {
+        let nose = if p.y < 0.0 { 0.021 * (-(p.x / 0.024).powi(2)).exp() } else { 0.0 };
+        vec2(p.x, p.y + nose)
+    }).collect();
+    // More corners where the nose is.
+    let shape: Outline = (0..shape.len()).flat_map(|i| {
+        let (a, b) = (shape[i], shape[(i + 1) % shape.len()]);
+        [a, a.lerp(b, 0.5)]
+    }).map(|p| if p.y < 0.0 { vec2(p.x, p.y.max(-0.0400 + 0.021 * (-(p.x / 0.024).powi(2)).exp())) } else { p }).collect();
+    let inner: Outline = shape.iter().map(|p| *p * vec2(0.93, 0.80)).collect();
+    let at = |out: f32| move |p: Vec2, z: f32| {
+        let (s, c) = (p.x / 0.142).sin_cos();
+        v(s * (0.139 + out + z), 0.2220 + p.y, -c * (0.158 + out + z))
+    };
+    let m = kit.head();
+    // Foam against the face, and the frame before it.
+    rim(m, &shape.iter().map(|p| *p * 0.965).collect::<Outline>(), (0.016, 0.030), at(-0.004), dim(strap, 0.62));
+    rim(m, &shape, (0.0125, 0.0160), at(0.010), strap);
+    lens(m, &inner, 0.003, at(0.0135), glass);
+}
+
+/// Paper with corners, folded at the sides.
+pub fn near_three_d(kit: &mut Kit, paper: Rgb) {
+    let shape: Outline = boxy(vec2(0.0520, 0.0350), 0.22);
+    let inner: Outline = shape.iter().map(|p| *p * vec2(0.76, 0.68)).collect();
+    for (side, glass) in [(-1.0, 0xD8432F), (1.0, 0x2FA9C9)] {
+        let at = |out: f32| move |p: Vec2, z: f32| around(side * 0.0535 + p.x, 0.2225 + p.y, out + z);
+        let m = kit.head();
+        rim(m, &mirrored(&shape, side), (0.0150, 0.0040), at(0.005), paper);
+        lens(m, &mirrored(&inner, side), 0.0, at(0.0045), glass);
+        // A strip with a fold at the hinge and one behind the ear.
+        let strip: Vec<Vec<Vec3>> = [(-0.0085, -0.0012), (0.0085, -0.0012), (0.0085, 0.0012), (-0.0085, 0.0012), (-0.0085, -0.0012)].map(|(y, x)| {
+            [(0.1035, 0.234, -0.147), (0.1235, 0.233, -0.112), (0.1310, 0.230, -0.070), (0.1340, 0.226, -0.034), (0.1330, 0.224, -0.018)].map(|p| v(side * (p.0 + x), p.1 + y, p.2)).to_vec()
+        }).into();
+        for pair in strip.windows(2) {
+            for i in 0..4 {
+                let (a, b, c, d) = (pair[0][i], pair[0][i + 1], pair[1][i + 1], pair[1][i]);
+                if side < 0.0 { m.quad(a, b, c, d, paper) } else { m.quad(b, a, d, c, paper) };
+            }
+        }
+        let [a, b, c, d] = [0, 1, 2, 3].map(|k| strip[k][4]);
+        if side < 0.0 { m.quad(a, b, c, d, paper) } else { m.quad(b, a, d, c, paper) };
+    }
+}
+
+/// Five slats in each frame, and all of them are tilted.
+pub fn near_shutters(kit: &mut Kit, frame: Rgb) {
+    let shape: Outline = boxy(vec2(0.0480, 0.0390), 0.55).iter().map(|p| vec2(p.x * (1.0 + p.y * 1.8), p.y)).collect();
+    for side in [-1.0, 1.0] {
+        let at = move |p: Vec2, z: f32| around(side * 0.0540 + p.x, 0.2230 + p.y, 0.0045 + z);
+        let m = kit.head();
+        rim(m, &shape, (0.0088, 0.0120), at, frame);
+        for i in 0..4 {
+            let y = (i as f32 - 1.5) * 0.0152;
+            let half = 0.0445 * (1.0 + y * 1.8);
+            let row = |up: f32, z: f32| -> Vec<Vec3> { (0..=6).rev().map(|k| at(vec2((k as f32 / 3.0 - 1.0) * half, y + up), z)).collect() };
+            m.skin(&[row(-0.0030, -0.0030), row(-0.0042, 0.0012), row(-0.0026, 0.0036), row(0.0030, 0.0012), row(0.0042, -0.0030), row(-0.0030, -0.0030)], |_, _| Some(frame));
+        }
+    }
+    bows(kit, 0.238, 0.0056, frame);
+}
+
+/// The whole front of a stereo, with round corners, and its bars behind the edge.
+fn near_loud(kit: &mut Kit, frame: Rgb) {
+    let shape = |half: Vec2| boxy(half, 0.24);
+    let row = |half: Vec2, z: f32| -> Vec<Vec3> {
+        let p = shape(half);
+        (0..=p.len()).rev().map(|i| v(p[i % p.len()].x, 0.2065 + p[i % p.len()].y, z)).collect()
+    };
+    let m = kit.head();
+    let rows = [
+        row(vec2(0.128, 0.042), -0.112), row(vec2(0.137, 0.047), -0.122), row(vec2(0.139, 0.049), -0.160), row(vec2(0.138, 0.048), -0.190),
+        row(vec2(0.134, 0.0445), -0.1985), row(vec2(0.128, 0.0420), -0.1990), row(vec2(0.126, 0.0410), -0.1965), row(vec2(0.126, 0.0410), -0.1890),
+    ];
+    m.skin(&rows, |_, _| Some(frame));
+    let (low, high) = (&rows[0], &rows[7]);
+    for i in 1..low.len() - 2 {
+        m.tri(low[0], low[i + 1], low[i], frame).tri(high[0], high[i], high[i + 1], 0x1D1830);
+    }
+    arms(kit, 0.236, 0.0088, frame);
+}
+
+// ------------------------------------------------------------- All of them
+
 pub fn hearts(kit: &mut Kit, frame: Rgb, lens: Rgb) {
     pair(kit, &heart(0.056), (0.060, 0.22), 0.76, [(frame, lens); 2]);
     kit.temples(frame);
@@ -104,6 +376,12 @@ pub fn hearts(kit: &mut Kit, frame: Rgb, lens: Rgb) {
 
 pub fn stars(kit: &mut Kit, frame: Rgb, lens: Rgb) {
     pair(kit, &star(0.070), (0.062, 0.22), 0.70, [(frame, lens); 2]);
+    if kit.near() {
+        // From point to point.
+        let high = EYE.1 + 0.0205 - under_a_hat(kit, EYE.1 + 0.070).0;
+        arms(kit, high, 0.0052, frame);
+        return roll(kit.head(), &[-0.014, 0.014].map(|x| (v(x, high, FRONT), 0.0040)), 8, frame);
+    }
     kit.temples(frame);
 }
 
@@ -115,6 +393,9 @@ pub fn huge(kit: &mut Kit, frame: Rgb, lens: Rgb) {
 
 /// One red and one blue, and paper in between.
 pub fn three_d(kit: &mut Kit, paper: Rgb, _: Rgb) {
+    if kit.near() {
+        return near_three_d(kit, paper);
+    }
     let box_ = [Vec2::new(-0.050, -0.034), Vec2::new(0.052, -0.034), Vec2::new(0.052, 0.036), Vec2::new(-0.050, 0.036)];
     pair(kit, &box_, (0.054, 0.10), 0.74, [(paper, 0xD8432F), (paper, 0x2FA9C9)]);
     kit.temples(paper);
@@ -122,6 +403,9 @@ pub fn three_d(kit: &mut Kit, paper: Rgb, _: Rgb) {
 
 /// Blinds. Nobody sees in, and hardly anybody sees out.
 pub fn shutters(kit: &mut Kit, frame: Rgb, _: Rgb) {
+    if kit.near() {
+        return near_shutters(kit, frame);
+    }
     let m = kit.head();
     for side in [-1.0, 1.0] {
         let at = before(side, 0.060, 0.18);
@@ -279,9 +563,12 @@ pub static HYPNO: Living = Living {
 const BARS: usize = 8;
 
 pub fn loud_frame(kit: &mut Kit, frame: Rgb, _: Rgb) {
+    if kit.near() {
+        return near_loud(kit, frame);
+    }
     let m = kit.head();
-    m.block((0.164, 0.271), (0.138, -0.190, -0.118), (0.138, -0.190, -0.118), frame);
-    m.cube(v(0.0, 0.2175, -0.1905), v(0.256, 0.092, 0.004), 0x1D1830);
+    m.block((0.158, 0.256), (0.138, -0.190, -0.118), (0.138, -0.190, -0.118), frame);
+    m.cube(v(0.0, 0.2065, -0.1905), v(0.256, 0.082, 0.004), 0x1D1830);
     for side in [-1.0, 1.0] {
         m.cube(v(side * 0.141, 0.246, -0.055), v(0.014, 0.034, 0.15), frame);
     }
@@ -309,6 +596,7 @@ pub static LOUD: Living = Living {
         let high = (0.16 + hit * bass * 0.62 + hum * 0.34).min(1.0);
         let wild = 0.72 + 0.28 * (t * 31.0 + own * 5.0).sin();
         let high = high + (wild - high) * thrill;
-        Transform::from_xyz(x * 0.0305, 0.176, -0.1945).with_scale(Vec3::new(1.0, high * 0.083, 1.0))
+        // Low enough for every hat.
+        Transform::from_xyz(x * 0.0305, 0.1675, -0.1945).with_scale(Vec3::new(1.0, high * 0.077, 1.0))
     },
 };

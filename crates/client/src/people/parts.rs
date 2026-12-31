@@ -8,7 +8,7 @@
 use bevy::prelude::*;
 
 use super::{
-    Character, Slot, cast, clothes, fine::{self, Shows}, glasses::{self, Living}, heads::{self, Build, Eyes}, moves, woolly,
+    Character, Slot, cast, clothes, fine::{self, Shows}, glasses::{self, Living}, hats, heads::{self, Build, Eyes}, moves, woolly,
     rig::{
         ARMS, Frame, JOINTS, Joint, LEGS, Pose, aeroplane, bow, chicken, fist_pump, guitar, moonwalk, robot,
         slow_clap, sprinkler,
@@ -377,12 +377,18 @@ static FACES: [Part; 6] = [
 static HATS: [Part; 12] = [
     part("none", "None", ["", ""], |_, _, _| {}),
     part("visor", "Golf visor", ["cream", "teal"], |kit, color, trim| {
+        if kit.near() {
+            return hats::visor(kit, color, trim);
+        }
         let m = kit.head();
         loft(m, &[(0.27, 0.146, 0.156, 0.0), (0.325, 0.141, 0.151, 0.0)], 14, |_, _| color);
         loft(m, &[(0.283, 0.149, 0.159, 0.0), (0.298, 0.148, 0.158, 0.0)], 14, |_, _| trim);
         kit.brim(0.270, 0.27, color);
     }),
     part("bucket", "Bucket hat", ["amber", "teal"], |kit, color, trim| {
+        if kit.near() {
+            return hats::bucket(kit, color, trim);
+        }
         let m = kit.head();
         loft(m, &[(0.245, 0.215, 0.225, 0.0), (0.29, 0.147, 0.157, 0.0)], 14, |_, _| color);
         loft(m, &[(0.29, 0.147, 0.157, 0.0), (0.32, 0.144, 0.153, 0.0)], 14, |_, _| trim);
@@ -390,6 +396,9 @@ static HATS: [Part; 12] = [
     })
     .covers(Cover::All),
     part("hard_hat", "Hard hat", ["amber", "cream"], |kit, color, badge| {
+        if kit.near() {
+            return hats::hard_hat(kit, color, badge);
+        }
         let m = kit.head();
         let dome = [(0.275, 0.158, 0.17, 0.0), (0.34, 0.15, 0.162, 0.0), (0.395, 0.115, 0.125, 0.0), (0.425, 0.055, 0.06, 0.0)];
         loft(m, &dome, 14, |_, _| color);
@@ -426,6 +435,9 @@ static HATS: [Part; 12] = [
     })
     .covers(Cover::All),
     part("flat_cap", "Flat cap", ["olive", "brown"], |kit, color, button| {
+        if kit.near() {
+            return hats::flat_cap(kit, color, button);
+        }
         let m = kit.head();
         let top = [(0.278, 0.142, 0.155, 0.0), (0.325, 0.172, 0.19, -0.012), (0.380, 0.13, 0.145, 0.0)];
         loft(m, &top, 12, |_, _| color);
@@ -436,6 +448,9 @@ static HATS: [Part; 12] = [
     .covers(Cover::All),
     // From the shop, like everything else that `shop::ITEMS` names.
     part("top_hat", "Top hat", ["ink", "plum"], |kit, color, band| {
+        if kit.near() {
+            return hats::top_hat(kit, color, band);
+        }
         let m = kit.head();
         loft(m, &[(0.283, 0.225, 0.24, 0.0), (0.298, 0.23, 0.245, 0.0)], 16, |_, _| color);
         loft(m, &[(0.29, 0.138, 0.148, 0.0), (0.355, 0.137, 0.147, 0.0)], 14, |_, _| band);
@@ -443,6 +458,9 @@ static HATS: [Part; 12] = [
     })
     .covers(Cover::All),
     part("propeller", "Propeller cap", ["teal", "amber"], |kit, a, b| {
+        if kit.near() {
+            return hats::propeller(kit, a, b);
+        }
         let m = kit.head();
         let dome = [(0.278, 0.146, 0.158, 0.0), (0.33, 0.141, 0.152, 0.0), (0.385, 0.105, 0.113, 0.0), (0.41, 0.045, 0.05, 0.0)];
         loft(m, &dome, 14, |_, side| if side / 2 % 2 == 0 { a } else { b });
@@ -455,6 +473,9 @@ static HATS: [Part; 12] = [
     })
     .covers(Cover::All),
     part("cone", "Traffic cone", ["orange", "cream"], |kit, color, band| {
+        if kit.near() {
+            return hats::cone(kit, color, band);
+        }
         let m = kit.head();
         m.block((0.285, 0.31), (0.19, -0.19, 0.19), (0.18, -0.18, 0.18), dim(color, 0.8));
         let r = |y: f32| 0.15 - (y - 0.31) * 0.34;
@@ -464,6 +485,9 @@ static HATS: [Part; 12] = [
     })
     .covers(Cover::All),
     part("green", "Hole in one", ["lime", "orange"], |kit, grass, flag| {
+        if kit.near() {
+            return hats::green(kit, grass, flag);
+        }
         let m = kit.head();
         loft(m, &[(0.29, 0.15, 0.16, 0.0), (0.35, 0.20, 0.21, 0.0), (0.385, 0.235, 0.25, 0.0)], 16, |row, _| if row == 0 { 0x6B4A3A } else { dim(grass, 0.75) });
         loft(m, &[(0.385, 0.235, 0.25, 0.0), (0.40, 0.225, 0.24, 0.0)], 16, |_, _| grass);
@@ -483,15 +507,10 @@ static HATS: [Part; 12] = [
 static GLASSES: [Part; 18] = [
     part("none", "None", ["", ""], |_, _, _| {}),
     part("sunglasses", "Sunglasses", ["ink", "teal"], |kit, frame, lens| {
+        if kit.near() {
+            return glasses::near_sunglasses(kit, frame, lens);
+        }
         for side in [-1.0, 1.0] {
-            if kit.near() {
-                let m = kit.head();
-                let at = |out: f32| move |p: Vec2| v(side * 0.05 + p.x, 0.223 + p.y, -out);
-                fine::pane(m, vec2(0.044, 0.031), 0.020, at(0.158), frame);
-                fine::pane(m.glowing(), vec2(0.035, 0.022), 0.004, at(0.161), lens);
-                m.lit();
-                continue;
-            }
             let m = kit.head();
             m.cube(v(side * 0.05, 0.224, -0.148), v(0.088, 0.062, 0.02), frame);
             m.glowing().cube(v(side * 0.05, 0.222, -0.157), v(0.07, 0.044, 0.008), lens).lit();
@@ -499,20 +518,10 @@ static GLASSES: [Part; 18] = [
         kit.temples(frame);
     }),
     part("aviators", "Aviators", ["ink", "amber"], |kit, lens, frame| {
+        if kit.near() {
+            return glasses::near_aviators(kit, lens, frame);
+        }
         for side in [-1.0, 1.0] {
-            if kit.near() {
-                let m = kit.head();
-                // Like a drop: narrower and further out at the bottom, and around the face at the sides.
-                let at = |out: f32| move |p: Vec2| {
-                    let low = (0.5 - p.y / 0.076).clamp(0.0, 1.0);
-                    let x = 0.054 + p.x * side * (1.0 - low * 0.30) + low * 0.006;
-                    v(side * x, 0.216 + p.y, 0.30 * x * x + x * 0.16 - 0.160 - out)
-                };
-                fine::pane(m, vec2(0.046, 0.038), 0.016, at(0.0), frame);
-                fine::pane(m.glowing(), vec2(0.038, 0.030), 0.004, at(0.004), lens);
-                m.lit();
-                continue;
-            }
             let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
             let m = kit.head();
             let drop = |x: f32, y: f32| [p(0.012 - x / 2.0, 0.21 - y, -0.158), p(0.075 + x, 0.18 - y, -0.142), p(0.098 + x, 0.25 + y, -0.13), p(0.01 - x / 2.0, 0.25 + y, -0.158)];
@@ -524,24 +533,29 @@ static GLASSES: [Part; 18] = [
         kit.temples(frame);
     }),
     part("round", "Round glasses", ["black", ""], |kit, frame, _| {
+        if kit.near() {
+            return glasses::near_round(kit, frame, 0);
+        }
         for side in [-1.0, 1.0] {
             kit.head().ring(v(side * 0.052, 0.224, -0.152), 0.036, 0.0065, frame);
         }
         kit.temples(frame);
     }),
     part("eye_patch", "Eye patch", ["black", ""], |kit, color, _| {
+        if kit.near() {
+            return glasses::near_eye_patch(kit, color, 0);
+        }
         let r = kit.strap(0.1352);
         let m = kit.head();
         m.cube(v(-0.05, 0.224, -0.142), v(0.066, 0.063, 0.03), color);
         loft(m, &[(0.243, r, r + 0.015, 0.0), (0.256, r, r + 0.015, 0.0)], 14, |_, _| color);
     }),
     part("goggles", "Goggles", ["orange", "sky"], |kit, strap, lens| {
-        if kit.fine {
-            heads::strap(kit, (0.208, 0.246), strap);
-        } else {
-            let r = kit.strap(0.1370);
-            loft(kit.head(), &[(0.208, r, r + 0.013, 0.0), (0.246, r, r + 0.013, 0.0)], 14, |_, _| strap);
+        if kit.near() {
+            return glasses::near_goggles(kit, strap, lens);
         }
+        let r = kit.strap(0.1370);
+        loft(kit.head(), &[(0.208, r, r + 0.013, 0.0), (0.246, r, r + 0.013, 0.0)], 14, |_, _| strap);
         let m = kit.head();
         m.block((0.182, 0.27), (0.112, -0.168, -0.1), (0.112, -0.168, -0.1), strap);
         m.glowing().cube(v(0.0, 0.228, -0.172), v(0.19, 0.056, 0.012), lens).lit();
@@ -1340,7 +1354,7 @@ impl Kit {
     }
 
     /// The peak of a cap, reaching this far forward.
-    fn brim(&mut self, y: f32, reach: f32, color: Rgb) {
+    pub(super) fn brim(&mut self, y: f32, reach: f32, color: Rgb) {
         if self.near() {
             return fine::peak(self.head(), y, reach, color);
         }
@@ -1428,6 +1442,9 @@ impl Kit {
 
     /// Bars from the glasses to the ears, and the bridge.
     pub(super) fn temples(&mut self, color: Rgb) {
+        if self.near() {
+            return glasses::bows(self, 0.234, 0.0052, color);
+        }
         let m = self.head();
         m.cube(v(0.0, 0.234, -0.157), v(0.03, 0.01, 0.01), color);
         for side in [-1.0, 1.0] {

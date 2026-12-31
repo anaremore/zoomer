@@ -203,7 +203,7 @@ impl Face {
     }
 
     /// A point on the skin, or that far above it: 0 is in front, a quarter to the right is at the right ear.
-    fn on(&self, a: f32, y: f32, out: f32) -> Vec3 {
+    pub(super) fn on(&self, a: f32, y: f32, out: f32) -> Vec3 {
         let (w, front, back) = self.level(y);
         let (s, c) = a.sin_cos();
         let k = 2.0 / self.edge(y);
@@ -213,7 +213,7 @@ impl Face {
     }
 
     /// Where the front is at this height, this far from the middle, and which way it looks there.
-    fn at(&self, x: f32, y: f32) -> (Vec3, Vec3) {
+    pub(super) fn at(&self, x: f32, y: f32) -> (Vec3, Vec3) {
         let deep = |x: f32| {
             let (w, front, _) = self.level(y);
             let n = self.edge(y);

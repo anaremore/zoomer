@@ -14,6 +14,7 @@ pub mod folk;
 pub mod gestures;
 pub mod grip;
 pub mod glasses;
+pub mod hats;
 pub mod heads;
 pub mod moves;
 pub mod parts;

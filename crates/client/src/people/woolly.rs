@@ -43,7 +43,7 @@ fn on(&(y, rx, rz, z, tilt): &Ring, a: f32, out: f32) -> Vec3 {
 }
 
 /// Rings from the bottom up as one smooth skin, closed at both ends. `ribs` is how far every other side stands out.
-fn soft(m: &mut Shape, rings: &[Ring], sides: usize, ribs: f32, color: impl Fn(usize, usize) -> Rgb) {
+pub(super) fn soft(m: &mut Shape, rings: &[Ring], sides: usize, ribs: f32, color: impl Fn(usize, usize) -> Rgb) {
     let row = |ring: &Ring| -> Vec<Vec3> {
         (0..=sides).map(|i| on(ring, (i % sides) as f32 / sides as f32 * TAU, if i % 2 == 0 { ribs } else { 0.0 })).collect()
     };
@@ -57,7 +57,7 @@ fn soft(m: &mut Shape, rings: &[Ring], sides: usize, ribs: f32, color: impl Fn(u
 }
 
 /// Something round and bent along a line, with a radius at each point and both ends closed.
-fn roll(m: &mut Shape, line: &[(Vec3, f32)], sides: usize, color: Rgb) {
+pub(super) fn roll(m: &mut Shape, line: &[(Vec3, f32)], sides: usize, color: Rgb) {
     let way = |i: usize| (line[(i + 1).min(line.len() - 1)].0 - line[i.max(1) - 1].0).normalize_or(Vec3::Y);
     // Turned on from point to point, so that it isn't wrung out.
     let mut turn = Quat::from_rotation_arc(Vec3::Y, way(0));
@@ -540,8 +540,8 @@ pub fn clear(kit: &mut Kit, color: Rgb, _: Rgb) {
             m.quad(edge(i, 0.0, front), edge(j, 0.0, front), edge(j, 0.0, back), edge(i, 0.0, back), dim(color, 0.96));
             m.quad(edge(j, THICK, front), edge(i, THICK, front), edge(i, THICK, back), edge(j, THICK, back), dim(color, 0.80));
         }
-        // To the top of the ear.
-        roll(m, &[(v(side * 0.104, 0.240, -0.147), 0.0060), (v(side * 0.126, 0.232, -0.085), 0.0050), (v(side * 0.136, 0.216, 0.010), 0.0045)], 6, dim(color, 0.96));
+        // To where the ear begins.
+        roll(m, &[(v(side * 0.104, 0.240, -0.147), 0.0060), (v(side * 0.126, 0.232, -0.085), 0.0050), (v(side * 0.1335, 0.223, -0.034), 0.0048), (v(side * 0.1330, 0.220, -0.018), 0.0042)], 6, dim(color, 0.96));
     }
     m.cube(v(0.0, 0.234, -0.162), v(0.024, 0.0085, 0.011), color);
 }
