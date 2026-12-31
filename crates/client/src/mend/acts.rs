@@ -267,7 +267,7 @@ impl Plan {
             Part::Drivetrain => Vec3::new(0.0, 0.3, l - 0.35),
             Part::Nose | Part::Tail => Vec3::new(0.0, self.piece.1.translation.y, l * self.end()),
             Part::Left | Part::Right if let Some(at) = self.flank => at,
-            Part::Left | Part::Right => Vec3::new(self.side() * w * 0.98, (h * 0.42).clamp(0.5, 1.0), self.site.at.z),
+            Part::Left | Part::Right => Vec3::new(self.side() * w * 0.98, (h * 0.42).clamp(0.5, 1.0) - self.drop, self.site.at.z),
             _ => self.hub.0 + Vec3::X * self.side() * self.hub.2 * 0.5,
         }
     }
@@ -288,7 +288,7 @@ impl Plan {
             Some(b) => s.v(0.05, b.hinge.y + b.lip.y - 0.08, self.rim() + 0.24),
             None => {
                 let near = Vec3::new(s.at.x, 0.0, -self.size.z);
-                Vec3::new(near.x + 0.05, (self.size.y * 0.42).clamp(0.55, 1.05), near.z + 0.02)
+                Vec3::new(near.x + 0.05, (self.size.y * 0.42).clamp(0.55, 1.05) - self.drop, near.z + 0.02)
             }
         }
     }
@@ -824,7 +824,7 @@ impl Plan {
         let high = match self.bay {
             _ if slim.is_some() => slim.map_or(0.0, |s| s.0),
             Some(b) => b.hinge.y + b.lip.y + 0.03,
-            None => (self.size.y * 0.8).min(up + 0.25),
+            None => (self.size.y * 0.8 - self.drop).min(up + 0.25),
         };
         let on = self.site.v(0.16, high + 0.20 * tap, near + if self.bay.is_some() { self.rim() - near + 0.12 } else { 0.0 });
         let pat = man.body(Vec3::new(0.0, up - 0.03, 0.0), (0.12, 0.0), man.feet(0.12), [None, Some(on)]);

@@ -2537,7 +2537,7 @@ fn camera(
         fov = wide;
     }
     if let Some(finale) = game.ending() {
-        let (eye, aim, wide) = finale.shot(&game.world);
+        let (eye, aim, wide) = finale.shot(&game.world, lows.of(&game.world, game.world.ride));
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
     }

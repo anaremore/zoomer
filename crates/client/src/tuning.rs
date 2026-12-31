@@ -91,6 +91,8 @@ pub struct Sits {
     /// How far the front and the back wheels lean in, and how much further out they are.
     pub lean: [f32; 2],
     out: [f32; 2],
+    /// How much higher they are, as one that leans stands on its edge.
+    edge: [f32; 2],
     under: f32,
     /// How high the axles of a lifted one are.
     axles: f32,
@@ -102,7 +104,10 @@ impl Sits {
         let tune = wear.tune().on(kind);
         match fit(kind) {
             // Their wheels have room as they are.
-            Some(fit) if let Some(raise) = raise(kind, wear) => Self { drop: -raise.up, lean: LEANS[usize::from(tune.camber)], out: [0.0; 2], under: fit.under, axles: raise.radius },
+            Some(fit) if let Some(raise) = raise(kind, wear) => {
+                let lean = LEANS[usize::from(tune.camber)];
+                Self { drop: -raise.up, lean, out: [0.0; 2], edge: lean.map(|a| edge(a, raise.radius, raise.width)), under: fit.under, axles: raise.radius }
+            }
             Some(fit) if tune.camber > 0 || tune.height > 0 && fit.slam > 0.0 => Self::with(kind, &fit, tune),
             _ => Self::default(),
         }
@@ -111,17 +116,20 @@ impl Sits {
     /// As high as chosen.
     fn with(kind: CarKind, fit: &Fit, tune: Tune) -> Self {
         let Tune { height, camber, .. } = tune.clamped();
-        let drop = fit.drop(height);
+        let chosen = fit.drop(height);
         let lean = LEANS[usize::from(camber)];
         // Nearly flush with the fenders, all the way for those that are slammed or lean a lot.
-        let share = f32::max(lean[0] / LEANS[2][0], if fit.slam > 0.0 { drop / fit.slam } else { 0.0 });
+        let share = f32::max(lean[0] / LEANS[2][0], if fit.slam > 0.0 { chosen / fit.slam } else { 0.0 });
         let axles = garage::axles(kind);
         let out = std::array::from_fn(|i| {
             let (x, _, radius, width) = axles[i];
             let (sin, cos) = lean[i].sin_cos();
             (kind.spec().half_width - 0.015 - width / 2.0 * cos + radius * sin - fit.inside[usize::from(camber)][i] - x) * share
         });
-        Self { drop, lean, out, under: fit.under, axles: 0.0 }
+        let edge: [f32; 2] = std::array::from_fn(|i| edge(lean[i], axles[i].2, axles[i].3));
+        // Those stand higher in their fenders, and leave less room to come down.
+        let drop = chosen.min(fit.slam - edge[0].max(edge[1])).max(0.0);
+        Self { drop, lean, out, edge, under: fit.under, axles: 0.0 }
     }
 
     /// How much it gives on its springs, 0..1. Those of a low car are short.
@@ -168,7 +176,7 @@ impl Sits {
     /// Where a wheel is on the car, from where it is on one that is `low` lower, and which way it leans. It turns and rolls in there.
     pub fn wheel(&self, home: Vec3, back: bool, low: f32) -> Transform {
         let (side, i) = (home.x.signum(), usize::from(back));
-        Transform::from_translation(home + Vec3::new(side * self.out[i], low, 0.0)).with_rotation(self.leans(home, back))
+        Transform::from_translation(home + Vec3::new(side * self.out[i], low + self.edge[i], 0.0)).with_rotation(self.leans(home, back))
     }
 
     /// How much higher the housings over the front and the back wheels are, so that there is room for the wheels in them.
@@ -207,6 +215,12 @@ impl Lows {
 /// Down by that much, in the car's own space.
 pub fn down(low: f32) -> Transform {
     Transform::from_xyz(0.0, -low, 0.0)
+}
+
+/// How much higher the middle of a tire is when it leans that far. Its tread ends in a round shoulder.
+fn edge(lean: f32, radius: f32, width: f32) -> f32 {
+    let (sin, cos) = lean.sin_cos();
+    [(1.0, 0.80), (0.965, 0.97)].map(|(r, across)| radius * r * cos + width / 2.0 * across * sin).into_iter().fold(radius, f32::max) - radius
 }
 
 fn risen(kind: CarKind, drop: f32, fit: &Fit) -> [f32; 2] {

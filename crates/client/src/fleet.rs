@@ -359,7 +359,11 @@ pub fn pickup(paint: Rgb) -> Shape {
     for i in 0..5 {
         m.cube(v(0.09 + i as f32 * 0.18, low + 0.004, (front + back) / 2.0), v(0.05, 0.016, back - front - 0.04), DARK);
     }
-    m.bar(v(0.93, 1.16, 1.0), v(0.93, 1.16, 2.42), 0.02, 6, CHROME);
+    // Its rail stands on feet, as the metal under it falls off to the back.
+    m.bar(v(0.93, 1.175, 1.0), v(0.93, 1.175, 2.26), 0.02, 6, CHROME);
+    for z in [1.04, 1.63, 2.22] {
+        m.bar(v(0.93, 1.08, z), v(0.93, 1.175, z), 0.016, 6, CHROME);
+    }
     // Roll bar with braces.
     m.bar(v(0.80, 1.12, 0.98), v(0.72, 1.86, 0.93), 0.045, 8, SEAL);
     m.bar(v(0.0, 1.88, 0.93), v(0.72, 1.86, 0.93), 0.045, 8, SEAL);

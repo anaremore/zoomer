@@ -10,6 +10,7 @@ use crate::{
     purse::Purse,
     scene::pose,
     track::at,
+    tuning::down,
 };
 
 /// Seconds until the result is all there and the next round can start.
@@ -179,8 +180,8 @@ impl Finale {
         Some([big, split.join("    "), total])
     }
 
-    /// Where the camera is, what it looks at and how wide it sees.
-    pub fn shot(&self, w: &World) -> (Vec3, Vec3, f32) {
+    /// Where the camera is, what it looks at and how wide it sees. `low` is how much lower the car stands, see `tuning`.
+    pub fn shot(&self, w: &World, low: f32) -> (Vec3, Vec3, f32) {
         let car = &w.car;
         if self.credits && (self.line()..self.cut()).contains(&self.age) {
             // From over the hole, above any car, up at the screen. It stays left of the result.
@@ -207,7 +208,7 @@ impl Finale {
             let out = side * (car.kind.spec().half_width + 2.6);
             let ahead = car.kind.spec().half_length + 1.5 + speed * CUT * 0.14 * 0.55;
             let eye = at(w.road, x + out, 0.55, s + ahead);
-            return (eye, at(w.road, car.x, fit.eye.y * 0.7, car.s), 50.0);
+            return (eye, at(w.road, car.x, fit.eye.y * 0.7 - low, car.s), 50.0);
         }
         if w.road != sim::Road::PuttPalace && car.fall.caught() {
             // Down there with the ball. Nobody sees the driver, but everyone sees that.
@@ -226,7 +227,7 @@ impl Finale {
         let from = eye + way * gap + Vec3::Y * (0.55 - 0.45 * round);
         // The result is written on the right, so the driver sits left of the middle.
         let aim = eye + way.cross(Vec3::NEG_Y) * gap * 0.3 - Vec3::Y * 0.12;
-        let place = pose(w);
+        let place = pose(w) * down(low);
         (place * from, place * aim, 46.0)
     }
 }
