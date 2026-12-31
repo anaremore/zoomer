@@ -6,7 +6,7 @@ use crate::{
     bodywork::{Hull, lamp, mirror},
     lettering::{Face, letters_in},
     rough::crew,
-    scene::{DARK, GLASS, LAMP, TAIL},
+    scene::{DARK, LAMP, TAIL},
     signs,
 };
 
@@ -76,8 +76,6 @@ fn body(paint: Rgb) -> Shape {
     }
     // The windscreen stands up straight in a chrome frame.
     let (foot, head) = (v(0.82, 0.83, -0.56), v(0.74, 1.24, -0.28));
-    m.surface(Surface::Glass);
-    m.quad(v(foot.x, foot.y, foot.z), v(0.0, foot.y + 0.02, foot.z - 0.06), v(0.0, head.y, head.z - 0.04), head, GLASS);
     m.surface(Surface::Lit);
     m.bar(foot, head, 0.022, 7, CHROME);
     m.bar(head, v(0.0, head.y, head.z - 0.04), 0.022, 7, CHROME);
@@ -97,6 +95,17 @@ fn body(paint: Rgb) -> Shape {
     m.bar(v(0.62, 0.24, 2.52), v(0.62, 0.24, 2.80), 0.045, 9, CHROME);
     m.mirrored();
 
+    // Glass in this world can't be seen through, so there are only two gleams on it, for those who come towards it.
+    m.surface(Surface::Lit);
+    let pane = |x: f32, up: f32| {
+        let side = (x / foot.x).abs();
+        let (low, high) = (v(x, foot.y + 0.02 * (1.0 - side), foot.z - 0.06 * (1.0 - side)), v(x * head.x / foot.x, head.y, head.z - 0.04 * (1.0 - side)));
+        low.lerp(high, up)
+    };
+    for (from, wide) in [(0.20, 0.10), (0.13, 0.03)] {
+        let (low, high) = (0.12, 0.88);
+        m.quad(pane(from + wide, low), pane(from, low), pane(from + 0.36, high), pane(from + wide + 0.36, high), 0xFFFFFF);
+    }
     m.cube(v(0.0, 0.61, -2.66), v(0.80, 0.16, 0.05), RUBBER);
     for i in 0..13 {
         m.cube(v(-0.37 + i as f32 * 0.062, 0.61, -2.69), v(0.02, 0.15, 0.015), CHROME);
