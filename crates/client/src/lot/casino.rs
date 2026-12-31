@@ -97,15 +97,9 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     const WAYS: [Way; 7] = [Way::Any, Way::Film, Way::Nod, Way::Any, Way::Call, Way::Wave, Way::Fan];
     let who = |i: i32| folk::clad(i as usize + 7, &people::EVENING);
     let edge = meet::HALF + 1.0;
-    let mut outside = Vec::new();
-    for i in (0..26).filter(|i| i % 4 != 2) {
-        let r = |k: i32| rand(i + 2100, k);
-        let side = if i % 5 < 3 { -1.0 } else { 1.0 };
-        let s = FROM + 9.0 + (i as f32 + r(1) * 0.8) * 5.0;
-        let at = stand(side * (edge + r(2) * 1.6), HIGH, s, side * FRAC_PI_2 + (r(3) - 0.5) * 0.9);
-        let seat = Seat::new(who(i), at, WAYS[i as usize % WAYS.len()]);
-        outside.push(if r(4) < 0.35 && seat.way != Way::Film { seat.with(Holds::Cup) } else { seat });
-    }
+    // Posts carry the balcony of the motel where one would walk.
+    let mut outside = along(-1.0, (FROM + 7.0, FROM + 129.0), false, 0, who, &WAYS);
+    outside.extend(along(1.0, (FROM + 7.0, FROM + 129.0), true, 45, who, &WAYS));
     // On the balcony of the motel, where one sees who comes.
     outside.extend([-226.0f32, -209.5, -196.0, -181.0, -168.4, -149.0].into_iter().enumerate().map(|(i, s)| {
         let seat = Seat::new(who(i as i32 + 90), stand(-edge - 3.55, 3.32, s, -FRAC_PI_2 + (rand(i as i32, 8) - 0.5) * 0.7), [Way::Any, Way::Wave, Way::Nod, Way::Call][i % 4]);

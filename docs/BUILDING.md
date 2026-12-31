@@ -193,6 +193,9 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 - Repairs are in `crates/client/src/mend`. `acts.rs` says who has what in which hand and how far the part is, all from
   how much is done, so the rules alone decide how long it takes. `tools.rs` draws what they work with.
   `cargo run -- --repairs DIR --only "0:front-left=90 1:engine=90:near"` takes pictures, see `rehearsal.rs`.
+- Whoever stands about is in `crowd.rs`, and `crowd.wesl` moves them, so that they cost the processor nothing. With
+  `strolls` somebody walks to another place and back, `both` makes it two, and `ring` puts two or three together who talk.
+  `whoever_walks_has_room` in `lot/mod.rs` says what stands in their way.
 - What goes with a car or a ball while it drives is there too: `smoke.rs`, `balls.rs`, `entrance.rs` and `midas.rs`.
   They work on `crowd.rs`, a list of who is in sight and what they have on. Anything in the air
   is a puff from `puffs.rs`, of which there are never more than a few hundred. Paint that moves is a surface

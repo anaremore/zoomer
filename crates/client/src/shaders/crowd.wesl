@@ -11,6 +11,11 @@ struct Guest {
     limbs: vec4<f32>,
     /// A number of its own, what it has in its hand, the size of its head, and how it spends the time.
     who: vec4<f32>,
+    /// For those who walk up and down: how far it is to the other end, how long they stay at each, and which way they look there.
+    goes: vec4<f32>,
+    /// Where those are whom one talks to, or for two who walk together the side one is on. Then how many they are times 4 and
+    /// which of them this is, and a number that they share.
+    talks: vec4<f32>,
 }
 
 struct Crowd {
@@ -452,6 +457,173 @@ fn putt(t: f32) -> Pose {
     );
 }
 
+/// Somebody on their way.
+struct Trip {
+    /// Where they are by now.
+    guest: Guest,
+    /// How many steps they have taken, two at a time, how much they walk, and which way that is from where they look.
+    gait: vec3<f32>,
+    /// Which way the others are that they talk to.
+    buddy: f32,
+    /// How much of a stop is over, or less than 0 between two of them, and a number for each stop.
+    stop: vec2<f32>,
+}
+
+/// How much of the time each foot is on the ground, and how far two steps take somebody with legs that are 1 long.
+const PLANTED: f32 = 0.6;
+const STRIDE: f32 = 1.5;
+
+/// The short way round.
+fn turned(angle: f32) -> f32 {
+    return angle - 6.28319 * round(angle / 6.28319);
+}
+
+/// Whoever walks goes to the other end, has a look, and comes back. Two go side by side, and stand like that, too.
+fn under_way(was: Guest, t: f32) -> Trip {
+    var it = Trip(was, STILL.xyz, 0.0, vec2<f32>(-1.0, 0.0));
+    var buddy = was.talks.xy;
+    let long = length(was.goes.xy);
+    if long > 0.0 {
+        let seed = was.talks.w;
+        let pace = 0.95 + 0.25 * chance(seed, 50.0);
+        // A second to get going and one to stop are part of it.
+        let walks = long / pace + 1.0;
+        let whole = was.goes.z + walks;
+        let u = fract(t / (2.0 * whole) + seed) * 2.0 * whole;
+        let back = u >= whole;
+        let own = u - select(0.0, whole, back);
+        let w = max(own - was.goes.z, 0.0);
+        var gone = pace * (w - 0.5);
+        if w < 1.0 {
+            gone = 0.5 * pace * w * w;
+        } else if w > walks - 1.0 {
+            gone = long - 0.5 * pace * (walks - w) * (walks - w);
+        }
+        let along = was.goes.xy / long;
+        let across = vec2<f32>(-along.y, along.x);
+        let way = select(along, -along, back);
+        let heading = atan2(-way.x, -way.y);
+        let begins = smoothstep(0.0, 1.1, w);
+        let ends = smoothstep(walks - 1.1, walks, w);
+        let looks = select(was.place.w, was.goes.w, back) + turned(heading - select(was.place.w, was.goes.w, back)) * begins;
+        let yaw = looks + turned(select(was.goes.w, was.place.w, back) - heading) * ends;
+        let goes = begins * (1.0 - ends);
+        let side = was.talks.x * (along * 0.42 * (1.0 - goes) + across * 0.37 * goes);
+        buddy = -2.0 * side;
+        let at = was.place.xz + select(vec2<f32>(0.0), was.goes.xy, back) + way * gone + side;
+        it.guest.place = vec4<f32>(at.x, was.place.y, at.y, yaw);
+        let go = smoothstep(0.0, 0.5, w) * (1.0 - smoothstep(walks - 0.5, walks, w));
+        it.gait = vec3<f32>(gone / (STRIDE * (was.limbs.z + was.limbs.w)) + 0.05, go, heading - yaw);
+        it.stop = vec2<f32>(select(own / was.goes.z, -1.0, w > 0.0), 2.0 * floor(t / (2.0 * whole) + seed) + select(0.0, 1.0, back));
+    }
+    if was.talks.z > 0.0 {
+        let s = sin(it.guest.place.w);
+        let c = cos(it.guest.place.w);
+        it.buddy = atan2(-(buddy.x * c - buddy.y * s), -(buddy.x * s + buddy.y * c));
+    }
+    return it;
+}
+
+/// Where a foot is in a step: ahead of the hips or behind them, how high, and how far its toes point up. It doesn't slide:
+/// while it is on the ground, it goes back as fast as the rest goes forward.
+fn tread(steps: f32, side: f32) -> vec3<f32> {
+    let c = fract(steps + select(0.0, 0.5, side > 0.0));
+    if c < PLANTED {
+        let heel = smoothstep(0.40, PLANTED, c);
+        let lands = 1.0 - smoothstep(0.0, 0.10, c);
+        return vec3<f32>(1.0 - 2.0 * c / PLANTED, 0.056 * heel + 0.012 * lands, 0.26 * lands - 0.52 * heel);
+    }
+    let u = (c - PLANTED) / (1.0 - PLANTED);
+    return vec3<f32>(-1.0 + 2.0 * smoothstep(0.0, 1.0, u), mix(0.056, 0.012, u) + 0.05 * sin(u * 3.1416), mix(-0.52, 0.26, smoothstep(0.1, 0.9, u)));
+}
+
+/// The arms of somebody who walks, with whatever is in them, and what one does where one stops.
+fn walks(was: Pose, trip: Trip) -> Pose {
+    var it = was;
+    let who = trip.guest.who;
+    let go = trip.gait.y;
+    let swing = 0.36 * tread(trip.gait.x, 1.0).x;
+    let carries = who.y == CUP || who.y == FAN || who.y >= UMBRELLA || who.w == CALL || who.w == SERVE;
+    let films = who.w == FILM || who.y == PHONE;
+    let right = select(select(vec4<f32>(0.08 - swing, 0.10, 0.34 - 0.16 * swing, 0.12), LOW, films), it.right, carries);
+    let left = select(vec4<f32>(0.08 + swing, 0.10, 0.34 + 0.16 * swing, 0.12), it.left, who.y == UMBRELLA || who.y == TOOLS);
+    it.right = mix(it.right, right, go);
+    it.left = mix(it.left, left, go);
+    it.head = mix(it.head, vec4<f32>(it.head.x * 0.6, 0.0, -0.03, 0.0), go);
+    it.legs *= 1.0 - go;
+    it.feet *= 1.0 - go;
+    it.body = mix(it.body, vec4<f32>(0.0, 0.0, 0.0, 0.25 * swing), go);
+    it.does.x = select(it.does.x, mix(it.does.x, -1.1, go), films);
+    it.does.y *= 1.0 - go;
+    it.does.z *= 1.0 - go;
+    if trip.stop.x >= 0.0 && !films {
+        // A closer look, or a hand that shows what they mean.
+        let what = chance(who.x, trip.stop.y % 97.0 + 210.0);
+        let does = during(trip.stop.x, 0.22, 0.58, 0.06);
+        if what < 0.38 {
+            it.head = mix(it.head, vec4<f32>(0.15 * sin(trip.stop.x * 25.0), -0.05, -0.42, 0.0), does);
+            it.legs = mix(it.legs, vec4<f32>(0.26, 0.52, 0.0, 0.0), does);
+            it.left = mix(it.left, vec4<f32>(0.60, 0.10, 0.42, 0.12), does);
+            if !carries {
+                it.right = mix(it.right, vec4<f32>(0.60, 0.10, 0.42, 0.12), does);
+            }
+        } else if what < 0.72 {
+            let shows = vec4<f32>(1.34 + 0.05 * sin(trip.stop.x * 40.0), 0.12, 0.10, 0.0);
+            if carries {
+                it.left = mix(it.left, shows, does);
+            } else {
+                it.right = mix(it.right, shows, does);
+            }
+        }
+    }
+    return it;
+}
+
+/// Those who talk take turns: one of them has something to say, with their hands, and the others look at them and nod. Now
+/// and then it was a good one.
+fn converse(was: Pose, trip: Trip, t: f32) -> Pose {
+    var it = was;
+    let guest = trip.guest;
+    let who = guest.who;
+    let seed = guest.talks.w;
+    let many = floor(guest.talks.z / 4.0);
+    let nth = guest.talks.z - 4.0 * many;
+    let turns = t / 3.4 + seed * 31.0;
+    let k = floor(turns) % 89.0 + 1.0;
+    let u = turns - floor(turns);
+    let before = floor(chance(seed, k + 69.0) * many);
+    let now = floor(chance(seed, k + 70.0) * many);
+    // From one to the next, but not from the last of a round to its first, which is one turn in 89.
+    let change = smoothstep(0.0, 0.14, u);
+    let says = mix(select(0.0, 1.0, before == nth), select(0.0, 1.0, now == nth), change);
+    var aside = 0.0;
+    if many > 2.5 {
+        // Three stand in a ring and look at the middle of it, and at whoever talks.
+        let other = vec2<f32>((before - nth + 3.0) % 3.0, (now - nth + 3.0) % 3.0);
+        let there = select(select(vec2<f32>(0.0), vec2<f32>(0.5), other == vec2<f32>(2.0)), vec2<f32>(-0.5), other == vec2<f32>(1.0));
+        aside = mix(there.x, there.y, change);
+    }
+    // On the way one also looks where one is going.
+    let looks = mix(1.0 - 0.35 * says * during(u, 0.35, 0.6, 0.1), during(u, 0.12, 0.5 + 0.3 * chance(seed, k + 140.0), 0.1), trip.gait.y);
+    it.head.x = mix(it.head.x, clamp(trip.buddy + aside, -1.15, 1.15), looks);
+    it.head.y = mix(it.head.y, 0.02, looks);
+    let big = mix(0.7, 1.1, chance(who.x, k + 12.0));
+    let hand = vec4<f32>(0.62 + 0.20 * big * sin(t * 3.1), 0.30, 1.35 + 0.30 * big * sin(t * 4.3 + who.x * 9.0), 0.10);
+    let taken = who.y != 0.0 || who.w == FILM || who.w == CALL || who.w == SERVE;
+    let both = select(0.0, 1.0, taken || chance(who.x, k + 25.0) < 0.35);
+    if !taken {
+        it.right = mix(it.right, hand, says * during(u, 0.08, 0.80, 0.08));
+    }
+    if who.y != UMBRELLA && who.y != TOOLS {
+        it.left = mix(it.left, hand + vec4<f32>(0.0, 0.0, 0.12, 0.0), says * both * during(u, 0.08, 0.80, 0.08));
+    }
+    it.head.y += 0.05 * sin(t * 4.3) * says - 0.08 * sin(t * 7.5) * (1.0 - says) * during(u, 0.30, 0.55, 0.06);
+    let laughs = step(chance(seed, k + 170.0), 0.24) * during(u, 0.60, 0.88, 0.05);
+    it.head.y += 0.20 * laughs;
+    it.head.z += (0.07 + 0.022 * sin(t * 17.0 + who.x * 9.0)) * laughs * (1.0 - trip.gait.y);
+    return it;
+}
+
 /// What somebody does with `seen` of their mind on a car, which is that far round to the left, and `passing` if it moves.
 /// `films` is how sure somebody with a phone is that this has to be filmed.
 fn ways(guest: Guest, t: f32, seen: f32, passing: f32, films: f32, yaw: f32, wild: f32) -> Pose {
@@ -577,7 +749,8 @@ fn ways(guest: Guest, t: f32, seen: f32, passing: f32, films: f32, yaw: f32, wil
     return it;
 }
 
-fn stance(guest: Guest, t: f32) -> Pose {
+fn stance(trip: Trip, t: f32) -> Pose {
+    let guest = trip.guest;
     let r = guest.who.x;
     let way = guest.who.w;
     let low = way == LIE || way == SIT || way == PLAY || way == LOUNGE;
@@ -605,6 +778,13 @@ fn stance(guest: Guest, t: f32) -> Pose {
     let round = clamp(atan2(-(to.x * c - to.z * s), -(to.x * s + to.z * c)), -1.35, 1.35);
     let wild = clamp(crowd.near.y * 2.0, 0.0, 1.0);
     var it = ways(guest, t, seen, passing, films, round, wild);
+    if guest.goes.z > 0.0 {
+        it = walks(it, trip);
+    }
+    if guest.talks.z > 0.0 {
+        it = converse(it, trip, t);
+    }
+    let own_way = it;
     // What somebody is busy with goes first.
     let free = 1.0 - it.does.z;
     it.head.x = mix(it.head.x, round - it.body.y, seen * free);
@@ -696,6 +876,9 @@ fn stance(guest: Guest, t: f32) -> Pose {
             it.feet += vec4<f32>(0.45, 0.35, -0.35, 0.2) * scare * (1.0 - scare) * 3.0;
         }
     }
+    // Feet that are on their way stay on it, whatever there is to see.
+    it.legs = mix(it.legs, own_way.legs, trip.gait.y);
+    it.feet = mix(it.feet, own_way.feet, trip.gait.y);
     return it;
 }
 
@@ -734,10 +917,11 @@ fn bent_z(p: vec3<f32>, a: vec2<f32>) -> vec3<f32> {
 
 /// Where a corner is now. `whose` is the number of the person and of the joint.
 fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corner {
-    let guest = crowd.guests[u32(whose.x + 0.5)];
     var joint = u32(whose.y + 0.5);
     let t = select(time, crowd.clock.y, crowd.clock.y >= 0.0) - crowd.clock.x;
-    let pose = stance(guest, t);
+    let trip = under_way(crowd.guests[u32(whose.x + 0.5)], t);
+    let guest = trip.guest;
+    let pose = stance(trip, t);
     let limbs = guest.limbs;
     var p = at;
     var n = normal;
@@ -773,18 +957,31 @@ fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corn
     var roll = 0.0;
     var half = vec3<f32>(guest.build.w, 0.0, 0.0);
     var feet = vec3<f32>(0.0);
+    // Where each foot is in its step, the left one first: its toes last.
+    var steps = array<vec4<f32>, 2>(STILL, STILL);
     if planted {
         // The hip over the leg that carries is the higher one.
         roll = clamp(pose.legs.w * 1.9, -0.13, 0.13);
         half = guest.build.w * vec3<f32>(cos(pose.body.y), roll, -sin(pose.body.y));
         feet = spots(guest.who.x);
         feet.x += guest.build.w + 0.07 * (limbs.z + limbs.w);
+        let long = (limbs.z + limbs.w) * (limbs.z + limbs.w) * 0.997;
+        if trip.gait.y > 0.0 {
+            let go = trip.gait.y;
+            feet = mix(feet, vec3<f32>(guest.build.w + 0.012, 0.0, 0.08), go);
+            let far = 0.5 * PLANTED * STRIDE * (limbs.z + limbs.w);
+            for (var i = 0; i < 2; i++) {
+                let step = tread(trip.gait.x, f32(i) * 2.0 - 1.0) * go;
+                steps[i] = vec4<f32>(-sin(trip.gait.z) * step.x * far, step.y, -cos(trip.gait.z) * step.x * far, step.z);
+            }
+            // Knees that never are quite straight, or they would go up and down with every step.
+            hips.y = min(hips.y, mix(high, sqrt(max(long - far * far, 0.01)) + 0.035, go));
+        }
         // As high as both feet let them be, which stay where they are.
         let gap = vec2<f32>(feet.x - half.x, feet.y - half.z);
-        let a = vec2<f32>(gap.x + hips.x, gap.y);
-        let b = vec2<f32>(gap.x - hips.x, gap.y);
-        let long = (limbs.z + limbs.w) * (limbs.z + limbs.w) * 0.997;
-        hips.y = min(hips.y, min(sqrt(max(long - dot(a, a), 0.01)) + half.y, sqrt(max(long - dot(b, b), 0.01)) - half.y));
+        let a = vec2<f32>(-gap.x - hips.x, -gap.y) + steps[0].xz;
+        let b = vec2<f32>(gap.x - hips.x, gap.y) + steps[1].xz;
+        hips.y = min(hips.y, min(sqrt(max(long - dot(a, a), 0.01)) + half.y + steps[0].y, sqrt(max(long - dot(b, b), 0.01)) - half.y + steps[1].y));
     }
     let ground = guest.build.x - limbs.z - limbs.w + pose.legs.z;
     if joint >= 9u && joint < 15u && planted {
@@ -793,14 +990,15 @@ fn placed(at: vec3<f32>, normal: vec3<f32>, whose: vec2<f32>, time: f32) -> Corn
         let side = select(-1.0, 1.0, right_one);
         let leg = select(left, right, right_one);
         let hip = hips + side * half;
-        let ankle = vec3<f32>(
+        let step = steps[select(0, 1, right_one)];
+        let ankle = step.xyz + vec3<f32>(
             side * feet.x,
             high - limbs.z * cos(leg.x) - limbs.w * cos(leg.x - leg.y),
             side * feet.y - limbs.z * (sin(leg.x) - sin(pose.legs.x)) - limbs.w * (sin(leg.x - leg.y) - sin(pose.legs.x - pose.legs.y)),
         );
         if joint >= 13u {
-            p = around_y(p, -side * feet.z) + ankle;
-            n = around_y(n, -side * feet.z);
+            p = around_y(around_x(p, step.w), -side * feet.z) + ankle;
+            n = around_y(around_x(n, step.w), -side * feet.z);
         } else {
             let ahead = 0.5 * (pose.body.y - side * feet.z);
             let to = around_y(ankle - hip, -ahead);

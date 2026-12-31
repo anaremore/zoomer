@@ -333,40 +333,80 @@ fn around() -> Shape {
 
 // ------------------------------------------------------------------- People
 
+/// How much of a sidewalk belongs together: some who stand at the curb, and one or two who walk behind them.
+const BAY: f32 = 20.0;
+
+/// The people on a sidewalk beside the lot, from one place along it to another. Those at the curb look at the cars or talk
+/// to each other. Whoever walks behind them, if there is room, stops at the other end for the cars or a window and comes back.
+fn along(side: f32, (from, to): (f32, f32), room: bool, first: i32, who: impl Fn(i32) -> Character, ways: &[Way]) -> Vec<Seat> {
+    let curb = meet::HALF + 1.0;
+    let mut all = Vec::new();
+    for n in 0..((to - from) / BAY) as i32 {
+        let r = |k: i32| rand(first * 31 + n + 700, k);
+        let who = |k: i32| who(first + n * 7 + k);
+        let s = from + n as f32 * BAY;
+        // Each on their own, as most of them come.
+        let alone = |k: i32, s: f32| {
+            let way = ways[(first + n * 2 + k) as usize % ways.len()];
+            let seat = Seat::new(who(k), stand(side * (curb + r(k + 10) * 0.55), HIGH, s, side * FRAC_PI_2 + (r(k + 20) - 0.5) * 0.9), way);
+            if way != Way::Film && r(k + 30) < 0.3 { seat.with(Holds::Cup) } else { seat }
+        };
+        all.push(alone(0, s + 3.0 + r(1) * 1.5));
+        if n % 2 == 0 {
+            let ring = (0..if r(2) < 0.6 { 3 } else { 2 }).map(|k| {
+                let seat = Seat::new(who(k + 1), Transform::IDENTITY, Way::Any);
+                if k == 1 { seat.with(Holds::Cup) } else { seat }
+            });
+            all.extend(Seat::ring(ring.collect(), stand(side * (curb + 0.25), HIGH, s + 11.0 + r(3) * 2.0, r(4) * TAU), r(5)));
+        } else {
+            all.push(alone(1, s + 10.0 + r(3) * 2.0));
+        }
+        if !room {
+            continue;
+        }
+        let (a, b) = (s + 1.5 + r(6), s + 13.5 + r(7) * 3.0);
+        // At the near end they look at the cars, and at the other one at what is behind them, if there is anything.
+        let (cars, shops) = (side * FRAC_PI_2, if side < 0.0 { FRAC_PI_2 } else { FRAC_PI_2 * 0.8 });
+        let lane = side * (meet::HALF + 2.62);
+        let walks = |k: i32, way: Way| Seat::new(who(k), stand(lane, HIGH, a, cars), way).strolls(stand(lane, HIGH, b, shops), 6.0 + r(8) * 7.0, r(9));
+        if n % 2 == 0 {
+            all.push(walks(5, [Way::Film, Way::Any, Way::Call][(n / 2) as usize % 3]));
+        } else {
+            let friend = Seat::new(who(6), Transform::IDENTITY, Way::Any).with(Holds::Cup);
+            all.extend(walks(5, Way::Any).both(friend));
+        }
+    }
+    all
+}
+
 /// They keep to the sidewalks, where no car can get at them.
 pub fn crowd() -> Vec<Vec<Seat>> {
     const WAYS: [Way; 9] = [Way::Any, Way::Nod, Way::Film, Way::Fan, Way::Any, Way::Call, Way::Wave, Way::Dance, Way::Nod];
     let who = |i: i32| folk::folk(i as usize);
-    let edge = meet::HALF + 1.0;
-    let mut left = Vec::new();
-    let mut right = Vec::new();
-    for i in 0..30 {
-        let r = |k: i32| rand(i + 700, k);
-        let side = if i % 5 < 3 { -1.0 } else { 1.0 };
-        let s = meet::FROM + 8.0 + (i as f32 + r(1) * 0.8) * 4.7;
-        // The shop of the gas station has no sidewalk behind it.
-        if side > 0.0 && (-166.0..-134.0).contains(&s) {
-            continue;
-        }
-        let at = stand(side * (edge + r(2) * 1.8), HIGH, s, side * FRAC_PI_2 + (r(3) - 0.5) * 0.9);
-        let holds = if r(4) < 0.3 { Holds::Cup } else { Holds::Nothing };
-        let way = WAYS[i as usize % WAYS.len()];
-        let seat = Seat::new(who(i), at, way);
-        let seat = if way == Way::Film { seat } else { seat.with(holds) };
-        if side < 0.0 { left.push(seat) } else { right.push(seat) }
-    }
+    let left = along(-1.0, (meet::FROM + 6.0, meet::TO - 6.0), true, 0, who, &WAYS);
+    // The shop of the gas station has no sidewalk behind it.
+    let mut right = along(1.0, (meet::FROM + 6.0, -168.0), true, 60, who, &WAYS);
+    right.extend(along(1.0, (-131.0, -103.0), true, 95, who, &WAYS));
     // In front of the mall, looking at the ring. A car looks along -z, and so do they.
     let front = (0..22).map(|i| {
         let r = |k: i32| rand(i + 800, k);
         let x = -50.0 + i as f32 * 4.6 + r(1) * 1.6;
-        let at = stand(x, HIGH, meet::TO + 1.0 + r(2) * 1.6, PI + (r(3) - 0.5) * 0.8 + x * 0.008);
+        let at = stand(x, HIGH, meet::TO + 0.9 + r(2) * 0.6, PI + (r(3) - 0.5) * 0.8 + x * 0.008);
         // Around the stage hardly anybody can stand still.
         let near = (x - meet::BOOTH.x).abs() < 16.0;
         let seat = Seat::new(who(i + 30), at, if near { [Way::Dance, Way::Nod, Way::Dance][i as usize % 3] } else { WAYS[(i as usize * 4 + 1) % WAYS.len()] });
         // Phil and his desk need some room.
         (jobs::PHIL.0 - 3.4..jobs::PHIL.0 + 2.2).contains(&x).not().then_some(seat)
     });
-    vec![left, right, front.flatten().collect()].into_iter().map(|all: Vec<Seat>| all.into_iter().map(|it| it.simpler(0.008).met()).collect()).collect()
+    // Behind them, past the windows and the posters.
+    let lane = meet::TO + 2.5;
+    let strolls = [(-47.0f32, -33.0f32, true), (-29.0, -16.0, false), (34.0, 48.0, true)].into_iter().enumerate().flat_map(|(n, (a, b, two))| {
+        let r = |k: i32| rand(n as i32 + 860, k);
+        let walks = Seat::new(who(n as i32 + 120), stand(a, HIGH, lane, PI), Way::Any).strolls(stand(b, HIGH, lane, 0.0), 6.0 + r(1) * 6.0, r(2));
+        if two { walks.both(Seat::new(who(n as i32 + 130), Transform::IDENTITY, Way::Any)).into_iter().collect() } else { vec![walks.with(Holds::Cup)] }
+    });
+    let front = front.flatten().chain(strolls).collect();
+    vec![left, right, front].into_iter().map(|all: Vec<Seat>| all.into_iter().map(|it| it.simpler(0.008).met()).collect()).collect()
 }
 
 // --------------------------------------------------------------- What moves
@@ -550,6 +590,39 @@ pub fn animate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nobody walks through a post, a car or somebody who stands there.
+    #[test]
+    fn whoever_walks_has_room() {
+        let mut bad = Vec::new();
+        for (road, pieces, crowd) in [(Road::CarMeet, build(), crowd()), (Road::Casino, casino::build(), casino::crowd())] {
+            let all: Vec<_> = crowd.iter().flatten().collect();
+            let things: Vec<Vec3> = pieces.iter().flat_map(|p| p.shape.faces()).flat_map(|f| {
+                let [a, b, c] = f.at;
+                [a, b, c, (a + b + c) / 3.0]
+            }).filter(|p| p.y > HIGH + 0.05 && p.y < HIGH + 1.8 && p.x.abs().max(-p.z - meet::TO + meet::HALF) > meet::HALF).collect();
+            for it in &all {
+                let (Some(b), a) = (it.end(), it.at.translation) else { continue };
+                let along = (b - a).normalize();
+                // How far from the middle of their way, which goes on a little at both ends.
+                let away = |p: Vec3| {
+                    let t = (p - a).dot(along);
+                    (t > -0.7 && t < (b - a).length() + 0.7).then(|| ((p - a) - along * t).with_y(0.0).length())
+                };
+                let wide = if it.is_with_somebody() { 0.68 } else { 0.32 };
+                for p in things.iter().filter(|p| away(**p).is_some_and(|d| d < wide)) {
+                    bad.push(format!("{road:?}: {:.1} {:.1} is on the way of {a:.1}", p.x, -p.z));
+                }
+                for other in all.iter().filter(|o| o.end().is_none()) {
+                    if away(other.at.translation).is_some_and(|d| d < wide + 0.28) && (other.at.translation.y - a.y).abs() < 1.0 {
+                        bad.push(format!("{road:?}: somebody at {:.1} is on the way of {a:.1}", other.at.translation));
+                    }
+                }
+            }
+        }
+        bad.dedup();
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 
     /// Cut at the height of a bumper and of a hood, whatever stands on the lots has to be solid.
     #[test]

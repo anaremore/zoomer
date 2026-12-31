@@ -41,6 +41,8 @@ pub type Lively = ExtendedMaterial<Ink, Crowd>;
 
 /// Whoever is nearer than this has all that players have, if one can go up to them: see `Seat::met`.
 const CLOSE: f32 = 14.0;
+/// How far somebody may walk, so that they are near when one stands beside them at either end: that goes by the middle of it.
+const WALK: f32 = 16.0;
 /// Nobody is seen from further away.
 const FAR: f32 = 200.0;
 /// How far the skin of those may be from where it was, see `eased`.
@@ -55,6 +57,8 @@ struct Guest {
     build: Vec4,
     limbs: Vec4,
     who: Vec4,
+    goes: Vec4,
+    talks: Vec4,
 }
 
 /// The same as in `crowd.wesl`, where every field is explained.
@@ -197,12 +201,15 @@ pub struct Seat {
     inside: bool,
     /// See `met`.
     met: bool,
+    /// See `strolls` and `talks`, and `Guest` in `crowd.wesl`.
+    goes: Vec4,
+    talks: Vec4,
 }
 
 impl Seat {
     pub fn new(who: Character, at: Transform, way: Way) -> Self {
         let holds = if way == Way::Film { Holds::Phone } else { Holds::Nothing };
-        Self { who, at, way, holds, wears: Vec::new(), rough: 0.0, inside: false, met: false }
+        Self { who, at, way, holds, wears: Vec::new(), rough: 0.0, inside: false, met: false, goes: Vec4::ZERO, talks: Vec4::ZERO }
     }
 
     pub fn with(self, holds: Holds) -> Self {
@@ -221,6 +228,44 @@ impl Seat {
     /// In a room that the sun doesn't get into, where nobody could see their shadow. Goes for a whole place.
     pub fn indoors(self) -> Self {
         Self { inside: true, ..self }
+    }
+
+    /// Walks over there, stays for so many seconds and looks where that place looks, and comes back. `seed` says when, and is
+    /// between 0 and 1. The way has to be free, and no longer than `WALK`.
+    pub fn strolls(self, to: Transform, stays: f32, seed: f32) -> Self {
+        let way = to.translation - self.at.translation;
+        debug_assert!(way.xz().length() < WALK && way.y.abs() < 0.01 && stays > 0.0);
+        let ahead = to.rotation * Vec3::NEG_Z;
+        Self { goes: Vec4::new(way.x, way.z, stays, (-ahead.x).atan2(-ahead.z)), talks: Vec4::new(0.0, 0.0, 0.0, seed), ..self }
+    }
+
+    /// Two who walk together, side by side on both sides of that way, and talk.
+    pub fn both(self, friend: Self) -> [Self; 2] {
+        let friend = Self { at: self.at, goes: self.goes, ..friend };
+        let seed = self.talks.w;
+        let side = |it: Self, i: f32| Self { talks: Vec4::new(i * 2.0 - 1.0, 0.0, 8.0 + i, seed), ..it };
+        [side(self, 0.0), side(friend, 1.0)]
+    }
+
+    /// Those who stand in a ring and talk, two or three of them, around that place.
+    pub fn ring(who: Vec<Self>, middle: Transform, seed: f32) -> Vec<Self> {
+        let count = who.len();
+        assert!(count == 2 || count == 3, "{count} can't talk to each other");
+        who.into_iter().enumerate().map(|(i, it)| {
+            let place = middle * Transform::from_rotation(Quat::from_rotation_y(i as f32 / count as f32 * 2.0 * PI)) * Transform::from_xyz(0.0, 0.0, if count == 2 { 0.46 } else { 0.56 });
+            let to = middle.translation - place.translation;
+            Self { at: place, talks: Vec4::new(to.x, to.z, (count * 4 + i) as f32, seed), ..it }
+        }).collect()
+    }
+
+    /// Where whoever walks turns around.
+    pub fn end(&self) -> Option<Vec3> {
+        (self.goes.z > 0.0).then(|| self.at.translation + Vec3::new(self.goes.x, 0.0, self.goes.y))
+    }
+
+    #[cfg(test)]
+    pub fn is_with_somebody(&self) -> bool {
+        self.talks.z > 0.0
     }
 
     pub fn wearing(mut self, joint: Joint, what: Shape) -> Self {
@@ -547,6 +592,8 @@ fn one(k: usize, nth: usize, it: &Seat, near: bool) -> (Mesh, Guest) {
         build: Vec4::new(frame.thigh + frame.shin + rig::ANKLE, frame.torso, frame.shoulders, frame.waist.0 * 0.5),
         limbs: Vec4::new(frame.arm, frame.forearm, frame.thigh, frame.shin),
         who: Vec4::new(if snaps(it) { (slot as f32 + 0.5) / SHOTS as f32 } else { rand(k as i32, 71) }, f32::from(holds as u8), frame.head, f32::from(it.way as u8)),
+        goes: it.goes,
+        talks: it.talks,
     };
     let mut extras: [Shape; EXTRAS] = std::array::from_fn(|_| Shape::new());
     for (joint, shape) in it.wears.iter().map(|(joint, shape)| (*joint as usize, shape)).chain(kit.iter().map(|(joint, shape)| (*joint, shape))) {
@@ -591,7 +638,7 @@ pub fn make(seats: &[Vec<Seat>]) -> Vec<Made> {
     let mut first = 0;
     // With room for arms in the air. The mesh itself knows nothing of where they stand.
     let room = |stand: &[Seat]| {
-        let (low, high) = stand.iter().map(|it| it.at.translation).fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
+        let (low, high) = stand.iter().flat_map(|it| [it.at.translation, it.end().unwrap_or(it.at.translation)]).fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
         Aabb::from_min_max(low - Vec3::new(1.2, 0.2, 1.2), high + Vec3::new(1.2, 3.4, 1.2))
     };
     let mut places = Vec::new();
