@@ -63,6 +63,27 @@ pub fn parted(face: Face, (left, right): (&str, &str), high: f32, apart: f32, co
     m
 }
 
+/// A sign on two doors: `plain` letters with room for the gap between them, `apart` wide, which goes through the origin.
+/// It is where the words leave room for it, or else in the middle of the only one.
+pub fn halves(face: Face, text: &str, high: f32, most: f32, apart: f32, color: Rgb) -> Shape {
+    let middle = text.len() / 2;
+    let at = text.match_indices(' ').map(|(i, _)| i).min_by_key(|i| i.abs_diff(middle)).unwrap_or(middle);
+    let (left, right) = text.split_at(at);
+    let both = [(left, -1.0f32), (right.trim_start(), 1.0)].map(|(text, way)| {
+        let it = plain(face, text, high, f32::MAX, color);
+        let (low, top) = it.bounds();
+        (it, way, low.x, top.x)
+    });
+    let widest = both.iter().fold(0.0f32, |wide, (.., low, top)| wide.max(top - low));
+    let scale = ((most - apart) / 2.0 / widest).min(1.0);
+    let mut m = Shape::new();
+    for (it, way, low, top) in both {
+        let edge = if way > 0.0 { low } else { top };
+        m.add(&it, Transform::from_xyz(way * apart / 2.0 - edge * scale, 0.0, 0.0).with_scale(Vec3::new(scale, scale, 1.0)));
+    }
+    m
+}
+
 /// A painted field with round corners, in pieces small enough to be bent and dented like the words on it.
 pub fn field((w, h): (f32, f32), round: f32, color: Rgb) -> Shape {
     const CORNER: usize = 4;

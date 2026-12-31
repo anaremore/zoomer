@@ -1139,12 +1139,17 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     // The back doors, with bars, and over them boards with a warning and the name again.
     m.cube(v(0.0, 2.42, l + 0.01), v(w * 1.9, 2.5, 0.03), body);
     m.cube(v(0.0, 2.42, l + 0.025), v(0.03, 2.49, 0.02), SEAL);
-    m.cube(v(0.0, 2.72, l + 0.07), v(w * 1.8, 0.80, 0.06), stripe);
-    m.cube(v(0.0, 1.62, l + 0.07), v(1.9, 0.30, 0.06), PAINT);
+    // Each door has its half of them.
+    for side in [-1.0, 1.0] {
+        let half = |wide: f32| (side * (wide + 0.03) / 4.0, (wide - 0.03) / 2.0);
+        let ((name, long), (joke, short)) = (half(w * 1.8), half(1.9));
+        m.cube(v(name, 2.72, l + 0.07), v(long, 0.80, 0.06), stripe);
+        m.cube(v(joke, 1.62, l + 0.07), v(short, 0.30, 0.06), PAINT);
+    }
     let (name, face, _) = hauler(style);
-    m.add(&livery::plain(face, name, 0.34, 1.98, body), Transform::from_xyz(0.0, 2.72, l + 0.112));
+    m.add(&livery::halves(face, name, 0.34, 1.98, 0.11, body), Transform::from_xyz(0.0, 2.72, l + 0.112));
     let joke = ["PLAYING THROUGH", "HONK IF PAR", "CADDIE ON BOARD"][style as usize % 3];
-    m.add(&livery::plain(Face::Road, joke, 0.15, 1.7, DARK), Transform::from_xyz(0.0, 1.62, l + 0.112));
+    m.add(&livery::halves(Face::Road, joke, 0.15, 1.7, 0.09, DARK), Transform::from_xyz(0.0, 1.62, l + 0.112));
     for x in [-0.72, -0.3, 0.3, 0.72] {
         m.bar(v(x, 1.2, l + 0.06), v(x, 3.62, l + 0.06), 0.022, 5, CHROME);
     }

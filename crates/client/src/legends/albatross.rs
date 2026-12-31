@@ -248,11 +248,6 @@ fn body(paint: Rgb) -> Shape {
         m.bar(from - Vec3::X * 0.05, from + v(0.07, 0.05, 0.05), 0.042, 8, CHROME);
         m.bar(from + v(0.07, 0.05, 0.05), from + v(0.085, 0.055, 0.12), 0.040, 8, RUBBER);
     }
-    // The belt of rivets behind the driver.
-    for i in 0..7 {
-        let p = HULL.at(1.35, 0.24 + i as f32 * 0.075);
-        m.cube(p, v(0.02, 0.02, 0.02), CHROME);
-    }
     m.mirrored();
 
     // The fin, with the score on it.
