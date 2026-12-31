@@ -434,6 +434,22 @@ impl Character {
         self
     }
 
+    /// In uniform from head to toe, with their own hair and face. Every other one wears dark glasses.
+    pub fn as_police(mut self, id: u8) -> Self {
+        let mut wear = |slot: Slot, key: &str| self.wear_part(slot, slot.parts().iter().position(|p| p.key == key).unwrap_or(0) as u8);
+        wear(Slot::Hat, "peaked");
+        wear(Slot::Top, "uniform");
+        wear(Slot::Bottoms, "uniform");
+        wear(Slot::Shoes, "boots");
+        wear(Slot::Gloves, "none");
+        wear(Slot::Glasses, if id.is_multiple_of(2) { "aviators" } else { "none" });
+        let ink = PAINTS.iter().position(|p| p.0 == "ink").unwrap_or(0) as u8;
+        for which in 0..2 {
+            self.dye_ready_made(Slot::Shoes, which, ink);
+        }
+        self
+    }
+
     /// The same clothes on somebody without the finer body of the King, which is for those one meets and not for a crowd.
     pub fn one_of_many(self) -> Self {
         Self { voice: 0, ..self }

@@ -509,7 +509,7 @@ fn follow(
                 crate::getaway::dressed(w, w.me, settings.worn(w.own_kind()).driver)
             } else {
                 let players = session.room.iter().flat_map(|room| &room.players);
-                players.into_iter().find(|p| Key::Player(p.id) == key).map_or(default(), |p| crate::getaway::dressed(w, p.id, p.driver))
+                players.into_iter().find(|p| Key::Player(p.id) == key).map_or(default(), |p| crate::getaway::dressed_player(w, p))
             };
             let frame = parts::frame(&who);
             // From where they were drawn, which is not always where the rules have them.

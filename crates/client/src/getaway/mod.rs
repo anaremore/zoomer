@@ -28,6 +28,12 @@ pub fn dressed(w: &World, id: u8, who: Character) -> Character {
     if w.chase.is_some_and(|c| c.robber == id) { who.as_robber() } else { who }
 }
 
+/// The same for one of the others. Bots on the other side are real police, and people come as they are.
+pub fn dressed_player(w: &World, p: &Player) -> Character {
+    let police = p.bot && w.chase.is_some_and(|c| c.robber != p.id);
+    if police { p.driver.as_police(p.id) } else { dressed(w, p.id, p.driver) }
+}
+
 /// The round that is on, for whoever is in it.
 #[derive(Clone, Copy)]
 struct Round<'a> {

@@ -626,7 +626,7 @@ fn drivers(
         let wear = dressed.car(i, w, r).and_then(|d| d.car).map_or(default(), |c| c.2);
         let within = settings.view.on_board() && !r.kind.is_bike() && lift(w) == Some(r.ride);
         let cabin = Cabin::at(w, r.ride, r.kind);
-        let who = crate::getaway::dressed(w, r.id, player.driver);
+        let who = crate::getaway::dressed_player(w, player);
         let want = (cabin, paint, who, plate, wear, within);
         if let Some((driver, had)) = shown[i] {
             if had == want {

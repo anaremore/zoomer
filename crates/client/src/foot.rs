@@ -393,7 +393,7 @@ fn tumble(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, robbe
             }
             let players = session.room.iter().flat_map(|room| &room.players);
             let who = match key {
-                Key::Player(id) => crate::getaway::dressed(w, id, players.into_iter().find(|p| p.id == id).map_or(default(), |p| p.driver)),
+                Key::Player(id) => players.into_iter().find(|p| p.id == id).map_or(default(), |p| crate::getaway::dressed_player(w, p)),
                 Key::Victim(of) => robbed.0.iter().find(|v| v.vehicle == of).map_or(default(), |v| v.who),
                 _ => crate::getaway::dressed(w, w.me, settings.worn(w.own_kind()).driver),
             };
@@ -583,7 +583,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, controls: Opti
         let Some(walker) = r.foot else { continue };
         let players = session.room.iter().flat_map(|room| &room.players);
         let player = players.into_iter().find(|p| p.id == r.id);
-        let who = crate::getaway::dressed(w, r.id, player.map_or(default(), |p| p.driver));
+        let who = player.map_or(default(), |p| crate::getaway::dressed_player(w, p));
         let free = w.putt.is_some_and(|round| player.is_some_and(|p| usize::from(p.card.holes) > round.hole));
         let robbing = robbing(&walker);
         let it = staged(Key::Player(r.id));

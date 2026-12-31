@@ -254,7 +254,7 @@ fn follow(
     if session.status == Status::Playing {
         people.extend(session.remotes.iter().map(|r| {
             let players = session.room.iter().flat_map(|room| &room.players);
-            let who = crate::getaway::dressed(w, r.id, players.into_iter().find(|p| p.id == r.id).map_or(default(), |p| p.driver));
+            let who = players.into_iter().find(|p| p.id == r.id).map_or(default(), |p| crate::getaway::dressed_player(w, p));
             (Key::Player(r.id), r.foot, r.ride, r.slot, who, r.life)
         }));
     }
