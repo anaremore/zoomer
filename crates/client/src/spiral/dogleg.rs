@@ -52,19 +52,20 @@ pub fn body(paint: Rgb) -> Shape {
     m.cube(hull.on_side(0.44, 0.84) + Vec3::X * 0.012, v(0.03, 0.03, 0.15), SEAL);
     // Bumpers, a chin and skirts that nearly touch the road.
     m.surface(Surface::Paint);
-    hull.band(&mut m, (0.34, 0.52), 0.05, |z| z.abs() > 1.95, paint);
+    hull.band(&mut m, (0.34, 0.468), 0.05, |z| z < -1.95, paint);
+    hull.band(&mut m, (0.34, 0.52), 0.05, |z| z > 1.95, paint);
     m.surface(Surface::Lit);
     hull.band(&mut m, (0.13, 0.27), 0.10, |z| z < -1.95, RUBBER);
     hull.band(&mut m, (0.17, 0.30), 0.05, |z| z > 1.95, RUBBER);
     hull.band(&mut m, (0.13, 0.20), 0.05, |z| z.abs() < 0.9, RUBBER);
     // On the metal, which is higher than the door in here.
     mirror_from(&mut m, v(0.835, 0.82, -0.38), v(0.90, 0.90, -0.38), DARK);
-    // Slim lamps that look sideways, like everything here.
-    m.cube(v(0.62, 0.575, -2.235), v(0.52, 0.12, 0.05), RUBBER);
-    lamp(&mut m, v(0.74, 0.575, -2.245), 0.05, true, LAMP);
-    lamp(&mut m, v(0.58, 0.575, -2.255), 0.05, true, LAMP);
+    // Slim lamps under the edge of the bonnet, in a dark strip that goes round the corners.
+    hull.band(&mut m, (0.472, 0.592), 0.022, |z| z < -2.04, RUBBER);
+    lamp(&mut m, v(0.745, 0.532, -2.225), 0.043, true, LAMP);
+    lamp(&mut m, v(0.615, 0.532, -2.232), 0.043, true, LAMP);
     m.glowing();
-    m.cube(v(0.44, 0.575, -2.265), v(0.10, 0.05, 0.02), light);
+    m.cube(v(0.495, 0.532, -2.235), v(0.10, 0.045, 0.05), light);
     m.surface(Surface::Lit);
     top(true).roof(&mut m, paint);
     m.surface(Surface::Lit);

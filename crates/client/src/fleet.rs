@@ -174,7 +174,7 @@ pub fn muscle(paint: Rgb) -> Shape {
     }
     mirror(&mut m, v(0.97, 0.86, -0.01), paint);
     for x in [0.60, 0.80] {
-        lamp(&mut m, v(x, 0.615, -2.36), 0.082, true, LAMP);
+        lamp(&mut m, v(x, 0.611, -2.35), 0.070, true, LAMP);
     }
     pipe(&mut m, v(0.60, 0.27, 2.26), 0.06, 0.16);
     pipe(&mut m, v(0.74, 0.27, 2.26), 0.06, 0.16);
@@ -187,11 +187,12 @@ pub fn muscle(paint: Rgb) -> Shape {
     m.mirrored();
 
     // Nose and tail are dark from side to side, with lamps let into them.
-    m.cube(v(0.0, 0.615, -2.325), v(1.84, 0.20, 0.06), RUBBER);
+    hull.band(&mut m, (0.525, 0.694), 0.012, |z| z < -2.21, RUBBER);
+    m.cube(v(0.0, 0.611, -2.325), v(0.96, 0.165, 0.06), RUBBER);
     for i in 0..13 {
-        m.cube(v(-0.42 + i as f32 * 0.07, 0.615, -2.36), v(0.012, 0.17, 0.02), SEAL);
+        m.cube(v(-0.42 + i as f32 * 0.07, 0.611, -2.36), v(0.012, 0.15, 0.02), SEAL);
     }
-    m.cube(v(0.0, 0.615, -2.375), v(0.16, 0.06, 0.02), ACCENT);
+    m.cube(v(0.0, 0.611, -2.375), v(0.16, 0.06, 0.02), ACCENT);
     m.cube(v(0.0, 0.70, 2.32), v(1.80, 0.19, 0.06), RUBBER);
     m.glowing();
     for side in [-1.0, 1.0] {
@@ -261,10 +262,10 @@ pub fn police(paint: Rgb) -> Shape {
     hull.band(&mut m, (0.505, 0.525), 0.075, |z| z.abs() > 2.08, CHROME);
     hull.band(&mut m, (0.24, 0.31), 0.03, |z| z.abs() < 1.0, SEAL);
     mirror(&mut m, v(0.97, 0.92, -0.46), paint);
-    m.cube(v(0.70, 0.655, -2.31), v(0.40, 0.17, 0.08), SEAL);
+    hull.band(&mut m, (0.56, 0.75), 0.012, |z| z < -2.17, SEAL);
     m.glowing();
-    m.cube(v(0.66, 0.655, -2.345), v(0.26, 0.13, 0.05), LAMP);
-    m.cube(v(0.855, 0.655, -2.33), v(0.08, 0.13, 0.05), AMBER);
+    m.cube(v(0.65, 0.655, -2.32), v(0.26, 0.13, 0.08), LAMP);
+    m.cube(v(0.83, 0.655, -2.30), v(0.07, 0.13, 0.09), AMBER);
     m.cube(v(0.74, 0.70, 2.31), v(0.34, 0.15, 0.08), TAIL);
     m.cube(v(0.50, 0.70, 2.315), v(0.10, 0.15, 0.07), AMBER);
     m.surface(Surface::Lit);
@@ -277,9 +278,8 @@ pub fn police(paint: Rgb) -> Shape {
     roof(&mut m, CarKind::Police, PAINT);
     m.mirrored();
 
-    m.cube(v(0.0, 0.655, -2.31), v(0.98, 0.15, 0.05), RUBBER);
     for y in [0.61, 0.655, 0.70] {
-        m.cube(v(0.0, y, -2.34), v(0.96, 0.012, 0.02), CHROME);
+        m.cube(v(0.0, y, -2.322), v(0.96, 0.012, 0.056), CHROME);
     }
     m.cube(v(0.0, 0.70, 2.30), v(0.86, 0.15, 0.06), SEAL);
     plate::pocket(&mut m, plate::place(CarKind::Police), CHROME);
@@ -394,8 +394,16 @@ pub fn pickup(paint: Rgb) -> Shape {
     for x in [-0.63, 0.63] {
         m.cube(v(x, 0.86, -2.63), v(0.025, 0.24, 0.02), CHROME);
     }
-    // Winch.
-    m.bar(v(-0.24, 0.57, -2.68), v(0.24, 0.57, -2.68), 0.06, 10, SEAL);
+    // A winch on the bumper: a drum between two plates, its cable, and the hook.
+    m.bar(v(-0.20, 0.57, -2.70), v(0.20, 0.57, -2.70), 0.040, 10, SEAL);
+    for i in 0..7 {
+        m.bar(v(-0.165 + i as f32 * 0.050, 0.57, -2.70), v(-0.135 + i as f32 * 0.050, 0.57, -2.70), 0.047, 10, 0xB9B4C4);
+    }
+    for x in [-0.21, 0.21] {
+        m.block_at(x, (0.505, 0.635), (0.018, -2.765, -2.66), (0.018, -2.765, -2.66), SEAL);
+    }
+    m.bar(v(0.0, 0.545, -2.742), v(0.0, 0.485, -2.765), 0.009, 5, 0xB9B4C4);
+    m.cube(v(0.0, 0.470, -2.768), v(0.035, 0.045, 0.022), CHERRY);
     // Tailgate.
     m.surface(Surface::Paint);
     m.cube(v(0.0, 0.93, 2.60), v(1.62, 0.33, 0.05), paint);
@@ -466,6 +474,9 @@ pub fn golf_cart(paint: Rgb) -> Shape {
     m.bar(v(0.56, 0.72, 0.12), v(0.56, 0.98, 0.16), 0.016, 6, CHROME);
     m.bar(v(0.56, 0.98, 0.16), v(0.56, 0.98, 0.56), 0.022, 6, SEAL);
     m.bar(v(0.0, 1.20, -0.546), v(0.546, 1.20, -0.546), 0.012, 6, CHROME);
+    // The rail that holds the golf bags.
+    m.bar(v(0.555, 1.16, 0.782), v(0.44, 1.16, 1.17), 0.012, 6, CHROME);
+    m.bar(v(0.44, 1.16, 1.17), v(0.0, 1.16, 1.19), 0.012, 6, CHROME);
     // The roof has a fringe.
     let (front, back) = (-0.74, 0.96);
     let ring = |grow: f32, y: f32| Top::ring((0.62 + grow, front - grow, back + grow), y, 0.14);
@@ -672,7 +683,9 @@ pub fn bus(paint: Rgb) -> Shape {
     let mut m = hull.build(paint);
     m.surface(Surface::Lit);
     for (y, tall) in [(0.70, 0.05), (0.985, 0.035), (1.40, 0.06)] {
-        hull.band(&mut m, (y, y + tall), 0.03, |z| (-2.45..2.10).contains(&z) || z.abs() > 3.75, DARK);
+        // Not across the nose, or the one in the middle would go through the lamps and the grille.
+        let ends = if y == 0.985 { -4.68 } else { f32::MIN };
+        hull.band(&mut m, (y, y + tall), 0.03, |z| (-2.45..2.10).contains(&z) || z.abs() > 3.75 && z > ends, DARK);
     }
     hull.band(&mut m, (0.42, 0.66), 0.09, |z| z.abs() > 4.70, SEAL);
     // The doors are on the right, folded shut.

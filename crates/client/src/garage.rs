@@ -289,11 +289,30 @@ pub const SIREN: (Vec3, f32) = (Vec3::new(0.0, 1.57, 0.35), 0.36);
 
 /// A golf bag standing on `base`, with its clubs.
 pub fn bag(m: &mut Shape, base: Vec3, color: Rgb) {
-    m.column(base, 0.68, (0.14, 0.17), 8, color);
-    m.cube(base + v(0.0, 0.3, 0.15), v(0.18, 0.3, 0.08), color);
+    // Open at the top, with a padded rim, and dark inside.
+    let dark = crate::trim::mix(color, DARK, 0.45);
+    let rows = [(0.0, 0.0), (0.138, 0.0), (0.142, 0.05), (0.143, 0.052), (0.158, 0.52), (0.162, 0.522), (0.163, 0.56), (0.160, 0.562), (0.164, 0.635), (0.176, 0.645), (0.180, 0.672), (0.168, 0.69), (0.152, 0.682), (0.146, 0.58), (0.0, 0.575)];
+    m.lathe(base, &rows, 16, |i| match i { 0..=2 | 5..=6 => dark, 9..=11 => PAINT, 12.. => bodywork::SEAL, _ => color });
+    // The bars that keep the clubs apart.
+    m.cube(base + v(0.0, 0.668, 0.012), v(0.30, 0.016, 0.014), dark);
+    m.cube(base + v(-0.012, 0.668, -0.07), v(0.014, 0.016, 0.15), dark);
+    // Two pockets with flaps, one for balls.
+    for (y, half) in [(0.335, v(0.092, 0.100, 0.055)), (0.120, v(0.080, 0.062, 0.050))] {
+        crate::fleet::soft(m, base + v(0.0, y, 0.148), half, 0.045, color);
+        m.cube(base + v(0.0, y + half.y * 0.42, 0.148 + half.z), v(half.x * 1.6, 0.010, 0.006), dark);
+        m.cube(base + v(0.0, y + half.y * 0.42 - 0.014, 0.151 + half.z), v(0.020, 0.024, 0.008), PAINT);
+    }
+    // The strap for whoever has to carry it.
+    let strap: Vec<Vec3> = (0..=8).map(|i| {
+        let t = i as f32 / 8.0;
+        base + v(-0.150 - (t * std::f32::consts::PI).sin() * 0.052, 0.17 + 0.37 * t, 0.03)
+    }).collect();
+    for pair in strap.windows(2) {
+        m.bar(pair[0], pair[1], 0.013, 6, dark);
+    }
     // They stand on their grips, so what usually touches the grass is on top.
     let shaft = |m: &mut Shape, x: f32, z: f32, top: f32| {
-        m.rod(base + v(x, 0.66, z), base + v(x, top, z), 0.011, 7, CHROME);
+        m.rod(base + v(x, 0.57, z), base + v(x, top, z), 0.011, 7, CHROME);
         base + v(x, top, z)
     };
     // A driver, round and heavy, with a metal sole.

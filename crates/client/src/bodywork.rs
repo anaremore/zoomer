@@ -516,8 +516,10 @@ impl Top {
 pub fn lamp(m: &mut Shape, at: Vec3, radius: f32, front: bool, color: Rgb) {
     let mut it = Shape::new();
     it.lathe(Vec3::ZERO, &[(0.0, -0.05), (radius * 1.2, -0.04), (radius * 1.22, 0.02), (radius, 0.03)], 16, |_| CHROME);
-    it.glowing().lathe(Vec3::Y * 0.02, &[(radius, 0.0), (radius * 0.7, 0.014), (0.0, 0.02)], 16, |i| {
-        if i == 0 && color == LAMP { 0xFFDFA0 } else { color }
+    // The glass sits a little deeper than its ring, and is darker where the reflector shows, so that it looks into the car.
+    let shade = |much: f32| crate::trim::mix(color, if color == LAMP { 0xE09A48 } else { DARK }, much);
+    it.glowing().lathe(Vec3::Y * 0.02, &[(radius, 0.010), (radius * 0.86, -0.006), (radius * 0.80, 0.004), (radius * 0.46, 0.015), (0.0, 0.018)], 16, |i| {
+        shade([0.75, 0.42, 0.20, 0.0][i.min(3)])
     });
     let turn = Quat::from_rotation_x(if front { -PI / 2.0 } else { PI / 2.0 });
     m.add(&it, Transform::from_translation(at).with_rotation(turn));
@@ -826,23 +828,23 @@ pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
     let bumper = if style % 3 == 0 { CHROME } else { SEAL };
     hull.band(&mut m, (0.34, 0.50), 0.07, |z| z.abs() > 1.86, bumper);
     mirror_from(&mut m, v(0.81, 0.87, -0.66), v(0.84, 0.95, -0.66), paint);
-    // Lamps.
-    m.cube(v(0.62, 0.65, -2.13), v(0.40, 0.17, 0.08), SEAL);
+    // Lamps, let into a dark strip that ends below the bonnet and goes round the corners.
+    hull.band(&mut m, (0.515, 0.692), 0.012, |z| z < -1.98, SEAL);
     m.glowing();
     if style % 2 == 0 {
         m.surface(Surface::Lit);
-        lamp(&mut m, v(0.64, 0.65, -2.16), 0.075, true, LAMP);
+        lamp(&mut m, v(0.64, 0.604, -2.155), 0.066, true, LAMP);
         m.glowing();
     } else {
-        m.cube(v(0.62, 0.65, -2.16), v(0.32, 0.12, 0.06), LAMP);
+        m.cube(v(0.62, 0.604, -2.135), v(0.32, 0.115, 0.10), LAMP);
     }
     m.cube(v(0.655, 0.675, 2.15), v(0.33, 0.13, 0.08), TAIL);
     m.cube(v(0.44, 0.675, 2.155), v(0.08, 0.13, 0.06), 0xFFB040);
     m.surface(Surface::Lit);
     m.mirrored();
-    m.cube(v(0.0, 0.65, -2.16), v(0.84, 0.13, 0.04), RUBBER);
+    m.cube(v(0.0, 0.604, -2.16), v(0.84, 0.13, 0.04), RUBBER);
     for i in 0..9 {
-        m.cube(v(-0.36 + i as f32 * 0.09, 0.65, -2.185), v(0.012, 0.12, 0.015), CHROME);
+        m.cube(v(-0.36 + i as f32 * 0.09, 0.604, -2.185), v(0.012, 0.12, 0.015), CHROME);
     }
     let text = ["GOLF 18", "TEE 4 2", "PUTT 88", "BOGEY 1"][style as usize % 4];
     plate::plain(&mut m, plate::place(CarKind::Sedan), text, plate::DEEP, SEAL);
@@ -956,7 +958,10 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     }
     // A round badge on the nose, spare wheel on some.
     let mut badge = Shape::new();
-    badge.lathe(Vec3::ZERO, &[(0.21, 0.0), (0.2, 0.03), (0.0, 0.03)], 18, |i| if i == 0 { CHROME } else { PAINT });
+    badge.lathe(Vec3::ZERO, &[(0.21, 0.0), (0.208, 0.034), (0.186, 0.034), (0.182, 0.026), (0.0, 0.026)], 24, |i| if i < 3 { CHROME } else { paint });
+    let mut flag = Shape::new();
+    crate::signs::icon(&mut flag, crate::signs::Icon::Flag, Vec3::Z * 0.030, 0.25, (CHROME, CHROME));
+    badge.add(&flag, Transform::from_rotation(Quat::from_rotation_x(-PI / 2.0) * Quat::from_rotation_z(PI)));
     m.add(&badge, Transform::from_xyz(0.0, 0.86, -2.65).with_rotation(Quat::from_rotation_x(-PI / 2.0)));
     plate::plain(&mut m, plate::place(CarKind::Van), ["VAN GOLF", "WIDE 4", "SLOW 1"][style as usize % 3], plate::DEEP, CHROME);
     for x in [-0.55, 0.55] {
