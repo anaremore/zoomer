@@ -96,6 +96,7 @@ fn body(paint: Rgb) -> Shape {
     }
     m.bar(v(0.62, 0.24, 2.52), v(0.62, 0.24, 2.80), 0.045, 9, CHROME);
     m.mirrored();
+    hull.underneath(&mut m, v(0.62, 0.24, 2.85), true);
 
     // Glass in this world can't be seen through, so there are only two gleams on it, for those who come towards it.
     m.surface(Surface::Lit);

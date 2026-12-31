@@ -190,7 +190,7 @@ pub fn landmark(m: &mut Shape, which: usize) {
             // Boards that nobody could carry.
             for (i, (x, turn, a, b)) in [(-1.4f32, 0.22f32, AQUA, WHITE), (0.0, 0.0, LEMON, TANGERINE), (1.4, -0.22, LILAC, WHITE)].into_iter().enumerate() {
                 let mut one = Shape::new();
-                crate::cargo::surfboard(&mut one, v(0.85, 0.12, 3.3), a, b);
+                crate::cargo::surfboard(&mut one, Vec3::ZERO, v(0.85, 0.12, 3.3), a, b);
                 let stand = Quat::from_rotation_z(turn) * Quat::from_rotation_x(PI / 2.0 - 0.05);
                 m.add(&one, Transform::from_xyz(x, 4.5, i as f32 * 0.35 - 0.35).with_rotation(stand));
             }

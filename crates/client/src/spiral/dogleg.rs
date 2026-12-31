@@ -72,6 +72,7 @@ pub fn body(paint: Rgb) -> Shape {
     // The legs of the wing.
     m.block_at(0.52, (0.86, 1.22), (0.025, 1.90, 2.12), (0.02, 2.02, 2.20), SEAL);
     m.mirrored();
+    hull.underneath(&mut m, v(0.56, 0.27, 2.4), false);
 
     // One pipe the size of a hole in the green.
     let mut pipe = Shape::new();

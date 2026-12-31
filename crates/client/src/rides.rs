@@ -609,6 +609,7 @@ fn woodie() -> Shape {
         m.bar(Vec3::new(0.70, 1.692, z), Vec3::new(0.70, 1.80, z), 0.022, 4, CHROME);
     }
     m.mirrored();
+    hull.underneath(&mut m, Vec3::new(0.5, 0.28, 2.49), true);
     // The tailgate is made like the sides, at the same heights.
     m.cube(Vec3::new(0.0, (LOW.1 + HIGH) / 2.0, 2.45), Vec3::new(1.30, HIGH - LOW.1, 0.03), WOOD);
     for y in [LOW.1, HIGH] {

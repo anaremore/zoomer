@@ -36,7 +36,6 @@ const WALL: f32 = 0.75;
 enum Look {
     Box(Rgb),
     Hay(Rgb),
-    Board,
     Clubs(Rgb),
     /// Two colors: the board and its stripe.
     Surf(Rgb, Rgb),
@@ -77,7 +76,7 @@ fn things(kind: CarKind, wear: Wear) -> Vec<Thing> {
             thing(Look::Box(0xC65A3A), [-0.45, h + 0.25, 2.3], [0.85, 0.5, 1.1]),
             thing(Look::Box(0x5C8FB8), [0.42, h + 0.2, 1.9], [0.75, 0.4, 0.8]),
             thing(Look::Box(TAN), [-0.3, h + 0.18, 0.9], [0.95, 0.36, 0.9]),
-            thing(Look::Board, [0.5, h + 0.045, -0.4], [0.48, 0.1, 3.2]),
+            thing(Look::Surf(TEAL, scene::PAINT), [0.5, h + 0.045, -0.4], [0.5, 0.1, 3.2]),
         ],
         CarKind::GolfCart => vec![
             thing(Look::Clubs(0xC65A3A), [0.24, 1.12, 1.0], [0.34, 1.0, 0.34]),
@@ -101,8 +100,8 @@ fn things(kind: CarKind, wear: Wear) -> Vec<Thing> {
     }
 }
 
-/// A surfboard lying flat with its nose to -z, `half` its size.
-pub fn surfboard(m: &mut Shape, half: Vec3, color: Rgb, stripe: Rgb) {
+/// A surfboard lying flat around `middle` with its nose to -z, `half` its size.
+pub fn surfboard(m: &mut Shape, middle: Vec3, half: Vec3, color: Rgb, stripe: Rgb) {
     const PARTS: i32 = 12;
     // Rounder at the back than at the nose.
     let wide = |i: i32| {
@@ -112,7 +111,7 @@ pub fn surfboard(m: &mut Shape, half: Vec3, color: Rgb, stripe: Rgb) {
     let at = |x: f32, y: f32, i: i32| {
         let t = i as f32 / PARTS as f32;
         // The nose turns up a little.
-        Vec3::new(x, y + half.y * 1.6 * (0.3 - t).max(0.0), half.z * (2.0 * t - 1.0))
+        middle + Vec3::new(x, y + half.y * 1.6 * (0.3 - t).max(0.0), half.z * (2.0 * t - 1.0))
     };
     for i in 0..PARTS {
         let (a, b) = (wide(i), wide(i + 1));
@@ -130,7 +129,7 @@ pub fn surfboard(m: &mut Shape, half: Vec3, color: Rgb, stripe: Rgb) {
         m.quad(at(w, -h, i), at(-w, -h, i), at(-w, h, i), at(w, h, i), color);
     }
     // They travel upside down, with the fin up.
-    let (a, b, c) = (Vec3::new(0.0, half.y, half.z * 0.62), Vec3::new(0.0, half.y, half.z * 0.86), Vec3::new(0.0, half.y + 0.14, half.z * 0.92));
+    let [a, b, c] = [(0.0, 0.62), (0.0, 0.86), (0.14, 0.92)].map(|(up, z)| middle + Vec3::new(0.0, half.y + up, half.z * z));
     m.tri(a, b, c, stripe).tri(c, b, a, stripe);
 }
 
@@ -253,15 +252,8 @@ fn draw(m: &mut Shape, thing: &Thing, c: Vec3) {
             }
             m.cube(c + Vec3::Z * thing.half.z, Vec3::new(0.2, 0.05, 0.08), scene::CHROME);
         }
-        Look::Board => {
-            let (y, z) = ((c.y - thing.half.y, c.y + thing.half.y), thing.half.z);
-            m.block_at(c.x, y, (0.24, c.z - z * 0.9, c.z + z), (0.2, c.z - z, c.z + z * 0.95), TEAL);
-            m.cube(c + Vec3::Y * thing.half.y, Vec3::new(0.07, 0.01, z * 1.8), scene::PAINT);
-        }
         Look::Surf(color, stripe) => {
-            let mut it = Shape::new();
-            surfboard(&mut it, thing.half, color, stripe);
-            m.add(&it, Transform::from_translation(c));
+            surfboard(m, c, thing.half, color, stripe);
         }
         Look::Basket => basket(m, c, thing.half),
         Look::Case(color, trim) => suitcase(m, c, thing.half, color, trim),

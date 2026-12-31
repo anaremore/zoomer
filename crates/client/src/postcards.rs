@@ -26,6 +26,7 @@
 //! - `slide=0.6`: the car goes sideways, by that much
 //! - `hole=6`: on the putting course, which hole. `stand=X,S,YAW` holds the car there, `lie=X,S` the ball:
 //!   across, and along from the beginning of the hole. `afoot=X,S` has the player jog there, on the spot
+//! - `rolled=90,1`: the car hangs there rolled over to the right by so many degrees, that high up, to see it from below
 //! - `walks=X,S,ACROSS,ALONG,RUN,SHOES`: the player is on foot from the start, that far right of the middle of the
 //!   road and ahead of the car, and goes that way, 1 is all of it, in these shoes. `punch=5.8`: hits out at that second
 //! - `drive=X,S,YAW,SPEED` and `roll=X,S,ACROSS,ALONG`: sends the car or the ball off from there as the clip
@@ -153,6 +154,7 @@ struct Card {
     slide: f32,
     hole: usize,
     stand: Option<[f32; 3]>,
+    rolled: Option<[f32; 2]>,
     lie: Option<[f32; 2]>,
     afoot: Option<[f32; 2]>,
     walks: Option<[f32; 6]>,
@@ -286,6 +288,7 @@ impl Card {
                 "slide" => c.slide = number(value)?,
                 "hole" => c.hole = number(value)?,
                 "stand" => c.stand = numbers(value)?,
+                "rolled" => c.rolled = numbers(value)?,
                 "lie" => c.lie = numbers(value)?,
                 "afoot" => c.afoot = numbers(value)?,
                 "walks" => c.walks = numbers(value)?,
@@ -1175,8 +1178,13 @@ fn take(
     }
 }
 
-/// Keeps the car and the ball where a card wants them on the putting course.
+/// Keeps the car as a card wants it, and on the putting course also where it wants it, and the ball.
 fn hold(card: &Card, w: &mut sim::World) {
+    if let Some([roll, up]) = card.rolled {
+        let mut held = sim::Tumble::default();
+        (held.tilt.roll, held.high, w.car.fall.y) = (roll.to_radians(), up + sim::middle(&w.car.kind.spec()), up);
+        w.car.tumble = Some(held);
+    }
     let Some(hole) = w.putt.as_ref().map(|round| round.map()) else { return };
     if let Some([x, s, yaw]) = card.stand {
         // Or there are lines as if it were fast.

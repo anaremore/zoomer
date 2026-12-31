@@ -7,7 +7,7 @@ use std::f32::consts::PI;
 use crate::{
     art::{Rgb, Shape, Surface, scatter},
     cart,
-    bodywork::{Frame, Hull, RUBBER, SEAL, Top, housing, lamp, mirror, mirror_from, v},
+    bodywork::{Frame, Hull, IRON, RUBBER, SEAL, Top, housing, lamp, mirror, mirror_from, v},
     garage::{SIREN, TAN},
     lettering::{Face, pressed},
     livery::{self, ink},
@@ -185,6 +185,7 @@ pub fn muscle(paint: Rgb) -> Shape {
     m.surface(Surface::Lit);
     roof(&mut m, CarKind::Muscle, paint);
     m.mirrored();
+    hull.underneath(&mut m, v(0.62, 0.27, 2.44), true);
 
     // Nose and tail are dark from side to side, with lamps let into them.
     hull.band(&mut m, (0.525, 0.694), 0.012, |z| z < -2.21, RUBBER);
@@ -277,6 +278,7 @@ pub fn police(paint: Rgb) -> Shape {
     m.bar(v(0.56, 0.76, -2.45), v(0.56, 0.58, -2.47), 0.03, 8, SEAL);
     roof(&mut m, CarKind::Police, PAINT);
     m.mirrored();
+    hull.underneath(&mut m, v(0.62, 0.27, 2.44), true);
 
     for y in [0.61, 0.655, 0.70] {
         m.cube(v(0.0, y, -2.322), v(0.96, 0.012, 0.056), CHROME);
@@ -390,6 +392,7 @@ pub fn pickup(paint: Rgb) -> Shape {
     m.cube(v(1.0, 0.36, 2.36), v(0.24, 0.30, 0.025), RUBBER);
     roof(&mut m, CarKind::Pickup, paint);
     m.mirrored();
+    hull.underneath(&mut m, v(0.7, 0.4, 2.72), false);
 
     // Grille.
     m.cube(v(0.0, 0.86, -2.584), v(1.28, 0.24, 0.08), RUBBER);
@@ -501,6 +504,11 @@ pub fn golf_cart(paint: Rgb) -> Shape {
         m.quad(v(0.625, 1.70, z + 0.03), v(0.625, 1.70, z - 0.03), v(0.625, 1.755, z - 0.045), v(0.625, 1.755, z + 0.045), ACCENT);
     }
     m.mirrored();
+    // Below the floor: the box with the batteries, and the axle that they drive.
+    m.tub(0.0, (0.252, 0.265), (0.576, -0.500, 0.100), (0.582, -0.506, 0.106), RUBBER);
+    m.tub(0.0, (0.21, 0.255), (0.30, -0.40, 0.18), (0.33, -0.43, 0.21), IRON);
+    m.bar(v(-0.52, 0.262, 0.86), v(0.52, 0.262, 0.86), 0.035, 6, IRON);
+    m.tub(0.0, (0.20, 0.275), (0.08, 0.78, 0.94), (0.13, 0.72, 1.00), IRON);
 
     // The bench, in two tufted halves.
     for side in [-1.0, 1.0] {
@@ -604,6 +612,7 @@ pub fn ice_cream(paint: Rgb) -> Shape {
     m.surface(Surface::Lit);
     mirror_from(&mut m, v(0.90, 1.10, -2.22), v(0.94, 1.34, -2.28), paint);
     m.mirrored();
+    hull.underneath(&mut m, v(0.7, 0.3, 2.64), true);
 
     // The cab's own roof is a short lip under the box.
     let mut lip = Shape::new();
@@ -732,6 +741,7 @@ pub fn bus(paint: Rgb) -> Shape {
     }
     m.cube(v(1.12, 0.36, 3.46), v(0.30, 0.42, 0.03), RUBBER);
     m.mirrored();
+    hull.underneath(&mut m, v(0.85, 0.45, 5.02), false);
 
     // Nose: grille, badge and the board over the windscreen.
     m.cube(v(0.0, 0.98, -4.90), v(1.24, 0.42, 0.06), RUBBER);

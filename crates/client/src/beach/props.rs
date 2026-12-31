@@ -322,7 +322,7 @@ fn board_rack(m: &mut Shape, seed: i32) {
     for i in 0..6 {
         let mut it = Shape::new();
         let (a, b) = (any(&BRIGHT, rand(seed + i, 71)), any(&[WHITE, CREAM, LEMON], rand(seed + i, 72)));
-        crate::cargo::surfboard(&mut it, v(0.25, 0.035, 1.15 + rand(seed + i, 73) * 0.25), a, b);
+        crate::cargo::surfboard(&mut it, Vec3::ZERO, v(0.25, 0.035, 1.15 + rand(seed + i, 73) * 0.25), a, b);
         let stand = Quat::from_rotation_x(PI / 2.0 - 0.14);
         m.add(&it, Transform::from_xyz(-1.5 + i as f32 * 0.6, 1.25, 0.0).with_rotation(stand));
     }
