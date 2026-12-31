@@ -2,7 +2,7 @@
 
 use sim::{Road, casino::{BAR, FRONT, TAKEN, machine}, meet};
 
-use super::{dsp::Noise, shots::{Shot, noise, tone, warm}};
+use super::{dsp::Noise, shots::{Shot, noise, scale, tone, warm}};
 
 /// What a meet sounds like from `ear` with nobody of us doing anything: how many talk around there, and now and then
 /// somebody of the house at a machine. `right` is where that is, seen from there.
@@ -156,4 +156,21 @@ pub fn chips() -> Shot {
         click(2850.0, 0.0, 0.12), click(3300.0, 0.045, 0.10), click(2620.0, 0.080, 0.08), click(3050.0, 0.125, 0.05),
         noise(0.10, 4200.0, 1.6, 0.009), noise(0.08, 4700.0, 1.6, 0.009).at(0.045), noise(0.06, 4000.0, 1.6, 0.009).at(0.080),
     ])
+}
+
+/// Two soft knocks of a bell: it is on you. For those who talk with their friends and don't look.
+pub fn your_turn() -> Shot {
+    let bell = |step: u32, at: f32| warm(0.11, scale(523.25, step), 0.16).attack(0.004).at(at);
+    Shot::new([bell(1, 0.0), bell(3, 0.11)])
+}
+
+/// Three steps up the scale. A round at a table is no jackpot.
+pub fn won() -> Shot {
+    let note = |step: u32, at: f32| warm(0.12, scale(523.25, step), 0.22).attack(0.004).at(at);
+    Shot::new([note(0, 0.0), note(2, 0.09), note(5, 0.18)])
+}
+
+/// A hand laid flat on the cloth. Nobody is laughed at.
+pub fn lost() -> Shot {
+    Shot::new([tone(0.16, 130.8, 0.10).attack(0.006), noise(0.05, 700.0, 0.9, 0.03)])
 }

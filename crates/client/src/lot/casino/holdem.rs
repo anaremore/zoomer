@@ -1,10 +1,10 @@
 //! Texas hold'em at the other table of the casino. The rules are in `protocol::poker`, and `table` has everything that
 //! both tables need: the cards, the chips, the money and where one sits.
 
-use protocol::{cards::Card, poker::{BIG, BRINGS, Choice, Did, RAISES, SEATS, Seat, Stage, Table, name, worth}};
+use protocol::{cards::Card, poker::{BIG, BRINGS, Choice, Did, RAISES, SEATS, Seat, Stage, Table, five, name, told, worth}};
 use sim::casino::{POKER, POKER_STOOLS};
 
-use super::{table::{Lie, What, facing_table}, *};
+use super::{table::{Lie, Offer, What, facing_table}, *};
 use crate::{finale::thousands, net::{Session, Status}, scene::{Draw, Look}};
 
 /// Who plays for the house, in the order of the server. The last one only comes when somebody was sent away during a hand.
@@ -23,6 +23,11 @@ pub fn table<'a>(game: &Game, session: &'a Session) -> Option<&'a Table> {
     session.room.as_ref().filter(|_| here)?.poker.as_ref()
 }
 
+/// Where the pot lies: beside the cards, or it would cover one of them for whoever sits across.
+pub fn pot() -> Vec3 {
+    middle() + v(-0.58, 0.0, 0.0)
+}
+
 pub fn middle() -> Vec3 {
     v(POKER.x, CLOTH, -POKER.s)
 }
@@ -36,18 +41,23 @@ fn called(seat: &Seat, session: &Session) -> String {
 }
 
 /// What one can do now, with what it costs, and whether.
-pub fn options(t: &Table, at: usize) -> Vec<(String, Choice, bool)> {
-    let call = t.to_call(at);
-    let cost = |what: Choice| t.costs(at, what);
-    let points = |what: Choice| cost(what).map_or(String::new(), |c| format!(" {}", thousands(c)));
-    let mut all = vec![
-        (if call == 0 { "Check".into() } else { format!("Call {}", thousands(call)) }, Choice::Call, true),
-        ("Fold".into(), Choice::Fold, cost(Choice::Fold).is_some()),
-    ];
-    for (word, what) in [("Raise", Choice::Half), ("Pot", Choice::Pot), ("All in", Choice::AllIn)] {
-        all.push((format!("{word}{}", points(what)), what, cost(what).is_some()));
-    }
-    all
+pub fn options(t: &Table, at: usize) -> Vec<Offer<Choice>> {
+    let (turn, call) = (t.turn() == Some(at), t.to_call(at));
+    let first = if turn && call == 0 { "Check" } else { "Call" };
+    [(first, Choice::Call), ("Fold", Choice::Fold), ("Raise", Choice::Half), ("Big raise", Choice::Pot), ("All in", Choice::AllIn)].into_iter().map(|(name, what)| {
+        let cost = t.costs(at, what);
+        let note = match (what, cost) {
+            _ if !turn => String::new(),
+            (Choice::Call, _) if call == 0 => "Costs nothing".into(),
+            (Choice::Fold, Some(_)) => "Give up the hand".into(),
+            (Choice::Fold, None) => "Check is free".into(),
+            (_, Some(points)) => thousands(points),
+            (Choice::AllIn, None) if t.raises < RAISES => "Same as a call".into(),
+            _ if t.raises >= RAISES => "No more raises".into(),
+            _ => "Too few chips".into(),
+        };
+        Offer { name: name.into(), note, what, can: cost.is_some() }
+    }).collect()
 }
 
 /// Everything that lies on this table.
@@ -56,6 +66,9 @@ pub fn lies(t: &Table, me: Option<usize>, hole: Option<[Card; 2]>) -> Vec<Lie> {
     let flat = Quat::from_rotation_x(-FRAC_PI_2);
     let deck = Transform::from_translation(middle() + v(0.0, 0.06, 0.0)).with_rotation(flat);
     let over = t.stage == Stage::Over;
+    // What the winner has won with comes forward.
+    let best = t.seats.iter().flatten().filter(|s| over && s.paid > 0).max_by_key(|s| s.paid).and_then(|s| s.shown);
+    let wins = best.map(|h| five(&[&h[..], &t.board].concat())).unwrap_or_default();
     for (at, seat) in t.seats.iter().enumerate() {
         let Some(seat) = seat else { continue };
         let (way, turn) = facing_table(POKER_STOOLS[at], middle());
@@ -68,7 +81,8 @@ pub fn lies(t: &Table, me: Option<usize>, hole: Option<[Card; 2]>) -> Vec<Lie> {
             for k in 0..2 {
                 let seen = if me == Some(at) { hole } else { seat.shown }.map(|c| c[k].0);
                 let side = k as f32 - 0.5;
-                let place = stool + way * 1.0 + right * (side * if seen.is_some() { 0.165 } else { 0.09 }) + Vec3::Y * (k as f32 * 0.004);
+                let ahead = if over && seat.paid > 0 && seen.is_some_and(|c| wins.contains(&Card(c))) { 0.08 } else { 0.0 };
+                let place = stool + way * (1.0 + ahead) + right * (side * if seen.is_some() { 0.165 } else { 0.09 }) + Vec3::Y * (k as f32 * 0.004);
                 let to = Transform::from_translation(place).with_rotation(around * Quat::from_rotation_y(side * -0.12) * flat);
                 // One after the other, twice around.
                 let wait = (k as f32 * SEATS as f32 + ((at + SEATS - usize::from(t.button) - 1) % SEATS) as f32) * 0.12;
@@ -89,29 +103,40 @@ pub fn lies(t: &Table, me: Option<usize>, hole: Option<[Card; 2]>) -> Vec<Lie> {
         }
         if over && seat.paid > 0 {
             let to = pile(1.24, 0.10 * end);
-            all.push(Lie { key: (key, 0, 103), what: What::Chips(seat.paid as u32 / 25 * 25), to, from: Transform::from_translation(middle()), wait: 0.8 });
+            all.push(Lie { key: (key, 0, 103), what: What::Chips(seat.paid as u32 / 25 * 25), to, from: Transform::from_translation(pot()), wait: 0.8 });
         }
     }
     for (k, card) in t.board.iter().enumerate() {
         // For those at the front, where the game looks from most of the time, and big enough for the others.
-        let to = Transform::from_translation(middle() + v((k as f32 - 2.0) * 0.175, 0.0, 0.0)).with_rotation(flat);
+        let ahead = if wins.contains(card) { 0.12 } else { 0.0 };
+        let to = Transform::from_translation(middle() + v((k as f32 - 2.0) * 0.175, 0.0, ahead)).with_rotation(flat);
         all.push(Lie { key: (20, 0, k as u8), what: What::Card(Some(card.0)), to, from: deck, wait: if k < 3 { k as f32 * 0.15 } else { 0.0 } });
     }
     let bets: u32 = t.seats.iter().flatten().map(|s| s.bet).sum();
-    let pot = t.pot() - bets;
-    if pot >= 25 && !over {
-        let to = Transform::from_translation(middle() + v(0.0, 0.0, 0.26));
-        all.push(Lie { key: (20, 0, 100), what: What::Chips(pot / 25 * 25), to, from: to, wait: 0.0 });
+    let lies = t.pot() - bets;
+    if lies >= 25 && !over {
+        let to = Transform::from_translation(pot());
+        all.push(Lie { key: (20, 0, 100), what: What::Chips(lies / 25 * 25), to, from: to, wait: 0.0 });
     }
     all
 }
 
 /// A hand in the middle of it, for pictures.
-pub fn sample(others: u8) -> Table {
+pub fn sample(others: u8, over: bool) -> Table {
     let seat = |player: u8, bot: bool, stack: u32, bet: u32, did: Did| Some(Seat { player, bot, stack, bet, put: bet + 100, plays: true, did, shown: None, paid: 0 });
     let mate = if others > 0 { seat(1, false, 725, 50, Did::Call) } else { seat(1, true, 725, 50, Did::Call) };
     let seats = [seat(0, false, 875, 50, Did::Nothing), seat(0, true, 1_150, 0, Did::Fold), mate, seat(2, true, 550, 100, Did::Raise)];
-    Table { round: 1, stage: Stage::Bets { turn: Some(0) }, board: vec![Card(8), Card(33), Card(24), Card(50)], dead: 25, button: 2, seats, ..Table::default() }
+    let mut t = Table { round: 1, stage: Stage::Bets { turn: Some(0) }, board: vec![Card(8), Card(33), Card(24), Card(50)], dead: 25, button: 2, seats, ..Table::default() };
+    if over {
+        t.stage = Stage::Over;
+        t.board.push(Card(21));
+        for (seat, paid, shown) in [(0, -150, [Card(0), Card(13)]), (2, 1_250, [Card(37), Card(6)])] {
+            if let Some(seat) = &mut t.seats[seat] {
+                (seat.paid, seat.shown, seat.player) = (paid, Some(shown), if seat.player == 1 && others > 2 { 3 } else { seat.player });
+            }
+        }
+    }
+    t
 }
 
 /// What stands over a seat, and whether it is their turn.
@@ -140,32 +165,33 @@ pub fn over(at: usize) -> Vec3 {
 }
 
 /// The line for whoever plays: how it stands or how it ended.
-pub fn title(t: &Table, at: usize, hole: Option<[Card; 2]>, session: &Session, left: Option<u32>) -> String {
+pub fn title(t: &Table, at: usize, session: &Session) -> String {
     let Some(mine) = &t.seats[at] else { return String::new() };
-    let seconds = left.map_or(String::new(), |s| format!("   {s}"));
-    let holds = hole.filter(|_| t.board.len() >= 3).map(|h| format!("{}.  ", name(worth(&[&h[..], &t.board].concat())))).unwrap_or_default();
     match t.stage {
         Stage::Empty => String::new(),
         Stage::Over => {
             let Some(best) = t.seats.iter().flatten().max_by_key(|s| s.paid) else { return String::new() };
             let who = if !best.bot && best.player == mine.player && !mine.bot { "You win".into() } else { format!("{} wins", called(best, session)) };
             let with = best.shown.map(|h| {
-                let hand = name(worth(&[&h[..], &t.board].concat()));
-                let one = if matches!(hand, "Two pair" | "Three of a kind" | "Four of a kind") { "" } else { "a " };
-                format!(" with {one}{}", hand.to_lowercase())
+                let hand = told(&[&h[..], &t.board].concat()).to_lowercase();
+                let one = if ["pair", "straight", "flush", "full", "royal"].iter().any(|w| hand.starts_with(w)) { "a " } else { "" };
+                format!(" with {one}{hand}")
             });
             format!("{who} {}{}", thousands(best.paid.max(0) as u32), with.unwrap_or_default())
         }
         Stage::Bets { .. } if !mine.plays && table::closes(session) => String::new(),
         Stage::Bets { .. } if !mine.plays => "You're in on the next hand".into(),
-        Stage::Bets { .. } if mine.did == Did::Fold => format!("You folded.  Pot {}", thousands(t.pot())),
-        Stage::Bets { turn } if turn == Some(at as u8) => {
-            let most = if t.raises >= RAISES { "  No more raises" } else { "" };
-            format!("{holds}Pot {}.  Your turn{seconds}{most}", thousands(t.pot()))
-        }
-        Stage::Bets { .. } => format!("{holds}Pot {}", thousands(t.pot())),
+        Stage::Bets { .. } if mine.did == Did::Fold => "You folded".into(),
+        Stage::Bets { turn } if turn == Some(at as u8) => "Your turn".into(),
+        Stage::Bets { turn } => match turn.and_then(|i| t.seats[usize::from(i)].as_ref()) {
+            Some(who) => format!("{}'s turn", called(who, session)),
+            None => "Cards are coming".into(),
+        },
     }
 }
+
+/// How many seconds the server gives for a decision.
+pub const THINK: u32 = 15;
 
 /// The least to sit down with.
 pub const TAKES: u32 = 2 * BIG;

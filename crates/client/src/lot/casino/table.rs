@@ -12,10 +12,11 @@ use crate::{
     audio::{Play as Sound, UiSound, casino as sounds},
     binds::{Action, Labels, Names},
     clips::Told,
-    hud::{ACCENT, CREAM as WORDS, DIM, PANEL},
+    hud::{ACCENT, CREAM as WORDS, DIM, EMPTY, PANEL, PINK},
     input::{Controls, Device, pad},
-    menu::{Menu, ui::{El, Fonts, Spot, bold, column, line, medium}},
+    menu::{Menu, ui::{El, Fonts, Spot, bold, column, line, medium, panel, spring}},
     net::{Request, Session, Status},
+    prompts::{self, Way, mark},
     scene::{Draw, Eye, Look},
     settings::{self, Settings},
     signs::disk,
@@ -158,6 +159,8 @@ pub struct Playing {
     /// Seconds until the next wish, so that the answer to the last one is there, and what the last choice was about.
     wait: f32,
     asked: Option<Moment>,
+    /// The hand that the choice was last put on the usual one for.
+    fresh: Option<Moment>,
     held: [bool; 4],
     /// The button under the mouse, where the mouse was, and for how long one of those for the bet is held.
     over: Option<u8>,
@@ -323,7 +326,7 @@ pub fn plugin(app: &mut App) {
     app.add_plugins((holdem::plugin, reels::plugin))
         .init_resource::<Playing>()
         .init_resource::<reels::Won>()
-        .add_systems(Update, (deal, labels, board).after(Draw).in_set(Told))
+        .add_systems(Update, (deal, labels, board, cues).after(Draw).in_set(Told))
         .add_systems(Last, quit.after(ExitSystems).before(settings::save));
 }
 
@@ -405,14 +408,39 @@ pub fn prompt(game: &Game, session: &Session, settings: &Settings, names: Names)
     Some(format!("{} {what}", names.hint(Action::Door)))
 }
 
+/// Something one can do with a hand.
+pub struct Offer<T> {
+    pub name: String,
+    /// What it costs, or why it can't be had.
+    pub note: String,
+    pub what: T,
+    pub can: bool,
+}
+
 /// What one can do about a hand.
-fn options(table: &Table, me: u8, most: u32) -> [(&'static str, Choice, bool); 4] {
-    let stake = table.chair_of(me).and_then(|c| table.chairs[c].as_ref()).map_or(0, |c| u32::from(c.stake()));
-    let hand = table.asks(me).map_or(0, |h| u32::from(h.stake));
-    let more = stake + hand <= most;
+fn options(table: &Table, me: u8, most: u32) -> [Offer<Choice>; 4] {
+    let mine = table.chair_of(me).and_then(|c| table.chairs[c].as_ref());
+    let hand = table.asks(me);
+    let stake = hand.map_or(0, |h| u32::from(h.stake));
+    let pays = mine.map_or(0, |c| u32::from(c.stake())) + stake <= most;
     let then = table.moment(me);
-    [("Hit", Choice::Hit, true), ("Stand", Choice::Stand, true), ("Double", Choice::Double, more), ("Split", Choice::Split, more)]
-        .map(|(name, what, can)| (name, what, can && then.is_some_and(|then| table.allows(me, Wish::Play(what, then)))))
+    let first = hand.is_some_and(|h| h.cards.len() == 2);
+    [("Hit", Choice::Hit), ("Stand", Choice::Stand), ("Double", Choice::Double), ("Split", Choice::Split)].map(|(name, what)| {
+        let allowed = then.is_some_and(|then| table.allows(me, Wish::Play(what, then)));
+        let more = matches!(what, Choice::Double | Choice::Split);
+        let note = match what {
+            _ if hand.is_none() => String::new(),
+            Choice::Hit => "Another card".into(),
+            Choice::Stand => "Keep these".into(),
+            _ if allowed && !pays => "Too few points".into(),
+            Choice::Double if allowed => format!("+{stake}, one card"),
+            Choice::Split if allowed => format!("+{stake}, two hands"),
+            Choice::Split if mine.is_some_and(|c| c.hands.len() > 1) => "Only once".into(),
+            Choice::Split if first => "Needs a pair".into(),
+            _ => "First two cards only".into(),
+        };
+        Offer { name: name.into(), note, what, can: allowed && (pays || !more) }
+    })
 }
 
 /// Reads what the player wants. Runs between the controls and the rules, and takes the controls from the walker.
@@ -463,6 +491,12 @@ pub fn play(
     // The table has answered, so there is something new to choose.
     if me.asked.is_some() && me.asked != table.and_then(|t| t.moment(you)).or_else(|| poker.and_then(|t| t.moment(t.seat_of(you)?))) {
         (me.asked, me.wait) = (None, 0.0);
+    }
+    let fresh = table.and_then(|t| t.moment(you));
+    if fresh != me.fresh {
+        // Whoever only presses the button doesn't ask for a card on seventeen and more, unless an ace saves them.
+        let much = table.and_then(|t| t.asks(you)).is_some_and(|h| matches!(total(&h.cards), (17.., false) | (19.., true)));
+        (me.fresh, me.pick) = (fresh, if much { 1 } else { 0 });
     }
     let step = dt / 0.45;
     me.near = (me.near + if me.sits() { step } else { -step }).clamp(0.0, 1.0);
@@ -635,9 +669,9 @@ pub fn play(
             me.pick = 0;
             return;
         }
-        let all: Vec<(bool, poker::Choice)> = holdem::options(t, seat).into_iter().map(|(_, what, can)| (can, what)).collect();
-        if let Some(i) = choose(&mut me, &all.iter().map(|o| o.0).collect::<Vec<_>>(), by, takes, clicked, &keys, &mut sounds).filter(|_| me.wait == 0.0) && let Some(then) = t.moment(seat) {
-            requests.write(Request::Poker(poker::Wish::Play(all[i].1, then)));
+        let all = holdem::options(t, seat);
+        if let Some(i) = choose(&mut me, &all.iter().map(|o| o.can).collect::<Vec<_>>(), by, takes, clicked, &keys, &mut sounds).filter(|_| me.wait == 0.0) && let Some(then) = t.moment(seat) {
+            requests.write(Request::Poker(poker::Wish::Play(all[i].what, then)));
             sounds.write(UiSound::Confirm);
             (me.asked, me.wait, me.pick) = (Some(then), RESTS, 0);
         }
@@ -657,7 +691,7 @@ pub fn play(
         }
         Stage::Turn { .. } if t.asks(you).is_some() => {
             let all = options(t, you, most);
-            choose(&mut me, &all.map(|o| o.2), by, takes, clicked, &keys, &mut sounds).and_then(|i| Some(Wish::Play(all[i].1, t.moment(you)?)))
+            choose(&mut me, &all.each_ref().map(|o| o.can), by, takes, clicked, &keys, &mut sounds).and_then(|i| Some(Wish::Play(all[i].what, t.moment(you)?)))
         }
         _ => None,
     };
@@ -811,8 +845,16 @@ fn suit(m: &mut Shape, which: usize, at: Vec3, size: f32) {
     }
 }
 
-/// A card on its back, or with its back up, for whoever looks along -z.
+/// A card on its back, or with its back up, for whoever looks along -z. It has both sides, for when it is turned over.
 fn card(which: Option<Card>) -> Shape {
+    let mut m = side(which);
+    if which.is_some() {
+        m.add(&side(None), Transform::from_xyz(0.0, 0.0, -0.0008).with_rotation(Quat::from_rotation_y(PI)));
+    }
+    m
+}
+
+fn side(which: Option<Card>) -> Shape {
     let mut m = Shape::new();
     m.glowing();
     let round = Corner::Round(0.016);
@@ -905,6 +947,9 @@ struct Slides {
     /// Seconds until it sets out, and since then.
     wait: f32,
     age: f32,
+    /// How high it goes over the cloth, and whether it is gone once it is there.
+    high: f32,
+    leaves: bool,
     /// What it sounds like when it does, once.
     sound: Option<fn() -> crate::audio::shots::Shot>,
 }
@@ -966,7 +1011,7 @@ fn deal(
     mut meshes: ResMut<Assets<Mesh>>,
     mut shapes: Local<HashMap<What, Handle<Mesh>>>,
     mut there: Local<HashMap<Key, (What, Entity)>>,
-    mut moving: Query<(&mut Transform, &mut Slides)>,
+    mut moving: Query<(Entity, &mut Transform, &mut Slides)>,
     (mut plays, eye): (MessageWriter<Sound>, Single<&Transform, (With<Eye>, Without<Slides>)>),
 ) {
     let Some(look) = look else { return };
@@ -988,8 +1033,23 @@ fn deal(
         let room = session.room.as_ref();
         all.extend(holdem::lies(t, room.and_then(|r| t.seat_of(r.you)), room.and_then(|r| r.hole)));
     }
+    // Cards that somebody turns over, with how they lay.
+    let mut turned: Vec<(Key, Transform)> = Vec::new();
+    let paid = t.filter(|t| t.stage == Stage::Paid);
+    let bets = holdem::table(&game, &session).is_some_and(|t| !matches!(t.stage, poker::Stage::Empty));
     there.retain(|key, (what, entity)| {
-        let stays = all.iter().any(|l| l.key == *key && l.what == *what);
+        let now = all.iter().find(|l| l.key == *key);
+        let stays = now.is_some_and(|l| l.what == *what);
+        if !stays && *what == What::Card(None) && now.is_some() && let Ok((_, place, _)) = moving.get(*entity) {
+            turned.push((*key, *place));
+        }
+        // What was lost goes to the house, and what was bet into the pot.
+        let lost = key.2 == 100 && paid.and_then(|t| t.chairs.get(usize::from(key.0))?.as_ref()).is_some_and(|c| c.paid < 0);
+        let to = match key.0 { _ if now.is_some() => None, 0..DEALER if lost => Some(tray), 10..20 if key.2 == 101 && bets => Some(Transform::from_translation(holdem::pot())), _ => None };
+        if let Some(to) = to && let Ok((_, place, mut slides)) = moving.get_mut(*entity) {
+            *slides = Slides { from: *place, to, wait: 0.0, age: 0.0, high: 0.05, leaves: true, sound: None };
+            return false;
+        }
         if !stays && let Ok(mut it) = commands.get_entity(*entity) {
             it.despawn();
         }
@@ -997,15 +1057,21 @@ fn deal(
     });
     // There is a pile for every number of points, so those that nobody has now go.
     shapes.retain(|what, _| !matches!(what, What::Chips(_)) || all.iter().any(|l| l.what == *what));
-    for Lie { key, what, to, from, wait } in all {
+    for Lie { key, what, to, mut from, mut wait } in all {
         if let Some((_, entity)) = there.get(&key) {
-            if let Ok((_, mut slides)) = moving.get_mut(*entity) && slides.to != to {
+            if let Ok((_, _, mut slides)) = moving.get_mut(*entity) && slides.to != to {
                 // They make room for another one.
                 slides.from = if slides.age > 0.3 { slides.to } else { slides.from };
                 (slides.to, slides.age, slides.wait) = (to, 0.0, 0.0);
             }
             continue;
         }
+        // It lay with its back up, so that is how it begins.
+        let turns = turned.iter().find(|t| t.0 == key).map(|t| t.1);
+        if let Some(lay) = turns {
+            (from, wait) = (Transform { rotation: lay.rotation * Quat::from_rotation_y(-PI * 0.99), ..lay }, 0.0);
+        }
+        let high = if turns.is_some() { 0.13 } else { 0.05 };
         let mesh = shapes.entry(what).or_insert_with(|| {
             let shape = match what {
                 What::Card(which) => card(which.map(Card)),
@@ -1016,12 +1082,12 @@ fn deal(
             meshes.add(shape.build())
         });
         let entity = commands
-            .spawn((Mesh3d(mesh.clone()), MeshMaterial3d(look.ink.clone()), from.with_scale(Vec3::splat(0.001)), Slides { from, to, wait, age: 0.0, sound: Some(if let What::Card(_) = what { sounds::card } else { sounds::chips }) }, NotShadowCaster, RenderLayers::layer(0)))
+            .spawn((Mesh3d(mesh.clone()), MeshMaterial3d(look.ink.clone()), from.with_scale(if turns.is_some() { Vec3::ONE } else { Vec3::splat(0.001) }), Slides { from, to, wait, age: 0.0, high, leaves: false, sound: Some(if let What::Card(_) = what { sounds::card } else { sounds::chips }) }, NotShadowCaster, RenderLayers::layer(0)))
             .id();
         there.insert(key, (what, entity));
     }
     let dt = time.delta_secs().min(0.05);
-    for (mut place, mut it) in &mut moving {
+    for (entity, mut place, mut it) in &mut moving {
         if it.wait > 0.0 {
             it.wait -= dt;
             continue;
@@ -1030,9 +1096,14 @@ fn deal(
             plays.write(Sound(reels::near(sound(), it.to.translation, &eye)));
         }
         it.age += dt;
-        let t = (it.age / 0.32).min(1.0);
+        if it.leaves && it.age > 0.40 {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        // What is turned over takes a little longer.
+        let t = (it.age / if it.high > 0.1 { 0.55 } else { 0.32 }).min(1.0);
         let t = 1.0 - (1.0 - t).powi(3);
-        let hop = Vec3::Y * (t * PI).sin() * 0.05;
+        let hop = Vec3::Y * (t * PI).sin() * it.high;
         let now = Transform { translation: it.from.translation.lerp(it.to.translation, t) + hop, rotation: it.from.rotation.slerp(it.to.rotation, t), scale: Vec3::ONE };
         if *place != now {
             *place = now;
@@ -1071,13 +1142,23 @@ fn worth(cards: &[Card], split: bool) -> String {
     }
 }
 
+/// The same in words.
+fn holds(cards: &[Card], split: bool) -> String {
+    match total(cards) {
+        _ if natural(cards) && !split => "blackjack".into(),
+        (sum, _) if sum > 21 => format!("{sum}, too many"),
+        (sum, true) if sum < 21 => format!("{} or {sum}", sum - 10),
+        (sum, _) => format!("{sum}"),
+    }
+}
+
 fn labels(
     mut commands: Commands,
     (game, session, menu, me, won): (Res<Game>, Res<Session>, Res<Menu>, Res<Playing>, Res<reels::Won>),
     (fonts, scale): (Res<Fonts>, Res<UiScale>),
     camera: Single<(&Camera, &Transform), With<Eye>>,
     mut all: Query<(&Worth, &mut Node, &ComputedNode, &mut Visibility, &Children, &mut BackgroundColor)>,
-    mut texts: Query<&mut Text>,
+    mut texts: Query<(&mut Text, &mut TextColor)>,
     mut made: Local<bool>,
 ) {
     let shows = !menu.open && game.world.foot.is_some_and(|f| f.s > casino::FRONT);
@@ -1107,6 +1188,11 @@ fn labels(
         let pays = label.0.checked_sub(ALL).and_then(|i| won.all.get(i)).filter(|(p, _)| shows && me.chair != Some(MACHINES + usize::from(p.machine)));
         let pays = pays.map(|(play, points)| (format!("+{}", crate::finale::thousands(*points)), reels::over(play), true));
         let it = table.filter(|_| seat.is_none()).and_then(|t| {
+            // Whoever plays reads their own and the dealer's on the sheet, but has to know which of two hands is which.
+            let plays = me.chair.filter(|c| *c < CHAIRS);
+            if label.0 == 0 && plays.is_some() || label.0 > 0 && plays == Some((label.0 - 1) / 2) && t.chairs[(label.0 - 1) / 2].as_ref().is_some_and(|c| c.hands.len() < 2) {
+                return None;
+            }
             if label.0 == 0 {
                 let shows = !t.dealer.is_empty() && t.stage != Stage::Deal;
                 let at = v(TABLE.x, HEIGHT + 0.10, -TABLE.s - 0.42);
@@ -1116,7 +1202,9 @@ fn labels(
             let who = t.chairs[chair].as_ref()?;
             let it = who.hands.get(hand).filter(|_| t.stage != Stage::Deal)?;
             let key = (chair as u8, hand as u8, 0);
-            let at = cards.iter().find(|l| l.0 == key)?.2.translation + inwards(chair).0 * 0.17 + Vec3::Y * 0.05;
+            // Our own two have them before the chips, as the cards of the dealer are behind.
+            let far = if plays == Some(chair) { -0.40 } else { 0.17 };
+            let at = cards.iter().find(|l| l.0 == key)?.2.translation + inwards(chair).0 * far + Vec3::Y * 0.05;
             let mut text = worth(&it.cards, who.hands.len() > 1);
             if t.stage == Stage::Paid && hand == 0 {
                 text += &match who.paid { 0 => "   PUSH".into(), p => format!("   {p:+}") };
@@ -1131,10 +1219,13 @@ fn labels(
             continue;
         };
         visible.set_if_neq(Visibility::Inherited);
-        paper.set_if_neq(BackgroundColor(if on { ACCENT.with_alpha(0.55) } else { PANEL }));
+        paper.set_if_neq(BackgroundColor(if on { ACCENT } else { PANEL }));
         for kid in kids.iter() {
-            if let Ok(mut now) = texts.get_mut(kid) && now.0 != text {
-                now.0.clone_from(&text);
+            if let Ok((mut now, mut ink)) = texts.get_mut(kid) {
+                ink.set_if_neq(TextColor(if on { Color::BLACK } else { WORDS }));
+                if now.0 != text {
+                    now.0.clone_from(&text);
+                }
             }
         }
         let size = size.size() * size.inverse_scale_factor();
@@ -1177,6 +1268,35 @@ fn remark(t: &Table, you: u8) -> Option<&'static str> {
     })
 }
 
+/// What one should hear without looking: that it is their turn, that they have won or lost, and the last seconds.
+fn cues((game, session, me): (Res<Game>, Res<Session>, Res<Playing>), mut was: Local<(bool, bool, u32)>, mut plays: MessageWriter<Sound>) {
+    let you = session.room.as_ref().map_or(u8::MAX, |r| r.you);
+    let seat = me.chair.and_then(|c| c.checked_sub(CHAIRS)).filter(|at| *at < poker::SEATS);
+    let cards = table(&game, &session).filter(|_| me.chair < Some(CHAIRS) && me.sits());
+    let (turn, over, until) = if let Some(t) = cards {
+        let mine = t.chair_of(you).and_then(|c| t.chairs[c].as_ref()).filter(|c| t.stage == Stage::Paid && !c.hands.is_empty());
+        (t.asks(you).is_some(), mine.map(|c| i32::from(c.paid)), t.until)
+    } else if let Some((t, at)) = holdem::table(&game, &session).zip(seat) {
+        let mine = t.seats[at].filter(|s| t.stage == poker::Stage::Over && s.plays && s.did != poker::Did::Fold);
+        (t.turn() == Some(at), mine.map(|s| s.paid), t.until)
+    } else {
+        *was = default();
+        return;
+    };
+    let left = seconds(until, game.world.tick).filter(|s| turn && (1..=5).contains(s)).unwrap_or(0);
+    let now = (turn, over.is_some(), left);
+    if turn && !was.0 {
+        plays.write(Sound(sounds::your_turn()));
+    }
+    if let Some(paid) = over.filter(|paid| *paid != 0 && !was.1) {
+        plays.write(Sound(if paid > 0 { sounds::won() } else { sounds::lost() }));
+    }
+    if left > 0 && left != was.2 {
+        plays.write(Sound(crate::audio::shots::hurry(left)));
+    }
+    *was = now;
+}
+
 /// What can be done now, and by which button.
 fn board(
     mut commands: Commands,
@@ -1201,7 +1321,7 @@ fn board(
     let seat = me.chair.and_then(|c| c.checked_sub(CHAIRS)).filter(|_| !menu.open);
     let machine = me.chair.is_some_and(|c| c >= MACHINES) && !menu.open;
     let want = match (table, holdem::table(&game, &session).zip(seat.filter(|s| *s < poker::SEATS))) {
-        (Some(t), _) => Some(page(t, you, bar, game.world.tick)),
+        (Some(t), _) => Some(page(t, you, bar, &session, game.world.tick)),
         (_, Some((t, at))) => Some(poker_page(t, at, bar, &session, game.world.tick)),
         _ if machine => Some(machine_page(bar, game.world.tick)),
         _ if !me.sits() && !menu.open && !me.out.is_empty() && me.out_age < TELLS => Some(bottom().kids([paper(medium(me.out.clone(), 21.0, WORDS))])),
@@ -1252,8 +1372,8 @@ impl<'a> Bar<'a> {
     fn sides(self) -> String {
         match self.device {
             Device::Keyboard => format!("{} {}", self.names.hint(Action::Left), self.names.hint(Action::Right)),
-            Device::Gamepad => "D-pad".into(),
-            Device::Wheel => "Arrow pad".into(),
+            Device::Gamepad => format!("{} {}", mark(prompts::Look::DPad(Way::Left), "D-pad left"), mark(prompts::Look::DPad(Way::Right), "D-pad right")),
+            Device::Wheel => format!("{} {}", mark(prompts::Look::DPad(Way::Left), "Arrow pad left"), mark(prompts::Look::DPad(Way::Right), "Arrow pad right")),
         }
     }
 
@@ -1261,7 +1381,40 @@ impl<'a> Bar<'a> {
         self.names.taps()
     }
 
-    /// Everything at the bottom of the screen.
+    /// Everything at the bottom of the screen for a table: how it stands, what one can do, and by which button.
+    fn sheet(self, it: Sheet, tick: u32) -> El {
+        let me = self.me;
+        let mut all = bottom();
+        if me.out_age < TELLS && !me.out.is_empty() {
+            all = all.kids([paper(medium(me.out.clone(), 21.0, WORDS))]);
+        } else if me.age < 4.5 && !me.said.is_empty() {
+            all = all.kids([paper(medium(format!("Dealer: {}", me.said), 21.0, WORDS))]);
+        }
+        if self.closes {
+            all = all.kids([paper(medium(CLOSES, 18.0, WORDS))]);
+        }
+        let across = |high: f32| Node { width: percent(100), height: px(high), align_items: AlignItems::Center, column_gap: px(18), ..default() };
+        // The longest are about a poker hand that somebody with a wide name has won.
+        let size = if it.title.chars().count() > 40 { 19.0 } else { 23.0 };
+        let fact = |(name, what): (&str, String)| line(7.0).kids([medium(name, 18.0, DIM), bold(what, 24.0, WORDS)]);
+        let left = it.clock.and_then(|(until, all)| Some((seconds(until, tick)?, all)));
+        let top = El::new(across(30.0)).kids([bold(it.title, size, if it.won || it.mine { ACCENT } else { WORDS }), spring()]).kids(left.map(|(left, all)| clock(left, all, it.mine)));
+        let hand = El::new(across(38.0)).kids([bold(it.hand, 31.0, WORDS), spring()]).kids(it.facts.into_iter().map(fact));
+        let row = El::new(Node { column_gap: px(8), ..across(66.0) }).kids(it.row);
+        let over = me.over == Some(RISE);
+        let rise = it.leaves.then(|| {
+            let node = Node { padding: UiRect::axes(px(8), px(1)), ..default() };
+            let text = format!("{} Stand up", self.names.hint(Action::Door));
+            El::new(node).fill(if over { ACCENT } else { Color::NONE }).spot(Spot::Button(RISE)).kids([medium(text, 19.0, if over { Color::BLACK } else { WORDS })])
+        });
+        let points = medium(format!("{} style points", crate::finale::thousands(self.points)), 19.0, DIM);
+        let hints = El::new(across(30.0)).kids((!it.hint.is_empty()).then(|| medium(it.hint, 19.0, WORDS))).kids(rise).kids([spring(), points]);
+        let mut sheet = panel(SHEET);
+        (sheet.node.row_gap, sheet.node.padding) = (px(5), UiRect::new(px(14), px(20), px(8), px(6)));
+        all.kids([sheet.kids([top, hand, row, hints])])
+    }
+
+    /// The same for a machine.
     fn show(self, title: String, mut row: Vec<El>, hint: String, leaves: bool) -> El {
         let mut all = bottom();
         // At a machine that takes the place of the title for a moment, or it would lie over the reels.
@@ -1306,6 +1459,37 @@ impl<'a> Bar<'a> {
     }
 }
 
+/// What the sheet of a table says.
+struct Sheet {
+    title: String,
+    /// What they hold.
+    hand: String,
+    /// The player has won, which is news.
+    won: bool,
+    facts: Vec<(&'static str, String)>,
+    /// When the stage is over, and for how many seconds it lasts at most.
+    clock: Option<(u32, u32)>,
+    /// They are the one who has to decide.
+    mine: bool,
+    row: Vec<El>,
+    hint: String,
+    leaves: bool,
+}
+
+/// How wide the sheet is. It is always as large, so that no button moves under the mouse.
+const SHEET: f32 = 800.0;
+/// What the server gives for a bet and for a hand.
+const BETS: u32 = 10;
+const THINK: u32 = 12;
+
+/// The seconds that are left, one dash for each.
+fn clock(left: u32, all: u32, mine: bool) -> El {
+    let ink = match left { _ if !mine => DIM, ..=5 => PINK, _ => ACCENT };
+    let dash = |i: u32| El::new(Node { width: px(8), height: px(16), ..default() }).fill(if i < left { ink } else { EMPTY });
+    let number = El::new(Node { width: px(30), justify_content: JustifyContent::End, ..default() }).kids([bold(format!("{}", left.min(all)), 24.0, if mine { ink } else { DIM })]);
+    line(3.0).kids((0..all).map(dash)).kids([number])
+}
+
 /// What the buttons are called, beside those that are one of a few choices.
 const LESS: u8 = 100;
 const MORE: u8 = 101;
@@ -1318,6 +1502,20 @@ fn chip(which: u8, text: String, on: bool, can: bool) -> El {
     if can { el.spot(Spot::Button(which)) } else { el }
 }
 
+/// The same at a table, with what it costs or why it can't be had, for a row of so many.
+fn choice(which: u8, name: impl Into<String>, note: impl Into<String>, on: bool, can: bool, of: usize) -> El {
+    let gap = 8.0;
+    let node = Node {
+        width: px((SHEET - 40.0 - gap * (of - 1) as f32) / of as f32), height: px(66), flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default()
+    };
+    let (ink, small) = if on { (Color::BLACK, Color::BLACK) } else if can { (WORDS, DIM) } else { (DIM.with_alpha(0.45), DIM.with_alpha(0.70)) };
+    let el = El::new(node).fill(if on { ACCENT } else { EMPTY.with_alpha(if can { 0.85 } else { 0.30 }) });
+    let note = note.into();
+    let el = el.kids([bold(name, 25.0, ink)]).kids((!note.is_empty()).then(|| medium(note, 17.0, small)));
+    if can { el.spot(Spot::Button(which)) } else { el }
+}
+
 /// Seconds until the server goes on by itself.
 fn seconds(until: u32, tick: u32) -> Option<u32> {
     (until > 0).then(|| until.saturating_sub(tick).div_ceil(TICK_RATE))
@@ -1326,14 +1524,22 @@ fn seconds(until: u32, tick: u32) -> Option<u32> {
 fn poker_page(t: &poker::Table, at: usize, bar: Bar, session: &Session, tick: u32) -> El {
     let hole = session.room.as_ref().and_then(|r| r.hole);
     let turn = t.turn() == Some(at);
-    let title = holdem::title(t, at, hole, session, seconds(t.until, tick).filter(|_| turn));
-    if !turn {
-        return bar.show(title, Vec::new(), String::new(), true);
-    }
     let all = holdem::options(t, at);
-    let pick = if all.get(bar.me.pick).is_some_and(|o| o.2) { bar.me.pick } else { 0 };
-    let row = all.into_iter().enumerate().map(|(i, (name, _, can))| chip(i as u8, name, i == pick, can)).collect();
-    bar.show(title, row, format!("{} Choose     {} Do it", bar.sides(), bar.confirm()), true)
+    let pick = if all.get(bar.me.pick).is_some_and(|o| o.can) { bar.me.pick } else { 0 };
+    let row = all.into_iter().enumerate().map(|(i, o)| choice(i as u8, o.name, o.note, turn && i == pick, o.can, 5)).collect();
+    let bets = matches!(t.stage, poker::Stage::Bets { .. });
+    let sheet = Sheet {
+        title: holdem::title(t, at, session),
+        hand: hole.filter(|_| t.is_in(at)).map(|h| poker::told(&[&h[..], &t.board].concat())).unwrap_or_default(),
+        won: t.stage == poker::Stage::Over && t.seats[at].is_some_and(|s| s.paid > 0),
+        facts: if bets { vec![("Pot", crate::finale::thousands(t.pot())), ("Your chips", crate::finale::thousands(t.seats[at].map_or(0, |s| s.stack)))] } else { Vec::new() },
+        clock: Some((t.until, holdem::THINK)).filter(|_| bets && t.turn().and_then(|i| t.seats[i]).is_some_and(|s| !s.bot)),
+        mine: turn,
+        row,
+        hint: if turn { format!("{} Choose     {} Do it", bar.sides(), bar.confirm()) } else { String::new() },
+        leaves: true,
+    };
+    bar.sheet(sheet, tick)
 }
 
 /// Why nothing can be bet.
@@ -1385,38 +1591,68 @@ fn machine_page(bar: Bar, tick: u32) -> El {
     bar.show(title, vec![chip(0, "Spin".into(), ready, ready)], format!("{} Spin", bar.confirm()), true)
 }
 
-fn page(t: &Table, you: u8, bar: Bar, tick: u32) -> El {
+fn page(t: &Table, you: u8, bar: Bar, session: &Session, tick: u32) -> El {
     let mine = t.chair_of(you).and_then(|c| t.chairs[c].as_ref());
     let (me, most) = (bar.me, bar.points);
     let (sides, confirm) = (bar.sides(), bar.confirm());
-    let seconds = seconds(t.until, tick).map_or(String::new(), |s| format!("{s}"));
-    let leaves = mine.is_some_and(|c| c.hands.is_empty()) || t.stage == Stage::Bets;
-    let (title, row, hint): (String, Vec<El>, String) = match t.stage {
-        Stage::Bets if mine.is_some_and(|c| c.bet == 0) => {
-            if most < LEAST.into() {
-                (BROKE.into(), Vec::new(), String::new())
-            } else {
-                let bet = u32::from(me.bet.max(LEAST));
-                (format!("Your bet   {seconds}"), vec![chip(LESS, "-".into(), me.over == Some(LESS) && bet > LEAST.into(), bet > LEAST.into()), chip(0, format!("{bet}"), true, true), chip(MORE, "+".into(), me.over == Some(MORE) && bet < most.min(MOST.into()), bet < most.min(MOST.into()))], format!("{sides} Change it     {confirm} Play"))
-            }
-        }
-        Stage::Bets => (format!("Waiting for the others   {seconds}"), Vec::new(), String::new()),
-        Stage::Turn { .. } if t.asks(you).is_some() => {
-            let all = options(t, you, most);
-            let pick = if all[me.pick.min(3)].2 { me.pick } else { 0 };
-            (format!("Your turn   {seconds}"), all.iter().enumerate().map(|(i, (name, _, can))| chip(i as u8, (*name).into(), i == pick, *can)).collect(), format!("{sides} Choose     {confirm} Do it"))
-        }
-        _ if mine.is_some_and(|c| c.hands.is_empty()) && bar.closes => (String::new(), Vec::new(), String::new()),
-        _ if mine.is_some_and(|c| c.hands.is_empty()) => ("You're in on the next deal".into(), Vec::new(), String::new()),
-        Stage::Turn { .. } => (format!("Somebody is thinking   {seconds}"), Vec::new(), String::new()),
-        Stage::Paid => {
-            let text = match mine.map_or(0, |c| c.paid) { 0 => "Push. You keep your bet".into(), p if p > 0 => format!("You win {p} points"), p => format!("You lose {} points", -p) };
-            (text, Vec::new(), String::new())
-        }
-        _ => (String::new(), Vec::new(), String::new()),
+    let watches = mine.is_some_and(|c| c.hands.is_empty());
+    let turn = t.asks(you).is_some();
+    let bets = t.stage == Stage::Bets && mine.is_some_and(|c| c.bet == 0);
+    let broke = bets && most < LEAST.into();
+    let name = |id: u8| session.room.iter().flat_map(|r| &r.players).find(|p| p.id == id).map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Somebody".into());
+    let paid = mine.map_or(0, |c| c.paid);
+    let title = match t.stage {
+        _ if broke => BROKE.into(),
+        Stage::Bets if bets => "Your bet".into(),
+        Stage::Bets => "Your bet is down".into(),
+        // Whoever has split has to know which of the two.
+        Stage::Turn { hand, .. } if turn && mine.is_some_and(|c| c.hands.len() > 1) => if hand == 0 { "Your first hand" } else { "Your second hand" }.into(),
+        Stage::Turn { .. } if turn => "Your turn".into(),
+        _ if watches && bar.closes => String::new(),
+        _ if watches => "You're in on the next deal".into(),
+        Stage::Turn { chair, .. } => t.chairs[usize::from(chair)].as_ref().map_or(String::new(), |c| format!("{}'s turn", name(c.player))),
+        Stage::Deal => "Cards are coming".into(),
+        Stage::Dealer => "The dealer's turn".into(),
+        Stage::Paid if paid == 0 => "Push. You keep your bet".into(),
+        Stage::Paid => format!("You {} {} points", if paid > 0 { "win" } else { "lose" }, crate::finale::thousands(paid.unsigned_abs().into())),
     };
-    // In the middle of a hand one stays, or it counts as standing on what is there.
-    bar.show(title, row, hint, leaves)
+    let row = if bets && !broke {
+        let bet = u32::from(me.bet.max(LEAST));
+        let (less, more) = (bet > LEAST.into(), bet < most.min(MOST.into()) / u32::from(STEP) * u32::from(STEP));
+        let ends = |can: bool, end: u16| if can { format!("{STEP}") } else { format!("{} {end}", if end == LEAST { "Least is" } else { "Most is" }) };
+        vec![
+            choice(LESS, "-", ends(less, LEAST), me.over == Some(LESS) && less, less, 3),
+            choice(0, format!("Bet {bet}"), "Then the cards come", true, true, 3),
+            choice(MORE, "+", if !more && bet < MOST.into() { "All you have".into() } else { ends(more, MOST) }, me.over == Some(MORE) && more, more, 3),
+        ]
+    } else {
+        let all = options(t, you, most);
+        let pick = if all[me.pick.min(3)].can { me.pick } else { 0 };
+        all.into_iter().enumerate().map(|(i, o)| choice(i as u8, o.name, o.note, turn && i == pick, o.can, 4)).collect()
+    };
+    // Not before the cards are there.
+    let dealt = !matches!(t.stage, Stage::Bets | Stage::Deal);
+    let hand = match (t.asks(you), mine) {
+        _ if !dealt => String::new(),
+        (Some(hand), Some(c)) => holds(&hand.cards, c.hands.len() > 1),
+        (_, Some(c)) => c.hands.iter().map(|h| holds(&h.cards, c.hands.len() > 1)).collect::<Vec<_>>().join(" and "),
+        _ => String::new(),
+    };
+    let stake = mine.map_or(0, |c| if c.hands.is_empty() { c.bet } else { c.stake() });
+    let dealer = (dealt && !t.dealer.is_empty()).then(|| ("Dealer", holds(&t.dealer, t.hidden)));
+    let sheet = Sheet {
+        title,
+        hand: match () { _ if bets && !broke => format!("From {LEAST} to {MOST} points"), _ if hand.is_empty() => hand, _ => format!("You have {hand}") },
+        won: t.stage == Stage::Paid && paid > 0,
+        facts: dealer.into_iter().chain((stake > 0 && t.stage != Stage::Paid).then(|| ("Your bet", stake.to_string()))).collect(),
+        clock: match t.stage { Stage::Bets if !broke => Some((t.until, BETS)), Stage::Turn { .. } => Some((t.until, THINK)), _ => None },
+        mine: turn || bets,
+        row,
+        hint: match () { _ if bets && !broke => format!("{sides} Change it     {confirm} Bet"), _ if turn => format!("{sides} Choose     {confirm} Do it"), _ => String::new() },
+        // In the middle of a hand one stays, or it counts as standing on what is there.
+        leaves: watches || t.stage == Stage::Bets,
+    };
+    bar.sheet(sheet, tick)
 }
 
 /// For pictures: the player on the second stool, and so many others. See `postcards`.
@@ -1435,6 +1671,12 @@ pub fn sample(which: u32, others: u8) -> Table {
     }
     match which {
         1 => (t.stage, t.dealer, t.hidden) = (Stage::Turn { chair: 1, hand: 0 }, vec![Card(23)], true),
+        17 => {
+            (t.stage, t.dealer, t.hidden) = (Stage::Turn { chair: 1, hand: 1 }, vec![Card(23)], true);
+            if let Some(mine) = &mut t.chairs[1] {
+                mine.hands = vec![hand(&[7, 45, 28], 100), hand(&[33, 0], 100)];
+            }
+        }
         2 => (t.stage, t.dealer) = (Stage::Paid, vec![Card(23), Card(4), Card(20)]),
         _ => {}
     }

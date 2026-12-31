@@ -26,7 +26,7 @@ impl Card {
         usize::from(self.0 % 13)
     }
 
-    /// Spades, hearts, clubs, diamonds.
+    /// Spades, hearts, diamonds, clubs.
     pub fn suit(self) -> usize {
         usize::from(self.0 / 13 % 4)
     }

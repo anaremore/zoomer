@@ -270,7 +270,8 @@ Leave the car outside, walk in and sit down. There is a table for blackjack, one
 All of it works alone too.
 
 - **Blackjack:** up to four play against the dealer. Bet 50 to 500 of your style points. Left and right change it, or choose
-  what to do with your hand. The hints at the bottom say which button does it.
+  what to do with your hand. The panel at the bottom says what you hold, what each choice costs and which button does it.
+  With 17 or more it begins on Stand.
 - **Its rules:** blackjack pays 3 to 2, the dealer stands on every 17, you can double on the first two cards and split a
   pair once. Six packs, shuffled before they run out. You have 12 seconds to decide, then you stand.
 - **Texas hold'em:** four at a table, with blinds of 25 and 50. You bring up to 1,000 points, and have 15 seconds for each decision.

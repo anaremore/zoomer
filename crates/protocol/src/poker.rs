@@ -231,16 +231,70 @@ pub fn name(worth: u32) -> &'static str {
     ["High card", "Pair", "Two pair", "Three of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"][(worth >> 20) as usize % 9]
 }
 
+/// Those five of up to seven that make it.
+pub fn five(cards: &[Card]) -> Vec<Card> {
+    let all = worth(cards);
+    let some = |bits: u32| cards.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, c)| *c).collect::<Vec<_>>();
+    (0..1u32 << cards.len().min(7)).filter(|bits| bits.count_ones() == 5).map(some).find(|five| worth(five) == all).unwrap_or_default()
+}
+
+/// The same with what it is made of, as one would say it at the table. Two cards are enough.
+pub fn told(cards: &[Card]) -> String {
+    const ONE: [&str; 13] = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "jack", "queen", "king", "ace"];
+    let worth = worth(cards);
+    // As `worth` has packed them: the first is the highest.
+    let part = |i: u32| (worth >> (16 - 4 * i) & 15).saturating_sub(1) as usize % 13;
+    let (one, two) = (ONE[part(0)], ONE[part(1)]);
+    let many = |rank: &str| if rank == "six" { "sixes".into() } else { format!("{rank}s") };
+    // For these it is where they begin, with the ace below the two.
+    let top = ONE[(part(0) + 3).min(12)];
+    let text = match worth >> 20 {
+        0 if cards.len() == 2 => format!("{one} and {two}"),
+        0 => format!("{one} high"),
+        1 => format!("pair of {}", many(one)),
+        2 => format!("two pair, {} and {}", many(one), many(two)),
+        3 => format!("three {}", many(one)),
+        4 => format!("straight to the {top}"),
+        5 => format!("flush, {one} high"),
+        6 => format!("full house, {} over {}", many(one), many(two)),
+        7 => format!("four {}", many(one)),
+        _ if top == "ace" => "royal flush".into(),
+        _ => format!("straight flush to the {top}"),
+    };
+    text[..1].to_uppercase() + &text[1..]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hands_are_told_with_what_they_are_made_of() {
+        for (hand, says) in [
+            ("As Kd", "Ace and king"),
+            ("6s 6d", "Pair of sixes"),
+            ("As 2d 9h 7c 4s", "Ace high"),
+            ("As Ad 9h 9c 4s 4d 2c", "Two pair, aces and nines"),
+            ("2s 2d 2h 9c 4s", "Three twos"),
+            ("As 2d 3h 4c 5s Kd", "Straight to the five"),
+            ("As Kd Qh Jc 10s", "Straight to the ace"),
+            ("As 2s 9s 7s Js", "Flush, ace high"),
+            ("8s 8d 8h Kc Kd", "Full house, eights over kings"),
+            ("8s 8d 8h 8c Kd", "Four eights"),
+            ("5s 6s 7s 8s 9s", "Straight flush to the nine"),
+            ("As Ks Qs Js 10s", "Royal flush"),
+        ] {
+            assert_eq!(told(&cards(hand)), says);
+        }
+        assert_eq!(five(&cards("As 9h Ad 2c 9c Ks 4d")), cards("As 9h Ad 9c Ks"));
+    }
 
     fn cards(text: &str) -> Vec<Card> {
         text.split(' ')
             .map(|c| {
                 let (rank, suit) = c.split_at(c.len() - 1);
                 let rank = (0..13).find(|r| Card(*r).name() == rank).unwrap();
-                Card(rank + 13 * "shcd".find(suit).unwrap() as u8)
+                Card(rank + 13 * "shdc".find(suit).unwrap() as u8)
             })
             .collect()
     }
