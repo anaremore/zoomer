@@ -78,8 +78,11 @@ pub fn guests() -> Vec<Seat> {
     // Two who had enough, and some who wait for somebody else to have it.
     for (k, (n, a)) in [(0, 0.5f32), (0, 2.3), (0, 4.0), (1, 1.2), (1, 5.4)].into_iter().enumerate() {
         let it = SOFAS[n];
-        let at = stand(it.x + a.sin() * 1.28, 0.53, it.s - a.cos() * 1.28, a + PI);
-        let seat = Seat::new(who(k as i32 + 40), at, Way::Sit);
+        let who = who(k as i32 + 40);
+        // Those with short legs sit closer to its edge, or they would have them inside it.
+        let out = (it.half_width + 0.22 - crate::people::parts::frame(&who).thigh).max(1.28);
+        let at = stand(it.x + a.sin() * out, 0.53, it.s - a.cos() * out, a + PI);
+        let seat = Seat::new(who, at, Way::Sit);
         all.push(if k % 2 == 0 { seat.with(Holds::Cup) } else { seat });
     }
     for (k, (n, along)) in [(0, -0.7f32), (0, 0.9), (1, 0.75), (1, -0.1)].into_iter().enumerate() {
