@@ -83,6 +83,7 @@ pub fn body(paint: Rgb) -> Shape {
     for x in [-0.27, 0.27] {
         m.block_at(x, (0.80, 0.885), (0.15, -1.52, -1.10), (0.13, -1.50, -1.16), RUBBER);
     }
+    vents(&mut m, paint);
     // The mouth, with the cooler behind it.
     m.cube(v(0.0, 0.37, -2.27), v(1.02, 0.17, 0.05), RUBBER);
     for y in [0.33, 0.37, 0.41] {
@@ -111,4 +112,39 @@ pub fn body(paint: Rgb) -> Shape {
     // Under the skirts.
     tubes(&mut m, &if light == GLOW { LIGHT } else { Underglow { colors: [light, crate::trim::mix(light, 0xFFFFFF, 0.5)], ..LIGHT } }, 0.137);
     m
+}
+
+/// Over the front wheels, where it lets out the hot air of the brakes: slats in its own paint in a dark opening. Each
+/// rises to the rear, but so little that the gaps show from the front as well.
+fn vents(m: &mut Shape, paint: Rgb) {
+    const SLATS: i32 = 4;
+    const STEP: f32 = 0.115;
+    const FRONT: f32 = -1.64;
+    let (inner, outer) = (0.570, 0.800);
+    m.surface(Surface::Lit);
+    for side in [-1.0f32, 1.0] {
+        let across = if side > 0.0 { (inner, outer) } else { (-outer, -inner) };
+        HULL.stripe(m, across, (FRONT, FRONT + SLATS as f32 * STEP + 0.045), RUBBER);
+        m.surface(Surface::Paint);
+        for i in 0..SLATS {
+            let z = FRONT + i as f32 * STEP;
+            let p = |x: f32, z: f32, up: f32| v(side * x, HULL.top(x, z) + up, z);
+            let (a, b) = (inner + 0.018, outer - 0.018);
+            let (from, to) = (z + 0.045, z + STEP);
+            let corners = [p(a, from, 0.011), p(b, from, 0.011), p(b, to, 0.022), p(a, to, 0.022)];
+            let feet = corners.map(|c| c - Vec3::Y * 0.030);
+            let mut face = |mut q: [Vec3; 4], color: Rgb| {
+                if side < 0.0 {
+                    q.reverse();
+                }
+                m.quad(q[0], q[1], q[2], q[3], color);
+            };
+            face([corners[3], corners[2], corners[1], corners[0]], paint);
+            face([feet[3], feet[2], corners[2], corners[3]], RUBBER);
+            face([feet[1], feet[0], corners[0], corners[1]], paint);
+            face([feet[2], feet[1], corners[1], corners[2]], paint);
+            face([feet[0], feet[3], corners[3], corners[0]], paint);
+        }
+        m.surface(Surface::Lit);
+    }
 }
