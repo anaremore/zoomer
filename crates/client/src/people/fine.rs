@@ -206,11 +206,13 @@ pub fn limbs(kit: &mut Kit, trousers: bool) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shows {
     Open,
-    /// Around the rim of a wheel or a handlebar.
+    /// Around the rim of a wheel or a handlebar, which lies askew in it so that the wrist can stay straight.
     Shut,
     Fist,
     Thumb,
     Finger,
+    /// Around something upright. No driver needs it.
+    Cup,
 }
 
 impl Shows {
@@ -241,14 +243,17 @@ pub fn glove(kit: &mut Kit, side: f32, color: Rgb, tips: Rgb) {
 /// around a bar that runs through the hand from the thumb to the last finger, see `BAR`, and those of a fist around nothing.
 fn hand(m: &mut Shape, side: f32, size: f32, (shows, snug): (Shows, f32), [color, tips]: [Rgb; 2]) {
     let shut = shows != Shows::Open;
-    let tight = if shows == Shows::Shut { snug } else { 0.66 };
+    let tight = if matches!(shows, Shows::Shut | Shows::Cup) { snug } else { 0.66 };
+    let slant = if shows == Shows::Shut { ASKEW } else { 0.0 };
     let mut it = Shape::new();
     // Inward from the back of the hand.
     let p = |inward: f32, y: f32, z: f32| v(-side * inward, y, z);
     // Around the bar: 0 is on the side of the palm that looks inward, and a quarter further it is on that of the wrist.
     let around = |turn: f32, far: f32, z: f32| {
         let (s, c) = turn.to_radians().sin_cos();
-        p(BAR.0 + c * far * tight, BAR.1 + s * far * tight, z)
+        let (sin, cos) = slant.sin_cos();
+        let up = s * far * tight;
+        p(BAR.0 + c * far * tight, BAR.1 + up * cos + z * sin, z * cos - up * sin)
     };
     let palm = if shut {
         [(p(0.0, 0.010, 0.0), 0.030, 0.029), (p(-0.003, -0.022, 0.0), 0.038, 0.024), (p(-0.007, -0.056, 0.0), 0.043, 0.019), (p(-0.002, -0.084, 0.0), 0.042, 0.014)]
@@ -256,6 +261,10 @@ fn hand(m: &mut Shape, side: f32, size: f32, (shows, snug): (Shows, f32), [color
         [(p(0.0, 0.010, 0.0), 0.030, 0.029), (p(0.0, -0.022, 0.0), 0.037, 0.025), (p(0.001, -0.058, 0.001), 0.043, 0.022), (p(0.004, -0.076, 0.001), 0.038, 0.016)]
     };
     tress(&mut it, &palm, Vec3::X, 8, color);
+    if slant > 0.0 {
+        // The knuckles are as askew as what they go around, and the wrist isn't.
+        it.mold(0, |at| at + Vec3::Y * at.z * slant.tan() * (at.y / BAR.1).clamp(0.0, 1.0));
+    }
     for (z, long) in [(-0.0315, 0.94), (-0.0105, 1.08), (0.0110, 1.0), (0.0310, 0.80)] {
         let fat = if z > 0.03 { 0.0102 } else { 0.0118 };
         let points = shows == Shows::Finger && z < -0.03;
@@ -284,6 +293,10 @@ fn hand(m: &mut Shape, side: f32, size: f32, (shows, snug): (Shows, f32), [color
 
 /// Where the middle of what a hand is shut around is: this far inward from the back of the hand, and up from the wrist.
 const BAR: (f32, f32) = (0.031, -0.066);
+
+/// How far that is turned from straight across the hand, with the last finger closer to the wrist. Only the hands of drivers
+/// have it so: nobody holds a wheel with a rim square to their fingers, as that breaks the wrist.
+pub const ASKEW: f32 = 0.38;
 
 /// The same for this person and their left (-1) or right (1) hand, from the wrist.
 pub fn bar(frame: &Frame, side: f32) -> Vec3 {

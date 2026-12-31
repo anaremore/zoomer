@@ -8,7 +8,7 @@
 use std::f32::consts::PI;
 
 /// Where hands belong, to the left and to the right of the top: well above the middle.
-pub const HOME: f32 = 1.125;
+pub const HOME: f32 = 1.25;
 /// How far a hand goes along before it lets go: the one that the wheel turns towards first, as it would end up below.
 const FAR: (f32, f32) = (1.05, 1.57);
 /// No arm goes along any further than this.

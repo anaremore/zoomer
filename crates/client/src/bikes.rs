@@ -178,8 +178,8 @@ pub fn grip(kind: CarKind, side: f32) -> Vec3 {
 
 /// Which way a grip runs, from the outer end to the inner one.
 pub fn along(kind: CarKind, side: f32) -> Vec3 {
-    // Those of the cruiser point back at the rider.
-    if kind == CarKind::Cruiser { v(-side * 0.16, 0.06, -0.99) } else { v(-side * 0.99, 0.0, -0.14) }
+    // Those of the cruiser point back and out: straight back at the rider would break their wrists.
+    if kind == CarKind::Cruiser { v(-side * 0.80, 0.06, -0.597) } else { v(-side * 0.99, 0.0, -0.14) }
 }
 
 pub fn bars(kind: CarKind, paint: Rgb) -> Option<Shape> {

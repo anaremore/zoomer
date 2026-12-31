@@ -169,6 +169,11 @@ impl Pose {
     /// Bends an arm so that its hand is at a point measured from between the feet, or
     /// as near as the arm goes. The elbow hangs down and out.
     pub fn reach(&mut self, frame: &Frame, side: f32, to: Vec3) -> &mut Self {
+        self.reach_with(frame, side, to, 0.5)
+    }
+
+    /// The same with the elbow that far out: 0 hangs straight down.
+    pub fn reach_with(&mut self, frame: &Frame, side: f32, to: Vec3, out: f32) -> &mut Self {
         let (arm, forearm, hand) = pick(ARMS, side);
         let torso = self.places(frame)[Torso as usize].compute_affine().inverse();
         let shoulder = frame.rest(arm);
@@ -179,7 +184,7 @@ impl Pose {
         let way = way.normalize_or(Vec3::NEG_Y);
         let along = (a * a - b * b + far * far) / (2.0 * far);
         let bend = (a * a - along * along).max(0.0).sqrt();
-        let down = Vec3::new(side * 0.5, -1.0, 0.15).reject_from(way).normalize_or(Vec3::Z);
+        let down = Vec3::new(side * out, -1.0, 0.15).reject_from(way).normalize_or(Vec3::Z);
         let elbow = way * along + down * bend;
         let first = Quat::from_rotation_arc(Vec3::NEG_Y, elbow.normalize());
         let second = first.inverse() * (way * far - elbow).normalize();

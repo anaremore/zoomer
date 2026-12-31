@@ -1153,7 +1153,7 @@ pub fn speaking(it: &Character) -> (Frame, [Shape; JOINTS], Shape) {
 pub fn met(it: &Character, holds: bool) -> (Frame, [Shape; JOINTS]) {
     let (frame, mut limbs) = whole(speaking(it));
     if holds && has_fingers(it) {
-        let (_, mut shut, _) = drawn(it, Need::Hands, true, !is_felt(it), true, (Shows::Shut, 1.0));
+        let (_, mut shut, _) = drawn(it, Need::Hands, true, !is_felt(it), true, (Shows::Cup, 1.0));
         limbs[Joint::HandR as usize] = std::mem::take(&mut shut[Joint::HandR as usize]);
     }
     (frame, limbs)

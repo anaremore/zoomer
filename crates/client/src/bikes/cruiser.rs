@@ -167,10 +167,13 @@ fn bars(paint: Rgb) -> Shape {
     half.bar(foot + along * 0.35, foot + along * 0.74, 0.024, 10, CHROME);
     half.sphere(foot, v(0.038, 0.044, 0.044), (6, 10), |_, _| CHROME);
     // Handlebars that come all the way back to an armchair.
-    pipe(&mut half, &[v(0.050, 0.955, -0.575), v(0.075, 1.09, -0.545), v(0.235, 1.165, -0.47), GRIP + v(-0.03, 0.014, -0.10), GRIP + v(0.0, 0.0, -0.01), GRIP + v(0.012, -0.004, 0.05)], 0.016, CHROME);
-    half.bar(GRIP + v(-0.008, 0.004, -0.060), GRIP + v(0.012, -0.004, 0.065), 0.024, 10, SEAL);
-    half.bar(GRIP + v(0.012, -0.004, 0.062), GRIP + v(0.014, -0.005, 0.082), 0.027, 10, CHROME);
-    pipe(&mut half, &[GRIP + v(-0.035, 0.0, -0.12), GRIP + v(-0.005, -0.012, -0.145), GRIP + v(0.058, -0.022, -0.02)], 0.008, CHROME);
+    let inward = super::along(CarKind::Cruiser, 1.0);
+    let ahead = v(-inward.z, 0.0, inward.x);
+    let at = |along: f32, before: f32, up: f32| GRIP + inward * along + ahead * before + Vec3::Y * up;
+    pipe(&mut half, &[v(0.050, 0.955, -0.575), v(0.075, 1.09, -0.545), v(0.225, 1.165, -0.48), v(0.262, 1.152, -0.36), at(0.10, 0.0, 0.004), at(0.02, 0.0, 0.0), at(-0.05, 0.0, 0.0)], 0.016, CHROME);
+    half.bar(at(0.060, 0.0, 0.0), at(-0.065, 0.0, 0.0), 0.024, 10, SEAL);
+    half.bar(at(-0.062, 0.0, 0.0), at(-0.082, 0.0, 0.0), 0.027, 10, CHROME);
+    pipe(&mut half, &[at(0.120, 0.004, -0.004), at(0.128, 0.034, -0.014), at(0.010, 0.060, -0.022)], 0.008, CHROME);
     mirrors::mirror(&mut half, CarKind::Cruiser, v(0.300, 1.158, -0.36), MIRROR, [CHROME; 3]);
     // A small lamp on each side of the big one.
     half.rod(v(0.07, 0.80, -0.70), v(0.185, 0.80, -0.72), 0.011, 6, CHROME);

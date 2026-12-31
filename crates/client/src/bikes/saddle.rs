@@ -23,7 +23,7 @@ const HOT: Rgb = 0xE0533A;
 /// the right side, and the color of those.
 fn look(kind: CarKind) -> (f32, Rgb, Face, Vec3, Rgb) {
     match kind {
-        CarKind::Cruiser => (0.066, CHROME, Face::Slab, v(0.338, 1.142, -0.250), CHROME),
+        CarKind::Cruiser => (0.066, CHROME, Face::Slab, v(0.290, 1.152, -0.262), CHROME),
         CarKind::Rocket => (0.054, 0x4A4568, Face::Kanit, v(0.186, 0.9115, -0.380), 0x35304E),
         CarKind::DirtBike => (0.046, 0x4A4568, Face::Road, v(0.238, 1.2145, -0.321), 0x35304E),
         _ => (0.056, CHROME, Face::Deco, v(0.202, 1.048, -0.358), PAINT),
