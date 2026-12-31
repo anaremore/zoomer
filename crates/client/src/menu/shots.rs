@@ -3465,7 +3465,10 @@ fn tuning() -> Vec<Step> {
         Wait(0.5),
         Check("and a golf cart", |w| stands(w, CarKind::GolfCart).0 == Tune::LIFTED),
         Shot("tuning-lifted-cart"),
-        Do(|w| drives(w, CarKind::ShotCaller)),
+        Do(|w| {
+            drives(w, CarKind::ShotCaller);
+            w.resource_mut::<Menu>().focus = Some(Id::Car);
+        }),
         Wait(0.5),
         Check("the lowest one has only its wheels", |w| !w.resource::<Menu>().order.contains(&Id::Height) && w.resource::<Menu>().order.contains(&Id::Camber)),
         Shot("tuning-lowest"),
