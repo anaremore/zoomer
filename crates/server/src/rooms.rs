@@ -5138,7 +5138,8 @@ mod tests {
                 }
             }
             assert_eq!(done.len(), 2, "{mode:?} on {road} never ended");
-            assert!(!dirt || ways.iter().all(|w| *w > 60 * 20), "{ways:?}");
+            // Once through the middle is just short of 20 seconds, and in some races they do no more of it than that.
+            assert!(!dirt || ways.iter().all(|w| *w > 60 * 15), "{ways:?}");
             let cut_up = road == sim::Road::CutUp.index();
             println!("{mode:?} {road} {skill:?}: {:?}", done.iter().map(|r| (r.holed, r.total(sim::Road::from_index(road)) as i32)).collect::<Vec<_>>());
             assert!(done.iter().any(|r| r.holed && r.won.is_none() && (cut_up || r.finish.helped)), "{mode:?} on {road}: {done:?}");
