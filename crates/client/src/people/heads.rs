@@ -40,7 +40,8 @@ pub fn talking(open: f32) -> Transform {
 
 /// How far the jaw goes down for a mouth that is so far open and so wide. Round and wide lips have an opening of their own.
 pub fn drops(open: f32, wide: f32) -> f32 {
-    open * (1.0 - if wide < 0.0 { -4.0 * wide } else { 2.0 * wide }).max(0.0)
+    // Shut as soon as `nearest` is one of those.
+    open * (1.0 - (SPREADS - 1) as f32 * wide.abs()).max(0.0)
 }
 
 /// How far a mouth is open that says nothing in particular: a few syllables, and a short stop after them.
