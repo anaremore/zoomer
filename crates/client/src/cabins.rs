@@ -12,7 +12,7 @@ use crate::{
     art::{Rgb, Shape},
     bodywork::{self, Top},
     garage,
-    rides::{self, LARGER, LINING},
+    rides::{self, LARGER},
     rough::crew,
     scene::{CHROME, PAINT},
     trim::mix,
@@ -159,7 +159,7 @@ impl Cabin {
 
     /// The inside of its posts and its roof, which belongs to the body.
     pub fn lining(self) -> Rgb {
-        self.colors().map_or(LINING, |c| crate::panels::shade(c.shell, 1.1))
+        crate::panels::shade(crate::panels::covers(self, self.paint).0, 1.1)
     }
 }
 

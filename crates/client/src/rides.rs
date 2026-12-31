@@ -255,10 +255,15 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
 /// The same with a player in it: traffic has dark windows, but whoever took one of these
 /// wants to be seen at the wheel. Without its wheels, which turn on their own: see `wheels`.
 pub fn driven(kind: Kind, color: u32) -> Shape {
+    open(kind, color, Cabin::of(kind, color, None))
+}
+
+/// The same around that cabin.
+fn open(kind: Kind, color: u32, cabin: Cabin) -> Shape {
     let it = bare(kind, color);
     // Those from a garage are open already.
     let dark = from_the_road(kind.car()) && !is_cart(kind, color) && !matches!(kind, Kind::Own(_) | Kind::Legend(_));
-    if dark { it.opened(room(kind.car()).1, Cabin::of(kind, color, None).lining()) } else { it }
+    if dark { it.opened(room(kind.car()).1, cabin.lining()) } else { it }
 }
 
 /// How far a point is from a line between two others.
@@ -338,17 +343,14 @@ pub fn roof(cabin: impl Into<Cabin>) -> Option<((f32, f32, f32), f32)> {
     Some(((w, front, front + long), y))
 }
 
-/// The inside of the posts and the roof.
-pub const LINING: Rgb = 0x3B3156;
-
 /// One that a player drives, when all we know is what it drives like.
 pub fn body(kind: CarKind) -> Option<Shape> {
     Some(match kind {
-        CarKind::Taxi => driven(Kind::Taxi, 0),
-        CarKind::Woodie => woodie().opened(room(kind).1, LINING),
+        CarKind::Taxi => open(Kind::Taxi, 0, kind.into()),
+        CarKind::Woodie => woodie().opened(room(kind).1, Cabin::from(kind).lining()),
         CarKind::Sedan => holiday(),
-        CarKind::Van => driven(Kind::Van, 0),
-        CarKind::Truck => driven(Kind::Truck, 0),
+        CarKind::Van => open(Kind::Van, 0, kind.into()),
+        CarKind::Truck => open(Kind::Truck, 0, kind.into()),
         _ => return None,
     })
 }
@@ -459,7 +461,7 @@ fn roof_light(m: &mut Shape) {
 
 /// The everyday saloon of somebody who has packed for a week by the sea. See `cargo` for what is on the rack.
 fn holiday() -> Shape {
-    let mut m = driven(Kind::Car, 0);
+    let mut m = open(Kind::Car, 0, CarKind::Sedan.into());
     m.lit();
     let hull = &bodywork::SALOON;
     let high = hull.top(0.0, 1.8) + 0.045;
