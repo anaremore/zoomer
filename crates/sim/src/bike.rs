@@ -99,8 +99,12 @@ const PADDLE: f32 = 3.5;
 /// Slower than the first speed the handlebars turn it, and from the second on only leaning.
 const BARS: (f32, f32) = (3.0, 7.0);
 /// Below the first speed it comes round on the locked back wheel and a foot, and from the
-/// second on that is only a slide.
-const PIVOT: (f32, f32) = (10.0, 17.0);
+/// second on that is only a slide. Any faster, and a slide would turn into that halfway round. On the putting course
+/// there are no slides.
+const PIVOT: (f32, f32) = (5.0, 10.0);
+const PIVOT_ON_FELT: (f32, f32) = (10.0, 17.0);
+/// Of its grip, what the brake asks the front tire for as long as the bike is nearly upright.
+const STRAIGHT: f32 = 0.98;
 /// Of the grip, what keys and thumbs leave alone at speed.
 const CAREFUL: f32 = 0.18;
 /// How a bike lies on its side, in radians.
@@ -348,8 +352,10 @@ impl Car {
         let hangs = if tame { 0.0 } else { (self.drift * b.lean.sign() / 0.6).clamp(0.0, 1.0) };
         let sideways = (turns * forward).abs() * (1.0 - 0.25 * hangs);
         let spare = |all: f32| ((all * hold).squared() - sideways.squared()).max(0.0).sqrt();
+        // Only leaning over does anybody with some help brake harder than the front tire holds.
+        let most_front = aid.front.min(STRAIGHT + (aid.front - STRAIGHT).max(0.0) * ((sideways / hold - 0.4) / 0.4).clamp(0.0, 1.0));
         // The back wheel hardly brakes: the weight is on the front one by then.
-        let mut stop = (brake * spec.grip * 0.98).min(if aid.front < 9.0 { spare(aid.front).max(hold * 0.25) } else { f32::MAX });
+        let mut stop = (brake * spec.grip * 0.98).min(if aid.front < 9.0 { spare(most_front).max(hold * 0.25) } else { f32::MAX });
         let eases = |up: f32| (1.0 - up / aid.lift).clamp(0.0, 1.0);
         if !b.stunt {
             stop *= eases(-b.pitch);
@@ -463,8 +469,9 @@ impl Car {
         };
         let mut spin = turns + back * rolls;
         let mut quickly = 9.0;
-        if locked && pace < PIVOT.1 {
-            let share = ((PIVOT.1 - pace) / (PIVOT.1 - PIVOT.0)).clamp(0.0, 1.0) * (self.speed.abs() / 1.5).min(1.0) * bars.abs();
+        let pivot = if tame { PIVOT_ON_FELT } else { PIVOT };
+        if locked && pace < pivot.1 {
+            let share = ((pivot.1 - pace) / (pivot.1 - pivot.0)).clamp(0.0, 1.0) * (self.speed.abs() / 1.5).min(1.0) * bars.abs();
             spin += (bars * 5.2 - spin) * share;
             quickly = 12.0;
         }
@@ -702,8 +709,8 @@ impl World {
         let vx = body.vx + (x * cos + s * sin) * blow.lost;
         let vs = body.vs + (s * cos - x * sin) * blow.lost;
         let pace = vx.long_side(vs).max(1.0);
-        // Not too far from the bike, or it would be a long way back.
-        let share = 0.6_f32.min(14.0 / pace);
+        // Not too far from the bike, or it would be a long way back: further if that slides on, and less if it stopped dead.
+        let share = 0.6_f32.min((10.0 + 0.35 * body.vx.long_side(body.vs)) / pace);
         let mut walker = Walker::at(body.x, body.s, wrap(vx.angle_over(vs)));
         walker.y = body.y.max(0.0) + 0.5;
         let flips = balance.pitch < -0.5;
@@ -721,5 +728,26 @@ impl World {
             l.roll = side * LYING;
         }
         events.push(Event::Thrown(pace * share));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On soft ground the brake used to ask the front tire for more than it holds, which only the long one noticed.
+    #[test]
+    fn nobody_falls_for_braking_straight_ahead() {
+        for kind in CarKind::EVERY.into_iter().filter(|k| k.is_bike()) {
+            for (x, road) in [(0.0, Road::LongDrive), (12.4, Road::LongDrive), (12.4, Road::BeachBoulevard), (0.0, Road::DivotDowns)] {
+                let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(road).with_car(kind);
+                w.phase = Phase::Playing;
+                (w.car.x, w.car.s, w.car.speed) = (x, 60.0, 35.0);
+                for _ in 0..TICK_RATE * 5 {
+                    w.step(Input { brake: 1.0, help: Help::Normal, ..Input::default() }, &mut Vec::new());
+                }
+                assert!(w.foot.is_none(), "{kind:?} at {x} on {road:?}");
+            }
+        }
     }
 }

@@ -110,6 +110,9 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   `Stunt` in its `CarSpec`. `cargo run --release -p sim --example tricks` has somebody with slow hands try all of them on
   every bike and prints how long they stay up, which jumps are long enough for a flip, and the points of a minute of it.
   Look there after changing any number. `trick=` in a list for `--postcards` films one.
+- How the bikes ride is in `crates/sim/src/bike.rs`. `cargo run --release -p sim --example feel -- hold brake falls races` has
+  hands that are late and clumsy try them: how far a slide goes for how long a brake, when braking drops them, how far from
+  the bike the rider ends up, and how whole races go. Look there after changing any number.
 - Movie Studio: which film is where, the falling fronts, the feet, the ramps and the paper stars are the tables at the top
   of `crates/sim/src/studio.rs`. All that moves there depends on nothing but the tick. Traffic keeps to the outer lanes.
   Its look is in `crates/client/src/studio`: `mod.rs` has the colors and the light of each film, which changes in the dark

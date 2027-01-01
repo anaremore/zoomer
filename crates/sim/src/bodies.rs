@@ -433,8 +433,8 @@ impl Loose {
             side -= side.clamp(-9.0 * dt, 9.0 * dt);
             if self.wrecked.is_some() {
                 let drag = if lies {
-                    // On its handlebars and pedals, so that it doesn't get far without its rider.
-                    11.0
+                    // On its handlebars and pedals, so that it doesn't get far without its rider. They dig in when it is fast.
+                    11.0 + 0.5 * (forward.abs() - 10.0).max(0.0)
                 } else if on_roof {
                     5.0
                 } else if self.empty.is_some() && forward.abs() < 3.0 {
