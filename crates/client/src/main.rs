@@ -136,6 +136,7 @@ mod signs;
 mod siren;
 mod skids;
 mod spiral;
+mod springs;
 mod spun;
 mod steel;
 mod stroll;

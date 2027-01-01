@@ -48,6 +48,9 @@ pub fn make() -> Make {
         mirror: MIRROR,
         body,
         bars,
+        legs,
+        arm,
+        hinge: (0.33, 0.30),
     }
 }
 
@@ -90,10 +93,8 @@ fn body(paint: Rgb) -> Shape {
     // The frame, seen only where nothing else is in the way.
     let mut half = Shape::new();
     pipe(&mut half, &[v(0.030, 0.82, -0.60), v(0.095, 0.30, -0.42), v(0.105, 0.225, -0.30), v(0.105, 0.225, 0.36), v(0.10, 0.52, 0.50)], 0.021, DARK);
-    // It holds the back wheel.
-    half.bar(v(0.125, 0.32, 0.82), v(0.125, 0.33, 0.30), 0.026, 8, DARK);
-    half.sphere(v(0.140, 0.32, 0.80), v(0.030, 0.042, 0.042), (6, 10), |_, _| CHROME);
-    half.bar(v(0.150, 0.34, 0.78), v(0.150, 0.60, 0.62), 0.022, 8, CHROME);
+    // The upper end of its spring.
+    half.bar(v(0.150, 0.438, 0.72), v(0.150, 0.60, 0.62), 0.016, 8, CHROME);
     // Boards for the feet, far ahead.
     half.block_at(0.235, (0.262, 0.290), (0.060, -0.34, -0.03), (0.066, -0.35, -0.02), DARK);
     half.bar(v(0.10, 0.262, -0.19), v(0.20, 0.262, -0.19), 0.014, 6, CHROME);
@@ -153,6 +154,26 @@ fn body(paint: Rgb) -> Shape {
     m
 }
 
+/// Long forks, thicker at the bottom.
+fn legs() -> Shape {
+    let mut m = Shape::new();
+    let (along, foot) = (Quat::from_rotation_x(HEAD.1) * Vec3::Y, v(0.112, FRONT.1, FRONT.0));
+    m.bar(foot, foot + along * 0.36, 0.034, 10, 0x8E879C);
+    m.sphere(foot, v(0.038, 0.044, 0.044), (6, 10), |_, _| CHROME);
+    m.mirrored();
+    m
+}
+
+/// It holds the back wheel.
+fn arm() -> Shape {
+    let mut m = Shape::new();
+    m.bar(v(0.125, 0.32, 0.82), v(0.125, 0.33, 0.30), 0.026, 8, DARK);
+    m.sphere(v(0.140, 0.32, 0.80), v(0.030, 0.042, 0.042), (6, 10), |_, _| CHROME);
+    m.bar(v(0.150, 0.34, 0.78), v(0.150, 0.535, 0.66), 0.024, 8, CHROME);
+    m.mirrored();
+    m
+}
+
 fn bars(paint: Rgb) -> Shape {
     let mut m = Shape::new();
     m.surface(Surface::Paint);
@@ -160,12 +181,10 @@ fn bars(paint: Rgb) -> Shape {
     m.mirrored();
     m.surface(Surface::Lit);
     let mut half = Shape::new();
-    // Long forks, thicker at the bottom.
+    // What the lower half of the fork slides on.
     let along = Quat::from_rotation_x(HEAD.1) * Vec3::Y;
     let foot = v(0.112, FRONT.1, FRONT.0);
-    half.bar(foot, foot + along * 0.36, 0.034, 10, 0x8E879C);
-    half.bar(foot + along * 0.35, foot + along * 0.74, 0.024, 10, CHROME);
-    half.sphere(foot, v(0.038, 0.044, 0.044), (6, 10), |_, _| CHROME);
+    half.bar(foot + along * 0.28, foot + along * 0.74, 0.024, 10, CHROME);
     // Handlebars that come all the way back to an armchair.
     let inward = super::along(CarKind::Cruiser, 1.0);
     let ahead = v(-inward.z, 0.0, inward.x);

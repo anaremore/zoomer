@@ -1379,13 +1379,13 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Limbs>().add_systems(Update, (follow_game, show_off, act, (close_hands, moves)).chain().in_set(Cast));
 }
 
-fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, emotes: Res<Emotes>, doors: Res<Doors>, (voice, settings): (Option<Res<Voice>>, Res<Settings>), mut me: Query<&mut Driver, With<Me>>, mut start: Local<f32>) {
+fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, emotes: Res<Emotes>, doors: Res<Doors>, (voice, settings, springs): (Option<Res<Voice>>, Res<Settings>, Res<crate::springs::Springs>), mut me: Query<&mut Driver, With<Me>>, mut start: Local<f32>) {
     let w = &game.world;
     // From outside one's own mouth moves just as others see it.
     let says = voice.map_or(0.0, |v| v.own_mouth(&settings));
     for mut driver in &mut me {
         driver.says = says;
-        driver.stance = Stance::of(&w.car);
+        driver.stance = Stance { rises: springs.own.rises, ..Stance::of(&w.car) };
         driver.dials = dials(w.car.kind, w.car.revs, w.car.speed);
         if let Some(t) = game.ending().and_then(|f| f.applause()) {
             // Starts on a beat, and stays on it.

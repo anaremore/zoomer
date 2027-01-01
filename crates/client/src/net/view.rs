@@ -19,6 +19,7 @@ use super::{MAX_PLAYERS, Session, Status};
 use crate::{
     Game,
     clips::{self, Cast, Told},
+    springs::Springs,
     bikes::Stance,
     cabins::Cabin,
     people::{Character, seat},
@@ -196,14 +197,15 @@ fn setup(
     assets: Res<AssetServer>,
 ) {
     let mut models = |paint: Rgb| -> Vec<Handle<Mesh>> {
-        CarKind::GARAGE.iter().map(|&kind| meshes.add(garage::loaded(kind, paint).build())).collect()
+        CarKind::GARAGE.iter().map(|&kind| meshes.add(garage::sprung(kind, paint).build())).collect()
     };
     let cars: Vec<_> = COLORS.into_iter().map(&mut models).collect();
     let wheels: Vec<_> = CarKind::GARAGE
         .iter()
         .map(|&kind| {
             let wheels = garage::turning(kind).into_iter();
-            wheels.map(|(home, wheel)| (home, spun::looks(&mut meshes, &wheel, home.x))).collect::<Vec<_>>()
+            let wheels = wheels.map(|(home, wheel)| (home, spun::looks(&mut meshes, &wheel, home.x))).collect::<Vec<_>>();
+            with_unsprung(&mut meshes, kind, wheels)
         })
         .collect();
     let balls = COLORS.map(|c| meshes.add(scene::ball_mesh(c, false))).to_vec();
@@ -429,9 +431,10 @@ fn dress(
             it.car = car;
             it.rest = 1.0;
             if let Some((kind, paint, wear)) = car {
-                it.body = meshes.add(trim::loaded(kind, paint, wear).build());
+                it.body = meshes.add(trim::sprung(kind, paint, wear).build());
                 let wheels = trim::turning(kind, wear).into_iter();
-                it.wheels = wheels.map(|(home, wheel)| (home, spun::looks(&mut meshes, &wheel, home.x))).collect();
+                let wheels = wheels.map(|(home, wheel)| (home, spun::looks(&mut meshes, &wheel, home.x))).collect();
+                it.wheels = with_unsprung(&mut meshes, kind, wheels);
             }
         }
         let (color, wear) = (color_of(&session, r.id), wear_of(&session, &settings, w.own_kind(), r.id));
@@ -486,7 +489,7 @@ fn cars(
     >,
     time: Res<Time>,
     mut falls: Local<[sim::Fall; sim::PLAYERS]>,
-    (mut yard, mut lows): (ResMut<wear::Yard>, ResMut<Lows>),
+    (mut yard, mut lows, mut springs): (ResMut<wear::Yard>, ResMut<Lows>, ResMut<Springs>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut opened: Local<std::collections::HashMap<(sim::Kind, u32), Handle<Mesh>>>,
     settings: Res<Settings>,
@@ -558,7 +561,7 @@ fn cars(
             Some(want.clone())
         } else if let Some((kind, paint, on)) = dressed.and_then(|d| d.car) {
             let what = (sim::Kind::Own(kind), color as u32, which, on);
-            yard.get(&mut meshes, what, &r.damage, (false, !same), move || seen(trim::loaded(kind, paint, on)))
+            yard.get(&mut meshes, what, &r.damage, (false, !same), move || seen(trim::sprung(kind, paint, on)))
         } else {
             // Theirs, or whatever they took, but broken.
             // The number of it comes from the server, and needn't be one that is here.
@@ -568,7 +571,7 @@ fn cars(
             let which = which - u32::from(theirs && club.has(r.ride as usize));
             let (what, car, lowrider) = ((kind, tint, which, default()), r.kind, crate::rough::crew::style(&game.world, r.ride));
             yard.get(&mut meshes, what, &r.damage, (false, !same), move || seen(match kind {
-                sim::Kind::Own(_) if !theirs => garage::loaded(car, COLORS[color]),
+                sim::Kind::Own(_) if !theirs => garage::sprung(car, COLORS[color]),
                 _ => lowrider.map_or_else(|| rides::driven(kind, tint), crate::rough::crew::taken),
             }))
         }
@@ -593,12 +596,27 @@ fn cars(
             *t = lies * Transform::from_rotation(wear::sag(&r.damage));
         }
         let low = sits.settle(road, r.kind, &t, r.car.s, 0.0);
-        lows.set(&game.world, r.ride, low);
-        *t = *t * tuning::down(low);
+        let (on, passed) = (dressed.and_then(|d| d.car).map_or(default(), |c| c.2), time.delta_secs().min(0.1));
+        let spring = &mut springs.others[car.0];
+        let felt = spring.from_afar(road, &r.sits_in(), passed);
+        spring.step(r.kind, on, felt, passed);
+        let sinks = if r.kind.is_bike() { 0.0 } else { spring.low() };
+        lows.set(&game.world, r.ride, low, sinks);
+        *t = *t * spring.body(r.kind) * tuning::down(low + sinks);
+        spring.follow(road, &t, r.car.s);
     }
 }
 
 /// How their bike stands. Its handlebars are part of the rest of it.
+/// A bike has two more parts that move, which follow its wheels in the list of those and never roll.
+fn with_unsprung(meshes: &mut Assets<Mesh>, kind: CarKind, mut wheels: Vec<(Vec3, spun::Looks)>) -> Vec<(Vec3, spun::Looks)> {
+    wheels.extend(crate::bikes::unsprung(kind).into_iter().flatten().map(|part| {
+        let mesh = meshes.add(part.build());
+        (Vec3::ZERO, [mesh.clone(), mesh.clone(), mesh])
+    }));
+    wheels
+}
+
 fn stance(r: &super::Remote) -> Stance {
     Stance { steered: 0.0, ..Stance::of(&r.sits_in()) }
 }
@@ -612,7 +630,7 @@ fn drivers(
     dressed: Res<Dressed>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
-    (look, emotes, doors, voice): (Res<Look>, Res<Emotes>, Res<crate::doors::swing::Doors>, Res<Voice>),
+    (look, emotes, doors, voice, springs): (Res<Look>, Res<Emotes>, Res<crate::doors::swing::Doors>, Res<Voice>, Res<Springs>),
     settings: Res<Settings>,
     mut drivers: Query<&mut seat::Driver>,
     mut shown: Local<[Option<(Entity, (Cabin, Rgb, Character, Plate, Wear, bool))>; OTHERS]>,
@@ -636,7 +654,7 @@ fn drivers(
         if let Some((driver, had)) = shown[i] {
             if had == want {
                 if let Ok(mut driver) = drivers.get_mut(driver) {
-                    driver.stance = stance(r);
+                    driver.stance = Stance { rises: springs.others[i].rises, ..stance(r) };
                     // As far as our own wheel turns for the same curve.
                     driver.turned = r.steered * 3.0;
                     (driver.says, driver.wide) = (voice.mouth(r.id, &settings), voice.wide(r.id, &settings));
@@ -697,7 +715,7 @@ type Found = (CarKind, bool, bool);
 
 /// Wheels roll, and the front ones turn with each player's steering, also on the grid.
 fn wheels(
-    (game, lows): (Res<Game>, Res<Lows>),
+    (game, lows, springs): (Res<Game>, Res<Lows>, Res<Springs>),
     dressed: Res<Dressed>,
     session: Res<Session>,
     models: Res<Models>,
@@ -733,10 +751,20 @@ fn wheels(
         let roll = rolled[wheel.0];
         let want = &want[roll.look];
         let bike = r.kind.is_bike();
+        let gives = springs.others[wheel.0].reach;
+        if bike && wheel.1 >= 2 {
+            *t = crate::bikes::slides(r.kind, gives)[wheel.1 - 2];
+            if mesh.0 != *want {
+                mesh.0 = want.clone();
+            }
+            continue;
+        }
         let (down, size) = wear::flat(&r.damage, if bike { wheel.1 * 2 } else { wheel.1 }).unwrap_or((0.0, Vec3::ONE));
         t.scale = size;
         let sits = dressed.and_then(|d| d.car).map_or(default(), |(kind, _, on)| Sits::of(kind, on));
-        let stands = sits.wheel(*home, wheel.1 > 1, sits.rides(lows.of(&game.world, r.ride)));
+        let home = if bike { crate::bikes::hubs(r.kind, gives)[wheel.1] } else { *home };
+        let sinks = lows.gives(&game.world, r.ride);
+        let stands = sits.wheel(home, wheel.1 > 1, sits.rides(lows.of(&game.world, r.ride) - sinks) + sinks);
         t.translation = stands.translation - Vec3::Y * home.y * down;
         let steered = if wheel.1 < 2 && !bike { r.steered } else { 0.0 };
         t.rotation = Quat::from_rotation_y(-steered) * stands.rotation * Quat::from_rotation_x(-roll.angle);

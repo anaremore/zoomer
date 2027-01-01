@@ -74,6 +74,11 @@ pub struct Make {
     pub body: fn(Rgb) -> Shape,
     /// Everything that turns with the front wheel but doesn't roll.
     bars: fn(Rgb) -> Shape,
+    /// The lower half of the fork, which slides up and down on the upper one and turns with the handlebars too.
+    legs: fn() -> Shape,
+    /// What holds the back wheel, and where that turns: how high and how far back.
+    arm: fn() -> Shape,
+    hinge: (f32, f32),
 }
 
 pub fn make(kind: CarKind) -> Option<Make> {
@@ -103,11 +108,13 @@ pub struct Stance {
     pub flying: bool,
     /// Where the rider has their weight, to the right and ahead, -1..1.
     pub weight: (f32, f32),
+    /// How far the rider is up from the seat, in meters.
+    pub rises: f32,
 }
 
 impl Stance {
     /// Waiting, with a foot on the ground.
-    pub const PARKED: Self = Self { lean: 0.0, pitch: 0.0, foot: 1.0, tuck: 0.0, steered: 0.0, flying: false, weight: (0.0, 0.0) };
+    pub const PARKED: Self = Self { lean: 0.0, pitch: 0.0, foot: 1.0, tuck: 0.0, steered: 0.0, flying: false, weight: (0.0, 0.0), rises: 0.0 };
 
     pub fn of(car: &Car) -> Self {
         let b = car.balance();
@@ -116,7 +123,7 @@ impl Stance {
         let foot = 1.0 - ease(0.8, 2.6);
         // Sits up into the wind to brake.
         let tuck = ease(18.0, 45.0) * (1.0 + car.pull.0 / 8.0).clamp(0.0, 1.0);
-        Self { lean: b.lean - 0.11 * foot, pitch: b.pitch, foot, tuck, steered: car.steered, flying: b.flying, weight: b.weight }
+        Self { lean: b.lean - 0.11 * foot, pitch: b.pitch, foot, tuck, steered: car.steered, flying: b.flying, weight: b.weight, rises: 0.0 }
     }
 
     /// Leans it over the line between its tires, and tips it around the axle of one of them, as the tire is round and
@@ -146,6 +153,43 @@ pub fn flying(road: sim::Road, car: &Car) -> Transform {
 pub fn lifted(kind: CarKind, roll: f32) -> f32 {
     let (sin, cos) = (roll.sin().abs(), roll.cos());
     make(kind).map_or([(0.0, 0.0); 2], |m| m.rests).iter().fold(0.0, |most: f32, (x, y)| most.max(x * sin - y * cos))
+}
+
+/// Where the lower half of the fork and the arm of the back wheel are when both ends have given that far.
+pub fn slides(kind: CarKind, [front, back]: [f32; 2]) -> [Transform; 2] {
+    let Some(make) = make(kind) else { return default() };
+    let (up, out) = (make.hinge.0, make.rear.0 - make.hinge.1);
+    let (long, down) = (out.hypot(make.rear.1 - up), make.rear.1 - up);
+    let turned = ((down + back) / long).clamp(-1.0, 1.0).asin() - (down / long).asin();
+    let at = v(0.0, up, make.hinge.1);
+    [
+        Transform::from_translation(Quat::from_rotation_x(make.head.1) * Vec3::Y * front / make.head.1.cos()),
+        Transform::from_translation(at) * Transform::from_rotation(Quat::from_rotation_x(-turned)) * Transform::from_translation(-at),
+    ]
+}
+
+/// Where the middles of both wheels are then, in the bike's own space.
+pub fn hubs(kind: CarKind, gives: [f32; 2]) -> [Vec3; 2] {
+    let Some(make) = make(kind) else { return default() };
+    let homes = [v(0.0, make.fit.front.2, make.fit.front.1), v(0.0, make.rear.1, make.rear.0)];
+    std::array::from_fn(|i| slides(kind, gives)[i].transform_point(homes[i]))
+}
+
+/// Puts the bike down by that much at both ends, so that its wheels are on the road again.
+pub fn sinks(kind: CarKind, gives: [f32; 2]) -> Transform {
+    if make(kind).is_none() {
+        return Transform::IDENTITY;
+    }
+    let ([front, back], home) = (hubs(kind, gives), hubs(kind, [0.0; 2]));
+    let (apart, higher) = (front - back, home[0].y - home[1].y);
+    // Turned until one is as much higher than the other as it should be.
+    let turn = Quat::from_rotation_x((higher / apart.y.hypot(apart.z)).asin() - apart.y.atan2(-apart.z));
+    Transform::from_translation(home[1] - turn * back).with_rotation(turn)
+}
+
+/// The lower half of the fork, and the arm of the back wheel.
+pub fn unsprung(kind: CarKind) -> Option<[Shape; 2]> {
+    make(kind).map(|m| [(m.legs)(), (m.arm)()])
 }
 
 /// Turns whatever is on the handlebars, in the bike's own space.
@@ -238,12 +282,12 @@ pub fn rides(kind: CarKind, frame: &Frame, toes: f32, stance: &Stance) -> Pose {
     // Their own weight is how far they hang off one side, and how far ahead they sit.
     let free = (1.0 - behind.max(curled)) * (1.0 - stance.foot);
     let (aside, ahead) = (stance.weight.0 * free, stance.weight.1 * free);
-    pose.hips = Vec3::new(stance.lean * 0.05 + aside * 0.11, 0.05 * behind + 0.02 * aside.abs(), tuck * 0.07 + 0.16 * behind - ahead * 0.09);
+    pose.hips = Vec3::new(stance.lean * 0.05 + aside * 0.11, 0.05 * behind + 0.02 * aside.abs() + stance.rises, tuck * 0.07 + 0.16 * behind - ahead * 0.09);
     // Hangs in a little further than the bike does, but looks at the road with level eyes.
     let grips = [-1.0, 1.0].map(|side| {
         from_bike.transform_point3(steer(kind, stance.steered).transform_point(grip(kind, side)))
     });
-    let mut forward = 0.10 + make.leans + tuck * (0.62 - make.leans * 0.4) + stance.pitch.clamp(0.0, 0.9) * 0.6 * (1.0 - curled) + 0.45 * curled + ahead * 0.16;
+    let mut forward = 0.10 + make.leans + tuck * (0.62 - make.leans * 0.4) + stance.pitch.clamp(0.0, 0.9) * 0.6 * (1.0 - curled) + 0.45 * curled + ahead * 0.16 + stance.rises * 1.6;
     // And as far forward as it takes to get hold of both ends of the handlebars.
     let arms = (frame.arm + frame.forearm + 0.05) * 0.97;
     for _ in 0..16 {
@@ -414,6 +458,9 @@ fn scooter() -> Make {
         mirror: MIRROR,
         body: scooter_body,
         bars: scooter_bars,
+        legs: scooter_legs,
+        arm: scooter_arm,
+        hinge: (0.30, 0.24),
     }
 }
 
@@ -495,15 +542,10 @@ fn scooter_body(paint: Rgb) -> Shape {
     for (x, front) in [(-0.14, -0.27), (-0.07, -0.32), (0.0, -0.33), (0.07, -0.32), (0.14, -0.27)] {
         m.cube(v(x, 0.316, (front + 0.05) / 2.0), v(0.018, 0.012, 0.05 - front), CHROME);
     }
-    // What drives it, which is not much.
-    m.bar(v(-0.115, 0.235, 0.66), v(-0.115, 0.30, 0.24), 0.05, 10, 0x8E879C);
-    m.sphere(v(-0.115, 0.235, 0.66), v(0.045, 0.07, 0.07), (7, 10), |_, _| 0x8E879C);
-    m.bar(v(-0.15, 0.30, 0.25), v(-0.10, 0.30, 0.25), 0.065, 12, DARK);
     pipe(&mut m, &[v(0.08, 0.35, 0.15), v(0.10, 0.25, 0.20), v(0.155, 0.225, 0.36), v(0.16, 0.235, 0.50)], 0.018, CHROME);
     m.bar(v(0.16, 0.235, 0.48), v(0.17, 0.265, 0.86), 0.045, 12, CHROME);
     m.bar(v(0.17, 0.264, 0.852), v(0.1705, 0.267, 0.885), 0.026, 10, DARK);
-    // The spring, and the stand folded away.
-    m.bar(v(0.075, 0.26, 0.62), v(0.075, 0.48, 0.56), 0.024, 8, ACCENT);
+    // The stand, folded away.
     m.rod(v(-0.10, 0.225, 0.10), v(-0.17, 0.205, 0.32), 0.011, 6, SEAL);
     // Room for one, and for somebody small.
     soft(&mut m, v(0.0, 0.745, 0.29), v(0.145, 0.055, 0.20), 0.10, TAN);
@@ -526,6 +568,25 @@ fn scooter_body(paint: Rgb) -> Shape {
     m
 }
 
+fn scooter_legs() -> Shape {
+    let mut m = Shape::new();
+    m.bar(v(0.082, 0.23, -0.655), v(0.062, 0.62, -0.548), 0.021, 8, CHROME);
+    m.sphere(v(0.083, 0.23, -0.655), Vec3::splat(0.032), (6, 8), |_, _| CHROME);
+    m.mirrored();
+    m
+}
+
+fn scooter_arm() -> Shape {
+    let mut m = Shape::new();
+    // What drives it, which is not much.
+    m.bar(v(-0.115, 0.235, 0.66), v(-0.115, 0.30, 0.24), 0.05, 10, 0x8E879C);
+    m.sphere(v(-0.115, 0.235, 0.66), v(0.045, 0.07, 0.07), (7, 10), |_, _| 0x8E879C);
+    m.bar(v(-0.15, 0.30, 0.25), v(-0.10, 0.30, 0.25), 0.065, 12, DARK);
+    // The spring.
+    m.bar(v(0.075, 0.26, 0.62), v(0.075, 0.48, 0.56), 0.024, 8, ACCENT);
+    m
+}
+
 fn scooter_bars(paint: Rgb) -> Shape {
     let mut m = Shape::new();
     m.surface(Surface::Paint);
@@ -533,8 +594,6 @@ fn scooter_bars(paint: Rgb) -> Shape {
     m.mirrored();
     m.surface(Surface::Lit);
     let mut half = Shape::new();
-    half.bar(v(0.082, 0.23, -0.655), v(0.062, 0.62, -0.548), 0.021, 8, CHROME);
-    half.sphere(v(0.083, 0.23, -0.655), Vec3::splat(0.032), (6, 8), |_, _| CHROME);
     // Handlebars, swept back a little.
     let (root, bend) = (v(0.05, 1.03, -0.42), v(0.17, 1.05, -0.375));
     pipe(&mut half, &[root, bend, GRIP + v(0.068, 0.0, 0.006)], 0.0145, CHROME);

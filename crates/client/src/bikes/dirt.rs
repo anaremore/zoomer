@@ -49,6 +49,9 @@ pub fn make() -> Make {
         mirror: MIRROR,
         body,
         bars,
+        legs,
+        arm,
+        hinge: (0.455, 0.20),
     }
 }
 
@@ -113,14 +116,11 @@ fn body(paint: Rgb) -> Shape {
     TAILS.skin(&mut m, |_, _| Some(paint));
     m.mirrored();
     m.surface(Surface::Lit);
-    // The arm of the back wheel, long because it has far to go.
-    let mut arm = Shape::new();
-    arm.bar(v(0.100, 0.335, 0.70), v(0.090, 0.455, 0.20), 0.027, 10, 0x8E879C);
-    arm.sphere(v(0.105, 0.335, 0.69), v(0.024, 0.040, 0.050), (6, 10), |_, _| DARK);
     // Pegs with teeth.
-    arm.bar(v(0.105, 0.392, 0.06), v(0.225, 0.398, 0.06), 0.016, 8, CHROME);
-    arm.mirrored();
-    m.add(&arm, Transform::IDENTITY);
+    let mut pegs = Shape::new();
+    pegs.bar(v(0.105, 0.392, 0.06), v(0.225, 0.398, 0.06), 0.016, 8, CHROME);
+    pegs.mirrored();
+    m.add(&pegs, Transform::IDENTITY);
     // Boards for a number that nobody asked for.
     let mut boards = Shape::new();
     boards.block((0.0, 0.17), (0.007, -0.10, 0.11), (0.007, -0.17, 0.17), PAINT);
@@ -137,8 +137,7 @@ fn body(paint: Rgb) -> Shape {
     // One big spring in the middle.
     let (low, high) = (v(0.0, 0.43, 0.29), v(0.0, 0.76, 0.17));
     m.bar(low, high, 0.020, 8, CHROME);
-    // It sits between the two arms, and hangs from the frame.
-    m.bar(v(-0.094, 0.440, 0.285), v(0.094, 0.440, 0.285), 0.016, 8, 0x8E879C);
+    // It hangs from the frame, and sits between the two arms.
     m.bar(v(-0.080, 0.750, 0.190), v(0.080, 0.750, 0.190), 0.015, 8, DARK);
     for i in 0..6 {
         let at = low.lerp(high, 0.16 + i as f32 * 0.13);
@@ -183,6 +182,30 @@ fn body(paint: Rgb) -> Shape {
     m
 }
 
+/// Forks as long as they come, in rubber boots.
+fn legs() -> Shape {
+    let mut m = Shape::new();
+    let (along, foot) = (Quat::from_rotation_x(HEAD.1) * Vec3::Y, v(0.100, FRONT.1, FRONT.0));
+    m.bar(foot, foot + along * 0.30, 0.031, 10, ACCENT);
+    for i in 0..7 {
+        let at = foot + along * (0.285 + i as f32 * 0.032);
+        m.bar(at, at + along * 0.022, 0.039, 10, DARK);
+    }
+    m.sphere(foot, v(0.030, 0.040, 0.046), (6, 10), |_, _| DARK);
+    m.mirrored();
+    m
+}
+
+/// Long, because it has far to go.
+fn arm() -> Shape {
+    let mut m = Shape::new();
+    m.bar(v(0.100, 0.335, 0.70), v(0.090, 0.455, 0.20), 0.027, 10, 0x8E879C);
+    m.sphere(v(0.105, 0.335, 0.69), v(0.024, 0.040, 0.050), (6, 10), |_, _| DARK);
+    m.mirrored();
+    m.bar(v(-0.094, 0.440, 0.285), v(0.094, 0.440, 0.285), 0.016, 8, 0x8E879C);
+    m
+}
+
 fn bars(paint: Rgb) -> Shape {
     let mut m = Shape::new();
     // High above the wheel, which comes up a long way on landing.
@@ -198,14 +221,8 @@ fn bars(paint: Rgb) -> Shape {
     let mut half = Shape::new();
     let along = Quat::from_rotation_x(HEAD.1) * Vec3::Y;
     let foot = v(0.100, FRONT.1, FRONT.0);
-    // Forks as long as they come, in rubber boots.
-    half.bar(foot, foot + along * 0.30, 0.031, 10, ACCENT);
-    for i in 0..7 {
-        let at = foot + along * (0.285 + i as f32 * 0.032);
-        half.bar(at, at + along * 0.022, 0.039, 10, DARK);
-    }
-    half.bar(foot + along * 0.28, foot + along * 0.88, 0.025, 10, CHROME);
-    half.sphere(foot, v(0.030, 0.040, 0.046), (6, 10), |_, _| DARK);
+    // What the lower half of the fork slides on.
+    half.bar(foot + along * 0.22, foot + along * 0.88, 0.025, 10, CHROME);
     // Wide and flat, with a pad across the middle.
     pipe(&mut half, &[v(0.050, 1.140, -0.395), v(0.155, 1.215, -0.350), GRIP + v(0.075, -0.002, 0.010)], 0.0150, 0x8E879C);
     half.bar(GRIP - v(0.060, 0.001, 0.012), GRIP + v(0.062, -0.002, 0.009), 0.0220, 10, SEAL);

@@ -242,8 +242,17 @@ pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
     }
 }
 
-/// The car with everything tied on, but without its front wheels.
+/// The car with everything tied on, but without its wheels.
 pub fn loaded(kind: CarKind, paint: Rgb) -> Shape {
+    let mut m = sprung(kind, paint);
+    for part in bikes::unsprung(kind).into_iter().flatten() {
+        m.add(&part, Transform::IDENTITY);
+    }
+    m
+}
+
+/// The same without what goes up and down with the wheels of a bike.
+pub fn sprung(kind: CarKind, paint: Rgb) -> Shape {
     let mut m = body(kind, paint);
     if let Some(bars) = bikes::bars(kind, paint) {
         m.add(&bars, Transform::IDENTITY);

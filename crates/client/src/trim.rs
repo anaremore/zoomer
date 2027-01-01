@@ -91,6 +91,15 @@ pub fn body(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
 
 /// The same with what is tied onto the car.
 pub fn loaded(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
+    let mut m = sprung(kind, usual, wear);
+    for part in bikes::unsprung(kind).into_iter().flatten() {
+        m.add(&part, Transform::IDENTITY);
+    }
+    m
+}
+
+/// But without what goes up and down with the wheels of a bike.
+pub fn sprung(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = body(kind, usual, wear);
     if let Some(bars) = bars(kind, usual, wear) {
         m.add(&bars, Transform::IDENTITY);

@@ -132,8 +132,12 @@ impl Sits {
         Self { drop, lean, out, edge, under: fit.under, axles: 0.0 }
     }
 
-    /// How much it gives on its springs, 0..1. Those of a low car are short.
+    /// How much it gives on its springs, compared to others of its kind. Those of a low car are short, and those of a
+    /// lifted one long.
     pub fn soft(&self) -> f32 {
+        if self.drop < 0.0 {
+            return 1.35;
+        }
         1.0 - 0.6 * (self.drop / 0.08).clamp(0.0, 1.0)
     }
 
@@ -196,6 +200,8 @@ impl Sits {
 pub struct Lows {
     /// By the slots of those cars.
     all: [f32; PLAYERS],
+    /// How much of that is only because they give on their springs at the moment.
+    gives: [f32; PLAYERS],
     /// What comes on top of `scene::pose` for the player's own: how much lower it is, and how much less it leans.
     pub own: Transform,
 }
@@ -205,10 +211,14 @@ impl Lows {
         vehicle.checked_sub(w.own(0)).and_then(|slot| self.all.get(slot as usize)).copied().unwrap_or(0.0)
     }
 
-    pub fn set(&mut self, w: &World, vehicle: u32, low: f32) {
-        if let Some(it) = vehicle.checked_sub(w.own(0)).and_then(|slot| self.all.get_mut(slot as usize)) {
-            *it = low;
+    pub fn set(&mut self, w: &World, vehicle: u32, low: f32, gives: f32) {
+        if let Some(slot) = vehicle.checked_sub(w.own(0)).map(|slot| slot as usize).filter(|slot| *slot < PLAYERS) {
+            (self.all[slot], self.gives[slot]) = (low + gives, gives);
         }
+    }
+
+    pub fn gives(&self, w: &World, vehicle: u32) -> f32 {
+        vehicle.checked_sub(w.own(0)).and_then(|slot| self.gives.get(slot as usize)).copied().unwrap_or(0.0)
     }
 }
 

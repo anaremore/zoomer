@@ -50,6 +50,7 @@ use crate::{
     siren,
     spun,
     steel::{footing, hazard, lattice},
+    springs::{Felt, Springs, Unsprung},
     track::{at, facing, heading, lying, on_road},
     wear,
     tuning::{self, Lows, Sits},
@@ -245,6 +246,7 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(1.0, 0.8, 0.6)))
         .init_resource::<crew::Club>()
         .init_resource::<Lows>()
+        .init_resource::<Springs>()
         .init_resource::<crew::Temper>()
         .init_resource::<wear::Yard>()
         .init_resource::<Ahead>()
@@ -1553,8 +1555,17 @@ fn spawn_player(
                 ));
             }
             if let Some(bars) = trim::bars(kind, paint, wear) {
+                let whole = car.target_entity();
                 car.spawn((Mesh3d(meshes.add(bars.build())), MeshMaterial3d(look.ink.clone()), Transform::default(), Bars))
                     .with_children(|bars| {
+                        for (legs, shape) in [true, false].into_iter().zip(bikes::unsprung(kind).into_iter().flatten()) {
+                            let part = (Mesh3d(meshes.add(shape.build())), MeshMaterial3d(look.ink.clone()), Transform::default(), Unsprung(legs));
+                            if legs {
+                                bars.spawn(part);
+                            } else {
+                                bars.commands().spawn((part, ChildOf(whole)));
+                            }
+                        }
                         let mut needle = Shape::new();
                         needle.glowing().cube(Vec3::Y * 0.02, Vec3::new(0.006, 0.05, 0.002), ACCENT);
                         bars.spawn((
@@ -1654,8 +1665,8 @@ pub fn dive(y: f32) -> Quat {
 /// How the body sits on its springs, which are shorter with `short` below 1.
 fn lean(car: &sim::Car, short: f32) -> Quat {
     if car.kind.is_bike() {
-        // Only its fork gives.
-        return Quat::from_rotation_x((car.pull.0 * 0.0022).clamp(-0.035, 0.035));
+        // See `springs`.
+        return Quat::IDENTITY;
     }
     // The same springs that move the weight about on the tires: soft ones give more.
     let soft = (10.0 / car.kind.spec().springs).clamp(0.7, 1.7) * short;
@@ -1865,7 +1876,8 @@ fn place(
     mut traffic: Query<(&TrafficBody, &mut Transform, &mut Visibility)>,
     mut bars: Query<&mut Transform, (Only<Bars>, Without<Needle>, Without<BallMesh>, Without<BallMarker>, Without<PlayerCar>)>,
     mut needles: Query<&mut Transform, (Only<Needle>, Without<BallMesh>, Without<BallMarker>, Without<PlayerCar>)>,
-    (hop, look, mut lows): (Res<tricks::Hop>, Res<Look>, ResMut<Lows>),
+    (hop, look, mut lows, mut springs): (Res<tricks::Hop>, Res<Look>, ResMut<Lows>, ResMut<Springs>),
+    mut unsprung: Query<(&mut Transform, &Unsprung), (Without<Bars>, Without<Needle>, Without<BallMesh>, Without<BallMarker>, Without<PlayerCar>, Without<RoadWheel>, Without<TrafficBody>)>,
     // The front and back wheels, and when that was.
     mut rolled: Local<([spun::Roll; 2], f32)>,
     mut shield: Local<Shield>,
@@ -1882,9 +1894,17 @@ fn place(
     let less = Transform::from_rotation(long.inverse()) * axles * Transform::from_rotation(short) * tuning::down(sits.pivot());
     let upright = axles * Transform::from_rotation(level) * tuning::down(sits.pivot());
     let low = sits.settle(w.road, w.car.kind, &(pose(w) * less), w.car.s, presses);
-    lows.set(w, w.ride, low);
-    lows.own = less * tuning::down(low);
-    **transform = pose(w) * less * hop.now * tuning::down(low);
+    let passed = (w.time - rolled.1).clamp(0.0, 0.1);
+    rolled.1 = w.time;
+    springs.own.step(w.car.kind, *wear, Felt::of(w.road, &w.car), passed);
+    // All of a car goes down alike, and its wheels up by as much. A bike has a fork and an arm for that.
+    let sinks = if w.car.kind.is_bike() { 0.0 } else { springs.own.low() };
+    let less = less * springs.own.body(w.car.kind);
+    lows.set(w, w.ride, low, sinks);
+    lows.own = less * tuning::down(low + sinks);
+    springs.own.follow(w.road, &(pose(w) * less), w.car.s);
+    let gives = springs.own.reach;
+    **transform = pose(w) * less * hop.now * tuning::down(low + sinks);
     let shielded = shield.shows(w.foot.is_some(), w.invulnerable);
     let blink = w.phase == Phase::Playing && shielded && w.invulnerable > 0.3 && (w.clock > 5.0 || w.cut.is_some_and(|run| run.number > 0))
         && !view(&game, &settings).on_board();
@@ -1897,8 +1917,6 @@ fn place(
     };
     // Locked wheels don't roll, and spinning ones roll faster than the road goes by.
     let down = Transform::from_isometry(hop.now.to_isometry().inverse());
-    let passed = (w.time - rolled.1).clamp(0.0, 0.1);
-    rolled.1 = w.time;
     let forward = w.car.speed * w.car.drift.cos();
     for (roll, speed) in rolled.0.iter_mut().zip([forward, forward + w.car.spun]) {
         roll.on(speed / 0.35, passed);
@@ -1906,6 +1924,10 @@ fn place(
     let kind = w.car.kind;
     let handlebars = bikes::steer(kind, w.car.steered);
     bars.iter_mut().for_each(|mut t| *t = handlebars);
+    let (slides, hubs) = (bikes::slides(kind, gives), bikes::hubs(kind, gives));
+    for (mut t, Unsprung(legs)) in &mut unsprung {
+        *t = slides[usize::from(!legs)];
+    }
     let share = w.car.speed.abs() / kind.spec().boost_top_speed;
     needles.iter_mut().for_each(|mut t| *t = bikes::needle(kind, w.car.steered, share));
     for (mut t, mut mesh, wheel) in &mut wheels {
@@ -1915,7 +1937,8 @@ fn place(
             mesh.0 = want.clone();
         }
         let steered = if wheel.steers { -w.car.steered } else { 0.0 };
-        let stands = sits.wheel(wheel.home, !wheel.steers, 0.0);
+        let home = if kind.is_bike() { hubs[usize::from(!wheel.steers)] } else { wheel.home };
+        let stands = sits.wheel(home, !wheel.steers, 0.0);
         t.translation = upright * stands.translation;
         let turn = if kind.is_bike() && wheel.steers { handlebars.rotation } else { Quat::from_rotation_y(steered) };
         t.rotation = level
@@ -1927,7 +1950,7 @@ fn place(
             t.translation -= level * Vec3::Y * wheel.home.y * down;
             t.scale = size;
         }
-        *t = tuning::down(-sits.rides(low)) * down * *t;
+        *t = tuning::down(-sits.rides(low) - sinks) * down * *t;
     }
 
     // Rolls the way it moves.
@@ -1996,7 +2019,7 @@ fn place(
         let Some(wear) = body.0.checked_sub(w.own(0) as usize).and_then(|slot| look.wears.get(slot)) else { continue };
         let kind = w.traffic.vehicles[body.0].kind.car();
         let low = Sits::of(kind, *wear).settle(w.road, kind, &t, b.s, 0.0);
-        lows.set(w, body.0 as u32, low);
+        lows.set(w, body.0 as u32, low, 0.0);
         *t = *t * tuning::down(low);
     }
 }
@@ -2544,6 +2567,8 @@ fn camera(
             // The rider leans with the bike, but keeps the horizon nearly level.
             let stance = Stance::of(car);
             let level = Transform::from_isometry(stance.place(car.kind).to_isometry().inverse());
+            // Their neck takes most of what the springs do.
+            let level = Transform::from_rotation(Quat::IDENTITY.slerp(lows.own.rotation.inverse(), 0.6)) * level;
             // A flip goes round with those who like that, and past the others, who keep the road in sight.
             let flips = if stance.flying { ((stance.pitch.abs() - 0.5) / 0.9).clamp(0.0, 1.0) } else { 0.0 };
             let share = (0.2 + 0.3 * effects) * (1.0 - flips) + if effects > 0.6 { flips } else { 0.0 };

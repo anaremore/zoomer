@@ -48,6 +48,9 @@ pub fn make() -> Make {
         mirror: MIRROR,
         body,
         bars,
+        legs,
+        arm,
+        hinge: (0.36, 0.18),
     }
 }
 
@@ -107,9 +110,6 @@ fn body(paint: Rgb) -> Shape {
         let across = curve(FAIRING.wide, z) * 0.985;
         half.add(Shape::new().cube(Vec3::ZERO, v(0.022, 0.150, 0.026), DARK), Transform::from_xyz(across, 0.43, z).with_rotation(Quat::from_rotation_x(0.45)));
     }
-    // What holds the back wheel, thick enough to be proud of.
-    half.bar(v(0.115, 0.31, 0.71), v(0.105, 0.36, 0.18), 0.034, 10, 0x8E879C);
-    half.sphere(v(0.130, 0.31, 0.70), v(0.026, 0.048, 0.048), (6, 10), |_, _| DARK);
     // Pegs, no longer than a shoe is wide.
     half.bar(v(0.10, 0.365, 0.35), v(0.205, 0.372, 0.35), 0.014, 8, DARK);
     half.bar(v(0.105, 0.37, 0.35), v(0.105, 0.60, 0.26), 0.016, 6, DARK);
@@ -147,6 +147,25 @@ fn body(paint: Rgb) -> Shape {
     m
 }
 
+/// Thin ones that go up into thick ones.
+fn legs() -> Shape {
+    let mut m = Shape::new();
+    let (along, foot) = (Quat::from_rotation_x(HEAD.1) * Vec3::Y, v(0.098, FRONT.1, FRONT.0));
+    m.bar(foot, foot + along * 0.25, 0.021, 10, CHROME);
+    m.sphere(foot, v(0.032, 0.040, 0.052), (6, 10), |_, _| DARK);
+    m.mirrored();
+    m
+}
+
+/// What holds the back wheel, thick enough to be proud of.
+fn arm() -> Shape {
+    let mut m = Shape::new();
+    m.bar(v(0.115, 0.31, 0.71), v(0.105, 0.36, 0.18), 0.034, 10, 0x8E879C);
+    m.sphere(v(0.130, 0.31, 0.70), v(0.026, 0.048, 0.048), (6, 10), |_, _| DARK);
+    m.mirrored();
+    m
+}
+
 fn bars(paint: Rgb) -> Shape {
     let mut m = Shape::new();
     const FENDER: Tube = Tube {
@@ -162,8 +181,6 @@ fn bars(paint: Rgb) -> Shape {
     let along = Quat::from_rotation_x(HEAD.1) * Vec3::Y;
     let foot = v(0.098, FRONT.1, FRONT.0);
     half.bar(foot + along * 0.20, foot + along * 0.66, 0.030, 10, ACCENT);
-    half.bar(foot, foot + along * 0.22, 0.021, 10, CHROME);
-    half.sphere(foot, v(0.032, 0.040, 0.052), (6, 10), |_, _| DARK);
     // Short ones, and low.
     let root = foot + along * 0.655;
     pipe(&mut half, &[root, v(0.145, 0.915, -0.400), GRIP + v(0.060, -0.006, 0.018)], 0.0145, DARK);
