@@ -265,18 +265,19 @@ fn pretend(stop: &AtomicBool, hear: &mut dyn FnMut(&mut [f32; VOICE_FRAME])) {
     }
 }
 
-/// Says something for 1.4 s of every 2.2 s.
+/// Says "ah", "ee" and "oo" in turn, for 1.4 s of every 2.2 s.
 fn pretended(time: f32) -> f32 {
     use std::f32::consts::TAU;
     if time % 2.2 > 1.4 {
         return 0.0;
     }
+    let (low, high) = [(550.0, 1400.0), (290.0, 2300.0), (310.0, 800.0)][(time / 2.2) as usize % 3];
     let pitch = 140.0 + 25.0 * (time * 3.0).sin();
     let mouth = 0.55 + 0.45 * (time * 4.5 * TAU).sin();
-    let buzz: f32 = (1..14)
+    let buzz: f32 = (1..20)
         .map(|k| {
             let f = pitch * k as f32;
-            let vowel = (-((f - 550.0) / 300.0).powi(2)).exp() + 0.5 * (-((f - 1400.0) / 350.0).powi(2)).exp();
+            let vowel = (-((f - low) / 300.0).powi(2)).exp() + 0.5 * (-((f - high) / 350.0).powi(2)).exp();
             (time * f * TAU).sin() * vowel
         })
         .sum();
