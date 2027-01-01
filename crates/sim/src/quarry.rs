@@ -274,6 +274,9 @@ pub(crate) fn dares(x: f32, s: f32, cycle: &bike::Cycle) -> f32 {
     fastest.map_or(40.0, |v| (v * v + 2.0 * 7.0 * (j.lip - s)).sqrt())
 }
 
+/// How far across where it goes a bike lies in the air with all of the weight to one side, in radians.
+const WHIPS: f32 = 0.70;
+
 impl Car {
     /// `Car::roll` on ground that goes up and down, and off its edges. `fall` is how high the car is.
     pub(crate) fn leap(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
@@ -301,9 +304,19 @@ impl Car {
             let leans = LEAN * (1.0 + SPRINGS.1 * springy);
             b.vx = was.vx + (input.steer.clamp(-1.0, 1.0) * leans - bend * was.vs * along) * dt;
             b.vs = was.vs + bend * was.vx * along * dt;
-            let off = wrap(was.yaw - b.vx.angle_over(b.vs)).sine();
-            let home = if was.vs > 8.0 { off * 7.0 } else { 0.0 };
-            b.spin = was.spin - (was.spin * 3.0 + home) * dt;
+            let off = wrap(was.yaw - b.vx.angle_over(b.vs));
+            let (off, home, slows) = match balance {
+                Some(now) => {
+                    // A rider who throws the back out to one side has the nose point to the other, and gets it straight again
+                    // by letting go of it. On `Relaxed` they do so in time.
+                    let late = input.help == Help::Relaxed && self.aloft(road, &was) < 0.4;
+                    let to = if late { 0.0 } else { now.weight.0 * WHIPS * (0.6 + 0.4 * springy) };
+                    (off + to, 24.0, 8.0)
+                }
+                None => (off, 7.0, 3.0),
+            };
+            let home = if was.vs > 8.0 { off.sine() * home } else { 0.0 };
+            b.spin = was.spin - (was.spin * slows + home) * dt;
             b.yaw = wrap(was.yaw + (b.spin - bend * along) * dt);
             b.x = was.x + b.vx * dt;
             b.s = road.hold(was.s + b.vs / (1.0 - bend * b.x) * dt);

@@ -15,7 +15,7 @@ Each line is a yes or a no. Commands are explained in [BUILDING.md](BUILDING.md)
 - [ ] `python scripts/check.py` has nothing to complain about, and with `all` before a merge. You looked at each picture that changed.
 - [ ] `cargo test --workspace` passes (`check.py all` runs it), and `cargo test -p zoomer flicker -- --ignored` after changes to how things look.
 - [ ] `--menu-shots` has 0 failures for every page that changed, also with `--size 1280x720`.
-- [ ] Rules or a course changed: `RULES` is raised and the proof blessed. Those or messages changed: `VERSION` is raised, and
+- [ ] Rules or a course changed: `RULES` or `BIKE_RULES` is raised and the proof blessed. Those or messages changed: `VERSION` is raised, and
       game and server go out together. It was played with several people, or at least several bots over the net.
 - [ ] A new test guards something silent and costly. Not looks, wording, sound or tuning.
 - [ ] PLAYING, BUILDING, SERVER, README, `PROMPT.md` and `music/README.md` still tell the truth. PRIVACY too if anything new is sent.

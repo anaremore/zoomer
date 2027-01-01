@@ -13,7 +13,17 @@ use crate::{
 
 /// Goes up with every change that makes any round go differently, on any course. The
 /// test in `proof.rs` notices those. Rounds only compare within one version.
+///
+/// This one is for cars, and motorcycles have their own, so that a change to one of them leaves the leaderboards of the
+/// other alone. Both take the next number that neither ever had: after these, 17.
 pub const RULES: u16 = 15;
+pub const BIKE_RULES: u16 = 16;
+
+/// The version that counts for whoever begins a round with this.
+pub fn rules_of(car: CarKind) -> u16 {
+    if car.is_bike() { BIKE_RULES } else { RULES }
+}
+
 /// Distances between vehicles, by traffic density. The last is an empty road.
 pub const SPACINGS: [f32; 4] = [130.0, 80.0, 50.0, 100_000.0];
 /// Index of the empty road.
@@ -298,7 +308,7 @@ impl Recording {
 
     /// The same one step at a time, for whoever has other things to do in between.
     pub fn playback(&self) -> Result<Playback, Refused> {
-        if self.rules != RULES {
+        if self.rules != rules_of(self.setup.car) {
             return Err(Refused::Rules);
         }
         if !self.is_sound() {
@@ -517,7 +527,7 @@ impl Recorder {
     /// a round that can't be recorded, such as one that took too long.
     pub fn finish(self, world: &World) -> Option<Recording> {
         let recording = Recording {
-            rules: RULES,
+            rules: rules_of(self.setup.car),
             setup: self.setup,
             go: world.go,
             helped: self.helped,

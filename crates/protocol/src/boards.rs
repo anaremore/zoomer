@@ -23,7 +23,7 @@ pub struct Board {
     /// Played alone and proven by its replay. If not, it is on the word of the server that
     /// ran the match.
     pub solo: bool,
-    /// `sim::RULES` at the time.
+    /// `sim::rules_of` the vehicle at the time.
     pub rules: u16,
     /// `sim::Road::index`.
     pub road: u8,
@@ -86,6 +86,12 @@ impl Class {
     /// The one of `BOTH` that this vehicle is in.
     pub fn of(car: u8) -> Self {
         if sim::CarKind::from_index(car).is_bike() { Self::Bikes } else { Self::Cars }
+    }
+
+    /// The version of the rules that counts for it now.
+    pub fn rules(self) -> u16 {
+        let bikes = self == Self::Bikes || matches!(self, Self::One(car) if Self::of(car) == Self::Bikes);
+        if bikes { sim::BIKE_RULES } else { sim::RULES }
     }
 
     pub fn has(self, car: u8) -> bool {

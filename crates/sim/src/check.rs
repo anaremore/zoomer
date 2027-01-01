@@ -125,7 +125,7 @@ impl Recording {
     /// Whether the round is possible at all, by its length, time and strokes. Tells
     /// nothing about whether it happened: that takes a `replay`.
     pub fn check(&self) -> Result<(), Refused> {
-        if self.rules != RULES {
+        if self.rules != rules_of(self.setup.car) {
             return Err(Refused::Rules);
         }
         if !self.is_sound() {
@@ -179,7 +179,7 @@ mod tests {
 
     fn claiming(setup: Setup, ticks: u32, strokes: u16, style_strokes: u8) -> Recording {
         let claim = Outcome { ticks, strokes, style_strokes };
-        Recording { rules: RULES, setup, go: GO_TICK, helped: false, claim, changes: Vec::new() }
+        Recording { rules: rules_of(setup.car), setup, go: GO_TICK, helped: false, claim, changes: Vec::new() }
     }
 
     fn all() -> impl Iterator<Item = Setup> {

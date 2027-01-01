@@ -2767,7 +2767,7 @@ impl Party {
             }
             let board = protocol::Board {
                 solo: false,
-                rules: sim::RULES,
+                rules: sim::rules_of(seat.car),
                 road: s.road,
                 mode: s.mode,
                 density: s.density,

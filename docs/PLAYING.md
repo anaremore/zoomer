@@ -40,8 +40,8 @@ the lean makes it turn: slowly it turns round in four meters, and the faster it 
 It fits between two cars. Hits that would dent a car throw you off, and then you walk back, pick it up and ride on.
 
 How easily you fall without anybody's help is up to the handling in the settings. On Relaxed you never do. On Normal
-it takes the brake for more than a second in the middle of a hard turn, or a hard turn on the gravel. On Sim both
-happen at once, and braking hard in a straight line sends you over the handlebars. If you change it in the middle of a round, it counts once the bike stands.
+it takes the brake for more than a second in the middle of a hard turn, or sliding too far for too long. On Sim a hard turn on
+gravel is enough, and braking hard in a straight line sends you over the handlebars. If you change it in the middle of a round, it counts once the bike stands.
 
 Three more cost style points instead of a theft. They are in the shop, on the tab for bikes, where you can also take
 each for a free ride first:
@@ -51,6 +51,29 @@ each for a free ride first:
 - **The Divot**, 20,000 points: a dirt bike, happiest on gravel, over jumps and wherever the road isn't.
 - **The Shank**, 40,000 points: 190 mph without boost, which no car gets near. It lies down at once, lifts its front
   wheel when it pulls away and its back one when you brake, throws you off sooner than the others, and is no good at golf.
+
+### Sliding
+
+Lean into a turn and tap the handbrake, and the back comes round. The gas holds it there, and letting go of the gas brings it back in
+line. On dirt the gas alone is enough to break it loose. On asphalt a slide looks good and costs speed.
+
+Each does it in its own way. The Divot slides the furthest and is at home on dirt. The Mulligan goes slowly and is easy to hold.
+The Shank is quick and throws you off first. The Putter only skids for a moment on asphalt, as its engine is too weak to hold it there.
+
+### Your weight
+
+On a gamepad the right stick moves you around on the bike while it rolls. Nobody has to: leave it alone and the bike rides as it
+always does.
+
+- **Into the turn:** it tips in quicker and turns tighter, but leaves less grip for the gas.
+- **Away from the turn:** the bike lies down below you, and the back tire digs in and pulls harder on the way out.
+- **Ahead:** the front tire holds more, and the front wheel stays down.
+- **Back:** the back tire holds more, and the front wheel comes up sooner. All the way ahead or back lifts a wheel, as below.
+- **To a side in the air:** the back swings out. Let go before you land. On Relaxed the rider does that for you.
+
+Hold X to look around with that stick while you ride. At a walking pace it always looks around. Who rather has it for the view all
+the time sets **Right stick on bikes** in the settings to *Looks around*. On the keyboard, the mouse and a steering wheel you only
+lean back and ahead.
 
 ### Wheelies, endos and flips
 

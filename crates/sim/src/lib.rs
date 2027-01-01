@@ -47,7 +47,8 @@ use std::sync::Arc;
 
 use bike::Solid;
 use exact::Exact;
-pub use bike::{Balance, Cycle, LYING, reach};
+pub use bike::{Balance, Cycle, LYING, Swing, reach};
+pub use input::LEANS;
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, GEARS, Help, LOCK, TOP_GEAR};
 pub use check::possible;
@@ -59,7 +60,7 @@ pub use foot::{Act, ENTER_SECONDS, JOG, REACH, RISE_SECONDS, RUN, SLOW_ENOUGH, W
 pub use garage::{CarKind, CarSpec};
 pub use ghost::{AFTERMATH, DEADLY, Driven, HAUNT, HOP, LIVES, Life, SHORT_OF_FINISH, SKIP_AFTER};
 pub use pit::{Fall, LIP, over_hole};
-pub use record::{Inputs, MOST_BYTES, MOST_TICKS, NO_TRAFFIC, Outcome, Playback, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
+pub use record::{BIKE_RULES, Inputs, MOST_BYTES, MOST_TICKS, NO_TRAFFIC, Outcome, Playback, RULES, Recorder, Recording, Refused, SPACINGS, Setup, rules_of};
 pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
 pub use shared::{Guest, Role};
 pub use tires::Tires;
@@ -182,8 +183,8 @@ pub struct Input {
     pub help: Help,
     /// True for the one step in which the player wants to get out or in.
     pub door: bool,
-    /// On foot: which way to go, across and along the road, at most 1 long. On a bike the second one is how far the
-    /// rider leans ahead, or back below zero, which does what `trick` does.
+    /// On foot: which way to go, across and along the road, at most 1 long. On a bike it is where the rider has their
+    /// weight, to the right and ahead. Zero to the side leaves that to them. Beyond `LEANS` ahead or back it does what `trick` does.
     pub walk: (f32, f32),
     pub run: bool,
     pub jump: bool,

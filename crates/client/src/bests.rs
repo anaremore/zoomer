@@ -4,7 +4,7 @@
 //! results, so a best is only ever compared with rounds of its own version of them. Only what
 //! is played alone counts, from the start to the end, and by the player: see `advance`.
 
-use sim::{Mode, RULES, STROKE_SECONDS, TICK_RATE, World};
+use sim::{BIKE_RULES, Mode, STROKE_SECONDS, TICK_RATE, World};
 
 /// What rounds have to have in common to be compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,7 +17,8 @@ pub struct Kind {
 
 impl Kind {
     pub fn of(w: &World, density: usize) -> Self {
-        Self { rules: RULES, road: w.road.index(), race: w.mode == Mode::Race, density: density as u8 }
+        // Motorcycles have rules of their own, and so bests of their own.
+        Self { rules: sim::rules_of(w.own_kind()), road: w.road.index(), race: w.mode == Mode::Race, density: density as u8 }
     }
 }
 
@@ -43,7 +44,9 @@ impl Bests {
 
     /// The best by the rules before these, if there was one.
     pub fn older(&self, kind: Kind) -> Option<u32> {
-        let then = self.0.iter().filter(|b| b.0.rules < kind.rules && Kind { rules: kind.rules, ..b.0 } == kind);
+        // Until version 15 nobody wrote down whether it was with a motorcycle.
+        let bike = |k: Kind| k.rules == BIKE_RULES;
+        let then = self.0.iter().filter(|b| b.0.rules < kind.rules && !bike(kind) && !bike(b.0) && Kind { rules: kind.rules, ..b.0 } == kind);
         then.max_by_key(|b| b.0.rules).map(|b| b.1)
     }
 
@@ -90,7 +93,7 @@ impl Bests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::Road;
+    use sim::{RULES, Road};
 
     #[test]
     fn bests_never_mix_and_are_never_lost() {
@@ -109,7 +112,7 @@ mod tests {
         assert_eq!(read, bests);
         for (i, kind) in kinds.iter().enumerate() {
             assert_eq!(read.get(*kind), Some(20_000 + i as u32));
-            let next = Kind { rules: RULES + 1, ..*kind };
+            let next = Kind { rules: RULES + 2, ..*kind };
             assert_eq!((read.get(next), read.older(next), read.older(*kind)), (None, Some(20_000 + i as u32), None), "other rules");
         }
         // Damage only loses itself.

@@ -7,7 +7,7 @@ use identity::{
     boards::{Week, week_of},
     digest_of,
 };
-use sim::{CarKind, Forecast, Harm, Mode, RULES, Road};
+use sim::{CarKind, Forecast, Harm, Mode, Road};
 
 use crate::settings::MatchSetup;
 
@@ -166,7 +166,7 @@ impl Daily {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Done {
     pub day: u32,
-    /// `sim::RULES` at the time.
+    /// `sim::rules_of` its vehicle at the time.
     pub rules: u16,
     /// The best result of that day, in steps as in `bests::ticks`.
     pub best: u32,
@@ -174,15 +174,20 @@ pub struct Done {
     pub paid: u32,
 }
 
+/// The version of the rules for the vehicle of that day.
+fn rules(day: u32) -> u16 {
+    sim::rules_of(Daily::on(day).card.car)
+}
+
 impl Done {
     pub fn best(&self, day: u32) -> Option<u32> {
-        (self.day == day && self.rules == RULES && self.best > 0).then_some(self.best)
+        (self.day == day && self.rules == rules(day) && self.best > 0).then_some(self.best)
     }
 
     /// Keeps the better one. True if this finish pays the bonus.
     pub fn finish(&mut self, day: u32, ticks: u32) -> bool {
         if self.best(day).is_none_or(|best| ticks < best) {
-            (self.day, self.rules, self.best) = (day, RULES, ticks);
+            (self.day, self.rules, self.best) = (day, rules(day), ticks);
         }
         // Not `<`: a clock that once ran ahead would keep the bonus from everybody until then.
         std::mem::replace(&mut self.paid, day) != day
@@ -228,7 +233,7 @@ mod tests {
                 assert!(week[..i].iter().all(|o| o.road != d.road && o.card.car != d.card.car), "{d:?}");
                 let board = protocol::Board {
                     solo: true,
-                    rules: RULES,
+                    rules: sim::rules_of(d.card.car),
                     road: d.road.index(),
                     mode: d.card.mode.into(),
                     density: d.card.density,

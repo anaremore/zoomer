@@ -12,13 +12,16 @@
 //! The pedals get 6 bits, so they are off by 0.8% at most, where a foot does well to hit
 //! 5%. The 8 bits of their sensors mostly flicker, which took up half of every record.
 
-use crate::{Help, Input};
+use crate::{Help, Input, exact::Exact};
 
 /// Steps of the wheel to either side.
 const STEER: f32 = 4095.0;
 const PEDAL: f32 = 63.0;
 /// Of walking, each way.
 const WALK: f32 = 127.0;
+
+/// On a bike, the share of `walk` ahead and back that only moves the weight. Beyond it a wheel comes up.
+pub const LEANS: f32 = 0.5;
 
 /// `Input`, as it is saved.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -117,9 +120,17 @@ impl Pressed {
 }
 
 impl Input {
-    /// How far the rider of a bike leans back, or ahead below zero. The button is simpler and goes first.
+    /// How far the rider of a bike pulls back to lift a wheel, or pushes ahead below zero. Up to `LEANS` they only move
+    /// their weight. The button is simpler and goes first.
     pub(crate) fn leans(&self) -> f32 {
-        if self.trick { 0.0 } else { (-self.walk.1).clamp(-1.0, 1.0) }
+        let far = (self.walk.1.abs().min(1.0) - LEANS).max(0.0) / (1.0 - LEANS);
+        if self.trick || far == 0.0 { 0.0 } else { -far * self.walk.1.sign() }
+    }
+
+    /// Where the rider of a bike wants their weight: to the right and ahead. Lifting a wheel takes all of it that there is.
+    pub(crate) fn weight(&self) -> (f32, f32) {
+        let ahead = if self.trick { 0.0 } else { (self.walk.1 / LEANS).clamp(-1.0, 1.0) };
+        (self.walk.0.clamp(-1.0, 1.0), ahead)
     }
 
     /// As the rules see it. Rounding twice changes nothing.

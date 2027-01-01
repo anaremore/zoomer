@@ -28,7 +28,7 @@ use identity::{
 };
 use protocol::{Board, Class, Query, Reply, Unfit, Verdict, Who, clean_name};
 use rusqlite::ErrorCode;
-use sim::{CarKind, Outcome, RULES, Recording, Setup};
+use sim::{CarKind, Outcome, Recording, Setup};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 use crate::friends::{Change, Kept};
@@ -444,7 +444,7 @@ impl Clerk {
         let body = signed.get(PROOF..).unwrap_or_default();
         let Ok(head) = Recording::peek(body) else { return refuse(Unfit::Garbage) };
         let Setup { road, mode, density, car, harm, weather, tires, seed } = head.setup;
-        if head.rules != RULES {
+        if head.rules != sim::rules_of(car) {
             return refuse(Unfit::Rules);
         }
         if head.helped {
@@ -479,7 +479,7 @@ impl Clerk {
         }
         let board = Board {
             solo: true,
-            rules: RULES,
+            rules: head.rules,
             road: road.index(),
             mode: mode.into(),
             density,

@@ -514,7 +514,8 @@ mod tests {
                 let before = progress(w.car.s);
                 w.step(input, &mut events);
                 input = input.spent();
-                assert!((progress(w.car.s) - before).abs() < 1.0, "{car:?} {before} {}", w.car.s);
+                // Whoever gets over to the short way late has come as far on it as others with the same meters.
+                assert!((progress(w.car.s) - before).abs() < OPEN / 2.0, "{car:?} {before} {}", w.car.s);
                 most = most.max(w.car.fall.y);
                 crashes += events.drain(..).filter(|e| matches!(e, Event::Crash)).count();
             }

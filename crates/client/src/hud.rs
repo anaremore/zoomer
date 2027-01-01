@@ -766,6 +766,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let shown = |a: &Action| match a.group() {
         _ if *a == Action::Card => putts,
         _ if game.daily.is_some() && *a == Action::Car => false,
+        _ if *a == Action::Look => bike && !putts && settings.rider_stick,
         _ if matches!(a, Action::Trick | Action::LeanBack | Action::LeanAhead) => bike && !putts,
         // Down the hill there is only the wheel and the brakes.
         _ if game.world.road.coasts() && matches!(a, Action::Gas | Action::Boost | Action::GearDown | Action::GearUp) => false,
@@ -795,7 +796,8 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
         Device::Keyboard => format!("{} Look around", mark(Look::RightMouse, "Right mouse button")),
         Device::Gamepad => {
             let right = settings.bound(device, Action::Right).iter().flatten().any(|p| matches!(p, crate::binds::Press::Axis(2 | 3, _)));
-            format!("{} Look around", mark(Look::Stick, if right { "Left stick" } else { "Right stick" }))
+            let stick = mark(Look::Stick, if right { "Left stick" } else { "Right stick" });
+            format!("{stick} {}", if bike && !putts && settings.rider_stick { "Move your weight" } else { "Look around" })
         }
         Device::Wheel => format!("{}: strength {:.0}%", wheel.unwrap_or("No wheel"), settings.wheel_strength * 100.0),
     });

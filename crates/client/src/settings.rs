@@ -276,6 +276,8 @@ pub struct Settings {
     pub lighter: bool,
     /// Pictures don't wait in line, which takes a computer with time to spare.
     pub quick: bool,
+    /// The stick of a gamepad that doesn't steer moves the rider of a bike, and not the view.
+    pub rider_stick: bool,
     /// How many pictures a second there are, in the corner.
     pub fps: bool,
     /// In golf, the start of the way the ball would take.
@@ -375,6 +377,7 @@ impl Default for Settings {
             vsync: true,
             lighter: false,
             quick: false,
+            rider_stick: true,
             fps: false,
             aim_line: true,
             wheel_strength: 0.5,
@@ -763,7 +766,7 @@ impl Settings {
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\nvoice_effects = \"{}\"\nbig_bass = {}\n\
-             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\nlighter_picture = {}\nquick_response = {}\nshow_fps = {}\naiming_line = {}\n\
+             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\nlighter_picture = {}\nquick_response = {}\nstick_moves_rider = {}\nshow_fps = {}\naiming_line = {}\n\
              wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\nlook_speed = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
@@ -810,6 +813,7 @@ impl Settings {
             self.vsync,
             self.lighter,
             self.quick,
+            self.rider_stick,
             self.fps,
             self.aim_line,
             self.wheel_strength,
@@ -953,6 +957,7 @@ impl Settings {
                 "vsync" => set(&mut s.vsync, switch),
                 "lighter_picture" => set(&mut s.lighter, switch),
                 "quick_response" => set(&mut s.quick, switch),
+                "stick_moves_rider" => set(&mut s.rider_stick, switch),
                 "show_fps" => set(&mut s.fps, switch),
                 "aiming_line" => set(&mut s.aim_line, switch),
                 "wheel_strength" => set(&mut s.wheel_strength, number),
@@ -1339,6 +1344,7 @@ mod tests {
             vsync: false,
             lighter: true,
             quick: true,
+            rider_stick: false,
             fps: true,
             aim_line: false,
             wheel_strength: 0.35,

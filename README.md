@@ -132,6 +132,7 @@ steals one and finishes in it gets to keep it.
 | Boost | Shift | RB | cross |
 | Lob the ball | Ctrl | LB | L2 |
 | Lean on a bike | K and I, or pull the mouse with its left button held | left stick, back or ahead | triangle, then gas or brake |
+| Move your weight on a bike | | right stick (hold X to look around) | |
 | Camera | Tab | Y | circle |
 | Get out, in, or steal | C | D-pad down | arrow pad up |
 | Horn | F | left stick click | R2 |

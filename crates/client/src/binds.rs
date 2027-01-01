@@ -31,6 +31,8 @@ pub enum Action {
     /// The same for whoever rather leans: a gamepad does it with the stick.
     LeanBack,
     LeanAhead,
+    /// Gives the stick that moves the rider back to the view, for as long as it is held.
+    Look,
     Camera,
     LookLeft,
     LookRight,
@@ -84,8 +86,8 @@ pub enum Group {
 }
 
 impl Action {
-    pub const ALL: [Action; 42] = [
-        Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Trick, LeanBack, LeanAhead, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
+    pub const ALL: [Action; 43] = [
+        Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Trick, LeanBack, LeanAhead, Look, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
         Door, Run, Jump, Fix, Punch, Chat, Talk, Phrase(0), Phrase(1), Phrase(2), Phrase(3), Phrase(4), Phrase(5), Again,
         Car, Bot, NewBall, Help, Softer, Stronger,
         Picture, Clip, Card, Emote,
@@ -97,7 +99,7 @@ impl Action {
 
     pub fn group(self) -> Group {
         match self {
-            Gas | Brake | Left | Right | Handbrake | Boost | Lob | GearDown | GearUp | Trick | Camera | LookLeft | LookRight
+            Gas | Brake | Left | Right | Handbrake | Boost | Lob | GearDown | GearUp | Trick | Look | Camera | LookLeft | LookRight
             | LookBack | Horn | Siren | Door => Group::Driving,
             LeanBack | LeanAhead => Group::Riding,
             Run | Jump | Fix | Punch => Group::Walking,
@@ -122,6 +124,7 @@ impl Action {
             Trick => "Bike tricks (hold)",
             LeanBack => "Lean back",
             LeanAhead => "Lean ahead",
+            Look => "Look on a bike (hold)",
             Camera => "Camera",
             LookLeft => "Look left",
             LookRight => "Look right",
@@ -167,6 +170,7 @@ impl Action {
             Trick => "trick",
             LeanBack => "lean_back",
             LeanAhead => "lean_ahead",
+            Look => "look",
             Camera => "camera",
             LookLeft => "look_left",
             LookRight => "look_right",
@@ -198,6 +202,8 @@ impl Action {
     /// Whether this device can do it.
     pub fn is_on(self, device: Device) -> bool {
         match device {
+            // Everybody else has something to look around with at any time.
+            _ if self == Look => device == Device::Gamepad,
             Device::Keyboard => true,
             _ if matches!(self, LeanBack | LeanAhead) => false,
             _ if matches!(self, Picture | Clip | Card | Emote) => true,
@@ -214,7 +220,7 @@ impl Action {
         match self {
             // These walk as well.
             Gas | Brake | Left | Right | LookLeft | LookRight | LookBack | Door | Camera => everywhere,
-            Handbrake | Boost | Lob | GearDown | GearUp | Trick | LeanBack | LeanAhead | Horn | Siren => Place { walking: false, ..everywhere },
+            Handbrake | Boost | Lob | GearDown | GearUp | Trick | LeanBack | LeanAhead | Look | Horn | Siren => Place { walking: false, ..everywhere },
             Run | Jump | Fix | Punch => Place { driving: false, ..everywhere },
             Chat | Talk | Phrase(_) => Place { alone: false, ..everywhere },
             // Also with others, at a car meet.
@@ -234,7 +240,7 @@ impl Action {
         // Who wants to can have boost and lob on the paddles while the gearbox is automatic.
         // Bikes have neither gears nor a siren.
         // The wheel of emotes leaves it to the stick to open it if somebody talks with its button.
-        let shared = |one: Action, rest: Action| one.is_gear() && matches!(rest, Boost | Lob) || one == Trick && matches!(rest, GearDown | GearUp | Siren) || (one, rest) == (Emote, Talk);
+        let shared = |one: Action, rest: Action| one.is_gear() && matches!(rest, Boost | Lob) || matches!(one, Trick | Look) && matches!(rest, GearDown | GearUp | Siren) || (one, rest) == (Emote, Talk);
         // Whoever has a stick walks with that, so there the trigger is free to run.
         let free = |one: Action, rest: Action| device == Device::Gamepad && matches!(one, Gas | Brake) && rest == Run;
         self != other
@@ -295,7 +301,7 @@ impl Action {
                 LeanBack => [key(KeyK), key(Numpad5)],
                 LeanAhead => [key(KeyI), key(Numpad8)],
                 Camera => [key(Tab), None],
-                LookLeft | LookRight => none,
+                LookLeft | LookRight | Look => none,
                 LookBack => [key(KeyZ), None],
                 Horn | Punch => [key(KeyF), None],
                 Siren => [key(KeyG), None],
@@ -326,7 +332,8 @@ impl Action {
                 Lob => [button(pad::LB), None],
                 GearUp | Trick | Punch => [button(pad::B), None],
                 Run => [axis(5, true), None],
-                GearDown | Fix => [button(pad::X), None],
+                // The thumb that holds it is the one that steers.
+                GearDown | Fix | Look => [button(pad::X), None],
                 Camera => [button(pad::Y), None],
                 Horn => [button(pad::LEFT_STICK), None],
                 Siren => [button(pad::UP), None],

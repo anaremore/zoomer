@@ -655,10 +655,14 @@ impl Choice {
         }
     }
 
+    fn class(&self) -> Class {
+        if self.bikes { Class::Bikes } else { Class::Cars }
+    }
+
     pub fn board(&self) -> Board {
         Board {
             solo: self.solo,
-            rules: sim::RULES,
+            rules: self.class().rules(),
             road: self.road.index(),
             mode: if self.race { Mode::Race } else { Mode::Golf },
             density: self.density,
@@ -669,7 +673,7 @@ impl Choice {
 
     pub fn query(&self) -> Query {
         let when = if self.week { When::Week(week_of(now())) } else { When::Always };
-        Query { board: self.board(), when, class: if self.bikes { Class::Bikes } else { Class::Cars }, me: None, friends: false }
+        Query { board: self.board(), when, class: self.class(), me: None, friends: false }
     }
 
     /// What comes after the `?` for this board. Only ever small letters, digits, `=` and `&`.
@@ -886,7 +890,7 @@ pub fn player(reports: &Reports, book: &Book, who: Who, held: Option<&[Held]>) -
         for h in held {
             let road = Road::from_index(h.board.road);
             let choice = Choice { road, race: h.board.mode == Mode::Race, ..Choice::default() };
-            let old = if h.board.rules == sim::RULES { "" } else { ", older rules" };
+            let old = if h.board.rules == h.class.rules() { "" } else { ", older rules" };
             let class = if h.class == Class::Bikes && road != Road::PuttPalace { ", motorcycles" } else { "" };
             right += &format!(
                 "<div class=ban><div>{}{}{class}{old}<small>#{} of all time, {}, {}</small></div><details class=ask><summary class=b><span class=c>Take down</span><span class=k>Keep it</span></summary>\

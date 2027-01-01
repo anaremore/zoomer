@@ -70,9 +70,29 @@ pub fn pad_axis(p: &Pad, axis: u8, up: bool) -> f32 {
 
 /// The stick that walks, and the one that looks around, which is whichever doesn't steer.
 fn sticks(p: &Pad, settings: &Settings) -> [[f32; 2]; 2] {
-    let steers = settings.bound(Device::Gamepad, Action::Right);
-    let right = steers.iter().flatten().any(|s| matches!(s, Press::Axis(2 | 3, _)));
-    if right { [p.right, p.left] } else { [p.left, p.right] }
+    if looks_left(settings) { [p.right, p.left] } else { [p.left, p.right] }
+}
+
+/// Whether the one that looks around is the left one.
+pub fn looks_left(settings: &Settings) -> bool {
+    settings.bound(Device::Gamepad, Action::Right).iter().flatten().any(|s| matches!(s, Press::Axis(2 | 3, _)))
+}
+
+/// Where a stick, to the right and down, has the weight of somebody on a bike: to the right and ahead, as `Input::walk` has
+/// it. Most of its way is for that, and only all the way ahead or back lifts a wheel.
+fn weight([aside, down]: [f32; 2]) -> (f32, f32) {
+    let share = |v: f32, all: f32| ((v.abs() - 0.12) / (all - 0.12)).clamp(0.0, 1.0) * v.signum();
+    let lifts = ((down.abs() - aside.abs().max(0.75)) / 0.22).clamp(0.0, 1.0);
+    (share(aside, 0.92), -down.signum() * (share(down, 0.65).abs() * sim::LEANS + lifts * (1.0 - sim::LEANS)))
+}
+
+/// Slower than this, in m/s, nobody has any use for their weight, and that stick looks around.
+const LEISURELY: f32 = 3.0;
+
+/// Whether the stick that else looks around moves the rider of a bike now.
+fn moves_rider(w: &sim::World, c: &Controls, settings: &Settings) -> bool {
+    let rolls = w.car.speed.abs() > LEISURELY && w.crashed <= 0.0 && w.phase != Phase::Done;
+    settings.rider_stick && w.foot.is_none() && w.car.kind.is_bike() && w.putt.is_none() && rolls && !c.holds(Action::Look)
 }
 
 /// The one that looks around, to the right and down.
@@ -547,7 +567,11 @@ pub fn read(
         // way than to the side, and more than halfway.
         let [[aside, down], _] = sticks(&c.pad, &settings);
         let lean = ((down.abs() - aside.abs().max(0.5)) / 0.5).clamp(0.0, 1.0) * -down.signum();
-        Input { walk: (0.0, (lean + c.key_lean + c.mouse_lean).clamp(-1.0, 1.0)), ..c.raw }
+        // All of that lifts a wheel, and the other stick begins with the weight alone.
+        let lean = (lean + c.key_lean + c.mouse_lean).clamp(-1.0, 1.0);
+        let lean = if lean == 0.0 { 0.0 } else { lean * (1.0 - sim::LEANS) + sim::LEANS * lean.signum() };
+        let (aside, ahead) = if moves_rider(&game.world, c, &settings) && !c.picking { weight(looking(&c.pad, &settings)) } else { (0.0, 0.0) };
+        Input { walk: (aside, if lean.abs() > ahead.abs() { lean } else { ahead }), ..c.raw }
     } else {
         c.raw
     };
@@ -569,7 +593,7 @@ pub fn read(
     c.before.clone_from(&c.wheel.buttons);
 }
 
-/// Drag with the right mouse button to look around the car, tilt the stick that doesn't steer, or hold
+/// Drag with the right mouse button to look around the car, tilt the stick that doesn't steer (see `moves_rider`), or hold
 /// a button to look left, right or back. The view returns by itself while driving.
 pub fn look_around(
     mouse: Res<ButtonInput<MouseButton>>,
@@ -620,7 +644,7 @@ pub fn look_around(
     let looks = |a: Action| !game.hands_off && c.holds(a);
     let side = f32::from(looks(Action::LookRight)) - f32::from(looks(Action::LookLeft));
     let way = if looks(Action::LookBack) { Some(PI - side * 0.8) } else { (side != 0.0).then_some(side * 1.4) };
-    let tilt = if game.hands_off || c.picking { Vec2::ZERO } else { Vec2::from(sticks(&c.pad, &settings)[1].map(stick)) };
+    let tilt = if game.hands_off || c.picking || moves_rider(&game.world, &c, &settings) { Vec2::ZERO } else { Vec2::from(sticks(&c.pad, &settings)[1].map(stick)) };
     c.settled += dt;
     let fast = settings.look_speed;
     let moved = if c.picking { Vec2::ZERO } else { moved.delta * fast };
@@ -844,6 +868,17 @@ fn effect(game: &Game, input: &Input, settings: &Settings, bass: f32) -> Effect 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stick_moves_the_rider_before_it_lifts_a_wheel() {
+        assert_eq!(weight([0.05, -0.08]), (0.0, 0.0));
+        let (aside, ahead) = weight([1.0, 0.0]);
+        assert!(aside == 1.0 && ahead == 0.0);
+        // Into a corner of the stick: all of the weight, and both wheels stay down.
+        let (aside, ahead) = weight([0.72, 0.72]);
+        assert!(aside > 0.7 && ahead == -sim::LEANS, "{aside} {ahead}");
+        assert!(weight([0.0, -0.5]).1 < sim::LEANS && weight([0.0, -1.0]).1 == 1.0 && weight([0.1, 1.0]).1 == -1.0);
+    }
 
     #[test]
     fn what_is_pressed_in_another_program_does_nothing_here() {

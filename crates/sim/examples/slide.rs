@@ -1,13 +1,31 @@
-//! What the dirt bike does in one turn to the right on dirt, ridden in different ways:
-//! `cargo run --release -p sim --example slide -- [trace|oval]`
+//! What a bike does in one turn to the right on dirt, or on a road, ridden in different ways:
+//! `cargo run --release -p sim --example slide -- [trace|oval] [Scooter|Cruiser|Rocket|DirtBike] [road] [in|out|ahead|back]`
 
 use sim::{CarKind, DT, Event, Help, Input, Mode, Phase, Road, World};
+
+fn says(word: &str) -> bool {
+    std::env::args().any(|a| a == word)
+}
+
+fn kind() -> CarKind {
+    CarKind::EVERY.into_iter().find(|k| k.is_bike() && says(&format!("{k:?}"))).unwrap_or(CarKind::DirtBike)
+}
+
+fn road() -> Road {
+    if says("road") { Road::LongDrive } else { Road::DivotDowns }
+}
+
+/// Where the rider has their weight.
+fn weight() -> (f32, f32) {
+    let one = |plus: &str, minus: &str| f32::from(says(plus)) - f32::from(says(minus));
+    (one("in", "out"), one("ahead", "back") * sim::LEANS)
+}
 
 /// Round the oval with the back hanging out, on this line in the turns and at most this fast before them. Says how
 /// long the laps were, how far it slid at most and on average in the turns, and how often it hit something.
 fn oval(help: Help, line: f32, enter: f32, much: f32, backs: bool, trace: bool) {
-    let road = Road::DivotDowns;
-    let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(road).with_car(CarKind::DirtBike);
+    let road = road();
+    let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(road).with_car(kind());
     let (mut events, mut laps, mut last, mut hits, mut most, mut slid, mut turns) = (Vec::new(), Vec::new(), 0.0, 0, 0.0_f32, 0.0, 0.0_f32);
     while w.phase != Phase::Done && w.clock < 150.0 {
         let c = &w.car;
@@ -70,7 +88,7 @@ fn main() {
         for from in [12.0, 18.0, 26.0] {
             println!("{help:?} at {from} m/s");
             for (name, brakes, (gas, much), up) in ways {
-                let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(Road::DivotDowns).with_car(CarKind::DirtBike);
+                let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(road()).with_car(kind());
                 w.phase = Phase::Playing;
                 (w.car.x, w.car.s, w.car.speed, w.boost) = (0.0, 60.0, from, 0.0);
                 let (mut x, mut z, mut turned, mut nose, mut most, mut events) = (0.0_f32, 0.0_f32, 0.0_f32, None, 0.0_f32, Vec::new());
@@ -78,7 +96,7 @@ fn main() {
                 for i in 0..(4.0 / DT) as usize {
                     let t = i as f32 * DT;
                     let steer = if w.car.heading() > up || nose.is_some() && up < 9.0 { 0.0 } else { 1.0 };
-                    let input = Input { steer, throttle: if t >= gas { much } else { 0.0 }, handbrake: (brakes.0..brakes.1).contains(&t), help, ..Input::default() };
+                    let input = Input { steer, throttle: if t >= gas { much } else { 0.0 }, handbrake: (brakes.0..brakes.1).contains(&t), help, walk: weight(), ..Input::default() };
                     let yaw = w.car.yaw;
                     w.step(input, &mut events);
                     let step = w.car.yaw - yaw;

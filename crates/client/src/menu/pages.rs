@@ -2818,6 +2818,8 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         ],
     );
     let label = |t: &str| medium(t, 20.0, CREAM);
+    // With both plugged in there is so much to set that there is no room to explain it, or to say what they are.
+    let both = v.wheel.device.is_some() && v.pad.is_some();
     let mut live = column(6.0).fill(INK.with_alpha(0.6)).kids([
         line(12.0).kids([
             label("Steering"),
@@ -2829,9 +2831,11 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
             label("Brake"),
             bar(130.0, vec![filling(Live::Brake)]),
         ]),
-        // In one line: with a steering wheel there is no room for two.
-        line(12.0).kids([medium(wheel, 20.0, DIM).wrap(610.0), spring(), medium("", 20.0, CREAM).spot(Spot::Live(Live::Buttons))]),
     ]);
+    if !both {
+        // In one line: with a steering wheel there is no room for two.
+        live = live.kids([line(12.0).kids([medium(wheel, 20.0, DIM).wrap(610.0), spring(), medium("", 20.0, CREAM).spot(Spot::Live(Live::Buttons))])]);
+    }
     live.node.padding = UiRect::axes(px(16), px(8));
     let mut all = if v.wheel.device.is_some() {
         vec![
@@ -2846,13 +2850,21 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
     all.extend([
         knob(Knob::Vibration, "Controller vibration"),
         knob(Knob::LookSpeed, "Look around speed"),
+    ]);
+    if v.pad.is_some() {
+        let what = if crate::input::looks_left(v.settings) { "Left stick on bikes" } else { "Right stick on bikes" };
+        all.push(rows.choice(Id::RiderStick, what, if v.settings.rider_stick { "Moves the rider" } else { "Looks around" }));
+    }
+    all.extend([
         gearbox(v.settings, rows),
         rows.choice(Id::Handling, "Steering and stability", match v.settings.handling {
             Help::Relaxed => "Relaxed",
             Help::Normal => "Normal",
             Help::Sim => "Sim",
         }),
-        medium(
+    ]);
+    if !both {
+        all.push(medium(
             match v.settings.handling {
                 Help::Relaxed if v.rides => "You never fall by yourself. Counts once the bike stands.",
                 Help::Normal if v.rides => "You fall if you overdo it. Counts once the bike stands.",
@@ -2864,10 +2876,9 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
             20.0,
             DIM,
         )
-        .inset(),
-        space(4.0),
-        live,
-    ]);
+        .inset());
+    }
+    all.extend([space(4.0), live]);
     all
 }
 

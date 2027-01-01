@@ -45,7 +45,7 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 
 - `crates/sim`: game rules, with no rendering. Tuning values are at the top.
   Rounds must go the same way on every computer, to the last bit, so use `exact.rs` instead
-  of the standard sine and the like. After changing the rules or a course, raise `RULES`
+  of the standard sine and the like. After changing the rules or a course, raise `RULES` (or `BIKE_RULES`, if only motorcycles ride differently)
   and run `BLESS=1 cargo test --release -p sim same_on_every_computer`. Without `BLESS`
   this checks a computer against the others.
   The numbers of every car are in `garage.rs`, and what all cars share is at the top of `car.rs`.

@@ -178,7 +178,8 @@ fn among(class: Class) -> String {
     format!("car {}IN ({})", if class == Class::Bikes { "" } else { "NOT " }, bikes.join(", "))
 }
 
-const THIS_RULES: i64 = (sim::RULES as i64) << 24;
+/// The first board of the rules of today, for cars and for motorcycles.
+const THIS_RULES: [i64; 2] = [(sim::RULES as i64) << 24, (sim::BIKE_RULES as i64) << 24];
 
 /// So many steps of a trace there are in each second. Between fewer the way from one to the next is not straight enough.
 pub const MARKS: u32 = 4;
@@ -559,16 +560,17 @@ impl Store {
             [now.saturating_sub(REGRET) as i64],
         )?;
         // Of weeks that are over, only what is somebody's best of all time.
+        let (cars, bikes) = (among(Class::Cars), among(Class::Bikes));
         old.execute(
-            "DELETE FROM runs WHERE (week < ?1 OR board < ?2) AND EXISTS (
+            &format!("DELETE FROM runs WHERE (week < ?1 OR board < ?2 AND {cars} OR board < ?3 AND {bikes}) AND EXISTS (
                  SELECT 1 FROM runs b WHERE b.player = runs.player AND b.board = runs.board AND b.car = runs.car
-                     AND (b.score, b.number) < (runs.score, runs.number))",
-            params![week.saturating_sub(WEEKS), THIS_RULES],
+                     AND (b.score, b.number) < (runs.score, runs.number))"),
+            params![week.saturating_sub(WEEKS), THIS_RULES[0], THIS_RULES[1]],
         )?;
         let boards: Vec<i64> = old.prepare("SELECT DISTINCT board FROM runs")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         for board in boards {
-            let (before, most) = if board < THIS_RULES { (u32::MAX, KEEP_PAST) } else { (week.saturating_sub(WEEKS), KEEP_OLD) };
             for class in Class::BOTH {
+                let (before, most) = if rules(board) < class.rules() { (u32::MAX, KEEP_PAST) } else { (week.saturating_sub(WEEKS), KEEP_OLD) };
                 old.execute(
                     &format!(
                         "DELETE FROM runs WHERE number IN (SELECT number FROM runs WHERE board = ?1 AND week < ?2 AND {} ORDER BY score, number LIMIT -1 OFFSET ?3)",

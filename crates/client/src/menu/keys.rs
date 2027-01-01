@@ -216,7 +216,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
                 "If five quick boosts make Windows ask about Sticky Keys, say no there, or give Boost another key."
             }
             Device::Keyboard => &format!("{} Look around. {} always opens the chat too.", mark(Look::RightMouse, "Right mouse button"), key("Enter")),
-            Device::Gamepad => "The stick that doesn't steer looks around.",
+            Device::Gamepad => "The stick that doesn't steer looks around, or moves you on a bike.",
             Device::Wheel if v.settings.manual => "Paddles always shift.",
             Device::Wheel => "Paddles always shift. The automatic gearbox takes over again after five seconds.",
         };

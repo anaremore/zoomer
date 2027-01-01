@@ -78,7 +78,7 @@ async fn mini_golf_cut_up_and_downhill_count() {
         let verdict = visit.hand_in(player.sign_recording(&round).unwrap(), card.clone()).await;
         assert_eq!(matches!(verdict, Verdict::Counts { best: true, week: Some((1, 1)), .. }), counts, "{setup:?} {verdict:?}");
         if counts {
-            let board = Board { solo: true, rules: RULES, road: setup.road.index(), mode: setup.mode.into(), density: setup.density, damage: setup.harm.index(), weather: 0 };
+            let board = Board { solo: true, rules: sim::rules_of(setup.car), road: setup.road.index(), mode: setup.mode.into(), density: setup.density, damage: setup.harm.index(), weather: 0 };
             let class = Class::of(setup.car.index());
             let Some(Reply::Board(mut found)) = visit.ask(Ask::Board(Query { board, when: When::Always, class, me: None, friends: false }, vec![])).await else { panic!("no board") };
             let row = found.rows.remove(0);
@@ -146,7 +146,7 @@ fn card(name: &str, shown: Shown, at: u64) -> Card {
 }
 
 fn board(solo: bool) -> Board {
-    Board { solo, rules: RULES, road: 0, mode: Mode::Race, density: 0, damage: 1, weather: 0 }
+    Board { solo, rules: sim::RULES, road: 0, mode: Mode::Race, density: 0, damage: 1, weather: 0 }
 }
 
 fn run(player: u8, seconds: u32, week: u32) -> Run {
@@ -267,6 +267,7 @@ fn motorcycles_and_cars_are_ranked_apart() {
     let rides = |player: u16, seconds, car: CarKind| {
         let mut run = run(1, seconds, 500);
         (run.player, run.car) = (Id([[1; 32], digest_of(&[&player.to_le_bytes()])][usize::from(player != 1)]), car.index());
+        run.board.rules = sim::rules_of(car);
         run
     };
     let counts = |rank, of| Added::Counts { best: true, week: Some((rank, of)), always: Some((rank, of)) };
@@ -281,8 +282,8 @@ fn motorcycles_and_cars_are_ranked_apart() {
         if clean {
             store.clean(identity::boards::end_of(530)).unwrap();
         }
-        let mine = |class, friends| {
-            let l = store.listing(&Query { board: board(false), when: When::Always, class, me: Some([1; 32]), friends }, &[]).unwrap();
+        let mine = |class: Class, friends| {
+            let l = store.listing(&Query { board: Board { rules: class.rules(), ..board(false) }, when: When::Always, class, me: Some([1; 32]), friends }, &[]).unwrap();
             assert!(l.rows.iter().all(|r| class.has(r.car)));
             l.you.map(|you| (you.rank, l.total, you.car))
         };

@@ -37,6 +37,8 @@ const DROPPED: f32 = 2.6;
 const LET_GO: f32 = 0.3;
 /// How close to level the rider gets it level again without turning it on purpose, in radians.
 const NEARLY: f32 = 0.9;
+/// How far across it may come down with nobody to help, in radians.
+const ACROSS: f32 = 0.42;
 /// Nobody wants the nose further down or up than this to land, in radians.
 const NOSE: (f32, f32) = (-0.2, 0.35);
 
@@ -157,7 +159,7 @@ impl Car {
     }
 
     /// Seconds until it is down again, if the ground goes on as it does.
-    fn aloft(&self, road: Road, b: &Body) -> f32 {
+    pub(crate) fn aloft(&self, road: Road, b: &Body) -> f32 {
         let weight = (road.gravity(b.s) + road.crest(b.s) * b.vs * b.vs).max(2.0);
         let mut left = 0.0;
         for _ in 0..3 {
@@ -170,7 +172,7 @@ impl Car {
     /// One step in the air for a bike that was balanced like this. Without the button the rider has the nose where the
     /// bike is going. With it they turn it over, and how far is their own business.
     pub(crate) fn soar(&mut self, was: Balance, input: &Input, road: Road, body: &Body, dt: f32) {
-        let mut b = Self::glide(was, input.steer, dt);
+        let mut b = Self::glide(was, input, dt);
         if !b.flying {
             (b.flying, b.stunt, b.thrown, b.turned) = (true, false, false, 0.0);
             b.pitch = wrap(b.pitch + b.steep);
@@ -231,7 +233,8 @@ impl Car {
             b.pitch = off.clamp(-nose, back);
         } else {
             b.pitch = off;
-            b.lost = off > back || off < -nose;
+            // Nor does anybody save a landing that is this far across where it goes, without any help.
+            b.lost = off > back || off < -nose || help == Help::Sim && self.drift.abs() > ACROSS;
         }
         // The springs have most of it.
         b.pitching = -b.pitch * 4.0;

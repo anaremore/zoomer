@@ -18,7 +18,7 @@ use identity::{
     digest_of,
 };
 use protocol::{Board, Class, Desk, Listing, Place, Query, Row, Token, Unfit, Verdict, When, clean_name};
-use sim::{CarKind, Harm, Mode, RULES, Recording, Road, Weather};
+use sim::{CarKind, Harm, Mode, Recording, Road, Weather};
 
 use crate::{
     Game,
@@ -349,7 +349,7 @@ impl Boards {
         let c = self.choice.plain();
         let board = Board {
             solo: c.solo,
-            rules: RULES,
+            rules: c.class.rules(),
             road: c.road.index(),
             mode: c.mode.into(),
             density: c.density as u8,
@@ -689,7 +689,7 @@ impl Boards {
         let s = recording.setup;
         let board = Board {
             solo: true,
-            rules: RULES,
+            rules: recording.rules,
             road: s.road.index(),
             mode: s.mode.into(),
             density: s.density,
@@ -705,7 +705,7 @@ impl Boards {
         let name = format!(
             "{:05}-{:03}-{}{}{}{}{}-{:02}.round",
             week.number,
-            RULES,
+            board.rules,
             s.road.index(),
             u8::from(s.mode == Mode::Race),
             s.density,
@@ -914,7 +914,7 @@ pub fn run(
         if let News::Round(round) = news {
             let who = b.fetching.take();
             let drives = b.drives.take();
-            let whole = round.filter(|r| r.rules == RULES && r.go == r.setup.starts());
+            let whole = round.filter(|r| r.rules == sim::rules_of(r.setup.car) && r.go == r.setup.starts());
             match whole.zip(who) {
                 Some((round, who)) if *screen.get() == Screen::Records => {
                     if let Some(car) = drives {
@@ -1008,7 +1008,7 @@ pub fn run(
         Some((s, car, r)) if b.ranked.is_none() => {
             let board = Board {
                 solo: false,
-                rules: RULES,
+                rules: sim::rules_of(car),
                 road: s.road.index(),
                 mode: s.mode.into(),
                 density: s.density as u8,

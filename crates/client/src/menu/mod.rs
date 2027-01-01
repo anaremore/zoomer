@@ -190,6 +190,7 @@ pub enum Id {
     Fps,
     AimLine,
     Lighter,
+    RiderStick,
     Quick,
     Motion,
     Units,
@@ -1732,6 +1733,7 @@ impl Ctx<'_> {
             Id::Fps => self.settings.fps ^= true,
             Id::AimLine => self.settings.aim_line ^= true,
             Id::Lighter => self.settings.lighter ^= true,
+            Id::RiderStick => self.settings.rider_stick ^= true,
             Id::Quick => self.settings.quick ^= true,
             Id::Units => {
                 self.settings.units = match self.settings.units {

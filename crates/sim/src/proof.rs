@@ -9,7 +9,8 @@
 //!     ROUND=<number> FROM=<step> cargo test --release -p sim trace -- --ignored --nocapture
 //!
 //! When the rules or a course were changed on purpose, it fails everywhere. Then raise
-//! `RULES` in `record.rs`, which starts new leaderboards, and write a new file with
+//! `RULES` in `record.rs`, which starts new leaderboards, and write a new file with the line
+//! below. Motorcycles have `BIKE_RULES`. If only those were raised, no round of a car may change.
 //!
 //!     BLESS=1 cargo test --release -p sim same_on_every_computer
 
@@ -376,18 +377,22 @@ fn same_on_every_computer() {
     let rounds = rounds();
     let mut lines = bot::in_parallel(&rounds, |r| line(*r));
     lines.extend(bot::in_parallel(&(0..5).collect::<Vec<usize>>(), |n| chase_line(*n)));
-    let text = format!("rules {RULES}\n{}{}\n", functions(), lines.join("\n"));
+    let text = format!("rules {RULES} {BIKE_RULES}\n{}{}\n", functions(), lines.join("\n"));
     let expected = EXPECTED.replace('\r', "");
     if std::env::var_os("BLESS").is_some() {
-        let new = expected.lines().next() != text.lines().next();
+        let rules = |text: &str| text.lines().next().unwrap_or_default().split(' ').skip(1).map(str::to_owned).collect::<Vec<_>>();
+        let (ours, theirs) = (rules(&text), rules(&expected));
+        let new = ours[0] != theirs[0];
+        let bikes = ours.get(1) != theirs.get(1);
         // Another course at the end changes no round there was.
         let hidden = |l: &&str| {
-            NEW.iter().any(|r| l.starts_with(&format!("{r:?}")))
+            NEW.iter().any(|r| l.starts_with(&format!("{r:?}"))) || l.starts_with("rules ")
+                || bikes && CarKind::GARAGE.iter().any(|c| c.is_bike() && l.contains(&format!("-{c:?}-")))
         };
         // Neither does another car, with rounds of its own at the end.
         let new = new || text.starts_with(expected.trim_end());
         let new = new || text.lines().filter(|l| !hidden(l)).eq(expected.lines().filter(|l| !hidden(l)));
-        assert!(new || expected == text, "the rules changed: raise RULES in record.rs first");
+        assert!(new || expected == text, "the rules changed: raise RULES or BIKE_RULES in record.rs first");
         std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/proof.txt"), &text).unwrap();
         return;
     }

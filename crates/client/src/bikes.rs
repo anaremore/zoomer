@@ -101,11 +101,13 @@ pub struct Stance {
     pub steered: f32,
     /// Both wheels are in the air.
     pub flying: bool,
+    /// Where the rider has their weight, to the right and ahead, -1..1.
+    pub weight: (f32, f32),
 }
 
 impl Stance {
     /// Waiting, with a foot on the ground.
-    pub const PARKED: Self = Self { lean: 0.0, pitch: 0.0, foot: 1.0, tuck: 0.0, steered: 0.0, flying: false };
+    pub const PARKED: Self = Self { lean: 0.0, pitch: 0.0, foot: 1.0, tuck: 0.0, steered: 0.0, flying: false, weight: (0.0, 0.0) };
 
     pub fn of(car: &Car) -> Self {
         let b = car.balance();
@@ -114,7 +116,7 @@ impl Stance {
         let foot = 1.0 - ease(0.8, 2.6);
         // Sits up into the wind to brake.
         let tuck = ease(18.0, 45.0) * (1.0 + car.pull.0 / 8.0).clamp(0.0, 1.0);
-        Self { lean: b.lean - 0.11 * foot, pitch: b.pitch, foot, tuck, steered: car.steered, flying: b.flying }
+        Self { lean: b.lean - 0.11 * foot, pitch: b.pitch, foot, tuck, steered: car.steered, flying: b.flying, weight: b.weight }
     }
 
     /// Leans it over the line between its tires, and tips it around the axle of one of them, as the tire is round and
@@ -233,16 +235,19 @@ pub fn rides(kind: CarKind, frame: &Frame, toes: f32, stance: &Stance) -> Pose {
     let curled = if stance.flying { ease((stance.pitch.abs() - 0.35) / 0.8) } else { 0.0 };
     // And over the back wheel to hold it down there.
     let behind = ease(-stance.pitch / 0.5) * (1.0 - curled);
-    pose.hips = Vec3::new(stance.lean * 0.05, 0.05 * behind, tuck * 0.07 + 0.16 * behind);
+    // Their own weight is how far they hang off one side, and how far ahead they sit.
+    let free = (1.0 - behind.max(curled)) * (1.0 - stance.foot);
+    let (aside, ahead) = (stance.weight.0 * free, stance.weight.1 * free);
+    pose.hips = Vec3::new(stance.lean * 0.05 + aside * 0.11, 0.05 * behind + 0.02 * aside.abs(), tuck * 0.07 + 0.16 * behind - ahead * 0.09);
     // Hangs in a little further than the bike does, but looks at the road with level eyes.
     let grips = [-1.0, 1.0].map(|side| {
         from_bike.transform_point3(steer(kind, stance.steered).transform_point(grip(kind, side)))
     });
-    let mut forward = 0.10 + make.leans + tuck * (0.62 - make.leans * 0.4) + stance.pitch.clamp(0.0, 0.9) * 0.6 * (1.0 - curled) + 0.45 * curled;
+    let mut forward = 0.10 + make.leans + tuck * (0.62 - make.leans * 0.4) + stance.pitch.clamp(0.0, 0.9) * 0.6 * (1.0 - curled) + 0.45 * curled + ahead * 0.16;
     // And as far forward as it takes to get hold of both ends of the handlebars.
     let arms = (frame.arm + frame.forearm + 0.05) * 0.97;
     for _ in 0..16 {
-        pose.turn(Joint::Torso, Quat::from_rotation_z(-stance.lean * 0.14) * Quat::from_rotation_x(-forward));
+        pose.turn(Joint::Torso, Quat::from_rotation_z(-stance.lean * 0.14 - aside * 0.20) * Quat::from_rotation_x(-forward));
         let places = pose.places(frame);
         let far = |joint: Joint, to: Vec3| places[joint as usize].translation.distance(to);
         if far(Joint::ArmL, grips[0]).max(far(Joint::ArmR, grips[1])) < arms {
@@ -253,7 +258,7 @@ pub fn rides(kind: CarKind, frame: &Frame, toes: f32, stance: &Stance) -> Pose {
     let turn = (stance.lean * 0.35 + stance.steered * 0.4).clamp(-0.5, 0.5);
     pose.turn(
         Joint::Head,
-        Quat::from_rotation_x(forward * 0.85) * Quat::from_rotation_y(-turn) * Quat::from_rotation_z(stance.lean * 0.55),
+        Quat::from_rotation_x(forward * 0.85) * Quat::from_rotation_y(-turn) * Quat::from_rotation_z(stance.lean * 0.55 + aside * 0.16),
     );
     // Who comes in flippers has to turn them out, past the shield of the scooter.
     let out = 0.12 + if kind == CarKind::Scooter { (toes - 0.23).max(0.0) * 3.4 } else { 0.0 };

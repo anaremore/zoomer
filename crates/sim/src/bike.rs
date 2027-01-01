@@ -6,9 +6,12 @@
 //! The tires hold only so much of that, less while braking, and beyond it they slide and
 //! then the bike lies down. Braking hard lifts the back wheel, and power the front one.
 //!
-//! On dirt a tire with teeth still pulls while it slides, so the back can hang out. The back brake
-//! swings it round, the gas holds it there and pushes the bike along where its nose points, and
-//! without either it comes back in line: see `Dirt`.
+//! The back can hang out. The back brake swings it round, the gas holds it there, and without either
+//! it comes back in line. On dirt the gas alone is enough to begin with: see `Slides`.
+//!
+//! And the rider weighs something. Over to the inside it tips in quicker and turns a little tighter,
+//! over to the outside the bike lies down below them and the back tire digs in, ahead the front one
+//! holds more and back the rear one: see `Balance::weight`. Whoever leaves that alone loses nothing.
 //!
 //! What differs from bike to bike is in `Cycle`, next to the rest of its `CarSpec`.
 
@@ -35,8 +38,22 @@ pub struct Cycle {
     pub knobs: f32,
     /// How far its springs go, 0..1. They throw it off a ramp, and swallow the landing.
     pub springy: f32,
+    /// How it slides.
+    pub swing: Swing,
     /// What it does for whoever wants to show off.
     pub stunt: Stunt,
+}
+
+/// How the back of a bike comes round.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swing {
+    /// The share of the most that is possible, see `Slides::hangs`, on soft ground and on a road.
+    pub soft: f32,
+    pub road: f32,
+    /// How much of a slide the gas holds: nothing with an engine that is too weak for that, and 1 for all of it.
+    pub holds: f32,
+    /// How quickly it comes round and back, rad/s for every radian.
+    pub quick: f32,
 }
 
 /// How a bike is balanced.
@@ -57,6 +74,8 @@ pub struct Balance {
     pub stunt: bool,
     /// Neither wheel is on the ground.
     pub flying: bool,
+    /// Where the rider has their weight, to the right and ahead, -1..1. Zero is where it is best if one doesn't think about it.
+    pub weight: (f32, f32),
     /// How steep the ground was below it, the last time it was on any.
     pub(crate) steep: f32,
     /// How far it has turned over in the air since then, and whether the rider wanted that.
@@ -103,17 +122,36 @@ struct Aid {
 }
 pub(crate) const OVER: f32 = 0.95;
 
-/// What a bike with teeth does on dirt.
-struct Dirt {
+/// What a bike does on this ground with its back wheel sliding.
+struct Slides {
     /// Instead of `Aid::rear`: that much of its grip the gas may ask the back tire for.
     rear: f32,
     /// How far the back hangs out at most with the gas on, in radians.
     hangs: f32,
+    /// The ground gives way, so that a tire which slides still digs into it.
+    soft: bool,
+    /// How far all of a spinning back wheel swings it round, in radians.
+    spins: f32,
+    /// What a sliding back wheel takes from the grip to the side.
+    costs: f32,
+    /// What going sideways takes from the speed, as a share of the grip. On a road it is for show, and never the quicker way.
+    scrubs: f32,
 }
-/// How far all of a spinning back wheel and a locked one swing it round, in radians.
-const SWINGS: (f32, f32) = (1.50, 0.72);
-/// How quickly it gets there, rad/s for every radian.
-const ROUND: f32 = 5.0;
+/// How far a locked back wheel swings it round, in radians.
+const LOCKS: f32 = 0.72;
+/// On a road the gas holds a slide that is at least this far round, in radians, and doesn't begin one.
+const HELD: f32 = 0.10;
+
+/// How quickly a rider moves over, 1/s.
+const MOVES: f32 = 7.0;
+/// All of their weight on the inside is worth this much of the lean that a turn takes, and on the outside the turn takes so much more.
+const SHIFTS: (f32, f32) = (0.10, 0.20);
+/// How much tighter it turns with all of it on the inside, and ahead.
+const TIGHTER: (f32, f32) = (0.07, 0.04);
+/// Of the grip, what moves from one tire to the other with it.
+const LOADS: f32 = 0.07;
+/// What the back tire gains with it on the outside, on soft ground and on a road.
+const DIGS_IN: (f32, f32) = (0.10, 0.03);
 
 impl Help {
     fn aid(self) -> Aid {
@@ -125,15 +163,22 @@ impl Help {
     }
 }
 
-impl Dirt {
-    /// None on anything that is no dirt, or without teeth.
-    fn of(cycle: &Cycle, ground: Ground, help: Help) -> Option<Self> {
-        let dirt = cycle.knobs > 0.0 && matches!(ground, Ground::Packed | Ground::Loose);
-        dirt.then_some(match help {
-            Help::Relaxed => Dirt { rear: 1.20, hangs: 0.35 },
-            Help::Normal => Dirt { rear: 1.60, hangs: 0.62 },
-            Help::Sim => Dirt { rear: f32::MAX, hangs: 0.80 },
-        })
+impl Slides {
+    fn of(cycle: &Cycle, ground: Ground, help: Help, drift: f32) -> Self {
+        let (rear, hangs) = match help {
+            Help::Relaxed => (1.20, 0.35),
+            Help::Normal => (1.60, 0.62),
+            Help::Sim => (f32::MAX, 0.80),
+        };
+        if matches!(ground, Ground::Road | Ground::Planks) {
+            // There it takes the brake to begin with. Then the gas may ask for more.
+            let begun = ((drift.abs() - HELD) / HELD).clamp(0.0, 1.0);
+            let aid = help.aid().rear;
+            let rear = if aid < 9.0 { aid + (rear - aid) * 0.5 * begun } else { aid };
+            Slides { rear, hangs: hangs * cycle.swing.road, soft: false, spins: 0.67, costs: 0.35, scrubs: 0.40 }
+        } else {
+            Slides { rear, hangs: hangs * cycle.swing.soft, soft: true, spins: 1.50, costs: 0.20 - 0.10 * cycle.knobs, scrubs: 0.0 }
+        }
     }
 }
 
@@ -243,30 +288,48 @@ impl Car {
         (self.misfiring, self.slipping) = (limp.misfire, limp.slip);
         let (gas, brake) = if road.coasts() { (0.0, input.brake.clamp(0.0, 1.0)) } else { self.twist(input, forward, dt) };
         let ground = road.under(self.x, self.s, spec.half_width);
-        let dirt = Dirt::of(&cycle, ground, input.help);
-        if let Some(dirt) = &dirt {
-            aid.rear = dirt.rear;
+        // Nobody shows off on the putting course.
+        let tame = road == Road::PuttPalace;
+        let (aside, ahead) = if tame { (0.0, 0.0) } else { input.weight() };
+        let moves = (MOVES * dt).min(1.0);
+        b.weight = (b.weight.0 + (aside - b.weight.0) * moves, b.weight.1 + (ahead - b.weight.1) * moves);
+        let (aside, ahead) = b.weight;
+        let bars = bars(&input);
+        // 1 with all of it on the inside of the turn, and below zero on the outside.
+        let inside = aside * (b.lean * 3.0 + bars).clamp(-1.0, 1.0);
+        let outside = (-inside).max(0.0);
+        let mut slides = (!tame).then(|| Slides::of(&cycle, ground, input.help, self.drift));
+        if let Some(slides) = &mut slides {
+            slides.hangs *= 1.0 + 0.25 * outside;
+            aid.rear = slides.rear;
         }
+        let soft = slides.as_ref().is_some_and(|s| s.soft);
         // One flat tire of two is worse than one of four.
         let hold = spec.grip * spec.grip_on(ground);
         let (front, rear) = (hold * limp.front.squared(), hold * limp.rear.squared() * spec.balance);
+        let digs_in = if soft { DIGS_IN.0 } else { DIGS_IN.1 } * outside;
+        let (front, rear) = (front * (1.0 + LOADS * ahead), rear * (1.0 - LOADS * ahead + digs_in));
 
         // ------------------------------------------------------------ Lean
-        let bars = bars(&input);
-        // Nobody shows off on the putting course.
-        let (lifts, leans) = if road == Road::PuttPalace { (false, 0.0) } else { (input.trick, input.leans()) };
+        let (lifts, leans) = if tame { (false, 0.0) } else { (input.trick, input.leans()) };
         b.stunt = lifts || leans != 0.0 || b.stunt && b.pitch != 0.0;
-        // On `Relaxed` they feel what is under the wheels, and everybody else has to look.
-        let feels = if input.help == Help::Relaxed { spec.grip_on(ground) * limp.front.squared() } else { 1.0 };
+        // On `Relaxed` they feel what is under the wheels, and everybody else has to look. Where all of it is dirt, only
+        // those without any help do.
+        let dirt = matches!(ground, Ground::Packed | Ground::Loose);
+        let feels = if input.help == Help::Relaxed || dirt && input.help == Help::Normal { spec.grip_on(ground) * limp.front.squared() } else { 1.0 };
         let most = cycle.most(&spec, forward, &input) * feels;
         let asked = bars * most * f32::from(forward > 0.0) + self.damage.bend(harm) * (pace / 12.0).min(1.0);
-        let to = Cycle::lean_for(asked);
+        // The weight alone gets it to go somewhere too, only not far, and the handlebars have the last word.
+        let asked = asked * (1.0 + TIGHTER.0 * inside.max(0.0) + TIGHTER.1 * ahead.max(0.0)) + aside * 0.10 * most * (1.0 - bars.abs()) * f32::from(forward > 0.0);
+        // Less of a lean for the same turn with the rider on the inside, and more with them on the outside.
+        let shifts = 1.0 + SHIFTS.0 * inside.max(0.0) - SHIFTS.1 * outside;
+        let to = Cycle::lean_for(asked / shifts);
         // A wheel in the air does nothing to hold it up or to turn it.
-        let quick = cycle.quick(pace) * (1.0 - b.pitch.abs().min(0.6));
+        let quick = cycle.quick(pace) * (1.0 - b.pitch.abs().min(0.6)) * (1.0 + 0.30 * aside * ((to - b.lean) / 0.2).clamp(-1.0, 1.0));
         b.tipping += ((to + LOW * b.slide * b.lean.sign() - b.lean) * quick - b.tipping * 2.0 * SETTLES) * quick * dt;
         b.lean = (b.lean + b.tipping * dt).clamp(-1.25, 1.25);
         // Lying lower in a slide turns nobody any sharper.
-        let pull = Cycle::pull_of(b.lean - LOW * b.slide * b.lean.sign());
+        let pull = Cycle::pull_of(b.lean - LOW * b.slide * b.lean.sign()) * shifts;
         // Slowly the front wheel does it, and quickly the lean.
         let slowly = 1.0 - ((pace - BARS.0) / (BARS.1 - BARS.0)).clamp(0.0, 1.0);
         let points = bars * (cycle.base * hold / forward.squared().max(1.0)).arctangent().min(LOCK) * limp.lock;
@@ -274,7 +337,7 @@ impl Car {
         // To tip it to one side the handlebars go to the other first.
         let shown = points * slowly + (cycle.base * leaning / pace.max(BARS.0) - b.tipping * 0.045) * (1.0 - slowly);
         // And into the slide, with the back hanging out.
-        let shown = shown - if dirt.is_some() { self.drift.clamp(-0.6, 0.6) * (1.0 - slowly) } else { 0.0 };
+        let shown = shown - if tame { 0.0 } else { self.drift.clamp(-0.6, 0.6) * (1.0 - slowly) };
         self.steered += (shown.clamp(-LOCK, LOCK) - self.steered) * (14.0 * dt).min(1.0);
         let turns = forward * self.steered.tangent() / cycle.base * slowly + leaning * (1.0 - slowly);
         // A bank pushes it round as well, which its tires then don't have to do.
@@ -282,7 +345,7 @@ impl Car {
 
         // ------------------------------------------------- What the tires have to do
         // With the back hanging out the front wheel points down the slide, and has less to do.
-        let hangs = if dirt.is_some() { (self.drift * b.lean.sign() / 0.6).clamp(0.0, 1.0) } else { 0.0 };
+        let hangs = if tame { 0.0 } else { (self.drift * b.lean.sign() / 0.6).clamp(0.0, 1.0) };
         let sideways = (turns * forward).abs() * (1.0 - 0.25 * hangs);
         let spare = |all: f32| ((all * hold).squared() - sideways.squared()).max(0.0).sqrt();
         // The back wheel hardly brakes: the weight is on the front one by then.
@@ -313,7 +376,7 @@ impl Car {
         }
         let asks_front = sideways.long_side(stop) / front;
         let asks_rear = sideways.long_side(drive * cycle.pulls) / rear;
-        if dirt.is_some() && !locked {
+        if soft && !locked {
             // A wheel that spins throws dirt instead of pushing as hard.
             drive *= 1.0 - 0.35 * ((asks_rear - 1.0) * 1.6).clamp(0.0, 0.8);
         }
@@ -343,9 +406,10 @@ impl Car {
         // The higher it is, the less it takes to go on.
         let tips = |force: f32, from: f32, up: f32| force - from * (1.0 - 0.45 * up);
         // A wheel that spins in the dirt doesn't lift the other one.
-        let digs = if dirt.is_some() { 1.0 - 0.7 * loose } else { 1.0 };
-        let up = tips(drive * digs, cycle.wheelie, b.pitch.max(0.0));
-        let down = tips(stop * toward(forward).max(0.0), cycle.stoppie, (-b.pitch).max(0.0));
+        let digs = if soft { 1.0 - 0.7 * loose } else { 1.0 };
+        // The weight of the rider holds down what is below it.
+        let up = tips(drive * digs, cycle.wheelie * (1.0 + 0.20 * ahead), b.pitch.max(0.0));
+        let down = tips(stop * toward(forward).max(0.0), cycle.stoppie * (1.0 - 0.12 * ahead), (-b.pitch).max(0.0));
         let lift = if b.pitch > 0.0 || up > 0.0 { up } else if b.pitch < 0.0 || down > 0.0 { -down } else { 0.0 };
         b.pitching += (lift.clamp(-6.0, 6.0) * 1.1 - b.pitching * 2.2) * dt;
         let before = b.pitch;
@@ -369,16 +433,17 @@ impl Car {
         };
         let mut push = drive - wind - toward(forward) * (0.15 + limp.drag * 2.0 + spec.drag_on(ground, pace) * grass);
         push -= toward(forward) * (stop + if locked { rear * 0.42 } else { (1.0 - gas) * slows * f32::from(self.gear > 0) });
+        push -= slides.as_ref().map_or(0.0, |s| s.scrubs) * hold * (self.drift.abs() - HELD).clamp(0.0, 1.0) * toward(forward);
         push -= hill * up_hill;
         // What is left of the grip, sliding.
-        let holds = hold * (1.0 - 0.3 * b.slide) * (1.0 - if dirt.is_some() { 0.12 } else { 0.35 } * loose);
+        let holds = hold * (1.0 - 0.3 * b.slide) * (1.0 - slides.as_ref().map_or(0.35, |s| s.costs) * loose);
         // How far the back hangs out if all stays as it is. It goes round to the outside.
         let out = (b.lean * 2.2 + bars * 0.4).clamp(-1.0, 1.0);
-        let hung = dirt.as_ref().map(|dirt| {
-            let swings = loose * if locked { SWINGS.1 } else { SWINGS.0 };
-            // Whoever stays on the gas keeps what there is.
-            let keeps = if locked { 0.0 } else { (self.drift * out.sign()).clamp(0.0, dirt.hangs) * gas };
-            out * swings.min(dirt.hangs).max(keeps)
+        let hung = slides.as_ref().map(|slides| {
+            let there = (self.drift * out.sign()).max(0.0);
+            // Whoever stays on the gas keeps what there is, if the engine can.
+            let keeps = if locked || !slides.soft && there < HELD { 0.0 } else { there.min(slides.hangs) * gas * cycle.swing.holds };
+            out * if locked { loose * LOCKS } else { (loose * slides.spins).min(slides.hangs).max(keeps) }
         });
         // The lean goes on saying where it goes, and only what is more than that has to be caught.
         let slips = match hung {
@@ -393,7 +458,7 @@ impl Car {
 
         // With the back wheel sliding, the back comes round.
         let back = match hung {
-            Some(to) => (to - self.drift.clamp(-1.2, 1.2)) * ROUND,
+            Some(to) => (to - self.drift.clamp(-1.2, 1.2)) * cycle.swing.quick,
             None => out * loose * 2.7 - self.drift.clamp(-1.2, 1.2) * 4.0,
         };
         let mut spin = turns + back * rolls;
@@ -431,9 +496,11 @@ impl Car {
 
     /// How a bike that was balanced like this leans a moment later with both wheels in the air. Nothing slides up
     /// there, and the rider lays it over a little with the handlebars. How it turns over is up to `Car::soar`.
-    pub(crate) fn glide(was: Balance, steer: f32, dt: f32) -> Balance {
+    pub(crate) fn glide(was: Balance, input: &Input, dt: f32) -> Balance {
         let mut b = Balance { lost: false, landed: None, slam: None, slide: (was.slide - 2.5 * dt).max(0.0), ..was };
-        let to = steer.clamp(-1.0, 1.0) * 0.42;
+        let (weight, moves) = (input.weight(), (MOVES * dt).min(1.0));
+        b.weight = (was.weight.0 + (weight.0 - was.weight.0) * moves, was.weight.1 + (weight.1 - was.weight.1) * moves);
+        let to = input.steer.clamp(-1.0, 1.0) * 0.42 + b.weight.0 * 0.50;
         b.tipping += ((to - b.lean) * 5.0 - b.tipping * 2.0 * SETTLES) * 5.0 * dt;
         b.lean = (b.lean + b.tipping * dt).clamp(-1.25, 1.25);
         b

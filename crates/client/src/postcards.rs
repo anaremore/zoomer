@@ -199,8 +199,9 @@ struct Card {
     speed: f32,
     turn: f32,
     wheel: Vec<[f32; 2]>,
-    /// From when to when in a clip they steer that far (or as the bot does for 2, and round a bend of dirt for 3), with that much gas and the handbrake.
-    hands: Vec<[f32; 5]>,
+    /// From when to when in a clip they steer that far (or as the bot does for 2, and round a bend of dirt for 3), with that much gas and the handbrake, and
+    /// where the rider of a bike has their weight, as `Input::walk` has it.
+    hands: Vec<[f32; 7]>,
     pedals: Vec<[f32; 3]>,
     looks: Vec<[f32; 3]>,
     boost: bool,
@@ -343,7 +344,7 @@ impl Card {
     }
 
     /// What `hands` say.
-    fn hand(w: &sim::World, &[_, _, steer, gas, brake]: &[f32; 5]) -> sim::Input {
+    fn hand(w: &sim::World, &[_, _, steer, gas, brake, aside, ahead]: &[f32; 7]) -> sim::Input {
         let steer = if steer >= 3.0 {
             // On dirt, and round the bend whatever the back wheel does.
             let (c, v) = (&w.car, w.car.speed.max(5.0));
@@ -355,7 +356,7 @@ impl Card {
         } else {
             steer
         };
-        sim::Input { steer, throttle: gas, handbrake: brake > 0.0, help: sim::Help::Normal, ..sim::Input::default() }
+        sim::Input { steer, throttle: gas, handbrake: brake > 0.0, walk: (aside, ahead), help: sim::Help::Normal, ..sim::Input::default() }
     }
 
     /// What the rider of a bike does so many seconds into the clip.
