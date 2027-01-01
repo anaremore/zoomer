@@ -1320,6 +1320,8 @@ pub struct Driver {
     pub dials: [f32; 2],
     /// How far their mouth is open, see `rig::Person`.
     pub says: f32,
+    /// Which lips go with it, see `rig::Person`.
+    pub wide: f32,
     before: f32,
     pull: f32,
     /// How firmly each hand holds on, 0..1, after it did something else.
@@ -1424,7 +1426,7 @@ fn act(
             driver.since += dt;
         }
         let Ok(mut person) = people.get_mut(driver.person) else { continue };
-        person.says = driver.says;
+        (person.says, person.wide) = (driver.says, driver.wide);
         let (along, side) = (driver.along, inner(driver.kind));
         let busy = driver.act.busy(along, side);
         if let Some((kind, was)) = driver.seat.bike
@@ -1991,7 +1993,7 @@ fn spawn_person<M: Material>(
     commands
         .entity(inside)
         .insert(Driver {
-            who: *who, kind, seat, stance: Stance::PARKED, person, act: Act::Drive, since: 0.0, turned: 0.0, along: false, says: 0.0, gaze: (0.0, 0.0),
+            who: *who, kind, seat, stance: Stance::PARKED, person, act: Act::Drive, since: 0.0, turned: 0.0, along: false, says: 0.0, wide: 0.0, gaze: (0.0, 0.0),
             speed: 0.0, dials: [0.0; 2], before: 0.0, pull: 0.0, firm: [1.0; 2], hands,
         });
     if fingers {

@@ -4,7 +4,7 @@
 //! People stand at the origin with their feet on y = 0 and face -z, like the cars.
 //! Every limb is drawn hanging down from its own joint.
 
-use std::{collections::VecDeque, sync::atomic::{AtomicBool, Ordering::Relaxed}};
+use std::{collections::VecDeque, sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}}};
 
 use bevy::{
     camera::visibility::RenderLayers,
@@ -471,17 +471,23 @@ pub struct Person {
     pub pose: Pose,
     /// How exciting it is at the moment, 0..1, for glasses that care.
     pub thrill: f32,
-    /// How far their mouth is open while they talk, 0..1. Only those who were made for a look from close by can.
+    /// How far their mouth is open while they talk, 0..1, and how wide it is, from -1 for "oo" to 1 for "ee". Only those who
+    /// were made for a look from close by can.
     pub says: f32,
+    pub wide: f32,
 }
 
 /// A piece of glasses that never keep still.
 #[derive(Component)]
 struct Lively(Entity, &'static Living, usize);
 
-/// The lower lip, the chin and the beard of somebody.
+/// The lower lip, the chin and the beard of somebody, how far it is open, and how wide their lips are.
 #[derive(Component)]
-struct Jaw(Entity, f32);
+struct Jaw(Entity, f32, f32);
+
+/// The upper or the lower lip of whoever has this jaw, for each of the sounds: see `heads::lips`.
+#[derive(Component)]
+struct Lip(Entity, Vec<Handle<Mesh>>);
 
 #[derive(Component)]
 pub struct Limb(pub Entity, pub Joint);
@@ -506,7 +512,7 @@ pub enum Order {
 impl Order {
     fn count(self, it: &Character) -> usize {
         match self {
-            Order::Whole { .. } => JOINTS + 1 + it.part(Slot::Glasses).living.map_or(0, |l| l.count),
+            Order::Whole { near, .. } => JOINTS + 1 + it.part(Slot::Glasses).living.map_or(0, |l| l.count) + if near && parts::has_lips(it) { 2 * heads::SPREADS } else { 0 },
             Order::Hands { .. } => 2 * Shows::ALL.len(),
         }
     }
@@ -519,13 +525,14 @@ impl Order {
                 return hands.map(|mut hand| std::mem::take(hand.brighten())).collect();
             }
         };
-        let (_, mut limbs, jaw) = if matches!(indoors, Some(Room::Under(_))) {
-            parts::seated(it, near)
-        } else if near {
-            parts::speaking(it)
+        let seated = matches!(indoors, Some(Room::Under(_)));
+        let (mut limbs, jaw, lips) = if near {
+            parts::talker(it, seated)
+        } else if seated {
+            let (_, limbs, jaw) = parts::seated(it, false);
+            (limbs, jaw, Vec::new())
         } else {
-            let (frame, limbs) = parts::build(it);
-            (frame, limbs, Shape::new())
+            (parts::build(it).1, Shape::new(), Vec::new())
         };
         if let Some(Room::Under(room)) = indoors {
             let head = &mut limbs[Head as usize];
@@ -539,7 +546,7 @@ impl Order {
             (living.draw)(i, &mut piece, it.paint(Slot::Glasses, 0), it.paint(Slot::Glasses, 1));
             piece
         }));
-        let mut all: Vec<_> = limbs.into_iter().chain([jaw]).chain(lively).collect();
+        let mut all: Vec<_> = limbs.into_iter().chain([jaw]).chain(lively).chain(lips.into_iter().flatten()).collect();
         if indoors.is_some() {
             all.iter_mut().for_each(|shape| _ = shape.brighten());
         }
@@ -603,7 +610,7 @@ fn hand_out(mut wardrobe: ResMut<Wardrobe>, mut meshes: ResMut<Assets<Mesh>>) {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Wardrobe>();
     app.add_systems(PostUpdate, hand_out.before(bevy::camera::visibility::VisibilitySystems::CalculateBounds));
-    app.add_systems(PostUpdate, (move_limbs, liven, talk).before(TransformSystems::Propagate));
+    app.add_systems(PostUpdate, (move_limbs, liven, (talk, purse).chain()).before(TransformSystems::Propagate));
 }
 
 fn move_limbs(people: Query<&Person>, mut limbs: Query<(&Limb, &mut Transform)>) {
@@ -623,16 +630,32 @@ fn liven(time: Res<Time<Real>>, groove: Res<crate::epic::Groove>, people: Query<
 
 /// Everybody says something, for pictures of it.
 pub static CHATTER: AtomicBool = AtomicBool::new(false);
+/// Everybody holds their mouth that far open and that wide, for pictures of it.
+pub static HELD: Mutex<Option<(f32, f32)>> = Mutex::new(None);
 
 fn talk(time: Res<Time>, people: Query<&Person>, mut jaws: Query<(&mut Jaw, &mut Transform)>) {
     let chatter = CHATTER.load(Relaxed).then(|| heads::chatter(time.elapsed_secs_wrapped()));
+    let held = *HELD.lock().unwrap();
     let dt = time.delta_secs().min(0.05);
     for (mut jaw, mut at) in &mut jaws {
         // Sound comes in steps, and jaws have some weight. Any slower, and lips would hardly ever meet for a p, a b or an m.
         let says = chatter.unwrap_or_else(|| people.get(jaw.0).map_or(0.0, |p| p.says));
         let now = jaw.1 + (says - jaw.1) * (1.0 - (-60.0 * dt).exp());
+        let wide = people.get(jaw.0).map_or(0.0, |p| p.wide);
+        jaw.2 += (wide - jaw.2) * (1.0 - (-60.0 * dt).exp());
         jaw.1 = if chatter.is_some() || (now - says).abs() < 0.004 { says } else { now };
-        at.set_if_neq(heads::talking(jaw.1));
+        if let Some(held) = held {
+            (jaw.1, jaw.2) = held;
+        }
+        at.set_if_neq(heads::talking(heads::drops(jaw.1, jaw.2)));
+    }
+}
+
+/// Puts on the lips that go with what somebody says, as one does with a puppet that has several.
+fn purse(jaws: Query<&Jaw>, mut lips: Query<(&Lip, &mut Mesh3d)>) {
+    for (lip, mut worn) in &mut lips {
+        let Ok(jaw) = jaws.get(lip.0) else { continue };
+        worn.set_if_neq(Mesh3d(lip.1[heads::nearest(jaw.2)].clone()));
     }
 }
 
@@ -652,7 +675,7 @@ pub fn spawn<M: Material>(
     let pose = pose.unwrap_or_default();
     let person = commands
         .spawn((
-            Person { frame, pose, thrill: 0.0, says: 0.0 },
+            Person { frame, pose, thrill: 0.0, says: 0.0, wide: 0.0 },
             Transform::default(),
             Visibility::default(),
             ChildOf(parent),
@@ -660,6 +683,7 @@ pub fn spawn<M: Material>(
         .id();
     let mut worn = Vec::new();
     let mut joints = [person; JOINTS];
+    let mut lips = None;
     for joint in Joint::ALL {
         joints[joint as usize] = commands
             .spawn((
@@ -674,13 +698,16 @@ pub fn spawn<M: Material>(
     }
     if near {
         let jaw = commands.spawn((
-            Jaw(person, 0.0),
+            Jaw(person, 0.0, 0.0),
             MeshMaterial3d(ink.clone()),
             heads::talking(0.0),
             RenderLayers::layer(layer),
             ChildOf(joints[Head as usize]),
         )).id();
         worn.push((JOINTS, jaw));
+        if parts::has_lips(it) {
+            lips = Some([joints[Head as usize], jaw].map(|on| (jaw, commands.spawn((MeshMaterial3d(ink.clone()), Transform::default(), RenderLayers::layer(layer), ChildOf(on))).id())));
+        }
     }
     if let Some(living) = it.part(Slot::Glasses).living {
         for i in 0..living.count {
@@ -701,6 +728,14 @@ pub fn spawn<M: Material>(
             // They may be gone again already.
             if let Ok(mut on) = world.get_entity_mut(on) {
                 on.insert(Mesh3d(all[i].clone()));
+            }
+        }
+        // They are the last ones, in pairs.
+        let pairs = all.len().saturating_sub(2 * heads::SPREADS);
+        for (i, (jaw, on)) in lips.into_iter().flatten().enumerate() {
+            let its: Vec<_> = all[pairs..].iter().skip(i).step_by(2).cloned().collect();
+            if let Ok(mut on) = world.get_entity_mut(on) {
+                on.insert((Mesh3d(its[heads::nearest(0.0)].clone()), Lip(jaw, its)));
             }
         }
     });

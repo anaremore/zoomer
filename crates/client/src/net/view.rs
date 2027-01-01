@@ -639,7 +639,7 @@ fn drivers(
                     driver.stance = stance(r);
                     // As far as our own wheel turns for the same curve.
                     driver.turned = r.steered * 3.0;
-                    driver.says = voice.mouth(r.id, &settings);
+                    (driver.says, driver.wide) = (voice.mouth(r.id, &settings), voice.wide(r.id, &settings));
                     let (speed, _, revs) = reading(r);
                     driver.dials = seat::dials(r.kind, revs, speed);
                     (driver.along, driver.speed, driver.gaze) = (lift(w) == Some(r.ride), r.car_speed, r.gaze);

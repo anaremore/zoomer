@@ -38,6 +38,12 @@ pub fn talking(open: f32) -> Transform {
     Transform::from_translation(HINGE - turn * HINGE).with_rotation(turn)
 }
 
+/// How far the jaw goes down for a mouth that is so far open and so wide. Round and wide lips have an opening of their own.
+pub fn drops(open: f32, wide: f32) -> f32 {
+    // Shut as soon as `nearest` is one of those.
+    open * (1.0 - (SPREADS - 1) as f32 * wide.abs()).max(0.0)
+}
+
 /// How far a mouth is open that says nothing in particular: a few syllables, and a short stop after them.
 pub fn chatter(time: f32) -> f32 {
     let beat = time * 4.6;
@@ -417,39 +423,126 @@ pub fn head(kit: &mut Kit, bearded: bool) {
         eye(m, &face, side, (skin, iris), eyes);
     }
     lines(m, &face, skin, hat);
-    // The dark line between the lips, and the lower one.
-    let lip = |x: f32, down: f32, out: f32| {
-        let (at, way) = face.at(x, face.lips(x, mood) - down);
-        at + way * out
-    };
-    let half = face.build.mouth.1;
-    let line = [-1.0, -0.86, -0.45, 0.0, 0.45, 0.86, 1.0].map(|t: f32| (lip(t * half, 0.0, 0.0015), if t.abs() == 1.0 { 0.0022 } else { 0.0042 }, 0.0040));
-    tress(m, &line, Vec3::NEG_Z, 6, MOUTH);
     // Teeth, that only show when it is open.
-    let teeth = [-0.72, -0.60, 0.0, 0.60, 0.72].map(|t: f32| (lip(t * half, 0.0062, -0.0085), 0.0052, 0.0035));
+    let half = face.build.mouth.1;
+    let teeth = [-0.72, -0.60, 0.0, 0.60, 0.72].map(|t: f32| {
+        let (at, way) = face.at(t * half, face.lips(t * half, mood) - 0.0062);
+        (at - way * 0.0085, 0.0052, 0.0035)
+    });
     tress(m, &teeth, Vec3::NEG_Z, 6, WHITE);
-    let full = if bearded { 0.0 } else { face.build.lips };
-    let red = mix(skin, 0xC4553F, if bearded { 0.30 } else { 0.24 + 0.16 * full });
-    if full > 0.0 {
-        // With a dip in the middle.
-        let upper = [-0.90, -0.62, -0.24, 0.0, 0.24, 0.62, 0.90].map(|t: f32| {
-            let high = if t.abs() > 0.8 { 0.0022 } else if t == 0.0 { 0.0050 } else { 0.0062 } * full;
-            (lip(t * half, -0.0026 - high, 0.0002), high, 0.0050)
-        });
-        tress(m, &upper, Vec3::NEG_Z, 7, dim(red, 0.93));
+    chin(&mut kit.jaw, &face, skin, mood);
+    if kit.speaks {
+        kit.lips = (0..SPREADS).map(|i| lips(&face, skin, mood, bearded, spread(i))).collect();
+    } else {
+        let [upper, lower] = lips(&face, skin, mood, bearded, 0.0);
+        kit.head().add(&upper, Transform::IDENTITY);
+        kit.jaw.add(&lower, Transform::IDENTITY);
     }
-    let jaw = &mut kit.jaw;
-    chin(jaw, &face, skin, mood);
-    let lower = [-0.80, -0.60, -0.25, 0.25, 0.60, 0.80].map(|t: f32| (lip(t * half, 0.0085 + 0.0010 * full, 0.0005), if t.abs() > 0.7 { 0.0040 } else { 0.0078 + 0.0022 * full }, 0.0062 + 0.0018 * full));
-    tress(jaw, &lower, Vec3::NEG_Z, 7, red);
 }
 
+/// How many pairs of lips there are for somebody who talks, from round to wide. The one in the middle is at rest.
+pub const SPREADS: usize = 9;
+
+/// How wide the lips of a pair are: -1 says "oo", 0 is at rest or says "ah", and 1 says "ee".
+fn spread(i: usize) -> f32 {
+    i as f32 / (SPREADS / 2) as f32 - 1.0
+}
+
+/// Which pair of lips is the closest to that.
+pub fn nearest(wide: f32) -> usize {
+    ((wide.clamp(-1.0, 1.0) + 1.0) * (SPREADS / 2) as f32).round() as usize
+}
+
+/// Which way the skin of head and chin looks there as they are drawn, with few columns, and not as the face really is.
+fn lit(face: &Face, x: f32) -> Vec3 {
+    let mouth = face.build.mouth.0;
+    let angles: Vec<f32> = (0..7).map(|n| column(face, n)).collect();
+    let way = |n: usize| {
+        let before = if n == 0 { -angles[1] } else { angles[n - 1] };
+        let along = face.on(angles[n + 1], mouth, 0.0) - face.on(before, mouth, 0.0);
+        (face.on(angles[n], mouth + 0.004, 0.0) - face.on(angles[n], mouth - 0.012, 0.0)).cross(along).normalize()
+    };
+    let n = (0..5).rfind(|&n| across(face, angles[n]) <= x.abs()).unwrap_or(0);
+    let (a, b) = (across(face, angles[n]), across(face, angles[n + 1]));
+    let there = way(n).lerp(way(n + 1), ((x.abs() - a) / (b - a)).clamp(0.0, 1.0));
+    v(there.x * if x < 0.0 { -1.0 } else { 1.0 }, there.y, there.z).normalize()
+}
+
+/// The upper lip with the dark line below it, which belongs to the head, and the lower one, which belongs to the jaw.
+fn lips(face: &Face, skin: Rgb, mood: f32, bearded: bool, spread: f32) -> [Shape; 2] {
+    let (wide, round) = (spread.max(0.0), (-spread).max(0.0));
+    let rest = face.build.mouth.1;
+    let half = rest * (1.0 + 0.16 * wide - 0.54 * round);
+    // Wide ones go up at the ends.
+    let lip = |t: f32, down: f32, out: f32| {
+        let (at, way) = face.at(t * half, face.lips(t * half, mood) - down + 0.002 * wide * t * t);
+        at + way * out
+    };
+    let bow = |t: f32| (1.0 - t * t).max(0.0).sqrt();
+    // An opening that is as high nearly everywhere, and one that ends in a point.
+    let flat = |t: f32| (1.0 - t.abs().powf(3.5)).max(0.0);
+    // Round lips come forward around a hole, and lie on the face at its sides.
+    let forward = |t: f32| 0.0050 * round * (0.15 + 0.85 * bow(t));
+    // Even the least round ones meet at the sides.
+    let meets = (round * 4.0).min(1.0);
+    let (mut upper, mut lower) = (Shape::new(), Shape::new());
+    if round > 0.0 {
+        // Skin over the rest of the line between head and jaw, which takes light as the face does.
+        let path = [-1.04_f32, -0.94, -0.80, -0.55, -0.28, 0.0, 0.28, 0.55, 0.80, 0.94, 1.04].map(|t| {
+            let (at, way) = face.at(t * rest, face.lips(t * rest, mood) - 0.0015);
+            let end = t.abs() > 1.0;
+            (at - way * if end { 0.0040 } else { 0.0008 }, if end { 0.0020 } else { 0.0062 }, 0.0028)
+        });
+        tress(&mut upper, &path, Vec3::NEG_Z, 10, skin);
+        upper.bend(0, |p| lit(face, p.x));
+    }
+    let line = [-1.0, -0.94, -0.80, -0.55, -0.28, 0.0, 0.28, 0.55, 0.80, 0.94, 1.0].map(|t: f32| {
+        let high = if t.abs() == 1.0 { 0.0010 } else if t.abs() == 0.94 { 0.0032 } else { 0.0042 };
+        let high = high.lerp(0.0015 + 0.0125 * bow(t), round).lerp(0.0014 + 0.0068 * flat(t), wide);
+        (lip(t * (1.0 - 0.14 * round), 0.0025 * round + 0.0045 * wide * flat(t), 0.0015 + 0.0040 * round * bow(t)), high, 0.0040)
+    });
+    tress(&mut upper, &line, Vec3::NEG_Z, 6, MOUTH);
+    if wide > 0.0 {
+        // The upper teeth, in front of the dark.
+        let teeth = [-0.82, -0.72, -0.36, 0.0, 0.36, 0.72, 0.82].map(|t: f32| {
+            let high = if t.abs() > 0.8 { 0.0026 } else { 0.0036 } * wide;
+            (lip(t, 0.0042 * wide * flat(t), 0.0032), high, 0.0034)
+        });
+        tress(&mut upper, &teeth, Vec3::NEG_Z, 6, WHITE);
+    }
+    let full = if bearded { 0.0 } else { face.build.lips };
+    let red = mix(skin, 0xC4553F, if bearded { 0.30 } else { 0.24 + 0.16 * full });
+    // Whoever has hardly any upper lip needs one to say "oo".
+    if full.max(round) > 0.0 {
+        // With a dip in the middle.
+        let path = [-0.90_f32, -0.78, -0.62, -0.42, -0.24, 0.0, 0.24, 0.42, 0.62, 0.78, 0.90].map(|t| {
+            let high = if t.abs() > 0.8 { 0.0022 } else if t == 0.0 { 0.0050 } else { 0.0062 } * full.max(0.6 * round);
+            // Around the hole they are as thick everywhere, and meet the lower one at its sides.
+            let (high, t) = (high.lerp(0.0054, round), (t * (1.0 + 0.1112 * meets)).clamp(-1.0, 1.0));
+            (lip(t, (-0.0026 - high).lerp(0.0025 - 0.0140 * bow(t), round), 0.0002 + forward(t)), high, 0.0050 + 0.0015 * round)
+        });
+        tress(&mut upper, &path, Vec3::NEG_Z, 8, dim(red, 0.93 + 0.07 * round));
+    }
+    // As wide as the opening, so that nothing of the chin shows beside it.
+    let path = [-0.96_f32, -0.88, -0.74, -0.50, -0.25, 0.0, 0.25, 0.50, 0.74, 0.88, 0.96].map(|t| {
+        let high = if t.abs() == 0.96 { 0.0030 } else if t.abs() == 0.88 { 0.0054 } else { 0.0078 + 0.0022 * full };
+        let high = high.lerp(0.0054, round) * (1.0 - 0.20 * wide);
+        let t = (t * (1.0 + 0.0417 * meets)).clamp(-1.0, 1.0);
+        let down = (0.0085 + 0.0010 * full - 0.0045 * t.powi(4)).lerp(0.0025 + 0.0150 * bow(t), round).lerp(0.0045 + 0.0105 * flat(t), wide);
+        (lip(t, down, 0.0005 + forward(t)), high, (0.0062 + 0.0018 * full).lerp(0.0065, round))
+    });
+    tress(&mut lower, &path, Vec3::NEG_Z, 8, red);
+    [upper, lower]
+}
+
+/// The inside of an open mouth. In the shade it looks like `MOUTH` does in the light.
+const DEEP: Rgb = 0x5C2408;
 const SIDES: usize = 38;
 
 /// 0 below the mouth, and 1 a little to the side of it.
 fn beside(face: &Face, x: f32) -> f32 {
     let half = face.build.mouth.1;
-    soft(half * RIM, half + 0.026, x.abs())
+    soft(half * RIM, half + 0.016, x.abs())
 }
 
 /// How far to the side the opening goes, and where the cheek is back at the front, as shares of half the mouth. The chin
@@ -517,10 +610,14 @@ fn skull(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
     // The hollow is dark as far down as the jaw ever opens it.
     let inside = |row: usize, i: usize| {
         let deep: f32 = [(row, i), (row, i + 1), (row + 1, i), (row + 1, i + 1)].map(|(r, k)| hollow(face, angle(k), rows[r][k].y, mood)).iter().sum();
-        row >= 4 && deep > 1.0
+        row >= 3 && deep > 1.0
     };
     let plain: Vec<Vec<Vec3>> = rows.iter().map(|row| row.iter().enumerate().map(|(i, p)| face.on(angle(i), p.y, 0.0)).collect()).collect();
-    m.skin_as(&rows, &plain, |row, i| Some(if inside(row, i) { MOUTH } else { skin }));
+    m.skin_as(&rows, &plain, |row, i| (!inside(row, i)).then_some(skin));
+    // No light gets in there, or the lips would throw ragged shadows on it.
+    let from = m.count();
+    m.skin(&rows, |row, i| inside(row, i).then_some(DEEP));
+    m.bend(from, |_| Vec3::NEG_Y);
     let (low, high) = (&rows[0], &rows[rows.len() - 1]);
     for i in 0..SIDES {
         m.tri(low[i + 1], low[i], v(0.0, chin, -0.02), skin);
@@ -534,7 +631,7 @@ fn chin(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
     let mouth = face.build.mouth.0;
     let low = face.levels[0].0;
     let [a, b, c, d, e] = low_rows(face);
-    let heights = [low - 0.002, a, b, c, d, e, mouth - 0.012, mouth - 0.002, mouth - 0.006];
+    let heights = [low - 0.002, a, b, c, d, e, mouth - 0.012, mouth - 0.002, mouth - 0.018];
     let last = heights.len() - 1;
     let angle = |i: usize| {
         let n = i.abs_diff(STEPS / 2);
@@ -560,7 +657,7 @@ fn chin(m: &mut Shape, face: &Face, skin: Rgb, mood: f32) {
         }).collect()
     }).collect();
     // Only between the corners it is dark, or that would show beside them when it opens.
-    let within = STEPS / 2 - 3..STEPS / 2 + 3;
+    let within = STEPS / 2 - 2..STEPS / 2 + 2;
     // The first row is below the head, and the last one goes back down behind the lip.
     let plain: Vec<Vec<Vec3>> = rows.iter().enumerate().map(|(r, row)| row.iter().enumerate().map(|(i, p)| match r {
         0 => *p,

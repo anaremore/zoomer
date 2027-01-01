@@ -9,6 +9,7 @@
 //!   Everybody's car stands as `wear=tune_slammed,tune_leans_lots` says
 //! - `dressed=hat=cone;top=robe`: what the driver wears instead of their own things, as in the settings file
 //! - `talks`: everybody moves their mouth as if they said something
+//! - `mouth=0.4,1`: everybody holds their mouth that far open and that wide, from -1 for "oo" to 1 for "ee"
 //! - `poised`: who stands there doesn't breathe or look around, to compare two pictures of them
 //! - `any`: on the putting course, any car instead of the golf cart
 //! - `at=900`: where on the road it begins, in meters. Without it the car stands on the grid.
@@ -132,6 +133,7 @@ struct Card {
     brutal: bool,
     poised: bool,
     talks: bool,
+    mouth: Option<[f32; 2]>,
     road: u8,
     seed: u64,
     traffic: usize,
@@ -263,6 +265,7 @@ impl Card {
                 "brutal" => c.brutal = true,
                 "poised" => c.poised = true,
                 "talks" => c.talks = true,
+                "mouth" => c.mouth = numbers(value)?,
                 "road" => c.road = number(value)?,
                 "seed" => c.seed = number(value)?,
                 "traffic" => c.traffic = number(value)?,
@@ -909,6 +912,7 @@ fn take(
     if frame == 0 {
         crate::people::rig::POISED.store(card.poised, std::sync::atomic::Ordering::Relaxed);
         crate::people::rig::CHATTER.store(card.talks, std::sync::atomic::Ordering::Relaxed);
+        *crate::people::rig::HELD.lock().unwrap() = card.mouth.map(|[open, wide]| (open, wide));
         settings.car = CarKind::from_index(card.car);
         settings.style_points = card.points;
         settings.driver = Character::from_text(&format!("{};{}", cast::look(card.driver).to_text(), card.dressed));

@@ -3,6 +3,7 @@
 //! while another program is in front.
 
 pub mod line;
+pub mod lips;
 pub mod mic;
 
 use std::{
@@ -22,6 +23,7 @@ use crate::{
     binds::{Action, DEVICES},
     input::{Controls, Device},
     menu::{Menu, microphone},
+    people::parts,
     net::{MAX_PLAYERS, Online, Player, Session, Status},
     settings::Settings,
 };
@@ -52,6 +54,9 @@ pub struct Voice {
     shared: Arc<Shared>,
     mouth: Arc<Mouth>,
     heard: Heard,
+    lips: Arc<lips::Lips>,
+    /// What is shown of them, by player.
+    shown: HashMap<u8, lips::Shown>,
     line: Option<Line>,
     mic: Option<Mic>,
     /// By room and player.
@@ -81,6 +86,12 @@ impl Voice {
     /// if the player wants no voice effects.
     pub fn mouth(&self, id: u8, settings: &Settings) -> f32 {
         if settings.voice_effects != VoiceEffects::Off && self.gain(id) > 0.0 && self.is_talking(id) { audio::said(id) } else { 0.0 }
+    }
+
+    /// Which lips go with it, from -1 for "oo" to 1 for "ee". Only of those whose lips we read, and shut with the jaw.
+    pub fn wide(&self, id: u8, settings: &Settings) -> f32 {
+        let open = ((self.mouth(id, settings) - 0.04) / 0.20).clamp(0.0, 1.0);
+        self.shown.get(&id).map_or(0.0, |s| s.wide()) * open
     }
 
     /// The same for our own, which others see.
@@ -146,6 +157,7 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(Voice { pretend: std::env::args().any(automated), ..default() })
         .add_systems(Startup, setup)
         .add_systems(Update, show.in_set(crate::clips::Told))
+        .add_systems(PreUpdate, read)
         .add_systems(PostUpdate, run);
 }
 
@@ -269,6 +281,20 @@ fn show(
     }
 }
 
+/// Reads the lips of those who are heard. With voice effects off nobody's are.
+fn read(mut voice: ResMut<Voice>, settings: Res<Settings>, session: Res<Session>) {
+    let voice = &mut *voice;
+    let players = session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you && !p.bot));
+    let on = settings.voice && settings.voice_effects != VoiceEffects::Off;
+    let ids: Vec<u8> = players.filter(|p| on && parts::has_lips(&p.driver) && voice.gain(p.id) > 0.0).map(|p| p.id).collect();
+    let now = Instant::now();
+    voice.shown.retain(|id, _| ids.contains(id));
+    for &id in &ids {
+        voice.shown.entry(id).or_insert_with(|| lips::Shown::new(now)).follow(&voice.lips, id, audio::playing(id), now);
+    }
+    voice.lips.want(ids);
+}
+
 fn run(
     mut voice: ResMut<Voice>,
     settings: Res<Settings>,
@@ -292,7 +318,7 @@ fn run(
     // On the server of that room. In the settings may be another one by now, or half of one.
     let place = place.map(|(code, token)| Place { server: online.server().into(), code, token });
     if voice.line.as_ref().map(|l| &l.place) != place.as_ref() {
-        voice.line = place.map(|p| Line::open(p, voice.mouth.clone(), ears.voices.clone(), voice.heard.clone()));
+        voice.line = place.map(|p| Line::open(p, voice.mouth.clone(), ears.voices.clone(), voice.heard.clone(), voice.lips.clone()));
     }
 
     // Nobody would hear it alone, among bots, in a match or on a server without voices.

@@ -20,7 +20,7 @@ use crate::{
     cabins::Cabin,
     epic::{self, doll::{Cast, Feel}},
     garage, palace,
-    people::{Character, Slot, cast, parts, rear, rig, seat},
+    people::{Character, Slot, cast, heads, parts, rear, rig, seat},
     plate::Plate,
     rides, scene,
     rough::crew,
@@ -648,6 +648,32 @@ fn nothing_flickers_on_heads() {
                     }));
                 }
             }
+        }
+    }
+    look_at_all(jobs);
+}
+
+/// Everybody whose lips move, with each shape of face, for all that they can say.
+#[test]
+#[ignore = "by hand, after changes to what things look like"]
+fn nothing_flickers_on_mouths() {
+    let mut jobs: Vec<Job> = Vec::new();
+    for body in [0, 6].map(|who| cast::look(who).pick(Slot::Body).part) {
+        for shape in 0..Slot::Shape.parts().len() as u8 {
+            jobs.push(Box::new(move || {
+                let mut who = Character::from_text("");
+                who.wear_part(Slot::Body, body);
+                who.wear_part(Slot::Shape, shape);
+                let (limbs, jaw, lips) = parts::talker(&who, false);
+                let said = lips.iter().enumerate().flat_map(|(i, pair)| [0.0, 0.35, 1.0].map(|open| (i, pair, open)));
+                said.map(|(i, [upper, lower], open)| {
+                    let mut head = limbs[rig::Joint::Head as usize].clone();
+                    let wide = i as f32 / (heads::SPREADS / 2) as f32 - 1.0;
+                    let down = heads::talking(heads::drops(open, wide));
+                    head.add(upper, Transform::IDENTITY).add(&jaw, down).add(lower, down);
+                    look(&format!("{} {} says {wide} {open}", Slot::Body.parts()[body as usize].key, Slot::Shape.parts()[shape as usize].key), &head, &Eyes::Around, 0.06)
+                }).sum()
+            }));
         }
     }
     look_at_all(jobs);

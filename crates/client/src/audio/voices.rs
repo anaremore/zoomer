@@ -46,6 +46,14 @@ pub fn said(id: u8) -> f32 {
     f32::from_bits(SAID[id as usize].load(Relaxed))
 }
 
+/// Which frame of them that is, plus 1, or 0 for none. Lips move by it, see `voice::lips`.
+static PLAYS: [AtomicU32; 256] = [const { AtomicU32::new(0) }; 256];
+
+/// The number of the frame of this player that is played right now.
+pub fn playing(id: u8) -> Option<u16> {
+    PLAYS[id as usize].load(Relaxed).checked_sub(1).map(|n| n as u16)
+}
+
 /// `Spoken` without any memory of its own, so it can go through a ring buffer.
 #[derive(Clone, Copy)]
 pub struct Packet {
@@ -648,6 +656,7 @@ impl Voices {
             voice.who = speakers.iter().flatten().find(|s| Some(s.id) == id).map(sane);
             if let Some(id) = id.filter(|_| voice.who.is_none()) {
                 SAID[id as usize].store(0, Relaxed);
+                PLAYS[id as usize].store(0, Relaxed);
                 (voice.buffer, voice.length) = (Buffer::new(), 0);
                 // Somebody else may come in their place.
                 (voice.cut.seen, voice.cut.on, voice.cut.age) = (None, false, CUT_EVERY);
@@ -755,6 +764,8 @@ impl Voice {
             if let Some(who) = &self.who {
                 let power = self.sound.iter().map(|x| x * x).sum::<f32>() / VOICE_FRAME as f32;
                 SAID[who.id as usize].store(opens(power).to_bits(), Relaxed);
+                let number = if self.length == VOICE_FRAME { u32::from(self.buffer.next.wrapping_sub(1)) + 1 } else { 0 };
+                PLAYS[who.id as usize].store(number, Relaxed);
             }
         }
         let whole = self.at as usize;

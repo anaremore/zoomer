@@ -673,6 +673,7 @@ fn figures(
             Key::Player(id) => voice.mouth(id, &settings),
             Key::Victim(_) => 0.0,
         });
+        person.wide = voice.as_ref().map_or(0.0, |voice| if let Key::Player(id) = seen.key { voice.wide(id, &settings) } else { 0.0 });
         let unseen = seen.key == Key::Me && settings.view.on_board() && doors.eyes().is_some_and(|e| e.1 > 0.5);
         let unseen = unseen || seen.key == Key::Me && (table::hides(&playing) || settings.view.on_board() && matches!(w.act, Act::Riding(_)));
         if figure.unseen != unseen {
