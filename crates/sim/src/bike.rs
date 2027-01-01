@@ -109,6 +109,10 @@ const STRAIGHT: f32 = 0.98;
 const CAREFUL: f32 = 0.18;
 /// How a bike lies on its side, in radians.
 pub const LYING: f32 = 1.38;
+/// Without a rider it goes over from any more of a lean than this.
+pub(crate) const TIPS: f32 = 0.04;
+/// How fast a car kicks one that lies on the road out of its way, to the side, and the most that it takes along, m/s.
+const KICKED: (f32, f32) = (5.0, 6.0);
 
 /// What the help does for a rider.
 struct Aid {
@@ -559,8 +563,17 @@ pub fn reach(kind: CarKind, lean: f32) -> (f32, f32) {
     (far(1.0), far(-1.0))
 }
 
+/// How far over a bike is a moment later that nobody holds up. It falls as anything that stands on its foot does, slowly at
+/// first, and then stays on its side.
+pub(crate) fn topple(lean: f32, dt: f32) -> f32 {
+    let falls = (30.0 * (1.0 - lean.cosine()) + 1.5).max(0.0).sqrt();
+    (lean.abs() + falls * dt).min(LYING.max(lean.abs() - 4.0 * dt)).signed_like(lean)
+}
+
 /// Mirrors and elbows give way: overlapping no more than this only brushes past, in meters.
 const ELBOW: f32 = 0.14;
+/// Of its speed, what a bike has left that was hit hard enough to throw its rider off.
+const LEFT: f32 = 0.4;
 /// Whoever brushes along something is pushed away from it this fast, m/s.
 const SHOOED: f32 = 1.1;
 
@@ -623,6 +636,24 @@ impl World {
         for _ in 0..3 {
             let Some(c) = Solid::of(self.car.kind, mine, self.car.balance().lean, true).meets(&theirs) else { return };
             (mine.x, mine.s) = (mine.x - c.normal.0 * c.depth, mine.s - c.normal.1 * c.depth);
+        }
+    }
+
+    /// A bike that lies there, as `mine` after a car ran into it: out of its way instead of on in front of its bumper.
+    pub(crate) fn kick_aside(&self, vehicle: usize, mine: &mut Body, car: &Body) {
+        let Some(l) = self.loose_at(vehicle).filter(|l| l.empty.is_some() && l.roll.abs() > TIPS) else { return };
+        if !self.traffic.vehicles[l.vehicle as usize].kind.car().is_bike() {
+            return;
+        }
+        let pace = mine.vx.long_side(mine.vs);
+        if pace > KICKED.1 {
+            (mine.vx, mine.vs) = (mine.vx * KICKED.1 / pace, mine.vs * KICKED.1 / pace);
+        }
+        let (sin, cos) = car.yaw.sine_cosine();
+        let off = (mine.x - car.x) * cos - (mine.s - car.s) * sin;
+        let to = KICKED.0 * off.sign();
+        if (mine.vx * cos - mine.vs * sin) * off.sign() < KICKED.0 {
+            (mine.vx, mine.vs) = (mine.vx + to * cos, mine.vs - to * sin);
         }
     }
 
@@ -703,18 +734,21 @@ impl World {
             return self.crash(events);
         }
         let (body, balance) = (self.car.body(), self.car.balance());
+        // A hit that throws somebody off knocks the bike over where it is.
+        let left = if blow.lost > 0.0 { LEFT } else { 1.0 };
         let (sin, cos) = body.yaw.sine_cosine();
         // The bike lost its speed, but not whoever was sitting on it.
         let (x, s) = blow.from;
         let vx = body.vx + (x * cos + s * sin) * blow.lost;
         let vs = body.vs + (s * cos - x * sin) * blow.lost;
         let pace = vx.long_side(vs).max(1.0);
-        // Not too far from the bike, or it would be a long way back: further if that slides on, and less if it stopped dead.
-        let share = 0.6_f32.min((10.0 + 0.35 * body.vx.long_side(body.vs)) / pace);
+        // They land near the bike, or it would be a long way back: further if that slides on, and no further for flying high.
+        let up = if balance.pitch < -0.5 { 5.0 } else { 1.5 + (blow.lost * 0.22).min(4.5) };
+        let most = (10.0 + 0.35 * left * body.vx.long_side(body.vs)) * (1.0 - 0.12 * (up - 1.5));
+        let share = 0.6_f32.min(most / pace);
         let mut walker = Walker::at(body.x, body.s, wrap(vx.angle_over(vs)));
         walker.y = body.y.max(0.0) + 0.5;
-        let flips = balance.pitch < -0.5;
-        walker.knock(vx * share, vs * share, if flips { 5.0 } else { 1.5 + (blow.lost * 0.22).min(4.5) });
+        walker.knock(vx * share, vs * share, up);
         walker.safe = 1.5;
         self.crashes += 1;
         self.boost *= 0.5;
@@ -725,7 +759,10 @@ impl World {
         let side = if edge - body.x.abs() < 2.5 { -body.x.sign() * cos.sign() } else { side };
         let slot = self.slots.get(self.ride as usize).copied().unwrap_or(0) as usize;
         if let Some(l) = slot.checked_sub(1).and_then(|s| self.loose.get_mut(s)) {
-            l.roll = side * LYING;
+            // Over it goes, from however far it leaned, and comes round a little while it slides.
+            l.roll = side * balance.lean.abs().clamp(TIPS * 1.5, LYING);
+            (l.body.vx, l.body.vs) = (l.body.vx * left, l.body.vs * left);
+            l.body.spin += side * (pace / 20.0).min(1.0);
         }
         events.push(Event::Thrown(pace * share));
     }

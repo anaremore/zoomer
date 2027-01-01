@@ -73,6 +73,8 @@ pub struct Walker {
 /// The fastest that somebody who was thrown off goes after landing against something, m/s. A
 /// server believes no more than 38.
 const LANDS: f32 = 30.0;
+/// The same for whoever came off a bike, and how fast they roll aside then.
+const ROLLS: (f32, f32) = (7.0, 5.0);
 
 impl Walker {
     pub fn at(x: f32, s: f32, yaw: f32) -> Self {
@@ -225,6 +227,16 @@ impl Walker {
             let slower = (LANDS / self.vx.long_side(self.vs).max(0.1)).min(1.0);
             (self.vx, self.vs) = (self.vx * slower, self.vs * slower);
         }
+    }
+
+    /// Whoever came off a bike gets out of the way of what hit them, to the side, or it would take them far from the bike.
+    fn roll_aside(&mut self, b: &Body) {
+        let (sin, cos) = b.yaw.sine_cosine();
+        let side = self.from(b).0.sign();
+        let slower = (ROLLS.0 / self.pace().max(0.1)).min(1.0);
+        (self.vx, self.vs) = (self.vx * slower, self.vs * slower);
+        let more = (ROLLS.1 - (self.vx * cos - self.vs * sin) * side).max(0.0) * side;
+        (self.vx, self.vs) = (self.vx + more * cos, self.vs - more * sin);
     }
 
     /// Keeps bodywork out of people. Returns how fast it came at them if that was
@@ -723,7 +735,11 @@ impl World {
                     // Heights count from the ground there, or on a hill nothing would be low enough to hit.
                     let ground = self.ground(w.x, w.s);
                     let mut after = Walker { y: w.y - ground, ..*w };
+                    let was = (after.x, after.s);
                     after.stop_at(&Body { y: body.y - ground, ..body }, height);
+                    if (after.x, after.s) != was && self.car.kind.is_bike() {
+                        after.roll_aside(&body);
+                    }
                     *w = Walker { y: w.y, ..after };
                 }
                 continue;

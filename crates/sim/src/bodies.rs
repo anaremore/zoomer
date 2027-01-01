@@ -421,10 +421,16 @@ impl Loose {
             let rest = (self.roll / half).round() * half;
             // A bike that has gone over lies on its side.
             let over = wrap(self.roll);
-            let lies = vehicle.kind.car().is_bike() && over.abs() > 0.5;
+            let bike = vehicle.kind.car().is_bike();
+            // One that nobody holds up goes over from the least lean.
+            let lies = bike && over.abs() > if self.empty.is_some() { bike::TIPS } else { 0.5 };
             let rest = if lies { bike::LYING.signed_like(over) } else { rest };
             let rest = if tumbles { self.roll } else { rest };
-            self.roll += (rest - self.roll) * (7.0 * dt).min(1.0);
+            if lies && self.empty.is_some() {
+                self.roll = bike::topple(over, dt);
+            } else {
+                self.roll += (rest - self.roll) * (7.0 * dt).min(1.0);
+            }
 
             let (sin, cos) = b.yaw.sine_cosine();
             let mut forward = b.vx * sin + b.vs * cos;
@@ -1055,6 +1061,8 @@ impl World {
             let Some(contact) = self.solid(first, &one).meets(&self.solid(second, &two)) else { continue };
             let (a, b) = (self.wake(first), self.wake(second));
             let push = one.collide(&mut two, contact);
+            self.kick_aside(first, &mut one, &two);
+            self.kick_aside(second, &mut two, &one);
             (self.loose[a].body, self.loose[b].body) = (one, two);
             self.loose[a].hurt(push / one.mass);
             self.loose[b].hurt(push / two.mass);
