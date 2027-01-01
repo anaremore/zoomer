@@ -460,7 +460,9 @@ fn gear(kind: Holds, k: usize) -> Shape {
         Holds::Cup => {
             m.rod(Vec3::new(0.0, -0.09, 0.05), Vec3::new(0.0, -0.09, -0.09), 0.042, 8, color);
             m.rod(Vec3::new(0.0, -0.09, -0.09), Vec3::new(0.0, -0.09, -0.10), 0.046, 8, 0xFFFFFF);
-            m.rod(Vec3::new(0.01, -0.09, -0.10), Vec3::new(0.025, -0.10, -0.17), 0.007, 4, 0xEF5B5B);
+            // With a bend towards whoever drinks. It ends where `STRAW` is in `crowd.wesl`.
+            m.rod(Vec3::new(0.0, -0.09, -0.10), Vec3::new(0.0, -0.08, -0.15), 0.007, 5, 0xEF5B5B);
+            m.rod(Vec3::new(0.0, -0.083, -0.147), Vec3::new(0.0, -0.04, -0.185), 0.007, 5, 0xEF5B5B);
         }
         Holds::Fan => {
             m.rod(Vec3::new(0.0, -0.06, 0.0), Vec3::new(0.0, -0.18, 0.0), 0.012, 5, 0xC99A62);

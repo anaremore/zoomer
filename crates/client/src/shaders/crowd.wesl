@@ -92,6 +92,9 @@ const FILMS: mat3x4<f32> = mat3x4<f32>(vec4<f32>(1.50, 0.10, 1.18, 0.41), vec4<f
 const CHECKS: mat3x4<f32> = mat3x4<f32>(vec4<f32>(0.55, 0.21, 1.80, 0.51), vec4<f32>(-2.29, 1.19, 5.21, -0.69), vec4<f32>(1.66, -1.97, -1.65, 3.33));
 const SPIES: mat3x4<f32> = mat3x4<f32>(vec4<f32>(1.67, -0.09, 1.25, 0.58), vec4<f32>(-6.53, -2.65, 11.32, -1.35), vec4<f32>(1.31, 1.73, -0.18, 1.66));
 const CALLS: mat3x4<f32> = mat3x4<f32>(vec4<f32>(1.74, -0.32, 2.24, 0.38), vec4<f32>(-1.93, 0.13, 3.80, 0.22), vec4<f32>(0.67, 2.23, -0.32, 2.01));
+/// Where the lips are in a head, and where the straw of a cup ends in the hand, see `crowd::gear`.
+const LIPS: vec3<f32> = vec3<f32>(0.0, 0.122, -0.160);
+const STRAW: vec3<f32> = vec3<f32>(0.0, -0.04, -0.185);
 /// With a phone low in front of the belly.
 const LOW: vec4<f32> = vec4<f32>(0.20, 0.12, 1.45, 0.35);
 /// The other ones: under an umbrella, behind the head, on the knee, on the ground behind, in a pocket, and in front of the face.
@@ -123,7 +126,8 @@ struct Pose {
     /// How far back somebody has stepped, which way they turned over their feet, whether they lie or sit there with their toes up, and
     /// how much further the shoulders turn.
     body: vec4<f32>,
-    /// How far back the phone is tilted, whether its light is on, how busy somebody is with it, and how far both arms swing a club.
+    /// How far back the phone is tilted, or the hand with a cup. Whether its light is on, how busy somebody is with either, and how
+    /// far both arms swing a club.
     does: vec4<f32>,
 }
 
@@ -215,10 +219,9 @@ fn idle(guest: Guest, t: f32) -> Pose {
     let habit = chance(r, 4.0);
     if who.y == CUP {
         it.left = select(it.left, select(hip, POCKET, habit < 0.35), habit < 0.55);
-        let sip = during(turn, 0.1, 0.24, 0.05);
-        it.right = mix(vec4<f32>(0.25, 0.14, 1.35, 0.25), vec4<f32>(1.37, 1.09, 1.98, -0.30), sip);
-        it.head.y += sip * 0.16;
-        it.head.x *= 1.0 - sip;
+        it.right = vec4<f32>(0.25, 0.14, 1.35, 0.25);
+        // Where the hand goes for it depends on the head, see `sips`.
+        it.does.z = select(during(turn, 0.1, 0.24, 0.05), 0.0, who.w == LIE || who.w == SERVE);
     } else if who.y == FAN {
         let hot = during(turn, 0.1, 0.7, 0.05);
         it.right = mix(vec4<f32>(0.15, 0.14, 0.9, 0.2), vec4<f32>(0.73, 0.54, 2.10 + 0.22 * sin(t * 13.0), 0.12), hot);
@@ -863,6 +866,13 @@ fn stance(trip: Trip, t: f32) -> Pose {
         it.body.w = 0.67 * it.head.x * held;
         it.head.y *= 1.0 - 0.7 * held;
     }
+    if guest.who.y == CUP && it.does.z > 0.0 {
+        let sip = it.does.z;
+        it.head.x *= 1.0 - 0.8 * sip;
+        it.head.y = mix(it.head.y, -0.06, sip);
+        it.does.x = -0.5 * sip;
+        it.right = mix(it.right, sips(guest, it), sip);
+    }
     // Too close: a step back with the hands up, until it is gone.
     let quick = dot(crowd.pace.xz, crowd.pace.xz);
     let soon = -dot(to.xz, crowd.pace.xz) / max(quick, 1.0);
@@ -882,6 +892,24 @@ fn stance(trip: Trip, t: f32) -> Pose {
     it.legs = mix(it.legs, own_way.legs, trip.gait.y);
     it.feet = mix(it.feet, own_way.feet, trip.gait.y);
     return it;
+}
+
+/// The right arm of whoever has the straw of their cup in the mouth, however long their arms are and wherever their head is.
+fn sips(guest: Guest, it: Pose) -> vec4<f32> {
+    // From the shoulder to the lips, as they are in `placed`.
+    let twist = it.head.x * 0.33 + it.body.w;
+    let lips = around_y(around_z(around_x(LIPS * guest.who.z, it.head.y), -it.head.w), it.head.x - twist) + vec3<f32>(-guest.build.z, 0.05, 0.0);
+    // The end of the straw, from the elbow. How far the elbow bends says how far that is from the shoulder.
+    let straw = around_x(STRAW, it.does.x) - vec3<f32>(0.0, guest.limbs.y, 0.0);
+    let arm = guest.limbs.x;
+    let along = (dot(straw, straw) + arm * arm - dot(lips, lips)) / (2.0 * arm);
+    let bend = -acos(clamp(along / length(straw.yz), -1.0, 1.0)) - atan2(straw.z, straw.y);
+    // Wide shoulders need more of a turn to get there.
+    let turn = 0.85 + 4.0 * (guest.build.z - 0.235);
+    let there = around_y(around_x(straw, bend), turn) - vec3<f32>(0.0, arm, 0.0);
+    let up = asin(clamp(lips.z / length(there.yz), -1.0, 1.0)) - atan2(there.z, there.y);
+    let out = atan2(lips.y, lips.x) - atan2(around_x(there, up).y, there.x);
+    return vec4<f32>(turned(up), turned(out), turned(bend), turn);
 }
 
 /// How far the right hand goes up to protect somebody, with whatever is in it.
@@ -928,6 +956,10 @@ fn placed(at: vec3<f32>, which: u32, trip: Trip, pose: Pose, t: f32) -> vec3<f32
         let ball = putted(fract(t / PUTTS) * PUTTS);
         p += vec3<f32>(ball.x, 0.055, ball.y - 0.52);
         return around_y(p, guest.place.w);
+    }
+    if joint == 8u && guest.who.y == CUP {
+        // The only wrist that bends, or the cup would lie on its side at the mouth.
+        p = around_x(p, pose.does.x);
     }
     var held = vec3<f32>(0.0);
     if joint == 15u || joint == 16u {
