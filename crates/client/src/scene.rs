@@ -2431,8 +2431,9 @@ fn camera(
         // Nobody went anywhere: from one way to the other the same place gets another number.
         *x += sim::dirt::ASIDE.copysign(car.x - *x);
     }
-    // Follow smoothly, but jump when a respawn changes lanes.
-    let step = if game.film.cut || (car.x - *x).abs() > 3.0 { 1.0 } else { (dt * 9.0).min(1.0) };
+    // Follow smoothly, but jump when a respawn changes lanes. At a meet nobody is put anywhere, and they go fast this way too.
+    let far = if game.world.is_meet() { 12.0 } else { 3.0 };
+    let step = if game.film.cut || (car.x - *x).abs() > far { 1.0 } else { (dt * 9.0).min(1.0) };
     *x += (car.x - *x) * step;
     let effects = settings.effects.strength();
     // From the driver's seat things rush past by themselves.

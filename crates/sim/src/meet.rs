@@ -109,7 +109,7 @@ pub fn ceiling(road: Road, x: f32, s: f32) -> f32 {
 /// Keeps whoever is this wide out of the street, whatever they fly over: it is the near side of the bar across the way
 /// out. The bar and the hedges stop everybody else, but would push somebody who got past their middle on out, and nobody
 /// comes back in from there. Takes and returns how far along they are and how fast they go that way.
-pub(crate) fn off_street(road: Road, (s, vs): (f32, f32), room: f32) -> (f32, f32) {
+pub fn off_street(road: Road, (s, vs): (f32, f32), room: f32) -> (f32, f32) {
     let from = room + match road {
         Road::CarMeet => FROM + BAR,
         Road::Casino => casino::FROM + BAR,

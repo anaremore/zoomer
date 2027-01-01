@@ -97,6 +97,7 @@ impl Falls {
             return;
         }
         let mut blocks = Blocks { all: [Block::default(); NEAR], count: 0, from: it.doll.from, hips: it.doll.hips() };
+        sim::meet::solids(w.road).for_each(|b| blocks.stands(&b));
         around.iter().for_each(|&i| blocks.vehicle(w, i));
         w.driven.iter().for_each(|d| blocks.add(d.vehicle, w.traffic.vehicles.get(d.vehicle as usize).map_or(Kind::Car, |v| v.kind), &d.body, 0.0));
         if w.foot.is_none() {
@@ -234,6 +235,14 @@ impl Blocks {
         self.push(Block { at: at + ahead, vel: vel + round, half: Vec2::new(wide * 0.84, (front - back) / 2.0 * b.half_length), ..whole });
     }
 
+    /// A shop, a lamp or a parked car at a meet. The rules stop people there as well.
+    fn stands(&mut self, b: &sim::meet::Solid) {
+        let (at, half) = (Vec2::new(b.x, self.from - b.s), Vec2::new(b.half_width, b.half_length));
+        if ((self.hips.xz() - at).abs() - half).max(Vec2::ZERO).length() < 4.0 {
+            self.push(Block { vehicle: u32::MAX, at, half, top: b.high, ..Block::default() });
+        }
+    }
+
     fn push(&mut self, b: Block) {
         if self.count < NEAR {
             self.all[self.count] = b;
@@ -286,6 +295,11 @@ impl doll::Place for Course<'_> {
         if let Some(top) = road.ceiling(s).filter(|top| p.y > top - radius) {
             p.y = top - radius;
             return Some(Vec3::NEG_Y);
+        }
+        let (on, _) = sim::meet::off_street(road, (s, 0.0), radius);
+        if on != s {
+            p.z = self.from - on;
+            return Some(Vec3::NEG_Z);
         }
         let inside = road.keep_in(p.x, s, radius);
         if inside == p.x {

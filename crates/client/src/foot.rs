@@ -842,6 +842,8 @@ pub struct View {
     inside: bool,
     was: Transform,
     last: Transform,
+    /// Where the player was in the last frame.
+    at: Vec3,
     /// How far a passenger looks over to the driver, who shows them something.
     aside: f32,
 }
@@ -885,6 +887,12 @@ impl View {
             let near = self.last.translation.distance(now.translation) < 40.0;
             (self.on, self.left, self.was, self.soon) = (on, if near { 1.0 } else { 0.0 }, self.last, soon);
         }
+        // Whoever is thrown off goes on flying, and the old view goes along. Otherwise it would stop and then run after them.
+        let here = at(world.road, world.car.x, 0.0, world.car.s);
+        let moved = here - std::mem::replace(&mut self.at, here);
+        if moved.length() < 3.0 {
+            self.was.translation += moved;
+        }
         self.left = (self.left - dt / if self.soon { 0.12 } else { 0.4 }).max(0.0);
         let t = 1.0 - self.left;
         let shown = Transform {
@@ -921,7 +929,12 @@ impl View {
         let ridden = on.and_then(|v| world.anywhere(v));
         let back = BACK * zoom + ridden.map_or(0.0, |b| b.half_length + 1.5);
         let near: Vec<(sim::Body, f32)> = (0..world.traffic.vehicles.len())
-            .filter_map(|i| Some((world.vehicle(i)?, world.traffic.vehicles[i].kind.size().1)))
+            .filter_map(|i| {
+                let (b, tall) = (world.vehicle(i)?, world.traffic.vehicles[i].kind.size().1);
+                // One sees over a bike that lies there. Otherwise it would push the camera into whoever fell off.
+                let lies = world.is_bike(i as u32) && world.loose_at(i).is_some_and(|l| l.roll.abs() > 0.6);
+                Some((b, if lies { tall.min(0.8) } else { tall }))
+            })
             .chain(world.cars.iter().map(|b| (*b, 1.5)))
             .filter(|(b, _)| (b.s - w.s).abs() < 16.0)
             // Not what a ghost sits on, which it looks over from further back.
@@ -1095,4 +1108,80 @@ pub fn plate_of(world: &sim::World, vehicle: u32) -> crate::plate::Plate {
         });
     }
     crate::plate::Plate::new(&text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim::{Car, Input, World};
+
+    /// The camera neither stops nor jumps about when somebody is thrown off at speed.
+    #[test]
+    fn the_camera_goes_along_with_whoever_is_thrown_off() {
+        let mut all = 0;
+        for (speed, aside, yaw) in [(14.0, 0.0, 0.0), (26.0, 0.9, 0.0), (20.0, 0.0, 0.8), (22.0, 0.4, 0.0), (30.0, 0.0, 0.0), (22.0, 0.0, 0.35), (30.0, 0.5, -0.3), (18.0, 0.8, 0.15)] {
+            let mut w = World::new(3, 1000.0).with_road(Road::CarMeet).with_car(CarKind::DirtBike).with_slot(0);
+            (0..sim::TICK_RATE * 3).for_each(|_| w.step(Input::default(), &mut Vec::new()));
+            // Into the tail of one of the cars that are parked there.
+            let there = sim::meet::home(Road::CarMeet, 0).unwrap();
+            let (sin, cos) = f32::sin_cos(yaw);
+            w.car = Car::new(CarKind::DirtBike);
+            (w.car.x, w.car.s, w.car.yaw, w.car.speed) = (there.x + aside - sin * 14.0, there.s - cos * 14.0, yaw, speed);
+            let (mut view, dt) = (View::default(), 1.0 / 60.0);
+            let (mut cams, mut men): (Vec<Vec3>, Vec<Vec3>) = default();
+            let mut thrown = None;
+            for frame in 0..240 {
+                (0..4).for_each(|_| w.step(Input { throttle: if w.foot.is_none() { 1.0 } else { 0.0 }, ..Input::default() }, &mut Vec::new()));
+                let eye = match &w.foot {
+                    Some(p) => view.behind(&w, p, Vec2::new(yaw, -0.15), 1.0, dt),
+                    None => Transform::from_translation(at(w.road, w.car.x - sin * 5.5, 2.2, w.car.s - cos * 5.5)).with_rotation(facing(w.road, w.car.s, yaw)),
+                };
+                if w.foot.is_some() && thrown.is_none() {
+                    thrown = Some(frame);
+                }
+                cams.push(view.settle(&w, eye, None, false, dt).translation);
+                men.push(at(w.road, w.car.x, 0.0, w.car.s));
+            }
+            let Some(from) = thrown else { continue };
+            let pace = |all: &[Vec3], i: usize| (all[i] - all[i - 1]).xz().length() / dt;
+            let worst = (from..240).map(|i| (pace(&cams, i) - pace(&men, i)).abs()).fold(0.0, f32::max);
+            assert!(worst < 7.0, "thrown off after {speed} m/s, and the camera is {worst:.1} m/s faster or slower");
+            all += 1;
+        }
+        assert!(all > 5, "only {all} were thrown off");
+    }
+
+    /// What is shown of them stays out of the shops and off the street as they do themselves, and gets up where they are.
+    #[test]
+    fn nobody_is_thrown_into_a_shop() {
+        for road in Road::MEETS {
+            let inside = |p: Vec3, from: f32| sim::meet::solids(road).any(|b| p.y < b.high - 0.1 && (p.x - b.x).abs() < b.half_width - 0.05 && (from - p.z - b.s).abs() < b.half_length - 0.05);
+            let grid = sim::meet::grid(0);
+            for i in 0..240 {
+                let mut w = World::new(3, 1000.0).with_road(road).with_car(CarKind::DirtBike).with_slot(0);
+                let (yaw, pace) = (i as f32 * 2.4, 6.0 + (i % 5) as f32 * 2.0);
+                let mut p = Walker::at(0.0, grid.1 + 20.0, sim::wrap(yaw));
+                (p.y, p.vx, p.vs, p.vy) = (0.5, yaw.sin() * pace, yaw.cos() * pace, 3.0 + (i % 3) as f32);
+                // From all over the lot, but not out of something.
+                (p.x, p.s) = ((i as f32 * 7.3) % 90.0 - 45.0, grid.1 - 40.0 + (i as f32 * 11.7) % 110.0);
+                if road.keep_in(p.x, p.s, 1.0) != p.x || !sim::meet::is_clear(road, sim::Vec3 { x: p.x, y: 0.5, s: p.s }, 0.8) {
+                    continue;
+                }
+                p.act = Act::Tumbling(0.0);
+                w.foot = Some(p);
+                let (mut falls, mut far) = (Falls::default(), 0.0_f32);
+                falls.begin(Key::Me, throw(&w, &default(), &p, i, 1.0), 0.0);
+                for _ in 0..240 {
+                    (0..4).for_each(|_| w.step(Input::default(), &mut Vec::new()));
+                    let Some(now) = w.foot.filter(|p| matches!(p.act, Act::Tumbling(_))) else { break };
+                    let tie = ragdoll::tie(&falls.of(Key::Me).unwrap().doll, &now);
+                    falls.go(Key::Me, &w, 1.0 / 60.0, Some(tie), sim::GRAVITY);
+                    let doll = &falls.of(Key::Me).unwrap().doll;
+                    assert!(!inside(doll.hips(), doll.from), "{road:?} {i}: in something at {} {}", doll.hips(), doll.from);
+                    far = far.max((doll.hips() - tie.at).xz().length());
+                }
+                assert!(far < 8.0, "{road:?} {i}: {far:.1} m away from where they are");
+            }
+        }
+    }
 }
