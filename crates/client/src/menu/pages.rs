@@ -246,6 +246,7 @@ pub fn mode_rule(setup: &MatchSetup) -> &'static str {
         _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins",
         Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds",
         Mode::Race if setup.road == sim::Road::DivotDowns => "No ball. Three laps, and the first one over the line wins",
+        Mode::Race if setup.road == sim::Road::BunkerHill => "No ball, and everybody rides the dirt bike. Two laps, and the first one over the line wins",
         Mode::Race => "No ball. First car to the end of the road wins",
     }
 }
@@ -2078,6 +2079,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         "All rounds together. Crime paid for whoever is on top."
     } else if room.setup.road == sim::Road::DivotDowns {
         "Seconds for three laps. Fastest wins."
+    } else if room.setup.road == sim::Road::BunkerHill {
+        "Seconds for two laps. Fastest wins."
     } else {
         "Seconds to the end of the road. Fastest wins."
     };

@@ -77,7 +77,7 @@ impl Party {
     pub(super) fn car_for(&self, seat: &Seat) -> CarKind {
         match &self.robbery {
             Some(robbery) if robbery.heist.robber != seat.id => CarKind::Police,
-            _ if self.setup.in_carts() => CarKind::GolfCart,
+            _ if let Some(car) = self.setup.hands_out() => car,
             _ if self.setup.is_downhill() => self.setup.silly.and_then(|s| s.car(seat.id)).or(seat.drawn).unwrap_or(seat.car),
             _ => self.setup.silly.and_then(|s| s.car(seat.id)).unwrap_or(seat.car),
         }

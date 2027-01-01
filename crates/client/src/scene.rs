@@ -1306,7 +1306,7 @@ pub fn spawn_world(
     }
     let start = match road {
         // From the arch, as a gate of its own would be driven through on every lap.
-        Road::DivotDowns => along(road, 0.0),
+        _ if road.is_dirt() => along(road, 0.0),
         _ if gate => along(road, road.front_row() + START_GATE),
         _ => palace::start(),
     };
@@ -2487,7 +2487,7 @@ fn camera(
     // Look where the car is going, a little into a slide, and into the next bend.
     let into_bend = wrap(heading(road, car.s + 14.0 * car.yaw.cos()) - heading(road, car.s));
     // That hides a slide, so not as much on a bike in one, and never on dirt.
-    let slides = if !car.kind.is_bike() { 0.0 } else if road == Road::DivotDowns { 1.0 } else { (car.drift.abs() / 0.25).min(1.0) };
+    let slides = if !car.kind.is_bike() { 0.0 } else if road.is_dirt() { 1.0 } else { (car.drift.abs() / 0.25).min(1.0) };
     let want = follow(car) + into_bend * car.yaw.cos().abs() * (1.0 - 0.8 * slides);
     let quick = 6.0 + car.spin.abs() * 1.5;
     *look = wrap(*look + wrap(want - *look) * if game.film.cut { 1.0 } else { (dt * quick).min(1.0) });

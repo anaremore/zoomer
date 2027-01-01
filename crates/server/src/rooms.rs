@@ -1311,7 +1311,7 @@ impl Party {
                     let (here, there) = (listener.position(), speaker.position());
                     let road = sim::Road::from_index(self.setup.road);
                     // They may be a lap apart and still side by side.
-                    let there = if road == sim::Road::DivotDowns { (road.near(0.0, there as f32 / 100.0, here as f32 / 100.0).1 * 100.0) as i64 } else { there };
+                    let there = if road.is_dirt() { (road.near(0.0, there as f32 / 100.0, here as f32 / 100.0).1 * 100.0) as i64 } else { there };
                     between(road, here, there) <= if speaker.loud > now { LOUD } else { EARSHOT }
                 },
                 (ours, theirs) => ours && theirs,
@@ -1512,7 +1512,7 @@ impl Party {
     /// What they drive in this match, or in the next one.
     fn car_of(&self, seat: &Seat) -> CarKind {
         match self.phase {
-            Phase::Lobby if self.setup.in_carts() => CarKind::GolfCart,
+            Phase::Lobby if let Some(car) = self.setup.hands_out() => car,
             Phase::Lobby => seat.car,
             Phase::Between if let Some(car) = self.tonight.as_ref().and_then(|t| t.shows(seat)) => car,
             _ if seat.playing => seat.playing_in,
@@ -5118,6 +5118,8 @@ mod tests {
                 crew.work(now, send, |key| panic!("{key:?} gave up"));
                 let party = &t.rooms.rooms[&code];
                 let bots = || party.seats.iter().filter(|s| s.bot.is_some());
+                let only = sim::Road::from_index(road).only();
+                assert!(party.seats.iter().all(|s| !s.playing || only.is_none_or(|car| s.playing_in == car)));
                 // What they really made in Cut Up is never taken for too much.
                 for (id, run) in said.into_inner() {
                     let known = party.seats.iter().find(|s| s.id == id).unwrap().last.run;
@@ -5154,6 +5156,8 @@ mod tests {
             for gap in [0, 3 * TICK_RATE] {
                 scope.spawn(move || play(Mode::Race, sim::Road::DivotDowns.index(), Skill::Hard, gap));
             }
+            // Two laps over a hill, which everybody rides on the dirt bike.
+            scope.spawn(move || play(Mode::Race, sim::Road::BunkerHill.index(), Skill::Hard, 0));
             for road in sim::Road::ALL.map(sim::Road::index) {
                 let skill = Skill::ALL[road as usize % 3];
                 if all || road == 1 {

@@ -118,7 +118,7 @@ pub fn tires(time: Res<Time<Real>>, game: Res<Game>, settings: Res<Settings>, cr
             for side in sides {
                 let wheel = one.on_road(side * (spec.half_width - 0.1), spec.half_length * 0.66);
                 // Smoke that was paid for is seen everywhere.
-                if game.world.road == sim::Road::DivotDowns && color.is_none() {
+                if game.world.road.is_dirt() && color.is_none() {
                     dig(&mut puffs, wheel, one, hard);
                     continue;
                 }

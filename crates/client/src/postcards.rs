@@ -533,7 +533,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             drift: turned,
             steered: steers,
             lean: leans,
-            up: if w.road == sim::Road::DivotDowns { w.road.floor(w.car.x + x, w.car.s + s) } else { 0.0 },
+            up: if w.road.is_dirt() { w.road.floor(w.car.x + x, w.car.s + s) } else { 0.0 },
             boosting: card.boost,
             ride: w.own(id.into()),
             ball: sim::Vec3 { x: 0.0, y: 0.0, s: -400.0 },
@@ -996,7 +996,7 @@ fn take(
         game.backdrop = card.act.is_empty() && card.job.is_none() && card.dj == 0;
         if card.at > 0.0 {
             game.world.car.speed = 40.0;
-            if game.world.road == sim::Road::DivotDowns {
+            if game.world.road.is_dirt() {
                 game.world.car.fall.y = game.world.road.floor(game.world.car.x, game.world.car.s);
             }
         }

@@ -1372,6 +1372,11 @@ impl Setup {
         self.is_putt() && self.carts
     }
 
+    /// What everybody gets to drive, if it isn't what they chose.
+    pub fn hands_out(&self) -> Option<sim::CarKind> {
+        if self.in_carts() { Some(sim::CarKind::GolfCart) } else { sim::Road::from_index(self.road).only() }
+    }
+
     /// Meters between vehicles in a lane.
     pub fn spacing(&self) -> f32 {
         self.silly.and_then(Silly::spacing).unwrap_or(SPACINGS[usize::from(self.density).min(SPACINGS.len() - 1)])

@@ -104,7 +104,7 @@ impl Auto {
             race: has("--race"),
             party: has("--party"),
             // Alone there are only two kinds of match, and the hill is a road of its own.
-            getaway: alone && !matches!(road, Road::Downhill | Road::DivotDowns) || has("--getaway"),
+            getaway: alone && !(road.coasts() || road.is_dirt()) || has("--getaway"),
             alone,
             rounds: value("--net-rounds").and_then(|v| v.parse().ok()).unwrap_or(u8::MAX),
             road,

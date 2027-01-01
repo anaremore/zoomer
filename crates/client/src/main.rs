@@ -762,7 +762,7 @@ fn main() -> AppExit {
     let menu_shots = value("--menu-shots");
     let reel = value("--reel");
     let road = value("--road").and_then(|r| r.parse().ok()).map_or(Road::default(), Road::from_index);
-    let mode = if flag("--race") || road == Road::DivotDowns { Mode::Race } else { Mode::Golf };
+    let mode = if flag("--race") || road.is_dirt() { Mode::Race } else { Mode::Golf };
     // An empty road and a key that brings the ball back.
     let density = if flag("--practice") { NO_TRAFFIC } else { MatchSetup::default().density };
     let weather = if flag("--rain") { sim::Forecast::Rain } else { default() };

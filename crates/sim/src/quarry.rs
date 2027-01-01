@@ -326,7 +326,7 @@ impl Car {
         } else if self.speed.abs() > 0.3 || input.throttle.max(input.brake) > 0.02 && !input.handbrake {
             // `roll` only knows how steep the haul road is.
             let (across, along) = road.slope(b.x, b.s);
-            if road != Road::DivotDowns {
+            if !road.is_dirt() {
                 // There it is a bank that turns the bike with it: see `Car::ride`.
                 b.vx -= 9.81 * across * dt;
             }
@@ -586,7 +586,7 @@ impl World {
             let gap = quarry && in_gap(b.x, b.s);
             let met = if gap { met * 0.75 } else { met };
             let met = met * (1.0 - SPRINGS.2 * self.car.kind.spec().springy());
-            if self.road == Road::DivotDowns {
+            if self.road.is_dirt() {
                 let (heading, (forward, side)) = (self.car.heading(), self.car.split());
                 let left = crate::dirt::sinks_in(forward, met, self.car.kind.spec().springy());
                 self.car.set_motion(heading, left, side);

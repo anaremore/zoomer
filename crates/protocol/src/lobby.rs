@@ -149,7 +149,7 @@ impl House {
 
     /// Also not where nobody can choose to play yet, whatever the bits say.
     fn plays(&self, road: u8) -> bool {
-        self.early && road == sim::Road::DivotDowns.index() || sim::Road::EVERY.iter().any(|r| r.index() == road) && self.courses.checked_shr(road.into()).is_some_and(|b| b & 1 == 1)
+        self.early && [sim::Road::DivotDowns, sim::Road::BunkerHill].iter().any(|r| r.index() == road) || sim::Road::EVERY.iter().any(|r| r.index() == road) && self.courses.checked_shr(road.into()).is_some_and(|b| b & 1 == 1)
     }
 
     /// All there is to play, one after the other or as parts of Party Night.

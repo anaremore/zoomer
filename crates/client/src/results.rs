@@ -312,7 +312,7 @@ pub fn sheet(game: &Game, settings: &Settings, boards: Option<&Boards>, laps: &L
         result: format!("{:.1}", w.score()),
         unit: if race { "s" } else { "" },
         sum: if race {
-            let best = laps.best().filter(|_| w.road == Road::DivotDowns);
+            let best = laps.best().filter(|_| w.road.is_dirt());
             best.map(|best| [format!("best lap {best:.2} s"), laps.done.iter().map(|t| format!("{t:.2}")).collect::<Vec<_>>().join("   ")])
         } else {
             let s = if strokes == 1 { "" } else { "s" };

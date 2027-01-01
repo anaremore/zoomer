@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{COURSE_LENGTH, CarKind, GRAVITY, GRID, HALF_ROAD, ROAD_START, ROUGH as SHOULDER, cutup::LAP, dirt, downhill, exact::Exact, meet, putt, quarry, studio, airport, grid};
+use crate::{COURSE_LENGTH, CarKind, GRAVITY, GRID, HALF_ROAD, ROAD_START, ROUGH as SHOULDER, cutup::LAP, dirt, downhill, exact::Exact, meet, motocross, putt, quarry, studio, airport, grid};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -43,6 +43,8 @@ pub enum Road {
     FinalApproach = 14,
     /// Three laps of a dirt oval: see `dirt.rs`. Not in `EVERY` until it is finished.
     DivotDowns,
+    /// Two laps of a motocross track: see `motocross.rs`. Not in `EVERY` until it is finished.
+    BunkerHill,
 }
 
 /// What is under the wheels, from the best to the worst.
@@ -56,7 +58,7 @@ pub enum Ground {
     /// Gravel beside the road.
     Gravel,
     Sand,
-    /// Clay that many wheels have pressed hard. No course has this next to any of those above.
+    /// Clay that many wheels have pressed hard. No course has this beside any of those above, only after them.
     Packed,
     /// Clay beside that.
     Loose,
@@ -169,7 +171,7 @@ impl Road {
 
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
-        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino, Road::DivotDowns].into_iter().find(|r| r.index() == index) {
+        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino, Road::DivotDowns, Road::BunkerHill].into_iter().find(|r| r.index() == index) {
             return own;
         }
         Self::EVERY.into_iter().find(|r| r.index() == index).unwrap_or_default()
@@ -196,7 +198,7 @@ impl Road {
             Road::MidnightSpiral => CarKind::Dogleg,
             Road::BeachBoulevard => CarKind::Woodie,
             // None turns up here, so it is one that everybody has anyway.
-            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::CarMeet | Road::Casino | Road::FinalApproach | Road::DivotDowns => CarKind::Coupe,
+            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::CarMeet | Road::Casino | Road::FinalApproach | Road::DivotDowns | Road::BunkerHill => CarKind::Coupe,
         }
     }
 
@@ -216,6 +218,7 @@ impl Road {
             Road::Casino => "The Lucky Lie",
             Road::FinalApproach => "Final Approach",
             Road::DivotDowns => "Divot Downs",
+            Road::BunkerHill => "Bunker Hill",
         }
     }
 
@@ -235,6 +238,7 @@ impl Road {
             Road::Casino => "Park in front, walk in and play cards for style points",
             Road::FinalApproach => "Runway 18 is also hole 18, and a jet needs it too",
             Road::DivotDowns => "Three laps of loose dirt, and nobody goes straight",
+            Road::BunkerHill => "Two laps of motocross. Dirt bikes only",
         }
     }
 
@@ -252,7 +256,7 @@ impl Road {
             Road::CoastBends | Road::RoughSide => 21,
             Road::BeachBoulevard => 25,
             Road::PuttPalace => putt::par(),
-            Road::CutUp | Road::CarMeet | Road::Casino | Road::DivotDowns => 0,
+            Road::CutUp | Road::CarMeet | Road::Casino | Road::DivotDowns | Road::BunkerHill => 0,
             Road::QuarryDrop => 13,
             Road::MovieStudio => 21,
             Road::Downhill => 9,
@@ -273,6 +277,7 @@ impl Road {
             Road::Downhill => 85.0,
             Road::FinalApproach => 180.0,
             Road::DivotDowns => 120.0,
+            Road::BunkerHill => 180.0,
         }
     }
 
@@ -280,6 +285,9 @@ impl Road {
     pub fn curvature(self, s: f32) -> f32 {
         if self == Road::DivotDowns && let Some((_, t)) = dirt::short(s) {
             return dirt::curvature(t);
+        }
+        if self == Road::BunkerHill {
+            return motocross::curvature(s);
         }
         let bends: &[Bend] = match self {
             Road::LongDrive | Road::PuttPalace | Road::CarMeet | Road::Casino => &[],
@@ -293,6 +301,7 @@ impl Road {
             Road::Downhill => &downhill::BENDS,
             Road::FinalApproach => &airport::BENDS,
             Road::DivotDowns => &dirt::BENDS,
+            Road::BunkerHill => &motocross::BENDS,
         };
         let s = self.lap(s);
         for &(start, end, radius) in bends {
@@ -306,7 +315,7 @@ impl Road {
 
     fn climbs(self) -> &'static [Climb] {
         match self {
-            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace | Road::MovieStudio | Road::CarMeet | Road::Casino | Road::FinalApproach | Road::DivotDowns => &[],
+            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace | Road::MovieStudio | Road::CarMeet | Road::Casino | Road::FinalApproach | Road::DivotDowns | Road::BunkerHill => &[],
             Road::MidnightSpiral => &SPIRAL_CLIMBS,
             Road::CutUp => &HIGHWAY_CLIMBS,
             Road::QuarryDrop => &quarry::CLIMBS,
@@ -314,11 +323,12 @@ impl Road {
         }
     }
 
-    /// The endless road starts over after every lap, and so does the oval.
+    /// The endless road starts over after every lap, and so do both dirt tracks.
     fn lap(self, s: f32) -> f32 {
         match self {
             Road::CutUp => s.wrapped(LAP),
             Road::DivotDowns => s.wrapped(dirt::LAP),
+            Road::BunkerHill => s.wrapped(motocross::LAP),
             _ => s,
         }
     }
@@ -326,7 +336,47 @@ impl Road {
     /// Where something at `(x, s)` is as seen from `to`. The same nearly everywhere, but whoever is a lap ahead on the oval may
     /// be right beside us, and so may somebody who is just about to take the other way. It is the same place in the world.
     pub fn near(self, x: f32, s: f32, to: f32) -> (f32, f32) {
-        if self == Road::DivotDowns { dirt::near(x, s, to) } else { (x, s) }
+        match self {
+            Road::DivotDowns => dirt::near(x, s, to),
+            Road::BunkerHill => (x, to + (s - to + motocross::LAP / 2.0).wrapped(motocross::LAP) - motocross::LAP / 2.0),
+            _ => (x, s),
+        }
+    }
+
+    /// Whether this is one of the dirt tracks, which are driven round more than once.
+    pub fn is_dirt(self) -> bool {
+        matches!(self, Road::DivotDowns | Road::BunkerHill)
+    }
+
+    /// Whether there is only one lane there.
+    pub(crate) fn is_narrow(self, s: f32) -> bool {
+        self == Road::BunkerHill || self == Road::DivotDowns && dirt::short(s).is_some()
+    }
+
+    /// The only vehicle that gets in here, whatever anybody has chosen.
+    pub fn only(self) -> Option<CarKind> {
+        (self == Road::BunkerHill).then_some(CarKind::DirtBike)
+    }
+
+    /// How long one lap is, if this is driven round more than once.
+    pub fn round(self) -> Option<f32> {
+        match self {
+            Road::DivotDowns => Some(dirt::LAP),
+            Road::BunkerHill => Some(motocross::LAP),
+            _ => None,
+        }
+    }
+
+    /// Which time round this is, from 1, and how many there are.
+    pub fn laps(self, s: f32) -> Option<(u32, u32)> {
+        let long = self.round()?;
+        let all = (COURSE_LENGTH / long) as u32;
+        Some((((self.progress(s).max(0.0) / long) as u32 + 1).min(all), all))
+    }
+
+    /// Both edges of the packed line on a dirt track.
+    pub fn packed(self, s: f32) -> (f32, f32) {
+        if self == Road::BunkerHill { motocross::packed(s) } else { dirt::packed(s) }
     }
 
     /// The same place in the numbers of the way that it is on. Only at both ends of the short way of Divot Downs a place has
@@ -365,11 +415,18 @@ impl Road {
 
     /// Where the front row of the grid is.
     pub fn front_row(self) -> f32 {
-        if self == Road::DivotDowns { dirt::GRID } else { GRID }
+        match self {
+            Road::DivotDowns => dirt::GRID,
+            Road::BunkerHill => motocross::GRID,
+            _ => GRID,
+        }
     }
 
     /// `grid` on this road.
     pub fn grid(self, slot: usize) -> (f32, f32) {
+        if self == Road::BunkerHill {
+            return motocross::grid(slot);
+        }
         let (x, s) = grid(slot);
         (x, if self == Road::DivotDowns { s - GRID + dirt::GRID } else { s })
     }
@@ -533,6 +590,9 @@ impl Road {
             let (edge, widens) = dirt::wall(side, s);
             return (edge, (widens * side.sign()).arctangent());
         }
+        if self == Road::BunkerHill {
+            return (motocross::HALF, 0.0);
+        }
         if side > 0.0 {
             if let Some((x, way)) = self.boardwalk(s) {
                 let edge = x + PLANKS.1 / way.cosine();
@@ -571,6 +631,9 @@ impl Road {
         if self == Road::DivotDowns {
             return dirt::ground(x, s);
         }
+        if self == Road::BunkerHill {
+            return motocross::ground(x, s);
+        }
         // Felt holds a tire as well as a road does.
         if x.abs() <= SHOULDER || self == Road::PuttPalace || self.is_meet() {
             return Ground::Road;
@@ -597,6 +660,7 @@ impl Road {
             Road::QuarryDrop => quarry::floor(x, s),
             Road::MovieStudio | Road::Downhill | Road::FinalApproach => studio::floor(self, x, s),
             Road::DivotDowns => dirt::floor(x, s),
+            Road::BunkerHill => motocross::floor(x, s),
             _ => 0.0,
         }
     }
@@ -607,13 +671,14 @@ impl Road {
             Road::QuarryDrop => quarry::slope(x, s),
             Road::MovieStudio | Road::Downhill | Road::FinalApproach => studio::slope(self, x, s),
             Road::DivotDowns => dirt::slope(x, s),
+            Road::BunkerHill => motocross::slope(x, s),
             _ => (0.0, 0.0),
         }
     }
 
     /// Whether cars and balls can leave the ground here, because it is not the same height everywhere.
     pub fn hilly(self) -> bool {
-        matches!(self, Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::FinalApproach | Road::DivotDowns)
+        matches!(self, Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::FinalApproach | Road::DivotDowns | Road::BunkerHill)
     }
 
     /// Whether cars can be turned over here. On felt they are too slow for that, and only lean.
@@ -626,6 +691,7 @@ impl Road {
         match self {
             Road::QuarryDrop => x < quarry::SIDE + reach && quarry::JUMPS.iter().any(|j| s > j.from - reach && s < j.land + reach),
             Road::DivotDowns => dirt::is_uneven(s, reach),
+            Road::BunkerHill => true,
             _ => self.ramps().iter().any(|r| x.abs() < studio::SIDES.1 + reach && s > r.lip - r.long - reach && s < r.lip + r.back + reach),
         }
     }
@@ -636,6 +702,7 @@ impl Road {
             Road::QuarryDrop => quarry::over_lip(x, from, to).map(|j| j.lip),
             Road::MovieStudio | Road::Downhill | Road::FinalApproach => studio::over_lip(self, x, from, to),
             Road::DivotDowns => dirt::over_lip(from, to),
+            Road::BunkerHill => motocross::over_lip(from, to),
             _ => None,
         }
     }

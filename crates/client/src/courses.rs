@@ -278,6 +278,15 @@ pub fn stage(road: Road) -> Stage {
             gate: false,
             ..Stage::plain()
         },
+        Road::BunkerHill => Stage {
+            look: dirt::look(),
+            music: Venue::Quarry,
+            own: f32::MIN..f32::MAX,
+            build: dirt::hill::build,
+            finish: Some(dirt::hill::finish),
+            gate: false,
+            ..Stage::plain()
+        },
         // Has no end, so it is laid piece by piece as one drives. See `highway`.
         Road::CutUp => Stage { own: f32::MIN..f32::MAX, finish: Some(|_| Shape::new()), gate: false, ..Stage::plain() },
     }
@@ -358,7 +367,7 @@ pub fn floor(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::LongDrive | Road::CoastBends => scene::floor_at(x),
         Road::CutUp => 0.0,
-        Road::DivotDowns => road.floor(x, s),
+        Road::DivotDowns | Road::BunkerHill => road.floor(x, s),
         Road::CarMeet => lot::floor(x, s),
         Road::Casino => lot::casino::floor(x, s),
         Road::RoughSide => rough::floor(x),

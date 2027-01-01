@@ -130,6 +130,8 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   other numbers from one tick to the next (`dirt::between`) and stays in the same place. So `s` does not say who is ahead there: ask
   `Road::progress`. `cargo run --release -p sim --example dirt -- coupe dirtbike -o` has the bot drive both ways and prints the times.
   It is all gray so far, in `crates/client/src/dirt`.
+- Bunker Hill, the motocross track, which hands everybody the dirt bike: `crates/sim/src/motocross.rs` has the bends, hills, jumps and banks,
+  and how fast the bot dares to jump (`LANDS`). The same example with `hill` rides it. Gray so far: `crates/client/src/dirt/hill.rs`.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Today's drive is not in the main menu yet: see `OPEN` in `crates/client/src/daily.rs`. The cards are `DECK` there, and the date alone decides which one it is. Two versions with

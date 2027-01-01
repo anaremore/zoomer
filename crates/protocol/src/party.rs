@@ -116,7 +116,7 @@ impl Rule {
     /// Whether it changes anything about this event, and leaves it one that can be played.
     pub fn suits(self, setup: &Setup) -> bool {
         let (putt, cut_up, quarry) = (setup.is_putt(), setup.is_cut_up(), setup.road == Road::QuarryDrop.index());
-        let own_car = !setup.in_carts();
+        let own_car = setup.hands_out().is_none();
         match self {
             Self::Bus | Self::Scooters | Self::Carts | Self::IceCream => own_car,
             // The way down the mountain would take forever, and on sand nobody would see it.

@@ -142,8 +142,8 @@ impl View {
         let head = at(road, car.x, up + 1.7, car.s);
         let free = |p: Vec3| {
             let (x, s) = on_road(road, p, car.s);
-            if road == Road::DivotDowns {
-                // It has low edges all around, and nothing but flat ground behind them.
+            if road.is_dirt() {
+                // It has low edges all around, and hardly anything higher than that behind them.
                 return p.y > road.floor(road.keep_in(x, s, 0.0), s) + 0.6;
             }
             x > -12.7 && x < right && p.y > road.elevation(s) + road.floor(x, s) + 0.3

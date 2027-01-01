@@ -26,6 +26,7 @@ mod ghost;
 mod hops;
 mod input;
 pub mod meet;
+pub mod motocross;
 pub mod casino;
 mod pit;
 #[cfg(test)]
@@ -1219,7 +1220,7 @@ impl World {
             self.open_studio();
         } else if road == Road::FinalApproach {
             self.open_airport();
-        } else if road == Road::DivotDowns {
+        } else if road.is_dirt() {
             self.open_dirt();
         } else if road.is_meet() {
             self.open_meet();
@@ -1901,8 +1902,8 @@ impl World {
             self.car.s = COURSE_LENGTH + if back { 45.0 } else { -45.0 };
         }
         self.car = Car {
-            // There is only one lane through the middle of the dirt track.
-            x: if self.road == Road::DivotDowns && dirt::short(self.car.s).is_some() { 0.0 } else { lane_x(lane) },
+            // There is only one lane through the middle of the dirt track, and all round the other one.
+            x: if self.road.is_narrow(self.car.s) { 0.0 } else { lane_x(lane) },
             s: self.car.s,
             yaw: if back { std::f32::consts::PI } else { 0.0 },
             speed,

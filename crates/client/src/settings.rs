@@ -562,7 +562,7 @@ impl MatchSetup {
 
     /// What somebody who has chosen this car drives here. The choice itself stays as it is.
     pub fn car(&self, chosen: CarKind) -> CarKind {
-        if self.is_putt() && self.carts { CarKind::GolfCart } else { chosen }
+        if self.is_putt() && self.carts { CarKind::GolfCart } else { self.road.only().unwrap_or(chosen) }
     }
 }
 

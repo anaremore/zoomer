@@ -250,6 +250,7 @@ impl World {
     fn free_spot(&self, from: f32, spec: &CarSpec) -> (f32, f32) {
         // Not back out of the way through the middle of the dirt track, which is only one lane wide.
         let short = Some(from).filter(|_| self.road == Road::DivotDowns).and_then(dirt::short);
+        let narrow = self.road.is_narrow(from);
         let start = short.map_or(ROAD_START, |(_, t)| from - t);
         let first = from.max(start + 10.0);
         let all = (0..self.traffic.vehicles.len()).filter_map(|i| self.vehicle(i));
@@ -269,7 +270,7 @@ impl World {
                 (b.x - x).abs() > b.half_width + spec.half_width + 0.4 || gap > 2.0 + closing * seconds
             })
         };
-        let lanes = || (LANES / 2..LANES).map(move |i| if short.is_some() { (i as f32 - 4.0) * 2.0 } else { lane_x(i) });
+        let lanes = || (LANES / 2..LANES).map(move |i| if narrow { (i as f32 - 4.0) * 2.0 } else { lane_x(i) });
         let steps = || (0..70).map(|n| first - 3.0 * n as f32).take_while(|s| *s > start + 5.0);
         [1.5, 0.0]
             .into_iter()

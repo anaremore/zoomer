@@ -12,7 +12,7 @@ const STEP: f32 = 2.0;
 /// The middle of each road, sampled every `STEP` meters: x, z and heading.
 static TRACKS: LazyLock<Vec<Vec<Vec3>>> = LazyLock::new(|| {
     // In the order of their numbers.
-    (0..=Road::DivotDowns.index()).map(Road::from_index).map(|road| {
+    (0..=Road::BunkerHill.index()).map(Road::from_index).map(|road| {
         let count = ((TO - FROM) / STEP) as usize;
         let (mut x, mut z, mut heading) = (0.0_f64, -(FROM as f64), 0.0_f64);
         let mut points = Vec::with_capacity(count + 1);
@@ -75,10 +75,10 @@ fn middle(road: Road, s: f32) -> (Vec2, f32) {
         };
         return (p, heading - lap * std::f32::consts::TAU);
     }
-    if road == Road::DivotDowns && !(0.0..dirt::LAP).contains(&s) {
+    if let Some(lap) = road.round().filter(|lap| !(0.0..*lap).contains(&s)) {
         // Every lap is the same place, to the last digit. The heading goes on, as nobody turns back at the line.
-        let (p, heading) = middle(road, s.rem_euclid(dirt::LAP).min(dirt::LAP.next_down()));
-        return (p, heading - (s / dirt::LAP).floor() * std::f32::consts::TAU);
+        let (p, heading) = middle(road, s.rem_euclid(lap).min(lap.next_down()));
+        return (p, heading - (s / lap).floor() * std::f32::consts::TAU);
     }
     // Every lap begins where the last one ended, with the same heading.
     let laps = if road == Road::CutUp { (s / LAP).floor() } else { 0.0 };

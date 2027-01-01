@@ -194,20 +194,23 @@ fn decide(w: &World, takes: bool) -> Input {
     let way = if back { -1.0 } else { 1.0 };
 
     // On the oval the packed line is the quick one, and the short one too.
-    let dirt = w.road == Road::DivotDowns;
-    let short = dirt && dirt::short(car.s).is_some();
-    let on = |far: f32| if dirt { dirt::onward(car.s, far, takes) } else { car.s + far * way };
+    let dirt = w.road.is_dirt();
+    let oval = w.road == Road::DivotDowns;
+    let short = oval && dirt::short(car.s).is_some();
+    // Where there is no room beside the line it stays on that.
+    let narrow = w.road.is_narrow(car.s);
+    let on = |far: f32| if oval { dirt::onward(car.s, far, takes) } else { car.s + far * way };
     let aim = dirt.then(|| {
         let at = on(car.speed * 0.6);
-        let (from, to) = dirt::packed(at);
+        let (from, to) = w.road.packed(at);
         let line = (from + to) / 2.0;
         // From one of them to the other there is not much room.
-        let turns_off = !short && takes && dirt::short(on(FORKS)).is_some();
+        let turns_off = oval && !short && takes && dirt::short(on(FORKS)).is_some();
         // Coming back out of the middle, the barrier is close on the left, and closes in.
-        let comes_out = !short && car.x < -HALF_ROAD + 3.0;
+        let comes_out = !narrow && car.x < -HALF_ROAD + 3.0;
         // It is over there before that, but not so quickly that it slides into the turn.
         let line = if short && dirt::short(on(COMES_OUT)).is_none() { line + 2.5 } else if comes_out { line.min(car.x + 6.0) } else { line };
-        if turns_off { (-dirt::ASIDE, 1.0) } else { (line, if comes_out { 1.0 } else if short { 0.3 } else { 0.05 }) }
+        if turns_off { (-dirt::ASIDE, 1.0) } else { (line, if comes_out { 1.0 } else if narrow { 0.3 } else { 0.05 }) }
     });
     let (line, pedal) = plan(w, way, golf && !back, aim);
     let rate = sideways(car.kind, car.speed.max(3.0), car.velocity_x(), car.x, line)
@@ -245,7 +248,7 @@ fn decide(w: &World, takes: bool) -> Input {
             let holds = spec.grip * if spec.cycle.is_some() { spec.grip_on(Ground::Packed) } else { car.tires.grip_on(Ground::Packed) };
             // In the middle it stays on the line, which leads up on the bank.
             let there = on(ahead);
-            let x = if dirt::short(there).is_some() { (dirt::packed(there).0 + dirt::packed(there).1) / 2.0 } else { car.x };
+            let x = if w.road.is_narrow(there) { (w.road.packed(there).0 + w.road.packed(there).1) / 2.0 } else { car.x };
             let bend = bend * w.road.gain(x, there);
             let (share, holds) = match spec.cycle {
                 // Off the line it slides sooner, and doesn't get back up.
@@ -253,7 +256,7 @@ fn decide(w: &World, takes: bool) -> Input {
                 None => (share * SURE, holds),
             };
             // On the oval a bike gets over to its line late, and keeps some of what the bank gives for that.
-            let bank = 9.81 * w.road.slope(x, there).0 * if spec.cycle.is_some() && !short { 0.5 } else { 1.0 };
+            let bank = 9.81 * w.road.slope(x, there).0 * if spec.cycle.is_some() && !narrow { 0.5 } else { 1.0 };
             most = most.min(((share * holds + bank) / bend + 2.0 * 6.0 * ahead).sqrt());
             if i < 2 {
                 // What the turn takes of the grip is missing for the gas.
@@ -266,7 +269,9 @@ fn decide(w: &World, takes: bool) -> Input {
     if let Some(cycle) = spec.cycle.as_ref().filter(|_| quarry && !back) {
         most = most.min(quarry::dares(car.x, car.s, cycle));
     }
-    if short || takes {
+    if w.road == Road::BunkerHill {
+        most = most.min(motocross::dares(car.s));
+    } else if short || takes {
         most = most.min(dirt::dares(on, &spec));
     }
     let pedal = if pedal == Pedal::Follow {
@@ -616,7 +621,7 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
     // there and nothing in the way, a bike doesn't get to put it off.
     let goes = car.kind.is_bike() && playing && car.speed < 6.0 && w.ball.vel.s.abs() < 1.0
         && !others.iter().any(|o| o.s < 80.0 && (o.x - car.x).abs() < 8.0);
-    let dirt = w.road == Road::DivotDowns;
+    let dirt = w.road.is_dirt();
     let inner = if dirt { w.road.keep_in(-ROUGH - HALF_ROAD, car.s, side) } else { 0.0 };
     let mut consider = |line: f32, wait: f32| {
         let line = line.clamp(if dirt { inner } else { side - HALF_ROAD }, edge);
@@ -678,7 +683,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
             (line - w.ball.pos.x).abs() * 0.1
         } else {
             // Meeting somebody head-on is worse there than anywhere else.
-            if w.road == Road::DivotDowns { 0.0 } else { (TEE_X * 0.5 - line * way).max(0.0) * 0.3 }
+            if w.road.is_dirt() { 0.0 } else { (TEE_X * 0.5 - line * way).max(0.0) * 0.3 }
         };
     }
     let mut now = 0.0;
@@ -718,7 +723,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
         vx += across * TICK;
         x += vx * TICK;
         s += v * TICK * if x > HALF_ROAD { w.road.gain(x, car.s + s) } else { 1.0 };
-        if hills && s >= lands && !car.kind.is_bike() && w.road != Road::DivotDowns {
+        if hills && s >= lands && !car.kind.is_bike() && !w.road.is_dirt() {
             tipped = tipped.max(tips(w.road, x, car.s + s * way, spec.half_width));
         }
         if hills && s >= lands {

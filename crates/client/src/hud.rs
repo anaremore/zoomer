@@ -452,7 +452,7 @@ fn text(
     let lives = if lives == 0 { "no lives left".into() } else { format!("{lives} {s} left") };
     let rolling = game.finale.is_some_and(|f| !f.is_over());
     let payout = game.finale.and_then(|f| f.payout()).unwrap_or_default();
-    let lap = times.news().filter(|_| race && w.road == Road::DivotDowns);
+    let lap = times.news().filter(|_| race && w.road.is_dirt());
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     let prize = match crate::legends::prize(&game, &settings) {
         Prize::Won(car) => format!("\n{} is yours! Find it in your garage", car.spec().name),
@@ -490,7 +490,7 @@ fn text(
                 if controls.raw.manual { gear } else { format!("{gear}   auto") }
             }
             Label::Score => format!("{:.1}", w.score()),
-            Label::Strokes if race && (w.road.coasts() || w.road == Road::DivotDowns) && online => {
+            Label::Strokes if race && (w.road.coasts() || w.road.is_dirt()) && online => {
                 let ahead = session.remotes.iter().filter(|r| r.gone > w.road.progress(w.car.s)).count();
                 let place = ["1st", "2nd", "3rd", "4th", "5th", "6th"][ahead.min(5)];
                 format!("{place} of {}", session.remotes.len().max(ahead) + 1)
@@ -502,8 +502,7 @@ fn text(
             Label::Target if whose.is_some() => whose.clone().unwrap_or_default(),
             Label::Target if online && race => lives.clone(),
             Label::Target if race => best.map_or(String::new(), |b| format!("best {b:.1}")),
-            Label::Ball if race && w.road == Road::DivotDowns => {
-                let (lap, laps) = sim::dirt::lap(w.car.s);
+            Label::Ball if race && let Some((lap, laps)) = w.road.laps(w.car.s) => {
                 let last = times.done.last().map_or(String::new(), |t| format!("   last {t:.2}"));
                 format!("lap {lap} of {laps}{last}")
             }
@@ -584,9 +583,9 @@ fn text(
                 }
                 Phase::Ready(_) if whose.is_some() => whose.clone().unwrap_or_default(),
                 Phase::Ready(_) if w.is_cut_up() => "One crash ends a run. The best one wins".into(),
-                Phase::Ready(_) if race && w.road == Road::DivotDowns => "Three laps. First over the line wins".into(),
+                Phase::Ready(_) if race && w.road.is_dirt() => format!("{} laps. First over the line wins", if dirt::many(w.road) == "two" { "Two" } else { "Three" }),
                 Phase::Ready(_) if race => "First to the end of the road".into(),
-                Phase::Done if race && w.road == Road::DivotDowns && let Some(best) = times.best() => format!("{:.1} seconds, best lap {best:.2}{prize}", w.clock),
+                Phase::Done if race && w.road.is_dirt() && let Some(best) = times.best() => format!("{:.1} seconds, best lap {best:.2}{prize}", w.clock),
                 Phase::Done if race => format!("{:.1} seconds{prize}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),
                 Phase::Done => format!(

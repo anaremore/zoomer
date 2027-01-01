@@ -349,7 +349,7 @@ impl Car {
         self.steered += (shown.clamp(-LOCK, LOCK) - self.steered) * (14.0 * dt).min(1.0);
         let turns = forward * self.steered.tangent() / cycle.base * slowly + leaning * (1.0 - slowly);
         // A bank pushes it round as well, which its tires then don't have to do.
-        let bank = if road == Road::DivotDowns { -9.81 * road.slope(self.x, self.s).0 * self.heading().cosine() } else { 0.0 };
+        let bank = if road.is_dirt() { -9.81 * road.slope(self.x, self.s).0 * self.heading().cosine() } else { 0.0 };
 
         // ------------------------------------------------- What the tires have to do
         // With the back hanging out the front wheel points down the slide, and has less to do.
