@@ -37,6 +37,11 @@ const WIDE: f32 = 4.5;
 /// The same on the short way.
 const NARROW: f32 = 3.2;
 const HIGH: f32 = 2.2;
+/// The turns of the oval rise to the outside, this much with every meter from the inner edge. That is level, so that both
+/// ends of the short way fit. They begin to rise this far before the turn, and take that long.
+const STEEP: f32 = 0.12;
+const BEFORE: f32 = 25.0;
+const LEANS: f32 = 60.0;
 
 // ---------------------------------------------------------- The Short Game
 
@@ -161,12 +166,25 @@ fn jumps(t: f32) -> (f32, f32) {
     (low + u * (up + u * (b + u * c)), (up + u * (2.0 * b + u * 3.0 * c)) / long)
 }
 
-/// How much of the bank there is, 0..1, and how much more with every meter.
-fn banked(t: f32) -> (f32, f32) {
-    let (start, end, _) = TWISTS[2];
-    let (from, left) = ((t - start) / RISES, (end - t) / RISES);
+/// How much there is of something that begins and ends there, 0..1, and how much more with every meter.
+fn eased(at: f32, (start, end): (f32, f32), long: f32) -> (f32, f32) {
+    let (from, left) = ((at - start) / long, (end - at) / long);
     let u = from.min(left).clamp(0.0, 1.0);
-    (u * u * (3.0 - 2.0 * u), 6.0 * u * (1.0 - u) / RISES * if from < left { 1.0 } else { -1.0 })
+    (u * u * (3.0 - 2.0 * u), 6.0 * u * (1.0 - u) / long * if from < left { 1.0 } else { -1.0 })
+}
+
+/// How much of the bank there is on the short way.
+fn banked(t: f32) -> (f32, f32) {
+    eased(t, (TWISTS[2].0, TWISTS[2].1), RISES)
+}
+
+/// How high the oval is there, how steep across, and how steep along.
+fn turn(x: f32, s: f32) -> (f32, f32, f32) {
+    // Both turns are alike, half a lap apart.
+    let (share, more) = eased(s.wrapped(LAP / 2.0), (FIRST - BEFORE, FIRST + TURN + BEFORE), LEANS);
+    let out = (x + HALF_ROAD).clamp(0.0, 2.0 * HALF_ROAD);
+    let on = out > 0.0 && out < 2.0 * HALF_ROAD;
+    (STEEP * out * share, if on { STEEP * share } else { 0.0 }, STEEP * out * more)
 }
 
 /// How high the bank is there, how steep across, and how steep along.
@@ -181,15 +199,17 @@ fn berm(x: f32, t: f32) -> (f32, f32, f32) {
 }
 
 pub(crate) fn floor(x: f32, s: f32) -> f32 {
-    short(s).map_or(0.0, |(_, t)| jumps(t).0 + berm(x, t).0)
+    short(s).map_or_else(|| turn(x, s).0, |(_, t)| jumps(t).0 + berm(x, t).0)
 }
 
 /// How steep that is, across and along.
 pub(crate) fn slope(x: f32, s: f32) -> (f32, f32) {
-    short(s).map_or((0.0, 0.0), |(_, t)| {
-        let (_, across, along) = berm(x, t);
-        (across, along + jumps(t).1)
-    })
+    let Some((_, t)) = short(s) else {
+        let (_, across, along) = turn(x, s);
+        return (across, along);
+    };
+    let (_, across, along) = berm(x, t);
+    (across, along + jumps(t).1)
 }
 
 /// How fast somebody goes on after a landing as hard as that.
@@ -200,7 +220,11 @@ pub(crate) fn sinks_in(speed: f32, met: f32, springy: f32) -> f32 {
 
 /// Whether there is anything but level ground closer than this.
 pub(crate) fn is_uneven(s: f32, reach: f32) -> bool {
-    short(s).is_some_and(|(_, t)| t > WHOOPS.0 - reach && t < KNOTS[KNOTS.len() - 1].0 + reach)
+    let (at, from, to) = match short(s) {
+        Some((_, t)) => (t, WHOOPS.0, KNOTS[KNOTS.len() - 1].0),
+        None => (s.wrapped(LAP / 2.0), FIRST - BEFORE, FIRST + TURN + BEFORE),
+    };
+    at > from - reach && at < to + reach
 }
 
 /// The lip that whatever went from one of these places to the other has just left.

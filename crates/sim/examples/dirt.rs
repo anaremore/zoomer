@@ -39,7 +39,8 @@ fn go(car: CarKind, tires: Tires, short: bool, weather: Weather, trace: bool) ->
             r.parts.push(w.clock - forked);
         }
         r.high = r.high.max(w.car.fall.y - w.road.floor(w.car.x, w.car.s));
-        if trace && w.tick % 24 == 0 && let Some((_, t)) = dirt::short(w.car.s) {
+        if trace && w.tick % 24 == 0 {
+            let t = dirt::short(w.car.s).map_or(w.car.s, |(_, t)| t);
             let (y, floor) = (w.car.fall.y, w.road.floor(w.car.x, w.car.s));
             println!("{t:6.1} m  x {:5.1}  {:4.1} m/s  up {y:4.1} over {:4.1}  gas {:.1} brake {:.1} steer {:4.1}  yaw {:4.0} pitch {:4.0}",
                 w.car.x, w.car.speed, y - floor, input.throttle, input.brake, input.steer, w.car.heading().to_degrees(),

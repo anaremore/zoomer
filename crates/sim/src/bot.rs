@@ -252,7 +252,9 @@ fn decide(w: &World, takes: bool) -> Input {
                 Some(_) => (RIDES, holds.min(spec.grip * spec.grip_on(w.road.ground(x, there)))),
                 None => (share * SURE, holds),
             };
-            most = most.min(((share * holds + 9.81 * w.road.slope(x, there).0) / bend + 2.0 * 6.0 * ahead).sqrt());
+            // On the oval a bike gets over to its line late, and keeps some of what the bank gives for that.
+            let bank = 9.81 * w.road.slope(x, there).0 * if spec.cycle.is_some() && !short { 0.5 } else { 1.0 };
+            most = most.min(((share * holds + bank) / bend + 2.0 * 6.0 * ahead).sqrt());
             if i < 2 {
                 // What the turn takes of the grip is missing for the gas.
                 eases = eases.min((1.15 - car.speed.squared() * bend / holds).clamp(0.25, 1.0));

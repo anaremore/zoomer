@@ -34,6 +34,9 @@ const THICK: f32 = 0.35;
 const THIN: f32 = BETWEEN / 2.0;
 /// The ground goes on this far under the barriers.
 const UNDER: f32 = 0.2;
+/// Behind the outer barrier of a turn the bank is level for this far, and goes down this far for every meter of height.
+const TOP: f32 = 3.0;
+const DOWN: f32 = 2.0;
 
 /// A barrier along one side: the face to the road, the top, and the back down to below the field. `line` is where it is
 /// at both ends of the piece, how high the ground is there, and how thick it is.
@@ -69,11 +72,22 @@ fn road(from: f32) -> Shape {
         let inner = |s: f32| if shared((a + b) / 2.0) { HALF_ROAD } else { ROAD.wall(-1.0, s).0 };
         let (left_a, left_b) = (-inner(a) - UNDER, -inner(b) - UNDER);
         for (a_from, a_to, b_from, b_to, tone) in [(left_a, a0, left_b, b0, LOOSE), (a0, a1, b0, b1, PACKED), (a1, edge, b1, edge, LOOSE)] {
-            let p = |x: f32, s: f32| at(ROAD, x, 0.0, s);
+            let p = |x: f32, s: f32| at(ROAD, x, ROAD.floor(x, s), s);
             m.quad(p(a_from, a), p(a_to, a), p(b_to, b), p(b_from, b), tone[i % 2]);
         }
         let color = WALL[i / 2 % 2];
-        barrier(&mut m, 1.0, 0.9, [(a, HALF_ROAD, 0.0, THICK), (b, HALF_ROAD, 0.0, THICK)], color);
+        let (high_a, high_b) = (ROAD.floor(HALF_ROAD, a), ROAD.floor(HALF_ROAD, b));
+        barrier(&mut m, 1.0, 0.9, [(a, HALF_ROAD, high_a, THICK), (b, HALF_ROAD, high_b, THICK)], color);
+        if high_a.max(high_b) > 0.0 {
+            let back = |high: f32, s: f32| {
+                let x = HALF_ROAD + THICK;
+                [at(ROAD, x, high, s), at(ROAD, x + TOP, high, s), at(ROAD, x + TOP + DOWN * high, -0.1, s)]
+            };
+            let (from, to) = (back(high_a, a), back(high_b, b));
+            for k in 0..2 {
+                m.quad(from[k], from[k + 1], to[k + 1], to[k], LOOSE[i % 2]);
+            }
+        }
         if !shared((a + b) / 2.0) {
             barrier(&mut m, -1.0, 0.9, [(a, inner(a), 0.0, thick(a)), (b, inner(b), 0.0, thick(b))], color);
         }
@@ -160,7 +174,7 @@ fn signs() -> Shape {
     for turn in sim::dirt::BENDS {
         for i in 0..6 {
             let s = turn.0 + 30.0 + i as f32 * 28.0;
-            m.add(&board(), Transform::from_translation(at(ROAD, HALF_ROAD + 1.8, 0.0, s)).with_rotation(facing(ROAD, s, -0.5)));
+            m.add(&board(), Transform::from_translation(at(ROAD, HALF_ROAD + 1.8, ROAD.floor(HALF_ROAD, s), s)).with_rotation(facing(ROAD, s, -0.5)));
         }
     }
     m
