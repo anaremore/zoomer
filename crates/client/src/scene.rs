@@ -2248,11 +2248,12 @@ fn burst(
 }
 
 /// Which way the camera behind the car looks: a little towards where the car is going
-/// in a slide, and round with the nose in a spin.
-fn follow(car: &sim::Car) -> f32 {
+/// in a slide, and round with the nose in a spin. A bike on `dirt` swings its back out in every other
+/// bend, and it is only that which does, and not the picture.
+fn follow(car: &sim::Car, dirt: bool) -> f32 {
     let going = if car.speed < 0.0 { car.yaw + std::f32::consts::PI } else { car.yaw };
     let off = wrap(going - car.heading());
-    let share = 0.55 * ((2.0 - off.abs()) / 1.2).clamp(0.0, 1.0);
+    let share = if dirt { 1.0 } else { 0.55 } * ((2.0 - off.abs()) / 1.2).clamp(0.0, 1.0);
     car.heading() + off * share
 }
 
@@ -2462,7 +2463,9 @@ fn camera(
     let target = 1.45 + (fit.camera.0 - 2.25) * 0.35;
     // Look where the car is going, a little into a slide, and into the next bend.
     let into_bend = wrap(heading(road, car.s + 14.0 * car.yaw.cos()) - heading(road, car.s));
-    let want = follow(car) + into_bend * car.yaw.cos().abs();
+    let dirt = car.kind.is_bike() && road == Road::DivotDowns;
+    // That hides a slide, so not as much on a bike on dirt.
+    let want = follow(car, dirt) + into_bend * car.yaw.cos().abs() * if dirt { 0.2 } else { 1.0 };
     let quick = 6.0 + car.spin.abs() * 1.5;
     *look = wrap(*look + wrap(want - *look) * if game.film.cut { 1.0 } else { (dt * quick).min(1.0) });
     let hills = road.hilly() && !car.fall.caught();

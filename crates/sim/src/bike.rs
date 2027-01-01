@@ -6,6 +6,10 @@
 //! The tires hold only so much of that, less while braking, and beyond it they slide and
 //! then the bike lies down. Braking hard lifts the back wheel, and power the front one.
 //!
+//! On dirt a tire with teeth still pulls while it slides, so the back can hang out. The back brake
+//! swings it round, the gas holds it there and pushes the bike along where its nose points, and
+//! without either it comes back in line: see `Dirt`.
+//!
 //! What differs from bike to bike is in `Cycle`, next to the rest of its `CarSpec`.
 
 use crate::{bodies::Contact, car::LOCK, exact::Exact, foot::Walker, tricks::Stunt, *};
@@ -99,6 +103,18 @@ struct Aid {
 }
 pub(crate) const OVER: f32 = 0.95;
 
+/// What a bike with teeth does on dirt.
+struct Dirt {
+    /// Instead of `Aid::rear`: that much of its grip the gas may ask the back tire for.
+    rear: f32,
+    /// How far the back hangs out at most with the gas on, in radians.
+    hangs: f32,
+}
+/// How far all of a spinning back wheel and a locked one swing it round, in radians.
+const SWINGS: (f32, f32) = (1.50, 0.72);
+/// How quickly it gets there, rad/s for every radian.
+const ROUND: f32 = 5.0;
+
 impl Help {
     fn aid(self) -> Aid {
         match self {
@@ -106,6 +122,18 @@ impl Help {
             Help::Relaxed => Aid { asks: 0.88, harsh: 0.0, front: 0.96, rear: 0.95, lift: 0.10, sideways: f32::MAX },
             Help::Sim => Aid { asks: 1.05, harsh: 9.0, front: f32::MAX, rear: f32::MAX, lift: f32::MAX, sideways: 0.75 },
         }
+    }
+}
+
+impl Dirt {
+    /// None on anything that is no dirt, or without teeth.
+    fn of(cycle: &Cycle, ground: Ground, help: Help) -> Option<Self> {
+        let dirt = cycle.knobs > 0.0 && matches!(ground, Ground::Packed | Ground::Loose);
+        dirt.then_some(match help {
+            Help::Relaxed => Dirt { rear: 1.20, hangs: 0.35 },
+            Help::Normal => Dirt { rear: 1.60, hangs: 0.62 },
+            Help::Sim => Dirt { rear: f32::MAX, hangs: 0.80 },
+        })
     }
 }
 
@@ -205,7 +233,7 @@ impl Car {
     pub(crate) fn ride(&mut self, cycle: Cycle, input: Input, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
         let mut b = Balance { lost: false, landed: None, slam: None, ..self.balance() };
         let spec = weather.on(self.kind.spec());
-        let aid = input.help.aid();
+        let mut aid = input.help.aid();
         let (forward, side) = self.split();
         let pace = forward.abs();
         let toward = |v: f32| (v / 0.5).clamp(-1.0, 1.0);
@@ -215,6 +243,10 @@ impl Car {
         (self.misfiring, self.slipping) = (limp.misfire, limp.slip);
         let (gas, brake) = if road.coasts() { (0.0, input.brake.clamp(0.0, 1.0)) } else { self.twist(input, forward, dt) };
         let ground = road.under(self.x, self.s, spec.half_width);
+        let dirt = Dirt::of(&cycle, ground, input.help);
+        if let Some(dirt) = &dirt {
+            aid.rear = dirt.rear;
+        }
         // One flat tire of two is worse than one of four.
         let hold = spec.grip * spec.grip_on(ground);
         let (front, rear) = (hold * limp.front.squared(), hold * limp.rear.squared() * spec.balance);
@@ -241,13 +273,17 @@ impl Car {
         let leaning = pull / pace.max(BARS.0);
         // To tip it to one side the handlebars go to the other first.
         let shown = points * slowly + (cycle.base * leaning / pace.max(BARS.0) - b.tipping * 0.045) * (1.0 - slowly);
+        // And into the slide, with the back hanging out.
+        let shown = shown - if dirt.is_some() { self.drift.clamp(-0.6, 0.6) * (1.0 - slowly) } else { 0.0 };
         self.steered += (shown.clamp(-LOCK, LOCK) - self.steered) * (14.0 * dt).min(1.0);
         let turns = forward * self.steered.tangent() / cycle.base * slowly + leaning * (1.0 - slowly);
         // A bank pushes it round as well, which its tires then don't have to do.
         let bank = if road == Road::DivotDowns { -9.81 * road.slope(self.x, self.s).0 * self.heading().cosine() } else { 0.0 };
 
         // ------------------------------------------------- What the tires have to do
-        let sideways = (turns * forward).abs();
+        // With the back hanging out the front wheel points down the slide, and has less to do.
+        let hangs = if dirt.is_some() { (self.drift * b.lean.sign() / 0.6).clamp(0.0, 1.0) } else { 0.0 };
+        let sideways = (turns * forward).abs() * (1.0 - 0.25 * hangs);
         let spare = |all: f32| ((all * hold).squared() - sideways.squared()).max(0.0).sqrt();
         // The back wheel hardly brakes: the weight is on the front one by then.
         let mut stop = (brake * spec.grip * 0.98).min(if aid.front < 9.0 { spare(aid.front).max(hold * 0.25) } else { f32::MAX });
@@ -277,6 +313,10 @@ impl Car {
         }
         let asks_front = sideways.long_side(stop) / front;
         let asks_rear = sideways.long_side(drive * cycle.pulls) / rear;
+        if dirt.is_some() && !locked {
+            // A wheel that spins throws dirt instead of pushing as hard.
+            drive *= 1.0 - 0.35 * ((asks_rear - 1.0) * 1.6).clamp(0.0, 0.8);
+        }
         let rolls = (pace / 4.0).min(1.0);
         self.grip_used = asks_front.min(1.0) * rolls;
 
@@ -302,7 +342,9 @@ impl Car {
         } else {
         // The higher it is, the less it takes to go on.
         let tips = |force: f32, from: f32, up: f32| force - from * (1.0 - 0.45 * up);
-        let up = tips(drive, cycle.wheelie, b.pitch.max(0.0));
+        // A wheel that spins in the dirt doesn't lift the other one.
+        let digs = if dirt.is_some() { 1.0 - 0.7 * loose } else { 1.0 };
+        let up = tips(drive * digs, cycle.wheelie, b.pitch.max(0.0));
         let down = tips(stop * toward(forward).max(0.0), cycle.stoppie, (-b.pitch).max(0.0));
         let lift = if b.pitch > 0.0 || up > 0.0 { up } else if b.pitch < 0.0 || down > 0.0 { -down } else { 0.0 };
         b.pitching += (lift.clamp(-6.0, 6.0) * 1.1 - b.pitching * 2.2) * dt;
@@ -329,16 +371,32 @@ impl Car {
         push -= toward(forward) * (stop + if locked { rear * 0.42 } else { (1.0 - gas) * slows * f32::from(self.gear > 0) });
         push -= hill * up_hill;
         // What is left of the grip, sliding.
-        let holds = hold * (1.0 - 0.3 * b.slide) * (1.0 - 0.35 * loose);
-        let mut across = (forward * turns - side * 9.0).clamp(-holds, holds) + hill * across_hill * (1.0 - rolls);
+        let holds = hold * (1.0 - 0.3 * b.slide) * (1.0 - if dirt.is_some() { 0.12 } else { 0.35 } * loose);
+        // How far the back hangs out if all stays as it is. It goes round to the outside.
+        let out = (b.lean * 2.2 + bars * 0.4).clamp(-1.0, 1.0);
+        let hung = dirt.as_ref().map(|dirt| {
+            let swings = loose * if locked { SWINGS.1 } else { SWINGS.0 };
+            // Whoever stays on the gas keeps what there is.
+            let keeps = if locked { 0.0 } else { (self.drift * out.sign()).clamp(0.0, dirt.hangs) * gas };
+            out * swings.min(dirt.hangs).max(keeps)
+        });
+        // The lean goes on saying where it goes, and only what is more than that has to be caught.
+        let slips = match hung {
+            Some(to) if !locked => side + self.speed * self.drift.sign() * self.drift.abs().min(to.abs()).sine() * f32::from(self.drift * to > 0.0),
+            _ => side,
+        };
+        let mut across = (forward * turns - slips * 9.0).clamp(-holds, holds) + hill * across_hill * (1.0 - rolls);
         let mut turns = turns;
         if bank != 0.0 {
             (across, turns) = (across + bank * rolls, turns + bank / pace.max(BARS.1) * (1.0 - slowly));
         }
 
-        // With the back wheel sliding, the back comes round to the outside.
-        let out = (b.lean * 2.2 + bars * 0.4).clamp(-1.0, 1.0);
-        let mut spin = turns + (out * loose * 2.7 - self.drift.clamp(-1.2, 1.2) * 4.0) * rolls;
+        // With the back wheel sliding, the back comes round.
+        let back = match hung {
+            Some(to) => (to - self.drift.clamp(-1.2, 1.2)) * ROUND,
+            None => out * loose * 2.7 - self.drift.clamp(-1.2, 1.2) * 4.0,
+        };
+        let mut spin = turns + back * rolls;
         let mut quickly = 9.0;
         if locked && pace < PIVOT.1 {
             let share = ((PIVOT.1 - pace) / (PIVOT.1 - PIVOT.0)).clamp(0.0, 1.0) * (self.speed.abs() / 1.5).min(1.0) * bars.abs();

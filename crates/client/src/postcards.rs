@@ -199,6 +199,8 @@ struct Card {
     speed: f32,
     turn: f32,
     wheel: Vec<[f32; 2]>,
+    /// From when to when in a clip they steer that far (or as the bot does for 2, and round a bend of dirt for 3), with that much gas and the handbrake.
+    hands: Vec<[f32; 5]>,
     pedals: Vec<[f32; 3]>,
     looks: Vec<[f32; 3]>,
     boost: bool,
@@ -322,6 +324,7 @@ impl Card {
                 "speed" => c.speed = number(value)?,
                 "turn" => c.turn = number(value)?,
                 "wheel" => c.wheel = list(value)?,
+                "hands" => c.hands = list(value)?,
                 "pedals" => c.pedals = list(value)?,
                 "looks" => c.looks = list(value)?,
                 "boost" if value.is_empty() => c.boost = true,
@@ -337,6 +340,22 @@ impl Card {
             }
         }
         Ok(c)
+    }
+
+    /// What `hands` say.
+    fn hand(w: &sim::World, &[_, _, steer, gas, brake]: &[f32; 5]) -> sim::Input {
+        let steer = if steer >= 3.0 {
+            // On dirt, and round the bend whatever the back wheel does.
+            let (c, v) = (&w.car, w.car.speed.max(5.0));
+            let bend = w.road.curvature(c.s + v * 0.35) * w.road.gain(c.x, c.s);
+            let asks = bend * v * v + ((-2.0 - c.x) * 1.2 - v * c.yaw.sin() * 1.9).clamp(-7.0, 7.0) + 9.81 * w.road.slope(c.x, c.s).0;
+            (asks / 11.5 - (c.drift * asks.signum() - 0.3).max(0.0) * asks.signum() * 1.2).clamp(-1.0, 1.0)
+        } else if steer >= 2.0 {
+            sim::bot::drive(w).steer
+        } else {
+            steer
+        };
+        sim::Input { steer, throttle: gas, handbrake: brake > 0.0, help: sim::Help::Normal, ..sim::Input::default() }
     }
 
     /// What the rider of a bike does so many seconds into the clip.
@@ -1042,7 +1061,12 @@ fn take(
     } else if game.adrift && card.trick.is_empty() && comes_to(&game.world) {
         (game.bot, game.adrift) = (true, false);
     }
+    let t = (frame as f32 - begins as f32) / RATE as f32;
+    let hands = card.hands.iter().find(|[from, to, ..]| (*from..*to).contains(&t));
     game.script = (!card.trick.is_empty() && !card.rival && frame >= begins).then(|| card.stunt((frame - begins) as f32 / RATE as f32));
+    if let Some(hands) = hands {
+        game.script = Some(Card::hand(&game.world, hands));
+    }
     if let Some([_, _, across, along, run, _]) = card.walks {
         game.world.boost = 1.0;
         let punch = card.punch.is_some_and(|at| frame == (at * RATE as f32) as u32);

@@ -15,6 +15,7 @@ use crate::{
     Game,
     art::{Rgb, Shape, Surface},
     audio::{Play, hidden, shows as sounds},
+    dirt,
     net::{Session, view::{self, Ghost}},
     scene::{ACCENT, DARK, Eye, PAINT},
     settings::{Screen, Settings},
@@ -56,6 +57,38 @@ pub fn puff(puffs: &mut Puffs, wheel: Vec3, moving: Vec3, hard: f32, color: Opti
     });
 }
 
+/// On dirt a wheel that slides digs: dust that stays behind, and clods that fly off where the tire throws them.
+fn dig(puffs: &mut Puffs, wheel: Vec3, one: &One, hard: f32) {
+    let back = one.car.rotation * Vec3::Z;
+    let (way, turn) = (puffs.any_way(), puffs.chance() * PI);
+    puffs.throw(Puff {
+        at: wheel + way * Vec3::new(0.12, 0.04, 0.12) + Vec3::Y * 0.14,
+        speed: one.moving() * 0.55 + back * 1.5 * hard + way * Vec3::new(1.2, 0.3, 1.2) + Vec3::Y * 0.9,
+        rise: -0.6,
+        drag: 2.2,
+        span: 0.60 + 0.35 * hard,
+        size: (0.20, 0.60 + 0.55 * hard),
+        color: dirt::DUST,
+        solid: 0.55,
+        turn,
+        ..default()
+    });
+    for _ in 0..3 {
+        let (way, turn, size) = (puffs.any_way(), puffs.chance() * PI, 0.06 + 0.07 * puffs.chance());
+        puffs.throw(Puff {
+            at: wheel + Vec3::Y * 0.12,
+            speed: one.moving() * 0.80 + back * (2.0 + 5.0 * hard) + Vec3::Y * (2.2 + 2.4 * hard) + way * Vec3::new(1.3, 0.9, 1.3),
+            rise: -13.0,
+            span: 0.50,
+            size: (size, size * 0.8),
+            color: dirt::CLOD,
+            solid: 1.0,
+            turn,
+            ..default()
+        });
+    }
+}
+
 pub fn tires(time: Res<Time<Real>>, game: Res<Game>, settings: Res<Settings>, crowd: Res<Crowd>, mut puffs: ResMut<Puffs>, mut due: Local<[f32; OTHERS + 1]>) {
     let much = 0.45 + 0.55 * settings.effects.strength();
     let here = crowd.0.first().map_or(0.0, |me| me.s);
@@ -80,8 +113,15 @@ pub fn tires(time: Res<Time<Real>>, game: Res<Game>, settings: Res<Settings>, cr
             let spec = one.kind.spec();
             let hard = (one.wheelspin * 0.6 + one.drift.abs() * 1.6).min(1.0);
             let color = one.wear.smoke().map(|s| s.tint(one.paint));
-            for side in [-1.0, 1.0] {
+            // A bike has only one back wheel.
+            let sides: &[f32] = if one.kind.is_bike() { &[0.0] } else { &[-1.0, 1.0] };
+            for side in sides {
                 let wheel = one.on_road(side * (spec.half_width - 0.1), spec.half_length * 0.66);
+                // Smoke that was paid for is seen everywhere.
+                if game.world.road == sim::Road::DivotDowns && color.is_none() {
+                    dig(&mut puffs, wheel, one, hard);
+                    continue;
+                }
                 puff(&mut puffs, wheel, one.moving(), hard, color, false);
             }
         }
