@@ -120,6 +120,8 @@ const FOOT: f32 = -1.0;
 /// Dirt gives way under whoever comes down faster than this, m/s, and takes this much speed for every m/s more. Springs
 /// that are made for it swallow that. That is why the middle is for dirt bikes, and a car is quicker on the oval.
 const SINKS: (f32, f32) = (2.5, 1.3);
+/// Even those bottom out from here on, as when a jump is too short and ends against the face of the next one.
+const BOTTOMS: (f32, f32) = (7.5, 1.5);
 /// Of the speed, in one landing.
 const MOST_LOST: f32 = 0.25;
 /// It takes this long to get there.
@@ -214,7 +216,8 @@ pub(crate) fn slope(x: f32, s: f32) -> (f32, f32) {
 
 /// How fast somebody goes on after a landing as hard as that.
 pub(crate) fn sinks_in(speed: f32, met: f32, springy: f32) -> f32 {
-    let lost = (met - SINKS.0).max(0.0) * SINKS.1 * (1.0 - springy);
+    let lost = |(from, each): (f32, f32)| (met - from).max(0.0) * each;
+    let lost = lost(SINKS) * (1.0 - springy) + lost(BOTTOMS) * springy;
     speed - lost.min(speed.max(0.0) * MOST_LOST)
 }
 
@@ -375,7 +378,7 @@ pub(crate) fn dares(on: impl Fn(f32) -> f32, spec: &crate::CarSpec) -> f32 {
         if !(0.0..SEES).contains(&far) || !short(on(far)).is_some_and(|(_, t)| (t - lip).abs() < 1.0) {
             continue;
         }
-        let lands = |speed: f32| quarry::flight(high, kick * speed * quarry::hop(spec.springy()), speed, crate::GRAVITY);
+        let lands = |speed: f32| quarry::flight(high, kick * speed * quarry::hop(spec.springy(), 0.0), speed, crate::GRAVITY);
         let speed = (0..20).map(|i| 48.0 - 2.0 * i as f32).find(|v| lands(*v) < end - lip - 2.0).unwrap_or(10.0);
         most = most.min((speed * speed + 2.0 * BRAKES * far).sqrt());
     }

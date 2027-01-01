@@ -707,6 +707,11 @@ impl Road {
         }
     }
 
+    /// Whether there is a row of bumps, one right after the other.
+    pub(crate) fn has_whoops(self, s: f32) -> bool {
+        self == Road::BunkerHill && (motocross::WHOOPS.0..motocross::WHOOPS.1).contains(&self.lap(s))
+    }
+
     /// What pulls down whatever is in the air there, m/s^2.
     pub fn gravity(self, s: f32) -> f32 {
         if self == Road::MovieStudio { studio::gravity(s) } else { GRAVITY }

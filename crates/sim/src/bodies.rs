@@ -402,12 +402,39 @@ impl Loose {
             b.yaw -= bend * along * dt;
         }
         let was = (b.x, b.s);
+        // A bike without its rider stands on its foot if it stands still. Any other goes over, also in the air.
+        let riderless = self.empty.is_some() && vehicle.kind.car().is_bike();
+        if riderless {
+            let over = wrap(self.roll);
+            if over.abs() > bike::TIPS {
+                self.roll = bike::topple(over, dt);
+            } else if b.y > floor + 0.1 || b.vx.long_side(b.vs) > bike::ROLLS_ON {
+                let side = if b.spin.abs() > 0.05 { b.spin } else { b.x + 0.01 };
+                self.roll = (bike::TIPS * 1.5).signed_like(side);
+            }
+        }
         b.y += self.rise * dt;
         self.rise -= GRAVITY * dt;
         self.roll += self.roll_speed * dt;
         if b.y <= floor {
             b.y = floor;
-            self.rise = if self.rise < -3.0 { -self.rise * 0.3 } else { 0.0 };
+            self.rise = if riderless {
+                // Down a hill it stays on the ground. On its side no lip throws it far, and it digs in where it comes down.
+                let (dx, ds) = road.slope(b.x, b.s);
+                let climb = dx * b.vx + ds * along;
+                let hit = climb - self.rise;
+                let lies = wrap(self.roll).abs() > 0.8;
+                if lies && hit > bike::DIGS.0 {
+                    let left = 1.0 - ((hit - bike::DIGS.0) * bike::DIGS.1).min(0.5);
+                    (b.vx, b.vs) = (b.vx * left, b.vs * left);
+                }
+                let throws = if lies { climb.min(climb * 0.3) } else { climb };
+                throws + if hit > 4.0 { hit * 0.15 } else { 0.0 }
+            } else if self.rise < -3.0 {
+                -self.rise * 0.3
+            } else {
+                0.0
+            };
             // Without a driver it stays on whatever side it comes down on, on a road where it can be turned over again.
             let out = self.empty.is_some() || self.wrecked.is_some() && !kept;
             let tumbles = out && !vehicle.kind.car().is_bike();
@@ -426,9 +453,7 @@ impl Loose {
             let lies = bike && over.abs() > if self.empty.is_some() { bike::TIPS } else { 0.5 };
             let rest = if lies { bike::LYING.signed_like(over) } else { rest };
             let rest = if tumbles { self.roll } else { rest };
-            if lies && self.empty.is_some() {
-                self.roll = bike::topple(over, dt);
-            } else {
+            if !(lies && riderless) {
                 self.roll += (rest - self.roll) * (7.0 * dt).min(1.0);
             }
 
@@ -440,7 +465,8 @@ impl Loose {
             if self.wrecked.is_some() {
                 let drag = if lies {
                     // On its handlebars and pedals, so that it doesn't get far without its rider. They dig in when it is fast.
-                    11.0 + 0.5 * (forward.abs() - 10.0).max(0.0)
+                    let soft = matches!(road.ground(b.x, b.s), Ground::Loose | Ground::Sand | Ground::Gravel | Ground::Snow);
+                    (if soft { 16.0 } else { 11.0 }) + 0.5 * (forward.abs() - 10.0).max(0.0)
                 } else if on_roof {
                     5.0
                 } else if self.empty.is_some() && forward.abs() < 3.0 {

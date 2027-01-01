@@ -17,6 +17,8 @@ const BREATH: f32 = 0.33;
 const JUMP: f32 = 5.2;
 /// Any vehicle slower than this can be entered, and left without falling over.
 pub const SLOW_ENOUGH: f32 = 7.0;
+/// A bike that is no faster than this stops when its rider gets off, m/s.
+const PARKS: f32 = 2.5;
 /// Reach of an arm, from the bodywork.
 pub const REACH: f32 = 1.9;
 /// How long it takes to get in, and to throw somebody out first.
@@ -128,7 +130,15 @@ impl Walker {
         if self.y <= floor {
             self.y = floor;
             let bounces = matches!(self.act, Act::Tumbling(_)) && self.vy < -3.0;
-            self.vy = if bounces { -self.vy * 0.4 } else { 0.0 };
+            self.vy = if bounces {
+                -self.vy * 0.4
+            } else if road.is_dirt() {
+                // Down a hill or a bank they stay on the ground, or nothing would slow them down.
+                let (dx, ds) = road.slope(self.x, self.s);
+                (dx * self.vx + ds * self.vs).min(0.0)
+            } else {
+                0.0
+            };
         }
         if self.y < -LIP {
             let mut b = self.body();
@@ -457,6 +467,11 @@ impl World {
             walker.knock(body.vx * 0.75 + out * cos + flings.0, body.vs * 0.75 - out * sin + flings.1, 2.8 + flings.2);
         } else {
             (walker.vx, walker.vs) = (body.vx * 0.5, body.vs * 0.5);
+            if self.car.kind.is_bike() && self.car.speed.abs() < PARKS {
+                // They put its foot down first.
+                (self.car.speed, self.car.drift, self.car.spin) = (0.0, 0.0, 0.0);
+                self.car.bike = self.car.bike.map(|b| crate::Balance { lean: 0.0, ..b });
+            }
             walker.act = Act::Leaving(0.0);
         }
         walker.safe = 0.8;
@@ -470,10 +485,16 @@ impl World {
         self.end_combo();
         (self.fixing, self.mending) = (0.0, None);
         let (body, damage) = (self.car.body(), self.car.damage);
-        let (tumbling, fall) = (self.car.tumble, self.car.fall);
+        let (tumbling, fall, lean) = (self.car.tumble, self.car.fall, self.car.balance().lean);
         self.car = Car { damage, ..Car::new(self.car.kind) };
         self.foot = Some(walker);
         self.abandon(self.ride, body, damage);
+        if self.car.kind.is_bike()
+            && let Some(l) = self.slots[self.ride as usize].checked_sub(1).and_then(|s| self.loose.get_mut(s as usize))
+        {
+            // It goes over to the side that it leans to.
+            (l.roll, l.rise) = (lean, fall.rise);
+        }
         if let Some(t) = tumbling.filter(|t| !t.is_calm()) {
             self.leave_tumbling(self.ride, fall.y, fall.rise, t.tilt);
         }

@@ -6,7 +6,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{CarKind, GRAVITY, Ground, exact::Exact, quarry};
+use crate::{CarKind, GRAVITY, Ground, dirt, exact::Exact, quarry};
 
 /// Once round, along the middle.
 pub const LAP: f32 = 1500.0;
@@ -237,7 +237,7 @@ fn comes_down(lip: f32, speed: f32, springy: f32) -> (f32, f32) {
     const DT: f32 = 1.0 / 60.0;
     let (mut s, mut y) = (lip, hill(lip).0);
     let kick = KNOTS.iter().find(|k| k.0 == lip).map_or(0.0, |k| k.2);
-    let mut rise = kick * speed * quarry::hop(springy);
+    let mut rise = kick * speed * quarry::hop(springy, 0.0);
     loop {
         rise -= GRAVITY * DT;
         (s, y) = (s + speed * DT, y + rise * DT);
@@ -248,20 +248,22 @@ fn comes_down(lip: f32, speed: f32, springy: f32) -> (f32, f32) {
     }
 }
 
-/// How fast somebody on the dirt bike may be for the jumps ahead, if they brake from now on.
+/// How fast somebody on the dirt bike should be for the jumps ahead, if they brake from now on: as fast as lands well.
 pub(crate) fn dares(s: f32) -> f32 {
     const SEES: f32 = 130.0;
     const BRAKES: f32 = 6.0;
+    const MINDS: f32 = 1.0;
     static MOST: OnceLock<[f32; LANDS.len()]> = OnceLock::new();
     let most = MOST.get_or_init(|| {
         let spec = CarKind::DirtBike.spec();
-        let holds = spec.cycle.map_or(0.0, |c| c.lands()) - 1.0;
         LANDS.map(|(lip, end)| {
-            let good = |speed: &f32| {
-                let (there, met) = comes_down(lip, *speed, spec.springy());
-                there < end - 2.0 && met < holds
+            // What a hard landing takes has to be made up for over some way.
+            let worth = |speed: f32| {
+                let (there, met) = comes_down(lip, speed, spec.springy());
+                let left = dirt::sinks_in(speed, met * (1.0 - quarry::SPRINGS.2 * spec.springy()), spec.springy());
+                if there < end - 2.0 { speed - MINDS * (speed - left) } else { 0.0 }
             };
-            (0..32).map(|i| 42.0 - i as f32).find(good).unwrap_or(10.0)
+            (0..32).map(|i| 42.0 - i as f32).fold(10.0, |best, v| if worth(v) > worth(best) { v } else { best })
         })
     });
     let s = s.wrapped(LAP);

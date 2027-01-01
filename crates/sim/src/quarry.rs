@@ -90,9 +90,15 @@ pub(crate) const OFF: f32 = 0.06;
 pub(crate) const AWAY: f32 = 0.08;
 /// How hard the driver can lean to one side in the air, m/s^2.
 pub(crate) const LEAN: f32 = 3.5;
-/// What springs with a lot of travel do: go off a lip faster by this share, lean this much more in the air, and
+/// What springs with a lot of travel do: keep this share of a lip to themselves, lean this much more in the air, and
 /// take this much out of a landing.
-const SPRINGS: (f32, f32, f32) = (0.25, 0.6, 0.35);
+pub(crate) const SPRINGS: (f32, f32, f32) = (0.22, 0.6, 0.35);
+/// All of the rider's weight at the back springs off a lip with this much more of it, and at the front soaks up as much.
+const PRELOADS: f32 = 0.20;
+/// Wheels with that much travel stay on ground that falls away from them no faster than this, m/s.
+const FOLLOWS: f32 = 1.2;
+/// And they swallow this share of how fast a row of small bumps would throw them up, so that it skims over their tops.
+const SWALLOWS: f32 = 0.72;
 /// Slow balls roll on at this speed where no car could get behind them.
 const FLOW: f32 = 10.0;
 /// And for this far past a gap, or there would be a rock face right behind whoever wants to hit them.
@@ -231,9 +237,9 @@ pub(crate) fn flight(y: f32, rise: f32, speed: f32, gravity: f32) -> f32 {
     speed * (rise + (rise * rise + 2.0 * gravity * y.max(0.0)).sqrt()) / gravity
 }
 
-/// How many times as fast springs with a lot of travel go up from a lip.
-pub fn hop(springy: f32) -> f32 {
-    1.0 + SPRINGS.0 * springy
+/// How many times as fast as the lip itself springs with a lot of travel go up from it, with the rider's weight this far ahead.
+pub(crate) fn hop(springy: f32, ahead: f32) -> f32 {
+    1.0 - (SPRINGS.0 + PRELOADS * ahead) * springy
 }
 
 /// How far a car flies that goes over a lip between these two places at this speed. For the bot's plans.
@@ -247,7 +253,7 @@ pub(crate) fn leaps(road: Road, x: f32, from: f32, to: f32, speed: f32) -> Optio
 /// The same for a bike, which counts on the road below falling away from it.
 pub(crate) fn rides_off(road: Road, x: f32, from: f32, to: f32, speed: f32, springy: f32) -> Option<f32> {
     let lip = road.over_lip(x, from, to)?;
-    Some(flight(road.floor(x, lip), road.slope(x, lip).1 * speed * hop(springy), speed, road.gravity(lip)))
+    Some(flight(road.floor(x, lip), road.slope(x, lip).1 * speed * hop(springy, 0.0), speed, road.gravity(lip)))
 }
 
 /// The jump that whatever went from one of these places to the other has just left.
@@ -263,7 +269,7 @@ pub(crate) fn dares(x: f32, s: f32, cycle: &bike::Cycle) -> f32 {
     let lands = |speed: f32| {
         let dt = 1.0 / 60.0;
         let mut s = j.lip;
-        let mut fall = Fall { y: floor(x, s), rise: slope(x, s).1 * speed * hop(cycle.springy) };
+        let mut fall = Fall { y: floor(x, s), rise: slope(x, s).1 * speed * hop(cycle.springy, 0.0) };
         while fall.y > 0.0 {
             fall.rise -= (GRAVITY + Road::QuarryDrop.crest(s) * speed * speed) * dt;
             (fall.y, s) = (fall.y + fall.rise * dt, s + speed * dt);
@@ -347,8 +353,9 @@ impl Car {
         let along = b.vs / (1.0 - bend * b.x);
         // A bike on one wheel turns about its middle from here on, which is higher up than on two.
         let mut fall = Fall { y: before.y + self.lifted_off(balance), ..before };
-        if springy > 0.0 && !flies && fall.rise > 0.0 && road.over_lip(b.x, was.s, b.s).is_some() {
-            fall.rise *= hop(springy);
+        let over_lip = !flies && fall.rise > 0.0 && road.over_lip(b.x, was.s, b.s).is_some();
+        if over_lip {
+            fall.rise *= hop(springy, balance.map_or(0.0, |b| b.weight.1));
         }
         fall.rise -= (road.gravity(b.s) + road.crest(b.s) * along * along) * dt;
         fall.y += fall.rise * dt;
@@ -359,11 +366,15 @@ impl Car {
         let steep = (dx * b.yaw.sine() + ds * b.yaw.cosine()).arctangent();
         // What only leaves a lip behind can't touch down on the far side of it.
         let hangs = if drop < 0.0 { self.hangs(steep) } else { 0.0 };
-        if fall.y + hangs <= ground {
+        let throws = if road.has_whoops(b.s) { climb * (1.0 - SWALLOWS * springy) } else { climb };
+        if over_lip && drop > 1.0 + FOLLOWS * springy {
+            // Most of this step may still have been on the way up, which the wheels have all of.
+            fall.y = fall.y.max(ground);
+        } else if fall.y + hangs <= ground {
             self.touch_down(steep, input.help);
-            fall = Fall { y: ground, rise: if drop < -6.0 { climb - drop * 0.12 * (1.0 - springy) } else { climb } };
-        } else if !flies && fall.y < ground + OFF && drop < 1.0 && !self.lifts_off(road) {
-            fall = Fall { y: ground, rise: climb };
+            fall = Fall { y: ground, rise: if drop < -6.0 { throws - drop * 0.12 * (1.0 - springy) } else { throws } };
+        } else if !flies && fall.y < ground + OFF && drop < 1.0 + FOLLOWS * springy && !self.lifts_off(road) {
+            fall = Fall { y: ground, rise: throws };
             self.touch_down(steep, input.help);
         }
         self.fall = fall;

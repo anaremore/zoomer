@@ -111,6 +111,10 @@ const CAREFUL: f32 = 0.18;
 pub const LYING: f32 = 1.38;
 /// Without a rider it goes over from any more of a lean than this.
 pub(crate) const TIPS: f32 = 0.04;
+/// And from rolling on alone at this speed, m/s. Slower than that it stands on its foot.
+pub(crate) const ROLLS_ON: f32 = 1.5;
+/// Coming down on its side faster than this, m/s, costs it this share of its speed for every m/s more.
+pub(crate) const DIGS: (f32, f32) = (1.5, 0.09);
 /// How fast a car kicks one that lies on the road out of its way, to the side, and the most that it takes along, m/s.
 const KICKED: (f32, f32) = (5.0, 6.0);
 
@@ -784,6 +788,29 @@ mod tests {
                     w.step(Input { brake: 1.0, help: Help::Normal, ..Input::default() }, &mut Vec::new());
                 }
                 assert!(w.foot.is_none(), "{kind:?} at {x} on {road:?}");
+            }
+        }
+    }
+
+    /// Nobody holds it up any more, however its rider came off it and wherever that was. It used to roll on upright.
+    #[test]
+    fn a_bike_falls_over_without_its_rider() {
+        for (road, s) in [(Road::LongDrive, 300.0), (Road::DivotDowns, 300.0), (Road::BunkerHill, 300.0), (Road::BunkerHill, 340.0), (Road::BunkerHill, 700.0)] {
+            for speed in [1.0, 4.0, 12.0, 20.0] {
+                let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(road).with_car(CarKind::DirtBike);
+                w.phase = Phase::Playing;
+                (w.car.x, w.car.s, w.car.speed, w.car.fall.y) = (1.0, s, speed, road.floor(1.0, s));
+                // Off the next lip on the table.
+                let rides = if s == 340.0 { TICK_RATE / 2 } else { 2 };
+                for t in 0..rides + TICK_RATE * 5 {
+                    w.step(Input { door: t == rides, throttle: if speed > 1.0 { 0.3 } else { 0.0 }, ..Input::default() }, &mut Vec::new());
+                    let lies = w.loose_at(w.ride as usize).map_or(0.0, |l| l.roll.abs());
+                    if t > rides + TICK_RATE {
+                        assert!(if speed > 1.0 { lies > 1.2 } else { lies < TIPS }, "{road:?} {s} {speed}: {lies}");
+                    }
+                }
+                let (bike, rider) = (w.loose_at(w.ride as usize).unwrap().body, w.foot.unwrap());
+                assert!((bike.x - rider.x).long_side(bike.s - rider.s) < 30.0, "{road:?} {s} {speed}: {bike:?} {rider:?}");
             }
         }
     }
