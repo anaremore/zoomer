@@ -498,6 +498,7 @@ fn scooter_body(paint: Rgb) -> Shape {
     // The back, with a cream flash along each side.
     m.surface(Surface::Paint);
     HIPS.skin(&mut m, |at, up| Some(if (0.30..0.42).contains(&up) && (0.16..0.78).contains(&at.z) { PAINT } else { paint }));
+    HIPS.close(&mut m, paint);
     m.mirrored();
     // The shield, painted in front and cream behind.
     const ROWS: usize = 12;
@@ -591,6 +592,7 @@ fn scooter_bars(paint: Rgb) -> Shape {
     let mut m = Shape::new();
     m.surface(Surface::Paint);
     FENDER.skin(&mut m, |_, up| Some(if up > 0.93 { PAINT } else { paint }));
+    FENDER.close(&mut m, paint);
     m.mirrored();
     m.surface(Surface::Lit);
     let mut half = Shape::new();

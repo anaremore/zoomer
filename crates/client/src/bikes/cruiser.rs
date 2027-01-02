@@ -88,6 +88,7 @@ fn body(paint: Rgb) -> Shape {
     m.surface(Surface::Paint);
     TANK.skin(&mut m, |at, up| Some(if (0.38..0.66).contains(&up) && at.z < -0.10 { PAINT } else { paint }));
     TAILS.skin(&mut m, |_, up| Some(if up > 0.90 { PAINT } else { paint }));
+    TAILS.close(&mut m, paint);
     m.mirrored();
     m.surface(Surface::Lit);
     // The frame, seen only where nothing else is in the way.
@@ -178,6 +179,7 @@ fn bars(paint: Rgb) -> Shape {
     let mut m = Shape::new();
     m.surface(Surface::Paint);
     FENDER.skin(&mut m, |_, up| Some(if up > 0.90 { PAINT } else { paint }));
+    FENDER.close(&mut m, paint);
     m.mirrored();
     m.surface(Surface::Lit);
     let mut half = Shape::new();

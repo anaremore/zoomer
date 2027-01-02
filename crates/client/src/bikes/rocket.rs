@@ -84,6 +84,8 @@ fn body(paint: Rgb) -> Shape {
     FAIRING.skin(&mut m, |_, up| Some(if up < 0.33 { PAINT } else if up < 0.39 { ACCENT } else { paint }));
     TANK.skin(&mut m, |_, up| Some(if up > 0.93 { PAINT } else { paint }));
     TAILS.skin(&mut m, |at, up| Some(if up > 0.86 && at.z > 0.50 { PAINT } else { paint }));
+    FAIRING.close(&mut m, paint);
+    TAILS.close(&mut m, paint);
     m.mirrored();
     let sheet = |way: f32, back: f32| -> Vec<Vec<Vec3>> {
         (0..=6).map(|i| (0..=10).map(|j| bubble(way * (j as f32 / 5.0 - 1.0), i as f32 / 6.0) + Vec3::Z * back).collect()).collect()
@@ -138,9 +140,9 @@ fn body(paint: Rgb) -> Shape {
         eye.glowing().sphere(Vec3::ZERO, v(0.058, 0.021, 0.030), (8, 12), |_, _| LAMP);
         m.add(&eye, Transform::from_xyz(side * 0.068, 0.782, -0.915).with_rotation(Quat::from_rotation_y(side * -0.75) * Quat::from_rotation_z(side * 0.35)));
     }
-    m.glowing().sphere(v(0.0, 0.845, 0.975), v(0.055, 0.018, 0.026), (6, 12), |_, _| TAIL);
+    m.glowing().sphere(v(0.0, 0.866, 0.992), v(0.052, 0.022, 0.030), (6, 12), |_, _| TAIL);
     m.surface(Surface::Lit);
-    crate::plate::holder(&mut m, v(0.0, 0.78, 0.86), PLATE, 0.52);
+    crate::plate::holder(&mut m, v(0.0, 0.81, 0.86), PLATE, 0.52);
     // The handlebars turn under the dial, which looks ahead with the nose.
     m.bar(v(0.0, 0.900, -0.52), DIAL.0 - v(0.0, 0.035, 0.018), 0.012, 6, DARK);
     super::dial(&mut m, DIAL, 0.054);
@@ -169,12 +171,13 @@ fn arm() -> Shape {
 fn bars(paint: Rgb) -> Shape {
     let mut m = Shape::new();
     const FENDER: Tube = Tube {
-        wide: &[(-0.94, 0.015), (-0.86, 0.065), (-0.70, 0.080), (-0.50, 0.070), (-0.42, 0.015)],
-        low: &[(-0.94, 0.485), (-0.70, 0.560), (-0.42, 0.440)],
-        high: &[(-0.94, 0.500), (-0.82, 0.595), (-0.70, 0.625), (-0.55, 0.590), (-0.42, 0.460)],
+        wide: &[(-0.96, 0.030), (-0.90, 0.075), (-0.70, 0.088), (-0.50, 0.080), (-0.42, 0.015)],
+        low: &[(-0.96, 0.485), (-0.90, 0.505), (-0.70, 0.560), (-0.42, 0.440)],
+        high: &[(-0.96, 0.505), (-0.90, 0.562), (-0.82, 0.612), (-0.70, 0.642), (-0.55, 0.606), (-0.42, 0.470)],
     };
     m.surface(Surface::Paint);
     FENDER.skin(&mut m, |_, _| Some(paint));
+    FENDER.close(&mut m, paint);
     m.mirrored();
     m.surface(Surface::Lit);
     let mut half = Shape::new();
