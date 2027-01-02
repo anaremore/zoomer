@@ -114,6 +114,7 @@ fn body(paint: Rgb) -> Shape {
     m.surface(Surface::Paint);
     TANK.skin(&mut m, |at, up| Some(if up > 0.32 && up < 0.60 && at.z < -0.14 { PAINT } else { paint }));
     TAILS.skin(&mut m, |_, _| Some(paint));
+    TAILS.close(&mut m, paint);
     m.mirrored();
     m.surface(Surface::Lit);
     // Pegs with teeth.
@@ -216,6 +217,7 @@ fn bars(paint: Rgb) -> Shape {
     };
     m.surface(Surface::Paint);
     FENDER.skin(&mut m, |_, _| Some(paint));
+    FENDER.close(&mut m, paint);
     m.mirrored();
     m.surface(Surface::Lit);
     let mut half = Shape::new();

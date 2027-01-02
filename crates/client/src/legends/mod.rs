@@ -162,6 +162,17 @@ impl Tube {
             .collect();
         m.skin(&rows, |i, j| color((rows[i][j] + rows[i + 1][j + 1]) / 2.0, (i as f32 + 0.5) / ROWS as f32));
     }
+
+    /// Both ends of the right half, for what ends in the open: one would look into it there.
+    pub fn close(&self, m: &mut Shape, color: Rgb) {
+        for (z, ahead) in [(self.wide[0].0, true), (self.wide[self.wide.len() - 1].0, false)] {
+            let middle = v(0.0, (curve(self.low, z) + curve(self.high, z)) / 2.0, z);
+            for i in 0..RING {
+                let (a, b) = (self.at(z, i as f32 / RING as f32), self.at(z, (i + 1) as f32 / RING as f32));
+                if ahead { m.tri(middle, b, a, color) } else { m.tri(middle, a, b, color) };
+            }
+        }
+    }
 }
 
 /// The right half of what the body rises to in front of the dials, so that nothing under their arch is open to the
