@@ -261,6 +261,7 @@ pub fn plugin(app: &mut App) {
             (spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, crate::cluster::shows, start_lamps, strobe, crate::place::drift, ((crew::animate, crate::rough::strips::swing).chain(), crew::take_offence, (crate::spiral::animate, crate::spiral::animate_night).chain(), crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate, airport::shows::warn, airport::shows::animate, crate::lot::animate).chain(), courses::rumor).chain(), trail, burst, blurs, (camera, stand_aside, in_front, from_afar).chain(), aim_line).chain().in_set(Draw),
         )
         // The credits of Movie Studio are written in `Draw`, and name the players.
+        .add_systems(Update, crate::dirt::say.after(Draw))
         .add_systems(Update, crate::film::hide_names.after(Draw).in_set(crate::clips::Cast))
         // Where the light changes along the way, it goes by where the camera is by now.
         .add_systems(Update, (relight.after(crate::flyover::fly), lamps_on).after(Draw));
@@ -693,6 +694,25 @@ pub fn start_gate() -> Shape {
 
 /// The end of a race: a checkered line under a checkered banner.
 pub fn race_finish() -> Shape {
+    let mut m = race_arch();
+    m.add(&race_words("FINISH"), Transform::IDENTITY);
+    m
+}
+
+/// What the banner says, to both sides.
+pub fn race_words(says: &str) -> Shape {
+    let mut words = Shape::new();
+    crate::lettering::letters_in(&mut words, crate::signs::Face::Slab, says, 1.6, PAINT);
+    let (mut m, size) = (Shape::new(), HALF_ROAD / 10.0);
+    for (z, turn) in [(0.30, 0.0), (-0.30, std::f32::consts::PI)] {
+        let turn = Quat::from_rotation_y(turn);
+        m.add(&words, Transform::from_translation(Vec3::new(0.0, 7.2 + size, z) + turn * Vec3::Z * 0.08).with_rotation(turn));
+    }
+    m
+}
+
+/// The same with an empty banner, for a track whose laps all go through it.
+pub fn race_arch() -> Shape {
     let mut m = Shape::new();
     let size = HALF_ROAD / 10.0;
     // The bottom and the top of the banner.
@@ -735,9 +755,6 @@ pub fn race_finish() -> Shape {
         let mut sign = Shape::new();
         sign.cube(Vec3::Z * -0.09, Vec3::new(7.2, 2.2, 0.18), ACCENT);
         sign.cube(Vec3::Z * -0.04, Vec3::new(6.8, 1.8, 0.18), DARK);
-        let mut words = Shape::new();
-        crate::lettering::letters_in(&mut words, crate::signs::Face::Slab, "FINISH", 1.6, PAINT);
-        sign.add(&words, Transform::from_xyz(0.0, 0.0, 0.08));
         m.add(&sign, Transform::from_xyz(0.0, (low + high) / 2.0, z).with_rotation(Quat::from_rotation_y(turn)));
     }
     m

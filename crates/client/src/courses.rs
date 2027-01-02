@@ -274,6 +274,7 @@ pub fn stage(road: Road) -> Stage {
             music: Venue::Quarry,
             own: f32::MIN..f32::MAX,
             build: dirt::build,
+            liven: dirt::liven,
             finish: Some(dirt::finish),
             gate: false,
             ..Stage::plain()
@@ -284,6 +285,7 @@ pub fn stage(road: Road) -> Stage {
             music: Venue::Quarry,
             own: f32::MIN..f32::MAX,
             build: dirt::hill::build,
+            liven: dirt::hill::liven,
             finish: Some(dirt::hill::finish),
             gate: false,
             ..Stage::plain()

@@ -9,7 +9,7 @@ use sim::{HALF_ROAD, Mode, Road, dirt::{BETWEEN, FORK, HALF, JOIN, LAP, LINE, LO
 
 use crate::{
     Game,
-    art::{Rgb, Shape, build_all},
+    art::{Ink, Rgb, Shape, build_all},
     courses::{CourseLook, Piece},
     scene,
     track::{at, facing},
@@ -276,9 +276,36 @@ pub fn build() -> Vec<Piece> {
 
 pub fn finish(_: Mode) -> Shape {
     // The lamps of the start hang from the same arch, as everybody comes by here on every lap.
-    let mut m = scene::race_finish();
+    let mut m = scene::race_arch();
     scene::lamp_box(&mut m);
     m
+}
+
+/// What an arch says that every lap goes through: whether that is for the last one.
+#[derive(Component)]
+pub struct Says(bool);
+
+/// So far behind it nobody sees any more that it says something else now.
+const READ: f32 = 60.0;
+
+/// Both words for the arch of a road, of which one is there at a time.
+fn speaks(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: scene::Ground, road: Road, words: fn(&str) -> Shape) {
+    for (says, last) in [("START", false), ("FINISH", true)] {
+        let place = Transform::from_translation(at(road, 0.0, 0.0, 0.0)).with_rotation(facing(road, 0.0, 0.0));
+        commands.spawn((tag.clone(), Says(last), Mesh3d(meshes.add(words(says).build())), MeshMaterial3d(ink.clone()), place, Visibility::Hidden));
+    }
+}
+
+pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: scene::Ground) {
+    speaks(commands, meshes, ink, tag, ROAD, scene::race_words);
+}
+
+pub fn say(game: Res<Game>, mut words: Query<(&Says, &mut Visibility)>) {
+    let w = &game.world;
+    let last = w.road.round().is_some_and(|long| w.road.progress(w.car.s) > sim::COURSE_LENGTH - long + READ);
+    for (says, mut v) in &mut words {
+        v.set_if_neq(if says.0 == last { Visibility::Inherited } else { Visibility::Hidden });
+    }
 }
 
 pub fn look() -> CourseLook {

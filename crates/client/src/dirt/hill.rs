@@ -12,7 +12,7 @@ use sim::{LANE_WIDTH, Mode, Road, motocross::{BENDS, HALF, LAP, SANDY, packed}};
 
 use super::{THICK, barrier};
 use crate::{
-    art::{Palette, Rgb, Shape, Surface, build_all, scatter, tone},
+    art::{Ink, Palette, Rgb, Shape, Surface, build_all, scatter, tone},
     courses::{CourseLook, Piece},
     crowd::{Rows, Seat, Way},
     people::folk::COUNTRY,
@@ -240,6 +240,9 @@ fn tree(m: &mut Shape, p: Vec3, size: f32, seed: i32) {
     }
 }
 
+/// A few more where the lawn between two parts of the track is wide: how far to the side of it, where along it, and how many.
+const GROVES: [(f32, f32, i32); 5] = [(-28.0, 655.0, 3), (34.0, 585.0, 5), (-44.0, 900.0, 4), (33.0, 925.0, 3), (38.0, 1090.0, 4)];
+
 /// In groups on the rough, and none where somebody rides or stands.
 fn park() -> Shape {
     let mut m = Shape::new();
@@ -257,12 +260,23 @@ fn park() -> Shape {
             }
         }
     }
+    for (group, (x, s, count)) in GROVES.into_iter().enumerate() {
+        let middle = at(ROAD, x, 0.0, s).xz();
+        for i in 0..count {
+            let q = middle + Vec2::from_angle(i as f32 * 2.4 + group as f32) * (2.0 + i as f32 * 2.2);
+            let (high, near) = land(q);
+            if near > 20.0 {
+                let seed = 700 + group as i32 * 8 + i;
+                tree(&mut m, Vec3::new(q.x, high, q.y), 1.0 + scatter(seed, 80) * 0.6, seed);
+            }
+        }
+    }
     m
 }
 
 /// Where people stand: which side, from where on, and how many.
-const PLACES: [(f32, f32, u32); 8] = [
-    (-1.0, 3.0, 18), (1.0, 5.0, 18), (1.0, 352.0, 14), (-1.0, 520.0, 16), (1.0, 628.0, 10), (1.0, 796.0, 16), (-1.0, 1076.0, 14), (1.0, 1262.0, 16),
+const PLACES: [(f32, f32, u32); 10] = [
+    (-1.0, 3.0, 18), (1.0, 5.0, 18), (1.0, 352.0, 14), (-1.0, 520.0, 16), (1.0, 628.0, 10), (1.0, 796.0, 16), (-1.0, 922.0, 16), (1.0, 538.0, 12), (-1.0, 1076.0, 14), (1.0, 1262.0, 16),
 ];
 const STANDS: f32 = 13.2;
 
@@ -336,11 +350,23 @@ pub fn finish(_: Mode) -> Shape {
     for (z, turn) in [(0.14, 0.0), (-0.14, std::f32::consts::PI)] {
         let mut words = Shape::new();
         words.cube(Vec3::Z * -0.05, Vec3::new(5.0, 1.5, 0.14), WALL[0]);
-        let mut letters = Shape::new();
-        crate::lettering::letters_in(&mut letters, crate::signs::Face::Slab, "FINISH", 1.05, WALL[1]);
-        words.add(&letters, Transform::from_xyz(0.0, 0.0, 0.03));
         m.add(&words, Transform::from_xyz(LANE_WIDTH - side, 5.9, z).with_rotation(Quat::from_rotation_y(turn)));
     }
     scene::lamp_box(&mut m);
     m
+}
+
+/// The letters on the board under the beam, on both of its sides.
+fn words(says: &str) -> Shape {
+    let mut letters = Shape::new();
+    crate::lettering::letters_in(&mut letters, crate::signs::Face::Slab, says, 1.05, WALL[1]);
+    let mut m = Shape::new();
+    for (z, turn) in [(0.17, 0.0), (-0.17, std::f32::consts::PI)] {
+        m.add(&letters, Transform::from_xyz(LANE_WIDTH - HALF - 1.1, 5.9, z).with_rotation(Quat::from_rotation_y(turn)));
+    }
+    m
+}
+
+pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: scene::Ground) {
+    super::speaks(commands, meshes, ink, tag, ROAD, words);
 }
