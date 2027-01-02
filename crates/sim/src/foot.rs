@@ -348,6 +348,15 @@ impl World {
         }
     }
 
+    /// How a bike goes on by itself that is this high and leans that far to the right: over to the side that it leans to.
+    pub fn leave_leaning(&mut self, vehicle: u32, y: f32, rise: f32, lean: f32) {
+        let slot = self.slots.get(vehicle as usize).copied().unwrap_or(0) as usize;
+        if let Some(l) = slot.checked_sub(1).and_then(|s| self.loose.get_mut(s)) {
+            l.body.y = y;
+            (l.roll, l.rise) = (lean, rise);
+        }
+    }
+
     /// Takes a vehicle off the road, because somebody drives it from now on.
     pub fn drive_off(&mut self, vehicle: u32) {
         let index = vehicle as usize;
@@ -373,7 +382,7 @@ impl World {
         let upright = self.loose_at(index).is_none_or(|l| {
             let stands = l.roll.wrapped(std::f32::consts::TAU).sine().abs() < 0.3 && l.roll.cosine() > 0.0;
             // Anybody can pick up a bike.
-            (l.body.y - self.ground(l.body.x, l.body.s)).abs() < 0.3 && (stands || l.body.y <= 0.01 && self.is_bike(vehicle))
+            (l.body.y - self.ground(l.body.x, l.body.s)).abs() < 0.3 && (stands || self.is_bike(vehicle))
         });
         upright
             && self.vehicle(index).is_some_and(|b| b.vx.long_side(b.vs) < SLOW_ENOUGH && walker.gap(&b) < REACH)
@@ -489,11 +498,8 @@ impl World {
         self.car = Car { damage, ..Car::new(self.car.kind) };
         self.foot = Some(walker);
         self.abandon(self.ride, body, damage);
-        if self.car.kind.is_bike()
-            && let Some(l) = self.slots[self.ride as usize].checked_sub(1).and_then(|s| self.loose.get_mut(s as usize))
-        {
-            // It goes over to the side that it leans to.
-            (l.roll, l.rise) = (lean, fall.rise);
+        if self.car.kind.is_bike() {
+            self.leave_leaning(self.ride, body.y, fall.rise, lean);
         }
         if let Some(t) = tumbling.filter(|t| !t.is_calm()) {
             self.leave_tumbling(self.ride, fall.y, fall.rise, t.tilt);

@@ -185,6 +185,12 @@ impl Traffic {
         self.world.loose_at(vehicle as usize).copied().map(|l| self.tell(&l))
     }
 
+    /// The same for a bike, which falls over by itself from there.
+    pub fn leave_leaning(&mut self, vehicle: u16, (y, rise, lean): (f32, f32, f32)) -> Option<News> {
+        self.world.leave_leaning(vehicle as u32, y, rise, lean);
+        self.world.loose_at(vehicle as usize).copied().map(|l| self.tell(&l))
+    }
+
     /// Whether somebody has to turn it over before anything else.
     pub fn is_overturned(&self, vehicle: u16) -> bool {
         self.world.is_overturned(vehicle as u32)

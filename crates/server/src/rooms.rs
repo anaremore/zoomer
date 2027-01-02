@@ -2462,6 +2462,9 @@ impl Party {
                         if let Some((y, rise, tilt)) = seat.tumbles(traffic.road(), state.tick) {
                             news.extend(traffic.leave_tumbling(seat.ride, y, rise, tilt));
                         }
+                        if let Some(how) = seat.leans(traffic.road(), state.tick) {
+                            news.extend(traffic.leave_leaning(seat.ride, how));
+                        }
                     }
                 } else {
                     news.extend(seat.repair(traffic, state, foot, believed));
@@ -3220,6 +3223,16 @@ impl Seat {
         let p = car.ahead(road, tick.saturating_sub(self.last.tick) as f32 * sim::DT);
         let t = car.tilt.filter(|_| road.tumbles() && !self.driving.is_bike())?;
         Some((p.y, f32::from(t.rise) / 100.0, sim::Tilt { roll: p.lean, pitch: p.pitch, ..t.tilt() })).filter(can_be)
+    }
+
+    /// How high their bike is, how fast it goes up and how far it leans.
+    fn leans(&self, road: sim::Road, tick: u32) -> Option<(f32, f32, f32)> {
+        let Body::Driving(car) = self.last.body else { return None };
+        let late = tick.saturating_sub(self.last.tick) as f32 * sim::DT;
+        let p = car.ahead(road, late);
+        let rise = car.tilt.filter(|_| p.flies).map_or(0.0, |t| f32::from(t.rise) / 100.0 - sim::GRAVITY * late);
+        let sane = (p.y - road.floor(p.x, p.s)).abs() < 40.0 && rise.abs() < 30.0;
+        (self.driving.is_bike() && sane).then_some((p.y, rise, p.lean))
     }
 
     /// The same for one that they were thrown out of, as they tell it.
@@ -5168,6 +5181,34 @@ mod tests {
                 }
             }
         });
+    }
+
+    /// Whoever jumps off a bike that is going fast finds it lying there, also up on the hill, and gets back on.
+    #[test]
+    fn a_bike_that_fell_over_on_a_hill_can_be_ridden_on() {
+        let (mut t, mut crew, hired, code) = with_bots(Mode::Race, sim::Road::BunkerHill.index(), Bots { count: 3, skill: Skill::Hard }, Config::default());
+        t.enter("A", join(&code, "")).unwrap();
+        t.say(0, ToServer::Ready(true)).unwrap();
+        crate::bots::JUMPS_OFF.set(13 * TICK_RATE);
+        let (mut off, mut waits, mut longest) = (0, HashMap::<u8, u32>::new(), 0);
+        for _ in 0..60 * 150 {
+            step(&mut t, &mut crew, &hired);
+            let party = &t.rooms.rooms[&code];
+            assert!(party.seats.iter().all(|s| s.strikes == 0), "{:?}", party.seats.iter().map(|s| (s.strikes, s.last)).collect::<Vec<_>>());
+            for s in party.seats.iter().filter(|s| s.bot.is_some() && s.playing) {
+                let wait = waits.entry(s.id).or_default();
+                if matches!(s.last.body, Body::OnFoot(_)) {
+                    off += u32::from(*wait == 0);
+                    *wait += 1;
+                    longest = longest.max(*wait);
+                    assert!(*wait < 60 * 15, "{:?} at {:?}", s.last, party.traffic.as_ref().unwrap().place(s.ride));
+                } else {
+                    *wait = 0;
+                }
+            }
+        }
+        println!("{off} times off, at most {} s", longest as f32 / 60.0);
+        assert!(off > 15, "{off}");
     }
 
     /// What a round of Getaway came to.

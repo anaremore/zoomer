@@ -270,6 +270,12 @@ impl Driver {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Every so many steps whoever rides jumps off. Never if it is zero.
+    pub(crate) static JUMPS_OFF: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 impl Game {
     fn new(room: &Room, me: &Player, number: u32, start: u64, who: usize, skill: Skill) -> Self {
         let s = &room.setup;
@@ -385,7 +391,8 @@ impl Game {
         let me = world.road.progress(world.car.s);
         let people = room.players.iter().filter(|p| p.playing && !p.bot && p.connected && p.result.is_none());
         let first = people.filter_map(|p| states.get(&p.id)).map(|s| world.road.progress((s.position() - world.base() * 100) as f32 / 100.0)).reduce(f32::max);
-        let input = match &mut self.putter {
+        #[allow(unused_mut)]
+        let mut input = match &mut self.putter {
             Some(putter) => {
                 // Whoever is done waits for them.
                 let done = |p: &Player| p.playing && !p.bot && p.connected && room.green.is_some_and(|g| p.card.holes > g.hole);
@@ -394,6 +401,10 @@ impl Game {
             }
             None => self.hands.press(world, every, first.map(|s| me - s)).0,
         };
+        #[cfg(test)]
+        {
+            input.door |= JUMPS_OFF.get() > 0 && self.world.foot.is_none() && self.world.tick % JUMPS_OFF.get() == 0;
+        }
         self.events.clear();
         self.go_again(room, you, states);
         let world = &mut self.world;
