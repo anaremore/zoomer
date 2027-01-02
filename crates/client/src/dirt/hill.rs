@@ -166,6 +166,17 @@ fn ground() -> Shape {
     m
 }
 
+/// A board with arrows on two posts, and what it is made of.
+pub(super) fn arrows(right: bool, back: Rgb, posts: Rgb) -> Shape {
+    let mut m = Shape::new();
+    for x in [-0.8, 0.8] {
+        m.rod(Vec3::new(x, -0.8, -0.1), Vec3::new(x, 1.9, -0.1), 0.07, 6, posts);
+    }
+    m.cube(Vec3::new(0.0, 1.6, -0.1), Vec3::new(2.3, 1.2, 0.1), back);
+    crate::signs::bend(&mut m, Vec3::Y * 1.6, (2.4, 1.3), right);
+    m
+}
+
 /// Boards with arrows on the outside of each bend, and a pair of posts where a jump goes up that one may want to fly.
 fn signs() -> Shape {
     let mut m = Shape::new();
@@ -173,15 +184,7 @@ fn signs() -> Shape {
         let p = at(ROAD, x, 0.0, s);
         m.add(shape, Transform::from_xyz(p.x, beside(x, s), p.z).with_rotation(facing(ROAD, s, turned)));
     };
-    let [left, right] = [false, true].map(|right| {
-        let mut m = Shape::new();
-        for x in [-0.8, 0.8] {
-            m.rod(Vec3::new(x, -0.8, -0.1), Vec3::new(x, 1.9, -0.1), 0.07, 6, TIMBER);
-        }
-        m.cube(Vec3::new(0.0, 1.6, -0.1), Vec3::new(2.3, 1.2, 0.1), WALL[1]);
-        crate::signs::bend(&mut m, Vec3::Y * 1.6, (2.4, 1.3), right);
-        m
-    });
+    let [left, right] = [false, true].map(|right| arrows(right, WALL[1], TIMBER));
     for (start, end, radius) in BENDS {
         let out = -radius.signum();
         for share in [0.3, 0.7] {
@@ -226,11 +229,13 @@ fn pin() -> Shape {
     m
 }
 
+const LEAVES: [[Rgb; 3]; 2] = [[0x5E8F43, 0x6E9E49, 0x86B254], [0x6C8E3C, 0x819F43, 0x9BB350]];
+
 /// An old tree of a park: a short trunk and a round crown of a few large balls.
-fn tree(m: &mut Shape, p: Vec3, size: f32, seed: i32) {
+pub(super) fn tree(m: &mut Shape, p: Vec3, size: f32, seed: i32, leaves: &[[Rgb; 3]; 2], trunk: Rgb) {
     let r = |i: i32| scatter(seed, 20 + i);
-    m.rod(p - Vec3::Y, p + Vec3::Y * 3.4 * size, 0.34 * size, 7, TIMBER);
-    let colors = [[0x5E8F43, 0x6E9E49, 0x86B254], [0x6C8E3C, 0x819F43, 0x9BB350]][(r(0) > 0.6) as usize];
+    m.rod(p - Vec3::Y, p + Vec3::Y * 3.4 * size, 0.34 * size, 7, trunk);
+    let colors = leaves[(r(0) > 0.6) as usize];
     for (i, (x, y, z, wide)) in [(-1.3, 4.3, 0.5, 2.1), (1.4, 4.5, -0.4, 2.0), (0.1, 4.2, -1.4, 1.9), (0.0, 5.9, 0.2, 2.2)].into_iter().enumerate() {
         let c = p + Quat::from_rotation_y(r(1) * 6.3) * Vec3::new(x + (r(2 + i as i32) - 0.5) * 0.6, y, z) * size;
         let from = m.count();
@@ -256,7 +261,7 @@ fn park() -> Shape {
             let (high, near) = land(q);
             let pin = at(ROAD, PIN.0, 0.0, PIN.1).xz();
             if near > 36.0 && q.distance(pin) > 34.0 {
-                tree(&mut m, Vec3::new(q.x, if inside { high } else { LOW }, q.y), 1.0 + scatter(group, i + 80) * 0.9, group * 8 + i);
+                tree(&mut m, Vec3::new(q.x, if inside { high } else { LOW }, q.y), 1.0 + scatter(group, i + 80) * 0.9, group * 8 + i, &LEAVES, TIMBER);
             }
         }
     }
@@ -267,7 +272,7 @@ fn park() -> Shape {
             let (high, near) = land(q);
             if near > 20.0 {
                 let seed = 700 + group as i32 * 8 + i;
-                tree(&mut m, Vec3::new(q.x, high, q.y), 1.0 + scatter(seed, 80) * 0.6, seed);
+                tree(&mut m, Vec3::new(q.x, high, q.y), 1.0 + scatter(seed, 80) * 0.6, seed, &LEAVES, TIMBER);
             }
         }
     }
@@ -323,7 +328,7 @@ pub fn look() -> CourseLook {
         ..crate::quarry::look().palette
     }
     .with_sun(-2.47, 0.42, 1.0, 0.0);
-    CourseLook { palette, light_from: Vec3::new(-6.0, 5.2, 5.0), ..super::look() }
+    CourseLook { palette, light_from: Vec3::new(-6.0, 5.2, 5.0), ..crate::quarry::look() }
 }
 
 pub fn build() -> Vec<Piece> {

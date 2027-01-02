@@ -1,26 +1,25 @@
-//! Divot Downs, in plain gray: only what one needs to see to drive it. The rules are in `sim/src/dirt.rs`.
+//! Divot Downs: its track and barriers. What stands around them is in `downs.rs`, and the rules are in `sim/src/dirt.rs`.
 //!
 //! All laps are the same place, so it is built once, for the first of them.
 
+pub mod downs;
 pub mod hill;
 
+use downs::{LAWN, LOOSE, PACKED, WALL};
+
 use bevy::prelude::*;
-use sim::{HALF_ROAD, Mode, Road, dirt::{BETWEEN, FORK, HALF, JOIN, LAP, LINE, LONG, OPEN, SHORT, TWISTS, packed}};
+use sim::{HALF_ROAD, Mode, Road, dirt::{BETWEEN, FORK, HALF, JOIN, KNOTS, LAP, LINE, LONG, OPEN, SHORT, packed}};
 
 use crate::{
     Game,
     art::{Ink, Rgb, Shape, build_all},
-    courses::{CourseLook, Piece},
+    courses::Piece,
     scene,
     track::{at, facing},
 };
 
 const ROAD: Road = Road::DivotDowns;
 
-const PACKED: [Rgb; 2] = [0x74767F, 0x7A7C85];
-const LOOSE: [Rgb; 2] = [0x9C9EA7, 0xA2A4AD];
-const FIELD: Rgb = 0xC0C2C9;
-const WALL: [Rgb; 2] = [0xE4E5EA, 0x4C5160];
 /// Meters of the road in one step of its shape, and in one piece.
 const STEP: f32 = 4.0;
 const PIECE: f32 = 100.0;
@@ -84,7 +83,7 @@ fn road(from: f32) -> Shape {
             };
             let (from, to) = (back(high_a, a), back(high_b, b));
             for k in 0..2 {
-                m.quad(from[k], from[k + 1], to[k + 1], to[k], LOOSE[i % 2]);
+                m.quad(from[k], from[k + 1], to[k + 1], to[k], if k == 0 { LOOSE[i % 2] } else { LAWN[0] });
             }
         }
         if !shared((a + b) / 2.0) {
@@ -121,13 +120,21 @@ fn short(from: f32, to: f32) -> Shape {
         };
         let (xs_a, xs_b) = (across(a), across(b));
         let tone = (t(i) / 2.0) as usize % 2;
+        // The flat tops of both big jumps are divots: the grass is still on them, except where everybody rides.
+        let sod = [(1, 2), (10, 11)].into_iter().any(|(from, to)| t(i) >= KNOTS[from].0 - 0.5 && t(i + 1) <= KNOTS[to].0 + 0.5);
         for k in 0..6 {
             let p = |x: f32, s: f32| at(ROAD, x, floor(x, s), s);
-            let color = if (1..5).contains(&k) { PACKED[tone] } else { LOOSE[tone] };
+            let color = if (1..5).contains(&k) { PACKED[tone] } else if sod { LAWN[1] } else { LOOSE[tone] };
             m.quad(p(xs_a[k], a), p(xs_a[k + 1], a), p(xs_b[k + 1], b), p(xs_b[k], b), color);
         }
         let color = WALL[(t(i) / 4.0) as usize % 2];
         barrier(&mut m, ROAD, -1.0, EDGE, [a, b].map(|s| (s, HALF, floor(-HALF, s), THICK)), color);
+        for side in [-1.0, 1.0] {
+            let ends = [a, b].map(|s| (s, floor(side * HALF, s)));
+            if ends[0].1.max(ends[1].1) > 0.05 {
+                downs::bank(&mut m, side, ends, sod, tone);
+            }
+        }
         // On the right there is none before the two ways part.
         if t(i) >= OPEN - 0.01 && t(i + 1) <= LONG - OPEN + 0.01 {
             let thin = |t: f32| if (OPEN + 16.0..=LONG - OPEN - 16.0).contains(&t) { THICK } else { THIN };
@@ -150,55 +157,12 @@ fn short(from: f32, to: f32) -> Shape {
     m
 }
 
-/// Grass will be here, with stripes from a mower that say how fast one goes.
-fn field() -> Shape {
-    let mut m = Shape::new();
-    let corners = (0..20).map(|i| at(ROAD, 0.0, 0.0, i as f32 * LAP / 20.0));
-    let (low, high) = corners.fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
-    m.floor((low.x - 2600.0, high.x + 2600.0), (low.z - 2600.0, high.z + 2600.0), -0.05, FIELD);
-    m
-}
-
-/// Boards with an arrow before each turn, and posts along the outside to judge the speed by. At the fork they show where
-/// the short way goes: along the outside of it, and between the two once there is room for a board.
-fn signs() -> Shape {
-    let mut m = Shape::new();
-    let half = TWISTS[2];
-    let beside = |s: f32| ROAD.wall(-1.0, s).0 + 1.8;
-    let fork = [340.0, 356.0, 372.0].map(|s| (-beside(s), s, 0.6));
-    let around = (0..5).map(|i| (HALF + 4.0, SHORT + FORK + half.0 + 8.0 + i as f32 * 26.0, -0.5));
-    for (x, s, turned) in fork.into_iter().chain([(HALF + 2.4, SHORT + FORK + TWISTS[0].1, 0.0)]).chain(around) {
-        m.add(&board(1.0), Transform::from_translation(at(ROAD, x, 0.0, s)).with_rotation(facing(ROAD, s, turned)));
-    }
-    for turn in sim::dirt::BENDS {
-        for i in 0..6 {
-            let s = turn.0 + 30.0 + i as f32 * 28.0;
-            m.add(&board(1.0), Transform::from_translation(at(ROAD, HALF_ROAD + 1.8, ROAD.floor(HALF_ROAD, s), s)).with_rotation(facing(ROAD, s, -0.5)));
-        }
-    }
-    m
-}
-
-/// One of them, with an arrow to the left, or to the right with -1.
-fn board(left: f32) -> Shape {
-    let mut board = Shape::new();
-    board.cube(Vec3::new(0.0, 1.9, 0.0), Vec3::new(2.6, 1.4, 0.12), WALL[1]);
-    for x in [-0.9, 0.9] {
-        board.rod(Vec3::new(x, 0.0, 0.0), Vec3::new(x, 1.3, 0.0), 0.06, 5, WALL[1]);
-    }
-    for y in [-1.0, 1.0] {
-        let (tip, end) = (Vec3::new(-0.6 * left, 1.9, 0.09), Vec3::new(0.35 * left, 1.9 + y * 0.5, 0.09));
-        board.rod(tip, end, 0.09, 4, WALL[0]);
-    }
-    board
-}
-
 /// What a wheel throws up there: the dust, and the clods in it.
 pub fn flies(road: Road, x: f32, s: f32) -> (Rgb, Rgb) {
     match road {
         Road::BunkerHill if road.ground(x, s) == sim::Ground::Sand => hill::FLIES[1],
         Road::BunkerHill => hill::FLIES[0],
-        _ => (0xD9D7D6, 0x5C5E67),
+        _ => downs::FLIES,
     }
 }
 
@@ -261,7 +225,7 @@ pub fn many(road: Road) -> &'static str {
 }
 
 pub fn build() -> Vec<Piece> {
-    let mut jobs: Vec<Box<dyn FnOnce() -> Shape + Send>> = vec![Box::new(field), Box::new(signs)];
+    let mut jobs: Vec<Box<dyn FnOnce() -> Shape + Send>> = vec![Box::new(downs::field), Box::new(downs::signs), Box::new(downs::club), Box::new(downs::stand), Box::new(downs::masts), Box::new(downs::park)];
     for i in 0..(LAP / PIECE) as usize {
         jobs.push(Box::new(move || road(i as f32 * PIECE)));
     }
@@ -306,10 +270,6 @@ pub fn say(game: Res<Game>, mut words: Query<(&Says, &mut Visibility)>) {
     for (says, mut v) in &mut words {
         v.set_if_neq(if says.0 == last { Visibility::Inherited } else { Visibility::Hidden });
     }
-}
-
-pub fn look() -> CourseLook {
-    CourseLook { sea: false, ..crate::quarry::look() }
 }
 
 #[cfg(test)]

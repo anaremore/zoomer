@@ -270,7 +270,8 @@ pub fn stage(road: Road) -> Stage {
             ..Stage::plain()
         },
         Road::DivotDowns => Stage {
-            look: dirt::look(),
+            look: dirt::downs::look(),
+            crowd: dirt::downs::crowd,
             music: Venue::Quarry,
             own: f32::MIN..f32::MAX,
             build: dirt::build,
