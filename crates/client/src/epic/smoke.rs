@@ -58,7 +58,7 @@ pub fn puff(puffs: &mut Puffs, wheel: Vec3, moving: Vec3, hard: f32, color: Opti
 }
 
 /// On dirt a wheel that slides digs: dust that stays behind, and clods that fly off where the tire throws them.
-fn dig(puffs: &mut Puffs, wheel: Vec3, one: &One, hard: f32) {
+fn dig(puffs: &mut Puffs, wheel: Vec3, one: &One, hard: f32, (dust, clod): (Rgb, Rgb)) {
     let back = one.car.rotation * Vec3::Z;
     let (way, turn) = (puffs.any_way(), puffs.chance() * PI);
     puffs.throw(Puff {
@@ -68,7 +68,7 @@ fn dig(puffs: &mut Puffs, wheel: Vec3, one: &One, hard: f32) {
         drag: 2.2,
         span: 0.60 + 0.35 * hard,
         size: (0.20, 0.60 + 0.55 * hard),
-        color: dirt::DUST,
+        color: dust,
         solid: 0.55,
         turn,
         ..default()
@@ -81,7 +81,7 @@ fn dig(puffs: &mut Puffs, wheel: Vec3, one: &One, hard: f32) {
             rise: -13.0,
             span: 0.50,
             size: (size, size * 0.8),
-            color: dirt::CLOD,
+            color: clod,
             solid: 1.0,
             turn,
             ..default()
@@ -119,7 +119,8 @@ pub fn tires(time: Res<Time<Real>>, game: Res<Game>, settings: Res<Settings>, cr
                 let wheel = one.on_road(side * (spec.half_width - 0.1), spec.half_length * 0.66);
                 // Smoke that was paid for is seen everywhere.
                 if game.world.road.is_dirt() && color.is_none() {
-                    dig(&mut puffs, wheel, one, hard);
+                    let (x, s) = crate::track::on_road(game.world.road, wheel, one.s);
+                    dig(&mut puffs, wheel, one, hard, dirt::flies(game.world.road, x, s));
                     continue;
                 }
                 puff(&mut puffs, wheel, one.moving(), hard, color, false);

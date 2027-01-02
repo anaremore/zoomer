@@ -24,6 +24,8 @@ const ROAD: Road = Road::BunkerHill;
 const PACKED: [Rgb; 2] = [0xA9583A, 0xAF5E3E];
 const LOOSE: [Rgb; 2] = [0xC57A50, 0xCB8157];
 const SAND: [Rgb; 2] = [0xEBD6A4, 0xEFDCAE];
+/// What flies off the clay and the sand: see `dirt::flies`.
+pub const FLIES: [(Rgb, Rgb); 2] = [(0xE0AC88, 0x8F4A31), (0xF6EACB, 0xD8BC84)];
 /// Mown in stripes around the track, and left to grow further out.
 const MOWN: [Rgb; 2] = [0x86AE50, 0x95BA5B];
 const ROUGH: [Rgb; 2] = [0x6F9A4A, 0x76A04E];

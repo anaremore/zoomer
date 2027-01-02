@@ -48,6 +48,7 @@ Read this before you add or change anything that is drawn in the world. Words on
 | Putt Palace | noon at hole 1, night at hole 9 | felt green, cream, lemon, aqua, tangerine, timber |
 | Cut Up | sunset, night, clear day, late afternoon | as Long Drive on the coast, indigo and mixed neon in the city, red rock and dust in the canyon. Three laps are courses of ours and keep their colors: Midnight Spiral's mountain, Beach Boulevard, and Rough Side under a low yellow sun, mauve where it does not reach |
 | Movie Studio | afternoon on the avenue, then each film its own | see `light` in `studio/mod.rs`: hot dust, black and gray, swamp green, pale ice blue, teal storm, violet night |
+| Bunker Hill | late summer afternoon | red clay, mown green, cream, bottle green. The flag alone is yellow |
 
 A new course takes an hour and a family that are not in this table, and adds its row.
 

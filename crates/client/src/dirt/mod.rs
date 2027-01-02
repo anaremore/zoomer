@@ -19,9 +19,6 @@ const ROAD: Road = Road::DivotDowns;
 
 const PACKED: [Rgb; 2] = [0x74767F, 0x7A7C85];
 const LOOSE: [Rgb; 2] = [0x9C9EA7, 0xA2A4AD];
-/// What a wheel throws up.
-pub const DUST: Rgb = 0xD9D7D6;
-pub const CLOD: Rgb = 0x5C5E67;
 const FIELD: Rgb = 0xC0C2C9;
 const WALL: [Rgb; 2] = [0xE4E5EA, 0x4C5160];
 /// Meters of the road in one step of its shape, and in one piece.
@@ -194,6 +191,15 @@ fn board(left: f32) -> Shape {
         board.rod(tip, end, 0.09, 4, WALL[0]);
     }
     board
+}
+
+/// What a wheel throws up there: the dust, and the clods in it.
+pub fn flies(road: Road, x: f32, s: f32) -> (Rgb, Rgb) {
+    match road {
+        Road::BunkerHill if road.ground(x, s) == sim::Ground::Sand => hill::FLIES[1],
+        Road::BunkerHill => hill::FLIES[0],
+        _ => (0xD9D7D6, 0x5C5E67),
+    }
 }
 
 /// How long the laps of this race took.
