@@ -2996,7 +2996,7 @@ impl Seat {
         let alive = since(up);
         let driven = if new.deaths > self.lives.deaths { since(up.saturating_add(sim::SKIP_AFTER + sim::HAUNT)) } else { alive };
         // On the short way of the dirt track it counts for more than the meters that it is.
-        let counts = if road == sim::Road::DivotDowns { 3 } else { 2 };
+        let counts = if road == sim::Road::ShortGame { 3 } else { 2 };
         let along = |speed: i64, steps: i64| gained(speed, &self.last, new, road) * steps / TICK_RATE as i64 * counts / 2;
         // Where the ghost can have got to until then, and from there in the car.
         let ridden = match self.last.body {
@@ -3273,17 +3273,17 @@ fn can_be(&(y, rise, tilt): &(f32, f32, sim::Tilt)) -> bool {
 /// How far apart two places along the road are, in cm. On the dirt track one of them may be on the short way, which has numbers
 /// of its own, and the other on the oval beside it.
 fn between(road: sim::Road, a: i64, b: i64) -> i64 {
-    if road == sim::Road::DivotDowns { (road.between(a as f32 / 100.0, b as f32 / 100.0) * 100.0) as i64 } else { (a - b).abs() }
+    if road == sim::Road::ShortGame { (road.between(a as f32 / 100.0, b as f32 / 100.0) * 100.0) as i64 } else { (a - b).abs() }
 }
 
 /// How far somebody there has come, in cm: see `sim::Road::progress`.
 fn progress(road: sim::Road, s: i64) -> i64 {
-    if road == sim::Road::DivotDowns { (road.progress(s as f32 / 100.0) * 100.0) as i64 } else { s }
+    if road == sim::Road::ShortGame { (road.progress(s as f32 / 100.0) * 100.0) as i64 } else { s }
 }
 
 /// Whether the road gets that far.
 fn on_road(road: sim::Road, s: i32) -> bool {
-    ROAD.contains(&s) || road == sim::Road::DivotDowns && road.has(s as f32 / 100.0)
+    ROAD.contains(&s) || road == sim::Road::ShortGame && road.has(s as f32 / 100.0)
 }
 
 /// Between the barriers, wherever they are on this course.
@@ -3308,7 +3308,7 @@ fn flown(from: &protocol::Ball, to: &protocol::Ball, steps: i64, road: sim::Road
 /// The shortest way there can be from here to the end, on the inside of every bend, in cm.
 fn least_way(road: sim::Road, from: i32) -> i64 {
     const PIECE: f32 = 10.0;
-    if road == sim::Road::DivotDowns {
+    if road == sim::Road::ShortGame {
         return (sim::dirt::least_way(from as f32 / 100.0) * 100.0) as i64;
     }
     let mut s = from as f32 / 100.0;
@@ -3902,7 +3902,7 @@ mod tests {
             ..State::default()
         };
         let goes = |x: f32, from: f32, to: f32| {
-            plausible(&at(x, from, GO_TICK + 100), &at(0.0, to, GO_TICK + 124), GO_TICK + 124, 60_00, sim::Road::DivotDowns, false, 0).is_some()
+            plausible(&at(x, from, GO_TICK + 100), &at(0.0, to, GO_TICK + 124), GO_TICK + 124, 60_00, sim::Road::ShortGame, false, 0).is_some()
         };
         use sim::dirt::{ASIDE, FORK, SHORT};
         assert!(goes(-ASIDE, FORK - 2.0, SHORT + FORK + 3.0) && !goes(-ASIDE, FORK - 2.0, SHORT + FORK + 60.0));
@@ -5096,14 +5096,14 @@ mod tests {
             let waiting = std::cell::RefCell::new(HashMap::<u8, (u32, Play)>::new());
             t.enter("A", join(&code, "")).unwrap();
             t.say(0, ToServer::Ready(true)).unwrap();
-            let dirt = road == sim::Road::DivotDowns.index();
-            let (mut done, mut ways) = (Vec::new(), [0; 2]);
+            let downs = sim::Road::from_index(road).is_downs();
+            let mut done = Vec::new();
             for _ in 0..60 * 620 {
                 t.now += SECOND / 60;
                 t.rooms.tick(t.now);
                 hired.try_iter().for_each(|h| crew.hire(h));
-                if dirt {
-                    // One that likes the way through the middle, and one that doesn't.
+                if downs {
+                    // One that is made for it, and one that isn't.
                     let seats = &mut t.rooms.rooms.get_mut(&code).unwrap().seats;
                     seats.iter_mut().filter(|s| s.bot.is_some()).zip([CarKind::DirtBike, CarKind::Coupe]).for_each(|(s, car)| s.car = car);
                 }
@@ -5139,7 +5139,6 @@ mod tests {
                     assert!(known.number != run.number || known.points >= run.points || !matches!(party.phase, Phase::Playing { .. }), "{run:?}, but {known:?}");
                 }
                 assert!(bots().all(|s| s.strikes == 0), "{mode:?} on {road}: {:?}", bots().map(|s| (s.strikes, s.last, s.ball)).collect::<Vec<_>>());
-                bots().filter(|s| dirt && s.playing).for_each(|s| ways[sim::dirt::short(s.position() as f32 / 100.0).is_some() as usize] += 1);
                 // Nothing they finish is missing on the boards.
                 assert!(bots().all(|s| s.counts || road == sim::Road::CutUp.index() || !s.result.is_some_and(|r| r.holed)));
                 if party.matches == 1 && bots().all(|s| s.result.is_some()) {
@@ -5153,8 +5152,6 @@ mod tests {
                 }
             }
             assert_eq!(done.len(), 2, "{mode:?} on {road} never ended");
-            // Once through the middle is just short of 20 seconds, and in some races they do no more of it than that.
-            assert!(!dirt || ways.iter().all(|w| *w > 60 * 15), "{ways:?}");
             let cut_up = road == sim::Road::CutUp.index();
             println!("{mode:?} {road} {skill:?}: {:?}", done.iter().map(|r| (r.holed, r.total(sim::Road::from_index(road)) as i32)).collect::<Vec<_>>());
             assert!(done.iter().any(|r| r.holed && r.won.is_none() && (cut_up || r.finish.helped)), "{mode:?} on {road}: {done:?}");
@@ -5165,9 +5162,9 @@ mod tests {
             for gap in [0, 3 * TICK_RATE] {
                 scope.spawn(move || play(Mode::Race, sim::Road::CutUp.index(), Skill::Normal, gap));
             }
-            // Three laps in one place, where whoever is ahead comes up from behind, and two ways round.
-            for gap in [0, 3 * TICK_RATE] {
-                scope.spawn(move || play(Mode::Race, sim::Road::DivotDowns.index(), Skill::Hard, gap));
+            // Three laps in one place, where whoever is ahead comes up from behind, and through the middle of it.
+            for (road, gap) in [(sim::Road::DivotDowns, 0), (sim::Road::ShortGame, 0), (sim::Road::ShortGame, 3 * TICK_RATE)] {
+                scope.spawn(move || play(Mode::Race, road.index(), Skill::Hard, gap));
             }
             // Two laps over a hill, which everybody rides on the dirt bike.
             scope.spawn(move || play(Mode::Race, sim::Road::BunkerHill.index(), Skill::Hard, 0));

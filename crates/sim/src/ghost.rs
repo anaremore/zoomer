@@ -249,7 +249,7 @@ impl World {
     /// The nearest place behind `from` with nothing in it, nor about to drive into it.
     fn free_spot(&self, from: f32, spec: &CarSpec) -> (f32, f32) {
         // Not back out of the way through the middle of the dirt track, which is only one lane wide.
-        let short = Some(from).filter(|_| self.road == Road::DivotDowns).and_then(dirt::short);
+        let short = Some(from).filter(|_| self.road == Road::ShortGame).and_then(dirt::short);
         let narrow = self.road.is_narrow(from);
         let start = short.map_or(ROAD_START, |(_, t)| from - t);
         let first = from.max(start + 10.0);

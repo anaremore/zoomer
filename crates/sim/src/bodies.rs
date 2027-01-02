@@ -172,12 +172,12 @@ impl Body {
     /// speed it took and where, or `None` if it isn't touching one.
     pub(crate) fn off_walls(&mut self, road: Road) -> Option<(f32, (f32, f32))> {
         let (x, s) = road.settle(self.x, self.s, 0.0);
-        let side = x.sign();
+        let side = road.side(x, s);
         let (edge, way) = road.wall(side, s);
         // Out through the barrier, and along it.
         let (sin, cos) = way.sine_cosine();
         let (n, t) = ((side * cos, -side * sin), (sin, cos));
-        let over = (x.abs() - edge) * cos + self.reach(n);
+        let over = (x * side - edge) * cos + self.reach(n);
         (over > 0.0).then(|| self.off_plane(n, t, over))
     }
 

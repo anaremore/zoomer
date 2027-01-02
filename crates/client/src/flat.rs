@@ -66,7 +66,7 @@ macro_rules! courses {
         })*
     };
 }
-courses!(long LongDrive, coast CoastBends, rough RoughSide, spiral MidnightSpiral, beach BeachBoulevard, palace PuttPalace, quarry QuarryDrop, studio MovieStudio, hill Downhill, airport FinalApproach, dirt DivotDowns, motocross BunkerHill);
+courses!(long LongDrive, coast CoastBends, rough RoughSide, spiral MidnightSpiral, beach BeachBoulevard, palace PuttPalace, quarry QuarryDrop, studio MovieStudio, hill Downhill, airport FinalApproach, dirt DivotDowns, middle ShortGame, motocross BunkerHill);
 
 fn same_plane(road: Road) {
     let mut all = Vec::new();

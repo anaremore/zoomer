@@ -83,6 +83,9 @@ pub enum Folder {
     Putt,
     PuttEvening,
     Quarry,
+    /// Both dirt tracks.
+    Dirt,
+    Motocross,
     Studio,
     Hill,
     Airport,
@@ -120,6 +123,8 @@ impl Folder {
             Folder::Putt => &["putt"],
             Folder::PuttEvening => &["putt-evening"],
             Folder::Quarry => &["quarry"],
+            Folder::Dirt => &["dirt"],
+            Folder::Motocross => &["motocross"],
             Folder::Studio => &["studio"],
             Folder::Hill => &["downhill"],
             Folder::Airport => &["airport"],
@@ -143,6 +148,7 @@ impl Folder {
         match self {
             Folder::PuttEvening => Some(Folder::Putt),
             Folder::Putt | Folder::Quarry | Folder::Hill | Folder::Airport => Some(Folder::Beach),
+            Folder::Dirt | Folder::Motocross => Some(Folder::Quarry),
             Folder::Studio => Some(Folder::Coast),
             Folder::CutUpCity => Some(Folder::Street),
             Folder::Mall => Some(Folder::Street),

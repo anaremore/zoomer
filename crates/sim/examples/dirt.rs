@@ -20,14 +20,14 @@ struct Run {
     loose: f32,
 }
 
-fn go(road: Road, car: CarKind, tires: Tires, short: bool, weather: Weather, trace: bool) -> Run {
+fn go(road: Road, car: CarKind, tires: Tires, weather: Weather, trace: bool) -> Run {
     let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(road).with_weather(weather).with_car(car).with_tires(tires);
     let mut r = Run { laps: vec![], parts: vec![], flights: 0, longest: 0.0, high: 0.0, seconds: 0.0, walls: 0, crashes: 0, slowest: f32::MAX, fastest: 0.0, drift: 0.0, loose: 0.0 };
     let (mut input, mut events, mut last, mut forked) = (Input::default(), Vec::new(), 0.0, 0.0);
-    let (oval, long) = (road == Road::DivotDowns, road.round().expect("a dirt track"));
+    let (oval, long) = (road.is_downs(), road.round().expect("a dirt track"));
     while w.phase != Phase::Done && w.clock < 400.0 {
         if w.tick % 8 == 0 {
-            input = bot::drive_by(&w, short);
+            input = bot::drive(&w);
         }
         let before = w.road.progress(w.car.s);
         w.step(input, &mut events);
@@ -88,7 +88,7 @@ fn main() {
         let trace = has("trace");
         let threads: Vec<_> = (0..8).map(|n| {
             let all = &all;
-            scope.spawn(move || (n..all.len()).step_by(8).map(|i| (i, go(road, all[i].0, all[i].1, all[i].2, weather, trace))).collect::<Vec<_>>())
+            scope.spawn(move || (n..all.len()).step_by(8).map(|i| (i, go(if all[i].2 { Road::ShortGame } else { road }, all[i].0, all[i].1, weather, trace))).collect::<Vec<_>>())
         }).collect();
         let mut runs: Vec<_> = threads.into_iter().flat_map(|t| t.join().expect("a round failed")).collect();
         runs.sort_by_key(|r| r.0);

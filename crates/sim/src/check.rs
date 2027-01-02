@@ -64,7 +64,7 @@ impl Best {
 /// How much shorter the way can be than the middle of the road, on the inside of a bend.
 /// Where a course opens up beside the road that is far inside, but see `Road::gain`.
 fn shortcut(road: Road, s: f32) -> f32 {
-    if road == Road::DivotDowns {
+    if road == Road::ShortGame {
         return 1.0;
     }
     let bend = road.curvature(s);
@@ -86,7 +86,7 @@ fn quickest(setup: &Setup, changes_cars: bool) -> (u32, u32) {
     let mut best = Best::new(cars.clone());
     let goal = if setup.mode == Mode::Golf { -long - BALL_RADIUS } else { COURSE_LENGTH };
     let mut s = setup.road.front_row() + SLACK;
-    if setup.road == Road::DivotDowns {
+    if setup.road == Road::ShortGame {
         // With the short way on every lap, and then as if it were all straight.
         s = goal - dirt::least_way(s);
     }

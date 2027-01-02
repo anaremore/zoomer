@@ -21,7 +21,7 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// All that there are cards for, golf and races in the same order as in the menu. Every other combination is on the
 /// page with the rules. A new kind of match goes in here, and has a card then.
-const EVENTS: [Event; 26] = [
+const EVENTS: [Event; 27] = [
     Event::PARTY,
     event(Race, Road::CarMeet),
     event(Race, Road::Casino),
@@ -42,6 +42,7 @@ const EVENTS: [Event; 26] = [
     event(Race, Road::QuarryDrop),
     event(Race, Road::MovieStudio),
     event(Race, Road::FinalApproach),
+    event(Race, Road::DivotDowns),
     event(Race, Road::BunkerHill),
     event(Race, Road::CutUp),
     event(Race, Road::Downhill),
@@ -91,6 +92,8 @@ pub fn rules_line(s: &MatchSetup) -> String {
         return format!("Come and go as you like, contact {}", if s.contact { "on" } else { "off" });
     }
     let mut all = vec![match s.density {
+        _ if s.road == Road::ShortGame => "short game",
+        _ if s.road.is_downs() => "long game",
         _ if s.road.is_dirt() => "dirt bikes",
         _ if s.is_putt() => if s.carts { "golf carts" } else { "any car" },
         0 => "light traffic",
@@ -327,7 +330,10 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     } else if hill {
         fact("Rounds", pages::hill_rounds())
     } else if s.road.is_dirt() {
-        fact("Laps", pages::laps(s.road))
+        match s.road.route() {
+            Some(way) => choice(Id::Route, "Route", way, 0b11, 2),
+            None => fact("Laps", pages::laps(s.road)),
+        }
     } else if s.is_putt() {
         choice(Id::Carts, "Cars", pages::carts_name(s), house.cars.into(), 2)
     } else {

@@ -2468,7 +2468,7 @@ fn camera(
     if game.film.cut {
         (*foot, *caddie, *fov) = default();
     }
-    if road == Road::DivotDowns && (car.x - *x).abs() > sim::dirt::ASIDE - 3.0 {
+    if road == Road::ShortGame && (car.x - *x).abs() > sim::dirt::ASIDE - 3.0 {
         // Nobody went anywhere: from one way to the other the same place gets another number.
         *x += sim::dirt::ASIDE.copysign(car.x - *x);
     }

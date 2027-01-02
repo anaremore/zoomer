@@ -759,8 +759,9 @@ impl World {
         self.step_out(walker);
         let side = if balance.lean.abs() > 0.05 { balance.lean } else { x + 0.01 }.sign();
         // Beside the barrier it falls into the road, because there is no room to lie down in the wall.
-        let (edge, _) = self.road.wall(body.x.sign(), body.s);
-        let side = if edge - body.x.abs() < 2.5 { -body.x.sign() * cos.sign() } else { side };
+        let near = self.road.side(body.x, body.s);
+        let (edge, _) = self.road.wall(near, body.s);
+        let side = if edge - body.x * near < 2.5 { -near * cos.sign() } else { side };
         let slot = self.slots.get(self.ride as usize).copied().unwrap_or(0) as usize;
         if let Some(l) = slot.checked_sub(1).and_then(|s| self.loose.get_mut(s)) {
             // Over it goes, from however far it leaned, and comes round a little while it slides.

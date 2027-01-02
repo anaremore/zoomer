@@ -22,6 +22,8 @@ use crate::{
 pub const SIZE: (f32, f32) = (748.0, 210.0);
 /// The sky follows the camera it is drawn for, so this one brings its own.
 const SKY: usize = 7;
+/// Where the way through the middle of Divot Downs begins.
+const MIDDLE: f32 = sim::dirt::SHORT + sim::dirt::FORK;
 /// Seconds until the next cut.
 const SHOT: f32 = 5.5;
 
@@ -163,6 +165,12 @@ fn shots(road: Road) -> Vec<[Spot; 4]> {
             [(40.0, 30.0, 60.0), (34.0, 24.0, 110.0), (-20.0, 0.0, 200.0), (-30.0, 0.0, 260.0)],
             [(-6.0, 3.0, 430.0), (-2.0, 4.0, 520.0), (0.0, 1.0, 500.0), (-4.0, 1.0, 640.0)],
         ],
+        // Off the oval and into the middle, the whoops, the half turn, and over the Big Divot beside the front straight.
+        Road::ShortGame => &[
+            [(34.0, 20.0, 300.0), (26.0, 15.0, 330.0), (-16.0, 0.0, 380.0), (-18.0, 0.0, 430.0)],
+            [(-16.0, 6.0, MIDDLE + 84.0), (-12.0, 5.0, MIDDLE + 110.0), (0.0, 1.0, MIDDLE + 120.0), (0.0, 2.0, MIDDLE + 176.0)],
+            [(14.0, 12.0, MIDDLE + 200.0), (12.0, 9.0, MIDDLE + 250.0), (0.0, 1.0, MIDDLE + 262.0), (0.0, 1.0, MIDDLE + 316.0)],
+        ],
         // The bowl and the table, up over the top and off The Drop, and the big line.
         Road::BunkerHill => &[
             [(34.0, 12.0, 250.0), (26.0, 8.0, 300.0), (0.0, 1.0, 340.0), (0.0, 2.0, 400.0)],
@@ -173,6 +181,11 @@ fn shots(road: Road) -> Vec<[Spot; 4]> {
     };
     let grid = road.front_row();
     let start = [(-9.0, 2.6, grid - 12.0), (-6.0, 7.0, grid + 4.0), (0.0, 3.0, grid + 40.0), (0.0, 2.0, grid + 70.0)];
+    if road == Road::ShortGame {
+        // Every lap ends in the middle there.
+        let line = MIDDLE + sim::dirt::LINE;
+        return [&[start], middle, &[[(-11.0, 5.0, line - 75.0), (-8.0, 4.0, line - 44.0), (0.0, 3.0, line - 22.0), (0.0, 3.0, line)]]].concat();
+    }
     let finish = [(-26.0, 15.0, hole - 95.0), (-17.0, 8.0, hole - 48.0), (0.0, 1.0, hole), (0.0, 3.0, hole)];
     [&[start], middle, &[finish]].concat()
 }

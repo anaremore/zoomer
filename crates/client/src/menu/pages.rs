@@ -245,6 +245,7 @@ pub fn mode_rule(setup: &MatchSetup) -> &'static str {
         _ if setup.is_downhill() => "Four rounds, no engines. Getting down pays, getting down first pays more",
         _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins",
         Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds",
+        Mode::Race if setup.road == sim::Road::ShortGame => "No ball. Three laps over the jumps, and the first one over the line wins",
         Mode::Race if setup.road == sim::Road::DivotDowns => "No ball. Three laps, and the first one over the line wins",
         Mode::Race if setup.road == sim::Road::BunkerHill => "No ball, and dirt bikes only. Two laps, and the first one over the line wins",
         Mode::Race => "No ball. First car to the end of the road wins",
@@ -339,7 +340,7 @@ pub fn course_picture(setup: &MatchSetup, height: f32, waits: bool) -> El {
 
 /// What the course is like, in one line.
 fn course_facts(setup: &MatchSetup, units: Units) -> String {
-    let length = units.course(sim::COURSE_LENGTH);
+    let length = units.course(if setup.road == sim::Road::ShortGame { 3.0 * sim::dirt::AROUND } else { sim::COURSE_LENGTH });
     let blurb = if setup.is_getaway() && setup.road == sim::Road::CutUp { "Six lanes, all one way, closed at both ends" } else { setup.road.blurb() };
     match setup.mode {
         _ if setup.is_putt() => format!("{blurb}.  Par {}", setup.road.par()),
@@ -422,7 +423,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     } else if s.road.is_dirt() {
         house_rules([
             rows.choice(Id::Bots, "Others", &bots(rivals)),
-            among("Laps", laps(s.road)),
+            s.road.route().map_or_else(|| among("Laps", laps(s.road)), |way| rows.choice(Id::Route, "Route", way)),
             rows.choice(Id::Harm, "Damage", s.harm.name()),
             rows.choice(Id::Weather, "Weather", s.weather.name()),
         ])
@@ -2091,7 +2092,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         "Everybody's best single run"
     } else if chase {
         "All rounds together. Crime paid for whoever is on top."
-    } else if room.setup.road == sim::Road::DivotDowns {
+    } else if room.setup.road.is_downs() {
         "Seconds for three laps. Fastest wins."
     } else if room.setup.road == sim::Road::BunkerHill {
         "Seconds for two laps. Fastest wins."

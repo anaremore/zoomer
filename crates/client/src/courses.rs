@@ -272,7 +272,7 @@ pub fn stage(road: Road) -> Stage {
         Road::DivotDowns => Stage {
             look: dirt::downs::look(),
             crowd: dirt::downs::crowd,
-            music: Venue::Quarry,
+            music: Venue::Dirt,
             own: f32::MIN..f32::MAX,
             build: dirt::build,
             liven: dirt::liven,
@@ -280,10 +280,11 @@ pub fn stage(road: Road) -> Stage {
             gate: false,
             ..Stage::plain()
         },
+        Road::ShortGame => Stage { build: dirt::build_short, liven: dirt::liven_short, ..stage(Road::DivotDowns) },
         Road::BunkerHill => Stage {
             look: dirt::hill::look(),
             crowd: dirt::hill::crowd,
-            music: Venue::Quarry,
+            music: Venue::Motocross,
             own: f32::MIN..f32::MAX,
             build: dirt::hill::build,
             liven: dirt::hill::liven,
@@ -371,7 +372,7 @@ pub fn floor(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::LongDrive | Road::CoastBends => scene::floor_at(x),
         Road::CutUp => 0.0,
-        Road::DivotDowns | Road::BunkerHill => road.floor(x, s),
+        Road::DivotDowns | Road::ShortGame | Road::BunkerHill => road.floor(x, s),
         Road::CarMeet => lot::floor(x, s),
         Road::Casino => lot::casino::floor(x, s),
         Road::RoughSide => rough::floor(x),

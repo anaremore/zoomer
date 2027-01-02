@@ -718,12 +718,13 @@ impl Car {
         self.take(&body);
         // Bodywork drags along a barrier, which also straightens the car out.
         let way = if self.heading().cosine() < 0.0 { PI } else { 0.0 };
-        let wall = road.wall(self.x, self.s).1;
+        let side = road.side(self.x, self.s);
+        let wall = road.wall(side, self.s).1;
         let off = wrap(self.heading() - wall - way);
-        if self.speed > 6.0 && off.abs() < 0.5 && off * way.cosine() * self.x > 0.0 {
+        if self.speed > 6.0 && off.abs() < 0.5 && off * way.cosine() * side > 0.0 {
             self.spin -= (off * 9.0 + self.spin * 4.0) * dt;
         }
         let (sin, cos) = wall.sine_cosine();
-        Some(Blow::on(&body, lost, at, (self.x.sign() * cos, -self.x.sign() * sin)))
+        Some(Blow::on(&body, lost, at, (side * cos, -side * sin)))
     }
 }

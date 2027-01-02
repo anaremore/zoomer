@@ -88,28 +88,7 @@ struct Other {
 }
 
 pub fn drive(w: &World) -> Input {
-    drive_by(w, takes_short(w))
-}
-
-/// How likely it takes the way through the middle of the dirt track on a lap. Nearly always with the bike that is made for
-/// that, and otherwise now and then, as others would.
-pub fn likes_short(w: &World) -> f32 {
-    match w.car.kind {
-        _ if w.road != Road::DivotDowns => 0.0,
-        CarKind::DirtBike => 0.85,
-        _ => 0.12,
-    }
-}
-
-/// The same choice on the same lap, whatever race it is.
-fn takes_short(w: &World) -> bool {
-    let lap = dirt::lap(w.car.s).0;
-    Rng(u64::from(lap) << 16 | u64::from(w.me) << 8 | w.car.kind as u64).next() < likes_short(w)
-}
-
-/// The same with a way that somebody else has chosen for it.
-pub fn drive_by(w: &World, short: bool) -> Input {
-    let input = decide(w, short);
+    let input = decide(w);
     // The further a bike leans, the less its brakes may do.
     let upright = (1.25 - w.car.balance().lean.abs() * 1.5).clamp(0.15, 1.0);
     // It knows when left is right.
@@ -117,7 +96,7 @@ pub fn drive_by(w: &World, short: bool) -> Input {
     Input { brake: input.brake * upright, steer, ..input }
 }
 
-fn decide(w: &World, takes: bool) -> Input {
+fn decide(w: &World) -> Input {
     if let Some(chase) = &w.chase {
         return pursuit::decide(w, chase);
     }
@@ -179,10 +158,11 @@ fn decide(w: &World, takes: bool) -> Input {
     // Rolling along beside or behind the car it only takes some braking.
     let rolling = w.ball.vel.s > 8.0 && past < 50.0 && turned < 0.5 && car.speed > 5.0;
     let missed = golf && past > -run_up && !rolling;
-    let wall = w.road.wall(car.x, car.s);
+    let beside = w.road.side(car.x, car.s);
+    let wall = w.road.wall(beside, car.s);
     let at_wall = car.speed < 2.0
-        && (car.heading() - wall.1).sine() * car.x.sign() > 0.15
-        && car.x.abs() + car.extent(&spec).0 > wall.0 - 0.5;
+        && (car.heading() - wall.1).sine() * beside > 0.15
+        && car.x * beside + car.extent(&spec).0 > wall.0 - 0.5;
     let touching = car.speed < 2.0 && w.touched > 0.0;
     let jammed = car.speed < 3.0 && blocked(w, 1.0, if car.speed < 0.0 { 9.0 } else { 1.5 });
     if !missed && !back && let Some(input) = nose_to_nose(w) {
@@ -195,17 +175,17 @@ fn decide(w: &World, takes: bool) -> Input {
 
     // On the oval the packed line is the quick one, and the short one too.
     let dirt = w.road.is_dirt();
-    let oval = w.road == Road::DivotDowns;
-    let short = oval && dirt::short(car.s).is_some();
+    let takes = w.road == Road::ShortGame;
+    let short = takes && dirt::short(car.s).is_some();
     // Where there is no room beside the line it stays on that.
     let narrow = w.road.is_narrow(car.s);
-    let on = |far: f32| if oval { dirt::onward(car.s, far, takes) } else { car.s + far * way };
+    let on = |far: f32| if takes { dirt::onward(car.s, far, true) } else { car.s + far * way };
     let aim = dirt.then(|| {
         let at = on(car.speed * 0.6);
         let (from, to) = w.road.packed(at);
         let line = (from + to) / 2.0;
         // From one of them to the other there is not much room.
-        let turns_off = oval && !short && takes && dirt::short(on(FORKS)).is_some();
+        let turns_off = takes && !short && dirt::short(on(FORKS)).is_some();
         // Coming back out of the middle, the barrier is close on the left, and closes in.
         let comes_out = !narrow && car.x < -HALF_ROAD + 3.0;
         // It is over there before that, but not so quickly that it slides into the turn.
@@ -271,7 +251,7 @@ fn decide(w: &World, takes: bool) -> Input {
     }
     if w.road == Road::BunkerHill {
         most = most.min(motocross::dares(car.s));
-    } else if short || takes {
+    } else if takes {
         most = most.min(dirt::dares(on, &spec));
     }
     let pedal = if pedal == Pedal::Follow {

@@ -13,6 +13,8 @@ same way: tracks in one of these folders play instead of the songs here.
 | `street/` | on Rough Side |
 | `beach/` | on Beach Boulevard |
 | `quarry/` | on Quarry Drop (empty: what `beach/` has) |
+| `dirt/` | on Divot Downs (empty: what `quarry/` has) |
+| `motocross/` | on Bunker Hill (empty: what `quarry/` has) |
 | `studio/` | on Movie Studio (empty: what `coast/` has) |
 | `airport/` | on Final Approach (empty: what `beach/` has) |
 | `downhill/` | in Downhill (empty: what `beach/` has) |

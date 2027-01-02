@@ -283,12 +283,12 @@ mod tests {
     fn round_the_jumps() {
         for (kind, height) in BIKES.map(|k| (k, 0)).into_iter().chain([(CarKind::Dogleg, 0), (CarKind::Dogleg, 2), (CarKind::Pickup, 0), (CarKind::Pickup, 2), (CarKind::Pickup, 3)]) {
             let wear = Wear::default().tuned(Tune { height, ..Tune::default() });
-            let mut w = sim::World::with_mode(1, 100_000.0, sim::Mode::Race).with_road(Road::DivotDowns).with_car(kind);
+            let mut w = sim::World::with_mode(1, 100_000.0, sim::Mode::Race).with_road(Road::ShortGame).with_car(kind);
             let (mut ride, mut input, mut events) = (Ride::default(), sim::Input::default(), Vec::new());
             let (mut at, mut ends, mut line, mut hits) = (vec![0; 9], [0.0_f32; 2], String::new(), (0.0_f32, 0.0));
             for i in 0..240 * 60 {
                 if i % 8 == 0 {
-                    input = sim::bot::drive_by(&w, true);
+                    input = sim::bot::drive(&w);
                 }
                 w.step(input, &mut events);
                 input = input.spent();

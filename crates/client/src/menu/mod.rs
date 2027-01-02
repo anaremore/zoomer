@@ -95,6 +95,8 @@ pub enum Id {
     /// The scenery that a run on the endless highway begins in.
     Begins,
     Road,
+    /// Which way round, where there are two.
+    Route,
     Pattern,
     /// On the leaderboards: rounds played alone, or matches.
     Kind,
@@ -1051,7 +1053,7 @@ fn setup(
         won: images.add(drawn::won()),
         wheel: images.add(drawn::wheel(348, dial::INNER)),
         // By number, and two of those belong to no course any more: see `Road::FinalApproach`.
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "casino", "casino", "final-approach", "quarry-drop", "bunker-hill"]
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "casino", "casino", "final-approach", "divot-downs", "bunker-hill", "divot-downs"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
         // All of them from the start, or they would pop in when somebody has seconds to pick.
         rules: protocol::Rule::EVERY.map(|rule| assets.load(format!("embedded://zoomer/rules/{}.png", rule.key()))),
@@ -1592,12 +1594,18 @@ impl Ctx<'_> {
                     }
                     // The putting course is a mode of its own.
                     let all = sim::Road::EVERY.into_iter().filter(|r| *r != sim::Road::PuttPalace && r.plays(s.mode)).collect::<Vec<_>>();
-                    let now = all.iter().position(|r| *r == s.road).unwrap_or(0) as i32;
+                    let now = all.iter().position(|r| *r == s.road.listed()).unwrap_or(0) as i32;
                     s.road = all[(now + by).rem_euclid(all.len() as i32) as usize];
                     s.contact = s.road.contact();
                 });
                 self.menu.remember(was);
             }
+            Id::Route => self.step_setup(by, 2, |s, by| {
+                let all = s.road.routes();
+                if let Some(now) = all.iter().position(|r| r.1 == s.road) {
+                    s.road = all[(now as i32 + by).rem_euclid(all.len() as i32) as usize].1;
+                }
+            }),
             Id::Density => {
                 let count = SPACINGS.len();
                 self.step_setup(by, count, |s, by| {
@@ -2196,7 +2204,7 @@ impl Ctx<'_> {
             // Without the ball.
             setup.mode = Mode::Race;
         }
-        if setup.is_getaway() || setup.is_downhill() && !clock || matches!(setup.road, sim::Road::Casino | sim::Road::DivotDowns | sim::Road::BunkerHill) {
+        if setup.is_getaway() || setup.is_downhill() && !clock || setup.road == sim::Road::Casino || setup.road.is_dirt() {
             // Everybody takes a turn, gets something drawn or dealt, or has others to beat, so it needs a referee: see `net::Request::Alone`.
             let bots = if setup.is_meet() { protocol::Bots { count: 0, ..default() } } else { protocol::Bots { count: self.settings.rivals.count.max(1), ..self.settings.rivals } };
             self.requests.write(Request::Alone(setup, bots));

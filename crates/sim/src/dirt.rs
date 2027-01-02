@@ -1,4 +1,6 @@
-//! Divot Downs: a dirt oval, driven three times round to the left, and a shorter way through the middle of it.
+//! Divot Downs: a dirt oval, driven three times round to the left. That is the Long Game, `Road::DivotDowns`. In the Short Game,
+//! `Road::ShortGame`, every lap leaves the back straight and goes through the middle instead, over its jumps. Each is a road of
+//! its own, so that a race is always on one of them.
 //!
 //! It is as long as every other course, only that its bends come round again: `s` goes on through all the laps, and the
 //! same place a lap later is a different `s`. Whatever minds who is close by has to ask `Road::near`.
@@ -61,6 +63,8 @@ pub const BETWEEN: f32 = 0.4;
 /// How long it is, and where it crosses the finish line. Both are such that its end meets the oval to the centimeter.
 pub const LONG: f32 = 492.6137;
 pub const LINE: f32 = 415.9992;
+/// One lap of the Short Game.
+pub const AROUND: f32 = FORK - JOIN + LONG;
 /// What takes `s` from its end to the oval.
 const ON: f32 = LAP + JOIN - FORK - LONG - SHORT;
 /// To the left and to the right, half a turn to the left, and to the right and to the left.
@@ -76,6 +80,12 @@ const ROOM: f32 = 2.0;
 /// The inner barrier of the oval goes back over this stretch before the fork, and comes forward again up to here.
 const WIDENS: f32 = 336.0;
 const CLOSED: f32 = 116.0;
+/// The outer one comes over from here on, and takes everybody off the oval.
+pub const NARROWS: f32 = 290.0;
+/// Nobody gets to the oval between there and the grid. In the middle of that it is back to its own barriers.
+const GONE: f32 = 670.0;
+/// So far behind the line it is closed.
+pub const BEHIND: f32 = 70.0;
 /// Whoever is on foot and whatever nobody drives goes on this far in its old numbers, so that walking around a car that
 /// stands right there changes nothing.
 pub(crate) const STAYS: f32 = 15.0;
@@ -236,7 +246,8 @@ pub(crate) fn over_lip(from: f32, to: f32) -> Option<f32> {
     KNOTS.iter().find(|k| k.2 > KICKS && a <= k.0 && b > k.0).map(|k| from + (k.0 - a))
 }
 
-/// The barrier on one side: how far from the middle, and how much further with every meter.
+/// The barrier on one side in the Short Game: how far from the middle, and how much further with every meter. On the oval alone
+/// both stand still.
 pub(crate) fn wall(side: f32, s: f32) -> (f32, f32) {
     // Both barriers of the wedge between the two ways run together to nothing.
     let wedge = |left: f32, way: f32| if left < OPEN { (ROOM * (1.0 - left / OPEN), way * ROOM / OPEN) } else { (0.0, 0.0) };
@@ -248,19 +259,42 @@ pub(crate) fn wall(side: f32, s: f32) -> (f32, f32) {
         };
         return (HALF + more, way);
     }
-    if side > 0.0 {
-        return (HALF_ROAD, 0.0);
-    }
     let p = s.wrapped(LAP);
+    if side > 0.0 {
+        // It leads everybody over to the left, and goes on as that of the short way.
+        let (long, over) = (FORK - NARROWS, HALF_ROAD + ASIDE - HALF - ROOM);
+        return match p {
+            p if p > NARROWS && p <= FORK => (HALF_ROAD - over * (p - NARROWS) / long, -over / long),
+            p if p > FORK && p < GONE => {
+                let (more, way) = wedge(p - FORK, -1.0);
+                (HALF - ASIDE + more, way)
+            }
+            _ => (HALF_ROAD, 0.0),
+        };
+    }
     let wide = ASIDE + HALF - HALF_ROAD;
     let (more, way) = match p {
         p if p > WIDENS && p <= FORK => (wide * (p - WIDENS) / (FORK - WIDENS), wide / (FORK - WIDENS)),
-        p if p > FORK && p < FORK + OPEN => wedge(p - FORK, -1.0),
+        p if p > FORK && p < GONE => (wide, 0.0),
         p if p > JOIN - OPEN && p < JOIN => wedge(JOIN - p, 1.0),
         p if (JOIN..CLOSED).contains(&p) => (wide * (CLOSED - p) / (CLOSED - JOIN), -wide / (CLOSED - JOIN)),
         _ => (0.0, 0.0),
     };
     (HALF_ROAD + more, way)
+}
+
+/// Keeps `s` where there is a road in the Short Game: behind the grid the oval is closed, up to where everybody leaves it.
+pub(crate) fn hold(s: f32) -> f32 {
+    if short(s).is_some() {
+        return s;
+    }
+    let p = s.wrapped(LAP);
+    let s = match p {
+        p if p > FORK + OPEN && p < GONE => s - (p - FORK - OPEN),
+        p if (GONE..LAP - BEHIND).contains(&p) => s + (LAP - BEHIND - p),
+        _ => s,
+    };
+    s.min(crate::COURSE_LENGTH + 500.0)
 }
 
 /// How far somebody has come over all laps, on whichever way: see `Road::progress`.
@@ -335,7 +369,7 @@ pub(crate) fn between(a: f32, b: f32) -> f32 {
     fork.min(join)
 }
 
-/// Where somebody gets to who goes on this far from here, and takes the short way next time or not.
+/// Where somebody gets to who goes on this far from here, in the Short Game or not.
 pub fn onward(s: f32, far: f32, takes: bool) -> f32 {
     match short(s) {
         Some((_, t)) if t + far > LONG => s + far + ON,
@@ -390,19 +424,26 @@ fn line(curvature: f32) -> f32 {
     STRAIGHT + (LOW - STRAIGHT) * (curvature.abs() * RADIUS).min(1.0)
 }
 
-/// Both edges of the packed line there.
-pub fn packed(s: f32) -> (f32, f32) {
+/// Both edges of the packed line there, on one of the two roads.
+pub fn packed(road: Road, s: f32) -> (f32, f32) {
     if let Some((_, t)) = short(s) {
         // Everybody goes through the middle of that, and up on the bank in the half turn.
         let middle = HIGH * banked(t).0;
         return (middle - NARROW, middle + NARROW);
     }
     let middle = line(Road::DivotDowns.curvature(s));
+    let p = s.wrapped(LAP);
+    if road == Road::ShortGame && p > NARROWS && p < GONE {
+        let u = ((p - NARROWS) / (FORK - NARROWS)).min(1.0);
+        let over = u * u * (3.0 - 2.0 * u);
+        let (middle, wide) = (middle + (-ASIDE - middle) * over, WIDE + (NARROW - WIDE) * over);
+        return (middle - wide, middle + wide);
+    }
     (middle - WIDE, middle + WIDE)
 }
 
-pub(crate) fn ground(x: f32, s: f32) -> Ground {
-    let (from, to) = packed(s);
+pub(crate) fn ground(road: Road, x: f32, s: f32) -> Ground {
+    let (from, to) = packed(road, s);
     if x > from && x < to { Ground::Packed } else { Ground::Loose }
 }
 
@@ -423,7 +464,7 @@ impl World {
 
     /// Takes the car, and all that it knows about others, from the numbers of one way to those of the other.
     pub(crate) fn change_ways(&mut self) {
-        if self.road != Road::DivotDowns {
+        if self.road != Road::ShortGame {
             return;
         }
         let (mut x, mut s) = self.road.settle(self.car.x, self.car.s, if self.foot.is_some() { STAYS } else { 0.0 });
@@ -456,7 +497,7 @@ mod tests {
         let steps = ((to - from) * 40.0) as usize;
         let step = f64::from(to - from) / steps as f64;
         for i in 0..steps {
-            let turn = f64::from(Road::DivotDowns.curvature((f64::from(from) + (i as f64 + 0.5) * step) as f32)) * step;
+            let turn = f64::from(Road::ShortGame.curvature((f64::from(from) + (i as f64 + 0.5) * step) as f32)) * step;
             (x, y) = (x + (way + turn / 2.0).sin() * step, y + (way + turn / 2.0).cos() * step);
             way += turn;
         }
@@ -496,7 +537,7 @@ mod tests {
         let places = [-3.0, 2.0, 30.0, 110.0, 166.0, 250.0, 335.0, 380.0, LONG - 12.0, LONG - 1.0];
         let all: Vec<_> = places.into_iter().flat_map(|t| (0..3).map(move |how| (t, how))).collect();
         bot::in_parallel(&all, |&(t, how)| {
-            let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(Road::DivotDowns).with_car(CarKind::Coupe);
+            let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(Road::ShortGame).with_car(CarKind::Coupe);
             let mut events = Vec::new();
             if how == 1 {
                 // Alone they would begin again, and in a match nobody gets back in without the server.
@@ -514,7 +555,7 @@ mod tests {
             let mut last = from;
             for i in 0..240 * 60 {
                 if i % 8 == 0 {
-                    input = bot::drive_by(&w, true);
+                    input = bot::drive(&w);
                 }
                 w.step(input, &mut events);
                 input = input.spent();
@@ -532,11 +573,11 @@ mod tests {
     fn everybody_gets_through_the_middle() {
         let cars = [CarKind::Coupe, CarKind::Truck, CarKind::GolfCart, CarKind::DirtBike, CarKind::Rocket];
         let ends = bot::in_parallel(&cars, |&car| {
-            let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(Road::DivotDowns).with_car(car);
+            let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(Road::ShortGame).with_car(car);
             let (mut input, mut events, mut most, mut crashes) = (Input::default(), Vec::new(), 0.0_f32, 0);
             while w.phase != Phase::Done && w.clock < 240.0 {
                 if w.tick % 8 == 0 {
-                    input = bot::drive_by(&w, true);
+                    input = bot::drive(&w);
                 }
                 let before = progress(w.car.s);
                 w.step(input, &mut events);

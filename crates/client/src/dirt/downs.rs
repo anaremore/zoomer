@@ -77,12 +77,13 @@ fn stands(m: &mut Shape, shape: &Shape, x: f32, s: f32, turned: f32) {
     m.add(shape, Transform::from_translation(at(ROAD, x, 0.0, s)).with_rotation(facing(ROAD, s, turned)));
 }
 
-/// The arrows before each turn, and the one board that says where the short way goes.
-pub fn signs() -> Shape {
+/// The arrows before each turn, and the one board that says what the way through the middle is called.
+pub fn signs(way: Road) -> Shape {
     let mut m = Shape::new();
     let left = hill::arrows(false, WALL[1], STEEL[2]);
     for turn in BENDS {
-        for i in 0..6 {
+        // In the Short Game the end of the first turn and all of the second are closed.
+        for i in 0..if way == ROAD { 6 } else if turn == BENDS[0] { 5 } else { 0 } {
             let s = turn.0 + 30.0 + i as f32 * 28.0;
             let high = ROAD.floor(HALF_ROAD, s);
             m.add(&left, Transform::from_translation(at(ROAD, HALF_ROAD + 1.8, high, s)).with_rotation(facing(ROAD, s, -0.5)));

@@ -373,5 +373,5 @@ fn words(says: &str) -> Shape {
 }
 
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: scene::Ground) {
-    super::speaks(commands, meshes, ink, tag, ROAD, words);
+    super::speaks(commands, meshes, ink, tag, (ROAD, 0.0), ["START", "FINISH"], words);
 }

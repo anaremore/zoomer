@@ -12,7 +12,7 @@ const STEP: f32 = 2.0;
 /// The middle of each road, sampled every `STEP` meters: x, z and heading.
 static TRACKS: LazyLock<Vec<Vec<Vec3>>> = LazyLock::new(|| {
     // In the order of their numbers.
-    (0..=Road::BunkerHill.index()).map(Road::from_index).map(|road| {
+    (0..=Road::ShortGame.index()).map(Road::from_index).map(|road| {
         let count = ((TO - FROM) / STEP) as usize;
         let (mut x, mut z, mut heading) = (0.0_f64, -(FROM as f64), 0.0_f64);
         let mut points = Vec::with_capacity(count + 1);
@@ -42,7 +42,7 @@ static SHORT: LazyLock<Vec<Vec3>> = LazyLock::new(|| {
         points.push(Vec3::new(x as f32, z as f32, heading as f32));
         for k in 0..8 {
             let t = (i as f64 + (f64::from(k) + 0.5) / 8.0) * step;
-            heading += f64::from(Road::DivotDowns.curvature(dirt::SHORT + dirt::FORK + t as f32)) * step / 8.0;
+            heading += f64::from(Road::ShortGame.curvature(dirt::SHORT + dirt::FORK + t as f32)) * step / 8.0;
             x += heading.sin() * step / 8.0;
             z -= heading.cos() * step / 8.0;
         }
@@ -62,7 +62,7 @@ fn beside(s: f32) -> (Vec2, f32) {
 
 /// The middle of the road and its heading, which is positive to the right.
 fn middle(road: Road, s: f32) -> (Vec2, f32) {
-    if road == Road::DivotDowns && let Some((lap, t)) = dirt::short(s) {
+    if road.is_downs() && let Some((lap, t)) = dirt::short(s) {
         let (p, heading) = match t {
             t if t <= 0.0 => beside(dirt::FORK + t),
             t if t >= dirt::LONG => beside(dirt::LAP + dirt::JOIN + t - dirt::LONG),
