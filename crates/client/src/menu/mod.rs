@@ -618,8 +618,8 @@ pub struct Menu {
     eager: bool,
     /// A meet alone that begins as soon as its place is made.
     arriving: Option<MatchSetup>,
-    /// Everybody is in a golf cart in what is set up here.
-    pub cart: bool,
+    /// What everybody gets to drive in what is set up here, if it isn't what they chose.
+    pub dealt: Option<CarKind>,
     /// What was chosen before mini golf or Cut Up, where much of it has no meaning.
     usual: Option<MatchSetup>,
     overlay: Option<Overlay>,
@@ -775,7 +775,7 @@ impl Menu {
             saves_clip: false,
             usual: None,
             locked: None,
-            cart: false,
+            dealt: None,
             before: None,
             door: Door::default(),
             scroll: 0,
@@ -845,8 +845,8 @@ impl Menu {
         if self.on_today {
             return (self.today.card.car, false);
         }
-        if self.cart {
-            return (CarKind::GolfCart, false);
+        if let Some(car) = self.dealt {
+            return (car, false);
         }
         if let Some(bike) = self.ride {
             return (bike, false);
@@ -1051,7 +1051,7 @@ fn setup(
         won: images.add(drawn::won()),
         wheel: images.add(drawn::wheel(348, dial::INNER)),
         // By number, and two of those belong to no course any more: see `Road::FinalApproach`.
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "casino", "casino", "final-approach", "quarry-drop"]
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino", "casino", "casino", "final-approach", "quarry-drop", "bunker-hill"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
         // All of them from the start, or they would pop in when somebody has seconds to pick.
         rules: protocol::Rule::EVERY.map(|rule| assets.load(format!("embedded://zoomer/rules/{}.png", rule.key()))),
@@ -1564,6 +1564,10 @@ impl Ctx<'_> {
                     if s.chase && !sim::Road::CHASES.contains(&s.road) {
                         s.road = default();
                     }
+                    // A dirt track has no hole.
+                    if !s.road.plays(s.mode) && next != 7 {
+                        (s.road, s.contact) = (default(), sim::Road::default().contact());
+                    }
                     *s = s.tidy();
                 });
                 self.menu.remember(was);
@@ -1587,7 +1591,7 @@ impl Ctx<'_> {
                         return;
                     }
                     // The putting course is a mode of its own.
-                    let all = sim::Road::EVERY.into_iter().filter(|r| *r != sim::Road::PuttPalace).collect::<Vec<_>>();
+                    let all = sim::Road::EVERY.into_iter().filter(|r| *r != sim::Road::PuttPalace && r.plays(s.mode)).collect::<Vec<_>>();
                     let now = all.iter().position(|r| *r == s.road).unwrap_or(0) as i32;
                     s.road = all[(now + by).rem_euclid(all.len() as i32) as usize];
                     s.contact = s.road.contact();
@@ -2221,6 +2225,10 @@ impl Ctx<'_> {
         // They may have been changed on the road.
         (solo.mode, solo.density) = (mode, density);
         self.step(Id::Road, 1);
+        // See `results::next_course`.
+        if self.settings.solo.road.is_dirt() {
+            self.step(Id::Road, 1);
+        }
         self.start();
     }
 
@@ -2720,9 +2728,9 @@ pub fn drive(
         // Whatever had focus before the round means nothing now.
         (ctx.menu.finish, ctx.menu.focus) = (over, ctx.menu.focus.filter(|_| ctx.menu.pauses()));
     }
-    let cart = ctx.choosing() && ctx.chosen().is_putt() && ctx.chosen().carts;
-    if ctx.menu.cart != cart {
-        ctx.menu.cart = cart;
+    let dealt = ctx.choosing().then(|| crate::net::to_wire(&ctx.chosen()).hands_out()).flatten();
+    if ctx.menu.dealt != dealt {
+        ctx.menu.dealt = dealt;
     }
     // A friend's invitation leads there from wherever the player is.
     if let Some(way) = ctx.friends.way() {

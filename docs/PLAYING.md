@@ -335,6 +335,17 @@ holes of Putt Palace and two minutes of Cut Up in between.
 - At the end there is a podium. The buttons below it make your driver wave, dance or facepalm, for everybody to see.
 - Nothing of it counts for the leaderboards.
 
+## Bunker Hill
+
+A motocross track, only for races. Everybody rides the dirt bike, whatever they drive otherwise, for two laps of 1,500 m. Alone
+you race against bots. There is no traffic and no leaderboard.
+
+- **The edge of the track** is low, but it is there: lean in early, and use the banks on the outside of the bends.
+- **Jumps:** the yellow and cream posts stand where one can fly. Right stick back as you leave the ground gives more height, and
+  forward keeps you low. A hard landing costs speed.
+- **In the sand** everything takes longer. Keep the gas on.
+- **Off the bike?** It falls over where you left it. Run back and get on.
+
 ## Downhill
 
 Four short rounds down a mountain, without engines. Only gravity, steering and brakes: gas and reverse do nothing.

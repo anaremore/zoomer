@@ -154,11 +154,20 @@ impl Road {
     /// Where there is Getaway: that takes a road with traffic on all of it, and room to turn round.
     pub const CHASES: [Road; 6] =
         [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::CutUp];
-    /// Also the putting course, which is only for mini golf and has a card of its own. The order is that of the menus.
-    pub const EVERY: [Road; 9] = [
+    /// Also the putting course, which is only for mini golf and has a card of its own, and the track that is only for races:
+    /// see `plays`. The order is that of the menus.
+    pub const EVERY: [Road; 10] = [
         Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::PuttPalace,
-        Road::QuarryDrop, Road::MovieStudio, Road::FinalApproach,
+        Road::QuarryDrop, Road::MovieStudio, Road::FinalApproach, Road::BunkerHill,
     ];
+
+    /// Whether there is golf there, or a race. The roads that are a mode of their own are not asked.
+    pub fn plays(self, mode: crate::Mode) -> bool {
+        match mode {
+            crate::Mode::Golf => !self.is_dirt(),
+            crate::Mode::Race => self != Road::PuttPalace,
+        }
+    }
 
     /// Its number, for saving and sending. Not always its place in `EVERY`: see `place`.
     pub fn index(self) -> u8 {

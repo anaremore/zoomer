@@ -90,10 +90,14 @@ pub enum Moment {
     Song,
     Tip,
     Hush,
+    /// What the commentator says instead: at the start of a race on dirt and after its end, and when somebody came off a bike.
+    Clay,
+    Home,
+    Spill,
 }
 
 impl Moment {
-    const ALL: [Moment; 44] = [
+    const ALL: [Moment; 47] = [
         Moment::Start,
         Moment::Whiff,
         Moment::Hit,
@@ -138,6 +142,9 @@ impl Moment {
         Moment::Song,
         Moment::Tip,
         Moment::Hush,
+        Moment::Clay,
+        Moment::Home,
+        Moment::Spill,
     ];
 
     /// As written in `lines.txt`.
@@ -187,6 +194,19 @@ impl Moment {
             Moment::Song => "song",
             Moment::Tip => "tip",
             Moment::Hush => "hush",
+            Moment::Clay => "clay",
+            Moment::Home => "home",
+            Moment::Spill => "spill",
+        }
+    }
+
+    /// The same for the commentator, who has other words for it on dirt, and for riders.
+    fn told(self, dirt: bool, rides: bool) -> Self {
+        match self {
+            Moment::Start if dirt => Moment::Clay,
+            Moment::Finish if dirt => Moment::Home,
+            Moment::Crash if rides => Moment::Spill,
+            _ => self,
         }
     }
 
@@ -293,7 +313,7 @@ impl Barks {
     }
 
     /// Something happened. Mostly nobody says anything about it.
-    fn hear(&mut self, moment: Moment, driver: Option<u8>, commentator: bool) {
+    fn hear(&mut self, moment: Moment, told: Moment, driver: Option<u8>, commentator: bool) {
         if !moment.urgent() && (self.quiet > 0.0 || self.now.is_some()) {
             return;
         }
@@ -304,7 +324,7 @@ impl Barks {
         let his_turn = self.dice.share() < HIS_SHARE;
         let order = if his_turn { [his, theirs] } else { [theirs, his] };
         for who in order.into_iter().flatten() {
-            if self.say(who, moment) {
+            if self.say(who, if who == Who::Commentator { told } else { moment }) {
                 return;
             }
         }
@@ -467,7 +487,7 @@ fn listen(
 
     let driver = settings.drivers_talk.then_some(settings.driver.voice);
     for moment in moments {
-        barks.hear(moment, driver, settings.commentator);
+        barks.hear(moment, moment.told(w.road.is_dirt(), w.car.kind.is_bike()), driver, settings.commentator);
     }
 }
 

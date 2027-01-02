@@ -9,7 +9,7 @@
 # crash, pileup, overshoot (too fast for the hole), holed, finish (end of a race),
 # steal (took a car), thrown (hit while on foot), robbed (lost a car, for strangers).
 # For the commentator: rumor (a legendary car is ahead), and in mini golf tee (the first
-# one), ace (a hole in one), sunk (any other) and ten (strokes or seconds ran out). For the drivers of those, whose
+# one), clay and home (the start and the end of a race on dirt), spill (off a bike), ace (a hole in one), sunk (any other) and ten (strokes or seconds ran out). For the drivers of those, whose
 # keys are in legends/drivers.rs: chased, dodge, hit, caught (gave up), escape and robbed.
 # For dispatch, the police radio in Getaway: heist (it begins), bag (one fell out), swap (another car),
 # lost (nobody sees them), spikes, flat (they worked), van (it came), close (nearly busted), busted,
@@ -27,6 +27,20 @@ start: The greens are quick today. So are the trucks.
 start: Patrons are reminded to stay behind the crash barrier.
 start: The speed limit here is a much loved tradition.
 start*: I am told the first tee is also an on-ramp.
+clay: A hush falls over the topsoil.
+clay: The greenkeeper has seen the tire tracks. He is lying down.
+clay: Conditions are loose. So, I gather, is the field.
+clay: Members are asked to replace their divots. All of them.
+clay*: Somebody has raked the course into hills.
+home: Home, and some of the course came along.
+home: The flag is checkered. Under the mud, I assume.
+home: The clubhouse asks that all boots stay outside.
+home*: The greenkeeper would like his hill back.
+spill: Rider and bike have taken separate lines.
+spill: The bike will be played as it lies.
+spill: A short flight, and an honest landing.
+spill: That was the rider. The bike will be along shortly.
+spill*: I have that down as two arrivals.
 tee: Mini golf. The cars are not mini. The golf is.
 tee: Nine holes, one windmill, no refunds.
 tee: Please keep all four wheels on the felt.

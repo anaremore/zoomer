@@ -49,7 +49,7 @@ pub struct House {
     /// and `sim::Forecast`, and for contact off and on.
     pub passwords: bool,
     pub modes: u8,
-    pub courses: u16,
+    pub courses: u32,
     pub traffic: u8,
     pub damage: u8,
     pub weather: u8,
@@ -77,7 +77,7 @@ impl Default for House {
             chat: true,
             passwords: true,
             modes: u8::MAX,
-            courses: u16::MAX,
+            courses: u32::MAX,
             traffic: u8::MAX,
             damage: u8::MAX,
             weather: u8::MAX,
@@ -116,7 +116,7 @@ impl House {
         }
         has(self.modes, place(setup.mode))
             && self.runs_on(setup.mode, setup.road)
-            && (putt || has(self.traffic, setup.density))
+            && (putt || sim::Road::from_index(setup.road).is_dirt() || has(self.traffic, setup.density))
             && has(self.damage, setup.damage)
             && has(self.weather, setup.weather)
             && has(self.contact, setup.contact.into())
@@ -144,12 +144,13 @@ impl House {
 
     /// The highway is in no list of courses. There is Getaway on it wherever there is Cut Up.
     fn runs_on(&self, mode: Mode, road: u8) -> bool {
-        self.plays(road) || mode == Mode::Getaway && road == sim::Road::CutUp.index() && self.modes >> CUT_UP & 1 == 1
+        let there = mode == Mode::Race || !sim::Road::from_index(road).is_dirt();
+        there && self.plays(road) || mode == Mode::Getaway && road == sim::Road::CutUp.index() && self.modes >> CUT_UP & 1 == 1
     }
 
     /// Also not where nobody can choose to play yet, whatever the bits say.
     fn plays(&self, road: u8) -> bool {
-        self.early && [sim::Road::DivotDowns, sim::Road::BunkerHill].iter().any(|r| r.index() == road) || sim::Road::EVERY.iter().any(|r| r.index() == road) && self.courses.checked_shr(road.into()).is_some_and(|b| b & 1 == 1)
+        self.early && road == sim::Road::DivotDowns.index() || sim::Road::EVERY.iter().any(|r| r.index() == road) && self.courses.checked_shr(road.into()).is_some_and(|b| b & 1 == 1)
     }
 
     /// All there is to play, one after the other or as parts of Party Night.
@@ -382,13 +383,19 @@ mod tests {
             assert!(!sim::Road::is_known(road) && !house.offers(Event { mode: Mode::Race, road }));
             assert!(!Setup { road, ..usual }.is_valid() && !house.allows(&Setup { mode: Mode::Race, road, ..usual }));
         }
-        for road in (0..=sim::Road::FinalApproach.index()).filter(|r| sim::Road::is_known(*r)) {
+        for road in (0..=sim::Road::BunkerHill.index()).filter(|r| sim::Road::is_known(*r)) {
             let it = sim::Road::from_index(road);
             // These are modes of their own.
             if matches!(it, sim::Road::CutUp | sim::Road::Downhill) || it.is_meet() {
                 continue;
             }
             let open = sim::Road::EVERY.contains(&it);
+            // There is no hole on a dirt track.
+            if it.is_dirt() {
+                let on = |mode| (house.allows(&Setup { mode, road, ..usual }), house.offers(Event { mode, road }));
+                assert_eq!((on(Mode::Golf), on(Mode::Race)), ((false, false), (open, open)), "{it:?}");
+                continue;
+            }
             for mode in [Mode::Golf, Mode::Race] {
                 assert!(open || !house.allows(&Setup { mode, road, ..usual }), "{it:?}");
                 assert_eq!(house.offers(Event { mode, road }), open, "{it:?}");

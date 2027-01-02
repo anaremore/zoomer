@@ -115,7 +115,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     };
     let mut list = panel(700.0).kids([
         // At a hole for golf carts everybody drives one, and most begin with a single car.
-        if v.menu.cart || s.next_car(1).is_none() { among(sort(car), name.into()) } else { rows.choice(Id::Car, sort(car), name) },
+        if v.menu.dealt.is_some() || s.next_car(1).is_none() { among(sort(car), name.into()) } else { rows.choice(Id::Car, sort(car), name) },
         if tunes { rows.choice(Id::Tires, "Tires", on.name()) } else { among("Tires", "Stock".into()) },
         note(if tunes { "What it holds on to" } else { "It comes with its own" }),
         steps(Id::Height, "Height", &HEIGHTS, tune.height, lowers(car)),

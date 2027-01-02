@@ -246,9 +246,14 @@ pub fn mode_rule(setup: &MatchSetup) -> &'static str {
         _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins",
         Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds",
         Mode::Race if setup.road == sim::Road::DivotDowns => "No ball. Three laps, and the first one over the line wins",
-        Mode::Race if setup.road == sim::Road::BunkerHill => "No ball, and everybody rides the dirt bike. Two laps, and the first one over the line wins",
+        Mode::Race if setup.road == sim::Road::BunkerHill => "No ball, and dirt bikes only. Two laps, and the first one over the line wins",
         Mode::Race => "No ball. First car to the end of the road wins",
     }
+}
+
+/// How often one goes round a dirt track.
+pub fn laps(road: sim::Road) -> String {
+    capital(crate::dirt::many(road))
 }
 
 pub fn on_off(on: bool) -> &'static str {
@@ -414,6 +419,13 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
             rows.choice(Id::Harm, "Damage", s.harm.name()),
             rows.choice(Id::Weather, "Weather", s.weather.name()),
         ])
+    } else if s.road.is_dirt() {
+        house_rules([
+            rows.choice(Id::Bots, "Others", &bots(rivals)),
+            among("Laps", laps(s.road)),
+            rows.choice(Id::Harm, "Damage", s.harm.name()),
+            rows.choice(Id::Weather, "Weather", s.weather.name()),
+        ])
     } else {
         house_rules([
             rows.choice(Id::Density, "Traffic", density_name(s)),
@@ -431,6 +443,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         _ if s.is_meet() => ("Alone it is for looking around. In a lobby your friends come too".into(), ACCENT),
         verdict if s.is_cut_up() => (format!("{}. {}", cut_up_best(v.settings.cut_up_best), verdict.unwrap_or_else(|no| no)), ACCENT),
         _ if s.is_downhill() && !clock => ("What you roll down in is drawn, and changes every round".into(), ACCENT),
+        _ if s.road.is_dirt() => ("Just for fun: there is no leaderboard for this track".into(), CREAM),
         _ if s.is_getaway() => ("Your getaway car. The police bring their own".into(), ACCENT),
         Ok(yes) => (yes.into(), ACCENT),
         Err(no) => (no.into(), CREAM),
@@ -623,19 +636,20 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let mut all = vec![
         // The gearbox takes some of its room.
         car_picture(if compares { height - 60.0 } else { height }),
-        if v.menu.cart {
-            among("Car", spec.name.into())
+        if v.menu.dealt.is_some() {
+            among(sort(car), spec.name.into())
         } else {
             rows.choice(Id::Car, sort(car), &if locked { format!("{}  (locked)", spec.name) } else { spec.name.into() })
         },
     ];
-    if v.menu.cart {
+    if v.menu.dealt.is_some() {
         let own = settings.car.spec().name;
-        let why = if settings.car == CarKind::GolfCart { "Everybody drives one here".into() } else { format!("Everybody drives one here. Your {own} waits outside") };
+        let rides = if car.is_bike() { "rides" } else { "drives" };
+        let why = if settings.car == car { format!("Everybody {rides} one here") } else { format!("Everybody {rides} one here. Your {own} waits outside") };
         all.push(medium(why, 20.0, ACCENT).inset());
     }
     // The room has no space for more than what matters.
-    if (compare || locked) && !v.menu.cart {
+    if (compare || locked) && !v.menu.dealt.is_some() {
         all.push(medium(if locked { wanted } else { spec.blurb.into() }, 20.0, if locked { ACCENT } else { DIM }).inset());
     }
     all.push(low(gearbox(settings, rows)));

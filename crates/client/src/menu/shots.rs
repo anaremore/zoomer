@@ -95,7 +95,7 @@ pub fn add(app: &mut App, folder: String) {
         None => !matches!(name, "courses" | "logo"),
         Some(some) => some.split(',').any(|p| p == name || p == "rest" && !matches!(name, "courses" | "logo" | "putt")),
     };
-    const PARTS: [(&str, fn() -> Vec<Step>); 15] = [
+    const PARTS: [(&str, fn() -> Vec<Step>); 16] = [
         ("solo", solo),
         ("pages", pages),
         ("ends", ends),
@@ -111,6 +111,7 @@ pub fn add(app: &mut App, folder: String) {
         ("wheel", color_wheel),
         ("signal", signals),
         ("six", six),
+        ("dirt", dirt),
     ];
     let mut steps: Vec<Step> = PARTS.iter().filter(|(name, _)| wished(name)).flat_map(|(_, steps)| steps()).collect();
     assert!(!steps.is_empty(), "the menus have no such part");
@@ -525,6 +526,63 @@ fn six() -> Vec<Step> {
         Shot("six-results"),
         Do(|w| w.resource_mut::<Session>().status = Status::Lobby),
         Wait(0.5),
+        ESC,
+        ESC,
+    ]
+}
+
+/// The motocross track: only for races, and everybody on the same bike.
+fn dirt() -> Vec<Step> {
+    const ESC: Step = Key(KeyCode::Escape);
+    fn at(w: &World, road: sim::Road, mode: Mode) -> bool {
+        (settings(w).solo.road, settings(w).solo.mode) == (road, mode)
+    }
+    fn lobby(w: &World) -> Option<&crate::net::Room> {
+        w.resource::<Session>().room.as_ref()
+    }
+    vec![
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            (s.server, s.car) = ("golf.example.com".into(), CarKind::Coupe);
+            s.solo = crate::MatchSetup { mode: Mode::Golf, road: sim::Road::FinalApproach, ..default() };
+        }),
+        ESC,
+        Click(Id::Solo, 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Road)),
+        Key(KeyCode::ArrowRight),
+        Check("golf never leads to a dirt track", |w| at(w, sim::Road::LongDrive, Mode::Golf)),
+        Do(|w| w.resource_mut::<Settings>().solo.mode = Mode::Race),
+        Key(KeyCode::ArrowLeft),
+        Check("but a race does", |w| at(w, sim::Road::BunkerHill, Mode::Race)),
+        Wait(5.0),
+        Shot("dirt-setup"),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
+        Key(KeyCode::ArrowLeft),
+        Key(KeyCode::ArrowLeft),
+        Check("with a ball one is somewhere else", |w| settings(w).solo.mode == Mode::Golf && !settings(w).solo.road.is_dirt() && settings(w).solo.density == 1),
+        Do(|w| w.resource_mut::<Settings>().solo = crate::MatchSetup { mode: Mode::Race, road: sim::Road::BunkerHill, ..default() }),
+        Click(Id::Events, 0.5),
+        Release,
+        Shot("dirt-events"),
+        ESC,
+        ESC,
+        Click(Id::Multiplayer, 0.5),
+        Release,
+        Click(Id::NewLobby, 0.5),
+        Release,
+        Click(Id::Create, 0.5),
+        Release,
+        Wait(1.2),
+        Do(|w| _ = w.write_message(Request::SetSetup(crate::MatchSetup { mode: Mode::Race, road: sim::Road::BunkerHill, ..default() }))),
+        Wait(0.5),
+        Check("a lobby can race there too", |w| lobby(w).is_some_and(|r| r.setup.road == sim::Road::BunkerHill && r.seats == 6)),
+        Wait(3.0),
+        Shot("dirt-room"),
+        Click(Id::OpenRules, 0.5),
+        Release,
+        Shot("dirt-rules"),
+        ESC,
         ESC,
         ESC,
     ]
@@ -3370,6 +3428,7 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(QuarryDrop, "quarry-drop"));
     steps.extend(course!(MovieStudio, "movie-studio"));
     steps.extend(course!(FinalApproach, "final-approach"));
+    steps.extend(course!(BunkerHill, "bunker-hill"));
     steps.extend(course!(Downhill, "downhill"));
     steps
 }

@@ -72,7 +72,8 @@ fn plan(base: &Setup, house: &House) -> [Setup; EVENTS] {
     };
     let mut kinds = [0, 1, 2, 3, 0];
     shuffle(&mut kinds[1..4]);
-    let mut all = house.events();
+    // A silly rule changes the cars, and where there is only one kind that would mean nothing.
+    let mut all: Vec<Event> = house.events().into_iter().filter(|e| sim::Road::from_index(e.road).only().is_none()).collect();
     shuffle(&mut all);
     let mut played: Vec<Event> = Vec::new();
     kinds.map(|wanted| {

@@ -263,9 +263,9 @@ fn few(key: &str, what: &str, words: Option<Vec<String>>, options: &[&str]) -> R
 }
 
 /// A bit for the number of each course, from one for its place in `Road::EVERY`.
-fn by_number(places: u16) -> u16 {
+fn by_number(places: u16) -> u32 {
     let chosen = Road::EVERY.into_iter().enumerate().filter(|(i, _)| places >> i & 1 == 1);
-    if places == u16::MAX { places } else { chosen.fold(0, |all, (_, road)| all | 1 << road.index()) }
+    if places == u16::MAX { u32::MAX } else { chosen.fold(0, |all, (_, road)| all | 1 << road.index()) }
 }
 
 /// Puts what was written in place of `value`, if it makes sense.
@@ -377,6 +377,9 @@ impl WrittenLobby {
         let mode = [Mode::Golf, Mode::Race, Mode::Race, Mode::Getaway, Mode::Golf, Mode::Race, Mode::Race][mode];
         if road == Road::PuttPalace && mode != Mode::Golf {
             return Err(format!("{} is only for golf", road.name()));
+        }
+        if road.is_dirt() && mode != Mode::Race {
+            return Err(format!("{} is only for races. Write \"mode\": \"race\"", road.name()));
         }
         let traffic = choose("traffic", &self.traffic, &TRAFFIC)?;
         Ok(Preset {

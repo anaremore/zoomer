@@ -21,7 +21,7 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// All that there are cards for, golf and races in the same order as in the menu. Every other combination is on the
 /// page with the rules. A new kind of match goes in here, and has a card then.
-const EVENTS: [Event; 25] = [
+const EVENTS: [Event; 26] = [
     Event::PARTY,
     event(Race, Road::CarMeet),
     event(Race, Road::Casino),
@@ -42,6 +42,7 @@ const EVENTS: [Event; 25] = [
     event(Race, Road::QuarryDrop),
     event(Race, Road::MovieStudio),
     event(Race, Road::FinalApproach),
+    event(Race, Road::BunkerHill),
     event(Race, Road::CutUp),
     event(Race, Road::Downhill),
     event(Getaway, Road::LongDrive),
@@ -72,6 +73,8 @@ pub fn event_name(event: Event) -> String {
         _ if road == Road::Downhill => pages::mode_name(road, Race).into(),
         Getaway => format!("Getaway on {}", road.name()),
         Golf => format!("Golf on {}", road.name()),
+        // One races on a road, but at a track.
+        Race if road.is_dirt() => format!("Race at {}", road.name()),
         Race => format!("Race on {}", road.name()),
     }
 }
@@ -88,6 +91,7 @@ pub fn rules_line(s: &MatchSetup) -> String {
         return format!("Come and go as you like, contact {}", if s.contact { "on" } else { "off" });
     }
     let mut all = vec![match s.density {
+        _ if s.road.is_dirt() => "dirt bikes",
         _ if s.is_putt() => if s.carts { "golf carts" } else { "any car" },
         0 => "light traffic",
         1 => "medium traffic",
@@ -309,7 +313,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     // For guests there are no arrows at all.
     let fact = if host { pages::among } else { fact };
     // Where the server leaves no choice, there is nothing to step through.
-    let choice = |id: Id, label: &str, value: &str, bits: u16, count: usize| {
+    let choice = |id: Id, label: &str, value: &str, bits: u32, count: usize| {
         let some = (0..count).filter(|i| bits >> i & 1 == 1).count() > 1;
         if host && some { rows.choice(id, label, value) } else { fact(label, value.into()) }
     };
@@ -322,12 +326,14 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
         fact("Time", pages::cut_up_time())
     } else if hill {
         fact("Rounds", pages::hill_rounds())
+    } else if s.road.is_dirt() {
+        fact("Laps", pages::laps(s.road))
     } else if s.is_putt() {
         choice(Id::Carts, "Cars", pages::carts_name(s), house.cars.into(), 2)
     } else {
         choice(Id::Density, "Traffic", pages::density_name(s), house.traffic.into(), protocol::SPACINGS.len())
     }];
-    rules.extend((host && !s.is_putt() && !cut_up && !hill && !meet).then(|| pages::each_round(rows, s, pages::pattern(v))));
+    rules.extend((host && !s.is_putt() && !cut_up && !hill && !meet && !s.road.is_dirt()).then(|| pages::each_round(rows, s, pages::pattern(v))));
     let chase = s.is_getaway();
     if chase || meet {
         rules.push(choice(Id::Weather, "Weather", s.weather.name(), house.weather.into(), Forecast::ALL.len()));
@@ -351,7 +357,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let all = panel(780.0)
         .kids([
             pages::course_picture(s, 180.0, v.menu.laying_out),
-            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill || s.is_putt() { fact("Course", pages::road_name(s.road, s.kind()).into()) } else if meet { if host { rows.choice(Id::Road, "Place", s.road.name()) } else { fact("Place", s.road.name().into()) } } else { choice(Id::Road, "Course", s.road.name(), house.courses, u16::BITS as usize) }),
+            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill || s.is_putt() { fact("Course", pages::road_name(s.road, s.kind()).into()) } else if meet { if host { rows.choice(Id::Road, "Place", s.road.name()) } else { fact("Place", s.road.name().into()) } } else { choice(Id::Road, "Course", s.road.name(), house.courses, u32::BITS as usize) }),
         ])
         .kids([low(choice(Id::Mode, "Mode", mode_of(s), house.modes.into(), 7))])
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])
