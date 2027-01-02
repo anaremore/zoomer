@@ -245,11 +245,24 @@ pub fn map(setup: &MatchSetup, size: Vec2) -> Vec<Vec2> {
     }
     // Enough for a spiral to look round.
     const POINTS: usize = 150;
-    let line: Vec<Vec2> = (0..=POINTS)
-        .map(|i| at(setup.road, 0.0, 0.0, COURSE_LENGTH * i as f32 / POINTS as f32).xz())
-        .collect();
-    // Turned so the hole is level with the start.
-    let way = (line[POINTS] - line[0]).normalize_or(Vec2::X);
+    let place = |i: usize| -> (f32, f32) { match setup.road {
+        // One lap, from its own line beside the start back to there.
+        Road::ShortGame => {
+            use sim::dirt::{AROUND, ASIDE, FORK, JOIN, LINE, LONG, SHORT};
+            let on = (LINE + AROUND * (i % POINTS) as f32 / POINTS as f32) % AROUND;
+            if on < LONG {
+                return (0.0, SHORT + FORK + on);
+            }
+            // From one middle of the road to the other.
+            let s = JOIN + on - LONG;
+            (-ASIDE * (1.0 - (s - JOIN).min(FORK - s) / 60.0).max(0.0), s)
+        }
+        // All laps are the same line.
+        road => (0.0, road.round().unwrap_or(COURSE_LENGTH) * i as f32 / POINTS as f32),
+    } };
+    let line: Vec<Vec2> = (0..=POINTS).map(|i| { let (x, s) = place(i); at(setup.road, x, 0.0, s).xz() }).collect();
+    // Turned so the hole is level with the start, and the oval lies on its side: there is more room that way.
+    let way = if setup.road.is_downs() { Vec2::NEG_Y } else { (line[POINTS] - line[0]).normalize_or(Vec2::X) };
     let line: Vec<Vec2> = line.iter().map(|p| Vec2::new(way.x, -way.y).rotate(p - line[0])).collect();
     let low = line.iter().copied().reduce(Vec2::min).unwrap_or_default();
     let high = line.iter().copied().reduce(Vec2::max).unwrap_or_default();
