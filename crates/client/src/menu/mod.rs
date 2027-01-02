@@ -2234,8 +2234,10 @@ impl Ctx<'_> {
         (solo.mode, solo.density) = (mode, density);
         self.step(Id::Road, 1);
         // See `results::next_course`.
-        if self.settings.solo.road.is_dirt() {
-            self.step(Id::Road, 1);
+        for _ in sim::Road::EVERY {
+            if self.settings.solo.road.is_dirt() {
+                self.step(Id::Road, 1);
+            }
         }
         self.start();
     }
