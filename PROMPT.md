@@ -253,7 +253,7 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   in a ball's path without time to see it.
 
 ## Courses
-- Eight courses, each with a theme of its own: see the table in docs/LOOK.md. Road shape and
+- Eight courses and two dirt tracks, each with a theme of its own: see the table in docs/LOOK.md. Road shape and
   width follow the theme.
 - Decided: every course is 3,000 m, a drive of about 1 to 2.5 minutes. Traffic flows both ways, on
   three lanes each. Courses are fully enclosed, with clear edges.

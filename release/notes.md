@@ -1,14 +1,17 @@
 ## What is new
 
-- Choose your tires under Tuning, all free: street, slick, drift or off-road. Slicks hold best on a dry road, drift tires slide
-  early and rarely spin, and off-road tires are at home on gravel and in the rain. Only rounds on street tires count for the leaderboards.
-- Four new wheels in the shop, and better looking tires on every car.
-- It runs faster, most of all with a lot of traffic and at car meets.
-- The jet on Final Approach skims over the runway and climbs away again.
-- The dials show from outside too, and their needles move. Those of the ice cream truck are no longer hidden.
-- Steering wheels, pedals and windshield pillars are properly attached.
-- Bobbleheads stand in the same spot in every view.
-- Seats, gloves and other parts no longer cut through each other in many places.
+- Two dirt tracks, each with its own songs. Divot Downs is an oval under floodlights for any car, and its second route goes over
+  the jumps in the middle. Bunker Hill is motocross, on dirt bikes only.
+- Motorcycles slide, each in its own way, and the right stick moves the rider's weight: tip into a turn, lift a wheel, or whip
+  it in the air. They fall over properly now, too, and the rider lands close by.
+- Springs that work: soft on the dirt bike, stiff on a slammed car.
+- The leaderboards for motorcycles begin again, as they ride differently. Those for cars stay.
+- Lifted, a new height for the Pickup and the Golf Cart, under Tuning.
+- Punk and police clothes and a ski mask in the shop. In Getaway the police look like police.
+- The people at car meets, in the casino, in traffic and beside the road are as well made as the drivers, and lips follow what
+  somebody says there.
+- Blackjack and poker say what you hold and what each choice costs.
+- Cars lose their own bumpers and doors in a crash, and it no longer stutters when somebody wrecks.
 
 ## Downloads
 
