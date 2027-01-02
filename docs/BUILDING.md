@@ -129,7 +129,7 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   of the short way, its jumps and its bank. The middle has a stretch of `s` of its own, far past the last lap. Whoever drives in gets
   other numbers from one tick to the next (`dirt::between`) and stays in the same place. So `s` does not say who is ahead there: ask
   `Road::progress`. `cargo run --release -p sim --example dirt -- coupe dirtbike -o` has the bot drive both ways and prints the times.
-  It is all gray so far, in `crates/client/src/dirt`.
+  Its track is drawn in `crates/client/src/dirt/mod.rs`, and the lawn, the club, the stand, the lamps and the night in `downs.rs`.
 - Bunker Hill, the motocross track, which hands everybody the dirt bike: `crates/sim/src/motocross.rs` has the bends, hills, jumps and banks,
   and how fast the bot dares to jump (`LANDS`). The same example with `hill` rides it. Drawn in `crates/client/src/dirt/hill.rs`.
 - `crates/identity`: the player's key, and signed records of rounds.
