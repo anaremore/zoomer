@@ -191,6 +191,8 @@ struct Written {
 struct WrittenLobby {
     name: String,
     course: Option<String>,
+    /// Which way round, on a course with more than one.
+    route: Option<String>,
     #[serde(default = "golf")]
     mode: String,
     #[serde(default = "medium")]
@@ -371,6 +373,12 @@ impl WrittenLobby {
         } else {
             let course = self.course.as_ref().ok_or("missing field `course`")?;
             Road::EVERY[choose("course", course, &courses)?]
+        };
+        let routes = road.routes();
+        let road = match &self.route {
+            Some(_) if routes.is_empty() => return Err(format!("only {} has a \"route\"", Road::DivotDowns.name())),
+            Some(way) => routes[choose("route", way, &routes.iter().map(|r| r.0).collect::<Vec<_>>())?].1,
+            None => road,
         };
         let word = |what, word: &Option<String>, words: &[&str]| word.as_ref().map(|w| choose(what, w, words)).transpose();
         let contact = word("contact", &self.contact, &OFF_ON)?;
@@ -553,6 +561,17 @@ mod tests {
         }
         let said = read(r#"{"discord_webhook": 5}"#).unwrap_err();
         assert!(said.contains("in quotes"), "{said}");
+    }
+
+    #[test]
+    fn a_lobby_on_the_oval_can_say_which_way_round() {
+        let road = |course: &str, more: &str| {
+            let c = read(&format!(r#"{{"lobbies": [{{"name": "A", "course": "{course}", "mode": "race"{more}}}]}}"#))?;
+            Ok::<_, String>(c.lobbies[0].road)
+        };
+        assert_eq!(road("Divot Downs", "").unwrap(), Road::DivotDowns.index());
+        assert_eq!(road("Divot Downs", r#", "route": "Short Game""#).unwrap(), Road::ShortGame.index());
+        assert!(road("Divot Downs", r#", "route": "Back Nine""#).is_err() && road("Long Drive", r#", "route": "Short Game""#).is_err());
     }
 
     #[test]

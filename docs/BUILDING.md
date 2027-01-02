@@ -125,10 +125,12 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   close by. Without `race` it compares their strokes with par. Traffic keeps to the outer lanes. Its look is in
   `crates/client/src/airport`: `mod.rs` has the light, from before sunrise to the morning behind the cargo plane, `hall.rs`, `apron.rs`,
   `hull.rs` and `runway.rs` the places, `jet.rs` the planes and `shows.rs` what moves and is heard.
-- Divot Downs, the dirt oval, and the Short Game, the way through its middle: `crates/sim/src/dirt.rs`, whose top has the oval, the numbers
-  of the short way, its jumps and its bank. The middle has a stretch of `s` of its own, far past the last lap. Whoever drives in gets
+- Divot Downs, the dirt oval: `crates/sim/src/dirt.rs`, whose top has the oval, the numbers of the way through its middle, its jumps and
+  its bank. It has two routes, and each is a `Road` of its own in the same place: the Long Game (`DivotDowns`) is the oval alone, and in
+  the Short Game (`ShortGame`) every lap goes through the middle. Only the first is in `Road::EVERY`. `Road::routes` and `Road::listed`
+  lead from one to the other. The middle has a stretch of `s` of its own, far past the last lap. Whoever drives in gets
   other numbers from one tick to the next (`dirt::between`) and stays in the same place. So `s` does not say who is ahead there: ask
-  `Road::progress`. `cargo run --release -p sim --example dirt -- coupe dirtbike -o` has the bot drive both ways and prints the times.
+  `Road::progress`. `cargo run --release -p sim --example dirt -- coupe dirtbike` has the bot drive both and prints the times.
   Its track is drawn in `crates/client/src/dirt/mod.rs`, and the lawn, the club, the stand, the lamps and the night in `downs.rs`.
 - Bunker Hill, the motocross track, which hands everybody the dirt bike: `crates/sim/src/motocross.rs` has the bends, hills, jumps and banks,
   and how fast the bot dares to jump (`LANDS`). The same example with `hill` rides it. Drawn in `crates/client/src/dirt/hill.rs`.

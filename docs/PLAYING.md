@@ -335,6 +335,16 @@ holes of Putt Palace and two minutes of Cut Up in between.
 - At the end there is a podium. The buttons below it make your driver wave, dance or facepalm, for everybody to see.
 - Nothing of it counts for the leaderboards.
 
+## Divot Downs
+
+A dirt oval under floodlights, only for races. Three laps in whatever you drive, without traffic and without a leaderboard.
+Alone you race against bots.
+
+- **Two routes:** the Long Game is the oval and nothing else, sideways through both turns. In the Short Game every lap turns
+  off it and goes over the jumps in the middle.
+- **Tires:** off-road tires hold best here, and slicks hardly at all.
+- **The turns are banked.** Go in early, let the back come around and stay on the gas.
+
 ## Bunker Hill
 
 A motocross track, only for races. Everybody rides the dirt bike, whatever they drive otherwise, for two laps of 1,500 m. Alone

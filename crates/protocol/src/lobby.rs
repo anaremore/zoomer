@@ -380,13 +380,13 @@ mod tests {
             assert!(!sim::Road::is_known(road) && !house.offers(Event { mode: Mode::Race, road }));
             assert!(!Setup { road, ..usual }.is_valid() && !house.allows(&Setup { mode: Mode::Race, road, ..usual }));
         }
-        for road in (0..=sim::Road::BunkerHill.index()).filter(|r| sim::Road::is_known(*r)) {
+        for road in (0..=sim::Road::ShortGame.index()).filter(|r| sim::Road::is_known(*r)) {
             let it = sim::Road::from_index(road);
             // These are modes of their own.
             if matches!(it, sim::Road::CutUp | sim::Road::Downhill) || it.is_meet() {
                 continue;
             }
-            let open = sim::Road::EVERY.contains(&it);
+            let open = sim::Road::EVERY.contains(&it.listed());
             // There is no hole on a dirt track.
             if it.is_dirt() {
                 let on = |mode| (house.allows(&Setup { mode, road, ..usual }), house.offers(Event { mode, road }));

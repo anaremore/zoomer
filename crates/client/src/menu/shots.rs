@@ -557,6 +557,18 @@ fn dirt() -> Vec<Step> {
         Check("but a race does", |w| at(w, sim::Road::BunkerHill, Mode::Race)),
         Wait(5.0),
         Shot("dirt-setup"),
+        Key(KeyCode::ArrowLeft),
+        Check("the oval is the one before it", |w| at(w, sim::Road::DivotDowns, Mode::Race)),
+        Wait(5.0),
+        Shot("dirt-oval"),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Route)),
+        Key(KeyCode::ArrowRight),
+        Check("its other way round is over the jumps", |w| at(w, sim::Road::ShortGame, Mode::Race)),
+        Wait(5.0),
+        Shot("dirt-short"),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Road)),
+        Key(KeyCode::ArrowRight),
+        Check("from there the next course is the next one too", |w| at(w, sim::Road::BunkerHill, Mode::Race)),
         Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
         Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
@@ -579,6 +591,11 @@ fn dirt() -> Vec<Step> {
         Check("a lobby can race there too", |w| lobby(w).is_some_and(|r| r.setup.road == sim::Road::BunkerHill && r.seats == 6)),
         Wait(3.0),
         Shot("dirt-room"),
+        Do(|w| _ = w.write_message(Request::SetSetup(crate::MatchSetup { mode: Mode::Race, road: sim::Road::ShortGame, ..default() }))),
+        Wait(0.5),
+        Check("and over the jumps in any car", |w| lobby(w).is_some_and(|r| r.setup.road == sim::Road::ShortGame && r.seats == 6)),
+        Wait(3.0),
+        Shot("dirt-short-room"),
         Click(Id::OpenRules, 0.5),
         Release,
         Shot("dirt-rules"),
@@ -3428,6 +3445,7 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(QuarryDrop, "quarry-drop"));
     steps.extend(course!(MovieStudio, "movie-studio"));
     steps.extend(course!(FinalApproach, "final-approach"));
+    steps.extend(course!(DivotDowns, "divot-downs"));
     steps.extend(course!(BunkerHill, "bunker-hill"));
     steps.extend(course!(Downhill, "downhill"));
     steps

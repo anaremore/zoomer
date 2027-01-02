@@ -340,7 +340,8 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   back knows how it stands. Everybody plays the same hole with a ball of their own. Ten strokes or its time (`Hole::limit`) end
   it. Whoever is done is on foot until the next one. Fewest strokes wins, and time only breaks a tie.
   `Road::ALL` are the courses for a drive, with records and legendary cars, and `Road::EVERY` all that can be chosen
-  for golf or a race: see `Road::plays`. Bunker Hill, the motocross track, is only for races on the dirt bike, and has no leaderboard yet.
+  for golf or a race: see `Road::plays`. The dirt tracks are only for races and have no leaderboard yet: Divot Downs, an
+  oval with a second route over the jumps in its middle, and Bunker Hill, the motocross track, on the dirt bike.
 - Cut Up (`Road::CutUp`): an endless highway where traffic gets denser and faster. Near misses, cuts and
   fast overtakes give points times a combo, which runs out when nothing happens. One crash ends the run, a touch only
   the combo. Three touches of cars or walls set the points back to zero, and the run is worth its best stretch. A run follows from its seed and inputs alone, so that a server can check it later.

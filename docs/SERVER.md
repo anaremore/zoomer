@@ -89,6 +89,8 @@ with it. Everything can be left out:
 - The course `Putt Palace` is nine holes of mini golf. It is always golf without traffic, whatever
   else is asked for, and everybody drives a golf cart unless `putt_cars` is `any car`. A hole ends
   after ten strokes or when its time is up, so `match_minutes` doesn't matter there.
+- The course `Divot Downs` is a dirt oval: three laps without traffic, in any car. With `"route": "Short Game"` every lap goes over the jumps
+  in its middle. It is only for races, so a lobby there needs `"mode": "race"`. Party Night leaves it out.
 - The course `Bunker Hill` is a motocross track: two laps without traffic, and everybody rides the dirt bike. It is only for
   races, so a lobby there needs `"mode": "race"`. Party Night leaves it out.
 - These lobbies have no host. A match starts 5 seconds after everyone in the lobby is

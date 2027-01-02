@@ -81,8 +81,9 @@ fn road(way: Road, from: f32) -> Shape {
         barrier(&mut m, ROAD, 1.0, HIGH, [(a, HALF_ROAD, high_a, THICK), (b, HALF_ROAD, high_b, THICK)], color);
         if high_a.max(high_b) > 0.0 {
             let back = |high: f32, s: f32| {
-                let x = HALF_ROAD + THICK;
-                [at(ROAD, x, high, s), at(ROAD, x + TOP, high, s), at(ROAD, x + TOP + DOWN * high, -0.1, s)]
+                // Where the bank begins and ends there is nothing to be level on.
+                let (x, top) = (HALF_ROAD + THICK, TOP * (high / 0.6).min(1.0));
+                [at(ROAD, x, high, s), at(ROAD, x + top, high, s), at(ROAD, x + top + DOWN * high, -0.1, s)]
             };
             let (from, to) = (back(high_a, a), back(high_b, b));
             for k in 0..2 {
@@ -200,10 +201,11 @@ fn short(way: Road, from: f32, to: f32) -> Shape {
         let (xs_a, xs_b) = (across(a), across(b));
         let tone = (t(i) / 2.0) as usize % 2;
         // The flat tops of both big jumps are divots: the grass is still on them, except where everybody rides.
-        let sod = [(1, 2), (10, 11)].into_iter().any(|(from, to)| t(i) >= KNOTS[from].0 - 0.5 && t(i + 1) <= KNOTS[to].0 + 0.5);
+        let sods = [(1, 2), (10, 11)].map(|(from, to)| (KNOTS[from].0 - 0.5, KNOTS[to].0 + 0.5));
+        let sod = sods.into_iter().find(|(from, to)| t(i) >= *from && t(i + 1) <= *to);
         for k in 0..6 {
             let p = |x: f32, s: f32| at(ROAD, x, floor(x, s), s);
-            let color = if (1..5).contains(&k) { PACKED[tone] } else if sod { LAWN[1] } else { LOOSE[tone] };
+            let color = if (1..5).contains(&k) { PACKED[tone] } else if sod.is_some() { LAWN[1] } else { LOOSE[tone] };
             m.quad(p(xs_a[k], a), p(xs_a[k + 1], a), p(xs_b[k + 1], b), p(xs_b[k], b), color);
         }
         let color = WALL[(t(i) / 4.0) as usize % 2];
@@ -211,7 +213,9 @@ fn short(way: Road, from: f32, to: f32) -> Shape {
         for side in [-1.0, 1.0] {
             let ends = [a, b].map(|s| (s, floor(side * HALF, s)));
             if ends[0].1.max(ends[1].1) > 0.05 {
-                downs::bank(&mut m, side, ends, sod, tone);
+                // It hangs over less and less toward both of its ends.
+                let hangs = sod.map(|(from, to)| [t(i), t(i + 1)].map(|t| ((t - from).min(to - t) / 4.0).clamp(0.0, 1.0)));
+                downs::bank(&mut m, side, ends, hangs, tone);
             }
         }
         // On the right there is none before the two ways part, or the one of the oval is closed there.

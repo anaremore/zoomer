@@ -92,7 +92,10 @@ pub fn signs(way: Road) -> Shape {
     for i in 0..5 {
         stands(&mut m, &left, HALF + 6.0, SHORT + FORK + TWISTS[2].0 + 8.0 + i as f32 * 26.0, -0.5);
     }
-    // Between the two ways, where one can still take either.
+    if way == ROAD {
+        return m;
+    }
+    // Beside the way through the middle, for whoever turns into it.
     let mut name = Shape::new();
     for x in [-2.6, 2.6] {
         name.rod(Vec3::new(x, -0.3, -0.14), Vec3::new(x, 3.0, -0.14), 0.12, 8, STEEL[2]);
@@ -313,14 +316,14 @@ pub fn look() -> CourseLook {
 }
 
 /// The side of a jump, down to the lawn: earth, and where somebody left the sod on top of it, that hangs over.
-pub fn bank(m: &mut Shape, side: f32, [a, b]: [(f32, f32); 2], sod: bool, tone: usize) {
-    let down = |(s, high): (f32, f32)| {
+pub fn bank(m: &mut Shape, side: f32, [a, b]: [(f32, f32); 2], sod: Option<[f32; 2]>, tone: usize) {
+    let down = |(s, high): (f32, f32), end: usize| {
         let x = HALF + THICK;
         let hangs = 0.24 + 0.16 * scatter((s * 0.5).round() as i32, 7 + side as i32);
-        [0.0, if sod { hangs } else { 0.72 + hangs * 0.3 }, 1.0].map(|share| at(ROAD, side * (x + high * 1.3 * share), (high + 0.02) * (1.0 - share) - 0.1 * share, s))
+        [0.0, if let Some(much) = sod { hangs * much[end] } else { 0.72 + hangs * 0.3 }, 1.0].map(|share| at(ROAD, side * (x + high * 1.3 * share), (high + 0.02) * (1.0 - share) - 0.1 * share, s))
     };
-    let (from, to) = (down(a), down(b));
-    let colors = if sod { [LAWN[1], LOOSE[tone]] } else { [LOOSE[tone], LAWN[0]] };
+    let (from, to) = (down(a, 0), down(b, 1));
+    let colors = if sod.is_some() { [LAWN[1], LOOSE[tone]] } else { [LOOSE[tone], LAWN[0]] };
     for k in 0..2 {
         let q = [from[k], from[k + 1], to[k + 1], to[k]];
         if side > 0.0 { m.quad(q[0], q[1], q[2], q[3], colors[k]) } else { m.quad(q[1], q[0], q[3], q[2], colors[k]) };
